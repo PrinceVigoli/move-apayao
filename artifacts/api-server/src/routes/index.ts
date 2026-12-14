@@ -1,6 +1,7 @@
 import { Router } from "express";
 import healthRouter from "./health";
 import authRouter from "./auth";
+import adminUsersRouter from "./admin-users";
 import driversRouter from "./drivers";
 import tripsRouter from "./trips";
 import loopsRouter from "./loops";
@@ -26,6 +27,7 @@ const router = Router();
 
 router.use(healthRouter);
 router.use(authRouter);
+router.use(adminUsersRouter);
 router.use(driversRouter);
 router.use(tripsRouter);
 router.use(loopsRouter);

@@ -321,6 +321,54 @@ paths:
               schema:
                 $ref: "#/components/schemas/MessageResponse"
 
+  /auth/admins:
+    post:
+      operationId: createAdmin
+      tags: [auth]
+      summary: Create a regular admin (superadmin only; no GIS access)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [fullName, email, password]
+              properties:
+                fullName: { type: string, minLength: 1, maxLength: 100 }
+                email: { type: string, format: email, maxLength: 254 }
+                password: { type: string, minLength: 12, maxLength: 200, writeOnly: true }
+      responses:
+        "201":
+          description: Regular admin created; returns public user fields only
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user]
+                properties:
+                  user:
+                    type: object
+                    required: [id, email, fullName, role, isActive, createdAt]
+                    properties:
+                      id: { type: string, format: uuid }
+                      email: { type: string, format: email }
+                      fullName: { type: string }
+                      role: { type: string, enum: [admin] }
+                      isActive: { type: boolean }
+                      createdAt: { type: string, format: date-time }
+        "400":
+          description: Invalid input or unexpected fields
+        "401":
+          description: Authentication required
+        "403":
+          description: Superadmin role required
+        "409":
+          description: Email already belongs to an existing account
+        "429":
+          description: Too many attempts
+
   /auth/users:
     get:
       operationId: listUsers

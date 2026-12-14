@@ -673,7 +673,7 @@ router.get("/auth/users", requireAuth, requireRole("admin"), async (req, res): P
     )
     .limit(limit)
     .offset(offset)
-    .orderBy(usersTable.createdAt);
+    .orderBy(desc(usersTable.createdAt), usersTable.id);
 
   res.json({ users, limit, offset });
 });

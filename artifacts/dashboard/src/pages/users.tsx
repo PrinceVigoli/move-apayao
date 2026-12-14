@@ -1,5 +1,10 @@
 import React, { useState } from "react"
-import { useListUsers } from "@workspace/api-client-react"
+import { customFetch, useListUsers } from "@workspace/api-client-react"
+import { useAuth } from "@/lib/auth-context"
+import { useToast } from "@/hooks/use-toast"
+import { Button } from "@/components/ui/button"
+import { Label } from "@/components/ui/label"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { formatDate } from "@/lib/utils"
 import { 
   Table, 
@@ -18,13 +23,63 @@ import { Input } from "@/components/ui/input"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 
 export default function Users() {
+  const { user: currentUser } = useAuth()
+  const { toast } = useToast()
+  const [addOpen, setAddOpen] = useState(false)
+  const [fullName, setFullName] = useState("")
+  const [email, setEmail] = useState("")
+  const [password, setPassword] = useState("")
+  const [confirmPassword, setConfirmPassword] = useState("")
+  const [saving, setSaving] = useState(false)
+  const [createError, setCreateError] = useState("")
   const [roleFilter, setRoleFilter] = useState<string>("all")
   const [search, setSearch] = useState("")
 
-  const { data, isLoading, isError } = useListUsers(
+  const { data, isLoading, isError, refetch } = useListUsers(
     { limit: 100, offset: 0 },
     { query: { queryKey: ["list-users", 100, 0] } }
   )
+
+  function changeAddOpen(open: boolean) {
+    if (saving) return
+    setAddOpen(open)
+    setFullName("")
+    setEmail("")
+    setPassword("")
+    setConfirmPassword("")
+    setCreateError("")
+  }
+
+  async function createAdmin(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (saving) return
+    setCreateError("")
+    if (password !== confirmPassword) {
+      setCreateError("Passwords do not match.")
+      return
+    }
+    setSaving(true)
+    try {
+      await customFetch("/api/auth/admins", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fullName: fullName.trim(), email: email.trim(), password }),
+      })
+      setAddOpen(false)
+      setFullName("")
+      setEmail("")
+      setPassword("")
+      setConfirmPassword("")
+      setRoleFilter("admin")
+      setSearch("")
+      toast({ title: "Admin created", description: "The new admin can sign in to the dashboard. GIS Intelligence is restricted." })
+      void refetch()
+    } catch (error) {
+      const details = error as { data?: { error?: string } }
+      setCreateError(details.data?.error ?? "Could not create the admin. Please try again.")
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const users = data?.users ?? []
   const filtered = users.filter(u => {
@@ -36,6 +91,8 @@ export default function Users() {
 
   const getRoleBadge = (role: string) => {
     switch (role) {
+      case "superadmin": return <Badge className="bg-sidebar text-sidebar-foreground border-transparent">Superadmin</Badge>
+      case "developer": return <Badge variant="outline">Developer</Badge>
       case "admin": return <Badge className="bg-sidebar text-sidebar-foreground border-transparent">Admin</Badge>
       case "driver": return <Badge className="bg-primary text-primary-foreground border-transparent">Driver</Badge>
       case "passenger": return <Badge variant="secondary">Passenger</Badge>
@@ -52,6 +109,25 @@ export default function Users() {
             Directory of all registered accounts in the system.
           </p>
         </div>
+        {currentUser?.role === "superadmin" && (
+          <Dialog open={addOpen} onOpenChange={changeAddOpen}>
+            <DialogTrigger asChild><Button>Add admin</Button></DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Add admin</DialogTitle>
+                <DialogDescription>Create an admin for daily operations. This account cannot access GIS Intelligence or create other admins.</DialogDescription>
+              </DialogHeader>
+              <form onSubmit={createAdmin} className="space-y-4">
+                <div className="space-y-2"><Label htmlFor="admin-name">Full name</Label><Input id="admin-name" value={fullName} onChange={e => setFullName(e.target.value)} required maxLength={100} disabled={saving} autoComplete="off" /></div>
+                <div className="space-y-2"><Label htmlFor="admin-email">Email</Label><Input id="admin-email" type="email" value={email} onChange={e => setEmail(e.target.value)} required maxLength={254} disabled={saving} autoComplete="off" /></div>
+                <div className="space-y-2"><Label htmlFor="admin-password">Password</Label><Input id="admin-password" type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={12} maxLength={200} disabled={saving} autoComplete="new-password" aria-describedby="admin-password-help" /><p id="admin-password-help" className="text-xs text-muted-foreground">Use at least 12 characters. Share the login details privately with the new admin.</p></div>
+                <div className="space-y-2"><Label htmlFor="admin-confirm-password">Confirm password</Label><Input id="admin-confirm-password" type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} required minLength={12} maxLength={200} disabled={saving} autoComplete="new-password" /></div>
+                {createError && <p role="alert" className="text-sm text-destructive">{createError}</p>}
+                <div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={saving} onClick={() => changeAddOpen(false)}>Cancel</Button><Button type="submit" disabled={saving}>{saving ? "Creating…" : "Create admin"}</Button></div>
+              </form>
+            </DialogContent>
+          </Dialog>
+        )}
       </div>
 
       <Card>
@@ -77,6 +153,8 @@ export default function Users() {
                   <SelectItem value="passenger">Passengers</SelectItem>
                   <SelectItem value="driver">Drivers</SelectItem>
                   <SelectItem value="admin">Admins</SelectItem>
+                  {currentUser?.role === "superadmin" && <SelectItem value="superadmin">Superadmins</SelectItem>}
+                  {currentUser?.role === "superadmin" && <SelectItem value="developer">Developers</SelectItem>}
                 </SelectContent>
               </Select>
             </div>
