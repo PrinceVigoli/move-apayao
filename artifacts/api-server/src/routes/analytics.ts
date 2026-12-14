@@ -12,6 +12,15 @@ const router: IRouter = Router();
 const REPORTING_TIME_ZONE = process.env.REPORTING_TIME_ZONE ?? "Asia/Manila";
 const REPORTING_UTC_OFFSET = process.env.REPORTING_UTC_OFFSET ?? "+08:00";
 
+// Postgres must see the same GROUP BY expression as the SELECT one. Binding
+// the zone as a parameter gives each use its own placeholder ($1, $4), which
+// Postgres treats as different expressions and rejects. Inline a validated
+// literal instead so every use is textually identical.
+if (!/^[A-Za-z0-9_+\-/]+$/.test(REPORTING_TIME_ZONE)) {
+  throw new Error(`Invalid REPORTING_TIME_ZONE: ${REPORTING_TIME_ZONE}`);
+}
+const reportingZone = sql.raw(`'${REPORTING_TIME_ZONE}'`);
+
 function reportingRange(startDate: string, endDate: string): { start: Date; endExclusive: Date } {
   const start = new Date(`${startDate}T00:00:00${REPORTING_UTC_OFFSET}`);
   const endStart = new Date(`${endDate}T00:00:00${REPORTING_UTC_OFFSET}`);
@@ -31,7 +40,7 @@ router.get(
   async (req, res): Promise<void> => {
     const { startDate, endDate } = parseDateRange(req.query);
     const range = reportingRange(startDate, endDate);
-    const reportingDay = sql<string>`timezone(${REPORTING_TIME_ZONE}, ${tripsTable.createdAt})::date`;
+    const reportingDay = sql<string>`timezone(${reportingZone}, ${tripsTable.createdAt})::date`;
 
     const dailyTrips = await db
       .select({
@@ -160,7 +169,7 @@ router.get("/analytics/earnings", requireAuth, requireRole("driver", "admin"), a
 
   const { startDate, endDate } = parseDateRange(req.query);
   const range = reportingRange(startDate, endDate);
-  const reportingDay = sql<string>`timezone(${REPORTING_TIME_ZONE}, ${tripsTable.completedAt})::date`;
+  const reportingDay = sql<string>`timezone(${reportingZone}, ${tripsTable.completedAt})::date`;
 
   const earnings = await db
     .select({
