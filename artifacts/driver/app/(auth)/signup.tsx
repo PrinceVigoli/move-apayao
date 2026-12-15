@@ -17,13 +17,18 @@ import { PremiumField } from "@/components/PremiumField";
 import { BrandHero } from "@/components/BrandHero";
 import { useAuth } from "@/contexts/AuthContext";
 import { LEGAL_VERSION, openLegalDocument } from "@/lib/legal";
+import { APP_VARIANT } from "@/lib/app-variant";
 
-const VEHICLES = [
-  { value: "e-trike", label: "E-Trike", seats: 4 },
-  { value: "tricycle", label: "Tricycle", seats: 4 },
-  { value: "jeepney", label: "Jeepney", seats: 12 },
-  { value: "van", label: "Van", seats: 15 },
-];
+const VEHICLES =
+  APP_VARIANT === "trike"
+    ? [
+        { value: "e-trike", label: "E-Trike", seats: 4 },
+        { value: "c-trike", label: "C-Trike (converted)", seats: 4 },
+      ]
+    : [
+        { value: "e-jeepney", label: "E-Jeepney", seats: 20 },
+        { value: "jeepney", label: "Jeepney", seats: 12 },
+      ];
 export default function DriverSignupScreen() {
   const insets = useSafeAreaInsets();
   const colors = useColors();
@@ -34,7 +39,7 @@ export default function DriverSignupScreen() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
-  const [vehicleType, setVehicleType] = useState("e-trike");
+  const [vehicleType, setVehicleType] = useState(VEHICLES[0].value);
   const [plateNumber, setPlateNumber] = useState("");
   const [vehicleColor, setVehicleColor] = useState("");
   const [licenseNumber, setLicenseNumber] = useState("");

@@ -14,7 +14,9 @@ import {
 } from "@expo-google-fonts/inter";
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { setBaseUrl, setDefaultHeaders } from "@workspace/api-client-react";
+import { setBaseUrl, setDefaultHeaders, getGetProfileQueryKey, useGetProfile } from "@workspace/api-client-react";
+import { WrongAppGate } from "@/components/WrongAppGate";
+import { isServiceClassForOtherApp, isWrongAppError } from "@/lib/wrong-app";
 import { API_BASE_URL } from "@/lib/api-config";
 import { appHeaders } from "@/lib/app-variant";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
@@ -50,10 +52,17 @@ function useAuthGuard() {
 }
 
 function RootLayoutNav() {
-  const { isLoading, isAuthenticated } = useAuth();
+  const { isLoading, isAuthenticated, signOut } = useAuth();
   const colors = useColors();
+  const profile = useGetProfile({ query: { queryKey: getGetProfileQueryKey(), enabled: isAuthenticated, retry: (count, err) => !isWrongAppError(err) && count < 3 } });
   useAuthGuard();
   usePushNotifications(isAuthenticated);
+
+  // Server said so (403 WRONG_SERVICE_APP) or the loaded profile's class belongs to the other app.
+  const wrongApp =
+    isAuthenticated &&
+    (isWrongAppError(profile.error) ||
+      isServiceClassForOtherApp(profile.data?.driverProfile?.serviceClass));
 
   if (isLoading) {
     return (
@@ -69,6 +78,8 @@ function RootLayoutNav() {
       </View>
     );
   }
+
+  if (wrongApp) return <WrongAppGate onSignOut={() => void signOut()} />;
 
   return (
     <FixedLoopLiveProvider enabled={isAuthenticated}>

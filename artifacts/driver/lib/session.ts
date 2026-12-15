@@ -3,6 +3,7 @@ import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { API_BASE_URL } from "@/lib/api-config";
 import { appHeaders } from "@/lib/app-variant";
+import { WRONG_SERVICE_APP_CODE, WrongServiceAppError } from "@/lib/wrong-app";
 
 /**
  * Session storage and token refresh for the app.
@@ -172,9 +173,11 @@ async function authPost<T>(path: string, body: unknown): Promise<T> {
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
-    throw new Error(
-      (data as { error?: string }).error ?? "Something went wrong",
-    );
+    const { error, code } = data as { error?: string; code?: string };
+    if (resp.status === 403 && code === WRONG_SERVICE_APP_CODE) {
+      throw new WrongServiceAppError(error ?? "Wrong app for this account");
+    }
+    throw new Error(error ?? "Something went wrong");
   }
   return data as T;
 }

@@ -1,23 +1,16 @@
-import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
 import React from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { useColors } from "@/hooks/useColors";
 import { Feather } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { getListFixedLoopOperatorRunsQueryKey, getManilaDate, useGetProfile, useListFixedLoopOperatorRuns } from "@workspace/api-client-react";
+import { APP_VARIANT } from "@/lib/app-variant";
 
 export default function DriverTabLayout() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const profile = useGetProfile();
-  const params = { date: getManilaDate() };
-  const assignment = useListFixedLoopOperatorRuns(params, { query: {
-    queryKey: getListFixedLoopOperatorRunsQueryKey(params),
-    enabled: profile.data?.user.role === "driver",
-    refetchInterval: useFixedLoopPoll(15_000),
-  } });
-  const fixedLoop = !!assignment.data?.service;
+  // The build decides the tabs: E-Jeep shows Runs + Profile, Trike the on-demand set.
+  const fixedLoop = APP_VARIANT === "ejeep";
   const isWeb = Platform.OS === "web";
   const tabBarBottomInset = isWeb ? 0 : insets.bottom;
   const tabBarHeight = isWeb ? 84 : 64 + tabBarBottomInset;

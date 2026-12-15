@@ -26,16 +26,21 @@ import * as Haptics from "expo-haptics";
 import { getManilaDate, useListFixedLoopOperatorRuns } from "@workspace/api-client-react";
 import FixedLoopOperatorPanel from "@/components/FixedLoopOperatorPanel";
 import { Button } from "@/components/ui/Button";
+import { APP_VARIANT } from "@/lib/app-variant";
 
 export default function DriveScreen() {
   const colors = useColors();
   const profile = useGetProfile();
-  const assignment = useListFixedLoopOperatorRuns({ date: getManilaDate() }, { query: { queryKey: getListFixedLoopOperatorRunsQueryKey({ date: getManilaDate() }), enabled: profile.data?.user.role === "driver", refetchInterval: useFixedLoopPoll(15_000) } });
+  const isEjeep = APP_VARIANT === "ejeep";
+  // Only the E-Jeep build ever calls the operator endpoints.
+  const assignment = useListFixedLoopOperatorRuns({ date: getManilaDate() }, { query: { queryKey: getListFixedLoopOperatorRunsQueryKey({ date: getManilaDate() }), enabled: isEjeep && profile.data?.user.role === "driver", refetchInterval: useFixedLoopPoll(15_000) } });
+  if (!isEjeep) return <OnDemandDriveScreen />;
   if (profile.isLoading || assignment.isLoading) return <View style={{ flex: 1, justifyContent: "center", backgroundColor: colors.background }}><ActivityIndicator color={colors.primary} /></View>;
-  if (profile.data?.user.role !== "driver" && !profile.isError) return <OnDemandDriveScreen />;
   if (profile.isError || assignment.isError) return <View style={{ flex: 1, justifyContent: "center", padding: 24, gap: 16, backgroundColor: colors.background }}><Text style={{ color: colors.foreground }}>Could not load your service assignment.</Text><Button title="Retry" onPress={() => { profile.refetch(); assignment.refetch(); }} /></View>;
-  if (assignment.data?.service) return <FixedLoopOperatorPanel service={assignment.data.service} />;
-  return <OnDemandDriveScreen />;
+  const service = assignment.data?.service;
+  // Always the operator view; the panel needs a service, so an unassigned driver gets a notice.
+  if (!service) return <View style={{ flex: 1, justifyContent: "center", padding: 24, gap: 12, backgroundColor: colors.background }}><Text style={{ color: colors.foreground, fontFamily: "Inter_700Bold", fontSize: 18, textAlign: "center" }}>No service assigned yet</Text><Text style={{ color: colors.mutedForeground, textAlign: "center" }}>An administrator has not assigned you to an e-jeep service. Pull to refresh or check back soon.</Text><Button title="Refresh" variant="outline" onPress={() => { assignment.refetch(); }} /></View>;
+  return <FixedLoopOperatorPanel service={service} />;
 }
 
 function OnDemandDriveScreen() {
