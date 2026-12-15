@@ -16,6 +16,7 @@ import {
   Network,
   Calculator,
   MessageSquare,
+  BatteryCharging,
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
@@ -39,6 +40,7 @@ const navItems: Array<{
   { href: "/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/subscriptions", label: "Subscriptions", icon: CreditCard },
   { href: "/loops", label: "Loop Routes", icon: MapIcon },
+  { href: "/charging-stations", label: "Charging Stations", icon: BatteryCharging },
   { href: "/fare-policy", label: "Fare Policy", icon: Calculator },
   { href: "/users", label: "Users", icon: Users },
   { href: "/audit-logs", label: "Audit Logs", icon: ShieldCheck },

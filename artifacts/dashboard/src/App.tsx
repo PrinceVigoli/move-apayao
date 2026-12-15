@@ -17,6 +17,7 @@ const AccountDeletion = lazy(() => import('@/pages/account-deletion'));
 const Analytics = lazy(() => import('@/pages/analytics'));
 const Subscriptions = lazy(() => import('@/pages/subscriptions'));
 const Loops = lazy(() => import('@/pages/loops'));
+const ChargingStations = lazy(() => import('@/pages/charging-stations'));
 const Users = lazy(() => import('@/pages/users'));
 const AuditLogs = lazy(() => import('@/pages/audit-logs'));
 const FarePolicy = lazy(() => import('@/pages/fare-policy'));
@@ -77,6 +78,7 @@ function ProtectedApp() {
         <Route path="/analytics" component={Analytics} />
         <Route path="/subscriptions" component={Subscriptions} />
         <Route path="/loops" component={Loops} />
+        <Route path="/charging-stations" component={ChargingStations} />
         <Route path="/users" component={Users} />
         <Route path="/audit-logs" component={AuditLogs} />
         <Route path="/fare-policy" component={FarePolicy} />
