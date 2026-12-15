@@ -55,7 +55,7 @@ function RootLayoutNav() {
   const { isLoading, isAuthenticated, signOut } = useAuth();
   const colors = useColors();
   const queryClient = useQueryClient();
-  const wrongApp = useWrongApp();
+  const { wrongApp } = useWrongApp();
   useAuthGuard();
   usePushNotifications(isAuthenticated);
 

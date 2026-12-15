@@ -55,7 +55,7 @@ export function DriverStatusProvider({
 }) {
   const { isAuthenticated } = useAuth();
   // A wrong-app account must not broadcast location or restore its shift.
-  const suspended = useWrongApp();
+  const { wrongApp: suspended, decided } = useWrongApp();
   const [isOnline, setIsOnline] = useState(false);
   const [location, setLocation] = useState<Coords | null>(null);
   const [toggling, setToggling] = useState(false);
@@ -67,6 +67,8 @@ export function DriverStatusProvider({
 
   const updateAvailability = useUpdateDriverAvailability();
   const updateLocation = useUpdateDriverLocation();
+  const setAvailabilityRef = useRef(updateAvailability.mutateAsync);
+  setAvailabilityRef.current = updateAvailability.mutateAsync;
 
   // Keep the device awake only while on shift.
   useKeepAwake(isOnline ? "driver-online" : undefined);
@@ -188,7 +190,8 @@ export function DriverStatusProvider({
   // separate from `isAvailable`: a matched/on-trip driver is still online and
   // must keep broadcasting even though matching correctly marks them busy.
   useEffect(() => {
-    if (!isAuthenticated || isOnline || suspended) return;
+    // Wait for the profile to decide whether this account belongs to this app.
+    if (!isAuthenticated || isOnline || suspended || !decided) return;
     let cancelled = false;
     void AsyncStorage.getItem(SHIFT_ONLINE_KEY).then(async (saved) => {
       if (cancelled || saved !== "1") return;
@@ -199,8 +202,13 @@ export function DriverStatusProvider({
         latestCoords.current = c;
         setLocation(c);
         const bg = await Location.getBackgroundPermissionsAsync();
+        if (cancelled) return;
         await startBroadcasting(bg.status === "granted");
-        if (!cancelled) setIsOnline(true);
+        if (cancelled) {
+          stopBroadcasting();
+          return;
+        }
+        setIsOnline(true);
       } catch (e) {
         await AsyncStorage.removeItem(SHIFT_ONLINE_KEY);
         if (!cancelled) setError(e instanceof Error ? e.message : "Could not restore your shift.");
@@ -209,7 +217,7 @@ export function DriverStatusProvider({
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, isOnline, suspended, startBroadcasting]);
+  }, [isAuthenticated, isOnline, suspended, decided, startBroadcasting, stopBroadcasting]);
 
   // If the user logs out (or is gated as a wrong-app account), tear everything
   // down: stop the watch and background task and forget the saved shift.
@@ -217,7 +225,11 @@ export function DriverStatusProvider({
     if (suspended) {
       stopBroadcasting();
       void AsyncStorage.removeItem(SHIFT_ONLINE_KEY);
-      if (isOnline) setIsOnline(false);
+      if (isOnline) {
+        setIsOnline(false);
+        // Best effort: don't leave the account marked available.
+        setAvailabilityRef.current({ data: { isAvailable: false } }).catch(() => undefined);
+      }
       return;
     }
     if (!isAuthenticated && isOnline) {
