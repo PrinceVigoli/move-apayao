@@ -74,9 +74,10 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
  */
 export type LocationCadence = "run" | "idle";
 
-// Every 5 s while an e-jeep run is boarding or on the road, 15 s otherwise.
+// 5 s by default (trike trips and e-jeep runs); 15 s only while an e-jeep
+// driver has no run boarding or on the road.
 const CADENCE_MS: Record<LocationCadence, number> = { run: 5000, idle: 15000 };
-let cadence: LocationCadence = "idle";
+let cadence: LocationCadence = "run";
 let startedCadence: LocationCadence | null = null;
 // Start/stop/restart run one at a time, so a cadence switch can never leave
 // two location tasks (or none) running.
@@ -96,7 +97,15 @@ export function setLocationCadence(next: LocationCadence): Promise<void> {
     const running = await Location.hasStartedLocationUpdatesAsync(BACKGROUND_LOCATION_TASK).catch(() => false);
     if (!running || startedCadence === cadence) return;
     await Location.stopLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
-    await startUpdates();
+    startedCadence = null;
+    try {
+      await startUpdates();
+    } catch (first) {
+      // Never leave an online driver with no location task: try once more,
+      // then report so the next status check can restart it.
+      console.warn("[bg-location] restart failed, retrying:", first instanceof Error ? first.message : first);
+      await startUpdates();
+    }
   });
 }
 

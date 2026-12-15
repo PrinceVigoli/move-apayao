@@ -24,6 +24,9 @@ const LiveContext = createContext({ connected: false });
 
 const CONNECTED_POLL_MS = 60_000;
 const RETRY_MS = 3_000;
+const MAX_RETRY_MS = 120_000;
+// The server pings every 25 s; silence longer than this means a dead link.
+const SILENCE_MS = 40_000;
 const COALESCE_MS = 300;
 
 type ServiceCache = { service: null | { location: null | { lat: number; lon: number; updatedAt: string } } & Record<string, unknown> };
@@ -48,6 +51,10 @@ export function FixedLoopLiveProvider({ enabled, children }: { enabled: boolean;
     let xhr: XMLHttpRequest | null = null;
     let retry: ReturnType<typeof setTimeout> | null = null;
     let coalesce: ReturnType<typeof setTimeout> | null = null;
+    let watchdog: ReturnType<typeof setTimeout> | null = null;
+    // Consecutive failures; no published service or a refused ticket also count,
+    // so a switched-off loop is retried slowly instead of every 3 s.
+    let failures = 0;
 
     const refetchAll = () => {
       if (coalesce) return;
@@ -70,11 +77,23 @@ export function FixedLoopLiveProvider({ enabled, children }: { enabled: boolean;
 
     const scheduleReconnect = () => {
       setConnected(false);
+      if (watchdog) { clearTimeout(watchdog); watchdog = null; }
       if (stopped || retry) return;
+      const delay = Math.min(MAX_RETRY_MS, RETRY_MS * 2 ** Math.min(failures, 6));
+      failures += 1;
       retry = setTimeout(() => {
         retry = null;
         void connect();
-      }, RETRY_MS);
+      }, delay);
+    };
+
+    const resetWatchdog = (request: XMLHttpRequest) => {
+      if (watchdog) clearTimeout(watchdog);
+      watchdog = setTimeout(() => {
+        watchdog = null;
+        try { request.abort(); } catch { /* already closed */ }
+        if (xhr === request) scheduleReconnect();
+      }, SILENCE_MS);
     };
 
     async function connect() {
@@ -94,12 +113,10 @@ export function FixedLoopLiveProvider({ enabled, children }: { enabled: boolean;
         request.open("GET", `${base}/api/fixed-loop/stream?ticket=${encodeURIComponent(ticket)}`, true);
         request.setRequestHeader("Accept", "text/event-stream");
         request.onreadystatechange = () => {
-          if (request.readyState === XMLHttpRequest.HEADERS_RECEIVED && request.status === 200) {
-            setConnected(true);
-            refetchAll(); // catch up on anything missed while disconnected
-          }
+          if (request.readyState === XMLHttpRequest.HEADERS_RECEIVED && request.status === 200) resetWatchdog(request);
         };
         request.onprogress = () => {
+          resetWatchdog(request);
           const text = request.responseText ?? "";
           buffer += text.slice(seen);
           seen = text.length;
@@ -115,7 +132,11 @@ export function FixedLoopLiveProvider({ enabled, children }: { enabled: boolean;
             if (!data.length) continue;
             let payload: { lat?: unknown; lon?: unknown; ts?: unknown };
             try { payload = JSON.parse(data.join("\n")); } catch { continue; }
-            if (name === "changed") refetchAll();
+            if (name === "ready") {
+              failures = 0;
+              setConnected(true);
+              refetchAll(); // catch up on anything missed while disconnected
+            } else if (name === "changed") refetchAll();
             else if (name === "location" && typeof payload.lat === "number" && typeof payload.lon === "number") {
               moveVehicle(payload.lat, payload.lon, typeof payload.ts === "number" ? payload.ts : Date.now());
             }
@@ -134,6 +155,7 @@ export function FixedLoopLiveProvider({ enabled, children }: { enabled: boolean;
       stopped = true;
       if (retry) clearTimeout(retry);
       if (coalesce) clearTimeout(coalesce);
+      if (watchdog) clearTimeout(watchdog);
       try { xhr?.abort(); } catch { /* already closed */ }
       setConnected(false);
     };

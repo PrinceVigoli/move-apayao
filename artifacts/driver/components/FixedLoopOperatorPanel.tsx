@@ -77,9 +77,11 @@ export default function FixedLoopOperatorPanel({
   // Send the e-jeep position every 5 s while any run is boarding or on the road.
   const runInProgress = !!departures.data?.runs.some((item) => ["boarding", "on_route"].includes(item.status));
   useEffect(() => {
-    void setLocationCadence(runInProgress ? "run" : "idle");
+    setLocationCadence(runInProgress ? "run" : "idle").catch((e) => console.warn("[bg-location] cadence change failed:", e));
   }, [runInProgress]);
-  useEffect(() => () => void setLocationCadence("idle"), []);
+  useEffect(() => () => {
+    setLocationCadence("run").catch(() => {});
+  }, []);
   const availability = useGetFixedLoopAvailability(
     runId ?? 0,
     { pickupIndex: run?.currentStopIndex ?? 0, dropoffIndex: dropoff },

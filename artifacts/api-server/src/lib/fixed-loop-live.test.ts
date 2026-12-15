@@ -61,17 +61,25 @@ test("hub delivers change signals only to listeners of that service", async () =
   assert.deepEqual(b.changed, []);
 });
 
-test("hub forwards the watched driver's location and swaps subscriptions", async () => {
+test("hub subscribes to watched drivers and drops them when the last stream closes", async () => {
   const sub = new FakeSub();
   const hub = new FixedLoopLiveHub(sub);
   const a = listener(3, "d1");
-  hub.addListener(a.l);
-  await hub.setWatchedDriver("d1");
+  const b = listener(3, "d1");
+  const offA = hub.addListener(a.l);
+  const offB = hub.addListener(b.l);
+  await hub.settled();
   assert.deepEqual(sub.channels, ["driver:location:d1"]);
   sub.emit("message", "driver:location:d1", JSON.stringify({ driverId: "d1", lat: 18, lon: 121, ts: 7 }));
   assert.deepEqual(a.locations, [{ lat: 18, lon: 121, ts: 7 }]);
-  await hub.setWatchedDriver("d2");
+  offA();
+  await hub.settled();
+  assert.deepEqual(sub.channels, ["driver:location:d1"], "still watched by the other stream");
+  await hub.setListenerDriver(b.l, "d2");
   assert.deepEqual(sub.channels, ["driver:location:d2"]);
+  offB();
+  await hub.settled();
+  assert.deepEqual(sub.channels, []);
 });
 
 test("removing a listener leaves nothing behind", () => {

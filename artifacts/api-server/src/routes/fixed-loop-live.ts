@@ -12,6 +12,7 @@ import { logger } from "../lib/logger";
  *
  *   event: location  data: { lat, lon, ts, source }  vehicle moved
  *   event: changed   data: { runId }                 refetch; the stream carries no seat data
+ *   event: ready     data: {}                        set up and live
  *   event: ping      data: {}                        keep-alive
  *   event: end       data: { reason }                closing; client reconnects with a new ticket
  */
@@ -28,6 +29,15 @@ router.post("/fixed-loop/stream/ticket", requireAuth, async (req, res): Promise<
 });
 
 router.get("/fixed-loop/stream", async (req, res): Promise<void> => {
+  // Registered before any await: a client that leaves during setup must not
+  // leave a listener and timers behind.
+  let closed = false;
+  let teardown: (() => void) | null = null;
+  req.on("close", () => {
+    closed = true;
+    teardown?.();
+  });
+
   const ticket = String(req.query.ticket ?? "");
   if (!ticket) {
     res.status(401).json({ error: "Missing ticket" });
@@ -38,9 +48,10 @@ router.get("/fixed-loop/stream", async (req, res): Promise<void> => {
     const [user] = await db.select({ isActive: usersTable.isActive }).from(usersTable).where(eq(usersTable.id, userId));
     if (!user?.isActive) throw new Error("inactive");
   } catch {
-    res.status(401).json({ error: "Unauthorized" });
+    if (!closed) res.status(401).json({ error: "Unauthorized" });
     return;
   }
+  if (closed) return;
 
   res.writeHead(200, {
     "Content-Type": "text/event-stream",
@@ -50,7 +61,6 @@ router.get("/fixed-loop/stream", async (req, res): Promise<void> => {
   });
   res.write(": connected\n\n");
 
-  let closed = false;
   const send = (event: string, data: unknown) => {
     if (closed) return;
     res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -58,6 +68,7 @@ router.get("/fixed-loop/stream", async (req, res): Promise<void> => {
 
   let row: Awaited<ReturnType<typeof loadService>> | null = null;
   try { row = await loadService(); } catch (err) { logger.warn({ err }, "fixed-loop stream service lookup failed"); }
+  if (closed) return;
   if (!row || !published(row)) {
     send("end", { reason: "no_service" });
     res.end();
@@ -85,22 +96,26 @@ router.get("/fixed-loop/stream", async (req, res): Promise<void> => {
   };
   const removeListener = hub.addListener(listener);
 
+  const end = (reason: string) => {
+    send("end", { reason });
+    teardown?.();
+    res.end();
+  };
+
   let checking = false;
   const recheck = async () => {
     if (closed || checking) return;
     checking = true;
     try {
       const current = await loadService();
-      if (!published(current) || !current || current.service.id !== listener.serviceId) {
-        send("end", { reason: "no_service" });
-        cleanup();
-        res.end();
+      if (closed) return;
+      if (!current || !published(current) || current.service.id !== listener.serviceId) {
+        end("no_service");
         return;
       }
       if (current.driverId !== listener.driverId) {
-        listener.driverId = current.driverId;
         lastTs = 0;
-        await hub.setWatchedDriver(current.driverId);
+        await hub.setListenerDriver(listener, current.driverId);
         send("changed", { runId: 0 });
       }
       const { service } = await serviceResponse();
@@ -117,23 +132,25 @@ router.get("/fixed-loop/stream", async (req, res): Promise<void> => {
 
   const recheckTimer = setInterval(() => void recheck(), RECHECK_MS);
   const heartbeat = setInterval(() => send("ping", {}), HEARTBEAT_MS);
-  const rotate = setTimeout(() => {
-    send("end", { reason: "rotate" });
-    cleanup();
-    res.end();
-  }, MAX_STREAM_MS);
+  const rotate = setTimeout(() => end("rotate"), MAX_STREAM_MS);
 
-  function cleanup() {
-    if (closed) return;
+  let tornDown = false;
+  teardown = () => {
+    if (tornDown) return;
+    tornDown = true;
     closed = true;
     clearInterval(recheckTimer);
     clearInterval(heartbeat);
     clearTimeout(rotate);
     removeListener();
+  };
+  if (closed) {
+    teardown();
+    return;
   }
-  req.on("close", cleanup);
 
-  await hub.setWatchedDriver(row.driverId);
+  // "ready" tells the app the stream is really live (not about to end).
+  send("ready", {});
   await recheck();
 });
 

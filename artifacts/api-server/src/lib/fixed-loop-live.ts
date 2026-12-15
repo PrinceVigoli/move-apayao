@@ -65,10 +65,10 @@ export function parseDriverLocation(message: string, driverId: string): LiveLoca
 
 export class FixedLoopLiveHub {
   private listeners = new Set<HubListener>();
-  private watchedDriver: string | null = null;
+  private subscribedDrivers = new Set<string>();
   private readyPromise: Promise<void>;
-  // Serialises subscription swaps so two streams changing driver at once
-  // can't leave two driver channels (or none) subscribed.
+  // Subscription changes run one at a time and always converge on the set of
+  // drivers that open streams are watching: subscribe on the first, drop on the last.
   private chain: Promise<void> = Promise.resolve();
 
   constructor(private sub: SubscriberLike) {
@@ -100,26 +100,50 @@ export class FixedLoopLiveHub {
     return this.readyPromise;
   }
 
+  /** Resolves once driver subscriptions match the current listeners. */
+  settled(): Promise<void> {
+    return this.chain;
+  }
+
   addListener(listener: HubListener): () => void {
     this.listeners.add(listener);
+    void this.sync();
     return () => {
-      this.listeners.delete(listener);
+      if (this.listeners.delete(listener)) void this.sync();
     };
+  }
+
+  /** Point an open stream at another driver (the loop was reassigned). */
+  setListenerDriver(listener: HubListener, driverId: string | null): Promise<void> {
+    listener.driverId = driverId;
+    return this.sync();
   }
 
   listenerCount(): number {
     return this.listeners.size;
   }
 
-  setWatchedDriver(driverId: string | null): Promise<void> {
+  private sync(): Promise<void> {
     this.chain = this.chain.then(async () => {
-      if (driverId === this.watchedDriver) return;
-      try {
-        if (this.watchedDriver) await this.sub.unsubscribe(`${DRIVER_PREFIX}${this.watchedDriver}`);
-        if (driverId) await this.sub.subscribe(`${DRIVER_PREFIX}${driverId}`);
-        this.watchedDriver = driverId;
-      } catch (err) {
-        logger.warn({ err }, "fixed-loop live driver subscribe failed");
+      const wanted = new Set<string>();
+      for (const l of this.listeners) if (l.driverId) wanted.add(l.driverId);
+      for (const id of [...this.subscribedDrivers]) {
+        if (wanted.has(id)) continue;
+        try {
+          await this.sub.unsubscribe(`${DRIVER_PREFIX}${id}`);
+          this.subscribedDrivers.delete(id);
+        } catch (err) {
+          logger.warn({ err }, "fixed-loop live driver unsubscribe failed");
+        }
+      }
+      for (const id of wanted) {
+        if (this.subscribedDrivers.has(id)) continue;
+        try {
+          await this.sub.subscribe(`${DRIVER_PREFIX}${id}`);
+          this.subscribedDrivers.add(id);
+        } catch (err) {
+          logger.warn({ err }, "fixed-loop live driver subscribe failed");
+        }
       }
     });
     return this.chain;
