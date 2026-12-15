@@ -489,3 +489,40 @@ These constraints are added for tasks 11–12:
 - [ ] Step 1: Implement the above.
 - [ ] Step 2: Run `pnpm -w run typecheck:libs`, `pnpm --filter @workspace/mobile run typecheck` and `pnpm --filter @workspace/driver run typecheck`. Expected: exit 0.
 - [ ] Step 3: Commit with the message "feat(apps): separate consent checkboxes and re-consent on policy updates".
+
+---
+
+## Part 6: Offline Google Maps setup in driver onboarding (added 2026-12-15, user: "add the google maps offline step to driver onboarding")
+
+Why: phone signal is unreliable in rural Apayao. The driver apps hand navigation to Google Maps (charging-station Directions, pickups), and Google Maps works with no signal if the driver has saved the area as an offline map. Google's terms don't let our app download Google tiles itself, so we guide the driver to do it in Google Maps.
+
+These constraints are added for Task 13:
+- **One-time setup card in both driver variants.** It is shown once, after sign-in, on the first Home/Runs screen the driver reaches. It is never shown while the wrong-app or re-consent gate is up.
+  - It is a dismissible modal sheet, not a blocking gate.
+  - AsyncStorage key: `moveapayao.offlineMapSetup`. Value `"done"` or `"later:<ISO time>"`. "Remind me later" shows it again after 3 days.
+- **Copy (verbatim):**
+  - Title: "Save the Apayao map for offline use"
+  - Intro: "Signal drops in many parts of Apayao. Save the map in Google Maps once, on Wi-Fi, so directions keep working without signal."
+  - Steps:
+    1. "Connect to Wi-Fi."
+    2. "Tap Open Google Maps below."
+    3. "In Google Maps, tap your profile picture, then Offline maps, then Select your own map."
+    4. "Move the box so it covers Pudtol, Luna and the places you drive to, then tap Download."
+  - Note: "Keep Auto-update on in Offline maps settings so the saved map stays current."
+  - Buttons:
+    - "Open Google Maps" opens `https://www.google.com/maps/@18.29,121.36,11z`. It does not mark the setup done.
+    - "I've saved the map" marks it done.
+    - "Remind me later" sets the reminder.
+- **Permanent entry:** a "Offline map" row in the Profile tab (both variants) opens the same sheet at any time.
+- **Data:** nothing is sent to the server. This is device-only.
+
+### Task 13: Driver app — offline map setup sheet
+
+**Files:**
+- Create: `artifacts/driver/components/OfflineMapSetupSheet.tsx`. It contains the sheet plus the hook `useOfflineMapPrompt()`, which returns `{ visible, open, markDone, remindLater }`.
+- Modify: `artifacts/driver/app/(tabs)/index.tsx` to show the sheet once.
+- Modify: `artifacts/driver/app/(tabs)/profile.tsx` to add the "Offline map" row.
+
+- [ ] Step 1: Implement the above. Put the "should show" decision in a small pure function (stored value, now), so it is easy to reason about: show if no value, or if a "later" value is at least 3 days old.
+- [ ] Step 2: Run `pnpm -w run typecheck:libs` and `pnpm --filter @workspace/driver run typecheck`. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(driver): offline Google Maps setup prompt".
