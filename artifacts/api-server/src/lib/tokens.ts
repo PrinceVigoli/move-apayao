@@ -95,6 +95,29 @@ export async function verifyTrackingTicket(
   return { userId: payload.sub, tripId: payload.tripId };
 }
 
+/** Two-minute ticket for the e-jeep live stream (EventSource can't send headers). */
+export async function signFixedLoopTicket(userId: string): Promise<string> {
+  return new SignJWT({ type: "fixed-loop-live" })
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject(userId)
+    .setIssuer(ISSUER)
+    .setAudience("fixed-loop-live")
+    .setIssuedAt()
+    .setExpirationTime("2m")
+    .sign(getSecret());
+}
+
+export async function verifyFixedLoopTicket(token: string): Promise<{ userId: string }> {
+  const { payload } = await jwtVerify(token, getSecret(), {
+    issuer: ISSUER,
+    audience: "fixed-loop-live",
+  });
+  if (payload.type !== "fixed-loop-live" || typeof payload.sub !== "string") {
+    throw new Error("Malformed fixed-loop ticket");
+  }
+  return { userId: payload.sub };
+}
+
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }

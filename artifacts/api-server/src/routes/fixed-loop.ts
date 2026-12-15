@@ -8,6 +8,7 @@ import { z } from "zod";
 import { allocate, availablePlaces, ensureRuns, FixedLoopError, getRun, loadService, lockRun, published, releaseReservation, requireOperator, reservationsForRun, runResponse, serviceResponse, ticketResponse } from "../lib/fixed-loop";
 import { manilaDate } from "../lib/fixed-loop-schedule";
 import { sendPushToUser } from "../lib/push";
+import { publishFixedLoopChange } from "../lib/fixed-loop-live";
 
 const router: IRouter = Router();
 // Inventory, vehicle location and tickets must be refreshed from the server.
@@ -55,10 +56,12 @@ router.get("/fixed-loop/runs/:id/availability", requireAuth, safe(async (req, re
 router.post("/fixed-loop/reservations", requireAuth, requireRole("passenger"), sensitiveActionLimiter, safe(async (req, res) => {
   const body = BookingBody.safeParse(req.body);
   if (!body.success) throw new FixedLoopError(400, body.error.issues[0]?.message ?? "Invalid reservation.");
-  const reservation = await db.transaction(async tx => {
+  const { reservation, serviceId } = await db.transaction(async tx => {
     const run = await lockRun(tx, body.data.runId);
-    return allocate(tx, run, req.user.id, body.data, "app");
+    return { reservation: await allocate(tx, run, req.user.id, body.data, "app"), serviceId: run.serviceId };
   });
+  // Published only after the commit, so a refetch can never see the old seats.
+  void publishFixedLoopChange(serviceId, body.data.runId);
   res.status(201).json({ reservation });
 }));
 
@@ -94,9 +97,10 @@ router.post("/fixed-loop/reservations/:id/cancel", requireAuth, safe(async (req,
       await tx.insert(auditLogsTable).values({ actorUserId: req.user.id, action: "fixed_loop.cancelled", metadata: { reservationId: id, runId: run.id } });
     }
     const allocations = await tx.select().from(places).where(eq(places.reservationId, id));
-    return ticketResponse({ ...reservation, status: "cancelled" }, run, allocations);
+    return { ticket: ticketResponse({ ...reservation, status: "cancelled" }, run, allocations), serviceId: run.serviceId, runId: run.id };
   });
-  res.json({ reservation: result });
+  void publishFixedLoopChange(result.serviceId, result.runId);
+  res.json({ reservation: result.ticket });
 }));
 
 router.get("/fixed-loop/operator/runs", requireAuth, requireRole("driver", "admin"), safe(async (req, res) => {
@@ -124,6 +128,7 @@ router.post("/fixed-loop/runs/:id/walk-ins", requireAuth, requireRole("driver", 
     const current = await lockRun(tx, run.id);
     return allocate(tx, current, req.user.id, { ...body.data, pickupIndex: current.currentStopIndex }, "walk_in");
   });
+  void publishFixedLoopChange(run.serviceId, run.id);
   res.status(201).json({ reservation });
 }));
 
@@ -149,6 +154,7 @@ router.post("/fixed-loop/reservations/:id/check-in", requireAuth, requireRole("d
     const allocations = await tx.select().from(places).where(eq(places.reservationId, reservation.id));
     return ticketResponse({ ...reservation, status: body.data.action === "board" ? "boarded" : "no_show" }, current, allocations);
   });
+  void publishFixedLoopChange(run.serviceId, run.id);
   res.json({ reservation: result });
 }));
 
@@ -199,6 +205,7 @@ router.post("/fixed-loop/runs/:id/control", requireAuth, requireRole("driver", "
     await tx.insert(auditLogsTable).values({ actorUserId: req.user.id, action: completed ? "fixed_loop.completed" : "fixed_loop.stop_confirmed", metadata: { runId: current.id, stopIndex: next } });
     return saved!;
   });
+  void publishFixedLoopChange(run.serviceId, run.id);
   for (const userId of new Set(cancelledPassengers)) {
     void sendPushToUser(userId, { title: "E-jeep departure cancelled", body: `${run.unitLabel}: your scheduled departure was cancelled. Open your reservation for details.`, data: { type: "fixed_loop_cancelled", runId: run.id } }).catch(error => req.log.warn({ error }, "Fixed-loop cancellation notification failed"));
   }

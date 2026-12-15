@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import test from "node:test";
+import {
+  FixedLoopLiveHub,
+  fixedLoopChannel,
+  parseDriverLocation,
+  publishFixedLoopChange,
+  type SubscriberLike,
+} from "./fixed-loop-live";
+
+class FakeSub extends EventEmitter implements SubscriberLike {
+  patterns: string[] = [];
+  channels: string[] = [];
+  async psubscribe(...p: string[]) { this.patterns.push(...p); return p.length; }
+  async subscribe(...c: string[]) { this.channels.push(...c); return c.length; }
+  async unsubscribe(...c: string[]) { this.channels = this.channels.filter((x) => !c.includes(x)); return 0; }
+}
+
+const listener = (serviceId: number, driverId: string | null = null) => {
+  const changed: number[] = [];
+  const locations: { lat: number; lon: number; ts: number }[] = [];
+  return {
+    changed, locations,
+    l: { serviceId, driverId, onChanged: (runId: number) => changed.push(runId), onLocation: (loc: { lat: number; lon: number; ts: number }) => locations.push(loc) },
+  };
+};
+
+test("channel name is per service", () => {
+  assert.equal(fixedLoopChannel(3), "fixedloop:updates:3");
+});
+
+test("publish sends the run id on the service channel", async () => {
+  const sent: [string, string][] = [];
+  await publishFixedLoopChange(3, 9, { publish: async (c, m) => { sent.push([c, m]); return 1; } });
+  assert.deepEqual(sent, [["fixedloop:updates:3", '{"runId":9}']]);
+});
+
+test("a failed publish never throws, so a saved booking is not turned into an error", async () => {
+  await assert.doesNotReject(publishFixedLoopChange(3, 9, { publish: async () => { throw new Error("redis down"); } }));
+});
+
+test("driver location parsing rejects bad or foreign messages", () => {
+  assert.equal(parseDriverLocation("not json", "d1"), null);
+  assert.equal(parseDriverLocation(JSON.stringify({ driverId: "d1", lat: "18", lon: 121, ts: 1 }), "d1"), null);
+  assert.equal(parseDriverLocation(JSON.stringify({ driverId: "d2", lat: 18, lon: 121, ts: 1 }), "d1"), null);
+  assert.deepEqual(parseDriverLocation(JSON.stringify({ driverId: "d1", lat: 18.3, lon: 121.4, ts: 5 }), "d1"), { lat: 18.3, lon: 121.4, ts: 5 });
+});
+
+test("hub delivers change signals only to listeners of that service", async () => {
+  const sub = new FakeSub();
+  const hub = new FixedLoopLiveHub(sub);
+  const a = listener(3);
+  const b = listener(4);
+  hub.addListener(a.l);
+  hub.addListener(b.l);
+  await hub.ready();
+  assert.deepEqual(sub.patterns, ["fixedloop:updates:*"]);
+  sub.emit("pmessage", "fixedloop:updates:*", "fixedloop:updates:3", '{"runId":12}');
+  assert.deepEqual(a.changed, [12]);
+  assert.deepEqual(b.changed, []);
+});
+
+test("hub forwards the watched driver's location and swaps subscriptions", async () => {
+  const sub = new FakeSub();
+  const hub = new FixedLoopLiveHub(sub);
+  const a = listener(3, "d1");
+  hub.addListener(a.l);
+  await hub.setWatchedDriver("d1");
+  assert.deepEqual(sub.channels, ["driver:location:d1"]);
+  sub.emit("message", "driver:location:d1", JSON.stringify({ driverId: "d1", lat: 18, lon: 121, ts: 7 }));
+  assert.deepEqual(a.locations, [{ lat: 18, lon: 121, ts: 7 }]);
+  await hub.setWatchedDriver("d2");
+  assert.deepEqual(sub.channels, ["driver:location:d2"]);
+});
+
+test("removing a listener leaves nothing behind", () => {
+  const hub = new FixedLoopLiveHub(new FakeSub());
+  const off = hub.addListener(listener(3).l);
+  assert.equal(hub.listenerCount(), 1);
+  off();
+  off();
+  assert.equal(hub.listenerCount(), 0);
+});
