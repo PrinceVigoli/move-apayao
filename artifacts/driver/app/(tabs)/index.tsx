@@ -27,8 +27,23 @@ import { getManilaDate, useListFixedLoopOperatorRuns } from "@workspace/api-clie
 import FixedLoopOperatorPanel from "@/components/FixedLoopOperatorPanel";
 import { Button } from "@/components/ui/Button";
 import { APP_VARIANT } from "@/lib/app-variant";
+import { OfflineMapSetupSheet, useOfflineMapPrompt } from "@/components/OfflineMapSetupSheet";
 
 export default function DriveScreen() {
+  const offlineMap = useOfflineMapPrompt();
+  return (
+    <>
+      <DriveContent />
+      <OfflineMapSetupSheet
+        visible={offlineMap.visible}
+        onDone={offlineMap.markDone}
+        onLater={offlineMap.remindLater}
+      />
+    </>
+  );
+}
+
+function DriveContent() {
   const colors = useColors();
   const profile = useGetProfile();
   const isEjeep = APP_VARIANT === "ejeep";

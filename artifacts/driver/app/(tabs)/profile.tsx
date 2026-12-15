@@ -18,6 +18,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { useRouter } from "expo-router";
 import { openLegalDocument, openSupportEmail } from "@/lib/legal";
+import { OfflineMapSetupSheet, useOfflineMapPrompt } from "@/components/OfflineMapSetupSheet";
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
@@ -25,6 +26,7 @@ export default function ProfileScreen() {
   const { signOut } = useAuth();
   const router = useRouter();
   const { isOnline, goOffline } = useDriverStatus();
+  const offlineMap = useOfflineMapPrompt({ autoShow: false });
 
   const { data, isLoading } = useGetProfile({
     query: { queryKey: ["profile"] },
@@ -180,6 +182,21 @@ export default function ProfileScreen() {
         </Text>
         <Card style={styles.legalCard}>
           <Pressable
+            onPress={offlineMap.open}
+            accessibilityRole="button"
+            style={[styles.legalRow, { borderBottomColor: colors.border }]}
+          >
+            <Feather name="map" size={18} color={colors.primaryStrong} />
+            <Text style={[styles.manageText, { color: colors.foreground }]}>
+              Offline map
+            </Text>
+            <Feather
+              name="chevron-right"
+              size={17}
+              color={colors.mutedForeground}
+            />
+          </Pressable>
+          <Pressable
             onPress={() => openLegalDocument("terms")}
             style={[styles.legalRow, { borderBottomColor: colors.border }]}
           >
@@ -226,6 +243,12 @@ export default function ProfileScreen() {
             />
           </Pressable>
         </Card>
+
+        <OfflineMapSetupSheet
+          visible={offlineMap.visible}
+          onDone={offlineMap.markDone}
+          onLater={offlineMap.remindLater}
+        />
 
         <Button
           title="Sign Out"
