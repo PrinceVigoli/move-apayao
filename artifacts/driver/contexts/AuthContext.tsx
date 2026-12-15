@@ -5,7 +5,9 @@ import React, {
   useMemo,
   useState,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { setAuthTokenGetter } from "@workspace/api-client-react";
+import { clearPersistedCache } from "@/lib/query-persist";
 import {
   getAccessToken,
   loadStoredSession,
@@ -46,6 +48,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [authed, setAuthed] = useState(false);
+  const queryClient = useQueryClient();
 
   // Bridge the generated API client to our token store. Called once; the
   // getter refreshes on demand, so hooks never deal with expiry themselves.
@@ -72,7 +75,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  useEffect(() => onSessionChange(() => setAuthed(hasSession())), []);
+  useEffect(
+    () =>
+      onSessionChange(() => {
+        const signedIn = hasSession();
+        setAuthed(signedIn);
+        // Sign-out or session death (e.g. a revoked refresh token): one
+        // account's saved data must never be shown to the next one.
+        if (!signedIn) {
+          queryClient.clear();
+          void clearPersistedCache().catch(() => undefined);
+        }
+      }),
+    [queryClient],
+  );
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -110,11 +126,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       sendPasswordReset: requestPasswordReset,
       async signOut() {
         await apiSignOut();
+        // Clear both the in-memory cache and the copy saved on the device.
+        queryClient.clear();
+        await clearPersistedCache().catch(() => undefined);
         setUser(null);
         setAuthed(false);
       },
     }),
-    [user, isLoading, authed],
+    [user, isLoading, authed, queryClient],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

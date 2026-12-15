@@ -27,6 +27,7 @@ import { getManilaDate, useListFixedLoopOperatorRuns } from "@workspace/api-clie
 import FixedLoopOperatorPanel from "@/components/FixedLoopOperatorPanel";
 import { Button } from "@/components/ui/Button";
 import { APP_VARIANT } from "@/lib/app-variant";
+import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
 import { OfflineMapSetupSheet, useOfflineMapPrompt } from "@/components/OfflineMapSetupSheet";
 
 export default function DriveScreen() {
@@ -74,7 +75,10 @@ function OnDemandDriveScreen() {
     { limit: 10 },
     {
       query: {
-        queryKey: getListTripsQueryKey({ limit: 10 }),
+        // This poll is how trip offers ("matched" trips) reach the driver, so
+        // it is tagged live and never saved to the device. The tag keeps the
+        // key prefix, so invalidating the trips list still reaches it.
+        queryKey: [...getListTripsQueryKey({ limit: 10 }), LIVE_QUERY_TAG],
         refetchInterval: isOnline ? 5000 : false,
         enabled: isOnline,
       },

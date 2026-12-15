@@ -32,6 +32,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import * as Haptics from "expo-haptics";
+import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 
 function navigateTo(lat: number, lon: number, label: string) {
   const q = encodeURIComponent(label);
@@ -120,7 +121,7 @@ export default function DriverTripScreen() {
         onError: (e: any) =>
           Alert.alert(
             "Could not accept",
-            e?.response?.data?.error ?? "Trip no longer available.",
+            offlineAwareErrorMessage(e, "Trip no longer available."),
           ),
       },
     );
@@ -138,7 +139,7 @@ export default function DriverTripScreen() {
           onError: (e: any) =>
             Alert.alert(
               "Could not decline",
-              e?.response?.data?.error ?? "Try again.",
+              offlineAwareErrorMessage(e, "Try again."),
             ),
         },
       );
@@ -159,7 +160,7 @@ export default function DriverTripScreen() {
       {
         onSuccess: invalidate,
         onError: (e: any) =>
-          Alert.alert("Could not confirm arrival", e?.response?.data?.error ?? "Try again."),
+          Alert.alert("Could not confirm arrival", offlineAwareErrorMessage(e, "Try again.")),
       },
     );
   };
@@ -176,7 +177,7 @@ export default function DriverTripScreen() {
           invalidate();
         },
         onError: (e: any) =>
-          Alert.alert("Could not start trip", e?.response?.data?.error ?? "Check the PIN."),
+          Alert.alert("Could not start trip", offlineAwareErrorMessage(e, "Check the PIN.")),
       },
     );
   };
@@ -203,7 +204,7 @@ export default function DriverTripScreen() {
                   setRateVisible(true);
                 },
                 onError: (e: any) => {
-                  const msg = e?.response?.data?.error ?? "Could not complete the trip.";
+                  const msg = offlineAwareErrorMessage(e, "Could not complete the trip.");
                   Alert.alert("Could not complete", msg);
                 },
               },
@@ -225,7 +226,7 @@ export default function DriverTripScreen() {
           router.back();
         },
         onError: (e: any) =>
-          Alert.alert("Could not submit rating", e?.response?.data?.error ?? "Try again."),
+          Alert.alert("Could not submit rating", offlineAwareErrorMessage(e, "Try again.")),
       },
     );
   };

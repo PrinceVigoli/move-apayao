@@ -21,6 +21,7 @@ import {
   stopBackgroundLocation,
 } from "@/lib/location-task";
 import { flushLocationQueue } from "@/lib/location-queue";
+import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 
 /** Go offline waits at most this long for the queue to upload. */
 const FLUSH_ON_OFFLINE_MAX_MS = 8000;
@@ -170,7 +171,7 @@ export function DriverStatusProvider({
       await updateAvailability
         .mutateAsync({ data: { isAvailable: false } })
         .catch(() => undefined);
-      setError(e instanceof Error ? e.message : "Could not go online.");
+      setError(offlineAwareErrorMessage(e, "Could not go online."));
     } finally {
       setToggling(false);
     }
@@ -195,7 +196,7 @@ export function DriverStatusProvider({
       await AsyncStorage.removeItem(SHIFT_ONLINE_KEY);
       setIsOnline(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not go offline.");
+      setError(offlineAwareErrorMessage(e, "Could not go offline."));
     } finally {
       setToggling(false);
     }

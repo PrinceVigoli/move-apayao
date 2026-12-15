@@ -37,6 +37,7 @@ import { useColors } from "@/hooks/useColors";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { Feather } from "@expo/vector-icons";
 import { Button } from "@/components/ui/Button";
+import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { FixedLoopPlacePicker } from "./FixedLoopPlacePicker";
 import { PassengerPickupMap } from "./PassengerPickupMap";
 
@@ -132,9 +133,7 @@ export default function FixedLoopOperatorPanel({
     refresh();
     Alert.alert(
       "Could not update run",
-      error instanceof Error
-        ? error.message
-        : "Check your connection and retry.",
+      offlineAwareErrorMessage(error, "Check your connection and retry."),
     );
   };
   const act = (action: ControlFixedLoopRunBodyAction) => {

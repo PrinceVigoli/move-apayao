@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { afterEach, describe, it } from "node:test";
+import { shouldPersistQuery, LIVE_QUERY_TAG } from "./query-persist-rules";
+import {
+  OFFLINE_ACTION_MESSAGE,
+  isOfflineState,
+  offlineAwareErrorMessage,
+  setDeviceOffline,
+} from "./offline-errors";
+
+const q = (key: unknown[], status = "success", data?: unknown) => ({
+  queryKey: key,
+  state: { status, data },
+});
+
+describe("shouldPersistQuery", () => {
+  it("persists allowlisted driver queries that succeeded", () => {
+    for (const key of [
+      ["/api/auth/profile"],
+      ["/api/trips", { limit: 50 }],
+      ["/api/trips/12"],
+      ["/api/analytics/earnings", { startDate: "2026-12-15" }],
+      ["/api/fixed-loop/operator/runs", { date: "2026-12-15" }],
+      ["/api/fixed-loop/runs/4/manifest"],
+      ["/api/drivers/charging-stations", { lat: 1 }],
+    ]) {
+      assert.equal(shouldPersistQuery(q(key)), true, JSON.stringify(key));
+    }
+  });
+
+  it("never persists live, wallet, admin or unknown data", () => {
+    for (const key of [
+      ["/api/drivers/me"],
+      ["/api/drivers/nearby", { lat: 1 }],
+      ["/api/drivers/location"],
+      ["/api/fixed-loop/runs/4/availability"],
+      ["/api/fixed-loop/runs/4/passenger-locations"],
+      ["/api/wallet"],
+      ["/api/admin/drivers/applications"],
+      ["/api/admin/charging-stations"],
+      ["/api/passenger/pending-rating"],
+      ["/api/fixed-loop/reservations"],
+      ["nearby-drivers", 1, 2],
+      [],
+    ]) {
+      assert.equal(shouldPersistQuery(q(key)), false, JSON.stringify(key));
+    }
+  });
+
+  it("never persists the live trip-offer poll or a matched (offered) trip", () => {
+    assert.equal(
+      shouldPersistQuery(q(["/api/trips", { limit: 10 }, LIVE_QUERY_TAG])),
+      false,
+    );
+    assert.equal(
+      shouldPersistQuery(q(["/api/trips/9"], "success", { id: 9, status: "matched" })),
+      false,
+    );
+    assert.equal(
+      shouldPersistQuery(q(["/api/trips/9"], "success", { id: 9, status: "completed" })),
+      true,
+    );
+  });
+
+  it("does not persist queries that are not successful", () => {
+    assert.equal(shouldPersistQuery(q(["/api/trips"], "error")), false);
+    assert.equal(shouldPersistQuery(q(["/api/trips"], "pending")), false);
+  });
+});
+
+describe("isOfflineState", () => {
+  it("is offline when not connected or internet unreachable", () => {
+    assert.equal(isOfflineState({ isConnected: false, isInternetReachable: null }), true);
+    assert.equal(isOfflineState({ isConnected: true, isInternetReachable: false }), true);
+  });
+  it("treats null reachability as online", () => {
+    assert.equal(isOfflineState({ isConnected: true, isInternetReachable: null }), false);
+    assert.equal(isOfflineState({ isConnected: null, isInternetReachable: null }), false);
+    assert.equal(isOfflineState({ isConnected: true, isInternetReachable: true }), false);
+  });
+});
+
+describe("offlineAwareErrorMessage", () => {
+  afterEach(() => setDeviceOffline(false));
+
+  it("returns the offline text while the device is offline", () => {
+    setDeviceOffline(true);
+    assert.equal(offlineAwareErrorMessage(new Error("HTTP 500")), OFFLINE_ACTION_MESSAGE);
+  });
+
+  it("returns the offline text for a failed fetch even if NetInfo is unsure", () => {
+    assert.equal(
+      offlineAwareErrorMessage(new TypeError("Network request failed")),
+      OFFLINE_ACTION_MESSAGE,
+    );
+  });
+
+  it("passes server messages through when online", () => {
+    assert.equal(
+      offlineAwareErrorMessage({ data: { error: "Trip no longer available" } }),
+      "Trip no longer available",
+    );
+    assert.equal(
+      offlineAwareErrorMessage({ response: { data: { error: "Wrong PIN" } } }),
+      "Wrong PIN",
+    );
+    assert.equal(offlineAwareErrorMessage(new Error("Boom")), "Boom");
+  });
+
+  it("falls back when there is nothing to say", () => {
+    assert.equal(offlineAwareErrorMessage(null, "Try later"), "Try later");
+    assert.equal(offlineAwareErrorMessage(undefined), "Please try again.");
+  });
+});

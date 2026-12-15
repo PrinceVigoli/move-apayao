@@ -1,6 +1,7 @@
 import React, { useEffect } from "react";
 import { View, ActivityIndicator } from "react-native";
-import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -27,13 +28,35 @@ import { usePushNotifications } from "@/hooks/usePushNotifications";
 // Registering the background location task must happen at module load, before
 // any call to start location updates. Importing for side effects only.
 import "@/lib/location-task";
+import { OfflineBanner, useOfflineBannerStatus } from "@/components/OfflineBanner";
+import { startNetworkMonitoring } from "@/lib/network";
+import {
+  CACHE_BUSTER,
+  CACHE_MAX_AGE_MS,
+  queryPersister,
+  shouldPersistQuery,
+} from "@/lib/query-persist";
 
 setBaseUrl(API_BASE_URL);
 setDefaultHeaders(appHeaders());
 
 SplashScreen.preventAutoHideAsync();
 
-const queryClient = new QueryClient();
+// Pause queries while offline, refetch when signal returns, and flush the
+// queued location points on reconnect.
+startNetworkMonitoring();
+
+// gcTime matches the persisted maxAge so restored entries are not collected
+// right after they load. Cleared on sign-out and session death (AuthProvider).
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { gcTime: CACHE_MAX_AGE_MS },
+    // Offline, a mutation must fail (so the offline message shows) instead of
+    // pausing and firing later on reconnect, which could accept or complete a
+    // trip, or start or stop a run, long after the driver gave up on it.
+    mutations: { networkMode: "always" },
+  },
+});
 
 function useAuthGuard() {
   const { isAuthenticated, isLoading } = useAuth();
@@ -54,16 +77,20 @@ function useAuthGuard() {
 function RootLayoutNav() {
   const { isLoading, isAuthenticated, signOut } = useAuth();
   const colors = useColors();
-  const queryClient = useQueryClient();
+  const segments = useSegments();
+  const inAuthGroup = segments[0] === "(auth)";
   const { wrongApp } = useWrongApp();
   useAuthGuard();
   usePushNotifications(isAuthenticated);
+  const bannerStatus = useOfflineBannerStatus();
+  // Only on normal app screens: the wrong-app gate returns before this is
+  // rendered, and the auth screens show their own error messages.
+  const showBanner =
+    isAuthenticated && !inAuthGroup && bannerStatus !== "hidden";
 
-  // Drop cached data on sign-out so one account's profile or wrong-app error
-  // can never show for the next account.
-  useEffect(() => {
-    if (!isAuthenticated) queryClient.clear();
-  }, [isAuthenticated, queryClient]);
+  // The cache is cleared on sign-out and session death in AuthProvider. It is
+  // deliberately not cleared here: while the session loads, isAuthenticated is
+  // false and clearing would wipe the saved cache that was just restored.
 
   if (isLoading) {
     return (
@@ -84,12 +111,16 @@ function RootLayoutNav() {
 
   return (
     <FixedLoopLiveProvider enabled={isAuthenticated && APP_VARIANT === "ejeep"}>
+    <View style={{ flex: 1 }}>
     <Stack screenOptions={{ headerBackTitle: "Back", headerShown: false }}>
       <Stack.Screen name="(auth)" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="trip/[id]" options={{ headerShown: false }} />
       <Stack.Screen name="account" options={{ headerShown: false }} />
     </Stack>
+    {/* Overlay below the status bar; it never changes any screen's layout. */}
+    {showBanner && <OfflineBanner status={bannerStatus} />}
+    </View>
     </FixedLoopLiveProvider>
   );
 }
@@ -113,7 +144,19 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ErrorBoundary>
-        <QueryClientProvider client={queryClient}>
+        <PersistQueryClientProvider
+          client={queryClient}
+          persistOptions={{
+            persister: queryPersister,
+            maxAge: CACHE_MAX_AGE_MS,
+            buster: CACHE_BUSTER,
+            dehydrateOptions: {
+              shouldDehydrateQuery: shouldPersistQuery,
+              // Never save mutations: they carry trip and run actions.
+              shouldDehydrateMutation: () => false,
+            },
+          }}
+        >
           <GestureHandlerRootView style={{ flex: 1 }}>
             <KeyboardProvider>
               <AuthProvider>
@@ -123,7 +166,7 @@ export default function RootLayout() {
               </AuthProvider>
             </KeyboardProvider>
           </GestureHandlerRootView>
-        </QueryClientProvider>
+        </PersistQueryClientProvider>
       </ErrorBoundary>
     </SafeAreaProvider>
   );
