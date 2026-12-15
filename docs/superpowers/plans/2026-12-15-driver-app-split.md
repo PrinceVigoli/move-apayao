@@ -1738,40 +1738,64 @@ These constraints are added for tasks 60–63:
 
 ---
 
-## Part 25: Driver turn-by-turn navigation via Google Maps (added 2026-12-15, user: "also add the driver navigation turn-by-turn"; chose: open Google Maps navigation)
+## Part 25: In-app turn-by-turn navigation for drivers, on our OSRM (added 2026-12-15, user: "also add the driver navigation turn-by-turn", then "can we not do it in move driver app itself?"; chose: our OSRM server)
 
-**Today:** the driver trip screen already has a basic hand-off (`artifacts/driver/app/trip/[id].tsx:41-46`, `google.navigation:q=` on Android and a web directions URL otherwise). It always points at one spot, isn't phase-aware, and nothing brings the driver back to MOVE. Drivers already save an offline Apayao map in Google Maps during onboarding (Part 6), so Google navigation works without signal.
+**Today:** the Trike trip screen hands off to Google Maps (`artifacts/driver/app/trip/[id].tsx:41-46`), and nothing brings the driver back. The OSRM server comes from Part 24 (Tasks 60–61) and must exist first.
 
-**Decision:** turn-by-turn, voice, traffic and rerouting all come from the **Google Maps app**. MOVE stays the source of truth for trip state, and keeps tracking in the background while Google Maps is in front. There is no in-app turn-by-turn in v1.
+**Decision:** turn-by-turn runs **inside the MOVE Trike Driver app** and uses our own OSRM. It costs nothing per trip. The route for each leg is downloaded when the leg starts, so guidance keeps working through dead zones; rerouting needs signal. The old Google hand-off stays only as an error fallback: when no route can be fetched, the app shows "Navigation unavailable. Open Google Maps instead?". E-Jeep is excluded, because its loop is fixed.
 
-These constraints are added for task 64 (Trike Driver app; E-Jeep is excluded because its loop is fixed and drivers know it):
-- **Phase-aware destination:** use `lib/navigation.ts` with a pure `navigationTarget(trip)`:
-  - `accepted` → the pickup;
-  - `arrived` → none (the button is hidden; the driver is at the pickup);
-  - `in_progress` → the drop-off;
-  - any other status → none.
-  - Coordinates come from the trip, never from a cached list item (rule 16).
-  - The pickup uses the passenger's pin, `pickupLat/Lon` (Part 24). The pickup address text shows on the trip card, not in the URL.
-- **Hand-off URLs:** a pure `navigationUrls(target, platform)` returns them in order.
-  - **Android:** `google.navigation:q=<lat>,<lon>&mode=d`, falling back to `https://www.google.com/maps/dir/?api=1&destination=<lat>,<lon>&travelmode=driving&dir_action=navigate`.
-  - **iOS:** `comgooglemaps://?daddr=<lat>,<lon>&directionsmode=driving`, falling back to the same https URL. Add `comgooglemaps` to `LSApplicationQueriesSchemes`.
-  - Coordinates use 6 decimals.
-  - If Google Maps isn't installed, the https URL opens the browser or another maps app.
-- **UI:**
-  - The big primary button reads **"Navigate to pickup"** while accepted and **"Navigate to drop-off"** while in progress.
-  - **Optional auto-launch:** a Profile setting "Open navigation automatically", default **off**. When it is on, Google Maps opens right after Accept and right after Start trip.
-  - The first time a driver uses it, a tip says: "Tricycles may not be allowed on national highways. Follow local rules — Google may suggest highway routes." This wording needs project and LGU confirmation, and is flagged in the report.
-- **Staying in touch while Google Maps is in front:**
-  - The location task's Android foreground-service notification text tracks the trip: "MOVE: On the way to pickup" / "MOVE: Trip in progress — tap to return". Tapping it deep-links to `trip/<id>`.
-  - Trip changes (passenger cancelled, new message) already arrive by push. Confirm they use a high-priority channel with sound, so they show over Google Maps. New **offers** must too, because their TTL is 20–30 s.
-  - **Arrival nudge:** when the trip is `accepted` and the latest fresh, accuracy-filtered fix is within **75 m** of the pickup, the app posts one local notification, "You're near the pickup — tap to mark Arrived". The tap opens the trip screen. It **never** marks Arrived automatically (cross-cutting rule 13).
-  - Use the same nudge "Near the drop-off — tap to complete" within 75 m of the drop-off when `in_progress`.
-  - De-duplicate with a pure `shouldNudge(trip, fix, alreadyNudged)`, keyed by trip id and phase, and persisted for the trip's life.
-- **No server changes**, and no navigation data is sent to MOVE servers.
+These constraints are added for tasks 64–65:
+- **Server route proxy.** The driver app never calls OSRM directly, because OSRM is on the private network.
+  - `GET /drivers/me/navigation/route?tripId=&fromLat=&fromLon=`, for the trip's own driver only, while it is `accepted` (destination = pickup) or `in_progress` (destination = drop-off). Any other status returns 409.
+  - **The server picks the destination from the trip, never from the client.**
+  - It calls `${OSRM_URL}/route/v1/driving/{from};{to}?steps=true&overview=full&geometries=polyline6&annotations=distance,duration&continue_straight=default`.
+  - It returns `{ leg: 'to_pickup'|'to_dropoff', destination, distanceM, durationS, polyline, steps: [{ maneuver: { type, modifier, location, bearingAfter }, distanceM, durationS, name, ref, instruction }] }`.
+  - `instruction` is generated server-side by a pure `stepInstruction(step)` in English. Examples:
+    - "Turn left", "Turn left onto Rizal St." (the name is used only when present; most Apayao roads have none in OSM);
+    - "Keep right";
+    - "At the roundabout, take the 2nd exit";
+    - "Make a U-turn";
+    - "Continue for 1.2 km";
+    - "You have arrived at the pickup" / "… at the drop-off".
+  - Rate limit: 30 a minute per driver. Responses are `Cache-Control: no-store`.
+  - When `OSRM_URL` is unset or OSRM fails or times out (5 s), it returns 503 `{ code: "NAV_UNAVAILABLE" }`.
+  - No audit row per call (it's frequent). Errors are logged.
+- **Driver app navigation screen** (`app/trip/[id]/navigate.tsx`, opened by "Navigate to pickup" or "Navigate to drop-off" on the trip screen):
+  - **Layout:** a street-level map (Part 24 zoom), heading-up, following the driver, with the route line. A top banner shows the maneuver arrow icon, the distance to the next maneuver ("200 m") and the instruction. A bottom bar shows the remaining distance and ETA, plus a "Trip" button back to the trip screen with its actions. Recentre appears when the driver pans.
+  - **Progress:** a pure `navProgress(route, fix)` snaps the fix to the polyline and returns `{ stepIndex, distanceToManeuverM, remainingM, offRouteM }`. It uses only fresh fixes with accuracy ≤ 30 m (lower-quality fixes keep the previous state).
+  - **Voice:** `expo-speech`, installed with `npx expo install`. Prompts:
+    - at the start;
+    - about 300 m before a maneuver ("In 300 metres, turn left");
+    - about 50 m before it ("Turn left");
+    - and on arrival.
+    - Each prompt is spoken once per step (pure `voicePrompt(prev, next)`).
+    - **Language:** English by default. Filipino (`fil-PH`) only if the device has a voice for it and the driver picks it in Profile ("Navigation voice: English / Filipino"). Filipino instruction strings live in the same pure module and need a native speaker's review (flag in the report).
+    - A mute toggle sits on the screen.
+  - **Off route:** off route means `offRouteM > 50` for **3 consecutive good fixes**, or for 10 s. The app then fetches a new route from the current position.
+    - Reroutes are single-flight, at most one every 15 s.
+    - Offline, it shows "Off route — reconnect to reroute" and keeps showing distance and direction to the destination.
+    - Pure `shouldReroute(state, fix, now)`.
+  - **Leg changes:** when the trip moves to `in_progress` (Start trip), the app fetches the drop-off leg automatically. On `arrived` or `completed` navigation stops. If the trip is cancelled, it stops and shows the cancel notice (Part 23). Trip state always comes from the server, via fresh data (rule 16).
+  - **Arrival nudges:** within **75 m** of the pickup while `accepted`, "You're at the pickup" is spoken and shown, with a "Mark Arrived" button that the driver must tap. The same applies at the drop-off with "Complete trip". Nothing changes state automatically (rule 13). Pure `shouldNudge`, once per phase.
+  - **Screen and background:** `expo-keep-awake` keeps the screen on while navigating. If the app goes to the background, voice guidance pauses (an OS limit), tracking continues, and the foreground-service notification reads "MOVE: Navigating to pickup — tap to return", deep-linking back to the navigation screen.
+  - **Battery and network:** the route is fetched only once per leg and on reroutes. GPS cadence follows Part 24's trip-time `BestForNavigation` plus 10 m.
+  - **Safety:** a first-use tip says "Keep your eyes on the road. Tricycles may not be allowed on national highways — follow local rules." It needs LGU confirmation (flag in the report). There is no typing on the navigation screen.
+- **Offers and messages while navigating:** a new offer can't arrive during an active trip, because the driver is busy. Trip cancellation and passenger messages show as a banner over the navigation screen.
 
-### Task 64: Trike Driver app — phase-aware Google Maps navigation, return path and arrival nudges
-- [ ] Step 1: Write the pure tests for `navigationTarget`, `navigationUrls` (both platforms, with fallback order and 6-decimal formatting) and `shouldNudge` (75 m boundary, stale fix, once per phase).
+### Task 64: Server — navigation route proxy with step instructions
+- [ ] Step 1: Write the pure tests:
+  - `stepInstruction` for each maneuver type and modifier, with and without a name, roundabout exits, and arrive and depart;
+  - the URL builder;
+  - the response mapping from fixture OSRM JSON;
+  - the destination choice by trip status.
 - [ ] Step 2: Run them and confirm they fail.
-- [ ] Step 3: Implement the buttons, the auto-launch setting, the first-use tip, the foreground notification text and deep link, the arrival and drop-off nudges, and the iOS query scheme. Confirm the push channel priority for offers and trip changes.
+- [ ] Step 3: Implement the endpoint, the 503 fallback, the rate limit, and OpenAPI with codegen.
+- [ ] Step 4: Run the api-server tests and typecheck, then `typecheck:libs`. Expected: pass.
+- [ ] Step 5: Commit with the message "feat(api): in-app navigation route proxy on OSRM".
+
+### Task 65: Trike Driver app — in-app turn-by-turn navigation screen
+- [ ] Step 1: Write the pure tests (node:test, `lib/navigation*.ts`) for `navProgress` (snapping, step advance, remaining distance), `voicePrompt` (300 m and 50 m, spoken once), `shouldReroute` (3 fixes or 10 s, the 15 s throttle, offline) and `shouldNudge` (75 m, once per phase, stale fix).
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement the navigation screen, voice with the language setting and mute, reroute, leg switching, nudges, keep-awake, the notification text and deep link, the Google Maps fallback when navigation is unavailable, and the first-use tip.
 - [ ] Step 4: Run `typecheck:libs` and the driver typecheck. Expected: exit 0.
-- [ ] Step 5: Commit with the message "feat(driver): phase-aware Google Maps navigation and arrival nudges".
+- [ ] Step 5: Commit with the message "feat(driver): in-app turn-by-turn navigation".
