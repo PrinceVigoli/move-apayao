@@ -1,0 +1,32 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { REFRESH_GRACE_MS, classifyRefresh } from "./tokens";
+
+const now = new Date("2026-12-15T08:00:00.000Z");
+const ago = (ms: number) => new Date(now.getTime() - ms);
+
+test("an unused refresh token is rotated", () => {
+  assert.equal(classifyRefresh({ revokedAt: null, replacedBy: null }, now), "rotate");
+});
+
+test("a rotated token presented again within the grace window is a lost-response retry", () => {
+  assert.equal(REFRESH_GRACE_MS, 60_000);
+  assert.equal(classifyRefresh({ revokedAt: ago(1_000), replacedBy: "next" }, now), "grace_reissue");
+  assert.equal(classifyRefresh({ revokedAt: ago(60_000), replacedBy: "next" }, now), "grace_reissue");
+  // Another API instance's clock may be slightly ahead.
+  assert.equal(classifyRefresh({ revokedAt: new Date(now.getTime() + 500), replacedBy: "next" }, now), "grace_reissue");
+});
+
+test("a rotated token presented after the grace window is a replay", () => {
+  assert.equal(classifyRefresh({ revokedAt: ago(60_001), replacedBy: "next" }, now), "replay");
+  assert.equal(classifyRefresh({ revokedAt: ago(24 * 60 * 60_000), replacedBy: "next" }, now), "replay");
+});
+
+test("a token revoked without a successor (sign-out, revoke-all) is always a replay", () => {
+  assert.equal(classifyRefresh({ revokedAt: ago(1_000), replacedBy: null }, now), "replay");
+});
+
+test("the grace window is configurable", () => {
+  assert.equal(classifyRefresh({ revokedAt: ago(5_000), replacedBy: "next" }, now, 10_000), "grace_reissue");
+  assert.equal(classifyRefresh({ revokedAt: ago(5_000), replacedBy: "next" }, now, 1_000), "replay");
+});

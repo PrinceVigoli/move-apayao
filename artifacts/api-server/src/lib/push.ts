@@ -1,6 +1,7 @@
 import { eq, inArray } from "drizzle-orm";
 import { db, devicePushTokensTable } from "@workspace/db";
 import { logger } from "./logger";
+import { runExclusive } from "./sweeper-lock";
 
 type PushMessage = {
   title: string;
@@ -11,7 +12,6 @@ type PushMessage = {
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 const EXPO_RECEIPTS_URL = "https://exp.host/--/api/v2/push/getReceipts";
 const RECEIPT_QUEUE_KEY = "move-apayao:push:receipts";
-const RECEIPT_LOCK_KEY = "move-apayao:push:receipt-sweeper-lock";
 const RECEIPT_DELAY_MS = 15 * 60_000;
 
 type PendingReceipt = {
@@ -105,9 +105,6 @@ export async function sendPushToUser(userId: string, message: PushMessage): Prom
 async function checkPendingPushReceipts(): Promise<void> {
   if (!process.env.REDIS_URL) return;
   const redis = (await import("./redis")).getRedis();
-  const lock = await redis.set(RECEIPT_LOCK_KEY, String(process.pid), "EX", 55, "NX");
-  if (lock !== "OK") return;
-
   const encoded = await redis.zrangebyscore(RECEIPT_QUEUE_KEY, 0, Date.now(), "LIMIT", 0, 1000);
   if (encoded.length === 0) return;
   const pending = encoded.flatMap((value) => {
@@ -156,10 +153,16 @@ async function checkPendingPushReceipts(): Promise<void> {
   }
 }
 
-/** Starts one Redis-coordinated receipt checker per deployment. */
+/**
+ * Starts the receipt checker. Every instance runs the timer; the advisory
+ * lock (lib/sweeper-lock.ts) lets only one of them check per pass.
+ */
 export function startPushReceiptSweeper(): void {
   if (!process.env.REDIS_URL) return;
-  const run = () => checkPendingPushReceipts().catch((err) => logger.warn({ err }, "Push receipt check failed"));
+  const run = () =>
+    runExclusive("push-receipts", checkPendingPushReceipts).catch((err) =>
+      logger.warn({ err }, "Push receipt check failed"),
+    );
   const timer = setInterval(run, 60_000);
   timer.unref();
 }

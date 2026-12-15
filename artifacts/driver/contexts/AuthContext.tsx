@@ -63,10 +63,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const stored = await loadStoredSession();
       if (cancelled) return;
       if (stored) {
-        // Validate by actually obtaining a token; an expired or revoked
-        // refresh token resolves to null and we treat that as signed out.
-        const token = await getAccessToken();
-        if (!cancelled) setAuthed(!!token);
+        // Validate by actually obtaining a token. A refused refresh token
+        // (401) clears the session, so hasSession() turns false: signed out.
+        // A refresh that failed for lack of signal (or a server error) keeps
+        // the stored session: the driver stays signed in offline and the
+        // refresh is retried when the network returns (lib/network.ts).
+        await getAccessToken();
+        if (!cancelled) setAuthed(hasSession());
       }
       if (!cancelled) setIsLoading(false);
     })();

@@ -17,7 +17,9 @@ import { logger } from "./logger";
  * stolen token is detectable. If a token that has already been revoked is
  * presented, that means two parties hold it — the legitimate client and an
  * attacker — so every session for that user is killed rather than guessing
- * which one is genuine.
+ * which one is genuine. The one exception is a retry within REFRESH_GRACE_MS
+ * of the rotation whose successor is still unused: that is a lost response,
+ * not theft (see classifyRefresh).
  */
 
 const ACCESS_TOKEN_TTL_SECONDS = 15 * 60; // 15 minutes
@@ -152,6 +154,37 @@ export async function issueSession(
   return { accessToken, refreshToken, expiresIn: ACCESS_TOKEN_TTL_SECONDS };
 }
 
+/**
+ * How long after a rotation the OLD token may be presented again and still be
+ * treated as a lost-response retry rather than theft. A phone in a dead zone
+ * often sends /auth/refresh, the server rotates and commits, and the response
+ * never arrives; the phone then retries with the token it still holds.
+ */
+export const REFRESH_GRACE_MS = 60_000;
+
+export type RefreshClassification = "rotate" | "grace_reissue" | "replay";
+
+/**
+ * What presenting this refresh token means:
+ *  - rotate: it is unused; exchange it as normal.
+ *  - grace_reissue: it was rotated (it has a successor) at most `graceMs` ago,
+ *    so this is a retry after a lost response. Revoke the successor and issue
+ *    a fresh pair; no one is signed out or taken off shift.
+ *  - replay: rotated longer ago, or revoked without a successor (sign-out,
+ *    revoke-all). Treated as theft: every session is revoked.
+ * A revocation stamped slightly in the future (another instance's clock)
+ * counts as within the window.
+ */
+export function classifyRefresh(
+  token: { revokedAt: Date | null; replacedBy: string | null },
+  now: Date,
+  graceMs: number = REFRESH_GRACE_MS,
+): RefreshClassification {
+  if (!token.revokedAt) return "rotate";
+  if (!token.replacedBy) return "replay";
+  return now.getTime() - token.revokedAt.getTime() <= graceMs ? "grace_reissue" : "replay";
+}
+
 export class RefreshTokenError extends Error {
   constructor(message: string, readonly userId?: string) {
     super(message);
@@ -181,20 +214,44 @@ export async function rotateRefreshToken(
 
     if (!row) return { kind: "invalid" as const };
 
-    if (row.revokedAt) {
-      // Return instead of throwing so the revocation commits with the
-      // transaction; throwing here would roll it back.
+    // Return instead of throwing so the revocation commits with the
+    // transaction; throwing here would roll it back.
+    const revokeEverySession = async () => {
       await trx
         .update(refreshTokensTable)
         .set({ revokedAt: new Date() })
         .where(and(eq(refreshTokensTable.userId, row.userId), isNull(refreshTokensTable.revokedAt)));
       return { kind: "replayed" as const, userId: row.userId };
-    }
+    };
+
+    const classification = classifyRefresh(row, new Date());
+    if (classification === "replay") return revokeEverySession();
 
     if (row.expiresAt.getTime() < Date.now()) return { kind: "expired" as const };
 
     const user = await lookupUser(row.userId);
     if (!user || !user.isActive) return { kind: "inactive" as const };
+
+    if (classification === "grace_reissue") {
+      // The successor must still be unused. If the phone already redeemed it,
+      // the response was not lost and this old token is a genuine replay.
+      // Concurrent retries of the same old token are serialised by the row
+      // lock above: each one revokes the successor the previous one minted
+      // and repoints replacedBy, so at most one successor is ever live, and
+      // the window still closes REFRESH_GRACE_MS after the original rotation.
+      const [superseded] = await trx
+        .update(refreshTokensTable)
+        .set({ revokedAt: new Date() })
+        .where(
+          and(
+            eq(refreshTokensTable.tokenHash, row.replacedBy!),
+            eq(refreshTokensTable.userId, row.userId),
+            isNull(refreshTokensTable.revokedAt),
+          ),
+        )
+        .returning({ id: refreshTokensTable.id });
+      if (!superseded) return revokeEverySession();
+    }
 
     const newRaw = randomBytes(REFRESH_TOKEN_BYTES).toString("base64url");
     const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000);
@@ -204,6 +261,15 @@ export async function rotateRefreshToken(
       expiresAt,
       userAgent: userAgent?.slice(0, 200),
     });
+
+    if (classification === "grace_reissue") {
+      // Keep the original revokedAt so the grace window is not extended.
+      await trx
+        .update(refreshTokensTable)
+        .set({ replacedBy: hashToken(newRaw) })
+        .where(eq(refreshTokensTable.id, row.id));
+      return { kind: "reissued" as const, user, newRaw };
+    }
 
     const [claimed] = await trx
       .update(refreshTokensTable)
@@ -219,7 +285,11 @@ export async function rotateRefreshToken(
     logger.warn({ userId: result.userId }, "Refresh token replay detected; revoking all sessions");
     throw new RefreshTokenError("Refresh token already used", result.userId);
   }
-  if (result.kind !== "rotated") {
+  if (result.kind === "reissued") {
+    // Not a sign-out: the driver stays on shift and keeps their other sessions.
+    logger.info({ userId: result.user.id }, "Refresh token retried within the grace window; reissued");
+  }
+  if (result.kind !== "rotated" && result.kind !== "reissued") {
     throw new RefreshTokenError(
       result.kind === "expired" ? "Refresh token expired" : "Invalid refresh token",
     );

@@ -1,15 +1,9 @@
+import { addDays, manilaDate } from "./manila-time";
+
 export const FIXED_LOOP_KEY = "pudtol-luna";
 export const SEATED_CAPACITY = 19;
 export const STANDING_CAPACITY = 10;
 export const BOOKING_DAYS = 7;
-
-export function manilaDate(now = new Date()): string {
-  return new Date(now.getTime() + 8 * 60 * 60_000).toISOString().slice(0, 10);
-}
-
-export function addDays(date: string, days: number): string {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-}
 
 export function validBookingDate(date: string): boolean {
   const today = manilaDate();

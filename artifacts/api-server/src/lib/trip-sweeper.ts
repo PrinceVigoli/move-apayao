@@ -7,6 +7,7 @@ import { logger } from "./logger";
 import { markDriverAvailable, markDriverUnavailable } from "./driver-availability";
 import { sendPushToUser } from "./push";
 import { getAssignedVehicleId } from "./vehicles";
+import { runExclusive } from "./sweeper-lock";
 
 /**
  * Background sweep that rescues trips stuck in `requested`.
@@ -41,8 +42,19 @@ let timer: NodeJS.Timeout | null = null;
 let running = false;
 
 async function sweepOnce(): Promise<void> {
-  if (running) return; // never overlap sweeps
+  if (running) return; // never overlap sweeps in this process
   running = true;
+  try {
+    // ...nor across API instances: only one instance sweeps per pass.
+    await runExclusive("trip-sweeper", sweepPass);
+  } catch (err) {
+    logger.error({ err }, "Trip sweeper could not take its lock");
+  } finally {
+    running = false;
+  }
+}
+
+async function sweepPass(): Promise<void> {
   try {
     const cutoff = new Date(Date.now() - REQUEST_TTL_MS);
     const now = new Date();
@@ -224,8 +236,6 @@ async function sweepOnce(): Promise<void> {
     }
   } catch (err) {
     logger.error({ err }, "Trip sweeper pass failed");
-  } finally {
-    running = false;
   }
 }
 

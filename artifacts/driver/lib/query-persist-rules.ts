@@ -29,6 +29,26 @@ const ALLOWED_PATHS: RegExp[] = [
   /^\/api\/drivers\/charging-stations$/, // charging stations
 ];
 
+/**
+ * Never persisted, even if a later allowlist entry would match (cross-cutting
+ * rule 16): the driver's own profile and sub-resources, terminal queues, SOS,
+ * the pre-shift check, walk-ups and trip offers. These drive actions, and a
+ * copy restored from disk would offer actions on state that may be gone.
+ * Listed ahead of the features that add them.
+ */
+const DENIED_PATHS: RegExp[] = [
+  /^\/api\/drivers\/me(\/|$)/, // profile, queue, SOS, shift check, walk-ups, offers
+  /\/queues?(\/|$)/,
+  /\/sos(\/|$)/,
+  /\/shift-checks?(\/|$)/,
+  /\/walk-ups?(\/|$)/,
+  /\/offers?(\/|$)/,
+];
+
+export function isDeniedPersistPath(path: string): boolean {
+  return DENIED_PATHS.some((re) => re.test(path));
+}
+
 export interface PersistableQueryLike {
   queryKey: readonly unknown[];
   state: { status: string; data?: unknown };
@@ -39,6 +59,7 @@ export function shouldPersistQuery(query: PersistableQueryLike): boolean {
   const head = query.queryKey[0];
   if (typeof head !== "string") return false;
   if (query.queryKey.includes(LIVE_QUERY_TAG)) return false;
+  if (isDeniedPersistPath(head)) return false;
   if (!ALLOWED_PATHS.some((re) => re.test(head))) return false;
   // Response shapes: GET /trips/:id -> { trip }, GET /trips -> { trips: [] }.
   const data = query.state.data as

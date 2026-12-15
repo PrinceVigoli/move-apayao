@@ -6,29 +6,14 @@ import { requireAuth, requireRole } from "../middlewares/auth";
 import { parsePagination, parseDateRange } from "../lib/http";
 import { hasProvincialAdminAccess, type AuthenticatedRequest } from "../middlewares/auth";
 import { z } from "zod";
+import { MANILA_TIME_ZONE, manilaDateRange, manilaDaySql } from "../lib/manila-time";
 
 const router: IRouter = Router();
 
-const REPORTING_TIME_ZONE = process.env.REPORTING_TIME_ZONE ?? "Asia/Manila";
-const REPORTING_UTC_OFFSET = process.env.REPORTING_UTC_OFFSET ?? "+08:00";
-
-// Postgres must see the same GROUP BY expression as the SELECT one. Binding
-// the zone as a parameter gives each use its own placeholder ($1, $4), which
-// Postgres treats as different expressions and rejects. Inline a validated
-// literal instead so every use is textually identical.
-if (!/^[A-Za-z0-9_+\-/]+$/.test(REPORTING_TIME_ZONE)) {
-  throw new Error(`Invalid REPORTING_TIME_ZONE: ${REPORTING_TIME_ZONE}`);
-}
-const reportingZone = sql.raw(`'${REPORTING_TIME_ZONE}'`);
-
-function reportingRange(startDate: string, endDate: string): { start: Date; endExclusive: Date } {
-  const start = new Date(`${startDate}T00:00:00${REPORTING_UTC_OFFSET}`);
-  const endStart = new Date(`${endDate}T00:00:00${REPORTING_UTC_OFFSET}`);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(endStart.getTime())) {
-    throw new Error("Invalid reporting date range");
-  }
-  return { start, endExclusive: new Date(endStart.getTime() + 24 * 60 * 60 * 1000) };
-}
+// Reporting days are Manila days (lib/manila-time.ts). manilaDaySql inlines
+// the zone as a literal so SELECT and GROUP BY render identically.
+const REPORTING_TIME_ZONE = MANILA_TIME_ZONE;
+const reportingRange = manilaDateRange;
 
 /**
  * GET /api/analytics/daily?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
@@ -40,7 +25,7 @@ router.get(
   async (req, res): Promise<void> => {
     const { startDate, endDate } = parseDateRange(req.query);
     const range = reportingRange(startDate, endDate);
-    const reportingDay = sql<string>`timezone(${reportingZone}, ${tripsTable.createdAt})::date`;
+    const reportingDay = manilaDaySql(tripsTable.createdAt);
 
     const dailyTrips = await db
       .select({
@@ -82,8 +67,8 @@ router.get(
  * distance is not recorded yet add to the run count and to ejeepUnmeasuredRuns.
  */
 async function loadDailyDistance(range: { start: Date; endExclusive: Date }) {
-  const runDay = sql<string>`timezone(${reportingZone}, ${fixedLoopRunsTable.endedAt})::date`;
-  const tripDay = sql<string>`timezone(${reportingZone}, ${tripsTable.completedAt})::date`;
+  const runDay = manilaDaySql(fixedLoopRunsTable.endedAt);
+  const tripDay = manilaDaySql(tripsTable.completedAt);
 
   const runRows = await db
     .select({
@@ -242,7 +227,7 @@ router.get("/analytics/earnings", requireAuth, requireRole("driver", "admin"), a
 
   const { startDate, endDate } = parseDateRange(req.query);
   const range = reportingRange(startDate, endDate);
-  const reportingDay = sql<string>`timezone(${reportingZone}, ${tripsTable.completedAt})::date`;
+  const reportingDay = manilaDaySql(tripsTable.completedAt);
 
   const earnings = await db
     .select({

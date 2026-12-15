@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
-import { shouldPersistQuery, LIVE_QUERY_TAG } from "./query-persist-rules";
+import { isDeniedPersistPath, shouldPersistQuery, LIVE_QUERY_TAG } from "./query-persist-rules";
 import {
   OFFLINE_ACTION_MESSAGE,
   isOfflineState,
@@ -84,6 +84,31 @@ describe("shouldPersistQuery", () => {
   it("does not persist queries that are not successful", () => {
     assert.equal(shouldPersistQuery(q(["/api/trips"], "error")), false);
     assert.equal(shouldPersistQuery(q(["/api/trips"], "pending")), false);
+  });
+
+  it("never persists queue, SOS, shift-check, walk-up or offer state", () => {
+    for (const key of [
+      ["/api/drivers/me/queue"],
+      ["/api/drivers/me/sos/active"],
+      ["/api/drivers/me/sos"],
+      ["/api/drivers/me/shift-check"],
+      ["/api/drivers/me/walk-ups"],
+      ["/api/drivers/me/walk-ups/open"],
+      ["/api/drivers/me/offers"],
+      ["/api/trips/offers"],
+      ["/api/terminals/3/queue"],
+      ["/api/sos/12"],
+      ["/api/walk-ups/7"],
+    ]) {
+      assert.equal(shouldPersistQuery(q(key)), false, JSON.stringify(key));
+    }
+  });
+
+  it("the deny list wins over the allowlist", () => {
+    assert.equal(isDeniedPersistPath("/api/drivers/me/queue"), true);
+    assert.equal(isDeniedPersistPath("/api/drivers/me"), true);
+    assert.equal(isDeniedPersistPath("/api/trips/12"), false);
+    assert.equal(isDeniedPersistPath("/api/fixed-loop/runs/4/manifest"), false);
   });
 });
 

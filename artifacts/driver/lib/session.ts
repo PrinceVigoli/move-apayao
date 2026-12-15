@@ -118,16 +118,30 @@ export async function getSessionUserId(): Promise<string | null> {
 /** Per-account cache of the charging-stations list; removed with the session. */
 export const CHARGING_CACHE_KEY = "moveapayao.chargingStations";
 
-export async function clearSession(): Promise<void> {
+/**
+ * Why a session ends:
+ *  - "signed-out": the user chose to sign out. Device data of the account
+ *    (the owner-tagged location queue) is removed with it.
+ *  - "expired": the server refused the refresh token (401). The user did not
+ *    choose this, so trip evidence is kept: the location queue and its owner
+ *    tag stay, and upload resumes if the same driver signs in again. Owner
+ *    tagging means another account never uploads these points (a different
+ *    sign-in replaces the owner and the queue is discarded on next read).
+ */
+export type SessionEndReason = "signed-out" | "expired";
+
+export async function clearSession(reason: SessionEndReason = "signed-out"): Promise<void> {
   accessToken = null;
   refreshToken = null;
   expiresAt = 0;
-  // Remove the owner first so any enqueue that runs from here on is dropped,
-  // then clear the queue through its lock so an enqueue already in progress
-  // can't write the old points back. Lazy import: location-queue imports session.
-  await AsyncStorage.removeItem(SESSION_USER_KEY);
-  const { clearLocationQueue } = await import("@/lib/location-queue");
-  await clearLocationQueue();
+  if (reason === "signed-out") {
+    // Remove the owner first so any enqueue that runs from here on is dropped,
+    // then clear the queue through its lock so an enqueue already in progress
+    // can't write the old points back. Lazy import: location-queue imports session.
+    await AsyncStorage.removeItem(SESSION_USER_KEY);
+    const { clearLocationQueue } = await import("@/lib/location-queue");
+    await clearLocationQueue();
+  }
   await AsyncStorage.multiRemove([
     ACCESS_KEY,
     REFRESH_KEY,
@@ -142,8 +156,20 @@ export function hasSession(): boolean {
   return !!refreshToken;
 }
 
+async function readStoredRefreshToken(): Promise<string | null> {
+  return Platform.OS === "web"
+    ? AsyncStorage.getItem(REFRESH_KEY)
+    : SecureStore.getItemAsync(REFRESH_KEY);
+}
+
 async function doRefresh(): Promise<string | null> {
   if (!refreshToken) return null;
+  // The headless background task and the app can run in separate JS runtimes,
+  // each with its own memory. If the other one already rotated the token, the
+  // newer copy is in storage; presenting our stale copy would look like a
+  // replay to the server.
+  const stored = await readStoredRefreshToken().catch(() => null);
+  if (stored) refreshToken = stored;
   try {
     const resp = await fetch(`${base()}/api/auth/refresh`, {
       method: "POST",
@@ -152,7 +178,8 @@ async function doRefresh(): Promise<string | null> {
     });
     if (!resp.ok) {
       // 401 means the refresh token is dead — sign out rather than retrying.
-      if (resp.status === 401) await clearSession();
+      // The user did not choose this, so the queued GPS is kept.
+      if (resp.status === 401) await clearSession("expired");
       return null;
     }
     const data = (await resp.json()) as SessionPayload;

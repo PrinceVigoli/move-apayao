@@ -3,7 +3,7 @@ import NetInfo from "@react-native-community/netinfo";
 import { onlineManager } from "@tanstack/react-query";
 import { isOfflineState, setDeviceOffline } from "@/lib/offline-errors";
 import { flushLocationQueue } from "@/lib/location-queue";
-import { hasSession } from "@/lib/session";
+import { getAccessToken, hasSession } from "@/lib/session";
 
 let offline = false;
 const listeners = new Set<() => void>();
@@ -15,10 +15,15 @@ function apply(next: boolean) {
   const wasOffline = offline;
   offline = next;
   listeners.forEach((l) => l());
-  // Signal is back: upload the location points the phone queued while offline.
-  // flushLocationQueue never throws and shares one flight, so repeated
-  // reconnect events are harmless.
-  if (wasOffline && !next && hasSession()) void flushLocationQueue();
+  // Signal is back: retry the token refresh that may have failed offline (at
+  // a cold start the app stays signed in without one), then upload the
+  // location points the phone queued while offline. Both share one flight,
+  // so repeated reconnect events are harmless.
+  if (wasOffline && !next && hasSession()) {
+    void getAccessToken()
+      .catch(() => null)
+      .then(() => flushLocationQueue());
+  }
 }
 
 /**

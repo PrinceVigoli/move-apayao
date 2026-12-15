@@ -22,9 +22,12 @@ import {
 } from "@/lib/location-task";
 import { flushLocationQueue } from "@/lib/location-queue";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
-
-/** Go offline waits at most this long for the queue to upload. */
-const FLUSH_ON_OFFLINE_MAX_MS = 8000;
+import { useIsOffline } from "@/lib/network";
+import {
+  cancelPendingOffline,
+  markWentOffline,
+  syncPendingOffline,
+} from "@/lib/pending-offline";
 
 type Coords = { lat: number; lon: number };
 
@@ -66,6 +69,7 @@ export function DriverStatusProvider({
   const [location, setLocation] = useState<Coords | null>(null);
   const [toggling, setToggling] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const deviceOffline = useIsOffline();
 
   const watchRef = useRef<Location.LocationSubscription | null>(null);
   const latestCoords = useRef<Coords | null>(null);
@@ -133,6 +137,9 @@ export function DriverStatusProvider({
     setError(null);
     setToggling(true);
     try {
+      // An earlier go-offline still waiting to be sent must not reach the
+      // server after this go-online.
+      await cancelPendingOffline();
       const fg = await Location.requestForegroundPermissionsAsync();
       if (fg.status !== "granted") {
         setError("Location permission is required to go online.");
@@ -168,39 +175,27 @@ export function DriverStatusProvider({
       setIsOnline(true);
     } catch (e) {
       stopBroadcasting();
-      await updateAvailability
-        .mutateAsync({ data: { isAvailable: false } })
-        .catch(() => undefined);
+      // Don't leave the account marked available; sent with retries.
+      await markWentOffline().catch(() => undefined);
       setError(offlineAwareErrorMessage(e, "Could not go online."));
     } finally {
       setToggling(false);
     }
   }, [startBroadcasting, stopBroadcasting, updateAvailability, updateLocation]);
 
+  // Going offline is local-first and never blocked by a lack of signal: stop
+  // broadcasting and forget the shift at once, then tell the server in the
+  // background, retried until it is heard (lib/pending-offline.ts). If it is
+  // never heard, the server drops the driver from dispatch once their
+  // location goes stale. Queued GPS is uploaded best effort.
   const goOffline = useCallback(async () => {
     setError(null);
-    setToggling(true);
-    try {
-      await updateAvailability.mutateAsync({ data: { isAvailable: false } });
-      // Best effort, before tracking stops: upload what the phone queued. A
-      // slow or dead network must not keep the driver stuck "online".
-      let giveUp: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([
-        flushLocationQueue(),
-        new Promise<void>((resolve) => {
-          giveUp = setTimeout(resolve, FLUSH_ON_OFFLINE_MAX_MS);
-        }),
-      ]);
-      clearTimeout(giveUp);
-      stopBroadcasting();
-      await AsyncStorage.removeItem(SHIFT_ONLINE_KEY);
-      setIsOnline(false);
-    } catch (e) {
-      setError(offlineAwareErrorMessage(e, "Could not go offline."));
-    } finally {
-      setToggling(false);
-    }
-  }, [stopBroadcasting, updateAvailability]);
+    stopBroadcasting();
+    setIsOnline(false);
+    await AsyncStorage.removeItem(SHIFT_ONLINE_KEY).catch(() => undefined);
+    await markWentOffline().catch(() => undefined);
+    void flushLocationQueue();
+  }, [stopBroadcasting]);
 
   // Restore an intentionally active shift after an app restart. This is
   // separate from `isAvailable`: a matched/on-trip driver is still online and
@@ -265,6 +260,18 @@ export function DriverStatusProvider({
     });
     return () => sub.remove();
   }, [isAuthenticated, suspended]);
+
+  // Send a go-offline the server has not heard yet: at sign-in or app start
+  // (it is stored across restarts), when signal returns, and on returning to
+  // the foreground. Between those it retries with backoff on its own.
+  useEffect(() => {
+    if (!isAuthenticated || deviceOffline) return;
+    syncPendingOffline();
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") syncPendingOffline();
+    });
+    return () => sub.remove();
+  }, [isAuthenticated, deviceOffline]);
 
   return (
     <DriverStatusContext.Provider
