@@ -72,6 +72,15 @@ export default function DriverTabLayout() {
         }}
       />
       <Tabs.Screen
+        name="charging"
+        options={{
+          title: "Charging",
+          tabBarIcon: ({ color }) => (
+            <Feather name="zap" size={22} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="profile"
         options={{
           title: "Profile",
