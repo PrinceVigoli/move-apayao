@@ -1392,3 +1392,57 @@ Constraints for tasks 49–50:
 - [ ] Step 1: Implement the driver export sheet with download and share (both variants), and the dashboard button.
 - [ ] Step 2: Run `typecheck:libs`, the driver typecheck, and the dashboard typecheck and build. Expected: exit 0.
 - [ ] Step 3: Commit with the message "feat(driver): export trip history".
+
+---
+
+## Part 20: Passenger trip receipts (added 2026-12-15, user: "also add the passenger trip receipts")
+
+Why: passengers want a record of a ride and what they paid, to keep, share or show for reimbursement.
+
+**Facts:**
+- Fares are paid in cash, and the app does not record that the passenger paid.
+- The fare and its parts come from the trip's fare policy, using `fareBreakdown` from Part 18.
+- E-jeep reservations have no fare.
+
+So a receipt is a **trip receipt / ride record**, not an official receipt (OR) or BIR document. It must say so.
+
+These constraints are added for tasks 51–52:
+- **Server:**
+  - `GET /trips/:id/receipt?format=json|pdf`, for the passenger who owns the trip only (404 otherwise; admins use the existing admin views). It covers completed trips only; any other status returns 409.
+  - `GET /fixed-loop/reservations/:id/receipt?format=json|pdf`, for the reservation owner, completed reservations only.
+  - **Receipt number:** `MA-T-<tripId padded to 6>`, or `MA-E-<reservationId padded to 6>` for e-jeep. It is deterministic, so no new table is needed.
+  - **Trike content:**
+    - receipt number;
+    - date and time of pickup and drop-off, in Manila time;
+    - pickup and drop-off labels;
+    - distance in km (the measured `distance_km`; if it is missing, show "—");
+    - passengers;
+    - the driver's first name plus last initial, the plate and the vehicle class;
+    - the fare lines (Base fare, Distance, Extra passengers, Minimum fare top-up, and Other if unexplained ≠ 0), then **Total fare (cash)**.
+  - **E-jeep content:** receipt number, loop name, boarding stop and drop-off stop, run date and times, driver and unit, and "Fare: none recorded".
+  - **Footer** on both: "This is a trip receipt from MOVE Apayao, not an official receipt. Fare paid in cash to the driver."
+  - **PDF:** A6-ish portrait, built with pdfkit and reusing the Part 9 helpers. Its filename is `move-receipt-<number>.pdf`. It shows no passenger phone or email; the passenger's name is shown.
+  - Each PDF generation writes the audit action `receipt.generated`. Rate limit: 30 per hour per user.
+- **Passenger app:**
+  - The trip detail and history items for completed trips get a **"Receipt"** button. It opens a receipt screen that renders the JSON nicely and has "Share PDF". Share downloads the file with the auth header to the cache directory (`expo-file-system`) and opens the share sheet (`expo-sharing`), installed with `npx expo install` if missing.
+  - The trip-complete screen shows "View receipt".
+  - **Offline:** the receipt JSON query is added to the persisted cache allowlist (Part 7), so receipts already opened still show offline. Share PDF while offline shows "You're offline. Connect to share the PDF receipt."
+- **No email receipts in v1**, because there is no mail service in the API. This is noted as a possible follow-up.
+
+### Task 51: Server — trip and reservation receipts
+- [ ] Step 1: Write the tests for the pure `buildTripReceipt` and `buildReservationReceipt`:
+  - receipt number format;
+  - the driver name shortening;
+  - fare lines that add up to the total;
+  - the unexplained line;
+  - missing distance;
+  - no passenger contact fields.
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement the endpoints, the PDF, the audit and rate limit, and OpenAPI with codegen.
+- [ ] Step 4: Run the api-server tests and typecheck, then `typecheck:libs`. Expected: pass.
+- [ ] Step 5: Commit with the message "feat(api): passenger trip receipts".
+
+### Task 52: Passenger app — receipt screen and share
+- [ ] Step 1: Implement the Receipt buttons, the receipt screen, the PDF share, and the cache allowlist entry.
+- [ ] Step 2: Run `typecheck:libs` and the mobile typecheck. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(mobile): trip receipts".
