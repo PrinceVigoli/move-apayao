@@ -14,8 +14,9 @@ import {
 } from "@expo-google-fonts/inter";
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { setBaseUrl } from "@workspace/api-client-react";
+import { setBaseUrl, setDefaultHeaders } from "@workspace/api-client-react";
 import { API_BASE_URL } from "@/lib/api-config";
+import { appHeaders } from "@/lib/app-variant";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { FixedLoopLiveProvider } from "@/hooks/useFixedLoopLive";
 import { DriverStatusProvider } from "@/contexts/DriverStatusContext";
@@ -26,6 +27,7 @@ import { usePushNotifications } from "@/hooks/usePushNotifications";
 import "@/lib/location-task";
 
 setBaseUrl(API_BASE_URL);
+setDefaultHeaders(appHeaders());
 
 SplashScreen.preventAutoHideAsync();
 

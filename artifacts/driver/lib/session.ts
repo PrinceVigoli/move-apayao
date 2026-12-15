@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { API_BASE_URL } from "@/lib/api-config";
+import { appHeaders } from "@/lib/app-variant";
 
 /**
  * Session storage and token refresh for the app.
@@ -119,7 +120,7 @@ async function doRefresh(): Promise<string | null> {
   try {
     const resp = await fetch(`${base()}/api/auth/refresh`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...appHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify({ refreshToken }),
     });
     if (!resp.ok) {
@@ -166,7 +167,7 @@ export async function getAccessToken(): Promise<string | null> {
 async function authPost<T>(path: string, body: unknown): Promise<T> {
   const resp = await fetch(`${base()}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { ...appHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   const data = await resp.json().catch(() => ({}));
@@ -223,7 +224,7 @@ export async function signOut(): Promise<void> {
   if (authToken && pushToken) {
     await fetch(`${base()}/api/notifications/device`, {
       method: "DELETE",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+      headers: { ...appHeaders(), "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
       body: JSON.stringify({ token: pushToken }),
     }).catch(() => undefined);
   }
@@ -233,7 +234,7 @@ export async function signOut(): Promise<void> {
     // Best effort — the local session is already gone either way.
     fetch(`${base()}/api/auth/logout`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...appHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify({ refreshToken: token }),
     }).catch(() => {});
   }

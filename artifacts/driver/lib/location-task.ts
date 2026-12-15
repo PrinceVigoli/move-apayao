@@ -2,6 +2,7 @@ import * as TaskManager from "expo-task-manager";
 import * as Location from "expo-location";
 import { getAccessToken } from "@/lib/session";
 import { API_BASE_URL } from "@/lib/api-config";
+import { appHeaders } from "@/lib/app-variant";
 
 /**
  * Background location task for the driver app.
@@ -45,6 +46,7 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
     await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/api/drivers/location`, {
       method: "PUT",
       headers: {
+        ...appHeaders(),
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
       },

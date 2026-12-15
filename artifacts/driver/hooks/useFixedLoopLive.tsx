@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { getGetFixedLoopServiceQueryKey } from "@workspace/api-client-react";
 import { getAccessToken } from "@/lib/session";
 import { API_BASE_URL } from "@/lib/api-config";
+import { appHeaders } from "@/lib/app-variant";
 
 /**
  * Live e-jeep updates over Server-Sent Events.
@@ -101,7 +102,7 @@ export function FixedLoopLiveProvider({ enabled, children }: { enabled: boolean;
       try {
         const token = await getAccessToken();
         if (!token) return scheduleReconnect();
-        const res = await fetch(`${base}/api/fixed-loop/stream/ticket`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+        const res = await fetch(`${base}/api/fixed-loop/stream/ticket`, { method: "POST", headers: { ...appHeaders(), Authorization: `Bearer ${token}` } });
         if (!res.ok) return scheduleReconnect();
         const { ticket } = (await res.json()) as { ticket: string };
         if (stopped) return;
