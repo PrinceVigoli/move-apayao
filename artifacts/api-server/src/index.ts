@@ -6,8 +6,16 @@ import { purgeExpiredRefreshTokens } from "./lib/tokens";
 import { validateRuntimeEnvironment } from "./lib/env";
 import { startPushReceiptSweeper } from "./lib/push";
 import { runExclusive } from "./lib/sweeper-lock";
+import { TRACCAR_SECRET_MIN_LENGTH, traccarSecretTooShort } from "./lib/traccar";
 
 validateRuntimeEnvironment();
+
+if (traccarSecretTooShort(process.env.TRACCAR_FORWARD_SECRET)) {
+  logger.warn(
+    { minLength: TRACCAR_SECRET_MIN_LENGTH },
+    "TRACCAR_FORWARD_SECRET is too short; the Traccar bridge stays disabled (503) until it is at least this long",
+  );
+}
 
 const rawPort = process.env["PORT"];
 

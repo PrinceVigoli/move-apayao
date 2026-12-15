@@ -10,6 +10,9 @@ import { TRACKER_SILENT_AFTER_MIN } from "./freshness";
 
 export { TRACKER_SILENT_AFTER_MIN };
 
+/** gps_devices.protocol of e-trike hardware trackers fed by the Traccar bridge. */
+export const TRACCAR_PROTOCOL = "traccar";
+
 /** External supply below this voltage means the power was cut (opens `power_cut`). */
 export const TRACKER_POWER_CUT_BELOW_V = 9.0;
 
@@ -63,11 +66,19 @@ export function nextPowerState(open: boolean, voltage: number | null): boolean {
 }
 
 /**
- * Health columns (voltage, last_power_at) move forward only. A buffered
- * position delivered late must not overwrite a newer reading.
+ * The time a health reading is stored under: its fix time, but never later
+ * than now, so a future-skewed fix can't block correct readings after it.
  */
-export function shouldApplyHealth(lastPowerAt: Date | null, fixTime: Date): boolean {
-  return lastPowerAt == null || fixTime.getTime() >= lastPowerAt.getTime();
+export function healthReadingTime(fixTime: Date, now: Date): Date {
+  return fixTime.getTime() > now.getTime() ? now : fixTime;
+}
+
+/**
+ * Health columns (voltage, battery, last_power_at) move forward only. A
+ * buffered position delivered late must not overwrite a newer reading.
+ */
+export function shouldApplyHealth(lastPowerAt: Date | null, fixTime: Date, now: Date = fixTime): boolean {
+  return lastPowerAt == null || healthReadingTime(fixTime, now).getTime() >= lastPowerAt.getTime();
 }
 
 export type TrackerStatus = "online" | "silent" | "power_cut" | "never_reported" | "inactive";

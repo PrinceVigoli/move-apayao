@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import {
   db,
   driverLocationPointsTable,
@@ -106,8 +106,8 @@ async function touchDevice(
     );
 }
 
-export interface PowerReadingResult {
-  /** False when a newer reading was already stored (out-of-order position). */
+export interface HealthReadingResult {
+  /** False when nothing was reported or a newer reading was already stored (out-of-order position). */
   applied: boolean;
   action: PowerAction;
   /** True only for the request whose insert opened a new `power_cut` alert. */
@@ -116,28 +116,45 @@ export interface PowerReadingResult {
   closed: boolean;
 }
 
+export interface HealthReading {
+  externalVoltage: number | null;
+  batteryPercent: number | null;
+  fixTime: Date;
+}
+
 /**
- * Applies an external-supply voltage reading. The health columns move only
- * forward by fix time (conditional UPDATE), so late, buffered positions can't
- * reopen or close `power_cut` (A14 (b)). The alert uses hysteresis: it opens
- * below 9.0 V and closes at or above 9.5 V (A14 (c)).
+ * Applies a tracker health reading (external voltage and/or battery). The
+ * health columns move only forward by fix time (conditional UPDATE), so late,
+ * buffered positions can't overwrite a newer reading or reopen/close
+ * `power_cut` (A14 (b)). The stored time is `least(fixTime, now())`, so a
+ * future-skewed fix can't block correct readings after it. A value missing
+ * from the packet never overwrites a stored one with null. The alert uses
+ * hysteresis: it opens below 9.0 V and closes at or above 9.5 V (A14 (c)).
  */
-export async function recordPowerReading(
+export async function recordHealthReading(
   device: IngestDevice,
-  reading: { externalVoltage: number | null; fixTime: Date },
+  reading: HealthReading,
   now: Date,
-): Promise<PowerReadingResult> {
+): Promise<HealthReadingResult> {
   const voltage = reading.externalVoltage;
-  if (voltage == null) return { applied: false, action: "hold", opened: false, closed: false };
+  const battery = reading.batteryPercent;
+  if (voltage == null && battery == null) return { applied: false, action: "hold", opened: false, closed: false };
+  const readingTime = sql`least(${reading.fixTime.toISOString()}::timestamptz, now())`;
   return db.transaction(async (trx) => {
     const [applied] = await trx
       .update(gpsDevicesTable)
-      .set({ lastExternalVoltage: voltage, lastPowerAt: reading.fixTime, updatedAt: now })
+      .set({
+        // undefined leaves the column as it is.
+        lastExternalVoltage: voltage ?? undefined,
+        lastBatteryPercent: battery ?? undefined,
+        lastPowerAt: readingTime,
+        updatedAt: now,
+      })
       .where(
         and(
           eq(gpsDevicesTable.id, device.id),
           eq(gpsDevicesTable.isActive, true),
-          or(isNull(gpsDevicesTable.lastPowerAt), lte(gpsDevicesTable.lastPowerAt, reading.fixTime)),
+          or(isNull(gpsDevicesTable.lastPowerAt), lte(gpsDevicesTable.lastPowerAt, readingTime)),
         ),
       )
       .returning({ id: gpsDevicesTable.id });
@@ -174,11 +191,16 @@ export async function recordPowerReading(
  * `silent` alert), the live vehicle position (newest capture only), the
  * assigned driver's GIS stream and the Redis live publish. The caller has
  * already authenticated the device and checked the capture window.
+ *
+ * `deviceTelemetry: false` leaves the device's battery/signal columns alone;
+ * the Traccar bridge stores those through recordHealthReading, ordered by
+ * fix time. /iot/v1/locations keeps its original behaviour (the default).
  */
 export async function ingestDevicePoint(
   device: IngestDevice,
   point: DevicePoint,
   now: Date,
+  options: { deviceTelemetry?: boolean } = {},
 ): Promise<IngestResult> {
   const capturedAt = point.capturedAt;
   const headingDegrees = point.headingDegrees === 360 ? 0 : point.headingDegrees;
@@ -214,7 +236,9 @@ export async function ingestDevicePoint(
 
   await markDeviceSeen(
     device.id,
-    { batteryPercent: point.batteryPercent, signalDbm: point.signalDbm },
+    options.deviceTelemetry === false
+      ? {}
+      : { batteryPercent: point.batteryPercent, signalDbm: point.signalDbm },
     now,
   );
 

@@ -97,6 +97,39 @@ export function mapTraccarPosition(body: unknown): TraccarMapResult {
   return { kind: "point", uniqueId, point, health };
 }
 
+/** Shorter secrets are treated as unconfigured: the bridge answers 503. */
+export const TRACCAR_SECRET_MIN_LENGTH = 24;
+
+/** The usable forwarding secret, or null when unset or too short. */
+export function configuredTraccarSecret(raw: string | undefined): string | null {
+  const secret = raw?.trim() ?? "";
+  return secret.length >= TRACCAR_SECRET_MIN_LENGTH ? secret : null;
+}
+
+/** True when a secret is set but too short to be used (worth a startup warning). */
+export function traccarSecretTooShort(raw: string | undefined): boolean {
+  const secret = raw?.trim() ?? "";
+  return secret.length > 0 && secret.length < TRACCAR_SECRET_MIN_LENGTH;
+}
+
+/**
+ * In-memory limiter for repeated warnings (e.g. one unknown IMEI forwarded
+ * every 10 s). Returns true when `key` may be logged now. Per process only.
+ */
+export function createWarnLimiter(intervalMs: number, maxKeys = 1000): (key: string, nowMs: number) => boolean {
+  const lastWarned = new Map<string, number>();
+  return (key, nowMs) => {
+    const last = lastWarned.get(key);
+    if (last != null && nowMs - last < intervalMs) return false;
+    if (lastWarned.size >= maxKeys) {
+      for (const [k, at] of lastWarned) if (nowMs - at >= intervalMs) lastWarned.delete(k);
+      if (lastWarned.size >= maxKeys) lastWarned.clear();
+    }
+    lastWarned.set(key, nowMs);
+    return true;
+  };
+}
+
 const digest = (value: string) => createHash("sha256").update(value, "utf8").digest();
 
 /** Timing-safe comparison of the `x-traccar-secret` header with the configured secret. */

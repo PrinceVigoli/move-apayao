@@ -7938,7 +7938,7 @@ export const getAcknowledgeTrackerAlertUrl = (id: number,) => {
 }
 
 /**
- * The alert stays open until its condition clears. Repeating the call as the same admin returns 200; an alert another admin acknowledged returns 409.
+ * Only open alerts can be acknowledged; the alert stays open until its condition clears. Repeating the call as the same admin returns 200. An alert another admin acknowledged, or one that has already closed, returns 409.
  * @summary Acknowledge a tracker alert
  */
 export const acknowledgeTrackerAlert = async (id: number, options?: RequestInit): Promise<TrackerAlertResponse> => {

@@ -13,9 +13,14 @@ import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewa
 import { sensitiveActionLimiter } from "../lib/rate-limit";
 import { hashToken } from "../lib/tokens";
 import { issueDeviceToken } from "../lib/device-auth";
-import { captureWindow, ingestDevicePoint, markDeviceSeen, recordPowerReading } from "../lib/iot-ingest";
-import { mapTraccarPosition, traccarSecretMatches } from "../lib/traccar";
-import { trackerStatus } from "../lib/tracker-health";
+import { captureWindow, ingestDevicePoint, markDeviceSeen, recordHealthReading } from "../lib/iot-ingest";
+import {
+  configuredTraccarSecret,
+  createWarnLimiter,
+  mapTraccarPosition,
+  traccarSecretMatches,
+} from "../lib/traccar";
+import { TRACCAR_PROTOCOL, trackerStatus } from "../lib/tracker-health";
 import { logger } from "../lib/logger";
 
 /**
@@ -26,15 +31,19 @@ import { logger } from "../lib/logger";
 const router: IRouter = Router();
 const admin = [requireAuth, requireRole("admin")] as const;
 
-export const TRACCAR_PROTOCOL = "traccar";
 const ALERT_LIST_LIMIT = 200;
+
+// An unregistered tracker forwards every few seconds; warn once per IMEI per 10 min.
+const UNKNOWN_DEVICE_WARN_INTERVAL_MS = 10 * 60_000;
+const mayWarnUnknownDevice = createWarnLimiter(UNKNOWN_DEVICE_WARN_INTERVAL_MS);
 
 // ---------------------------------------------------------------------------
 // Traccar bridge
 // ---------------------------------------------------------------------------
 
 router.post("/iot/traccar/positions", async (req, res): Promise<void> => {
-  const secret = process.env.TRACCAR_FORWARD_SECRET?.trim();
+  // A secret shorter than 24 characters counts as unconfigured (warned at startup).
+  const secret = configuredTraccarSecret(process.env.TRACCAR_FORWARD_SECRET);
   if (!secret) {
     res.status(503).json({ error: "Traccar bridge not configured" });
     return;
@@ -65,31 +74,37 @@ router.post("/iot/traccar/positions", async (req, res): Promise<void> => {
   // secret only speaks for devices registered as Traccar trackers, never for
   // devices that authenticate with their own token on /iot/v1/locations.
   if (!device?.isActive || device.protocol !== TRACCAR_PROTOCOL) {
-    logger.warn({ uniqueId: mapped.uniqueId }, "Traccar position for an unknown or inactive tracker");
+    if (mayWarnUnknownDevice(mapped.uniqueId, Date.now())) {
+      logger.warn(
+        { uniqueId: mapped.uniqueId, reason: !device ? "unregistered" : !device.isActive ? "inactive" : "not_traccar" },
+        "Traccar position for an unknown, inactive or non-Traccar tracker (next warning for this IMEI in 10 min)",
+      );
+    }
     res.status(202).json({ accepted: false, reason: "unknown_device" });
     return;
   }
 
   const now = new Date();
-  const battery = { batteryPercent: mapped.health.batteryPercent };
   if (captureWindow(mapped.health.fixTime, now) !== "ok") {
     // The tracker is talking, so it is not silent, but a fix time this far
-    // off is not trusted for health ordering or the location history.
-    await markDeviceSeen(device.id, battery, now);
+    // off is not trusted for health (voltage, battery) or the location history.
+    await markDeviceSeen(device.id, {}, now);
     res.status(202).json({ accepted: false, reason: "out_of_window" });
     return;
   }
 
   if (mapped.kind === "invalid") {
-    await markDeviceSeen(device.id, battery, now);
-    const power = await recordPowerReading(device, mapped.health, now);
+    await markDeviceSeen(device.id, {}, now);
+    const power = await recordHealthReading(device, mapped.health, now);
     logPowerChange(device.id, power);
     res.status(202).json({ accepted: true, stored: false, reason: "invalid_fix" });
     return;
   }
 
-  const result = await ingestDevicePoint(device, mapped.point, now);
-  const power = await recordPowerReading(device, mapped.health, now);
+  // Battery and voltage go through recordHealthReading (fix-time ordered,
+  // never overwritten with null), not the device telemetry columns.
+  const result = await ingestDevicePoint(device, mapped.point, now, { deviceTelemetry: false });
+  const power = await recordHealthReading(device, mapped.health, now);
   logPowerChange(device.id, power);
   res.status(202).json({
     accepted: true,
@@ -224,7 +239,13 @@ router.post("/admin/tracker-alerts/:id/acknowledge", ...admin, async (req, res):
     const [won] = await trx
       .update(trackerAlertsTable)
       .set({ acknowledgedBy: actor.id, acknowledgedAt: sql`now()` })
-      .where(and(eq(trackerAlertsTable.id, alertId), isNull(trackerAlertsTable.acknowledgedAt)))
+      .where(
+        and(
+          eq(trackerAlertsTable.id, alertId),
+          isNull(trackerAlertsTable.acknowledgedAt),
+          isNull(trackerAlertsTable.endedAt),
+        ),
+      )
       .returning({ id: trackerAlertsTable.id, deviceId: trackerAlertsTable.deviceId, kind: trackerAlertsTable.kind });
     if (won) {
       await trx.insert(auditLogsTable).values({
@@ -235,15 +256,26 @@ router.post("/admin/tracker-alerts/:id/acknowledge", ...admin, async (req, res):
       return "acknowledged" as const;
     }
     const [existing] = await trx
-      .select({ acknowledgedBy: trackerAlertsTable.acknowledgedBy })
+      .select({
+        acknowledgedBy: trackerAlertsTable.acknowledgedBy,
+        acknowledgedAt: trackerAlertsTable.acknowledgedAt,
+        endedAt: trackerAlertsTable.endedAt,
+      })
       .from(trackerAlertsTable)
       .where(eq(trackerAlertsTable.id, alertId));
     if (!existing) return "not_found" as const;
-    return existing.acknowledgedBy === actor.id ? ("replay" as const) : ("taken" as const);
+    // Same admin repeating the call: replay, even if the alert has since closed.
+    if (existing.acknowledgedAt && existing.acknowledgedBy === actor.id) return "replay" as const;
+    if (existing.acknowledgedAt) return "taken" as const;
+    return "closed" as const;
   });
 
   if (outcome === "not_found") {
     res.status(404).json({ error: "Alert not found" });
+    return;
+  }
+  if (outcome === "closed") {
+    res.status(409).json({ error: "This alert has already closed." });
     return;
   }
   if (outcome === "taken") {

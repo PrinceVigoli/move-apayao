@@ -1,6 +1,45 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { KNOTS_TO_MPS, mapTraccarPosition, traccarSecretMatches } from "./traccar";
+import {
+  KNOTS_TO_MPS,
+  TRACCAR_SECRET_MIN_LENGTH,
+  configuredTraccarSecret,
+  createWarnLimiter,
+  mapTraccarPosition,
+  traccarSecretMatches,
+  traccarSecretTooShort,
+} from "./traccar";
+
+test("a forwarding secret shorter than 24 characters counts as unconfigured", () => {
+  assert.equal(TRACCAR_SECRET_MIN_LENGTH, 24);
+  assert.equal(configuredTraccarSecret(undefined), null);
+  assert.equal(configuredTraccarSecret("   "), null);
+  assert.equal(configuredTraccarSecret("x".repeat(23)), null);
+  assert.equal(configuredTraccarSecret(` ${"x".repeat(24)} `), "x".repeat(24));
+  assert.equal(traccarSecretTooShort(undefined), false);
+  assert.equal(traccarSecretTooShort(""), false);
+  assert.equal(traccarSecretTooShort("short"), true);
+  assert.equal(traccarSecretTooShort("x".repeat(24)), false);
+});
+
+test("the warn limiter allows one warning per key per interval", () => {
+  const may = createWarnLimiter(10 * 60_000, 3);
+  const t0 = 1_000_000;
+  assert.equal(may("356307042441013", t0), true);
+  assert.equal(may("356307042441013", t0 + 60_000), false);
+  assert.equal(may("356307042441013", t0 + 10 * 60_000 - 1), false);
+  assert.equal(may("356307042441013", t0 + 10 * 60_000), true);
+  assert.equal(may("other", t0 + 60_000), true);
+  // The map stays bounded and keeps limiting the newest keys.
+  for (let i = 0; i < 10; i++) may(`imei-${i}`, t0 + 11 * 60_000);
+  assert.equal(may("imei-9", t0 + 11 * 60_000 + 1), false);
+});
+
+test("a string position id is accepted", () => {
+  const result = mapTraccarPosition(body({ id: "abc-1" }));
+  assert.equal(result.kind, "point");
+  if (result.kind === "point") assert.equal(result.point.eventId, "traccar-abc-1");
+});
 
 function body(position: Record<string, unknown> = {}, device: Record<string, unknown> = {}) {
   return {

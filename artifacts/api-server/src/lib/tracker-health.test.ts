@@ -7,6 +7,7 @@ import {
   TRACKER_POWER_RESTORED_AT_V,
   TRACKER_SILENT_AFTER_MIN,
   evaluateTrackerHealth,
+  healthReadingTime,
   nextPowerState,
   powerAction,
   shouldApplyHealth,
@@ -107,6 +108,19 @@ test("A14 out-of-order positions: health applies only from a fix at or after the
   assert.equal(shouldApplyHealth(last, new Date(last.getTime())), true);
   assert.equal(shouldApplyHealth(last, new Date(last.getTime() + 1)), true);
   assert.equal(shouldApplyHealth(last, new Date(last.getTime() - 1)), false);
+});
+
+test("a future-skewed fix is stored as now, so it can't block later correct readings", () => {
+  const future = new Date(NOW.getTime() + 4 * 60_000);
+  assert.equal(healthReadingTime(future, NOW).toISOString(), NOW.toISOString());
+  assert.equal(healthReadingTime(minutesAgo(1), NOW).toISOString(), minutesAgo(1).toISOString());
+  // Stored as NOW (not NOW+4 min): a correct reading 1 min later still applies.
+  const stored = healthReadingTime(future, NOW);
+  const later = new Date(NOW.getTime() + 60_000);
+  assert.equal(shouldApplyHealth(stored, later, later), true);
+  // A future fix compared at `now` is clamped too.
+  assert.equal(shouldApplyHealth(NOW, future, NOW), true);
+  assert.equal(shouldApplyHealth(NOW, minutesAgo(1), NOW), false);
 });
 
 test("trackerStatus: inactive, never reported, silent, power cut, online", () => {

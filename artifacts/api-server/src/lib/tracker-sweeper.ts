@@ -1,8 +1,9 @@
-import { and, inArray, isNull, sql } from "drizzle-orm";
+import { and, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { db, trackerAlertsTable } from "@workspace/db";
 import { logger } from "./logger";
 import { runExclusive } from "./sweeper-lock";
 import {
+  TRACCAR_PROTOCOL,
   TRACKER_POWER_CUT_BELOW_V,
   TRACKER_POWER_RESTORED_AT_V,
   TRACKER_SILENT_AFTER_MIN,
@@ -45,19 +46,29 @@ export interface TrackerSweepResult {
 
 type AlertRow = { id: number; device_id: string } & Record<string, unknown>;
 
-export async function sweepTrackerAlerts(): Promise<TrackerSweepResult> {
-  const openedSilent = await db.execute<AlertRow>(sql`
+/**
+ * Opens `silent` for e-trike hardware trackers only (protocol `traccar`):
+ * the user asked for this alert for e-trikes, and `https_json_v1` e-jeep
+ * devices must not raise it.
+ */
+export function openSilentAlertsSql(): SQL {
+  return sql`
     with due as (
       select d.id, d.vehicle_id
       from gps_devices d
       where d.is_active
+        and d.protocol = ${TRACCAR_PROTOCOL}
         and coalesce(d.last_seen_at, d.created_at) <= now() - ${silentInterval}
       for update of d skip locked
     )
     insert into tracker_alerts (device_id, vehicle_id, kind, started_at)
     select due.id, due.vehicle_id, 'silent', now() from due
     on conflict do nothing
-    returning id, device_id`);
+    returning id, device_id`;
+}
+
+export async function sweepTrackerAlerts(): Promise<TrackerSweepResult> {
+  const openedSilent = await db.execute<AlertRow>(openSilentAlertsSql());
 
   const openedPowerCut = await db.execute<AlertRow>(sql`
     with due as (

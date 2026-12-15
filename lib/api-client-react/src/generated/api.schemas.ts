@@ -1057,7 +1057,7 @@ export type TraccarPositionBodyPositionAttributes = {
  } | null;
 
 export type TraccarPositionBodyPosition = {
-  id: number;
+  id: number | string;
   fixTime: string;
   /**
      * @minimum -90

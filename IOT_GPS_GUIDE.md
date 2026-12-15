@@ -173,34 +173,62 @@ the steps below are the rollout plan and need the operator's go-ahead.
    ```
 
 4. Set the same secret as `TRACCAR_FORWARD_SECRET` in the API environment.
-   While it is unset the bridge answers 503 "Traccar bridge not configured".
+   Use at least 24 random characters (for example `openssl rand -hex 24`).
+   While it is unset or shorter, the bridge answers 503 "Traccar bridge not
+   configured", and a short secret logs a warning at startup.
 5. Configure every tracker to report at least every **10 minutes while
    parked** (Teltonika: "Min period" on stop ≤ 600 s). Otherwise the
    30-minute "tracker silent" alert fires on parked e-trikes.
 
+> **Never reset or recreate the Traccar database once trackers are live.**
+> Each forwarded position is stored under `eventId = "traccar-" + position.id`,
+> which is unique per tracker. A fresh Traccar database restarts position ids
+> at 1. Every new position then collides with an old one, is answered
+> `duplicate: true`, and is **silently dropped**: no history and no live
+> position.
+>
+> To avoid this:
+> - Back up Traccar's database and restore it on reinstall or migration,
+>   rather than starting empty.
+> - If a reset is unavoidable, first raise the new database's position id
+>   counter above the old maximum. Check the old maximum in MOVE with
+>   `select max(substring(event_id from 9)::bigint) from vehicle_location_points where event_id like 'traccar-%'`.
+>   Then use `ALTER SEQUENCE ... RESTART WITH` (PostgreSQL),
+>   `ALTER TABLE tc_positions AUTO_INCREMENT = ...` (MySQL) or
+>   `ALTER TABLE tc_positions ALTER COLUMN id RESTART WITH ...` (H2).
+> - Alternatively, deactivate the affected trackers and register them again.
+>   A new device row has its own event ids, but it loses the link to the old
+>   history.
+
 Bridge behaviour (`POST /api/iot/traccar/positions`):
 
 - Wrong or missing `x-traccar-secret`: 401.
-- Unknown or inactive tracker: 202 `{ accepted: false, reason: "unknown_device" }`
-  (202 so Traccar doesn't retry forever; logged at warn).
+- Unknown, inactive or non-Traccar tracker (protocol other than `traccar`):
+  202 `{ accepted: false, reason: "unknown_device" }`. The 202 stops Traccar
+  retrying forever. This is logged at warn, at most once per IMEI every
+  10 minutes.
 - Fix time outside the backfill window: 202
   `{ accepted: false, reason: "out_of_window" }`. The tracker still counts as
-  seen.
-- `valid: false` or 0/0 coordinates: health only (last seen, voltage), no
-  location stored.
+  seen, but its voltage and battery are not used.
+- `valid: false` or 0/0 coordinates: health only (last seen, voltage,
+  battery), no location stored.
 - Valid positions go through the same storage, live update and GIS path as
   `/iot/v1/locations`. Speed is converted from knots, `accuracy: 0` is
   treated as unknown, and `batteryLevel` becomes `batteryPercent`.
+- Voltage and battery are applied in fix-time order, with the fix time capped
+  at the server's "now". A packet without a value never clears the stored one.
 
 Alerts (`tracker_alerts`, swept every 5 minutes, one open alert per device
 and kind):
 
-- **Silent:** an active tracker last seen 30 minutes ago or more, or never
-  seen and registered 30 or more minutes ago. Closed as soon as a position
-  arrives.
+- **Silent** (e-trike Traccar trackers only, protocol `traccar`): an active
+  tracker last seen 30 minutes ago or more, or never seen and registered 30
+  or more minutes ago. It closes as soon as a position arrives. `https_json_v1`
+  devices never raise it.
 - **Power cut:** external supply (`attributes.power`) below 9.0 V. Closed
   only at 9.5 V or above, so a supply hovering near 9 V doesn't flap. Late,
   buffered positions never overwrite a newer voltage reading.
-- Deactivating or replacing a tracker closes its open alerts. Acknowledging
-  an alert (`POST /api/admin/tracker-alerts/{id}/acknowledge`) doesn't close
-  it; it stays open until the condition clears.
+- Deactivating or replacing a tracker closes its open alerts.
+- Acknowledging an open alert (`POST /api/admin/tracker-alerts/{id}/acknowledge`)
+  doesn't close it; it stays open until the condition clears. Acknowledging a
+  closed alert returns 409.

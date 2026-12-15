@@ -3457,6 +3457,8 @@ export const IngestTraccarPositionHeader = zod.object({
   "x-traccar-secret": zod.string()
 })
 
+export const ingestTraccarPositionBodyPositionIdTwoMax = 40;
+
 export const ingestTraccarPositionBodyPositionLatitudeMin = -90;
 export const ingestTraccarPositionBodyPositionLatitudeMax = 90;
 
@@ -3470,7 +3472,7 @@ export const ingestTraccarPositionBodyPositionAttributesBatteryLevelMax = 100;
 
 export const IngestTraccarPositionBody = zod.object({
   "position": zod.object({
-  "id": zod.number(),
+  "id": zod.union([zod.number(),zod.string().min(1).max(ingestTraccarPositionBodyPositionIdTwoMax)]),
   "fixTime": zod.coerce.date(),
   "latitude": zod.number().min(ingestTraccarPositionBodyPositionLatitudeMin).max(ingestTraccarPositionBodyPositionLatitudeMax),
   "longitude": zod.number().min(ingestTraccarPositionBodyPositionLongitudeMin).max(ingestTraccarPositionBodyPositionLongitudeMax),
@@ -3624,7 +3626,7 @@ export const ListTrackerAlertsResponse = zod.object({
 
 
 /**
- * The alert stays open until its condition clears. Repeating the call as the same admin returns 200; an alert another admin acknowledged returns 409.
+ * Only open alerts can be acknowledged; the alert stays open until its condition clears. Repeating the call as the same admin returns 200. An alert another admin acknowledged, or one that has already closed, returns 409.
  * @summary Acknowledge a tracker alert
  */
 
