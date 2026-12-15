@@ -6,11 +6,11 @@ import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { Button } from "@/components/ui/Button";
 
-const STORAGE_KEY = "moveapayao.offlineMapPrompt.v1";
+const STORAGE_KEY = "moveapayao.offlineMapSetup";
 const DONE = "done";
 const LATER_PREFIX = "later:";
 const LATER_DELAY_MS = 3 * 24 * 60 * 60 * 1000;
-const MAPS_URL = "https://www.google.com/maps/place/Apayao";
+const MAPS_URL = "https://www.google.com/maps/@18.29,121.36,11z";
 
 /**
  * Whether the setup sheet should appear. Pure so the rule is easy to check:
@@ -20,7 +20,7 @@ const MAPS_URL = "https://www.google.com/maps/place/Apayao";
 export function shouldShowOfflineMapPrompt(stored: string | null, now: number): boolean {
   if (stored == null) return true;
   if (!stored.startsWith(LATER_PREFIX)) return false;
-  const since = Number(stored.slice(LATER_PREFIX.length));
+  const since = Date.parse(stored.slice(LATER_PREFIX.length));
   if (!Number.isFinite(since)) return false;
   return now - since >= LATER_DELAY_MS;
 }
@@ -49,17 +49,17 @@ export function useOfflineMapPrompt({ autoShow = true }: { autoShow?: boolean } 
   }, []);
   const remindLater = useCallback(() => {
     setVisible(false);
-    AsyncStorage.setItem(STORAGE_KEY, `${LATER_PREFIX}${Date.now()}`).catch(() => {});
+    AsyncStorage.setItem(STORAGE_KEY, `${LATER_PREFIX}${new Date().toISOString()}`).catch(() => {});
   }, []);
 
   return { visible, open, markDone, remindLater };
 }
 
 const STEPS = [
-  "Open Google Maps and sign in to your Google account.",
-  "Tap your profile picture, then Offline maps.",
-  "Tap Select your own map and drag it over Apayao.",
-  "Tap Download and wait for it to finish.",
+  "Connect to Wi-Fi.",
+  "Tap Open Google Maps below.",
+  "In Google Maps, tap your profile picture, then Offline maps, then Select your own map.",
+  "Move the box so it covers Pudtol, Luna and the places you drive to, then tap Download.",
 ];
 
 interface Props {
@@ -84,11 +84,10 @@ export function OfflineMapSetupSheet({ visible, onDone, onLater }: Props) {
             <Feather name="map" size={24} color={colors.accent} />
           </View>
           <Text style={[styles.title, { color: colors.foreground }]}>
-            Save the map for offline use
+            Save the Apayao map for offline use
           </Text>
           <Text style={[styles.body, { color: colors.mutedForeground }]}>
-            Signal can drop in Apayao. Download the area in Google Maps once and
-            it keeps working without a connection.
+            Signal drops in many parts of Apayao. Save the map in Google Maps once, on Wi-Fi, so directions keep working without signal.
           </Text>
           {STEPS.map((step, i) => (
             <View key={step} style={styles.step}>
@@ -96,6 +95,9 @@ export function OfflineMapSetupSheet({ visible, onDone, onLater }: Props) {
               <Text style={[styles.stepText, { color: colors.foreground }]}>{step}</Text>
             </View>
           ))}
+          <Text style={[styles.note, { color: colors.mutedForeground }]}>
+            Keep Auto-update on in Offline maps settings so the saved map stays current.
+          </Text>
           <Button
             title="Open Google Maps"
             onPress={() => {
@@ -103,7 +105,7 @@ export function OfflineMapSetupSheet({ visible, onDone, onLater }: Props) {
             }}
             style={{ marginTop: 16 }}
           />
-          <Button title="I've done this" variant="outline" onPress={onDone} style={{ marginTop: 10 }} />
+          <Button title="I've saved the map" variant="outline" onPress={onDone} style={{ marginTop: 10 }} />
           <Pressable
             onPress={onLater}
             accessibilityRole="button"
@@ -136,5 +138,6 @@ const styles = StyleSheet.create({
   step: { flexDirection: "row", gap: 10, paddingVertical: 4 },
   stepNum: { fontFamily: "Inter_700Bold", fontSize: 14, width: 16 },
   stepText: { flex: 1, fontFamily: "Inter_500Medium", fontSize: 14, lineHeight: 20 },
+  note: { fontFamily: "Inter_400Regular", fontSize: 13, lineHeight: 18, marginTop: 10 },
   later: { alignItems: "center", paddingVertical: 14 },
 });
