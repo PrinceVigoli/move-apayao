@@ -4,9 +4,16 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import type { DriverGate } from "@/lib/driver-gates";
 
-/** Banner copy for a gate deferred by active work. Later gates add a line. */
-const DEFERRED_COPY: Partial<Record<DriverGate, string>> = {
-  reconsent: "We've updated our terms and privacy notice. You can review them when this trip or run ends.",
+/**
+ * Banner copy for a deferred gate. `work`: deferred by known active work.
+ * `unknown`: active work is not known yet, so the copy must not mention a
+ * trip or run. Later gates add a line.
+ */
+const DEFERRED_COPY: Partial<Record<DriverGate, { work: string; unknown: string }>> = {
+  reconsent: {
+    work: "We've updated our terms and privacy notice. You can review them when this trip or run ends.",
+    unknown: "We've updated our terms and privacy notice. Please review them when you're free.",
+  },
 };
 
 /**
@@ -15,10 +22,19 @@ const DEFERRED_COPY: Partial<Record<DriverGate, string>> = {
  * shows, and never takes touches, so the trip, run and SOS controls stay
  * usable.
  */
-export function DeferredGateBanner({ gate, belowOfflineBanner }: { gate: DriverGate; belowOfflineBanner: boolean }) {
+export function DeferredGateBanner({
+  gate,
+  workUnknown,
+  belowOfflineBanner,
+}: {
+  gate: DriverGate;
+  workUnknown: boolean;
+  belowOfflineBanner: boolean;
+}) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const text = DEFERRED_COPY[gate];
+  const copy = DEFERRED_COPY[gate];
+  const text = copy ? (workUnknown ? copy.unknown : copy.work) : undefined;
   if (!text) return null;
   return (
     <View pointerEvents="none" style={[styles.overlay, { top: insets.top + (belowOfflineBanner ? 30 : 0) }]}>

@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { View, ActivityIndicator } from "react-native";
 import { QueryClient } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
@@ -25,6 +25,8 @@ import { useColors } from "@/hooks/useColors";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
 import { RequiredRatingPrompt } from "@/components/RequiredRatingPrompt";
 import { ReconsentGate } from "@/components/ReconsentGate";
+import { DeferredReconsentBanner } from "@/components/DeferredReconsentBanner";
+import { NO_CONSENT, type ConsentChoices } from "@/components/ConsentBlock";
 import { usePendingRating } from "@/hooks/usePendingRating";
 import { useReconsent } from "@/hooks/useReconsent";
 import { resolvePassengerGate } from "@/lib/passenger-gates";
@@ -94,13 +96,20 @@ function RootLayoutNav() {
   const reconsent = useReconsent();
   const { item: pendingRating } = usePendingRating();
   // Both gates are full screen; the order is decided in one place (B9).
-  const gate =
+  const decision =
     isAuthenticated && !inAuthGroup
       ? resolvePassengerGate({
           needsReconsent: reconsent.needed,
           hasPendingRating: pendingRating !== null,
+          activeRide: reconsent.activeRide,
         })
-      : null;
+      : { gate: null, deferred: false };
+  // Ticks live here, not in the gate, so a remount keeps them. Cleared on
+  // sign-out so the next account starts unticked.
+  const [consent, setConsent] = useState<ConsentChoices>(NO_CONSENT);
+  useEffect(() => {
+    if (!isAuthenticated) setConsent(NO_CONSENT);
+  }, [isAuthenticated]);
   useAuthGuard();
   usePushNotifications(isAuthenticated);
   const bannerStatus = useOfflineBannerStatus();
@@ -158,14 +167,26 @@ function RootLayoutNav() {
     </Stack>
     {/* Overlay below the status bar; it never changes any screen's layout. */}
     {showBanner && <OfflineBanner status={bannerStatus} />}
-    </View>
-    {/* Each gate mounts only when resolvePassengerGate picks it, so the
-        re-consent screen always comes before the required rating prompt.
-        The offline banner is not a gate; it renders above the Stack. */}
-    {gate === "reconsent" && (
-      <ReconsentGate showAge={reconsent.showAge} onSignOut={() => void signOut()} />
+    {decision.gate === "reconsent" && decision.deferred && (
+      <DeferredReconsentBanner
+        rideActive={reconsent.activeRide === true}
+        belowOfflineBanner={showBanner}
+      />
     )}
-    {gate === "rating" && <RequiredRatingPrompt />}
+    </View>
+    {/* Each gate mounts only when resolvePassengerGate picks it without
+        deferral, so the re-consent screen always comes before the required
+        rating prompt and never covers a ride in progress. The offline banner
+        is not a gate; it renders above the Stack. */}
+    {decision.gate === "reconsent" && !decision.deferred && (
+      <ReconsentGate
+        showAge={reconsent.showAge}
+        consent={consent}
+        onConsentChange={setConsent}
+        onSignOut={() => void signOut()}
+      />
+    )}
+    {decision.gate === "rating" && <RequiredRatingPrompt />}
     </FixedLoopLiveProvider>
   );
 }

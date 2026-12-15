@@ -9,11 +9,11 @@ import {
   useListTrips,
 } from "@workspace/api-client-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { useSessionData } from "@/hooks/useSessionData";
 import { useWrongApp } from "@/hooks/useWrongApp";
 import { APP_VARIANT } from "@/lib/app-variant";
 import {
-  NO_ACTIVE_WORK,
-  activeWorkFrom,
+  deriveActiveWork,
   resolveDriverGate,
   type DriverActiveWork,
   type DriverGateDecision,
@@ -28,6 +28,8 @@ interface DriverGateValue extends DriverGateDecision {
    * must not run under a gate (restoring a shift) waits for this.
    */
   decided: boolean;
+  /** Active work is not known yet (a deferral is a precaution, not a trip). */
+  workUnknown: boolean;
   /** The re-consent screen must ask for an age confirmation. */
   reconsentNeedsAge: boolean;
 }
@@ -35,45 +37,61 @@ interface DriverGateValue extends DriverGateDecision {
 const DriverGateContext = createContext<DriverGateValue | undefined>(undefined);
 
 const ACTIVE_WORK_POLL_MS = 30_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Whether the driver has active work, from queries fetched this app session
- * (rule 16: a restored cache never decides). "unknown" until then. Shares the
- * Home tab's trip and run queries, so it adds no requests while those poll.
+ * Whether the driver has active work, from queries fetched successfully this
+ * app session (rule 16; latched, so one failed refetch keeps the last good
+ * answer). "unknown" until then. Shares the Home tab's trip and run queries.
+ * E-jeep reads today's and yesterday's runs: a run that started before Manila
+ * midnight is still active after it.
  */
 function useDriverActiveWork(enabled: boolean, isDriver: boolean): DriverActiveWork | "unknown" {
-  const isApplicant = !isDriver;
   const isTrike = APP_VARIANT === "trike";
-  const date = getManilaDate();
+  const today = getManilaDate();
+  const yesterday = getManilaDate(new Date(Date.now() - DAY_MS));
+  const tripsOn = enabled && isDriver && isTrike;
+  const runsOn = enabled && isDriver && !isTrike;
   const trips = useListTrips(
     { limit: 10 },
     {
       query: {
         queryKey: [...getListTripsQueryKey({ limit: 10 }), LIVE_QUERY_TAG],
-        enabled: enabled && !isApplicant && isTrike,
+        enabled: tripsOn,
         refetchInterval: ACTIVE_WORK_POLL_MS,
       },
     },
   );
-  const runs = useListFixedLoopOperatorRuns(
-    { date },
+  const runsToday = useListFixedLoopOperatorRuns(
+    { date: today },
     {
       query: {
-        queryKey: getListFixedLoopOperatorRunsQueryKey({ date }),
-        enabled: enabled && !isApplicant && !isTrike,
+        queryKey: getListFixedLoopOperatorRunsQueryKey({ date: today }),
+        enabled: runsOn,
         refetchInterval: ACTIVE_WORK_POLL_MS,
       },
     },
   );
+  const runsYesterday = useListFixedLoopOperatorRuns(
+    { date: yesterday },
+    {
+      query: {
+        queryKey: getListFixedLoopOperatorRunsQueryKey({ date: yesterday }),
+        enabled: runsOn,
+        refetchInterval: ACTIVE_WORK_POLL_MS,
+      },
+    },
+  );
+  const tripData = useSessionData(trips, tripsOn);
+  const todayData = useSessionData(runsToday, runsOn);
+  const yesterdayData = useSessionData(runsYesterday, runsOn);
   if (!enabled) return "unknown";
-  // Only an approved driver takes trips or runs (an applicant or a passenger
-  // account cannot, and the operator endpoint refuses them).
-  if (isApplicant) return NO_ACTIVE_WORK;
-  const query = isTrike ? trips : runs;
-  if (!query.isFetchedAfterMount || !query.isSuccess) return "unknown";
-  return isTrike
-    ? activeWorkFrom({ trips: trips.data?.trips })
-    : activeWorkFrom({ runs: runs.data?.runs });
+  return deriveActiveWork({
+    isDriver,
+    variant: isTrike ? "trike" : "ejeep",
+    trips: tripData?.trips,
+    runLists: [todayData?.runs, yesterdayData?.runs],
+  });
 }
 
 /**
@@ -91,21 +109,26 @@ export function DriverGateProvider({ children }: { children: React.ReactNode }) 
       retry: (count, err) => !isWrongAppError(err) && count < 3,
     },
   });
-  const user = profile.data?.user;
-  // Never gate on a profile from an earlier session (rule 16).
-  const fresh = isAuthenticated && profile.isFetchedAfterMount && profile.isSuccess && !!user;
-  const reconsent = fresh && needsReconsent(user!);
-  const profileKnown = fresh && !wrongApp;
-  const activeWork = useDriverActiveWork(profileKnown, user?.role === "driver");
+  // Never gate on a profile from an earlier session (rule 16), and keep the
+  // last good profile if a refetch fails.
+  const user = useSessionData(profile, isAuthenticated)?.user;
+  const reconsent = isAuthenticated && !!user && needsReconsent(user);
+  const activeWork = useDriverActiveWork(isAuthenticated && !!user && !wrongApp, user?.role === "driver");
+  // A stable key, so the context value changes only when the answer does.
+  const workKey = activeWork === "unknown" ? "unknown" : JSON.stringify(activeWork);
+  const needsAge = !!user && needsAgeConfirmation(user);
 
   const value = useMemo<DriverGateValue>(() => {
-    const decision = resolveDriverGate({ wrongApp, needsReconsent: reconsent, activeWork });
+    const work: DriverActiveWork | "unknown" =
+      workKey === "unknown" ? "unknown" : (JSON.parse(workKey) as DriverActiveWork);
+    const decision = resolveDriverGate({ wrongApp, needsReconsent: reconsent, activeWork: work });
     return {
       ...decision,
-      decided: wrongAppDecided && !(decision.deferred && activeWork === "unknown"),
-      reconsentNeedsAge: !!user && needsAgeConfirmation(user),
+      decided: wrongAppDecided && !(decision.deferred && work === "unknown"),
+      workUnknown: work === "unknown",
+      reconsentNeedsAge: needsAge,
     };
-  }, [wrongApp, wrongAppDecided, reconsent, activeWork, user]);
+  }, [wrongApp, wrongAppDecided, reconsent, workKey, needsAge]);
 
   return <DriverGateContext.Provider value={value}>{children}</DriverGateContext.Provider>;
 }

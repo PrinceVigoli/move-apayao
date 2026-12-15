@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { Modal, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
@@ -12,8 +12,8 @@ import { Button } from "@/components/ui/Button";
 import {
   CONSENT_INCOMPLETE_MESSAGE,
   ConsentBlock,
-  NO_CONSENT,
   consentComplete,
+  type ConsentChoices,
 } from "@/components/ConsentBlock";
 import { OfflineBanner, useOfflineBannerStatus } from "@/components/OfflineBanner";
 import { useColors } from "@/hooks/useColors";
@@ -28,24 +28,37 @@ export const RECONSENT_TITLE = "We've updated our terms and privacy notice";
  * "reconsent", so it always comes before the required-rating prompt. No skip;
  * Android back does nothing; Sign out is always available. Offline, the
  * banner says so and "Agree and continue" reports the offline message, so the
- * passenger can retry once signal returns.
+ * passenger can retry once signal returns. The ticked boxes live with the
+ * caller (`consent`/`onConsentChange`), so a remount keeps them.
  */
-export function ReconsentGate({ showAge, onSignOut }: { showAge: boolean; onSignOut: () => void }) {
+export function ReconsentGate({
+  showAge,
+  consent,
+  onConsentChange,
+  onSignOut,
+}: {
+  showAge: boolean;
+  consent: ConsentChoices;
+  onConsentChange: (next: ConsentChoices) => void;
+  onSignOut: () => void;
+}) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const bannerStatus = useOfflineBannerStatus();
   const record = useRecordConsent();
-  const [consent, setConsent] = useState(NO_CONSENT);
   const [error, setError] = useState<string | null>(null);
+  // Single flight (rule 7): set synchronously, so a double tap sends once.
+  const inFlight = useRef(false);
 
   const agree = async () => {
-    if (record.isPending) return;
+    if (inFlight.current) return;
     setError(null);
     if (!consentComplete(consent, showAge)) {
       setError(CONSENT_INCOMPLETE_MESSAGE);
       return;
     }
+    inFlight.current = true;
     try {
       const res = await record.mutateAsync({
         data: {
@@ -67,6 +80,8 @@ export function ReconsentGate({ showAge, onSignOut }: { showAge: boolean; onSign
           ? serverMsg
           : offlineAwareErrorMessage(err, "Could not save your answer. Please try again."),
       );
+    } finally {
+      inFlight.current = false;
     }
   };
 
@@ -86,7 +101,7 @@ export function ReconsentGate({ showAge, onSignOut }: { showAge: boolean; onSign
           <Text style={[styles.body, { color: colors.mutedForeground }]}>
             Please read the summary and agree to keep using MOVE Apayao.
           </Text>
-          <ConsentBlock value={consent} onChange={setConsent} showAge={showAge} />
+          <ConsentBlock value={consent} onChange={onConsentChange} showAge={showAge} />
           {error && (
             <Text style={[styles.error, { color: colors.destructive }]} accessibilityRole="alert">
               {error}

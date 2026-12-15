@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   View,
   Text,
@@ -36,8 +36,10 @@ export default function SignupScreen() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [consent, setConsent] = useState(NO_CONSENT);
+  // Single flight (rule 7): set synchronously, so a double tap sends once.
+  const inFlight = useRef(false);
   const submit = async () => {
-    if (loading) return;
+    if (inFlight.current) return;
     setError(null);
     if (!fullName.trim() || !email.trim() || password.length < 8)
       return setError(
@@ -45,6 +47,7 @@ export default function SignupScreen() {
       );
     if (!consentComplete(consent, true))
       return setError(CONSENT_INCOMPLETE_MESSAGE);
+    inFlight.current = true;
     setLoading(true);
     try {
       await signUpWithPassword({
@@ -61,6 +64,7 @@ export default function SignupScreen() {
     } catch (err: any) {
       setError(err?.message ?? "Could not create your account.");
     } finally {
+      inFlight.current = false;
       setLoading(false);
     }
   };

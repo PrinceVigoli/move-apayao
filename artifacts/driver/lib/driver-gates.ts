@@ -81,6 +81,27 @@ export function activeWorkFrom(lists: {
   };
 }
 
+/**
+ * Active work from session-latched query data (lib/session-latch.ts):
+ * undefined means "not fetched successfully this session". Only an approved
+ * driver has work. E-jeep runs come from several service dates (today and
+ * yesterday, for a run that crosses Manila midnight); all must be known.
+ */
+export function deriveActiveWork(input: {
+  isDriver: boolean;
+  variant: "trike" | "ejeep";
+  trips?: readonly { status: string }[];
+  runLists?: readonly (readonly { status: string }[] | undefined)[];
+}): DriverActiveWork | "unknown" {
+  if (!input.isDriver) return NO_ACTIVE_WORK;
+  if (input.variant === "trike") {
+    return input.trips === undefined ? "unknown" : activeWorkFrom({ trips: input.trips });
+  }
+  const lists = input.runLists ?? [];
+  if (lists.length === 0 || lists.some((l) => l === undefined)) return "unknown";
+  return activeWorkFrom({ runs: lists.flatMap((l) => l ?? []) });
+}
+
 export function hasActiveWork(work: DriverActiveWork | "unknown"): boolean {
   if (work === "unknown") return false;
   return work.trip || work.run || work.walkUp || work.sos;

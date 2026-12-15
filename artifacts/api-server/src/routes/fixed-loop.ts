@@ -135,7 +135,10 @@ router.get("/fixed-loop/operator/runs", requireAuth, requireRole("driver", "admi
   const row = await loadService();
   if (!row || (req.user.role === "driver" && row.driverId !== req.user.id)) { res.json({ service: null, runs: [] }); return; }
   const date = typeof req.query.date === "string" ? req.query.date : manilaDate();
-  await ensureRuns(row.service, date);
+  if (!isIsoDate(date)) throw new FixedLoopError(400, "Choose a valid date.");
+  // Past dates are read only (no run creation): the driver app reads
+  // yesterday's runs to see one still on the road after Manila midnight.
+  if (date >= manilaDate()) await ensureRuns(row.service, date);
   const departures = await db.select().from(runs).where(and(eq(runs.serviceId, row.service.id), eq(runs.serviceDate, date))).orderBy(asc(runs.departureAt));
   res.json({ service: { id: row.service.id, name: row.service.name, unitLabel: row.service.unitLabel, enabled: row.service.enabled }, runs: departures.map(runResponse) });
 }));

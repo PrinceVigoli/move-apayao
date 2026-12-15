@@ -4,11 +4,14 @@ import {
   ACTIVE_RUN_STATUSES,
   DRIVER_GATE_ORDER,
   activeWorkFrom,
+  deriveActiveWork,
   NO_ACTIVE_WORK,
   hasActiveWork,
   resolveDriverGate,
   type DriverGateState,
 } from "./driver-gates";
+import { nextSessionLatch, sessionData } from "./session-latch";
+import { needsReconsent } from "./legal-versions";
 
 const base: DriverGateState = {
   wrongApp: false,
@@ -74,6 +77,46 @@ test("activeWorkFrom: trips from accepted to in_progress, runs boarding or on_ro
 test("client run set mirrors the server RUN_ACTIVE", async () => {
   const { RUN_ACTIVE } = await import("../../api-server/src/lib/run-status");
   assert.deepEqual([...ACTIVE_RUN_STATUSES].sort(), [...RUN_ACTIVE].sort());
+});
+
+test("deriveActiveWork", () => {
+  assert.deepEqual(deriveActiveWork({ isDriver: false, variant: "trike" }), NO_ACTIVE_WORK);
+  assert.equal(deriveActiveWork({ isDriver: true, variant: "trike" }), "unknown");
+  const trip = deriveActiveWork({ isDriver: true, variant: "trike", trips: [{ status: "in_progress" }] });
+  assert.equal(trip !== "unknown" && trip.trip, true);
+  assert.equal(deriveActiveWork({ isDriver: true, variant: "ejeep", runLists: [[], undefined] }), "unknown");
+  // A run from yesterday's service date still on the road after midnight.
+  const overnight = deriveActiveWork({
+    isDriver: true,
+    variant: "ejeep",
+    runLists: [[{ status: "scheduled" }], [{ status: "on_route" }]],
+  });
+  assert.equal(overnight !== "unknown" && overnight.run, true);
+});
+
+test("a failed refetch after success keeps the re-consent gate up (latched inputs)", () => {
+  const profile = { user: { termsVersion: "2026-10-30", privacyVersion: null } };
+  const trips = { trips: [{ status: "completed" }] };
+  const ok = { isFetchedAfterMount: true, isSuccess: true };
+  const failed = { isFetchedAfterMount: true, isSuccess: false };
+  let profileLatch = false;
+  let tripsLatch = false;
+  const gateFor = (p: typeof ok, t: typeof ok) => {
+    profileLatch = nextSessionLatch(profileLatch, { ...p, data: profile }, true);
+    tripsLatch = nextSessionLatch(tripsLatch, { ...t, data: trips }, true);
+    const user = sessionData(profileLatch, { ...p, data: profile })?.user;
+    return resolveDriverGate({
+      wrongApp: false,
+      needsReconsent: !!user && needsReconsent(user),
+      activeWork: deriveActiveWork({
+        isDriver: true,
+        variant: "trike",
+        trips: sessionData(tripsLatch, { ...t, data: trips })?.trips,
+      }),
+    });
+  };
+  assert.deepEqual(gateFor(ok, ok), SCREEN("reconsent"));
+  assert.deepEqual(gateFor(failed, failed), SCREEN("reconsent"), "error refetch must not drop or defer the gate");
 });
 
 test("hasActiveWork", () => {

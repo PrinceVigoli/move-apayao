@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { View, ActivityIndicator } from "react-native";
 import { QueryClient } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
@@ -18,6 +18,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { setBaseUrl, setDefaultHeaders } from "@workspace/api-client-react";
 import { WrongAppGate } from "@/components/WrongAppGate";
 import { ReconsentGate } from "@/components/ReconsentGate";
+import { NO_CONSENT, type ConsentChoices } from "@/components/ConsentBlock";
 import { DeferredGateBanner } from "@/components/DeferredGateBanner";
 import { DriverGateProvider, useDriverGate } from "@/contexts/DriverGateContext";
 import { API_BASE_URL } from "@/lib/api-config";
@@ -82,6 +83,12 @@ function RootLayoutNav() {
   const segments = useSegments();
   const inAuthGroup = segments[0] === "(auth)";
   const gate = useDriverGate();
+  // Re-consent ticks live here, not in the gate, so a remount (the gate
+  // briefly deferred) keeps them. Cleared on sign-out.
+  const [consent, setConsent] = useState<ConsentChoices>(NO_CONSENT);
+  useEffect(() => {
+    if (!isAuthenticated) setConsent(NO_CONSENT);
+  }, [isAuthenticated]);
   useAuthGuard();
   usePushNotifications(isAuthenticated);
   const bannerStatus = useOfflineBannerStatus();
@@ -117,7 +124,14 @@ function RootLayoutNav() {
       case "wrong_app":
         return <WrongAppGate onSignOut={() => void signOut()} />;
       case "reconsent":
-        return <ReconsentGate showAge={gate.reconsentNeedsAge} onSignOut={() => void signOut()} />;
+        return (
+          <ReconsentGate
+            showAge={gate.reconsentNeedsAge}
+            consent={consent}
+            onConsentChange={setConsent}
+            onSignOut={() => void signOut()}
+          />
+        );
       default:
         // Tasks 36 and 41 render their gates here.
         break;
@@ -136,7 +150,7 @@ function RootLayoutNav() {
     </Stack>
     {/* Overlay below the status bar; it never changes any screen's layout. */}
     {showBanner && <OfflineBanner status={bannerStatus} />}
-    {showDeferred && <DeferredGateBanner gate={gate.gate!} belowOfflineBanner={showBanner} />}
+    {showDeferred && <DeferredGateBanner gate={gate.gate!} workUnknown={gate.workUnknown} belowOfflineBanner={showBanner} />}
     </View>
     </FixedLoopLiveProvider>
   );

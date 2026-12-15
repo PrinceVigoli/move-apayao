@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PASSENGER_GATE_ORDER, resolvePassengerGate } from "./passenger-gates";
+import { PASSENGER_GATE_ORDER, deriveActiveRide, resolvePassengerGate } from "./passenger-gates";
+import { nextSessionLatch, sessionData } from "./session-latch";
+import { needsReconsent } from "./legal-versions";
 
 test("gate order is fixed: reconsent, then rating", () => {
   assert.deepEqual(PASSENGER_GATE_ORDER, ["reconsent", "rating"]);
@@ -8,13 +10,59 @@ test("gate order is fixed: reconsent, then rating", () => {
 
 test("resolvePassengerGate table", () => {
   const cases = [
-    { needsReconsent: false, hasPendingRating: false, want: null },
-    { needsReconsent: true, hasPendingRating: false, want: "reconsent" },
-    { needsReconsent: false, hasPendingRating: true, want: "rating" },
-    // Both full screen: consent always comes first, the rating waits.
-    { needsReconsent: true, hasPendingRating: true, want: "reconsent" },
+    { needsReconsent: false, hasPendingRating: false, activeRide: false, want: { gate: null, deferred: false } },
+    { needsReconsent: true, hasPendingRating: false, activeRide: false, want: { gate: "reconsent", deferred: false } },
+    { needsReconsent: false, hasPendingRating: true, activeRide: false, want: { gate: "rating", deferred: false } },
+    // Both full screen and no ride: consent always comes first.
+    { needsReconsent: true, hasPendingRating: true, activeRide: false, want: { gate: "reconsent", deferred: false } },
+    // Mid-ride: re-consent becomes a banner and the rating waits behind it.
+    { needsReconsent: true, hasPendingRating: false, activeRide: true, want: { gate: "reconsent", deferred: true } },
+    { needsReconsent: true, hasPendingRating: true, activeRide: true, want: { gate: "reconsent", deferred: true } },
+    { needsReconsent: true, hasPendingRating: false, activeRide: "unknown", want: { gate: "reconsent", deferred: true } },
+    // The rating prompt is not deferred by a ride (unchanged behaviour).
+    { needsReconsent: false, hasPendingRating: true, activeRide: true, want: { gate: "rating", deferred: false } },
   ] as const;
   for (const c of cases) {
-    assert.equal(resolvePassengerGate(c), c.want, JSON.stringify(c));
+    assert.deepEqual(resolvePassengerGate(c), c.want, JSON.stringify(c));
   }
+});
+
+test("deriveActiveRide", () => {
+  assert.equal(deriveActiveRide({}), "unknown");
+  assert.equal(deriveActiveRide({ trips: [] }), "unknown");
+  assert.equal(deriveActiveRide({ trips: [], reservations: [] }), false);
+  for (const s of ["accepted", "arrived", "in_progress"]) {
+    assert.equal(deriveActiveRide({ trips: [{ status: s }], reservations: [] }), true, s);
+  }
+  for (const s of ["requested", "matched", "completed", "cancelled"]) {
+    assert.equal(deriveActiveRide({ trips: [{ status: s }], reservations: [] }), false, s);
+  }
+  const res = (status: string, run: string) => ({ trips: [], reservations: [{ status, run: { status: run } }] });
+  assert.equal(deriveActiveRide(res("boarded", "on_route")), true);
+  assert.equal(deriveActiveRide(res("confirmed", "on_route")), true);
+  assert.equal(deriveActiveRide(res("confirmed", "boarding")), true);
+  assert.equal(deriveActiveRide(res("confirmed", "scheduled")), false);
+  assert.equal(deriveActiveRide(res("completed", "completed")), false);
+});
+
+test("a failed refetch after success keeps the re-consent gate up (latched inputs)", () => {
+  const profile = { user: { termsVersion: null, privacyVersion: null } };
+  const lists = { trips: [], reservations: [] };
+  const ok = { isFetchedAfterMount: true, isSuccess: true };
+  const failed = { isFetchedAfterMount: true, isSuccess: false };
+  let p = false;
+  let l = false;
+  const gateFor = (q: typeof ok) => {
+    p = nextSessionLatch(p, { ...q, data: profile }, true);
+    l = nextSessionLatch(l, { ...q, data: lists }, true);
+    const user = sessionData(p, { ...q, data: profile })?.user;
+    const data = sessionData(l, { ...q, data: lists });
+    return resolvePassengerGate({
+      needsReconsent: !!user && needsReconsent(user),
+      hasPendingRating: false,
+      activeRide: deriveActiveRide({ trips: data?.trips, reservations: data?.reservations }),
+    });
+  };
+  assert.deepEqual(gateFor(ok), { gate: "reconsent", deferred: false });
+  assert.deepEqual(gateFor(failed), { gate: "reconsent", deferred: false });
 });
