@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import {
   db,
   driverLocationPointsTable as points,
@@ -6,7 +6,7 @@ import {
   loopVehiclesTable,
   tripsTable,
 } from "@workspace/db";
-import { computeTrailDistance, type TrailDistance, type TrailPoint } from "./trail-distance";
+import { computeTrailDistance, type DistanceSource, type TrailDistance, type TrailPoint } from "./trail-distance";
 import { logger } from "./logger";
 
 /**
@@ -26,6 +26,7 @@ export async function loadDriverTrail(
   from: Date,
   to: Date,
   tripId?: number,
+  options: { excludeTripPoints?: boolean } = {},
 ): Promise<TrailPoint[]> {
   const rows = await db
     .select({
@@ -42,6 +43,7 @@ export async function loadDriverTrail(
         gte(points.capturedAt, from),
         lte(points.capturedAt, to),
         ...(tripId === undefined ? [] : [eq(points.tripId, tripId)]),
+        ...(options.excludeTripPoints ? [isNull(points.tripId)] : []),
       ),
     )
     .orderBy(asc(points.capturedAt));
@@ -52,6 +54,15 @@ export async function loadDriverTrail(
     accuracyM: r.accuracyM,
     isMocked: r.isMocked,
   }));
+}
+
+/**
+ * A trail measured from a guessed driver (the vehicle's current driver, not a
+ * recorded one) can never be fully trusted, so a "gps" result is downgraded to
+ * "gps_partial". "no_gps" stays "no_gps".
+ */
+export function fallbackSource(source: DistanceSource): DistanceSource {
+  return source === "gps" ? "gps_partial" : source;
 }
 
 const NO_GPS: TrailDistance = { distanceKm: null, source: "no_gps", keptPoints: 0 };
@@ -70,26 +81,32 @@ export async function recordRunDistance(
     const [run] = await db.select().from(runs).where(eq(runs.id, runId));
     if (!run || run.status !== "completed" || !run.startedAt || !run.endedAt) return;
     let driverId = run.driverId;
+    let guessedDriver = false;
     if (!driverId && options.useVehicleDriverFallback) {
       const [vehicle] = await db
         .select({ driverId: loopVehiclesTable.driverId })
         .from(loopVehiclesTable)
         .where(eq(loopVehiclesTable.id, run.vehicleId));
       driverId = vehicle?.driverId ?? null;
+      guessedDriver = driverId !== null;
     }
     const result = driverId
       ? computeTrailDistance(
-          await loadDriverTrail(driverId, run.startedAt, run.endedAt),
+          await loadDriverTrail(driverId, run.startedAt, run.endedAt, undefined, {
+            // A guessed driver may have driven a trike in this window; skip trip points.
+            excludeTripPoints: guessedDriver,
+          }),
           run.startedAt,
           run.endedAt,
         )
       : NO_GPS;
+    const source = guessedDriver ? fallbackSource(result.source) : result.source;
     await db
       .update(runs)
-      .set({ distanceKm: result.distanceKm, distanceSource: result.source })
+      .set({ distanceKm: result.distanceKm, distanceSource: source })
       .where(eq(runs.id, runId));
   } catch (error) {
-    logger.warn({ error, runId }, "Could not record run distance");
+    logger.warn({ err: error, runId }, "Could not record run distance");
   }
 }
 
@@ -110,6 +127,6 @@ export async function recordTripDistance(tripId: number): Promise<void> {
       .set({ travelledKm: result.distanceKm, travelledKmSource: result.source })
       .where(eq(tripsTable.id, tripId));
   } catch (error) {
-    logger.warn({ error, tripId }, "Could not record trip distance");
+    logger.warn({ err: error, tripId }, "Could not record trip distance");
   }
 }
