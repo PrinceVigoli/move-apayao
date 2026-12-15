@@ -6,6 +6,7 @@ import React, {
   useState,
   useCallback,
 } from "react";
+import { AppState } from "react-native";
 import * as Location from "expo-location";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useKeepAwake } from "expo-keep-awake";
@@ -19,6 +20,10 @@ import {
   startBackgroundLocation,
   stopBackgroundLocation,
 } from "@/lib/location-task";
+import { flushLocationQueue } from "@/lib/location-queue";
+
+/** Go offline waits at most this long for the queue to upload. */
+const FLUSH_ON_OFFLINE_MAX_MS = 8000;
 
 type Coords = { lat: number; lon: number };
 
@@ -176,6 +181,12 @@ export function DriverStatusProvider({
     setToggling(true);
     try {
       await updateAvailability.mutateAsync({ data: { isAvailable: false } });
+      // Best effort, before tracking stops: upload what the phone queued. A
+      // slow or dead network must not keep the driver stuck "online".
+      await Promise.race([
+        flushLocationQueue(),
+        new Promise<void>((resolve) => setTimeout(resolve, FLUSH_ON_OFFLINE_MAX_MS)),
+      ]);
       stopBroadcasting();
       await AsyncStorage.removeItem(SHIFT_ONLINE_KEY);
       setIsOnline(false);
@@ -240,6 +251,15 @@ export function DriverStatusProvider({
   }, [isAuthenticated, isOnline, suspended, stopBroadcasting]);
 
   useEffect(() => stopBroadcasting, [stopBroadcasting]);
+
+  // Upload queued GPS points whenever the app returns to the foreground.
+  useEffect(() => {
+    if (!isAuthenticated || suspended) return;
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") void flushLocationQueue();
+    });
+    return () => sub.remove();
+  }, [isAuthenticated, suspended]);
 
   return (
     <DriverStatusContext.Provider

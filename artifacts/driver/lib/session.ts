@@ -3,6 +3,7 @@ import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { API_BASE_URL } from "@/lib/api-config";
 import { appHeaders } from "@/lib/app-variant";
+import { QUEUE_KEY } from "@/lib/location-queue-core";
 import { WRONG_SERVICE_APP_CODE, WrongServiceAppError } from "@/lib/wrong-app";
 
 /**
@@ -115,6 +116,8 @@ export async function clearSession(): Promise<void> {
     REFRESH_KEY,
     EXPIRY_KEY,
     CHARGING_CACHE_KEY,
+    // Never upload one driver's queued GPS points under the next account.
+    QUEUE_KEY,
   ]);
   if (Platform.OS !== "web") await SecureStore.deleteItemAsync(REFRESH_KEY);
   notify();

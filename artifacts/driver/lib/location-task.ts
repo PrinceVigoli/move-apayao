@@ -3,6 +3,8 @@ import * as Location from "expo-location";
 import { getAccessToken } from "@/lib/session";
 import { API_BASE_URL } from "@/lib/api-config";
 import { appHeaders } from "@/lib/app-variant";
+import { enqueuePoints, flushLocationQueue } from "@/lib/location-queue";
+import { toQueuePoint, type QueuedPoint } from "@/lib/location-queue-core";
 
 /**
  * Background location task for the driver app.
@@ -33,16 +35,27 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
   if (!data) return;
 
   const { locations } = data as LocationTaskData;
-  const latest = locations?.[locations.length - 1];
-  if (!latest || !API_BASE_URL) return;
+  if (!locations?.length || !API_BASE_URL) return;
 
   try {
+    // Queue EVERY fix before any network call, so a failed send (no signal)
+    // loses nothing. Invalid fixes are skipped: one bad point would make the
+    // server reject its whole batch.
+    const points = locations
+      .map(toQueuePoint)
+      .filter((p): p is QueuedPoint => p !== null);
+    await enqueuePoints(points);
+    const latest = points[points.length - 1];
+    if (!latest) return;
+
     // Runs outside React, so it uses the shared session store directly.
     // getAccessToken() refreshes if needed, which matters here: a driver can
     // be on shift for hours, far longer than one access token lives.
     const token = await getAccessToken();
-    if (!token) return; // Not signed in — nothing to broadcast.
+    if (!token) return; // No token (signed out or offline): the queue keeps the points.
 
+    // The live PUT carries only the newest fix, so the map stays real-time.
+    // If it fails, the point is still queued and the flush below retries it.
     await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/api/drivers/location`, {
       method: "PUT",
       headers: {
@@ -50,17 +63,14 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({
-        lat: latest.coords.latitude,
-        lon: latest.coords.longitude,
-        capturedAt: new Date(latest.timestamp).toISOString(),
-        accuracyM: latest.coords.accuracy,
-        speedMps: latest.coords.speed,
-        headingDegrees: latest.coords.heading,
-        devicePointId: `${Math.round(latest.timestamp)}:${latest.coords.latitude.toFixed(6)}:${latest.coords.longitude.toFixed(6)}`,
-        isMocked: latest.mocked ?? false,
-      }),
+      body: JSON.stringify(latest),
+    }).catch((e: unknown) => {
+      console.warn("[bg-location] live push failed:", e instanceof Error ? e.message : e);
     });
+
+    // Then upload any backlog (this run's points are in it too; the server
+    // dedupes on devicePointId).
+    await flushLocationQueue();
   } catch (e) {
     // Background failures must never throw — just log and let the next
     // location update try again.
