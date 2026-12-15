@@ -22,6 +22,7 @@ import {
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { useManilaGreeting } from "@/hooks/useManilaGreeting";
+import { useServiceChoice } from "@/hooks/useServiceChoice";
 import { FixedLoopVehicleCard } from "@/components/FixedLoopVehicleCard";
 import { Button } from "@/components/ui/Button";
 
@@ -31,6 +32,7 @@ export default function HomeScreen() {
     router = useRouter();
   const greeting = useManilaGreeting(),
     profile = useGetProfile();
+  const { setService } = useServiceChoice();
   const date = getManilaDate();
   const fleet = useGetFixedLoopService({
     query: {
@@ -190,6 +192,26 @@ export default function HomeScreen() {
         <Text style={{ color: colors.mutedForeground, fontSize: 15 }}>
           Pudtol–Luna fixed loop
         </Text>
+      </View>
+      <View style={{ gap: 12 }}>
+        {link(
+          "calendar",
+          "E-jeep · scheduled loop",
+          "Reserve a seat on the Pudtol–Luna loop",
+          () => {
+            setService("ejeep");
+            router.push("/(tabs)/trips");
+          },
+        )}
+        {link(
+          "navigation",
+          "Trike · ride now",
+          "Book a c-trike or e-trike",
+          () => {
+            setService("trike");
+            router.push("/(tabs)/trips");
+          },
+        )}
       </View>
       {fleet.isLoading ? (
         <ActivityIndicator size="large" color={colors.primary} />

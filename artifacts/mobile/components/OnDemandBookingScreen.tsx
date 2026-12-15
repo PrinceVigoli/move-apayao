@@ -37,6 +37,18 @@ import * as Haptics from "expo-haptics";
 
 type LatLng = { latitude: number; longitude: number };
 type SelectMode = "pickup" | "dropoff";
+type TrikeClass = "any" | "etrike" | "ctrike";
+
+const CLASS_CHIPS: { value: TrikeClass; label: string }[] = [
+  { value: "any", label: "Any trike" },
+  { value: "etrike", label: "E-trike" },
+  { value: "ctrike", label: "C-trike" },
+];
+
+const CLASS_NAME: Record<Exclude<TrikeClass, "any">, string> = {
+  etrike: "E-trike",
+  ctrike: "C-trike",
+};
 
 // Reverse-geocodes a coordinate into a short human-readable label using the
 // free OS geocoder. Only used for taps on UNLABELED map spots — POI taps
@@ -87,6 +99,10 @@ export default function BookRideScreen() {
   const [passengerCount, setPassengerCount] = useState(1);
   const [farePreview, setFarePreview] = useState<TripFarePreviewResponse | null>(null);
   const [farePreviewing, setFarePreviewing] = useState(false);
+  const [vehicleClass, setVehicleClass] = useState<TrikeClass>("any");
+  // Class of a booking that came back `requested` with no driver. Only a hint
+  // to show the "Try any trike" prompt; it never books anything by itself.
+  const [unmatchedClass, setUnmatchedClass] = useState<TrikeClass | null>(null);
   // Collapse the booking sheet to a slim peek bar so the map is actually
   // tappable on small screens (Grab-style).
   const [sheetCollapsed, setSheetCollapsed] = useState(false);
@@ -107,8 +123,8 @@ export default function BookRideScreen() {
   }, [lat, lon, isFallback, locLoading, pickupCoord]);
 
   const { data: nearbyData, isLoading: nearbyLoading } = useGetNearbyDrivers(
-    { lat, lon, radius: 5 },
-    { query: { queryKey: ["nearby-drivers", lat, lon] } },
+    { lat, lon, radius: 5, vehicleClass },
+    { query: { queryKey: ["nearby-drivers", lat, lon, vehicleClass] } },
   );
   const createTrip = useCreateTrip();
 
@@ -120,10 +136,20 @@ export default function BookRideScreen() {
       longitude: d.currentLon as number,
       label: d.fullName
         ? `${d.fullName} • ${d.vehicleType}`
-        : "Available e-trike",
+        : "Available trike",
     }));
 
   const availableCount = nearbyData?.drivers?.length ?? 0;
+  const specificClass = vehicleClass !== "any";
+  const noMatch =
+    specificClass &&
+    ((!nearbyLoading && availableCount === 0) || unmatchedClass === vehicleClass);
+
+  const chooseClass = (next: TrikeClass) => {
+    Haptics.selectionAsync();
+    setUnmatchedClass(null);
+    setVehicleClass(next);
+  };
 
   const applyPoint = useCallback(
     async (mode: SelectMode, coord: LatLng, presetLabel?: string) => {
@@ -250,12 +276,18 @@ export default function BookRideScreen() {
           dropoffLat: dropoffCoord.latitude,
           dropoffLon: dropoffCoord.longitude,
           passengerCount,
+          vehicleClass,
           clientRequestId: bookingRequestIdRef.current,
         },
       },
       {
         onSuccess: (res) => {
           queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
+          setUnmatchedClass(
+            res.trip.status === "requested" && !res.trip.driverId
+              ? vehicleClass
+              : null,
+          );
           setDropoffCoord(null);
           setDropoffLabel("");
           setPassengerCount(1);
@@ -281,7 +313,7 @@ export default function BookRideScreen() {
   };
 
   const bothSet = !!pickupCoord && !!dropoffCoord;
-  const routeKey = `${pickupCoord?.latitude ?? ""},${pickupCoord?.longitude ?? ""}|${dropoffCoord?.latitude ?? ""},${dropoffCoord?.longitude ?? ""}|${passengerCount}`;
+  const routeKey = `${pickupCoord?.latitude ?? ""},${pickupCoord?.longitude ?? ""}|${dropoffCoord?.latitude ?? ""},${dropoffCoord?.longitude ?? ""}|${passengerCount}|${vehicleClass}`;
   useEffect(() => {
     bookingRequestIdRef.current = null;
     if (!pickupCoord || !dropoffCoord) {
@@ -299,6 +331,7 @@ export default function BookRideScreen() {
           dropoffLat: dropoffCoord.latitude,
           dropoffLon: dropoffCoord.longitude,
           passengerCount,
+          vehicleClass,
         },
         { signal: controller.signal },
       )
@@ -371,7 +404,9 @@ export default function BookRideScreen() {
                 ]}
               />
               <Text style={[styles.countText, { color: colors.foreground }]}>
-                {availableCount} e-trike{availableCount === 1 ? "" : "s"} nearby
+                {availableCount}{" "}
+                {vehicleClass === "any" ? "trike" : CLASS_NAME[vehicleClass]}
+                {availableCount === 1 ? "" : "s"} nearby
               </Text>
             </>
           )}
@@ -406,14 +441,19 @@ export default function BookRideScreen() {
         >
           <Feather name="alert-triangle" size={15} color={colors.destructive} />
           <Text style={[styles.permText, { color: colors.foreground }]}>
-            Location is off — tap the map to set pickup manually, or{" "}
+            Trike booking needs your location
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => Linking.openSettings().then(() => refresh())}
+            hitSlop={8}
+          >
             <Text
               style={{ color: colors.primary, fontFamily: "Inter_600SemiBold" }}
-              onPress={() => Linking.openSettings().then(() => refresh())}
             >
-              open Settings
+              Open settings
             </Text>
-          </Text>
+          </Pressable>
         </View>
       )}
 
@@ -670,6 +710,66 @@ export default function BookRideScreen() {
                   </View>
                 )}
 
+              <View style={styles.chipRow}>
+                {CLASS_CHIPS.map((chip) => {
+                  const selected = chip.value === vehicleClass;
+                  return (
+                    <Pressable
+                      key={chip.value}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      onPress={() => chooseClass(chip.value)}
+                      style={[
+                        styles.chip,
+                        {
+                          borderColor: selected ? colors.primary : colors.border,
+                          backgroundColor: selected
+                            ? colors.primary
+                            : colors.background,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.chipText,
+                          {
+                            color: selected
+                              ? colors.primaryForeground
+                              : colors.foreground,
+                          },
+                        ]}
+                      >
+                        {chip.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {noMatch && (
+                <View
+                  style={[
+                    styles.noMatchCard,
+                    {
+                      backgroundColor: colors.secondary,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[styles.noMatchText, { color: colors.foreground }]}
+                  >
+                    No {CLASS_NAME[vehicleClass]} nearby right now
+                  </Text>
+                  <Button
+                    title="Try any trike"
+                    variant="outline"
+                    size="sm"
+                    onPress={() => chooseClass("any")}
+                  />
+                </View>
+              )}
+
               {bothSet && (
                 <View
                   style={[
@@ -692,7 +792,9 @@ export default function BookRideScreen() {
                     <Text
                       style={[styles.vehicleName, { color: colors.foreground }]}
                     >
-                      E-Trike
+                      {vehicleClass === "any"
+                        ? "Any trike"
+                        : CLASS_NAME[vehicleClass]}
                     </Text>
                     <Text
                       style={[
@@ -700,7 +802,7 @@ export default function BookRideScreen() {
                         { color: colors.mutedForeground },
                       ]}
                     >
-                      Eco-friendly local ride
+                      Local ride, first available driver
                     </Text>
                   </View>
                   <View
@@ -1034,6 +1136,27 @@ const styles = StyleSheet.create({
     minWidth: 20,
     textAlign: "center",
   },
+  chipRow: { flexDirection: "row", gap: 8, marginTop: 14 },
+  chip: {
+    flex: 1,
+    minHeight: 40,
+    borderWidth: 1,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  chipText: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
+  noMatchCard: {
+    marginTop: 10,
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  noMatchText: { flex: 1, fontSize: 14, fontFamily: "Inter_600SemiBold" },
   vehicleCard: {
     marginTop: 15,
     borderWidth: 1.5,

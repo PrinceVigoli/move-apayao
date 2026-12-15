@@ -105,6 +105,10 @@ export default function HistoryScreen() {
                       {trip.fareAmount != null
                         ? `₱${trip.fareAmount.toFixed(2)}`
                         : "Est. ₱40"}
+                      {trip.vehicleClass === "etrike" ||
+                      trip.vehicleClass === "ctrike"
+                        ? ` • ${trip.vehicleClass === "etrike" ? "E-trike" : "C-trike"}`
+                        : ""}
                     </Text>
                   </View>
                   <View style={{ alignItems: "flex-end", gap: 8 }}>

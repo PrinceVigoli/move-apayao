@@ -207,9 +207,24 @@ export default function TripDetailScreen() {
         ) : (
           <>
             <View style={styles.header}>
-              <Text style={[styles.title, { color: colors.foreground }]}>
-                Trip Details
-              </Text>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.title, { color: colors.foreground }]}>
+                  Trip Details
+                </Text>
+                {(trip.vehicleClass === "etrike" ||
+                  trip.vehicleClass === "ctrike") && (
+                  <Text
+                    style={{
+                      color: colors.mutedForeground,
+                      fontFamily: "Inter_500Medium",
+                      fontSize: 13,
+                      marginTop: 2,
+                    }}
+                  >
+                    {trip.vehicleClass === "etrike" ? "E-trike" : "C-trike"}
+                  </Text>
+                )}
+              </View>
               <Badge
                 label={trip.status}
                 variant={getStatusVariant(trip.status)}
