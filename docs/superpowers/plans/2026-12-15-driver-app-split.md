@@ -590,3 +590,100 @@ These constraints are added for tasks 14–15, which apply to both apps (`artifa
 - [ ] Step 1: Install the dependencies, then implement.
 - [ ] Step 2: Run `pnpm -w run typecheck:libs` and `pnpm --filter @workspace/driver run typecheck`. Expected: exit 0.
 - [ ] Step 3: Commit with the message "feat(driver): offline banner and persisted query cache".
+
+---
+
+## Part 8: E-trike hardware trackers and "tracker silent" alerts (added 2026-12-15, user: "also add the tracker silent alert for e-trikes")
+
+Why: the LGU's e-trikes will carry hard-wired GPS trackers (Teltonika class) that the driver can't switch off. The office needs to know when a tracker stops reporting (it was unplugged, the power was cut, or the vehicle is in a dead zone for a long time), and when its external power is cut. Both are typical signs of tampering.
+
+What exists already (`artifacts/api-server/src/routes/iot.ts`; `lib/db/src/schema/vehicles.ts`):
+- `fleet_vehicles`, `gps_devices` (`external_id`, `vehicle_id`, `last_seen_at`, `is_active`), `vehicle_location_points` and `vehicle_driver_assignments`.
+- The device endpoint `POST /iot/v1/locations`: per-device token, `https_json_v1`. It stores points, updates the live vehicle position, feeds the assigned driver's GIS points and publishes live.
+- Provisioning endpoints for `developer` and `superadmin`.
+
+Teltonika devices don't speak `https_json_v1`. Traccar (open source, self-hosted) receives the Teltonika protocol and can forward each position as JSON to a URL with a fixed header. So we add a Traccar bridge endpoint plus alerting.
+
+These constraints are added for tasks 16–17:
+- **Bridge endpoint:** `POST /iot/traccar/positions`.
+  - **Auth:** header `x-traccar-secret`, compared with env `TRACCAR_FORWARD_SECRET` using a timing-safe compare. When the env var is unset, return 503 `{ error: "Traccar bridge not configured" }`. A wrong or missing secret returns 401.
+  - **Body:** Traccar JSON forwarding: `{ position: { id, fixTime, latitude, longitude, speed (knots), course, accuracy, valid, attributes: { power?, battery?, batteryLevel?, ignition?, rssi? } }, device: { uniqueId, name } }`. Parse it leniently with zod `passthrough`.
+  - **Device lookup:** by `gps_devices.external_id = device.uniqueId` (the IMEI). An unknown or inactive device gets 202 `{ accepted: false, reason: "unknown_device" }`, so Traccar doesn't retry forever, and is logged at warn.
+  - **Point mapping:**
+    - `eventId = "traccar-" + position.id`
+    - `capturedAt = fixTime`
+    - `speedMps = speed * 0.514444`
+    - `headingDegrees = course`
+    - `accuracyM = accuracy`, only when it is > 0
+    - `batteryPercent = attributes.batteryLevel`, when present
+  - **Invalid fixes:** a position with `valid === false` or a lat/lon of 0/0 updates the device's health (last seen and power) but stores **no** location.
+  - **Shared ingestion:** valid positions go through the same storage, live update and GIS code as `/iot/v1/locations`. Extract that into `lib/iot-ingest.ts` as `ingestDevicePoint(device, point, now)`, and keep `/iot/v1/locations` behaving exactly as it does today, with the same responses.
+  - **Backfill window:** the same limit applies (`IOT_MAX_BACKFILL_AGE_HOURS`). Points too old or too far in the future get 202 `{ accepted: false, reason: "out_of_window" }`, not 400, for the same retry reason as above.
+- **New `gps_devices` columns:** `last_external_voltage` (double, null) and `last_power_at` (timestamptz, null). They are set from `attributes.power`, which is the external supply voltage in volts.
+- **Alerts:**
+  - New table `tracker_alerts`: `id` serial; `device_id` uuid FK gps_devices (cascade); `vehicle_id` uuid FK fleet_vehicles (cascade); `kind` text with a check (`silent`, `power_cut`); `started_at`; `ended_at` (null); `acknowledged_by` uuid (null, FK users, set null); `acknowledged_at` (null); `created_at`.
+  - A partial unique index allows only one open alert per `(device_id, kind)` where `ended_at` is null.
+  - The migration uses the next free number at the time of the task.
+- **Health rules** (pure helper `evaluateTrackerHealth(device, now)` in `lib/tracker-health.ts`, with tests):
+  - `TRACKER_SILENT_AFTER_MIN = 30`. A tracker is silent when `last_seen_at` is older than 30 min, or when it has never been seen and the device was created more than 30 min ago.
+  - `TRACKER_POWER_CUT_BELOW_V = 9.0`. Power is cut when `last_external_voltage` is not null and below 9.0.
+  - Only active devices are evaluated.
+- **Opening and closing alerts:**
+  - A new sweeper `startTrackerSweeper()` runs every 5 min. It is started in `index.ts` like the trip sweeper, with no overlapping runs. It opens alerts for rule violations that don't already have an open alert, and it closes (`ended_at = now`) a power_cut alert whose voltage has recovered.
+  - Ingestion closes any open `silent` alert for that device right away. It also opens or closes `power_cut` from the voltage it just received.
+  - Opening and closing are idempotent, because they rely on the partial unique index and `onConflictDoNothing`.
+  - Deactivating a device closes its open alerts.
+- **Admin API** (`requireRole("admin")`; superadmin is included as for the other admin routes):
+  - `GET /admin/trackers` returns active and inactive devices with: vehicle plate, label and type; `externalId`; `isActive`; `lastSeenAt`; `lastExternalVoltage`; the vehicle's `currentLat`, `currentLon` and `lastLocationAt`; `status` (`online` | `silent` | `power_cut` | `never_reported` | `inactive`); and `openAlerts`.
+  - `GET /admin/tracker-alerts?status=open|all` returns the newest first, at most 200.
+  - `POST /admin/tracker-alerts/:id/acknowledge` sets `acknowledged_by` and `acknowledged_at` and writes the audit action `tracker_alert.acknowledged`. An acknowledged alert stays open until the condition clears.
+  - `POST /admin/trackers` with `{ vehicleId, imei, label? }` registers a Traccar tracker: an IMEI of 15 digits becomes `external_id`, with protocol `traccar` and the `token_hash` of a random unused token. It also writes the audit action `tracker.registered`. A duplicate IMEI returns 409. The existing one-active-device-per-vehicle index applies, so a conflict returns 409 "This vehicle already has an active tracker."
+  - The OpenAPI document and codegen are updated.
+- **Dashboard:**
+  - A "Trackers" page at `/trackers`. Its nav entry (icon `Radio`) goes after "Fleet Map", with a red count badge of open, unacknowledged alerts. The count is polled every 60 s.
+  - **Table:** plate, label, IMEI, a status chip (Online / Silent for <duration> / Power cut / Never reported / Inactive), last seen (relative), external voltage, and a "View on map" link (Google Maps URL of the vehicle position).
+  - **Register tracker** dialog: pick a vehicle from the fleet list, enter the IMEI and an optional label.
+  - **Alerts panel:** open alerts first, each with an Acknowledge button. A toggle shows history.
+  - Empty state: "No trackers registered yet."
+- **Rollout notes** (a deploy step, not code; it needs the user's go-ahead):
+  - Run Traccar on the VPS.
+  - Open its Teltonika port (5027/TCP).
+  - Set `forward.url` to `https://<api>/api/iot/traccar/positions`, `forward.json = true`, and `forward.header = x-traccar-secret: <secret>`.
+  - Set `TRACCAR_FORWARD_SECRET` in the API env.
+  - Configure each tracker to send at least every **10 minutes while parked**. In Teltonika, set "Min period" on stop to ≤ 600 s, so the 30-minute silent rule doesn't fire on parked e-trikes.
+
+### Task 16: Server — Traccar bridge, tracker health and alerts
+
+**Files:**
+- Create:
+  - `artifacts/api-server/src/lib/iot-ingest.ts`
+  - `lib/tracker-health.ts` and its test
+  - `lib/traccar.ts`: a pure mapper, `mapTraccarPosition(body)`, which returns a point, `{ invalid: true, health }`, or an error. It has its own test.
+  - `lib/tracker-sweeper.ts`
+  - `routes/trackers.ts`, holding the admin routes and the bridge route
+- Modify:
+  - `routes/iot.ts`, so it uses `ingestDevicePoint`
+  - `index.ts`, to start the sweeper
+  - `lib/db/src/schema/vehicles.ts`, for the new columns and the `tracker_alerts` table
+  - the migration
+  - OpenAPI, then run codegen
+
+- [ ] Step 1: Write the tests:
+  - **Health:** silent at exactly 30 min versus 29 min; never seen with a new versus an old device; voltage 8.9 versus 9.0 versus null; an inactive device is never flagged.
+  - **Traccar mapper:** knots to m/s conversion; `valid: false`; 0/0 coordinates; a missing `attributes`; `accuracy: 0` maps to null; `batteryLevel` passed through.
+- [ ] Step 2: Run the tests and confirm they fail.
+- [ ] Step 3: Implement the helpers, the ingestion extraction, the routes, the sweeper and the migration. Then update OpenAPI and run codegen.
+- [ ] Step 4: Run the api-server tests and typecheck, then `typecheck:libs`. Expected: pass. Existing tests are unchanged.
+- [ ] Step 5: Commit with the message "feat(api): Traccar tracker bridge with silent and power-cut alerts".
+
+### Task 17: Dashboard — Trackers page and alert badge
+
+**Files:**
+- Create: `artifacts/dashboard/src/pages/trackers.tsx`.
+- Modify:
+  - `components/shell.tsx`: the nav entry and the badge.
+  - `App.tsx`: the route.
+
+- [ ] Step 1: Implement the above with the generated hooks.
+- [ ] Step 2: Run the dashboard typecheck and build. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(dashboard): trackers page with silent and power-cut alerts".
