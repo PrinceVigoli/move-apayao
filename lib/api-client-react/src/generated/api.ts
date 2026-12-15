@@ -135,6 +135,7 @@ import type {
   ProvisionGpsDevice201,
   ProvisionGpsDeviceBody,
   RateTripBody,
+  RecordConsentBody,
   RecordFixedLoopWalkInBody,
   RefreshBody,
   RegisterNotificationDeviceBody,
@@ -1139,6 +1140,77 @@ export const useUpdateProfile = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getUpdateProfileMutationOptions(options));
+    }
+
+export const getRecordConsentUrl = () => {
+
+
+
+
+  return `/api/auth/consent`
+}
+
+/**
+ * Used by the re-consent screen. Safe to retry. The server keeps the newer of the stored and submitted versions and rejects versions newer than it knows. Returns the updated user.
+ * @summary Record agreement to the current Terms and Privacy Notice
+ */
+export const recordConsent = async (recordConsentBody: RecordConsentBody, options?: RequestInit): Promise<UpdateProfileResponse> => {
+
+  return customFetch<UpdateProfileResponse>(getRecordConsentUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(recordConsentBody)
+  }
+);}
+
+
+
+
+export const getRecordConsentMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordConsent>>, TError,{data: BodyType<RecordConsentBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof recordConsent>>, TError,{data: BodyType<RecordConsentBody>}, TContext> => {
+
+const mutationKey = ['recordConsent'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof recordConsent>>, {data: BodyType<RecordConsentBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  recordConsent(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RecordConsentMutationResult = NonNullable<Awaited<ReturnType<typeof recordConsent>>>
+    export type RecordConsentMutationBody = BodyType<RecordConsentBody>
+    export type RecordConsentMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse>
+
+    /**
+ * @summary Record agreement to the current Terms and Privacy Notice
+ */
+export const useRecordConsent = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordConsent>>, TError,{data: BodyType<RecordConsentBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof recordConsent>>,
+        TError,
+        {data: BodyType<RecordConsentBody>},
+        TContext
+      > => {
+      return useMutation(getRecordConsentMutationOptions(options));
     }
 
 export const getDeactivateAccountUrl = () => {

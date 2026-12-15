@@ -57,6 +57,13 @@
       "when": 1797318554934,
       "tag": "0007_reservation_ratings",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797324072729,
+      "tag": "0008_privacy_consent",
+      "breakpoints": true
     }
   ]
 }

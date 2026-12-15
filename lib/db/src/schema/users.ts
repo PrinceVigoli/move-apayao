@@ -24,6 +24,11 @@ export const usersTable = pgTable(
     emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
     termsAcceptedAt: timestamp("terms_accepted_at", { withTimezone: true }),
     termsVersion: text("terms_version"),
+    // Privacy notice consent is separate from the Terms (RA 10173). Null means
+    // the user has not agreed to any privacy notice version and is asked again.
+    privacyVersion: text("privacy_version"),
+    privacyAcceptedAt: timestamp("privacy_accepted_at", { withTimezone: true }),
+    ageConfirmedAt: timestamp("age_confirmed_at", { withTimezone: true }),
     lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

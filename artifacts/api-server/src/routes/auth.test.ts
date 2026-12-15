@@ -151,3 +151,21 @@ test("IoT devices, assignments, and telemetry have database concurrency guards",
     assert.equal(index.config.unique, true);
   }
 });
+
+test("register accepts an old body without privacy fields", () => {
+  const r = RegisterBody.safeParse({ ...baseRegistration, role: "passenger" });
+  assert.equal(r.success, true);
+});
+
+test("register accepts the privacy consent fields and rejects bad ones", () => {
+  const base = { ...baseRegistration, role: "passenger" as const };
+  assert.equal(
+    RegisterBody.safeParse({ ...base, acceptedPrivacy: true, privacyVersion: "2026-11-04", ageConfirmed: true })
+      .success,
+    true,
+  );
+  assert.equal(RegisterBody.safeParse({ ...base, acceptedPrivacy: false, privacyVersion: "2026-11-04" }).success, false);
+  assert.equal(RegisterBody.safeParse({ ...base, acceptedPrivacy: true }).success, false);
+  assert.equal(RegisterBody.safeParse({ ...base, acceptedPrivacy: true, privacyVersion: "2099-01-01" }).success, false);
+  assert.equal(RegisterBody.safeParse({ ...base, ageConfirmed: false }).success, false);
+});

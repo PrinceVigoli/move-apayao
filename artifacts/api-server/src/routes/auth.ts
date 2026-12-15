@@ -1,5 +1,5 @@
 import { Router, type IRouter, type Response } from "express";
-import { and, desc, eq, inArray, isNull, notInArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
   usersTable,
@@ -8,6 +8,7 @@ import {
   subscriptionsTable,
   passwordResetTokensTable,
   tripsTable,
+  auditLogsTable,
   hashPassword,
   verifyPassword,
   needsRehash,
@@ -31,6 +32,13 @@ import { serviceClassForVehicleType, type ServiceClass } from "../lib/service-cl
 import { appForServiceClass, appFromRequest, wrongAppBody } from "../lib/app-variant";
 import { removeDriverGeo } from "../lib/redis";
 import { validProfilePhoto } from "../lib/profile-photo";
+import {
+  LEGAL_VERSION_PATTERN,
+  PRIVACY_VERSION,
+  TERMS_VERSION,
+  consentFieldsForRegister,
+  isVersionNewerThanServer,
+} from "../lib/consent";
 
 const router: IRouter = Router();
 
@@ -111,8 +119,33 @@ export const RegisterBody = z
       message: "You must accept the Terms and Privacy Policy",
     }),
     termsVersion: z.string().trim().min(1).max(40).default("2026-10-30"),
+    // Privacy consent is separate from the Terms. Old apps omit all three.
+    acceptedPrivacy: z.literal(true, { message: "You must agree to the Privacy Notice" }).optional(),
+    privacyVersion: z.string().trim().regex(LEGAL_VERSION_PATTERN, "Invalid privacy version").optional(),
+    ageConfirmed: z.literal(true, { message: "Age confirmation must be true" }).optional(),
   })
   .superRefine((body, ctx) => {
+    if (body.acceptedPrivacy && !body.privacyVersion) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["privacyVersion"],
+        message: "privacyVersion is required when acceptedPrivacy is sent",
+      });
+    }
+    if (body.privacyVersion && isVersionNewerThanServer(body.privacyVersion, PRIVACY_VERSION)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["privacyVersion"],
+        message: "Unsupported privacy version",
+      });
+    }
+    if (isVersionNewerThanServer(body.termsVersion, TERMS_VERSION)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["termsVersion"],
+        message: "Unsupported terms version",
+      });
+    }
     if (body.role !== "driver_applicant") return;
     for (const field of ["vehicleType", "licenseNumber", "plateNumber"] as const) {
       if (!body[field]) {
@@ -180,8 +213,7 @@ router.post("/auth/register", sensitiveActionLimiter, async (req, res): Promise<
         passwordHash,
         fullName: body.fullName,
         role: body.role,
-        termsAcceptedAt: now,
-        termsVersion: body.termsVersion,
+        ...consentFieldsForRegister(body, now),
       })
       .returning();
 
@@ -209,7 +241,82 @@ router.post("/auth/register", sensitiveActionLimiter, async (req, res): Promise<
 });
 
 /* ------------------------------------------------------------------ */
-/* Login                                                               */
+/* Consent                                                             */
+/* ------------------------------------------------------------------ */
+
+const ConsentBody = z.object({
+  termsVersion: z.string().trim().regex(LEGAL_VERSION_PATTERN, "Invalid terms version"),
+  privacyVersion: z.string().trim().regex(LEGAL_VERSION_PATTERN, "Invalid privacy version"),
+  acceptedTerms: z.literal(true, { message: "You must agree to the Terms of Service" }),
+  acceptedPrivacy: z.literal(true, { message: "You must agree to the Privacy Notice" }),
+  ageConfirmed: z.literal(true, { message: "Age confirmation must be true" }).optional(),
+});
+
+/**
+ * POST /api/auth/consent
+ *
+ * Records agreement to the current Terms and Privacy Notice (re-consent).
+ * One UPDATE keeps the greater of the stored and submitted versions (C13), so
+ * an older build can never move a version backwards, and a retry is harmless.
+ * A version newer than this server's own is rejected.
+ */
+router.post("/auth/consent", requireAuth, async (req, res): Promise<void> => {
+  const authReq = req as AuthenticatedRequest;
+  const parsed = ConsentBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid request" });
+    return;
+  }
+  const body = parsed.data;
+  if (
+    isVersionNewerThanServer(body.termsVersion, TERMS_VERSION) ||
+    isVersionNewerThanServer(body.privacyVersion, PRIVACY_VERSION)
+  ) {
+    res.status(400).json({ error: "Unsupported terms or privacy version. Please update the app." });
+    return;
+  }
+
+  const now = new Date();
+  const stamp = sql`${now.toISOString()}::timestamptz`;
+  const user = await db.transaction(async (trx) => {
+    // The accepted-at stamp moves only when the version does not go backwards.
+    const [updated] = await trx
+      .update(usersTable)
+      .set({
+        termsVersion: sql`greatest(coalesce(${usersTable.termsVersion}, ''), ${body.termsVersion})`,
+        termsAcceptedAt: sql`case when coalesce(${usersTable.termsVersion}, '') <= ${body.termsVersion} then ${stamp} else ${usersTable.termsAcceptedAt} end`,
+        privacyVersion: sql`greatest(coalesce(${usersTable.privacyVersion}, ''), ${body.privacyVersion})`,
+        privacyAcceptedAt: sql`case when coalesce(${usersTable.privacyVersion}, '') <= ${body.privacyVersion} then ${stamp} else ${usersTable.privacyAcceptedAt} end`,
+        ...(body.ageConfirmed
+          ? { ageConfirmedAt: sql`coalesce(${usersTable.ageConfirmedAt}, ${stamp})` }
+          : {}),
+        updatedAt: now,
+      })
+      .where(eq(usersTable.id, authReq.user.id))
+      .returning();
+    if (!updated) return undefined;
+    await trx.insert(auditLogsTable).values({
+      actorUserId: updated.id,
+      targetUserId: updated.id,
+      action: "user.consent_updated",
+      metadata: {
+        termsVersion: updated.termsVersion,
+        privacyVersion: updated.privacyVersion,
+        ageConfirmed: body.ageConfirmed === true,
+      },
+    });
+    return updated;
+  });
+
+  if (!user) {
+    res.status(404).json({ error: "Profile not found" });
+    return;
+  }
+  res.json({ user: publicUser(user) });
+});
+
+/* ------------------------------------------------------------------ */
+/* Login                                                            */
 /* ------------------------------------------------------------------ */
 
 const LoginBody = z.object({

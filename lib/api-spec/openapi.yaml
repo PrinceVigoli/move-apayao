@@ -311,6 +311,34 @@ paths:
               schema:
                 $ref: "#/components/schemas/UpdateProfileResponse"
 
+  /auth/consent:
+    post:
+      operationId: recordConsent
+      tags: [auth]
+      summary: Record agreement to the current Terms and Privacy Notice
+      description: >
+        Used by the re-consent screen. Safe to retry. The server keeps the newer
+        of the stored and submitted versions and rejects versions newer than it
+        knows. Returns the updated user.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecordConsentBody"
+      responses:
+        "200":
+          description: Consent recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpdateProfileResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /auth/deactivate-account:
     post:
       operationId: deactivateAccount
@@ -3025,6 +3053,27 @@ components:
         driverApplicationReason:
           type: string
           nullable: true
+        termsVersion:
+          type: string
+          nullable: true
+          description: Terms of Service version the user last agreed to (ISO date). Null if never recorded.
+        termsAcceptedAt:
+          type: string
+          format: date-time
+          nullable: true
+        privacyVersion:
+          type: string
+          nullable: true
+          description: Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.
+        privacyAcceptedAt:
+          type: string
+          format: date-time
+          nullable: true
+        ageConfirmedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.
         createdAt:
           type: string
           format: date-time
@@ -3064,7 +3113,39 @@ components:
         termsVersion:
           type: string
           default: "2026-08-27"
+        acceptedPrivacy:
+          type: boolean
+          const: true
+          description: Send true together with privacyVersion after the user agrees to the Privacy Notice. Older apps omit it; their privacy consent stays unrecorded and they are asked again.
+        privacyVersion:
+          type: string
+          description: Privacy Notice version shown to the user (ISO date). Required when acceptedPrivacy is sent. Versions newer than the server's are rejected.
+        ageConfirmed:
+          type: boolean
+          const: true
+          description: Passenger app only. The user confirmed they are 18 or older, or have guardian permission.
       required: [email, password, fullName, role, acceptedTerms]
+
+    RecordConsentBody:
+      type: object
+      properties:
+        termsVersion:
+          type: string
+          description: Terms version shown to the user (ISO date).
+        privacyVersion:
+          type: string
+          description: Privacy Notice version shown to the user (ISO date).
+        acceptedTerms:
+          type: boolean
+          const: true
+        acceptedPrivacy:
+          type: boolean
+          const: true
+        ageConfirmed:
+          type: boolean
+          const: true
+          description: Send when the user ticked the age or guardian box (only asked while ageConfirmedAt is null).
+      required: [termsVersion, privacyVersion, acceptedTerms, acceptedPrivacy]
 
     LoginBody:
       type: object

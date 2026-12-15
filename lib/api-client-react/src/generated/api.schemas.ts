@@ -205,6 +205,14 @@ export interface User {
   isActive: boolean;
   driverApplicationStatus?: UserDriverApplicationStatus;
   driverApplicationReason?: string | null;
+  /** Terms of Service version the user last agreed to (ISO date). Null if never recorded. */
+  termsVersion?: string | null;
+  termsAcceptedAt?: string | null;
+  /** Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again. */
+  privacyVersion?: string | null;
+  privacyAcceptedAt?: string | null;
+  /** When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed. */
+  ageConfirmedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -234,6 +242,23 @@ export interface RegisterUserBody {
   vehicleColor?: string;
   acceptedTerms: true;
   termsVersion?: string;
+  /** Send true together with privacyVersion after the user agrees to the Privacy Notice. Older apps omit it; their privacy consent stays unrecorded and they are asked again. */
+  acceptedPrivacy?: true;
+  /** Privacy Notice version shown to the user (ISO date). Required when acceptedPrivacy is sent. Versions newer than the server's are rejected. */
+  privacyVersion?: string;
+  /** Passenger app only. The user confirmed they are 18 or older, or have guardian permission. */
+  ageConfirmed?: true;
+}
+
+export interface RecordConsentBody {
+  /** Terms version shown to the user (ISO date). */
+  termsVersion: string;
+  /** Privacy Notice version shown to the user (ISO date). */
+  privacyVersion: string;
+  acceptedTerms: true;
+  acceptedPrivacy: true;
+  /** Send when the user ticked the age or guardian box (only asked while ageConfirmedAt is null). */
+  ageConfirmed?: true;
 }
 
 /**

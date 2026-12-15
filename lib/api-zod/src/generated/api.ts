@@ -65,7 +65,10 @@ export const RegisterUserBody = zod.object({
   "plateNumber": zod.string().optional(),
   "vehicleColor": zod.string().optional(),
   "acceptedTerms": zod.boolean(),
-  "termsVersion": zod.string().default(registerUserBodyTermsVersionDefault)
+  "termsVersion": zod.string().default(registerUserBodyTermsVersionDefault),
+  "acceptedPrivacy": zod.boolean().optional().describe('Send true together with privacyVersion after the user agrees to the Privacy Notice. Older apps omit it; their privacy consent stays unrecorded and they are asked again.'),
+  "privacyVersion": zod.string().optional().describe('Privacy Notice version shown to the user (ISO date). Required when acceptedPrivacy is sent. Versions newer than the server\'s are rejected.'),
+  "ageConfirmed": zod.boolean().optional().describe('Passenger app only. The user confirmed they are 18 or older, or have guardian permission.')
 })
 
 export const RegisterUserResponse = zod.object({
@@ -79,6 +82,11 @@ export const RegisterUserResponse = zod.object({
   "isActive": zod.boolean(),
   "driverApplicationStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']).optional(),
   "driverApplicationReason": zod.string().nullish(),
+  "termsVersion": zod.string().nullish().describe('Terms of Service version the user last agreed to (ISO date). Null if never recorded.'),
+  "termsAcceptedAt": zod.coerce.date().nullish(),
+  "privacyVersion": zod.string().nullish().describe('Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.'),
+  "privacyAcceptedAt": zod.coerce.date().nullish(),
+  "ageConfirmedAt": zod.coerce.date().nullish().describe('When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.'),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 }),
@@ -112,6 +120,11 @@ export const LoginResponse = zod.object({
   "isActive": zod.boolean(),
   "driverApplicationStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']).optional(),
   "driverApplicationReason": zod.string().nullish(),
+  "termsVersion": zod.string().nullish().describe('Terms of Service version the user last agreed to (ISO date). Null if never recorded.'),
+  "termsAcceptedAt": zod.coerce.date().nullish(),
+  "privacyVersion": zod.string().nullish().describe('Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.'),
+  "privacyAcceptedAt": zod.coerce.date().nullish(),
+  "ageConfirmedAt": zod.coerce.date().nullish().describe('When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.'),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 }),
@@ -217,6 +230,11 @@ export const GetProfileResponse = zod.object({
   "isActive": zod.boolean(),
   "driverApplicationStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']).optional(),
   "driverApplicationReason": zod.string().nullish(),
+  "termsVersion": zod.string().nullish().describe('Terms of Service version the user last agreed to (ISO date). Null if never recorded.'),
+  "termsAcceptedAt": zod.coerce.date().nullish(),
+  "privacyVersion": zod.string().nullish().describe('Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.'),
+  "privacyAcceptedAt": zod.coerce.date().nullish(),
+  "ageConfirmedAt": zod.coerce.date().nullish().describe('When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.'),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 }),
@@ -282,6 +300,45 @@ export const UpdateProfileResponse = zod.object({
   "isActive": zod.boolean(),
   "driverApplicationStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']).optional(),
   "driverApplicationReason": zod.string().nullish(),
+  "termsVersion": zod.string().nullish().describe('Terms of Service version the user last agreed to (ISO date). Null if never recorded.'),
+  "termsAcceptedAt": zod.coerce.date().nullish(),
+  "privacyVersion": zod.string().nullish().describe('Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.'),
+  "privacyAcceptedAt": zod.coerce.date().nullish(),
+  "ageConfirmedAt": zod.coerce.date().nullish().describe('When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.'),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+})
+
+
+/**
+ * Used by the re-consent screen. Safe to retry. The server keeps the newer of the stored and submitted versions and rejects versions newer than it knows. Returns the updated user.
+ * @summary Record agreement to the current Terms and Privacy Notice
+ */
+export const RecordConsentBody = zod.object({
+  "termsVersion": zod.string().describe('Terms version shown to the user (ISO date).'),
+  "privacyVersion": zod.string().describe('Privacy Notice version shown to the user (ISO date).'),
+  "acceptedTerms": zod.boolean(),
+  "acceptedPrivacy": zod.boolean(),
+  "ageConfirmed": zod.boolean().optional().describe('Send when the user ticked the age or guardian box (only asked while ageConfirmedAt is null).')
+})
+
+export const RecordConsentResponse = zod.object({
+  "user": zod.object({
+  "id": zod.string().uuid(),
+  "email": zod.string(),
+  "fullName": zod.string().nullish(),
+  "phone": zod.string().nullish(),
+  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer']),
+  "avatarUrl": zod.string().nullish(),
+  "isActive": zod.boolean(),
+  "driverApplicationStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']).optional(),
+  "driverApplicationReason": zod.string().nullish(),
+  "termsVersion": zod.string().nullish().describe('Terms of Service version the user last agreed to (ISO date). Null if never recorded.'),
+  "termsAcceptedAt": zod.coerce.date().nullish(),
+  "privacyVersion": zod.string().nullish().describe('Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.'),
+  "privacyAcceptedAt": zod.coerce.date().nullish(),
+  "ageConfirmedAt": zod.coerce.date().nullish().describe('When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.'),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 })
@@ -357,6 +414,11 @@ export const ListUsersResponse = zod.object({
   "isActive": zod.boolean(),
   "driverApplicationStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']).optional(),
   "driverApplicationReason": zod.string().nullish(),
+  "termsVersion": zod.string().nullish().describe('Terms of Service version the user last agreed to (ISO date). Null if never recorded.'),
+  "termsAcceptedAt": zod.coerce.date().nullish(),
+  "privacyVersion": zod.string().nullish().describe('Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.'),
+  "privacyAcceptedAt": zod.coerce.date().nullish(),
+  "ageConfirmedAt": zod.coerce.date().nullish().describe('When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.'),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 })),
@@ -679,6 +741,11 @@ export const UpdateDriverApprovalResponse = zod.object({
   "isActive": zod.boolean(),
   "driverApplicationStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']).optional(),
   "driverApplicationReason": zod.string().nullish(),
+  "termsVersion": zod.string().nullish().describe('Terms of Service version the user last agreed to (ISO date). Null if never recorded.'),
+  "termsAcceptedAt": zod.coerce.date().nullish(),
+  "privacyVersion": zod.string().nullish().describe('Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.'),
+  "privacyAcceptedAt": zod.coerce.date().nullish(),
+  "ageConfirmedAt": zod.coerce.date().nullish().describe('When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.'),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 }),
