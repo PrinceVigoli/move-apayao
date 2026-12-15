@@ -1799,3 +1799,182 @@ These constraints are added for tasks 64–65:
 - [ ] Step 3: Implement the navigation screen, voice with the language setting and mute, reroute, leg switching, nudges, keep-awake, the notification text and deep link, the Google Maps fallback when navigation is unavailable, and the first-use tip.
 - [ ] Step 4: Run `typecheck:libs` and the driver typecheck. Expected: exit 0.
 - [ ] Step 5: Commit with the message "feat(driver): in-app turn-by-turn navigation".
+
+---
+
+## Part 26: Driver ↔ passenger trip chat (added 2026-12-15, user: "also add the driver chat with passenger (but make sure it is perfectly implemented)"; chose: trike trips only; keep 90 days and admins can always read, audit-logged)
+
+**Today:**
+- The only way to reach the other party is the phone button. The driver trip screen opens `tel:` with the passenger phone.
+- There is no messaging table or route.
+- Live updates already use SSE with short-lived, trip-scoped tickets (`routes/tracking.ts`, `signTrackingTicket`) over Redis, with a Postgres fallback.
+- Push goes through `sendPushToUser` (`lib/push.ts`).
+
+**Scope:** one-to-one chat between a trike trip's passenger and its **currently assigned** driver. E-jeep is out.
+
+### Rules
+
+These constraints are added for tasks 66–69. They are binding, together with the Part 22 cross-cutting rules.
+
+**Data**
+- **`trip_messages`:**
+
+  | Column | Definition |
+  |---|---|
+  | `id` | bigserial (it is the ordering key) |
+  | `trip_id` | FK to trips, `ON DELETE CASCADE` |
+  | `driver_id` | the trip's assigned driver at send time; scopes the conversation |
+  | `sender_id` | FK to users, nullable, `ON DELETE SET NULL` |
+  | `sender_role` | `passenger` \| `driver` |
+  | `kind` | `text` \| `quick_reply` \| `location` \| `deleted` |
+  | `body` | text, nullable |
+  | `quick_reply_code` | text, nullable |
+  | `lat` / `lon` | nullable |
+  | `client_message_id` | uuid, not null |
+  | `created_at` | timestamptz, default `now()` (DB time, rule 9) |
+
+  - **Unique** `(trip_id, sender_id, client_message_id)`.
+  - Indexes `(trip_id, id)` and `(created_at)` (for retention).
+  - Checks:
+    - `text` → body 1–500 characters after trim;
+    - `quick_reply` → a code from the allowed list, with the body holding the rendered text at send time;
+    - `location` → lat/lon inside the Apayao bounding box `120.70,17.50,121.80,18.70`, body null;
+    - `deleted` → body, lat and lon null.
+- **`trip_chat_reads`:** `(trip_id, user_id)` primary key, `last_read_message_id` bigint, `updated_at`. Updates are monotonic: `GREATEST(existing, new)`, never lower.
+
+**Who sees what**
+- **Participants:** the passenger, and the assigned driver.
+- **Rematch** (the driver changes after decline or timeout):
+  - The new driver sees only messages with `driver_id` = themselves.
+  - The old driver loses access immediately (403).
+  - The passenger sees every message, with a divider "New driver assigned".
+- **Admin and superadmin:** read-only access to any trip chat.
+- **Municipal admin:** read-only access only for trips whose driver is in their municipality (Part 14 scope). Anything else returns 404.
+- **Every admin open** writes an audit row `trip_chat.viewed` with the trip id. The row records that a view happened, not the content.
+
+**When sending is allowed**
+- Sending is allowed only while the trip is `accepted`, `arrived` or `in_progress`, **or** within 30 minutes after `completed`, for lost items.
+- After `cancelled`, or once those 30 minutes have passed, the chat is **read-only**. Sending returns 409 `CHAT_CLOSED`.
+- `requested` / `matched` (offer stage) → no chat.
+- The status check, the driver-assignment check and the insert run in **one transaction**, with `SELECT … FOR SHARE` on the trip row (rules 1 and 2), so a send cannot slip past a cancel or rematch.
+
+**Sending**
+- `POST /trips/:id/messages` `{ clientMessageId, kind, body?, quickReplyCode?, lat?, lon? }`.
+- **Idempotent:** a replay of the same `clientMessageId` returns the original message with 200; a new message returns 201 (rule 6).
+- **Text normalization:** NFC, trim, collapse runs of more than 2 newlines, strip control characters except newline. Invisible-only text returns 400.
+- **Not filtered:** phone numbers and links. The office can review chats.
+- **Rate limit:** 20 messages a minute per user per trip, and 300 per trip in total. Over the limit returns 429 with `retryAfter`.
+- **Fetching:** `GET /trips/:id/messages?after=<id>&limit=50` (ascending) or `?before=<id>` (paging back). It returns `{ messages, otherLastReadId, myLastReadId, chatOpen, closesAt }`.
+- **Mark read:** `POST /trips/:id/messages/read { lastReadId }`, monotonic. An id higher than the trip's newest message is clamped to it.
+
+**Realtime**
+- **Stream:** `GET /trips/:id/chat/stream?ticket=` (SSE). The ticket is short-lived and scoped to the trip and `chat`; reuse the ticket pattern with a separate scope claim so a tracking ticket can't open the chat.
+- **Publishing:** after commit, publish the message to Redis channel `trip-chat:<tripId>` (rule 22).
+- **Gap-free reconnect:** the stream **subscribes first, then replays from the DB** where `id > Last-Event-ID` (or `?after`), and de-duplicates by id. Each SSE `id:` is the message id.
+- **Events:**
+  - `message`;
+  - `read` (the other side's cursor);
+  - `closed` (the chat became read-only: cancel, or 30 minutes after completion);
+  - `ping` every 25 s.
+- **Without Redis:** fall back to polling the DB every 3 s inside the stream.
+- **The client also polls** `GET …?after=` every 15 s while the chat screen is open, as a safety net. It de-duplicates by id.
+
+**Push**
+- **When to push:** after commit, push to the recipient **only if they have no live chat stream for this trip**. Presence is a Redis key `chat-presence:<tripId>:<userId>`, TTL 40 s, refreshed by the ping.
+- **Batching:** pushes are coalesced per recipient per trip, at most one every 20 s. The text is "New message from your driver" or "…from your passenger".
+- **Content:** the first 80 characters of the message, or the quick-reply text. A location message shows "Shared a location".
+- **Delivery:** use the high-priority channel. Tapping it deep-links to the chat.
+- **No push** once the chat is closed.
+
+**Quick replies** (single tap; English, with Filipino labels where the app language is Filipino)
+- **Driver:**
+  - `on_my_way` "I'm on my way"
+  - `arrived` "I've arrived at the pickup"
+  - `running_late` "Running about 5 minutes late"
+  - `wait_at_road` "Please wait by the main road"
+  - `cant_find_you` "I can't find you — where exactly are you?"
+- **Passenger:**
+  - `coming_out` "I'm coming out now"
+  - `at_pickup` "I'm at the pickup point"
+  - `wait_2_min` "Please wait 2 minutes"
+  - `where_are_you` "Where are you?"
+  - `share_location` sends a `location` message with the passenger's current fresh fix (Part 24 accuracy rules), and shows a map pin to the driver.
+
+**Driver road safety**
+- While the trip is `accepted` or `in_progress` and the latest fresh speed is > 10 km/h, the **text box is disabled**, with "Pull over to type — quick replies still work". Quick replies stay one tap.
+- Incoming messages show as a short banner on the navigation screen (Part 25). When voice is unmuted, quick-reply and short text messages are spoken: "Passenger says: I'm coming out now".
+
+**Apps (both)**
+- **Chat screen** `trip/[id]/chat`, opened from the trip screen and showing an unread badge.
+- **Message states:** sending (clock), sent (tick), seen ("Seen" under your last message the other side has read). Failed shows "Tap to retry".
+- **Outbox:** the pure `lib/chat-core.ts` (tests) keeps the outbox. It is stamped with the owner and persisted in AsyncStorage, like the location queue (rule 18). It has:
+  - its own `clientMessageId`;
+  - exponential retry (2, 4, 8 … 60 s) while online;
+  - immediate send on reconnect (NetInfo);
+  - on 409 `CHAT_CLOSED`, every pending message is marked failed with the reason "Chat closed";
+  - on sign-out, the outbox is cleared (explicit sign-out) or kept owner-tagged (involuntary sign-out, rule 18).
+- **Ordering and merging:** server messages sort by `id`. Pending local messages always sort after every server message, in creation order. When the server echo arrives, the pending item is matched by `clientMessageId` and replaced, so nothing duplicates or jumps.
+- **Paging:** "Load earlier" pages with `before`.
+- **Accessibility:** a long message wraps; links are tappable but open with a confirm, "Open link outside MOVE?"; `accessibilityLabel` on each bubble includes the sender and time.
+- **Read-only state:** shows "Chat closed" with the reason.
+- **Report:** on any received message, "Report message" creates an `incident_reports` row of type `chat_report` linked to the trip and message id, severity `medium`. A message that has been reported is retained past 90 days until the incident is closed.
+- **Calls:** the call button stays.
+- **Offline:** chat history comes from the persisted query cache (Part 6 rules). The composer works offline and queues.
+
+**Retention and deletion**
+- **Retention:** the sweeper, run through `runExclusive` with a last-run row (rule 8), deletes `trip_messages` and `trip_chat_reads` for trips that ended more than **90 days** ago. It skips trips with an open incident, SOS or `chat_report`.
+- **Account deletion (C17):**
+  - The user's own messages become `kind='deleted'`: body, lat and lon are nulled, and `sender_id` is set to null.
+  - The other party's messages are kept.
+  - The user's `trip_chat_reads` rows are deleted.
+- **Privacy notice:** Task 21's text must add that trip chats are kept 90 days, can be read by MOVE Apayao administrators for safety, support and disputes, and that admin access is logged.
+
+**Dashboard**
+- The trip detail gets a **Chat** tab: read-only transcript, divider at rematch, location pins on a small map, and reported messages flagged. It is in scope for municipal admins.
+- The audit row is written when the tab is opened.
+- There is no way to send from the dashboard.
+
+### Task 66: Server — trip chat storage, send/read/fetch, SSE stream, push, retention
+- [ ] Step 1: Write the pure tests:
+  - text normalization (control characters, NFC, newline collapse, invisible-only rejected);
+  - the send-window rule (each status, the 30-minute boundary, cancelled);
+  - the participant/visibility rule (passenger, assigned driver, old driver after rematch, admin, municipal scope);
+  - the quick-reply code list;
+  - the location bounding box;
+  - the push coalescing decision;
+  - the stream replay/de-duplication merge.
+
+  Write the DB tests (`chat.db.test.ts`, skipped without `TEST_DATABASE_URL`):
+  - idempotent replay;
+  - send racing a cancel (exactly one wins);
+  - rematch hides the old driver's view;
+  - the read cursor never goes down;
+  - retention skips trips with an open incident;
+  - account deletion.
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement the migration, routes, ticket scope, stream with presence, push after commit, rate limits, incident `chat_report`, the retention sweeper, account deletion, and OpenAPI with codegen.
+- [ ] Step 4: Run the api-server tests and typecheck, then `typecheck:libs`. Expected: pass.
+- [ ] Step 5: Commit with the message "feat(api): driver-passenger trip chat".
+
+### Task 67: Passenger app — chat screen, outbox, quick replies, location share
+- [ ] Step 1: Write the pure tests for `lib/chat-core.ts`:
+  - outbox add, retry schedule, and owner stamp;
+  - merge/order rules (pending after server, echo replaces pending, de-duplication by id);
+  - the `CHAT_CLOSED` handling;
+  - the seen-marker position.
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement the chat screen, unread badge, SSE with a polling safety net, push deep link, the read-only state, and report message.
+- [ ] Step 4: Run `typecheck:libs` and the mobile typecheck. Expected: exit 0.
+- [ ] Step 5: Commit with the message "feat(mobile): chat with your driver".
+
+### Task 68: Trike Driver app — chat screen, quick replies, typing lock while moving, spoken messages
+- [ ] Step 1: Write the pure tests for `lib/chat-core.ts` (same as Task 67; share by copying the module with the same tests, since the apps don't share a package) and `canTypeWhileMoving(speedKmh, freshness)`.
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement the chat screen, the nav-screen message banner and spoken prompt, the unread badge, the typing lock, and the push deep link.
+- [ ] Step 4: Run `typecheck:libs` and the driver typecheck. Expected: exit 0.
+- [ ] Step 5: Commit with the message "feat(driver): chat with your passenger".
+
+### Task 69: Dashboard — trip chat transcript (read-only, audited)
+- [ ] Step 1: Implement the Chat tab, the rematch divider, location pins, reported flags, and the municipal scope.
+- [ ] Step 2: Run the dashboard typecheck and build. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(dashboard): trip chat transcript".
