@@ -24,6 +24,10 @@ import { FixedLoopLiveProvider } from "@/hooks/useFixedLoopLive";
 import { useColors } from "@/hooks/useColors";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
 import { RequiredRatingPrompt } from "@/components/RequiredRatingPrompt";
+import { ReconsentGate } from "@/components/ReconsentGate";
+import { usePendingRating } from "@/hooks/usePendingRating";
+import { useReconsent } from "@/hooks/useReconsent";
+import { resolvePassengerGate } from "@/lib/passenger-gates";
 import {
   OfflineBanner,
   useOfflineBannerStatus,
@@ -83,10 +87,20 @@ function useAuthGuard() {
 }
 
 function RootLayoutNav() {
-  const { isLoading, isAuthenticated } = useAuth();
+  const { isLoading, isAuthenticated, signOut } = useAuth();
   const colors = useColors();
   const segments = useSegments();
   const inAuthGroup = segments[0] === "(auth)";
+  const reconsent = useReconsent();
+  const { item: pendingRating } = usePendingRating();
+  // Both gates are full screen; the order is decided in one place (B9).
+  const gate =
+    isAuthenticated && !inAuthGroup
+      ? resolvePassengerGate({
+          needsReconsent: reconsent.needed,
+          hasPendingRating: pendingRating !== null,
+        })
+      : null;
   useAuthGuard();
   usePushNotifications(isAuthenticated);
   const bannerStatus = useOfflineBannerStatus();
@@ -145,10 +159,13 @@ function RootLayoutNav() {
     {/* Overlay below the status bar; it never changes any screen's layout. */}
     {showBanner && <OfflineBanner status={bannerStatus} />}
     </View>
-    {/* Gate order: a future re-consent gate must render BEFORE the required
-        rating prompt, so consent is always shown first. The offline banner is
-        not a gate; it renders above the Stack. */}
-    {isAuthenticated && !inAuthGroup && <RequiredRatingPrompt />}
+    {/* Each gate mounts only when resolvePassengerGate picks it, so the
+        re-consent screen always comes before the required rating prompt.
+        The offline banner is not a gate; it renders above the Stack. */}
+    {gate === "reconsent" && (
+      <ReconsentGate showAge={reconsent.showAge} onSignOut={() => void signOut()} />
+    )}
+    {gate === "rating" && <RequiredRatingPrompt />}
     </FixedLoopLiveProvider>
   );
 }

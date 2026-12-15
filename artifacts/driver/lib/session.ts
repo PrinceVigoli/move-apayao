@@ -280,7 +280,10 @@ export interface SignUpDetails {
   plateNumber?: string;
   vehicleColor?: string;
   acceptedTerms: true;
-  termsVersion?: string;
+  termsVersion: string;
+  /** Separate from the Terms (Data Privacy Act consent). */
+  acceptedPrivacy: true;
+  privacyVersion: string;
 }
 
 export async function signUp(details: SignUpDetails): Promise<AuthUser> {

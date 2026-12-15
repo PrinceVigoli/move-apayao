@@ -1,0 +1,85 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  ACTIVE_RUN_STATUSES,
+  DRIVER_GATE_ORDER,
+  activeWorkFrom,
+  NO_ACTIVE_WORK,
+  hasActiveWork,
+  resolveDriverGate,
+  type DriverGateState,
+} from "./driver-gates";
+
+const base: DriverGateState = {
+  wrongApp: false,
+  needsReconsent: false,
+  activeWork: NO_ACTIVE_WORK,
+};
+
+const NONE = { gate: null, deferred: false, blocksNewWork: false, stopsBroadcasting: false };
+const SCREEN = (gate: string) => ({ gate, deferred: false, blocksNewWork: true, stopsBroadcasting: true });
+const BANNER = (gate: string) => ({ gate, deferred: true, blocksNewWork: true, stopsBroadcasting: false });
+
+test("gate order is fixed: wrong_app, reconsent, municipality, location", () => {
+  assert.deepEqual(DRIVER_GATE_ORDER, ["wrong_app", "reconsent", "municipality", "location"]);
+});
+
+test("resolveDriverGate table", () => {
+  const cases: { name: string; state: DriverGateState; want: object }[] = [
+    { name: "nothing pending", state: base, want: NONE },
+    { name: "nothing pending with active work", state: { ...base, activeWork: { ...NO_ACTIVE_WORK, trip: true } }, want: NONE },
+    { name: "wrong app, idle", state: { ...base, wrongApp: true }, want: SCREEN("wrong_app") },
+    { name: "wrong app is never deferred, even mid-run", state: { ...base, wrongApp: true, activeWork: { ...NO_ACTIVE_WORK, run: true } }, want: SCREEN("wrong_app") },
+    { name: "wrong app beats re-consent", state: { ...base, wrongApp: true, needsReconsent: true }, want: SCREEN("wrong_app") },
+    { name: "re-consent, idle -> full screen, stops broadcasting", state: { ...base, needsReconsent: true }, want: SCREEN("reconsent") },
+    { name: "re-consent + in_progress trip -> banner, keep broadcasting", state: { ...base, needsReconsent: true, activeWork: { ...NO_ACTIVE_WORK, trip: true } }, want: BANNER("reconsent") },
+    { name: "re-consent + run on_route -> banner", state: { ...base, needsReconsent: true, activeWork: { ...NO_ACTIVE_WORK, run: true } }, want: BANNER("reconsent") },
+    { name: "re-consent + open walk-up -> banner", state: { ...base, needsReconsent: true, activeWork: { ...NO_ACTIVE_WORK, walkUp: true } }, want: BANNER("reconsent") },
+    { name: "re-consent + open SOS -> banner", state: { ...base, needsReconsent: true, activeWork: { ...NO_ACTIVE_WORK, sos: true } }, want: BANNER("reconsent") },
+    { name: "re-consent + active work not yet known -> banner (never cut a trip on a guess)", state: { ...base, needsReconsent: true, activeWork: "unknown" }, want: BANNER("reconsent") },
+    { name: "re-consent beats municipality", state: { ...base, needsReconsent: true, needsMunicipality: true }, want: SCREEN("reconsent") },
+    { name: "municipality, idle", state: { ...base, needsMunicipality: true }, want: SCREEN("municipality") },
+    { name: "municipality beats location", state: { ...base, needsMunicipality: true, locationOff: true }, want: SCREEN("municipality") },
+    { name: "location lost, idle", state: { ...base, locationOff: true }, want: SCREEN("location") },
+    { name: "location lost + SOS open -> banner", state: { ...base, locationOff: true, activeWork: { ...NO_ACTIVE_WORK, sos: true } }, want: BANNER("location") },
+    { name: "location lost + trip -> banner", state: { ...base, locationOff: true, activeWork: { ...NO_ACTIVE_WORK, trip: true } }, want: BANNER("location") },
+    { name: "deferred re-consent still reported before a later gate", state: { ...base, needsReconsent: true, locationOff: true, activeWork: { ...NO_ACTIVE_WORK, trip: true } }, want: BANNER("reconsent") },
+  ];
+  for (const c of cases) {
+    assert.deepEqual(resolveDriverGate(c.state), c.want, c.name);
+  }
+});
+
+test("the gate applies once the work ends", () => {
+  const during = resolveDriverGate({ ...base, needsReconsent: true, activeWork: { ...NO_ACTIVE_WORK, trip: true } });
+  const after = resolveDriverGate({ ...base, needsReconsent: true, activeWork: NO_ACTIVE_WORK });
+  assert.equal(during.stopsBroadcasting, false);
+  assert.equal(after.stopsBroadcasting, true);
+  assert.equal(after.deferred, false);
+});
+
+test("activeWorkFrom: trips from accepted to in_progress, runs boarding or on_route", () => {
+  const trips = (status: string) => ({ trips: [{ status: "completed" }, { status }] });
+  for (const s of ["accepted", "arrived", "in_progress"]) assert.equal(activeWorkFrom(trips(s)).trip, true, s);
+  for (const s of ["requested", "matched", "completing", "completed", "cancelled"]) {
+    assert.equal(activeWorkFrom(trips(s)).trip, false, s);
+  }
+  for (const s of ["boarding", "on_route"]) assert.equal(activeWorkFrom({ runs: [{ status: s }] }).run, true, s);
+  for (const s of ["scheduled", "completed", "cancelled"]) {
+    assert.equal(activeWorkFrom({ runs: [{ status: s }] }).run, false, s);
+  }
+  assert.deepEqual(activeWorkFrom({}), NO_ACTIVE_WORK);
+});
+
+test("client run set mirrors the server RUN_ACTIVE", async () => {
+  const { RUN_ACTIVE } = await import("../../api-server/src/lib/run-status");
+  assert.deepEqual([...ACTIVE_RUN_STATUSES].sort(), [...RUN_ACTIVE].sort());
+});
+
+test("hasActiveWork", () => {
+  assert.equal(hasActiveWork(NO_ACTIVE_WORK), false);
+  assert.equal(hasActiveWork("unknown"), false);
+  for (const key of ["trip", "run", "walkUp", "sos"] as const) {
+    assert.equal(hasActiveWork({ ...NO_ACTIVE_WORK, [key]: true }), true, key);
+  }
+});

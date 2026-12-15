@@ -25,14 +25,18 @@ export function openOtherAppStore(): void {
 export function WrongAppGate({
   onSignOut,
   inline = false,
+  sos,
 }: {
   onSignOut?: () => void;
   inline?: boolean;
+  /** Slot for the SOS button (Task 44): SOS stays reachable on every gate. */
+  sos?: React.ReactNode;
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const content = (
     <>
+      {!inline && sos}
       <Feather name="alert-circle" size={inline ? 28 : 44} color={colors.destructive} />
       <Text style={[styles.title, { color: colors.foreground }]}>{WRONG_APP_TITLE}</Text>
       <Text style={[styles.body, { color: colors.mutedForeground }]}>{WRONG_APP_BODY}</Text>

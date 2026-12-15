@@ -22,6 +22,7 @@ import {
 } from "../lib/redis";
 import { markDriverAvailable, markDriverUnavailable, setDriverShift } from "../lib/driver-availability";
 import { getEligibleDriverProfiles } from "../lib/driver-eligibility";
+import { RUN_ACTIVE } from "../lib/run-status";
 import { REQUESTED_CLASSES, SERVICE_CLASSES, allowedClassesFor, type ServiceClass } from "../lib/service-class";
 import { logger } from "../lib/logger";
 import {
@@ -780,7 +781,8 @@ router.patch(
  * PATCH /api/admin/drivers/:id/service-class
  *
  * Admin sets which service (e-jeep, c-trike, e-trike) a driver works. Blocked
- * while the driver has an active trip so a trip never changes class mid-ride.
+ * while the driver has an active trip or e-jeep run so neither changes class
+ * mid-ride.
  */
 const DriverServiceClassBody = z.object({ serviceClass: z.enum(SERVICE_CLASSES) });
 
@@ -837,6 +839,20 @@ router.patch(
         .limit(1);
       if (activeTrip) return { kind: "active_trip" as const };
 
+      // Same courtesy check for an e-jeep run in progress, so the wrong-app
+      // gate never appears mid-run (review B1).
+      const [activeRun] = await trx
+        .select({ id: fixedLoopRunsTable.id })
+        .from(fixedLoopRunsTable)
+        .where(
+          and(
+            eq(fixedLoopRunsTable.driverId, userId),
+            inArray(fixedLoopRunsTable.status, [...RUN_ACTIVE]),
+          ),
+        )
+        .limit(1);
+      if (activeRun) return { kind: "active_run" as const };
+
       const from = profile.serviceClass;
       if (from !== to) {
         await trx
@@ -859,6 +875,10 @@ router.patch(
     }
     if (result.kind === "active_trip") {
       res.status(409).json({ error: "Driver has an active trip" });
+      return;
+    }
+    if (result.kind === "active_run") {
+      res.status(409).json({ error: "Driver has an e-jeep run in progress" });
       return;
     }
     res.json({ userId, serviceClass: to });

@@ -17,7 +17,9 @@ import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { setBaseUrl, setDefaultHeaders } from "@workspace/api-client-react";
 import { WrongAppGate } from "@/components/WrongAppGate";
-import { useWrongApp } from "@/hooks/useWrongApp";
+import { ReconsentGate } from "@/components/ReconsentGate";
+import { DeferredGateBanner } from "@/components/DeferredGateBanner";
+import { DriverGateProvider, useDriverGate } from "@/contexts/DriverGateContext";
 import { API_BASE_URL } from "@/lib/api-config";
 import { APP_VARIANT, appHeaders } from "@/lib/app-variant";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
@@ -79,12 +81,13 @@ function RootLayoutNav() {
   const colors = useColors();
   const segments = useSegments();
   const inAuthGroup = segments[0] === "(auth)";
-  const { wrongApp } = useWrongApp();
+  const gate = useDriverGate();
   useAuthGuard();
   usePushNotifications(isAuthenticated);
   const bannerStatus = useOfflineBannerStatus();
-  // Only on normal app screens: the wrong-app gate returns before this is
-  // rendered, and the auth screens show their own error messages.
+  // Only on normal app screens: a full-screen gate returns before this is
+  // rendered (the re-consent gate shows its own), and the auth screens show
+  // their own error messages.
   const showBanner =
     isAuthenticated && !inAuthGroup && bannerStatus !== "hidden";
 
@@ -107,7 +110,20 @@ function RootLayoutNav() {
     );
   }
 
-  if (wrongApp) return <WrongAppGate onSignOut={() => void signOut()} />;
+  // One gate at a time, in the order fixed by lib/driver-gates.ts. A gate
+  // deferred by active work shows as a banner over the normal screens.
+  if (isAuthenticated && gate.gate && !gate.deferred) {
+    switch (gate.gate) {
+      case "wrong_app":
+        return <WrongAppGate onSignOut={() => void signOut()} />;
+      case "reconsent":
+        return <ReconsentGate showAge={gate.reconsentNeedsAge} onSignOut={() => void signOut()} />;
+      default:
+        // Tasks 36 and 41 render their gates here.
+        break;
+    }
+  }
+  const showDeferred = isAuthenticated && !inAuthGroup && gate.gate !== null && gate.deferred;
 
   return (
     <FixedLoopLiveProvider enabled={isAuthenticated && APP_VARIANT === "ejeep"}>
@@ -120,6 +136,7 @@ function RootLayoutNav() {
     </Stack>
     {/* Overlay below the status bar; it never changes any screen's layout. */}
     {showBanner && <OfflineBanner status={bannerStatus} />}
+    {showDeferred && <DeferredGateBanner gate={gate.gate!} belowOfflineBanner={showBanner} />}
     </View>
     </FixedLoopLiveProvider>
   );
@@ -160,9 +177,11 @@ export default function RootLayout() {
           <GestureHandlerRootView style={{ flex: 1 }}>
             <KeyboardProvider>
               <AuthProvider>
-                <DriverStatusProvider>
-                  <RootLayoutNav />
-                </DriverStatusProvider>
+                <DriverGateProvider>
+                  <DriverStatusProvider>
+                    <RootLayoutNav />
+                  </DriverStatusProvider>
+                </DriverGateProvider>
               </AuthProvider>
             </KeyboardProvider>
           </GestureHandlerRootView>

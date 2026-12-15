@@ -1,6 +1,14 @@
 import { Linking } from "react-native";
+import { TERMS_VERSION } from "@/lib/legal-versions";
 
-export const LEGAL_VERSION = "2026-10-30";
+export {
+  PRIVACY_VERSION,
+  TERMS_VERSION,
+  needsAgeConfirmation,
+  needsReconsent,
+} from "@/lib/legal-versions";
+/** Older name for TERMS_VERSION. */
+export const LEGAL_VERSION = TERMS_VERSION;
 export const LEGAL_BASE_URL = (
   process.env.EXPO_PUBLIC_LEGAL_BASE_URL ||
   "https://moveapayao.com"

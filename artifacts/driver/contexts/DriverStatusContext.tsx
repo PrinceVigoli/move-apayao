@@ -15,7 +15,7 @@ import {
   useUpdateDriverLocation,
 } from "@workspace/api-client-react";
 import { useAuth } from "@/contexts/AuthContext";
-import { useWrongApp } from "@/hooks/useWrongApp";
+import { useDriverGate } from "@/contexts/DriverGateContext";
 import {
   startBackgroundLocation,
   stopBackgroundLocation,
@@ -64,8 +64,12 @@ export function DriverStatusProvider({
   children: React.ReactNode;
 }) {
   const { isAuthenticated } = useAuth();
-  // A wrong-app account must not broadcast location or restore its shift.
-  const { wrongApp: suspended, decided } = useWrongApp();
+  // A gated driver (wrong app, re-consent, ...) must not broadcast location or
+  // restore its shift. Gates other than wrong-app are deferred while the
+  // driver has active work, so a trip or run keeps broadcasting (review B1).
+  const gate = useDriverGate();
+  const suspended = gate.stopsBroadcasting;
+  const decided = gate.decided;
   const [isOnline, setIsOnline] = useState(false);
   const [location, setLocation] = useState<Coords | null>(null);
   const [toggling, setToggling] = useState(false);

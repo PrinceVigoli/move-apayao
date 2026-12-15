@@ -16,7 +16,13 @@ import { Button } from "@/components/ui/Button";
 import { PremiumField } from "@/components/PremiumField";
 import { BrandHero } from "@/components/BrandHero";
 import { useAuth } from "@/contexts/AuthContext";
-import { LEGAL_VERSION, openLegalDocument } from "@/lib/legal";
+import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal";
+import {
+  CONSENT_INCOMPLETE_MESSAGE,
+  ConsentBlock,
+  NO_CONSENT,
+  consentComplete,
+} from "@/components/ConsentBlock";
 import { APP_VARIANT } from "@/lib/app-variant";
 
 const VEHICLES =
@@ -46,7 +52,7 @@ export default function DriverSignupScreen() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [consent, setConsent] = useState(NO_CONSENT);
   const next = () => {
     setError(null);
     if (!fullName.trim() || !email.trim() || password.length < 8)
@@ -56,11 +62,12 @@ export default function DriverSignupScreen() {
     setStep(2);
   };
   const submit = async () => {
+    if (loading) return;
     setError(null);
     if (!plateNumber.trim() || !licenseNumber.trim())
       return setError("Plate number and licence number are required.");
-    if (!acceptedTerms)
-      return setError("Please accept the driver Terms and Privacy Policy.");
+    if (!consentComplete(consent, false))
+      return setError(CONSENT_INCOMPLETE_MESSAGE);
     setLoading(true);
     try {
       await signUpWithPassword({
@@ -73,7 +80,9 @@ export default function DriverSignupScreen() {
         vehicleColor: vehicleColor.trim() || undefined,
         licenseNumber: licenseNumber.trim(),
         acceptedTerms: true,
-        termsVersion: LEGAL_VERSION,
+        termsVersion: TERMS_VERSION,
+        acceptedPrivacy: true,
+        privacyVersion: PRIVACY_VERSION,
       });
       setInfo("Application pending");
     } catch (err: any) {
@@ -211,47 +220,6 @@ export default function DriverSignupScreen() {
                 secure
               />
             </View>
-            <View style={styles.consentRow}>
-              <Pressable
-                onPress={() => setAcceptedTerms((value) => !value)}
-                accessibilityRole="checkbox"
-                accessibilityLabel="Accept the driver Terms and Privacy Policy"
-                accessibilityState={{ checked: acceptedTerms }}
-                hitSlop={8}
-                style={[
-                  styles.consentBox,
-                  {
-                    borderColor: acceptedTerms ? colors.accent : colors.border,
-                    backgroundColor: acceptedTerms
-                      ? colors.accent
-                      : "transparent",
-                  },
-                ]}
-              >
-                {acceptedTerms && (
-                  <Feather name="check" size={13} color="#fff" />
-                )}
-              </Pressable>
-              <Text
-                style={[styles.consentText, { color: colors.mutedForeground }]}
-              >
-                I accept the driver{" "}
-                <Text
-                  style={{ color: colors.accent }}
-                  onPress={() => openLegalDocument("terms")}
-                >
-                  Terms of Service
-                </Text>{" "}
-                and{" "}
-                <Text
-                  style={{ color: colors.accent }}
-                  onPress={() => openLegalDocument("privacy")}
-                >
-                  Privacy Policy
-                </Text>
-                .
-              </Text>
-            </View>
             <Button
               title="Continue"
               size="lg"
@@ -351,10 +319,12 @@ export default function DriverSignupScreen() {
                 </Text>
               </View>
             </View>
+            <ConsentBlock value={consent} onChange={setConsent} />
             <Button
               title="Submit application"
               size="lg"
               loading={loading}
+              disabled={loading}
               onPress={submit}
               style={{ marginTop: 18 }}
             />
@@ -449,26 +419,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 16,
     marginTop: 3,
-  },
-  consentRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    marginTop: 14,
-  },
-  consentBox: {
-    width: 22,
-    height: 22,
-    borderRadius: 7,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  consentText: {
-    flex: 1,
-    fontFamily: "Inter_400Regular",
-    fontSize: 12,
-    lineHeight: 17,
   },
   error: { borderWidth: 1, borderRadius: 14, padding: 12, marginTop: 14 },
   successCard: {
