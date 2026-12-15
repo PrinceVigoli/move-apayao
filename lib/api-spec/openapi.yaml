@@ -642,6 +642,43 @@ paths:
         "409":
           description: Invalid driver status transition
 
+  /admin/drivers/{id}/service-class:
+    patch:
+      operationId: updateDriverServiceClass
+      tags: [drivers]
+      summary: Set a driver's service class (admin only)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DriverServiceClassBody"
+      responses:
+        "200":
+          description: Service class updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DriverServiceClassResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator role required
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Driver has an active trip
+
   /admin/drivers/applications:
     get:
       operationId: listDriverApplications
@@ -2930,6 +2967,8 @@ components:
         approvalStatus:
           type: string
           enum: [pending, approved, rejected, revoked]
+        serviceClass:
+          $ref: "#/components/schemas/DriverServiceClass"
         reviewReason:
           type: string
           nullable: true
@@ -2986,6 +3025,27 @@ components:
           $ref: "#/components/schemas/DriverProfile"
       required: [user, profile]
 
+    DriverServiceClass:
+      type: string
+      enum: [ejeep, ctrike, etrike]
+
+    DriverServiceClassBody:
+      type: object
+      properties:
+        serviceClass:
+          $ref: "#/components/schemas/DriverServiceClass"
+      required: [serviceClass]
+
+    DriverServiceClassResponse:
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+        serviceClass:
+          $ref: "#/components/schemas/DriverServiceClass"
+      required: [userId, serviceClass]
+
     DriverApplication:
       type: object
       properties:
@@ -3039,7 +3099,7 @@ components:
         updatedAt:
           type: string
           format: date-time
-      required: [userId, email, isActive, vehicleType, capacity, approvalStatus, createdAt, updatedAt]
+      required: [userId, email, isActive, vehicleType, capacity, approvalStatus, serviceClass, createdAt, updatedAt]
 
     DriverApplicationCounts:
       type: object

@@ -232,6 +232,7 @@ export const GetProfileResponse = zod.object({
   "plateNumber": zod.string().nullish(),
   "vehicleColor": zod.string().nullish(),
   "approvalStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']),
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']).optional(),
   "reviewReason": zod.string().nullish(),
   "reviewedBy": zod.string().uuid().nullish(),
   "reviewedAt": zod.coerce.date().nullish(),
@@ -568,6 +569,7 @@ export const UpdateDriverAvailabilityResponse = zod.object({
   "plateNumber": zod.string().nullish(),
   "vehicleColor": zod.string().nullish(),
   "approvalStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']),
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']).optional(),
   "reviewReason": zod.string().nullish(),
   "reviewedBy": zod.string().uuid().nullish(),
   "reviewedAt": zod.coerce.date().nullish(),
@@ -594,6 +596,7 @@ export const GetMyDriverProfileResponse = zod.object({
   "plateNumber": zod.string().nullish(),
   "vehicleColor": zod.string().nullish(),
   "approvalStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']),
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']).optional(),
   "reviewReason": zod.string().nullish(),
   "reviewedBy": zod.string().uuid().nullish(),
   "reviewedAt": zod.coerce.date().nullish(),
@@ -647,6 +650,7 @@ export const UpdateDriverApprovalResponse = zod.object({
   "plateNumber": zod.string().nullish(),
   "vehicleColor": zod.string().nullish(),
   "approvalStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']),
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']).optional(),
   "reviewReason": zod.string().nullish(),
   "reviewedBy": zod.string().uuid().nullish(),
   "reviewedAt": zod.coerce.date().nullish(),
@@ -657,6 +661,23 @@ export const UpdateDriverApprovalResponse = zod.object({
   "rating": zod.number(),
   "totalTrips": zod.number()
 })
+})
+
+
+/**
+ * @summary Set a driver's service class (admin only)
+ */
+export const UpdateDriverServiceClassParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const UpdateDriverServiceClassBody = zod.object({
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike'])
+})
+
+export const UpdateDriverServiceClassResponse = zod.object({
+  "userId": zod.string().uuid(),
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike'])
 })
 
 

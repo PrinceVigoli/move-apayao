@@ -20,6 +20,7 @@ export interface FleetDriver {
   vehicleType: string
   capacity: number
   plateNumber: string | null
+  serviceClass: "ejeep" | "ctrike" | "etrike"
   rating: number
   totalTrips: number
   vehicleId: string | null

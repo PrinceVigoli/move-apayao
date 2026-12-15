@@ -21,7 +21,7 @@ import {
 } from "../lib/redis";
 import { markDriverAvailable, markDriverUnavailable, setDriverShift } from "../lib/driver-availability";
 import { getEligibleDriverProfiles } from "../lib/driver-eligibility";
-import { REQUESTED_CLASSES, allowedClassesFor, type ServiceClass } from "../lib/service-class";
+import { REQUESTED_CLASSES, SERVICE_CLASSES, allowedClassesFor, type ServiceClass } from "../lib/service-class";
 import { logger } from "../lib/logger";
 import { revokeAllUserSessions } from "../lib/tokens";
 import { sendPushToUser } from "../lib/push";
@@ -368,6 +368,7 @@ router.get(
         plateNumber: driverProfilesTable.plateNumber,
         licenseNumber: driverProfilesTable.licenseNumber,
         approvalStatus: driverProfilesTable.approvalStatus,
+        serviceClass: driverProfilesTable.serviceClass,
         reviewReason: driverProfilesTable.reviewReason,
         reviewedBy: driverProfilesTable.reviewedBy,
         reviewedAt: driverProfilesTable.reviewedAt,
@@ -579,6 +580,81 @@ router.patch(
 );
 
 /**
+ * PATCH /api/admin/drivers/:id/service-class
+ *
+ * Admin sets which service (e-jeep, c-trike, e-trike) a driver works. Blocked
+ * while the driver has an active trip so a trip never changes class mid-ride.
+ */
+const DriverServiceClassBody = z.object({ serviceClass: z.enum(SERVICE_CLASSES) });
+
+router.patch(
+  "/admin/drivers/:id/service-class",
+  requireAuth,
+  requireRole("admin"),
+  async (req, res): Promise<void> => {
+    const authReq = req as AuthenticatedRequest;
+    const userId = String(req.params.id ?? "");
+    if (!z.string().uuid().safeParse(userId).success) {
+      res.status(400).json({ error: "Invalid driver ID" });
+      return;
+    }
+
+    const parsed = DriverServiceClassBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+    const to = parsed.data.serviceClass;
+
+    const result = await db.transaction(async (trx) => {
+      const [profile] = await trx
+        .select({ serviceClass: driverProfilesTable.serviceClass })
+        .from(driverProfilesTable)
+        .where(eq(driverProfilesTable.userId, userId))
+        .for("update");
+      if (!profile) return { kind: "not_found" as const };
+
+      const [activeTrip] = await trx
+        .select({ id: tripsTable.id })
+        .from(tripsTable)
+        .where(
+          and(
+            eq(tripsTable.driverId, userId),
+            inArray(tripsTable.status, ["matched", "accepted", "arrived", "in_progress"]),
+          ),
+        )
+        .limit(1);
+      if (activeTrip) return { kind: "active_trip" as const, tripId: activeTrip.id };
+
+      const from = profile.serviceClass;
+      if (from !== to) {
+        await trx
+          .update(driverProfilesTable)
+          .set({ serviceClass: to, updatedAt: new Date() })
+          .where(eq(driverProfilesTable.userId, userId));
+        await trx.insert(auditLogsTable).values({
+          actorUserId: authReq.user.id,
+          action: "driver.service_class_changed",
+          targetUserId: userId,
+          metadata: { driverId: userId, from, to },
+        });
+      }
+      return { kind: "updated" as const };
+    });
+
+    if (result.kind === "not_found") {
+      res.status(404).json({ error: "Driver not found" });
+      return;
+    }
+    if (result.kind === "active_trip") {
+      res.status(409).json({ error: "Driver has an active trip", activeTripId: result.tripId });
+      return;
+    }
+    res.json({ userId, serviceClass: to });
+  },
+);
+
+/**
  * GET /api/admin/drivers/live
  *
  * Admin-only fleet view: EVERY driver (not just available ones, no radius
@@ -600,6 +676,7 @@ router.get(
         vehicleType: driverProfilesTable.vehicleType,
         capacity: driverProfilesTable.capacity,
         plateNumber: driverProfilesTable.plateNumber,
+        serviceClass: driverProfilesTable.serviceClass,
         isOnShift: driverProfilesTable.isOnShift,
         isAvailable: driverProfilesTable.isAvailable,
         currentLat: driverProfilesTable.currentLat,
@@ -671,6 +748,7 @@ router.get(
         vehicleType: r.vehicleType,
         capacity: r.capacity,
         plateNumber: r.plateNumber,
+        serviceClass: r.serviceClass,
         rating: r.rating,
         totalTrips: r.totalTrips,
         vehicleId: r.vehicleId,

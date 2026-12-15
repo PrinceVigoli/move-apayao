@@ -4,7 +4,9 @@ import {
   getListDriverApplicationsQueryKey,
   useListDriverApplications,
   useUpdateDriverApproval,
+  useUpdateDriverServiceClass,
   type DriverApplication,
+  type DriverServiceClass,
 } from "@workspace/api-client-react"
 import {
   Table,
@@ -36,6 +38,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
@@ -46,6 +56,7 @@ import { useLiveDrivers, formatLastSeen, type FleetDriverStatus } from "@/lib/fl
 import {
   Check,
   Ban,
+  Pencil,
   ClipboardCheck,
   Clock3,
   MapPin,
@@ -65,6 +76,13 @@ const STATUS_BADGE: Record<FleetDriverStatus, { label: string; className: string
   on_trip: { label: "On Trip", className: "bg-blue-100 text-blue-700 hover:bg-blue-100" },
   offline: { label: "Offline", className: "bg-gray-100 text-gray-600 hover:bg-gray-100" },
 }
+
+const SERVICE_CLASS_LABEL: Record<DriverServiceClass, string> = {
+  ejeep: "E-jeep",
+  ctrike: "C-trike",
+  etrike: "E-trike",
+}
+const SERVICE_CLASS_OPTIONS: DriverServiceClass[] = ["ejeep", "ctrike", "etrike"]
 
 type ApplicationStatus = "pending" | "approved" | "rejected" | "revoked"
 type ApplicationFilter = "all" | ApplicationStatus
@@ -164,6 +182,12 @@ export default function Drivers() {
     status: "approved" | "rejected" | "revoked"
   } | null>(null)
   const [reviewReason, setReviewReason] = useState("")
+  const [classEdit, setClassEdit] = useState<{
+    userId: string
+    name: string
+    current: DriverServiceClass
+  } | null>(null)
+  const [classChoice, setClassChoice] = useState<DriverServiceClass>("etrike")
 
   const {
     data: fleetData,
@@ -213,6 +237,30 @@ export default function Drivers() {
     },
   })
 
+  const classMutation = useUpdateDriverServiceClass({
+    mutation: {
+      onSuccess: async (_, variables) => {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["admin-drivers-live"] }),
+          queryClient.invalidateQueries({ queryKey: getListDriverApplicationsQueryKey() }),
+          queryClient.invalidateQueries({ queryKey: ["audit-logs"] }),
+        ])
+        setClassEdit(null)
+        toast({
+          title: "Service class updated",
+          description: `Driver is now ${SERVICE_CLASS_LABEL[variables.data.serviceClass]}.`,
+        })
+      },
+      onError: (error) => {
+        toast({
+          title: "Could not change service class",
+          description: error instanceof Error ? error.message : "Please try again.",
+          variant: "destructive",
+        })
+      },
+    },
+  })
+
   const drivers = fleetData?.drivers ?? []
   const applications = applicationData?.applications ?? []
   const counts = applicationData?.counts ?? { pending: 0, approved: 0, rejected: 0, revoked: 0 }
@@ -226,7 +274,8 @@ export default function Drivers() {
           (driver.fullName ?? "").toLowerCase().includes(q) ||
           (driver.phone ?? "").toLowerCase().includes(q) ||
           (driver.plateNumber ?? "").toLowerCase().includes(q) ||
-          driver.vehicleType.toLowerCase().includes(q),
+          driver.vehicleType.toLowerCase().includes(q) ||
+          (SERVICE_CLASS_LABEL[driver.serviceClass] ?? "").toLowerCase().includes(q),
       ),
     [drivers, q],
   )
@@ -342,12 +391,14 @@ export default function Drivers() {
                       <TableRow>
                         <TableHead>Driver</TableHead>
                         <TableHead>Vehicle</TableHead>
+                        <TableHead>Class</TableHead>
                         <TableHead>Plate</TableHead>
                         <TableHead className="text-center">Seats</TableHead>
                         <TableHead className="text-center">Rating</TableHead>
                         <TableHead className="text-center">Trips</TableHead>
                         <TableHead>Status</TableHead>
                         <TableHead>Last Seen</TableHead>
+                        <TableHead className="text-right">Actions</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -369,6 +420,9 @@ export default function Drivers() {
                               </div>
                             </TableCell>
                             <TableCell className="capitalize">{driver.vehicleType}</TableCell>
+                            <TableCell>
+                              <Badge variant="outline">{SERVICE_CLASS_LABEL[driver.serviceClass] ?? driver.serviceClass}</Badge>
+                            </TableCell>
                             <TableCell>{driver.plateNumber ?? "-"}</TableCell>
                             <TableCell className="text-center">{driver.capacity}</TableCell>
                             <TableCell className="text-center">
@@ -399,6 +453,26 @@ export default function Drivers() {
                                   : driver.locationSource === "smartphone_gps"
                                     ? "Driver phone GPS"
                                     : "No GPS data"}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex justify-end">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="gap-1.5"
+                                  onClick={() => {
+                                    setClassChoice(driver.serviceClass)
+                                    setClassEdit({
+                                      userId: driver.userId,
+                                      name: driver.fullName ?? "Driver",
+                                      current: driver.serviceClass,
+                                    })
+                                  }}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                  Change class
+                                </Button>
                               </div>
                             </TableCell>
                           </TableRow>
@@ -610,6 +684,54 @@ export default function Drivers() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      <Dialog
+        open={classEdit !== null}
+        onOpenChange={(open) => {
+          if (!open) setClassEdit(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Change service class</DialogTitle>
+            <DialogDescription>
+              Choose which service {classEdit?.name ?? "this driver"} works. This is blocked while
+              the driver has an active trip.
+            </DialogDescription>
+          </DialogHeader>
+          <Select
+            value={classChoice}
+            onValueChange={(value) => setClassChoice(value as DriverServiceClass)}
+          >
+            <SelectTrigger aria-label="Service class">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SERVICE_CLASS_OPTIONS.map((option) => (
+                <SelectItem key={option} value={option}>
+                  {SERVICE_CLASS_LABEL[option]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setClassEdit(null)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={
+                classMutation.isPending || !classEdit || classChoice === classEdit.current
+              }
+              onClick={() =>
+                classEdit &&
+                classMutation.mutate({ id: classEdit.userId, data: { serviceClass: classChoice } })
+              }
+            >
+              Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <AlertDialog
         open={reviewAction !== null}

@@ -53,6 +53,8 @@ import type {
   DriverApprovalBody,
   DriverApprovalResponse,
   DriverProfileResponse,
+  DriverServiceClassBody,
+  DriverServiceClassResponse,
   DrivingRouteResponse,
   EarningsResponse,
   ErrorResponse,
@@ -2101,6 +2103,77 @@ export const useUpdateDriverApproval = <TError = ErrorType<BadRequestResponse | 
         TContext
       > => {
       return useMutation(getUpdateDriverApprovalMutationOptions(options));
+    }
+
+export const getUpdateDriverServiceClassUrl = (id: string,) => {
+
+
+
+
+  return `/api/admin/drivers/${id}/service-class`
+}
+
+/**
+ * @summary Set a driver's service class (admin only)
+ */
+export const updateDriverServiceClass = async (id: string,
+    driverServiceClassBody: DriverServiceClassBody, options?: RequestInit): Promise<DriverServiceClassResponse> => {
+
+  return customFetch<DriverServiceClassResponse>(getUpdateDriverServiceClassUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(driverServiceClassBody)
+  }
+);}
+
+
+
+
+export const getUpdateDriverServiceClassMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDriverServiceClass>>, TError,{id: string;data: BodyType<DriverServiceClassBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateDriverServiceClass>>, TError,{id: string;data: BodyType<DriverServiceClassBody>}, TContext> => {
+
+const mutationKey = ['updateDriverServiceClass'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateDriverServiceClass>>, {id: string;data: BodyType<DriverServiceClassBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateDriverServiceClass(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateDriverServiceClassMutationResult = NonNullable<Awaited<ReturnType<typeof updateDriverServiceClass>>>
+    export type UpdateDriverServiceClassMutationBody = BodyType<DriverServiceClassBody>
+    export type UpdateDriverServiceClassMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
+
+    /**
+ * @summary Set a driver's service class (admin only)
+ */
+export const useUpdateDriverServiceClass = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDriverServiceClass>>, TError,{id: string;data: BodyType<DriverServiceClassBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateDriverServiceClass>>,
+        TError,
+        {id: string;data: BodyType<DriverServiceClassBody>},
+        TContext
+      > => {
+      return useMutation(getUpdateDriverServiceClassMutationOptions(options));
     }
 
 export const getListDriverApplicationsUrl = () => {

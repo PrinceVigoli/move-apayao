@@ -310,6 +310,15 @@ export const DriverProfileApprovalStatus = {
   revoked: 'revoked',
 } as const;
 
+export type DriverServiceClass = typeof DriverServiceClass[keyof typeof DriverServiceClass];
+
+
+export const DriverServiceClass = {
+  ejeep: 'ejeep',
+  ctrike: 'ctrike',
+  etrike: 'etrike',
+} as const;
+
 export interface DriverProfile {
   id: number;
   userId: string;
@@ -320,6 +329,7 @@ export interface DriverProfile {
   plateNumber?: string | null;
   vehicleColor?: string | null;
   approvalStatus: DriverProfileApprovalStatus;
+  serviceClass?: DriverServiceClass;
   reviewReason?: string | null;
   reviewedBy?: string | null;
   reviewedAt?: string | null;
@@ -384,6 +394,15 @@ export interface DriverApprovalBody {
 export interface DriverApprovalResponse {
   user: User;
   profile: DriverProfile;
+}
+
+export interface DriverServiceClassBody {
+  serviceClass: DriverServiceClass;
+}
+
+export interface DriverServiceClassResponse {
+  userId: string;
+  serviceClass: DriverServiceClass;
 }
 
 export type DriverApplicationApprovalStatus = typeof DriverApplicationApprovalStatus[keyof typeof DriverApplicationApprovalStatus];
