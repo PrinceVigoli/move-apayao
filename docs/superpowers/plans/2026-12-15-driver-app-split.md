@@ -1522,3 +1522,48 @@ These constraints are added for tasks 53–55:
 - [ ] Step 1: Implement the button, the active and stop states, the first-use note, and the privacy paragraph.
 - [ ] Step 2: Run `typecheck:libs` and the mobile typecheck. Expected: exit 0.
 - [ ] Step 3: Commit with the message "feat(mobile): share trip link".
+
+---
+
+## Part 22: Race-condition and logic hardening (added 2026-12-15, user: "we need to carefully plan the race conditions, logics, and others")
+
+Source: `docs/superpowers/plans/2026-12-15-race-and-logic-review.md`, which holds 57 items (11 High) with exact interleavings, rules and tests. **That file's "Cross-cutting rules" section (rules 1–25) is binding on every remaining task.** Where this Part, or that review, conflicts with an earlier Part, this Part wins.
+
+**User and controller rulings (2026-12-15):**
+- **Terminal queues (overrides Part 11 "both share one queue"):** each terminal keeps **separate lines per class**: `etrike`, LGU-run, and `ctrike`, private TODA units.
+  - A terminal passenger who asked for a class goes to that line.
+  - A passenger with no class preference goes to the line whose head driver has waited longest.
+  - `trike_terminal_queue` keys positions by `(terminal_id, service_class)`.
+- **E-trikes:** the user said they "will be left for now since the e-trikes will be managed by LGU" (for the LGU's own purposes). The e-trike line is built, but its queue rules stay at the defaults below until the LGU decides. Each class's line reads its settings from one constant map `QUEUE_RULES[serviceClass]` in `lib/terminal-queue.ts`, so the LGU's choice is a one-line change.
+- **Missed or declined offer (both lines, default; C11):** the driver keeps their place, and the trip goes to the next driver, excluded for that trip only. After **3 consecutive unanswered (expired) offers** they leave the line with `leave_reason = 'offer_timeout'`. Declines don't count toward the 3.
+- **Ordinary bookings and queued drivers (C12; user: "treat them like anyone"):** nearest-driver matching for bookings away from a terminal may claim a queued driver exactly like any other driver. If such a trip is accepted, that driver leaves the queue with `leave_reason = 'trip'`.
+- **SOS (A8):** an open or reviewing SOS is **always reused, at any age.** The 10-minute window only governs re-raising after one was resolved. There is one open SOS per driver, enforced by a partial unique index, and the client sends a `sosRequestId`.
+- **Trip sharing (C1; overrides Part 21 "matched"):** sharing is allowed only from `accepted`: `SHAREABLE = [accepted, arrived, in_progress]`.
+- **Fare rounding (C7):** `lib/fare.ts` is the single fare function. The breakdown shows a separate **"Rounding"** line (±₱0.50), hidden when it is 0. "Other" appears only for a real mismatch.
+- **Environmental factor sets (C14):** `effective_from` must be today (Manila) or later, unless `correction: true` is sent together with a `source_note`. Corrections are audited.
+- **Legal versions (C13):** re-consent compares `stored < bundled`, and the server keeps `GREATEST(existing, submitted)`.
+
+**Ownership:** every review item goes into the task named in the review's "Owner" lines (see the review's "Suggested plan wiring"). When dispatching task N, the controller lists the review IDs owned by N. The implementer reads those sections in the review file, implements the rule, and adds the named tests in Step 1. Items marked "final fix wave" go into the final review's fix wave. Items B4, B7 and B8 (originally Task 15) move to Task 56.
+
+### Task 56: Hardening — refresh-token grace, keeping device data on forced sign-out, sweeper locks, Manila time, local-first go-offline
+This runs **next**, before Task 11, because D1 affects every driver in production today.
+- **D1 (refresh grace):** add a pure `classifyRefresh({ revokedAt, replacedBy }, now, graceMs = 60_000) → 'rotate' | 'grace_reissue' | 'replay'` in `lib/tokens.ts`.
+  - On a grace reissue: revoke the successor, issue a fresh pair, and log it. Don't revoke all sessions, and don't call `takeAccountOutOfDriverPool`.
+  - Replays outside the grace window keep today's behaviour.
+  - **Client (driver):** an involuntary sign-out (refresh 401) no longer clears the owner-tagged location queue. An explicit user sign-out still clears it. This matches cross-cutting rule 18.
+- **A18 / D7 (sweeper locks):**
+  - Add `lib/sweeper-lock.ts` with `runExclusive(name, fn)`, using `pg_try_advisory_xact_lock(hashtext(name))` inside a transaction, plus a pure name→key test.
+  - Wrap every existing timer in `index.ts` (the trip sweeper and the others) in it.
+- **C6 (Manila time):** add `lib/manila-time.ts`, with `manilaDate(d)`, `manilaDayRange(date)`, `manilaWeekRange(date)` (Monday–Sunday), `manilaMonthRange(date)` and the SQL fragment helpers.
+  - Switch existing duplicates to use it. The review lists where they are; examples are analytics and the reporting range.
+  - Tests cover the 16:00Z boundary, Monday weeks and month ends.
+- **B4 (local-first go-offline):** in the driver app, going offline stops broadcasting locally at once. The availability=false call is retried in the background until it succeeds, using the same single-flight pattern. Going offline is never blocked by lack of signal.
+- **B8 (offline cold start):** the driver app no longer routes to login when the startup token refresh fails for **network** reasons and a stored session exists. It stays signed in, shows the offline banner, and retries the refresh on reconnect. Shift restore still waits for a fresh profile, as in Task 15.
+- **B7 (persisted cache):** confirm Task 15's allowlist meets cross-cutting rule 16. Add queue, SOS, shift-check, walk-up and offer keys to the deny list ahead of time.
+
+**Steps:**
+- [ ] Step 1: Write the pure tests named above: `classifyRefresh`, sweeper lock key, Manila time helpers, and the driver go-offline retry helper.
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement.
+- [ ] Step 4: Run the api-server tests, the driver tests, `typecheck:libs`, and the api-server and driver typechecks. Expected: pass.
+- [ ] Step 5: Commit with the message "fix: refresh-token grace, sweeper locks, Manila time, local-first go-offline".
