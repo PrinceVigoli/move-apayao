@@ -1,3 +1,4 @@
+import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
 import React from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { useColors } from "@/hooks/useColors";
@@ -14,7 +15,7 @@ export default function DriverTabLayout() {
   const assignment = useListFixedLoopOperatorRuns(params, { query: {
     queryKey: getListFixedLoopOperatorRunsQueryKey(params),
     enabled: profile.data?.user.role === "driver",
-    refetchInterval: 15_000,
+    refetchInterval: useFixedLoopPoll(15_000),
   } });
   const fixedLoop = !!assignment.data?.service;
   const isWeb = Platform.OS === "web";

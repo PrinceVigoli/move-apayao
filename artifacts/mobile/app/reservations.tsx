@@ -1,3 +1,4 @@
+import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
 import { getListMyFixedLoopReservationsQueryKey } from "@workspace/api-client-react";
 import React, { useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
@@ -10,7 +11,7 @@ import { Button } from "@/components/ui/Button";
 export default function ReservationsScreen() {
   const colors = useColors(), insets = useSafeAreaInsets(), router = useRouter();
   const [offset, setOffset] = useState(0);
-  const query = useListMyFixedLoopReservations({ limit: 20, offset }, { query: { queryKey: getListMyFixedLoopReservationsQueryKey({ limit: 20, offset }), refetchInterval: 10_000 } });
+  const query = useListMyFixedLoopReservations({ limit: 20, offset }, { query: { queryKey: getListMyFixedLoopReservationsQueryKey({ limit: 20, offset }), refetchInterval: useFixedLoopPoll(10_000) } });
   return <View style={{ flex: 1, backgroundColor: colors.background }}>
     <View style={{ paddingTop: insets.top + 12, padding: 18, flexDirection: "row", alignItems: "center", gap: 16 }}><Pressable accessibilityLabel="Back" onPress={() => router.back()}><Feather name="arrow-left" size={24} color={colors.foreground} /></Pressable><Text style={{ color: colors.foreground, fontFamily: "Inter_700Bold", fontSize: 23 }}>My reservations</Text></View>
     <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: insets.bottom + 28, gap: 14 }}>

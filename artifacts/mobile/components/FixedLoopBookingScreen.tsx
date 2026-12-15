@@ -1,3 +1,4 @@
+import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
 import {
   getGetFixedLoopServiceQueryKey,
   getListFixedLoopRunsQueryKey,
@@ -60,7 +61,7 @@ export default function FixedLoopBookingScreen() {
   const fleet = useGetFixedLoopService({
     query: {
       queryKey: getGetFixedLoopServiceQueryKey(),
-      refetchInterval: 10_000,
+      refetchInterval: useFixedLoopPoll(10_000),
     },
   });
   const departures = useListFixedLoopRuns(
@@ -69,7 +70,7 @@ export default function FixedLoopBookingScreen() {
       query: {
         queryKey: getListFixedLoopRunsQueryKey({ date }),
         enabled: !!fleet.data?.service,
-        refetchInterval: 20_000,
+        refetchInterval: useFixedLoopPoll(20_000),
       },
     },
   );
@@ -84,7 +85,7 @@ export default function FixedLoopBookingScreen() {
           dropoffIndex,
         }),
         enabled: !!runId && !!selectedRun && dropoffIndex > pickupIndex,
-        refetchInterval: 10_000,
+        refetchInterval: useFixedLoopPoll(10_000),
       },
     },
   );

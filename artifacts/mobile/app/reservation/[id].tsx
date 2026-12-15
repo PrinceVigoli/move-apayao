@@ -1,3 +1,4 @@
+import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
 import { getGetFixedLoopReservationQueryKey } from "@workspace/api-client-react";
 import React from "react";
 import {
@@ -35,7 +36,7 @@ export default function ReservationScreen() {
     query: {
       queryKey: getGetFixedLoopReservationQueryKey(id),
       enabled: valid,
-      refetchInterval: 10_000,
+      refetchInterval: useFixedLoopPoll(10_000),
     },
   });
   const cancel = useCancelFixedLoopReservation();

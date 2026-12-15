@@ -8,6 +8,7 @@ import {
   type FixedLoopService,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
+import { useFixedLoopLiveStatus } from "@/hooks/useFixedLoopLive";
 import { RouteMap } from "@/components/RouteMap";
 import { Button } from "@/components/ui/Button";
 
@@ -34,6 +35,7 @@ export function FixedLoopVehicleCard({
   departuresError?: boolean;
   onRetryDepartures?: () => void;
 }) {
+  const live = useFixedLoopLiveStatus();
   const colors = useColors();
   const point = service.location
     ? { latitude: service.location.lat, longitude: service.location.lon }
@@ -206,7 +208,9 @@ export function FixedLoopVehicleCard({
             }}
           >
             {point
-              ? "Live e-jeep location · updates automatically"
+              ? live.connected
+                ? "Live e-jeep location"
+                : "E-jeep location · updating…"
               : service.vehicleStatus === "off_duty"
                 ? "The driver is off duty. Live location appears when the driver goes online and shares GPS. You can still reserve a departure."
                 : "Waiting for a recent GPS update from the driver. You can still reserve a scheduled departure."}

@@ -1,3 +1,4 @@
+import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
 import { getGetFixedLoopServiceQueryKey } from "@workspace/api-client-react";
 import React from "react";
 import { ActivityIndicator, ScrollView, Text, View } from "react-native";
@@ -7,7 +8,7 @@ import { useColors } from "@/hooks/useColors";
 import { Button } from "@/components/ui/Button";
 export default function FixedLoopRoutesScreen() {
   const colors = useColors(), insets = useSafeAreaInsets();
-  const query = useGetFixedLoopService({ query: { queryKey: getGetFixedLoopServiceQueryKey(), refetchInterval: 15_000 } });
+  const query = useGetFixedLoopService({ query: { queryKey: getGetFixedLoopServiceQueryKey(), refetchInterval: useFixedLoopPoll(15_000) } });
   const service = query.data?.service;
   return <ScrollView style={{ backgroundColor: colors.background, flex: 1 }} contentContainerStyle={{ padding: 20, paddingTop: insets.top + 20, paddingBottom: insets.bottom + 120 }}>
     <Text style={{ fontSize: 26, fontFamily: "Inter_700Bold", color: colors.foreground }}>Loop stops</Text>

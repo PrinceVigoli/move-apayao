@@ -72,16 +72,53 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
 /**
  * Starts background location updates. Safe to call when already started.
  */
-export async function startBackgroundLocation(): Promise<void> {
-  const alreadyRunning = await Location.hasStartedLocationUpdatesAsync(
-    BACKGROUND_LOCATION_TASK,
-  ).catch(() => false);
-  if (alreadyRunning) return;
+export type LocationCadence = "run" | "idle";
 
+// Every 5 s while an e-jeep run is boarding or on the road, 15 s otherwise.
+const CADENCE_MS: Record<LocationCadence, number> = { run: 5000, idle: 15000 };
+let cadence: LocationCadence = "idle";
+let startedCadence: LocationCadence | null = null;
+// Start/stop/restart run one at a time, so a cadence switch can never leave
+// two location tasks (or none) running.
+let queue: Promise<void> = Promise.resolve();
+function serialised(work: () => Promise<void>): Promise<void> {
+  queue = queue.then(work, work);
+  return queue;
+}
+
+/**
+ * Sets how often the position is sent. Restarts updates only if they are
+ * already running with a different cadence; never starts them on its own.
+ */
+export function setLocationCadence(next: LocationCadence): Promise<void> {
+  cadence = next;
+  return serialised(async () => {
+    const running = await Location.hasStartedLocationUpdatesAsync(BACKGROUND_LOCATION_TASK).catch(() => false);
+    if (!running || startedCadence === cadence) return;
+    await Location.stopLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
+    await startUpdates();
+  });
+}
+
+export function startBackgroundLocation(): Promise<void> {
+  return serialised(async () => {
+    const alreadyRunning = await Location.hasStartedLocationUpdatesAsync(
+      BACKGROUND_LOCATION_TASK,
+    ).catch(() => false);
+    if (alreadyRunning) return;
+    await startUpdates();
+  });
+}
+
+async function startUpdates(): Promise<void> {
+  const mode = cadence;
   await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK, {
     accuracy: Location.Accuracy.High,
-    timeInterval: 5000,
-    distanceInterval: 15,
+    // Send on a timer, not on movement: a parked e-jeep (e.g. waiting at
+    // ASC for its departure) must keep reporting, or the server treats its
+    // position as stale after 3 minutes and passengers stop seeing it.
+    timeInterval: CADENCE_MS[mode],
+    distanceInterval: 0,
     pausesUpdatesAutomatically: false,
     // Android: a persistent notification is REQUIRED for background location.
     foregroundService: {
@@ -93,16 +130,20 @@ export async function startBackgroundLocation(): Promise<void> {
     showsBackgroundLocationIndicator: true,
     activityType: Location.ActivityType.AutomotiveNavigation,
   });
+  startedCadence = mode;
 }
 
 /**
  * Stops background location updates. Safe to call when not running.
  */
-export async function stopBackgroundLocation(): Promise<void> {
-  const running = await Location.hasStartedLocationUpdatesAsync(
-    BACKGROUND_LOCATION_TASK,
-  ).catch(() => false);
-  if (running) {
-    await Location.stopLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
-  }
+export function stopBackgroundLocation(): Promise<void> {
+  return serialised(async () => {
+    const running = await Location.hasStartedLocationUpdatesAsync(
+      BACKGROUND_LOCATION_TASK,
+    ).catch(() => false);
+    if (running) {
+      await Location.stopLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
+    }
+    startedCadence = null;
+  });
 }

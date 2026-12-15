@@ -1,9 +1,11 @@
+import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
 import {
   getListFixedLoopOperatorRunsQueryKey,
   getGetFixedLoopManifestQueryKey,
   getGetFixedLoopAvailabilityQueryKey,
 } from "@workspace/api-client-react";
 import React, { useEffect, useRef, useState } from "react";
+import { setLocationCadence } from "@/lib/location-task";
 import {
   ActivityIndicator,
   Alert,
@@ -59,7 +61,7 @@ export default function FixedLoopOperatorPanel({
     {
       query: {
         queryKey: getListFixedLoopOperatorRunsQueryKey({ date }),
-        refetchInterval: 15_000,
+        refetchInterval: useFixedLoopPoll(15_000),
       },
     },
   );
@@ -67,11 +69,17 @@ export default function FixedLoopOperatorPanel({
     query: {
       queryKey: getGetFixedLoopManifestQueryKey(runId ?? 0),
       enabled: !!runId,
-      refetchInterval: 5_000,
+      refetchInterval: useFixedLoopPoll(5_000),
     },
   });
   const run = manifest.data?.run;
   const active = !!run && ["boarding", "on_route"].includes(run.status);
+  // Send the e-jeep position every 5 s while any run is boarding or on the road.
+  const runInProgress = !!departures.data?.runs.some((item) => ["boarding", "on_route"].includes(item.status));
+  useEffect(() => {
+    void setLocationCadence(runInProgress ? "run" : "idle");
+  }, [runInProgress]);
+  useEffect(() => () => void setLocationCadence("idle"), []);
   const availability = useGetFixedLoopAvailability(
     runId ?? 0,
     { pickupIndex: run?.currentStopIndex ?? 0, dropoffIndex: dropoff },
@@ -86,7 +94,7 @@ export default function FixedLoopOperatorPanel({
           active &&
           dropoff > run.currentStopIndex &&
           dropoff < run.stops.length,
-        refetchInterval: 10_000,
+        refetchInterval: useFixedLoopPoll(10_000),
       },
     },
   );

@@ -1,3 +1,4 @@
+import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
 import React from "react";
 import {
   ActivityIndicator,
@@ -34,7 +35,7 @@ export default function HomeScreen() {
   const fleet = useGetFixedLoopService({
     query: {
       queryKey: getGetFixedLoopServiceQueryKey(),
-      refetchInterval: 10_000,
+      refetchInterval: useFixedLoopPoll(10_000),
     },
   });
   const service = fleet.data?.service;
@@ -44,7 +45,7 @@ export default function HomeScreen() {
       query: {
         queryKey: getListFixedLoopRunsQueryKey({ date }),
         enabled: !!service,
-        refetchInterval: 20_000,
+        refetchInterval: useFixedLoopPoll(20_000),
       },
     },
   );

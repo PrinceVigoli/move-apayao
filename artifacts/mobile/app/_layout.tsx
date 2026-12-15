@@ -19,6 +19,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { setBaseUrl } from "@workspace/api-client-react";
 import { API_BASE_URL } from "@/lib/api-config";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
+import { FixedLoopLiveProvider } from "@/hooks/useFixedLoopLive";
 import { useColors } from "@/hooks/useColors";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
 
@@ -77,6 +78,7 @@ function RootLayoutNav() {
   }
 
   return (
+    <FixedLoopLiveProvider enabled={isAuthenticated}>
     <Stack screenOptions={{ headerBackTitle: "Back", headerShown: false }}>
       <Stack.Screen name="(auth)" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -108,6 +110,7 @@ function RootLayoutNav() {
       <Stack.Screen name="trip/[id]/track" options={{ headerShown: false }} />
       <Stack.Screen name="route/[id]" options={{ presentation: "card" }} />
     </Stack>
+    </FixedLoopLiveProvider>
   );
 }
 
