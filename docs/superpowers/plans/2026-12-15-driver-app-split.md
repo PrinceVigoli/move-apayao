@@ -885,3 +885,57 @@ Constraints for tasks 23–27:
 
 ### Task 27: Passenger app — terminals on the trike map
 - [ ] Step 1: Implement the terminal markers with waiting counts and the default pickup at the nearest terminal. Step 2: Run `typecheck:libs` and the mobile typecheck. Step 3: Commit with the message "feat(mobile): show trike terminals and default pickup".
+
+---
+
+## Part 12: Environmental indicators and the sustainability report (added 2026-12-15, user: "Yes, add them", in reply to the PESTLE Environmental rows 27 and 29)
+
+Why: the project's PESTLE analysis needs estimated carbon reductions, energy use and avoided fuel, shown on the dashboard and in periodic sustainability reports. Distance per trip and run by service class already exists. What's missing are conversion factors and the calculation.
+
+These constraints are added for tasks 28–29:
+- **Factor table `environmental_factor_sets`:**
+  - Columns: `id` serial, `effective_from` date (unique), `source_note` text (required, e.g. "DOST memo …"), `created_by`, `created_at`, and `factors` jsonb.
+  - Rows are versioned, so a past period is always calculated with the factors that applied then.
+  - `factors` shape, where every number is nullable until the project enters it:
+    - per class (`ejeep`, `ctrike`, `etrike`): `kwhPerKm`, `baselineFuel` (`gasoline` | `diesel`) and `baselineLitresPerKm`;
+    - global: `fuelEmissionKgPerLitre` with keys `gasoline` and `diesel`, and `gridEmissionKgPerKwh`.
+  - The seed defaults are `fuelEmissionKgPerLitre.gasoline = 2.31` and `diesel = 2.68`, labelled as standard IPCC-based values for DOST to confirm. Everything else starts as null; there is no default grid factor.
+  - Endpoints:
+    - `GET /admin/environment/factors` lists the sets, newest first.
+    - `POST /admin/environment/factors` creates a new set and writes the audit action `environment_factors.created`. Editing an old set isn't possible; you add a new one.
+    - Both are `requireRole("admin")`.
+- **Calculation** (pure, `lib/environment.ts`, with tests), per class, for the km driven in a period:
+  - `energyKwh = km × kwhPerKm`
+  - `fuelAvoidedL = km × baselineLitresPerKm`
+  - `co2AvoidedKg = fuelAvoidedL × fuelEmission[baselineFuel] − energyKwh × gridEmission`
+  - Any missing factor makes the dependent outputs null, and the factor is listed in `missingFactors`. Nothing is ever silently treated as 0.
+  - When a period spans factor-set changes, each day uses the set effective on that day.
+  - **Km source:** completed trike trips (stored distance), completed e-jeep runs (stored distance) and completed walk-up trips (Part 11). Unmeasured items are counted and reported as `unmeasuredCount`.
+- **Summary endpoint:** `GET /admin/environment/summary?from&to` (Manila days, same range rules as Part 9). It returns per-class and total `{ km, energyKwh, fuelAvoidedL, co2AvoidedKg, unmeasuredCount }`, plus `missingFactors` and the factor sets used.
+- **Sustainability report:**
+  - It is the fifth report in Part 9's framework, `sustainability` ("Sustainability (estimated)"), in xlsx and pdf.
+  - **Sheets:**
+    - "Summary": the totals, with the label "Estimated — based on the factors listed";
+    - "By month": month × class rows;
+    - "Factors used": every set applied, with its source note.
+  - **PDF:** the totals, the monthly table, and a factors box with the sources. The wording "estimated" is on every figure.
+- **Dashboard:**
+  - An "Environmental factors" page at `/environment`, with nav after "Reports" and icon `Leaf`. It shows the current set, the history, and an "Add new factor set" form with per-class fields and a required source note.
+  - An "Environmental impact (estimated)" card on the Analytics page for the selected range: km, kWh, fuel avoided and CO₂ avoided. If factors are missing, it says "Set the environmental factors to see estimates" and links to the page.
+  - The Reports page lists the fifth report.
+
+### Task 28: Server — environmental factors, calculation, summary and sustainability report
+- [ ] Step 1: Write the tests for `lib/environment.ts`:
+  - each output's formula;
+  - a missing factor gives null plus a `missingFactors` entry;
+  - a period spanning two factor sets;
+  - a negative CO₂ result is allowed and kept, for when the grid factor is high.
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement the table and migration, the seed row, the endpoints, the summary, and the `sustainability` report through the Part 9 renderers. Then OpenAPI and codegen.
+- [ ] Step 4: Run the api-server tests and typecheck, then `typecheck:libs`. Expected: pass.
+- [ ] Step 5: Commit with the message "feat(api): environmental factors and sustainability report".
+
+### Task 29: Dashboard — environmental factors page and impact card
+- [ ] Step 1: Implement the page, the Analytics card and the Reports entry.
+- [ ] Step 2: Run the dashboard typecheck and build. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(dashboard): environmental factors and impact card".
