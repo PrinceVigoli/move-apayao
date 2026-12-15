@@ -1035,3 +1035,72 @@ Constraints for tasks 30–33:
 - [ ] Step 1: Create `artifacts/wellness-watch` with the manifest, the app, the background service and the README, so it is not part of the pnpm workspace build.
 - [ ] Step 2: If the Connect IQ SDK isn't available, skip compiling and state that in the report.
 - [ ] Step 3: Commit with the message "feat(watch): MOVE Wellness Connect IQ app (untested on device)".
+
+---
+
+## Part 14: Municipal Admin role (added 2026-12-15, user: "a new role Municipal Admin — they can only see the registered drivers to those specific municipality"; chose: driver picks municipality at sign-up; powers = view, approve and reports)
+
+These constraints are added for tasks 34–37:
+- **Municipalities** of Apayao (fixed list, code = display name): `Calanasan`, `Conner`, `Flora`, `Kabugao`, `Luna`, `Pudtol`, `Santa Marcela`.
+  - Export it as `APAYAO_MUNICIPALITIES` from `lib/db/src/schema/municipalities.ts`.
+  - Expose it as an OpenAPI enum `Municipality`, so the apps and the dashboard get it through codegen.
+- **Data:**
+  - `driver_profiles.municipality`: text, null, checked against the list.
+  - `users.municipality`: text, null, checked against the list.
+  - The `users` role check gains `municipal_admin`. A new check makes `municipal_admin` require a non-null `users.municipality`.
+  - One migration, using the next free number.
+- **Access rules:**
+  - `municipal_admin` is NOT a provincial admin. `hasProvincialAdminAccess` and `canAccessAnyRole(...,"admin")` stay unchanged, so every existing `requireRole("admin")` route keeps refusing it.
+  - Municipal access is opted into per route with a new middleware, `requireAdminScope()`. It allows admin, superadmin and municipal_admin, and sets `req.adminScope` to `{ kind: "province" }` or `{ kind: "municipality", municipality }`.
+  - Pure helpers live in `lib/admin-scope.ts`, with tests:
+    - `scopeFor(user)`;
+    - `canActOnDriver(scope, driverMunicipality)`: a municipal admin can never act on a driver with a null municipality or a different one;
+    - `driverScopeCondition`, for SQL filters.
+- **Endpoints switched to `requireAdminScope()` and scoped** (a municipal admin sees and acts only on drivers whose `driver_profiles.municipality` equals theirs):
+  - `GET /admin/drivers/applications`;
+  - the admin driver list and detail endpoints that the dashboard's Drivers page uses (find them), including each driver's trips and ratings;
+  - `PATCH /admin/drivers/:id/approval` (approve, reject, revoke = suspend, re-approve = reinstate). An out-of-scope target returns **404**, not 403, so a municipal admin can't probe other towns.
+  - `GET /admin/reports/:report` (Part 9) and the Part 12 sustainability report are scoped too: only trips, runs, reservations, walk-ups, incidents, ratings and feedback linked to in-scope drivers, and tracker alerts for vehicles assigned to in-scope drivers. Every report shows "Municipality: <name>" under the title, and the filename includes the municipality.
+  - **Everything else** stays provincial-only: users, settings, fare policy, loops, charging stations, terminals, trackers, fleet map, analytics, audit logs, wellness and service-class changes. This covers both the API and the dashboard nav.
+  - Passengers' accounts are never visible to a municipal admin, except as the masked passenger ref in reports.
+- **Audit:**
+  - Approvals keep their existing audit rows, plus `metadata.scope`.
+  - The municipal admin's driver list and detail views write `municipal_admin.viewed_drivers` and `municipal_admin.viewed_driver`.
+  - Report downloads already write `report.downloaded`; add `municipality` to its metadata.
+- **Driver municipality:**
+  - Register (driver apps) requires `municipality`. The passenger register ignores it.
+  - `PATCH /drivers/me/municipality` lets a driver set it **only while it is null**. Afterwards it returns 409 "Ask the MOVE Apayao office to change your municipality."
+  - `PATCH /admin/drivers/:id/municipality` is provincial admins only and writes the audit action `driver.municipality_changed`.
+- **Municipal admin accounts:** `POST /auth/admins` (superadmin) accepts `{ role: "admin" | "municipal_admin", municipality? }`. The role defaults to `admin`, and `municipal_admin` requires a municipality. The audit metadata includes both.
+- **Driver apps (both variants):**
+  - Sign-up gets a required "Municipality" picker with the 7 towns, labelled "Municipality where you operate".
+  - Existing drivers with a null municipality see a full-screen "Choose your municipality" gate after sign-in. It sits after the wrong-app and re-consent gates, and while it is up the driver can't go online, using the `suspended` mechanism. It offers the same picker, "Save", and "Sign out".
+  - Profile shows the municipality, read-only.
+- **Dashboard:**
+  - Login accepts `municipal_admin`. For that role, the shell nav shows only "Drivers" (with applications) and "Reports", and the header shows "Municipal admin · <municipality>". Any other route shows "You don't have access to this page."
+  - Provincial admins see a Municipality column and filter on the Drivers page, plus a "Change municipality" action.
+  - The superadmin's create-admin form gains a role choice (Admin / Municipal admin) and a municipality select.
+  - The Reports page works the same way for municipal admins, already scoped by the server, and shows the scope line.
+
+### Task 34: Server — municipalities, municipal_admin role, scoped driver access and approvals
+- [ ] Step 1: Write the tests for `lib/admin-scope.ts`: province versus municipality scope, a null driver municipality, a different town, and a non-admin role getting no scope.
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement the constants, migration, middleware, scoped endpoints (404 when out of scope), the driver and admin municipality endpoints, the create-admin changes, the audit rows, and OpenAPI with codegen.
+- [ ] Step 4: Run the api-server tests and typecheck, then `typecheck:libs`. Expected: pass, with existing tests unchanged.
+- [ ] Step 5: Commit with the message "feat(api): municipal admin role scoped to a municipality's drivers".
+
+### Task 35: Server — municipality-scoped reports
+- [ ] Step 1: Write the tests for the scope filter applied to each report's data module, using pure row-filter helpers where the queries allow it.
+- [ ] Step 2: Implement scoping in all five reports, including the header line and filename.
+- [ ] Step 3: Run the api-server tests and typecheck. Expected: pass.
+- [ ] Step 4: Commit with the message "feat(api): scope admin reports to a municipal admin's municipality".
+
+### Task 36: Driver apps — municipality at sign-up and a one-time gate for existing drivers
+- [ ] Step 1: Implement the sign-up picker, the gate and the Profile display in `artifacts/driver`.
+- [ ] Step 2: Run `typecheck:libs` and the driver typecheck. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(driver): choose municipality".
+
+### Task 37: Dashboard — municipal admin experience and admin tools
+- [ ] Step 1: Implement the restricted nav, route guard and header for `municipal_admin`; the Municipality column, filter and change action for provincial admins; and the create-admin role and municipality fields.
+- [ ] Step 2: Run the dashboard typecheck and build. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(dashboard): municipal admin role".
