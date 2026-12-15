@@ -687,3 +687,124 @@ These constraints are added for tasks 16–17:
 - [ ] Step 1: Implement the above with the generated hooks.
 - [ ] Step 2: Run the dashboard typecheck and build. Expected: exit 0.
 - [ ] Step 3: Commit with the message "feat(dashboard): trackers page with silent and power-cut alerts".
+
+---
+
+## Part 9: Downloadable admin reports (added 2026-12-15, user: "as an administrator i need to be able to have downloadable reports"; chose all four reports, Excel and PDF)
+
+Why: the LGU and DOST need period reports for monitoring and submissions. Today the dashboard can only export the daily Analytics summary as a CSV.
+
+These constraints are added for tasks 18–20:
+- **Endpoint:** `GET /admin/reports/:report?from=YYYY-MM-DD&to=YYYY-MM-DD&format=xlsx|pdf`, behind `requireRole("admin")`.
+  - **Reports:** `trips`, `drivers`, `ejeep-runs`, `safety`.
+  - **Dates:** they are Asia/Manila calendar days, inclusive. `to` must be on or after `from`, the range is at most 366 days, and `to` can't be after today in Manila. Anything else returns 400 `{ error }`.
+  - **Response:** streams the file with `Content-Disposition: attachment; filename="move-apayao-<report>_<from>_to_<to>.<ext>"` and the correct content type.
+  - **Audit:** every download writes an audit row, action `report.downloaded`, with metadata `{ report, from, to, format }`.
+- **Libraries:** `exceljs` for xlsx and `pdfkit` for pdf, added to `artifacts/api-server`. A large range must not crash the server, so stream or row-limit: details sheets are capped at 50,000 rows, with a note on the Summary sheet when the cap is hit.
+- **Excel layout:** every report has a "Summary" sheet and one or more detail sheets.
+  - The Summary sheet shows: the report name, the period, "Generated <Manila time> by <admin name>", and the KPI table.
+  - Header rows are frozen and bold, with sensible column widths. Dates are real date cells; money and km are numbers, not text.
+- **PDF layout:** a printable summary only, A4 portrait.
+  - The title is "MOVE Apayao — <Report name>", followed by the period and the generated line. Then the KPI table, then up to two "top 10" tables per report. The footer has the page numbers.
+  - Text only: no logos or seals, because none are provided.
+- **Personal data (Data Privacy Act data minimisation):** reports never include passenger phone numbers, emails or exact home addresses.
+  - A passenger appears only as a short reference: the first 8 characters of their id.
+  - Drivers appear by name, because they are accountable operators.
+  - Pickup and drop-off appear as place labels where they exist, otherwise as coordinates rounded to 3 decimals.
+- **Report contents:**
+  - `trips` ("Trips and ridership"):
+    - **Detail sheet "Trips":** one row per trike trip and per e-jeep reservation in the period. Columns: date and time, service (C-Trike / E-Trike / E-Jeep), reference, passenger ref, pickup, drop-off (or the e-jeep boarding and alighting stop), driver, plate, distance km, fare PHP, status, rating.
+    - **KPIs:** total, completed, cancelled, no-show (e-jeep), unique passengers, total km, total recorded fares, and average rating, each split by service.
+    - **PDF top 10s:** busiest days, and the most-used pickup areas or stops.
+  - `drivers` ("Driver and vehicle performance"):
+    - **Sheet "Drivers":** name, class, trips completed, cancellations by the driver, km, recorded fares, average rating, rating count, and hours online. Include hours online only if the data records it; otherwise leave the column out and note that in the report.
+    - **Sheet "Vehicles":** plate, type, trips, km, and last seen.
+    - **PDF top 10s:** drivers by completed trips, and drivers by rating (minimum 5 ratings).
+  - `ejeep-runs` ("E-jeep runs and loops"):
+    - **Sheet "Runs":** one row per run. Columns: date, loop or route name, scheduled departure, actual start and end if recorded, driver, plate, capacity, reserved, boarded, no-shows, walk-ins, cancelled, and km.
+    - **KPIs:** runs, average load factor, no-show rate, total km.
+    - **PDF top 10s:** fullest runs, and the routes with the most no-shows.
+  - `safety` ("Incidents, feedback and tracker alerts"):
+    - **Sheets:**
+      - "Incidents": all fields except the photo; give the photo URL instead.
+      - "Ratings & comments": every rating that has a comment or is 2 stars or lower, covering both trike trips and e-jeep reservations.
+      - "App feedback".
+      - "Tracker alerts": from Part 8. Vehicle plate, kind, started, ended, duration in minutes, and acknowledged by.
+    - **PDF:** counts by type and severity, open versus resolved, and the 10 longest tracker outages.
+- **Code layout:** each report's data query lives in `lib/reports/<report>.ts`. It returns plain rows plus the KPIs, and its pure KPI or aggregation helpers have tests. The xlsx and pdf writers in `lib/reports/render-xlsx.ts` and `lib/reports/render-pdf.ts` are shared by all four reports.
+- **Dashboard:**
+  - A "Reports" page at `/reports`. Its nav entry (icon `FileDown`) comes after "Analytics".
+  - The page shows a card per report with a one-line description. A shared date range offers the presets This month, Last month, Last 7 days and Custom.
+  - Each card has two buttons, "Download Excel" and "Download PDF". Each fetches the file with the admin's auth, saves it with the server's filename, and shows a spinner while it runs. The server's 400 message appears in a toast.
+  - The existing Analytics CSV export stays as it is.
+
+### Task 18: Server — report data for all four reports, with Excel output
+- [ ] Step 1: Write the tests:
+  - the date-range validation (`parseReportRange`): Manila day bounds, 366-day max, a future `to`, `to` before `from`;
+  - the KPI helpers for each report;
+  - the passenger-ref masking.
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement the data modules, `render-xlsx.ts`, the route with `format=xlsx` (until Task 19, `pdf` returns 501), the audit row, OpenAPI (binary responses), and codegen.
+- [ ] Step 4: Run the api-server tests and typecheck, then `typecheck:libs`. Expected: pass.
+- [ ] Step 5: Commit with the message "feat(api): downloadable admin reports (Excel)".
+
+### Task 19: Server — PDF summaries
+- [ ] Step 1: Implement `render-pdf.ts` and wire up `format=pdf` for all four reports. Add a test that builds each PDF from fixture KPIs and checks that the buffer starts with `%PDF` and is not empty.
+- [ ] Step 2: Run the api-server tests and typecheck. Expected: pass.
+- [ ] Step 3: Commit with the message "feat(api): PDF report summaries".
+
+### Task 20: Dashboard — Reports page
+- [ ] Step 1: Implement the page, the nav entry and the route.
+- [ ] Step 2: Run the dashboard typecheck and build. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(dashboard): reports page with Excel and PDF downloads".
+
+---
+
+## Part 10: Terms and conditions in the apps (added 2026-12-15, user: "we need to have terms and conditions to the app")
+
+What exists: the website has Terms at `/terms` and a Privacy Notice at `/privacy` (`artifacts/landing/src/components/LegalPage.tsx`). Both apps open those pages in the browser, so they need internet and the user leaves the app. The Terms also describe only the original pilot, which offered point-to-point rides with cash payment. They say nothing about e-jeep reservations, required ratings, the separate driver apps, hardware trackers or data saved on the device.
+
+These constraints are added for tasks 21–22:
+- **Single source:** a new workspace package `lib/legal-content`, named `@workspace/legal-content`.
+  - It exports `TERMS_VERSION`, `PRIVACY_VERSION` and the structured documents, `terms` and `privacy`. A document is `{ title, lead, sections: [{ id, title, blocks: (paragraph | bullet list)[] }] }`. Links inside the text use a small marker syntax that both renderers handle, e.g. `[Privacy Notice](privacy)`.
+  - The website's `LegalPage` renders from it, and so do both apps.
+  - `site.ts`'s `legalVersion` and `privacyVersion` and the apps' `lib/legal.ts` re-export the versions from it, so they can't drift apart again.
+- **Terms update:** `TERMS_VERSION = "2026-12-15"`. This triggers the re-consent screen from Part 5 for everyone, which is intended. The existing ten sections stay, with these edits and additions in plain language, written as a draft for LGU legal review:
+  - **Service area:** the Pudtol–Luna pilot in Apayao.
+  - **Services:** e-jeep seat reservations on scheduled runs and trike (C-Trike and E-Trike) point-to-point rides.
+  - **E-jeep reservations:**
+    - a reservation holds a numbered seat or standing place on one departure;
+    - show the ticket when boarding;
+    - a reservation not boarded by departure is recorded as a no-show;
+    - cancel in the app if you can't make it;
+    - walk-ins depend on space;
+    - repeated no-shows may lead to booking limits after review.
+  - **Ratings:** after each completed trip, passengers are asked to rate it before continuing. Ratings and comments must be honest and respectful, and they are used for service quality and safety.
+  - **Driver apps:** E-Jeep and Trike drivers use their own app (MOVE E-Jeep Driver / MOVE Trike Driver) and must use the one for their vehicle class.
+  - **LGU vehicles and trackers:**
+    - some vehicles carry fixed GPS trackers that report location and power status to the operator;
+    - disconnecting, covering or tampering with a tracker or its power is prohibited;
+    - it is detected and may lead to suspension.
+  - **Offline use and saved data:** the apps keep some information on the phone for offline use. Sign out on shared phones.
+  - **Charging stations:** information is provided for convenience and may change.
+  - **Eligibility:** users must be 18 or older, or have a parent's or guardian's permission.
+- **Privacy notice:** `PRIVACY_VERSION` stays "2026-11-04" unless the content changes. Add these sections, and bump `PRIVACY_VERSION` to "2026-12-15" if any are added:
+  - hardware tracker data, meaning vehicle location and power, linked to the assigned driver;
+  - data saved on the device;
+  - ratings and comments;
+  - admin reports with minimised passenger data.
+- **In-app screens:** both apps get a `legal/[doc].tsx` route (`doc` is `terms` or `privacy`). It renders the bundled document offline, with the title, "Version <date>", the sections and a "View on website" link.
+  - The sign-up consent block (Part 5), the re-consent gate and Profile ("Terms and conditions", "Privacy notice") open these in-app screens instead of the browser. "Delete account" still opens the website.
+- **No change** to how acceptance is stored. That stays with Part 5's register and consent fields.
+
+### Task 21: `@workspace/legal-content` package, updated Terms, website renders from it
+- [ ] Step 1: Create the package. It needs no build step, matching how the other `lib/*` packages are consumed. Move the current Terms and Privacy text into it, apply the Terms changes above, and update the versions.
+- [ ] Step 2: Make the landing `LegalPage` render from the package, keeping its look. `site.ts` re-exports the versions. Update the server's consent helper (Part 5) if it hard-codes versions.
+- [ ] Step 3: Add a test for the package (node:test or the repo's lib test runner) asserting that every section has a unique id, there are no empty blocks, and every link marker points to a known target.
+- [ ] Step 4: Run `typecheck:libs` and the landing typecheck and build. Expected: exit 0.
+- [ ] Step 5: Commit with the message "feat(legal): shared terms and privacy content, terms updated for e-jeep, ratings and trackers".
+
+### Task 22: In-app Terms and Privacy screens (passenger and driver)
+- [ ] Step 1: Add the `legal/[doc].tsx` screens and a shared `LegalDocumentView` component in each app. Point the sign-up, re-consent and Profile links to them. `lib/legal.ts` re-exports the versions.
+- [ ] Step 2: Run `typecheck:libs` and the mobile and driver typechecks. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(apps): read terms and privacy in the app, offline".
