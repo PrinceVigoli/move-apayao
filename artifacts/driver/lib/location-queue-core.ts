@@ -79,15 +79,111 @@ export function isValidQueuePoint(p: unknown): p is QueuedPoint {
   );
 }
 
-/** Parses the stored JSON, dropping anything unusable. Never throws. */
-export function parseQueue(raw: string | null): QueuedPoint[] {
-  if (!raw) return [];
+/** What is stored under QUEUE_KEY: the points plus the user who captured them. */
+export interface QueueEnvelope {
+  ownerId: string;
+  points: QueuedPoint[];
+}
+
+/**
+ * Parses the stored JSON, dropping anything unusable. Never throws. A queue
+ * with no owner (a bare array, or an envelope without ownerId) is rejected:
+ * nobody can be shown to own those points, so they are never uploaded.
+ */
+export function parseEnvelope(raw: string | null): QueueEnvelope | null {
+  if (!raw) return null;
   try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter(isValidQueuePoint) : [];
+    const parsed = JSON.parse(raw) as Partial<QueueEnvelope> | null;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    if (typeof parsed.ownerId !== "string" || !parsed.ownerId) return null;
+    if (!Array.isArray(parsed.points)) return null;
+    return { ownerId: parsed.ownerId, points: parsed.points.filter(isValidQueuePoint) };
   } catch {
+    return null;
+  }
+}
+
+/** Reads the `sub` claim of a JWT without verifying it (the server already did). */
+export function jwtSubject(token: string | null | undefined): string | null {
+  if (!token) return null;
+  const part = token.split(".")[1];
+  if (!part) return null;
+  try {
+    const b64 = part.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    const sub = (JSON.parse(globalThis.atob(padded)) as { sub?: unknown }).sub;
+    return typeof sub === "string" && sub ? sub : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Minimal AsyncStorage surface, so the store can be tested with a fake. */
+export interface KeyValueStorage {
+  getItem(key: string): Promise<string | null>;
+  setItem(key: string, value: string): Promise<void>;
+  removeItem(key: string): Promise<void>;
+}
+
+/**
+ * The queue's stateful half. All reads and writes run one at a time, and the
+ * owner is read INSIDE that lock, so a clear (sign-out) can never be undone by
+ * an enqueue that started earlier: whichever runs second sees the other's result.
+ */
+export function createQueueStore(
+  storage: KeyValueStorage,
+  getOwnerId: () => Promise<string | null>,
+) {
+  let lock: Promise<unknown> = Promise.resolve();
+  function locked<T>(work: () => Promise<T>): Promise<T> {
+    const run = lock.then(work, work);
+    lock = run.catch(() => undefined);
+    return run;
+  }
+
+  /** Points of the signed-in user; anyone else's (or untagged) points are discarded. */
+  async function readOwn(owner: string): Promise<QueuedPoint[]> {
+    const env = parseEnvelope(await storage.getItem(QUEUE_KEY));
+    if (env && env.ownerId === owner) return env.points;
+    await storage.removeItem(QUEUE_KEY);
     return [];
   }
+
+  async function write(owner: string, points: QueuedPoint[]): Promise<void> {
+    if (points.length === 0) await storage.removeItem(QUEUE_KEY);
+    else await storage.setItem(QUEUE_KEY, JSON.stringify({ ownerId: owner, points }));
+  }
+
+  return {
+    /** Appends (capped). With nobody signed in the points are dropped, not stored. */
+    enqueue: (points: QueuedPoint[]) =>
+      locked(async () => {
+        if (points.length === 0) return;
+        const owner = await getOwnerId();
+        if (!owner) return;
+        await write(owner, appendCapped(await readOwn(owner), points));
+      }),
+    /** The owner and their oldest `size` points, or null when nobody is signed in. */
+    peek: (size: number) =>
+      locked(async () => {
+        const owner = await getOwnerId();
+        if (!owner) return null;
+        return { owner, chunk: (await readOwn(owner)).slice(0, size) };
+      }),
+    /** Removes uploaded points, only if the queue still belongs to `owner`. */
+    remove: (owner: string, sent: QueuedPoint[]) =>
+      locked(async () => {
+        const env = parseEnvelope(await storage.getItem(QUEUE_KEY));
+        if (!env || env.ownerId !== owner) return;
+        await write(owner, removePoints(env.points, sent));
+      }),
+    size: () =>
+      locked(async () => {
+        const owner = await getOwnerId();
+        return owner ? (await readOwn(owner)).length : 0;
+      }),
+    clear: () => locked(() => storage.removeItem(QUEUE_KEY)),
+  };
 }
 
 /** Appends points and keeps only the newest `max`, dropping the oldest first. */

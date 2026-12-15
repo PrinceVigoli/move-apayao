@@ -1,15 +1,12 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { API_BASE_URL } from "@/lib/api-config";
 import { appHeaders } from "@/lib/app-variant";
-import { getAccessToken } from "@/lib/session";
+import { getAccessToken, getSessionUserId } from "@/lib/session";
 import {
   FLUSH_CHUNK_SIZE,
-  QUEUE_KEY,
-  appendCapped,
+  createQueueStore,
+  jwtSubject,
   outcomeForStatus,
-  parseQueue,
-  removePoints,
-  type QueuedPoint,
 } from "@/lib/location-queue-core";
 
 /**
@@ -17,46 +14,19 @@ import {
  * uploads them oldest-first in chunks of 200 to POST /drivers/locations/batch.
  * This module is also used from the headless background task, so it only
  * touches AsyncStorage and raw fetch, never React state.
+ *
+ * The stored queue is tagged with the signed-in user's id (kept by session.ts,
+ * so it is known even while the access token is expired and offline). Points
+ * are only stored for, and uploaded as, that user.
  */
 
-// Reads and writes of the stored array run one at a time so an enqueue from
-// the task can't be lost under a concurrent flush removal.
-let storageLock: Promise<unknown> = Promise.resolve();
-function withStorageLock<T>(work: () => Promise<T>): Promise<T> {
-  const run = storageLock.then(work, work);
-  storageLock = run.catch(() => undefined);
-  return run;
-}
-
-async function readQueue(): Promise<QueuedPoint[]> {
-  return parseQueue(await AsyncStorage.getItem(QUEUE_KEY));
-}
+const store = createQueueStore(AsyncStorage, getSessionUserId);
 
 /** Appends points, keeping at most 6000 (the oldest are dropped first). */
-export function enqueuePoints(points: QueuedPoint[]): Promise<void> {
-  if (points.length === 0) return Promise.resolve();
-  return withStorageLock(async () => {
-    const next = appendCapped(await readQueue(), points);
-    await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(next));
-  });
-}
-
-export function queueSize(): Promise<number> {
-  return withStorageLock(async () => (await readQueue()).length);
-}
-
-/** Drops every queued point (sign-out). */
-export function clearLocationQueue(): Promise<void> {
-  return withStorageLock(() => AsyncStorage.removeItem(QUEUE_KEY));
-}
-
-async function removeSent(sent: QueuedPoint[]): Promise<void> {
-  await withStorageLock(async () => {
-    const next = removePoints(await readQueue(), sent);
-    if (next.length === 0) await AsyncStorage.removeItem(QUEUE_KEY);
-    else await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(next));
-  });
-}
+export const enqueuePoints = store.enqueue;
+export const queueSize = store.size;
+/** Drops every queued point (sign-out). Goes through the same lock as enqueue. */
+export const clearLocationQueue = store.clear;
 
 let inFlight: Promise<void> | null = null;
 
@@ -82,12 +52,16 @@ async function doFlush(): Promise<void> {
   const url = `${API_BASE_URL.replace(/\/+$/, "")}/api/drivers/locations/batch`;
 
   for (;;) {
-    const chunk = (await withStorageLock(readQueue)).slice(0, FLUSH_CHUNK_SIZE);
-    if (chunk.length === 0) return;
+    // peek discards points that belong to anyone but the signed-in user.
+    const head = await store.peek(FLUSH_CHUNK_SIZE);
+    if (!head || head.chunk.length === 0) return;
+    const { owner, chunk } = head;
 
     // Fetch the token per chunk: a long backlog can outlive one access token.
     const token = await getAccessToken();
-    if (!token) return; // Signed out: leave the points (sign-out clears them).
+    if (!token) return; // Offline or signed out: keep the points for the next run.
+    // The account may have changed since peek; never upload under another user.
+    if (jwtSubject(token) !== owner) return;
 
     let status: number;
     try {
@@ -110,6 +84,6 @@ async function doFlush(): Promise<void> {
     if (outcome === "drop") {
       console.warn(`[location-queue] server rejected a chunk of ${chunk.length} points (400); dropping it`);
     }
-    await removeSent(chunk);
+    await store.remove(owner, chunk);
   }
 }

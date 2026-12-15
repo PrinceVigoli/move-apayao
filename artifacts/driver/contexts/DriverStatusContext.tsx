@@ -183,10 +183,14 @@ export function DriverStatusProvider({
       await updateAvailability.mutateAsync({ data: { isAvailable: false } });
       // Best effort, before tracking stops: upload what the phone queued. A
       // slow or dead network must not keep the driver stuck "online".
+      let giveUp: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([
         flushLocationQueue(),
-        new Promise<void>((resolve) => setTimeout(resolve, FLUSH_ON_OFFLINE_MAX_MS)),
+        new Promise<void>((resolve) => {
+          giveUp = setTimeout(resolve, FLUSH_ON_OFFLINE_MAX_MS);
+        }),
       ]);
+      clearTimeout(giveUp);
       stopBroadcasting();
       await AsyncStorage.removeItem(SHIFT_ONLINE_KEY);
       setIsOnline(false);

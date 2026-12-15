@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import {
   appendCapped,
   outcomeForStatus,
-  parseQueue,
+  QUEUE_KEY,
+  createQueueStore,
+  jwtSubject,
+  parseEnvelope,
   removePoints,
   toQueuePoint,
   type QueuedPoint,
@@ -68,12 +71,97 @@ test("outcomeForStatus", () => {
   for (const s of [401, 403, 404, 429, 500, 503]) assert.equal(outcomeForStatus(s), "keep-stop");
 });
 
-test("parseQueue tolerates corrupt storage and filters invalid points", () => {
-  assert.deepEqual(parseQueue(null), []);
-  assert.deepEqual(parseQueue("not json"), []);
-  assert.deepEqual(parseQueue('{"a":1}'), []);
-  const out = parseQueue(JSON.stringify([pt(0), { lat: 999, lon: 0 }, null]));
-  assert.equal(out.length, 1);
+test("parseEnvelope tolerates corrupt storage and filters invalid points", () => {
+  assert.equal(parseEnvelope(null), null);
+  assert.equal(parseEnvelope("not json"), null);
+  assert.equal(parseEnvelope('{"a":1}'), null);
+  const env = parseEnvelope(JSON.stringify({ ownerId: "u1", points: [pt(0), { lat: 999, lon: 0 }, null] }));
+  assert.equal(env?.ownerId, "u1");
+  assert.equal(env?.points.length, 1);
+});
+
+test("parseEnvelope rejects an untagged (old-format) queue", () => {
+  assert.equal(parseEnvelope(JSON.stringify([pt(0), pt(1)])), null);
+  assert.equal(parseEnvelope(JSON.stringify({ points: [pt(0)] })), null);
+  assert.equal(parseEnvelope(JSON.stringify({ ownerId: "", points: [pt(0)] })), null);
+});
+
+test("jwtSubject reads sub from a JWT payload and survives junk", () => {
+  const payload = Buffer.from(JSON.stringify({ sub: "user-1", role: "driver" })).toString("base64url");
+  assert.equal(jwtSubject(`h.${payload}.s`), "user-1");
+  assert.equal(jwtSubject("garbage"), null);
+  assert.equal(jwtSubject(null), null);
+  assert.equal(jwtSubject(`h.${Buffer.from("{}").toString("base64url")}.s`), null);
+});
+
+function fakeStorage(initial?: string) {
+  const m = new Map<string, string>(initial ? [[QUEUE_KEY, initial]] : []);
+  return {
+    m,
+    getItem: async (k: string) => m.get(k) ?? null,
+    setItem: async (k: string, v: string) => void m.set(k, v),
+    removeItem: async (k: string) => void m.delete(k),
+  };
+}
+const ids = (ps: QueuedPoint[]) => ps.map((p) => p.devicePointId);
+
+test("store: enqueue with nobody signed in persists nothing", async () => {
+  const st = fakeStorage();
+  const store = createQueueStore(st, async () => null);
+  await store.enqueue([pt(0)]);
+  assert.equal(st.m.size, 0);
+});
+
+test("store: enqueue tags the owner, and keeps working with an expired token (owner from stored session)", async () => {
+  const st = fakeStorage();
+  const store = createQueueStore(st, async () => "u1");
+  await store.enqueue([pt(0)]);
+  await store.enqueue([pt(1)]);
+  assert.equal(parseEnvelope(st.m.get(QUEUE_KEY) ?? null)?.ownerId, "u1");
+  assert.deepEqual(ids((await store.peek(200))!.chunk), ids([pt(0), pt(1)]));
+});
+
+test("store: another user's points are discarded, never uploaded", async () => {
+  const st = fakeStorage(JSON.stringify({ ownerId: "u1", points: [pt(0)] }));
+  const store = createQueueStore(st, async () => "u2");
+  assert.deepEqual((await store.peek(200))!.chunk, []);
+  assert.equal(st.m.has(QUEUE_KEY), false);
+  await store.enqueue([pt(1)]);
+  assert.deepEqual(ids(parseEnvelope(st.m.get(QUEUE_KEY) ?? null)!.points), ids([pt(1)]));
+});
+
+test("store: an untagged legacy queue is dropped", async () => {
+  const st = fakeStorage(JSON.stringify([pt(0)]));
+  const store = createQueueStore(st, async () => "u1");
+  assert.deepEqual((await store.peek(200))!.chunk, []);
+  assert.equal(st.m.has(QUEUE_KEY), false);
+});
+
+test("store: sign-out clear cannot be undone by an enqueue already in progress", async () => {
+  const st = fakeStorage(JSON.stringify({ ownerId: "u1", points: [pt(0)] }));
+  let owner: string | null = "u1";
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  // The enqueue is mid-flight (waiting on its owner lookup) when sign-out happens.
+  const store = createQueueStore(st, async () => {
+    await gate;
+    return owner;
+  });
+  const pending = store.enqueue([pt(1)]);
+  owner = null; // sign-out removes the owner, then clears through the lock
+  const cleared = store.clear();
+  release();
+  await Promise.all([pending, cleared]);
+  assert.equal(st.m.has(QUEUE_KEY), false);
+});
+
+test("store: remove only touches the queue of the owner that uploaded", async () => {
+  const st = fakeStorage(JSON.stringify({ ownerId: "u2", points: [pt(0)] }));
+  const store = createQueueStore(st, async () => "u2");
+  await store.remove("u1", [pt(0)]);
+  assert.equal(parseEnvelope(st.m.get(QUEUE_KEY) ?? null)?.points.length, 1);
+  await store.remove("u2", [pt(0)]);
+  assert.equal(st.m.has(QUEUE_KEY), false);
 });
 
 test("removePoints keeps points added after the chunk was read", () => {

@@ -3,7 +3,7 @@ import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { API_BASE_URL } from "@/lib/api-config";
 import { appHeaders } from "@/lib/app-variant";
-import { QUEUE_KEY } from "@/lib/location-queue-core";
+import { jwtSubject } from "@/lib/location-queue-core";
 import { WRONG_SERVICE_APP_CODE, WrongServiceAppError } from "@/lib/wrong-app";
 
 /**
@@ -25,6 +25,7 @@ const ACCESS_KEY = "moveapayao.accessToken";
 const REFRESH_KEY = "moveapayao.refreshToken";
 const EXPIRY_KEY = "moveapayao.expiresAt";
 const PUSH_TOKEN_KEY = "moveapayao.driverPushToken";
+const SESSION_USER_KEY = "moveapayao.sessionUserId";
 
 // Refresh a little early so a request never leaves with a token that expires
 // while it is in flight.
@@ -101,7 +102,17 @@ export async function persistSession(s: SessionPayload): Promise<void> {
   expiresAt = Date.now() + s.expiresIn * 1000;
   if (Platform.OS === "web") await AsyncStorage.setItem(REFRESH_KEY, refreshToken);
   else await SecureStore.setItemAsync(REFRESH_KEY, refreshToken);
+  const userId = s.user?.id ?? jwtSubject(s.accessToken);
+  if (userId) await AsyncStorage.setItem(SESSION_USER_KEY, userId);
   notify();
+}
+
+/**
+ * The signed-in user's id, from stored session data (no network), so it is
+ * still known while the access token is expired. Null when signed out.
+ */
+export async function getSessionUserId(): Promise<string | null> {
+  return (await AsyncStorage.getItem(SESSION_USER_KEY)) ?? jwtSubject(accessToken);
 }
 
 /** Per-account cache of the charging-stations list; removed with the session. */
@@ -111,13 +122,17 @@ export async function clearSession(): Promise<void> {
   accessToken = null;
   refreshToken = null;
   expiresAt = 0;
+  // Remove the owner first so any enqueue that runs from here on is dropped,
+  // then clear the queue through its lock so an enqueue already in progress
+  // can't write the old points back. Lazy import: location-queue imports session.
+  await AsyncStorage.removeItem(SESSION_USER_KEY);
+  const { clearLocationQueue } = await import("@/lib/location-queue");
+  await clearLocationQueue();
   await AsyncStorage.multiRemove([
     ACCESS_KEY,
     REFRESH_KEY,
     EXPIRY_KEY,
     CHARGING_CACHE_KEY,
-    // Never upload one driver's queued GPS points under the next account.
-    QUEUE_KEY,
   ]);
   if (Platform.OS !== "web") await SecureStore.deleteItemAsync(REFRESH_KEY);
   notify();
