@@ -1174,3 +1174,44 @@ These constraints are added for tasks 38–40:
 - [ ] Step 1: Implement the page, the nav entry (visible to provincial and municipal admins) and the route.
 - [ ] Step 2: Run the dashboard typecheck and build. Expected: exit 0.
 - [ ] Step 3: Commit with the message "feat(dashboard): shift checks page".
+
+---
+
+## Part 16: Location-required gate (added 2026-12-15, user: "also add the location required gate")
+
+Source: the approved service-split design, §7, "Last phase: location required", restated here.
+
+These constraints are added for tasks 41–42:
+- **Driver apps (both variants):**
+  - A full-screen gate, "Turn on location", blocks the app while location permission is denied ("while using the app" is the minimum) or the phone's location services are off.
+    - Body: "MOVE needs your location to show you to passengers, record your trips and keep you safe. Turn on location to continue."
+  - **Buttons:**
+    - "Open settings" goes to app settings (`Linking.openSettings()`) when permission is missing. When the device's location is off, it goes to the system location settings: on Android, `expo-intent-launcher` with `ACTION_LOCATION_SOURCE_SETTINGS`, installed with `npx expo install` if missing; on iOS, `Linking.openSettings()`.
+    - "Try again" re-checks.
+    - "Sign out".
+  - **Re-checks:** the app re-checks on AppState "active" and every 30 s while the app is in the foreground.
+  - **Gate order:** wrong-app, then re-consent (Part 5), then municipality (Part 14), then location. Only one gate shows at a time.
+  - **If location is lost mid-shift** (detected by the re-check, or by the background task failing with a permission or services error), the driver is taken offline:
+    - stop broadcasting;
+    - the server availability call goes offline, which also leaves the terminal queue (Part 11);
+    - clear the saved shift state;
+    - show the gate.
+
+    Reuse the `suspended` mechanism from Task 3.
+  - Background location ("Allow all the time") stays as it is today: it is requested when going online. The gate itself needs only foreground permission plus services on.
+  - Pure decision helper: `locationGateState({ permission, servicesEnabled })`, returning `ok`, `no_permission` or `services_off`, in `lib/location-gate.ts`.
+- **Passenger app:**
+  - The same gate (copy: "Turn on location to book a trike. MOVE uses it to set your pickup and show your trike arriving.") shows **only when starting a trike booking**, and inside the trike booking screens.
+  - E-jeep schedules, reservations, history and the account work without location.
+  - The buttons are the same, except there is "Back" instead of "Sign out".
+- **No server changes.** The server already drops queue entries when location goes stale (Part 11).
+
+### Task 41: Driver apps — location gate and taking the driver offline when location is lost
+- [ ] Step 1: Implement the gate, its ordering among the other gates, the 30 s and AppState re-check, and the offline-on-loss path, including detection by the background task.
+- [ ] Step 2: Run `typecheck:libs` and the driver typecheck. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(driver): location required gate".
+
+### Task 42: Passenger app — location gate for trike booking
+- [ ] Step 1: Implement the gate in the trike booking entry point and screens. E-jeep flows are untouched.
+- [ ] Step 2: Run `typecheck:libs` and the mobile typecheck. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(mobile): location required for trike booking".
