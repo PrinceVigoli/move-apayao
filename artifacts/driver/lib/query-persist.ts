@@ -1,16 +1,46 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
 import Constants from "expo-constants";
+import type { PersistedClient, Persister } from "@tanstack/react-query-persist-client";
+import { getSessionUserId } from "@/lib/session";
 
 export { shouldPersistQuery } from "@/lib/query-persist-rules";
 
 /** Saved data is dropped after a day; the QueryClient's gcTime matches. */
 export const CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
-export const queryPersister = createAsyncStoragePersister({
+const storagePersister = createAsyncStoragePersister({
   storage: AsyncStorage,
   key: "moveapayao.queryCache.v1",
 });
+
+type OwnedClient = PersistedClient & { owner?: string };
+
+/**
+ * Ties the saved cache to the signed-in user. Every save is stamped with the
+ * session user id, and a restore only succeeds when that id matches the
+ * current session, so a cache left behind by a failed clear is never shown to
+ * another account. With no known session user nothing is saved or restored.
+ */
+export const queryPersister: Persister = {
+  async persistClient(client) {
+    const owner = await getSessionUserId();
+    if (!owner) return;
+    const stamped: OwnedClient = { ...client, owner };
+    await storagePersister.persistClient(stamped);
+  },
+  async restoreClient() {
+    const saved = (await storagePersister.restoreClient()) as OwnedClient | undefined;
+    if (!saved) return undefined;
+    const owner = await getSessionUserId();
+    if (!owner || saved.owner !== owner) {
+      await storagePersister.removeClient();
+      return undefined;
+    }
+    return saved;
+  },
+  removeClient: () => storagePersister.removeClient(),
+};
 
 /** Changing the app version discards the saved cache (shape may have changed). */
 export const CACHE_BUSTER = Constants.expoConfig?.version ?? "0";

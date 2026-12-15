@@ -42,7 +42,15 @@ function isNetworkFailure(error: unknown): boolean {
 
 /** True when the device is offline or the request never reached the server. */
 export function isOfflineFailure(error: unknown): boolean {
-  return deviceOffline || isNetworkFailure(error);
+  if (isNetworkFailure(error)) return true;
+  // While the device is offline, a request that was aborted or timed out
+  // also counts. Other errors (permission, GPS, server answers) keep their
+  // own message.
+  return (
+    deviceOffline &&
+    error instanceof Error &&
+    (error.name === "AbortError" || error.name === "TimeoutError")
+  );
 }
 
 function serverMessage(error: unknown): string | undefined {

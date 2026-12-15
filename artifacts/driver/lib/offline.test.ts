@@ -16,7 +16,6 @@ const q = (key: unknown[], status = "success", data?: unknown) => ({
 describe("shouldPersistQuery", () => {
   it("persists allowlisted driver queries that succeeded", () => {
     for (const key of [
-      ["/api/auth/profile"],
       ["/api/trips", { limit: 50 }],
       ["/api/trips/12"],
       ["/api/analytics/earnings", { startDate: "2026-12-15" }],
@@ -30,6 +29,7 @@ describe("shouldPersistQuery", () => {
 
   it("never persists live, wallet, admin or unknown data", () => {
     for (const key of [
+      ["/api/auth/profile"],
       ["/api/drivers/me"],
       ["/api/drivers/nearby", { lat: 1 }],
       ["/api/drivers/location"],
@@ -53,11 +53,30 @@ describe("shouldPersistQuery", () => {
       false,
     );
     assert.equal(
-      shouldPersistQuery(q(["/api/trips/9"], "success", { id: 9, status: "matched" })),
+      shouldPersistQuery(q(["/api/trips/9"], "success", { trip: { id: 9, status: "matched" } })),
       false,
     );
     assert.equal(
-      shouldPersistQuery(q(["/api/trips/9"], "success", { id: 9, status: "completed" })),
+      shouldPersistQuery(q(["/api/trips/9"], "success", { trip: { id: 9, status: "completed" } })),
+      true,
+    );
+    // A list that contains a matched trip is not saved; one without is.
+    assert.equal(
+      shouldPersistQuery(
+        q(["/api/trips", { limit: 50 }], "success", {
+          trips: [{ id: 1, status: "completed" }, { id: 2, status: "matched" }],
+        }),
+      ),
+      false,
+    );
+    assert.equal(
+      shouldPersistQuery(
+        q(["/api/trips", { limit: 50 }], "success", { trips: [{ id: 1, status: "completed" }] }),
+      ),
+      true,
+    );
+    assert.equal(
+      shouldPersistQuery(q(["/api/trips", { limit: 50 }], "success", { trips: [] })),
       true,
     );
   });
@@ -83,9 +102,23 @@ describe("isOfflineState", () => {
 describe("offlineAwareErrorMessage", () => {
   afterEach(() => setDeviceOffline(false));
 
-  it("returns the offline text while the device is offline", () => {
+  it("returns the offline text for network failures while offline", () => {
     setDeviceOffline(true);
-    assert.equal(offlineAwareErrorMessage(new Error("HTTP 500")), OFFLINE_ACTION_MESSAGE);
+    const abort = new Error("aborted");
+    abort.name = "AbortError";
+    assert.equal(offlineAwareErrorMessage(abort), OFFLINE_ACTION_MESSAGE);
+    assert.equal(
+      offlineAwareErrorMessage(new TypeError("Network request failed")),
+      OFFLINE_ACTION_MESSAGE,
+    );
+  });
+
+  it("keeps permission and GPS errors readable while offline", () => {
+    setDeviceOffline(true);
+    assert.equal(
+      offlineAwareErrorMessage(new Error("Location permission is required")),
+      "Location permission is required",
+    );
   });
 
   it("returns the offline text for a failed fetch even if NetInfo is unsure", () => {

@@ -20,7 +20,8 @@
 export const LIVE_QUERY_TAG = "live";
 
 const ALLOWED_PATHS: RegExp[] = [
-  /^\/api\/auth\/profile$/, // the driver's own profile
+  // The profile is deliberately NOT persisted: its service class gates
+  // broadcasting, so it must always be fetched fresh each app session.
   /^\/api\/trips(\/\d+)?$/, // trips and trip details
   /^\/api\/analytics\/earnings$/, // the driver's own earnings
   /^\/api\/fixed-loop\/operator\/runs$/, // e-jeep run list
@@ -39,7 +40,16 @@ export function shouldPersistQuery(query: PersistableQueryLike): boolean {
   if (typeof head !== "string") return false;
   if (query.queryKey.includes(LIVE_QUERY_TAG)) return false;
   if (!ALLOWED_PATHS.some((re) => re.test(head))) return false;
-  const data = query.state.data as { status?: unknown } | null | undefined;
-  if (data && typeof data === "object" && data.status === "matched") return false;
+  // Response shapes: GET /trips/:id -> { trip }, GET /trips -> { trips: [] }.
+  const data = query.state.data as
+    | { trip?: { status?: unknown }; trips?: { status?: unknown }[] }
+    | null
+    | undefined;
+  if (data && typeof data === "object") {
+    if (data.trip?.status === "matched") return false;
+    if (Array.isArray(data.trips) && data.trips.some((t) => t?.status === "matched")) {
+      return false;
+    }
+  }
   return true;
 }

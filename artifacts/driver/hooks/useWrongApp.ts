@@ -23,6 +23,11 @@ export function useWrongApp(): { wrongApp: boolean; decided: boolean } {
     isAuthenticated &&
     (isWrongAppError(profile.error) ||
       isServiceClassForOtherApp(profile.data?.driverProfile?.serviceClass));
-  const decided = isAuthenticated && (profile.isSuccess || profile.isError);
+  // Fetched in this app session: never decide from cached data alone, so a
+  // wrong-class driver can't start broadcasting before the server answers.
+  const decided =
+    isAuthenticated &&
+    profile.isFetchedAfterMount &&
+    (profile.isSuccess || profile.isError);
   return { wrongApp, decided };
 }
