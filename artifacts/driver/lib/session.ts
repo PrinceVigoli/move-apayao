@@ -103,11 +103,19 @@ export async function persistSession(s: SessionPayload): Promise<void> {
   notify();
 }
 
+/** Per-account cache of the charging-stations list; removed with the session. */
+export const CHARGING_CACHE_KEY = "moveapayao.chargingStations";
+
 export async function clearSession(): Promise<void> {
   accessToken = null;
   refreshToken = null;
   expiresAt = 0;
-  await AsyncStorage.multiRemove([ACCESS_KEY, REFRESH_KEY, EXPIRY_KEY]);
+  await AsyncStorage.multiRemove([
+    ACCESS_KEY,
+    REFRESH_KEY,
+    EXPIRY_KEY,
+    CHARGING_CACHE_KEY,
+  ]);
   if (Platform.OS !== "web") await SecureStore.deleteItemAsync(REFRESH_KEY);
   notify();
 }

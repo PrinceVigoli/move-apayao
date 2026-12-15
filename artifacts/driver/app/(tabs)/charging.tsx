@@ -6,7 +6,6 @@ import {
   ScrollView,
   RefreshControl,
   Linking,
-  Platform,
 } from "react-native";
 import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -23,7 +22,25 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 
-const CACHE_KEY = "moveapayao.chargingStations";
+import { CHARGING_CACHE_KEY as CACHE_KEY } from "@/lib/session";
+
+function parseCache(raw: string): DriverChargingStation[] | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    return parsed.filter(
+      (s): s is DriverChargingStation =>
+        !!s &&
+        typeof s === "object" &&
+        typeof s.name === "string" &&
+        typeof s.id === "string" &&
+        Number.isFinite(s.lat) &&
+        Number.isFinite(s.lon),
+    );
+  } catch {
+    return null;
+  }
+}
 
 function haversineKm(
   aLat: number,
@@ -40,18 +57,10 @@ function haversineKm(
   return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-function openDirections(lat: number, lon: number, label: string) {
-  const q = encodeURIComponent(label);
-  const url = Platform.select({
-    ios: `maps://?daddr=${lat},${lon}&q=${q}`,
-    android: `google.navigation:q=${lat},${lon}`,
-    default: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`,
-  });
-  Linking.openURL(url as string).catch(() =>
-    Linking.openURL(
-      `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`,
-    ),
-  );
+function openDirections(lat: number, lon: number) {
+  Linking.openURL(
+    `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`,
+  ).catch(() => {});
 }
 
 export default function ChargingScreen() {
@@ -69,14 +78,18 @@ export default function ChargingScreen() {
       enabled: !loc.loading,
     },
   });
-  const { data, isLoading, isError, isRefetching, refetch } = query;
+  const { data, error, isLoading, isError, isRefetching, refetch } = query;
+  // Only a failure with no HTTP status (network/offline) falls back to the saved list.
+  const isNetworkError =
+    isError && typeof (error as { status?: unknown } | null)?.status !== "number";
 
   const [cached, setCached] = useState<DriverChargingStation[] | null>(null);
 
   useEffect(() => {
     AsyncStorage.getItem(CACHE_KEY)
       .then((raw) => {
-        if (raw) setCached(JSON.parse(raw) as DriverChargingStation[]);
+        const parsed = raw ? parseCache(raw) : null;
+        if (parsed) setCached(parsed);
       })
       .catch(() => {});
   }, []);
@@ -87,7 +100,7 @@ export default function ChargingScreen() {
     AsyncStorage.setItem(CACHE_KEY, JSON.stringify(data)).catch(() => {});
   }, [data]);
 
-  const showingCache = isError && !data && !!cached;
+  const showingCache = isNetworkError && !data && !!cached;
 
   const stations = useMemo<DriverChargingStation[]>(() => {
     if (data) return data;
@@ -133,7 +146,7 @@ export default function ChargingScreen() {
   }, [stations, hasFix]);
 
   const loading = loc.loading || (isLoading && !showingCache);
-  const failed = isError && !cached;
+  const failed = isError && !data && !showingCache;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -290,7 +303,7 @@ export default function ChargingScreen() {
                           color={colors.primaryStrong}
                         />
                       }
-                      onPress={() => openDirections(s.lat, s.lon, s.name)}
+                      onPress={() => openDirections(s.lat, s.lon)}
                     />
                   </Card>
                 );

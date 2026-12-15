@@ -52,16 +52,6 @@ export default function DriverTabLayout() {
         }}
       />
       <Tabs.Screen
-        name="earnings"
-        options={{
-          title: "Earnings",
-          href: fixedLoop ? null : undefined,
-          tabBarIcon: ({ color }) => (
-            <Feather name="dollar-sign" size={22} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
         name="trips"
         options={{
           title: "Trips",
@@ -76,7 +66,17 @@ export default function DriverTabLayout() {
         options={{
           title: "Charging",
           tabBarIcon: ({ color }) => (
-            <Feather name="zap" size={22} color={color} />
+            <Feather name="battery-charging" size={22} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="earnings"
+        options={{
+          title: "Earnings",
+          href: fixedLoop ? null : undefined,
+          tabBarIcon: ({ color }) => (
+            <Feather name="dollar-sign" size={22} color={color} />
           ),
         }}
       />
