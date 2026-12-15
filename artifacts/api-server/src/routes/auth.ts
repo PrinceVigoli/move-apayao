@@ -1,5 +1,5 @@
 import { Router, type IRouter, type Response } from "express";
-import { and, desc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, notInArray, or } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
   usersTable,
@@ -8,7 +8,6 @@ import {
   subscriptionsTable,
   passwordResetTokensTable,
   tripsTable,
-  auditLogsTable,
   hashPassword,
   verifyPassword,
   needsRehash,
@@ -39,6 +38,7 @@ import {
   consentFieldsForRegister,
   isVersionNewerThanServer,
 } from "../lib/consent";
+import { recordConsent } from "../lib/consent-db";
 
 const router: IRouter = Router();
 
@@ -118,7 +118,7 @@ export const RegisterBody = z
     acceptedTerms: z.literal(true, {
       message: "You must accept the Terms and Privacy Policy",
     }),
-    termsVersion: z.string().trim().min(1).max(40).default("2026-10-30"),
+    termsVersion: z.string().trim().regex(LEGAL_VERSION_PATTERN, "Invalid terms version").default("2026-10-30"),
     // Privacy consent is separate from the Terms. Old apps omit all three.
     acceptedPrivacy: z.literal(true, { message: "You must agree to the Privacy Notice" }).optional(),
     privacyVersion: z.string().trim().regex(LEGAL_VERSION_PATTERN, "Invalid privacy version").optional(),
@@ -267,56 +267,16 @@ router.post("/auth/consent", requireAuth, async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid request" });
     return;
   }
-  const body = parsed.data;
-  if (
-    isVersionNewerThanServer(body.termsVersion, TERMS_VERSION) ||
-    isVersionNewerThanServer(body.privacyVersion, PRIVACY_VERSION)
-  ) {
-    res.status(400).json({ error: "Unsupported terms or privacy version. Please update the app." });
+  const result = await recordConsent(authReq.user.id, parsed.data);
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
     return;
   }
-
-  const now = new Date();
-  const stamp = sql`${now.toISOString()}::timestamptz`;
-  const user = await db.transaction(async (trx) => {
-    // The accepted-at stamp moves only when the version does not go backwards.
-    const [updated] = await trx
-      .update(usersTable)
-      .set({
-        termsVersion: sql`greatest(coalesce(${usersTable.termsVersion}, ''), ${body.termsVersion})`,
-        termsAcceptedAt: sql`case when coalesce(${usersTable.termsVersion}, '') <= ${body.termsVersion} then ${stamp} else ${usersTable.termsAcceptedAt} end`,
-        privacyVersion: sql`greatest(coalesce(${usersTable.privacyVersion}, ''), ${body.privacyVersion})`,
-        privacyAcceptedAt: sql`case when coalesce(${usersTable.privacyVersion}, '') <= ${body.privacyVersion} then ${stamp} else ${usersTable.privacyAcceptedAt} end`,
-        ...(body.ageConfirmed
-          ? { ageConfirmedAt: sql`coalesce(${usersTable.ageConfirmedAt}, ${stamp})` }
-          : {}),
-        updatedAt: now,
-      })
-      .where(eq(usersTable.id, authReq.user.id))
-      .returning();
-    if (!updated) return undefined;
-    await trx.insert(auditLogsTable).values({
-      actorUserId: updated.id,
-      targetUserId: updated.id,
-      action: "user.consent_updated",
-      metadata: {
-        termsVersion: updated.termsVersion,
-        privacyVersion: updated.privacyVersion,
-        ageConfirmed: body.ageConfirmed === true,
-      },
-    });
-    return updated;
-  });
-
-  if (!user) {
-    res.status(404).json({ error: "Profile not found" });
-    return;
-  }
-  res.json({ user: publicUser(user) });
+  res.json({ user: publicUser(result.user) });
 });
 
 /* ------------------------------------------------------------------ */
-/* Login                                                            */
+/* Login                                                              */
 /* ------------------------------------------------------------------ */
 
 const LoginBody = z.object({

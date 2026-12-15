@@ -3144,7 +3144,7 @@ components:
         ageConfirmed:
           type: boolean
           const: true
-          description: Send when the user ticked the age or guardian box (only asked while ageConfirmedAt is null).
+          description: Required (400 otherwise) while the user ageConfirmedAt is null; ignored once set.
       required: [termsVersion, privacyVersion, acceptedTerms, acceptedPrivacy]
 
     LoginBody:

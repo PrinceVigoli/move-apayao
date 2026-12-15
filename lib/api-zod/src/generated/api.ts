@@ -320,7 +320,7 @@ export const RecordConsentBody = zod.object({
   "privacyVersion": zod.string().describe('Privacy Notice version shown to the user (ISO date).'),
   "acceptedTerms": zod.boolean(),
   "acceptedPrivacy": zod.boolean(),
-  "ageConfirmed": zod.boolean().optional().describe('Send when the user ticked the age or guardian box (only asked while ageConfirmedAt is null).')
+  "ageConfirmed": zod.boolean().optional().describe('Required (400 otherwise) while the user ageConfirmedAt is null; ignored once set.')
 })
 
 export const RecordConsentResponse = zod.object({

@@ -257,7 +257,7 @@ export interface RecordConsentBody {
   privacyVersion: string;
   acceptedTerms: true;
   acceptedPrivacy: true;
-  /** Send when the user ticked the age or guardian box (only asked while ageConfirmedAt is null). */
+  /** Required (400 otherwise) while the user ageConfirmedAt is null; ignored once set. */
   ageConfirmed?: true;
 }
 
