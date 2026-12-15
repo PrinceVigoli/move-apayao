@@ -526,3 +526,67 @@ These constraints are added for Task 13:
 - [ ] Step 1: Implement the above. Put the "should show" decision in a small pure function (stored value, now), so it is easy to reason about: show if no value, or if a "later" value is at least 3 days old.
 - [ ] Step 2: Run `pnpm -w run typecheck:libs` and `pnpm --filter @workspace/driver run typecheck`. Expected: exit 0.
 - [ ] Step 3: Commit with the message "feat(driver): offline Google Maps setup prompt".
+
+---
+
+## Part 7: Offline banner and persisted query cache (added 2026-12-15, user: "also add the offline banner and persisted cache")
+
+Why: when signal drops, the apps today show spinners or errors and forget everything on restart. With a saved cache and a clear banner, drivers and passengers can still see their trips, reservations, schedules and stations while offline.
+
+These constraints are added for tasks 14–15, which apply to both apps (`artifacts/mobile` and `artifacts/driver`):
+- **Dependencies:** install with `npx expo install`, so the versions match Expo SDK 54:
+  - `@react-native-community/netinfo`
+  - `@tanstack/react-query-persist-client`
+  - `@tanstack/query-async-storage-persister`
+
+  The persister packages must match the installed `@tanstack/react-query` major version. NetInfo is native, so it is included in the next EAS builds, which are planned anyway.
+- **Connectivity:**
+  - The device counts as offline when NetInfo reports `isConnected === false`, or `isInternetReachable === false`. A `null` reachability value counts as online.
+  - Connect React Query's `onlineManager` to NetInfo, so queries pause while offline and refetch when the connection returns.
+- **Banner:**
+  - While offline, a slim bar shows at the top of every signed-in screen (below the status bar, above the content): "You're offline. Showing saved information."
+  - It uses the app's existing warning colour tokens and has `accessibilityRole="alert"`.
+  - When the connection comes back, it shows "Back online" for 2 seconds and then hides.
+  - It does not appear on the auth screens. The login and sign-up error messages already cover that case.
+- **Persisted cache:**
+  - Wrap the app in `PersistQueryClientProvider`, using an AsyncStorage persister with key `moveapayao.queryCache.v1`, `maxAge` 24 h, and `buster` set to the app version (`Constants.expoConfig.version`).
+  - Persist only successful queries on an allowlist of URL-key prefixes. Each app defines its own list in `lib/query-persist.ts`, as `shouldPersistQuery(query)`.
+  - **Allowed:** the user's own profile; their trips and trip details; reservations and tickets; loop routes and schedules; fare info; earnings (driver); charging stations; e-jeep run lists and manifests (driver).
+  - **Never persisted:** live positions (driver locations, nearby drivers, live run positions or ETAs), wallet or payment flows, admin data, and anything not on the allowlist.
+  - Set the QueryClient's `gcTime` to 24 h, so the persisted entries aren't garbage-collected right after they are restored.
+- **Sign-out:** clear the in-memory cache, and call `persister.removeClient()`. One user's saved data must never be shown to the next user. The driver app already calls `queryClient.clear()` on sign-out (Task 3), so extend that.
+- **Actions while offline:** buttons that send data (book, cancel, rate, accept, check-in and similar) stay enabled. When one fails while offline, show "You're offline. Try again when you have signal." instead of the raw error. Do this through one shared helper, `offlineAwareErrorMessage(error)`, in each app.
+  - Leave the dedicated offline paths alone: the location queue (Part 4) and the required-rating 409 handling.
+- **Data and freshness:** the banner says "saved information", so stale data is labelled as such. Screens don't need their own "last updated" stamp. The Charging tab's own cache (Task 6) stays as it is.
+
+### Task 14: Passenger app — offline banner, persisted cache and offline-aware errors
+
+**Files:**
+- Create in `artifacts/mobile`:
+  - `lib/network.ts`, with `useIsOffline()` and the `onlineManager` wiring;
+  - `lib/query-persist.ts`, with the persister, the `shouldPersistQuery` allowlist and `clearPersistedCache()`;
+  - `components/OfflineBanner.tsx`;
+  - `lib/offline-errors.ts`.
+- Modify:
+  - `app/_layout.tsx`: the provider and the banner;
+  - the sign-out path in `AuthContext` or session;
+  - the mutation error toasts or alerts on the main passenger flows: book trike, reserve e-jeep, cancel, rate.
+- Add `package.json` dependencies.
+
+- [ ] Step 1: Install the dependencies, then implement.
+- [ ] Step 2: Run `pnpm -w run typecheck:libs` and `pnpm --filter @workspace/mobile run typecheck`. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(mobile): offline banner and persisted query cache".
+
+### Task 15: Driver app — offline banner, persisted cache and offline-aware errors
+
+**Files:**
+- Create the same set in `artifacts/driver`. The allowlist covers driver data: profile, trips, earnings, e-jeep run lists and manifests, and charging stations.
+- Modify:
+  - `app/_layout.tsx`. The banner sits below the wrong-app and re-consent gate logic, and only on normal app screens.
+  - Sign-out: `clearPersistedCache()`, next to the existing `queryClient.clear()`.
+  - The main driver action errors: accept, arrive, start and complete a trip; check-in, walk-in and run control; and Go online/offline.
+- Add `package.json` dependencies.
+
+- [ ] Step 1: Install the dependencies, then implement.
+- [ ] Step 2: Run `pnpm -w run typecheck:libs` and `pnpm --filter @workspace/driver run typecheck`. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(driver): offline banner and persisted query cache".
