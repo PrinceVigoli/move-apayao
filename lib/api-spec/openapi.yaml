@@ -108,6 +108,8 @@ paths:
       operationId: registerUser
       tags: [auth]
       summary: Create an account and sign in
+      parameters:
+        - $ref: "#/components/parameters/MoveApp"
       requestBody:
         required: true
         content:
@@ -131,6 +133,8 @@ paths:
       operationId: login
       tags: [auth]
       summary: Sign in with email or phone
+      parameters:
+        - $ref: "#/components/parameters/MoveApp"
       requestBody:
         required: true
         content:
@@ -148,6 +152,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WrongServiceApp"
 
   /auth/refresh:
     post:
@@ -275,6 +281,8 @@ paths:
       tags: [auth]
       summary: Get current user profile
       security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MoveApp"
       responses:
         "200":
           description: User profile
@@ -282,6 +290,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProfileResponse"
+        "403":
+          $ref: "#/components/responses/WrongServiceApp"
     patch:
       operationId: updateProfile
       tags: [auth]
@@ -2529,7 +2539,25 @@ components:
       scheme: bearer
       bearerFormat: JWT
 
+  parameters:
+    MoveApp:
+      name: X-Move-App
+      in: header
+      required: false
+      description: >
+        Identifies the driver app making the request. Absent or unrecognised
+        values are ignored and no app check is applied.
+      schema:
+        type: string
+        enum: [ejeep-driver, trike-driver]
+
   responses:
+    WrongServiceApp:
+      description: The account belongs to the other driver app
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/WrongServiceAppResponse"
     BadRequest:
       description: Bad request
       content:
@@ -2730,6 +2758,20 @@ components:
         error:
           type: string
       required: [error]
+
+    WrongServiceAppResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          enum: [WRONG_SERVICE_APP]
+        app:
+          type: string
+          enum: [ejeep-driver, trike-driver]
+          description: The app this account belongs to.
+      required: [error, code, app]
 
     OkResponse:
       type: object

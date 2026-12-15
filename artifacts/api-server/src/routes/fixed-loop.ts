@@ -4,6 +4,7 @@ import { auditLogsTable, db, fixedLoopPlacesTable as places, fixedLoopReservatio
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
 import { parseIdParam, parsePagination } from "../lib/http";
 import { sensitiveActionLimiter } from "../lib/rate-limit";
+import { requireDriverApp } from "../lib/app-variant";
 import { z } from "zod";
 import { allocate, availablePlaces, ensureRuns, FixedLoopError, getRun, loadService, lockRun, published, releaseReservation, requireOperator, reservationsForRun, runResponse, serviceResponse, ticketResponse } from "../lib/fixed-loop";
 import { manilaDate } from "../lib/fixed-loop-schedule";
@@ -105,7 +106,7 @@ router.post("/fixed-loop/reservations/:id/cancel", requireAuth, safe(async (req,
   res.json({ reservation: result.ticket });
 }));
 
-router.get("/fixed-loop/operator/runs", requireAuth, requireRole("driver", "admin"), safe(async (req, res) => {
+router.get("/fixed-loop/operator/runs", requireAuth, requireRole("driver", "admin"), requireDriverApp("ejeep-driver"), safe(async (req, res) => {
   const row = await loadService();
   if (!row || (req.user.role === "driver" && row.driverId !== req.user.id)) { res.json({ service: null, runs: [] }); return; }
   const date = typeof req.query.date === "string" ? req.query.date : manilaDate();
@@ -124,14 +125,14 @@ router.get("/admin/fixed-loop/runs", requireAuth, requireRole("admin"), safe(asy
   res.json({ runs: departures.map(runResponse) });
 }));
 
-router.get("/fixed-loop/runs/:id/manifest", requireAuth, requireRole("driver", "admin"), safe(async (req, res) => {
+router.get("/fixed-loop/runs/:id/manifest", requireAuth, requireRole("driver", "admin"), requireDriverApp("ejeep-driver"), safe(async (req, res) => {
   const run = await getRun(idParam(req.params.id));
   await requireOperator(req.user, run);
   res.setHeader("Cache-Control", "no-store");
   res.json({ run: runResponse(run), reservations: await reservationsForRun(run) });
 }));
 
-router.post("/fixed-loop/runs/:id/walk-ins", requireAuth, requireRole("driver", "admin"), sensitiveActionLimiter, safe(async (req, res) => {
+router.post("/fixed-loop/runs/:id/walk-ins", requireAuth, requireRole("driver", "admin"), requireDriverApp("ejeep-driver"), sensitiveActionLimiter, safe(async (req, res) => {
   const run = await getRun(idParam(req.params.id));
   await requireOperator(req.user, run);
   const body = WalkInBody.safeParse(req.body);
@@ -144,7 +145,7 @@ router.post("/fixed-loop/runs/:id/walk-ins", requireAuth, requireRole("driver", 
   res.status(201).json({ reservation });
 }));
 
-router.post("/fixed-loop/reservations/:id/check-in", requireAuth, requireRole("driver", "admin"), safe(async (req, res) => {
+router.post("/fixed-loop/reservations/:id/check-in", requireAuth, requireRole("driver", "admin"), requireDriverApp("ejeep-driver"), safe(async (req, res) => {
   const body = z.object({ action: z.enum(["board", "no_show"]) }).safeParse(req.body);
   if (!body.success) throw new FixedLoopError(400, "Choose board or no-show.");
   const [original] = await db.select().from(reservations).where(eq(reservations.id, idParam(req.params.id)));
@@ -170,7 +171,7 @@ router.post("/fixed-loop/reservations/:id/check-in", requireAuth, requireRole("d
   res.json({ reservation: result });
 }));
 
-router.post("/fixed-loop/runs/:id/control", requireAuth, requireRole("driver", "admin"), safe(async (req, res) => {
+router.post("/fixed-loop/runs/:id/control", requireAuth, requireRole("driver", "admin"), requireDriverApp("ejeep-driver"), safe(async (req, res) => {
   const run = await getRun(idParam(req.params.id));
   await requireOperator(req.user, run);
   const body = z.object({ action: z.enum(["boarding", "start", "next_stop", "cancel"]), expectedStopIndex: z.number().int().min(0).optional(), confirmAlighted: z.boolean().optional() }).safeParse(req.body);

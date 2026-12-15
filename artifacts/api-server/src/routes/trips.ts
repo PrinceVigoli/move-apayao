@@ -17,6 +17,7 @@ import {
 import { publishTripUpdate } from "../lib/redis";
 import { matchDriverForTrip, type MatchResult } from "../lib/matching";
 import { REQUESTED_CLASSES, type RequestedClass } from "../lib/service-class";
+import { requireDriverApp } from "../lib/app-variant";
 import { markDriverAvailable, markDriverUnavailable } from "../lib/driver-availability";
 import { logger } from "../lib/logger";
 import { recordTripDistance } from "../lib/trail-distance-db";
@@ -553,6 +554,7 @@ router.post(
   "/trips/:id/accept",
   requireAuth,
   requireRole("driver"),
+  requireDriverApp("trike-driver"),
   async (req, res): Promise<void> => {
     const authReq = req as AuthenticatedRequest;
     const tripId = parseIdParam(req.params.id);
@@ -613,6 +615,7 @@ router.post(
   "/trips/:id/decline",
   requireAuth,
   requireRole("driver"),
+  requireDriverApp("trike-driver"),
   async (req, res): Promise<void> => {
     const authReq = req as AuthenticatedRequest;
     const tripId = parseIdParam(req.params.id);
@@ -737,6 +740,7 @@ router.post(
   "/trips/:id/arrive",
   requireAuth,
   requireRole("driver"),
+  requireDriverApp("trike-driver"),
   async (req, res): Promise<void> => {
     const authReq = req as AuthenticatedRequest;
     const tripId = parseIdParam(req.params.id);
@@ -799,6 +803,7 @@ router.post(
   "/trips/:id/start",
   requireAuth,
   requireRole("driver"),
+  requireDriverApp("trike-driver"),
   sensitiveActionLimiter,
   async (req, res): Promise<void> => {
     const authReq = req as AuthenticatedRequest;
@@ -877,6 +882,7 @@ router.post(
   "/trips/:id/complete",
   requireAuth,
   requireRole("driver"),
+  requireDriverApp("trike-driver"),
   async (req, res): Promise<void> => {
     const authReq = req as AuthenticatedRequest;
     const tripId = parseIdParam(req.params.id);

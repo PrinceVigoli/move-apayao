@@ -130,6 +130,31 @@ export interface ErrorResponse {
   error: string;
 }
 
+export type WrongServiceAppResponseCode = typeof WrongServiceAppResponseCode[keyof typeof WrongServiceAppResponseCode];
+
+
+export const WrongServiceAppResponseCode = {
+  WRONG_SERVICE_APP: 'WRONG_SERVICE_APP',
+} as const;
+
+/**
+ * The app this account belongs to.
+ */
+export type WrongServiceAppResponseApp = typeof WrongServiceAppResponseApp[keyof typeof WrongServiceAppResponseApp];
+
+
+export const WrongServiceAppResponseApp = {
+  'ejeep-driver': 'ejeep-driver',
+  'trike-driver': 'trike-driver',
+} as const;
+
+export interface WrongServiceAppResponse {
+  error: string;
+  code: WrongServiceAppResponseCode;
+  /** The app this account belongs to. */
+  app: WrongServiceAppResponseApp;
+}
+
 export interface OkResponse {
   ok: boolean;
 }
@@ -1813,6 +1838,14 @@ export type NotFoundResponse = ErrorResponse;
  * Conflict
  */
 export type ConflictResponse = ErrorResponse;
+
+export type MoveAppParameter = typeof MoveAppParameter[keyof typeof MoveAppParameter];
+
+
+export const MoveAppParameter = {
+  'ejeep-driver': 'ejeep-driver',
+  'trike-driver': 'trike-driver',
+} as const;
 
 export type CreateAdminBody = {
   /**

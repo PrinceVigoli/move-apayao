@@ -46,6 +46,10 @@ export const ListInternalRunbooksResponse = zod.object({
 /**
  * @summary Create an account and sign in
  */
+export const RegisterUserHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
 export const registerUserBodyPasswordMin = 8;
 
 export const registerUserBodyTermsVersionDefault = `2026-08-27`;
@@ -87,6 +91,10 @@ export const RegisterUserResponse = zod.object({
 /**
  * @summary Sign in with email or phone
  */
+export const LoginHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
 export const LoginBody = zod.object({
   "identifier": zod.string().describe('Email address or phone number.'),
   "password": zod.string(),
@@ -194,6 +202,10 @@ export const ChangePasswordResponse = zod.object({
 /**
  * @summary Get current user profile
  */
+export const GetProfileHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
 export const GetProfileResponse = zod.object({
   "user": zod.object({
   "id": zod.string().uuid(),

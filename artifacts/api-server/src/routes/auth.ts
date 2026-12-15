@@ -27,7 +27,8 @@ import {
 import { sendPasswordResetEmail } from "../lib/mailer";
 import { randomBytes, randomInt } from "node:crypto";
 import { z } from "zod";
-import { serviceClassForVehicleType } from "../lib/service-class";
+import { serviceClassForVehicleType, type ServiceClass } from "../lib/service-class";
+import { appForServiceClass, appFromRequest, wrongAppBody } from "../lib/app-variant";
 import { removeDriverGeo } from "../lib/redis";
 import { validProfilePhoto } from "../lib/profile-photo";
 
@@ -138,6 +139,18 @@ router.post("/auth/register", sensitiveActionLimiter, async (req, res): Promise<
     return;
   }
   const body = parsed.data;
+
+  // A driver app only registers its own vehicle types. Checked before any write.
+  const callerApp = appFromRequest(req);
+  if (
+    callerApp &&
+    body.role === "driver_applicant" &&
+    appForServiceClass(serviceClassForVehicleType(body.vehicleType)) !== callerApp
+  ) {
+    res.status(400).json({ error: "This vehicle type is not available in this app." });
+    return;
+  }
+
   const email = normaliseEmail(body.email);
   const phone = body.phone ? normalisePhone(body.phone) : undefined;
 
@@ -244,6 +257,28 @@ router.post("/auth/login", sensitiveActionLimiter, async (req, res): Promise<voi
   if (parsed.data.client === "dashboard" && !DASHBOARD_ROLES.has(user.role)) {
     res.status(403).json({ error: "This account does not have dashboard access" });
     return;
+  }
+
+  // A driver app only signs in its own drivers (applicants included). Checked
+  // before any write or token so a wrong-app attempt leaves no trace.
+  const callerApp = appFromRequest(req);
+  if (callerApp && (user.role === "driver" || user.role === "driver_applicant")) {
+    const [profile] = await db
+      .select({
+        serviceClass: driverProfilesTable.serviceClass,
+        vehicleType: driverProfilesTable.vehicleType,
+      })
+      .from(driverProfilesTable)
+      .where(eq(driverProfilesTable.userId, user.id));
+    if (profile) {
+      const serviceClass = (profile.serviceClass ??
+        serviceClassForVehicleType(profile.vehicleType)) as ServiceClass;
+      const accountApp = appForServiceClass(serviceClass);
+      if (accountApp !== callerApp) {
+        res.status(403).json(wrongAppBody(accountApp));
+        return;
+      }
+    }
   }
 
   // Transparently upgrade hashes that predate a parameter increase.
@@ -544,6 +579,17 @@ router.get("/auth/profile", requireAuth, async (req, res): Promise<void> => {
       ? db.select().from(driverProfilesTable).where(eq(driverProfilesTable.userId, user.id))
       : Promise.resolve([undefined]),
   ]);
+
+  const callerApp = appFromRequest(req);
+  if (callerApp && driverProfile) {
+    const accountApp = appForServiceClass(
+      (driverProfile.serviceClass ?? serviceClassForVehicleType(driverProfile.vehicleType)) as ServiceClass,
+    );
+    if (accountApp !== callerApp) {
+      res.status(403).json(wrongAppBody(accountApp));
+      return;
+    }
+  }
 
   res.json({ user: publicUser(user), wallet, subscription, driverProfile });
 });
