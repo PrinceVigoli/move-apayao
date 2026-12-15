@@ -9,6 +9,8 @@ import {
   loopVehiclesTable,
 } from "@workspace/db";
 
+import type { ServiceClass } from "./service-class";
+
 export const DRIVER_LOCATION_FRESHNESS_MS = 3 * 60 * 1000;
 
 const hasCurrentSubscription = sql<boolean>`exists (
@@ -34,7 +36,11 @@ const hasNoActiveTrip = sql<boolean>`not exists (
  */
 export async function getEligibleDriverProfiles(
   driverIds: string[],
-  options: { requireAvailable?: boolean; requireFreshLocation?: boolean } = {},
+  options: {
+    requireAvailable?: boolean;
+    requireFreshLocation?: boolean;
+    classes?: ServiceClass[];
+  } = {},
 ) {
   if (driverIds.length === 0) return [];
   const requireAvailable = options.requireAvailable ?? true;
@@ -53,6 +59,11 @@ export async function getEligibleDriverProfiles(
       where ${loopVehiclesTable.driverId} = ${driverProfilesTable.userId}
     )`,
   ];
+  if (options.classes) {
+    // An empty list matches nobody (inArray with [] would be invalid SQL).
+    if (options.classes.length === 0) return [];
+    filters.push(inArray(driverProfilesTable.serviceClass, options.classes));
+  }
   if (requireAvailable) filters.push(eq(driverProfilesTable.isAvailable, true));
   if (requireFreshLocation) {
     filters.push(
@@ -67,6 +78,7 @@ export async function getEligibleDriverProfiles(
     .select({
       userId: driverProfilesTable.userId,
       capacity: driverProfilesTable.capacity,
+      serviceClass: driverProfilesTable.serviceClass,
       currentLat: driverProfilesTable.currentLat,
       currentLon: driverProfilesTable.currentLon,
     })

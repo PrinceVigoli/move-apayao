@@ -2,6 +2,7 @@ import { findNearestDrivers, claimDriver } from "./redis";
 import { removeDriverGeo } from "./redis";
 import { logger } from "./logger";
 import { getEligibleDriverProfiles } from "./driver-eligibility";
+import { allowedClassesFor, type RequestedClass, type ServiceClass } from "./service-class";
 
 /**
  * Capacity-aware nearest-driver matching for group bookings.
@@ -35,6 +36,31 @@ const CANDIDATE_FETCH_COUNT = 20;
 export interface MatchResult {
   driverId: string;
   distanceKm: number;
+  serviceClass: ServiceClass;
+}
+
+/**
+ * Pure candidate filter. Returns driver ids in claim order (the input is
+ * already nearest-first): only drivers with an eligible profile, an allowed
+ * service class and enough seats survive. "ejeep" is dropped unless the
+ * caller explicitly allows it, which trike matching never does.
+ */
+export function pickCandidate(
+  candidates: { driverId: string; distanceKm: number }[],
+  profiles: { userId: string; capacity: number; serviceClass: ServiceClass }[],
+  passengerCount: number,
+  allowed: ServiceClass[],
+): string[] {
+  const byDriver = new Map(profiles.map((p) => [p.userId, p]));
+  const order: string[] = [];
+  for (const candidate of candidates) {
+    const profile = byDriver.get(candidate.driverId);
+    if (!profile) continue;
+    if (!allowed.includes(profile.serviceClass)) continue;
+    if (profile.capacity < passengerCount) continue;
+    order.push(candidate.driverId);
+  }
+  return order;
 }
 
 export async function matchDriverForTrip(
@@ -43,6 +69,7 @@ export async function matchDriverForTrip(
   passengerCount: number,
   radiusKm = 10,
   excludeDriverId?: string,
+  requested: RequestedClass = "any",
 ): Promise<MatchResult | null> {
   const candidates = await findNearestDrivers(lat, lon, radiusKm, CANDIDATE_FETCH_COUNT);
   if (candidates.length === 0) return null;
@@ -51,32 +78,40 @@ export async function matchDriverForTrip(
   if (relevant.length === 0) return null;
 
   // Redis is a disposable spatial accelerator, not an authorization source.
-  // Revalidate every candidate against PostgreSQL before attempting a claim.
-  const profiles = await getEligibleDriverProfiles(relevant.map((c) => c.driverId));
-  const capacityByDriver = new Map(profiles.map((p) => [p.userId, p.capacity]));
+  // Revalidate every candidate against PostgreSQL before attempting a claim,
+  // filtering by the service classes this request may be matched to.
+  const allowed = allowedClassesFor(requested);
+  const profiles = (
+    await getEligibleDriverProfiles(relevant.map((c) => c.driverId), { classes: allowed })
+  ).map((p) => ({ ...p, serviceClass: p.serviceClass as ServiceClass }));
 
-  // Proactively scrub stale/ineligible Redis members. A failed cleanup is
-  // harmless because the database check above will continue to reject them.
-  const eligibleIds = new Set(profiles.map((profile) => profile.userId));
-  await Promise.all(
-    relevant
-      .filter((candidate) => !eligibleIds.has(candidate.driverId))
-      .map((candidate) => removeDriverGeo(candidate.driverId).catch(() => undefined)),
-  );
+  // Proactively scrub stale/ineligible Redis members. A driver that is only
+  // missing because of the class filter is still a valid member for other
+  // requests, so re-check those without the filter before scrubbing.
+  const matchedIds = new Set(profiles.map((profile) => profile.userId));
+  const unmatched = relevant.filter((c) => !matchedIds.has(c.driverId));
+  if (unmatched.length > 0) {
+    const otherClass = await getEligibleDriverProfiles(unmatched.map((c) => c.driverId));
+    const stillEligible = new Set(otherClass.map((p) => p.userId));
+    await Promise.all(
+      unmatched
+        .filter((c) => !stillEligible.has(c.driverId))
+        .map((c) => removeDriverGeo(c.driverId).catch(() => undefined)),
+    );
+  }
 
-  for (const candidate of relevant) {
-    const capacity = capacityByDriver.get(candidate.driverId);
-    if (capacity == null) {
-      // No driver_profiles row found (shouldn't normally happen) — skip
-      // rather than risk assigning a passenger to an unknown-capacity ride.
-      logger.warn({ driverId: candidate.driverId }, "Matching candidate missing driver profile");
-      continue;
-    }
-    if (capacity < passengerCount) continue; // too small for this group — leave them claimable
+  const profileByDriver = new Map(profiles.map((p) => [p.userId, p]));
+  const distanceByDriver = new Map(relevant.map((c) => [c.driverId, c.distanceKm]));
+  const claimOrder = pickCandidate(relevant, profiles, passengerCount, allowed);
 
-    const claimed = await claimDriver(candidate.driverId);
+  for (const driverId of claimOrder) {
+    const claimed = await claimDriver(driverId);
     if (claimed) {
-      return { driverId: candidate.driverId, distanceKm: candidate.distanceKm };
+      return {
+        driverId,
+        distanceKm: distanceByDriver.get(driverId) ?? 0,
+        serviceClass: profileByDriver.get(driverId)!.serviceClass,
+      };
     }
     // Someone else claimed them between our read and this write — try the
     // next-nearest qualifying candidate.

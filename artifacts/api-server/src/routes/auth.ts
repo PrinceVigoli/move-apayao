@@ -27,6 +27,7 @@ import {
 import { sendPasswordResetEmail } from "../lib/mailer";
 import { randomBytes, randomInt } from "node:crypto";
 import { z } from "zod";
+import { serviceClassForVehicleType } from "../lib/service-class";
 import { removeDriverGeo } from "../lib/redis";
 import { validProfilePhoto } from "../lib/profile-photo";
 
@@ -178,6 +179,7 @@ router.post("/auth/register", sensitiveActionLimiter, async (req, res): Promise<
         userId: created!.id,
         vehicleType: body.vehicleType!,
         capacity: defaultCapacityForVehicleType(body.vehicleType),
+        serviceClass: serviceClassForVehicleType(body.vehicleType),
         licenseNumber: body.licenseNumber!,
         plateNumber: body.plateNumber!,
         vehicleColor: body.vehicleColor,

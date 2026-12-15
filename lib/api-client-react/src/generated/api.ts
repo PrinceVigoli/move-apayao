@@ -35,6 +35,8 @@ import type {
   ConflictResponse,
   ControlFixedLoopRunBody,
   CreateAccountDeletionBody,
+  CreateAdmin201,
+  CreateAdminBody,
   CreateFeedbackBody,
   CreateFixedLoopReservationBody,
   CreateIncidentBody,
@@ -1194,6 +1196,76 @@ export const useDeactivateAccount = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getDeactivateAccountMutationOptions(options));
+    }
+
+export const getCreateAdminUrl = () => {
+
+
+
+
+  return `/api/auth/admins`
+}
+
+/**
+ * @summary Create a regular admin (superadmin only; no GIS access)
+ */
+export const createAdmin = async (createAdminBody: CreateAdminBody, options?: RequestInit): Promise<CreateAdmin201> => {
+
+  return customFetch<CreateAdmin201>(getCreateAdminUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(createAdminBody)
+  }
+);}
+
+
+
+
+export const getCreateAdminMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAdmin>>, TError,{data: BodyType<CreateAdminBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createAdmin>>, TError,{data: BodyType<CreateAdminBody>}, TContext> => {
+
+const mutationKey = ['createAdmin'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createAdmin>>, {data: BodyType<CreateAdminBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createAdmin(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateAdminMutationResult = NonNullable<Awaited<ReturnType<typeof createAdmin>>>
+    export type CreateAdminMutationBody = BodyType<CreateAdminBody>
+    export type CreateAdminMutationError = ErrorType<void>
+
+    /**
+ * @summary Create a regular admin (superadmin only; no GIS access)
+ */
+export const useCreateAdmin = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAdmin>>, TError,{data: BodyType<CreateAdminBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createAdmin>>,
+        TError,
+        {data: BodyType<CreateAdminBody>},
+        TContext
+      > => {
+      return useMutation(getCreateAdminMutationOptions(options));
     }
 
 export const getListUsersUrl = (params?: ListUsersParams,) => {
@@ -7426,3 +7498,10 @@ export function useGetFixedLoopPickupAvatar<TData = Awaited<ReturnType<typeof ge
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+
+
+
+
+
+

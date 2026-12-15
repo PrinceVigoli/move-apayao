@@ -21,6 +21,7 @@ import {
 } from "../lib/redis";
 import { markDriverAvailable, markDriverUnavailable, setDriverShift } from "../lib/driver-availability";
 import { getEligibleDriverProfiles } from "../lib/driver-eligibility";
+import { REQUESTED_CLASSES, allowedClassesFor, type ServiceClass } from "../lib/service-class";
 import { logger } from "../lib/logger";
 import { revokeAllUserSessions } from "../lib/tokens";
 import { sendPushToUser } from "../lib/push";
@@ -195,6 +196,8 @@ const NearbyDriversQuery = z.object({
   lat: z.coerce.number().min(-90).max(90),
   lon: z.coerce.number().min(-180).max(180),
   radius: z.coerce.number().positive().max(25).default(5),
+  // Omitted means any trike (ejeep drivers are never listed here).
+  vehicleClass: z.enum(REQUESTED_CLASSES).default("any"),
 });
 
 router.get("/drivers/nearby", requireAuth, readIntensiveLimiter, async (req, res): Promise<void> => {
@@ -203,7 +206,8 @@ router.get("/drivers/nearby", requireAuth, readIntensiveLimiter, async (req, res
     res.status(400).json({ error: "Valid lat, lon, and radius (up to 25 km) are required" });
     return;
   }
-  const { lat, lon, radius: radiusKm } = parsed.data;
+  const { lat, lon, radius: radiusKm, vehicleClass } = parsed.data;
+  const allowedClasses = allowedClassesFor(vehicleClass);
 
   const nearby = await safeFindNearestDrivers(lat, lon, radiusKm, 20);
   if (nearby === null) {
@@ -217,8 +221,13 @@ router.get("/drivers/nearby", requireAuth, readIntensiveLimiter, async (req, res
 
   const nearbyIds = nearby.map((n) => n.driverId);
   const eligibleProfiles = await getEligibleDriverProfiles(nearbyIds);
-  const eligibleIds = eligibleProfiles.map((profile) => profile.userId);
-  const staleIds = nearbyIds.filter((id) => !eligibleIds.includes(id));
+  // Scrub against the unfiltered eligibility set: a driver of another class
+  // is still a valid geo member, just not one to list for this request.
+  const allEligibleIds = eligibleProfiles.map((profile) => profile.userId);
+  const staleIds = nearbyIds.filter((id) => !allEligibleIds.includes(id));
+  const eligibleIds = eligibleProfiles
+    .filter((profile) => allowedClasses.includes(profile.serviceClass as ServiceClass))
+    .map((profile) => profile.userId);
   await Promise.all(staleIds.map((id) => safeRemoveDriverGeo(id)));
 
   if (eligibleIds.length === 0) {
@@ -230,6 +239,7 @@ router.get("/drivers/nearby", requireAuth, readIntensiveLimiter, async (req, res
     .select({
       userId: driverProfilesTable.userId,
       vehicleType: driverProfilesTable.vehicleType,
+      serviceClass: driverProfilesTable.serviceClass,
       vehicleColor: driverProfilesTable.vehicleColor,
       plateNumber: driverProfilesTable.plateNumber,
       isAvailable: driverProfilesTable.isAvailable,

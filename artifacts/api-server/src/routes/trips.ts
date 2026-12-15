@@ -15,7 +15,8 @@ import {
   type AuthenticatedRequest,
 } from "../middlewares/auth";
 import { publishTripUpdate } from "../lib/redis";
-import { matchDriverForTrip } from "../lib/matching";
+import { matchDriverForTrip, type MatchResult } from "../lib/matching";
+import { REQUESTED_CLASSES, type RequestedClass } from "../lib/service-class";
 import { markDriverAvailable, markDriverUnavailable } from "../lib/driver-availability";
 import { logger } from "../lib/logger";
 import { sendPushToUser } from "../lib/push";
@@ -128,17 +129,17 @@ async function safeMatchDriverForTrip(
   passengerCount: number,
   radiusKm: number,
   excludeDriverId?: string,
-): Promise<string | null> {
+  requested: RequestedClass = "any",
+): Promise<MatchResult | null> {
   try {
-    const result = await matchDriverForTrip(lat, lon, passengerCount, radiusKm, excludeDriverId);
-    return result?.driverId ?? null;
+    return await matchDriverForTrip(lat, lon, passengerCount, radiusKm, excludeDriverId, requested);
   } catch (err) {
     logger.warn({ err }, "Driver matching failed (non-fatal)");
     return null;
   }
 }
 
-const TripRouteBody = z.object({
+export const TripRouteBodySchema = z.object({
   pickupLat: z.number().min(-90).max(90),
   pickupLon: z.number().min(-180).max(180),
   pickupAddress: z.string().trim().max(300).optional(),
@@ -151,9 +152,11 @@ const TripRouteBody = z.object({
   // anyway, so reject it up front with a clear error instead of leaving the
   // trip stuck unmatched forever.
   passengerCount: z.number().int().min(1).max(15).default(1),
+  // Trike class the passenger wants. Old app builds omit it and get "any".
+  vehicleClass: z.enum(REQUESTED_CLASSES).default("any"),
 });
 
-const CreateTripBody = TripRouteBody.extend({
+const CreateTripBody = TripRouteBodySchema.extend({
   clientRequestId: z.string().trim().min(8).max(120),
 });
 
@@ -168,7 +171,7 @@ router.post(
   requireAuth,
   requireRole("passenger"),
   async (req, res): Promise<void> => {
-    const parsed = TripRouteBody.safeParse(req.body);
+    const parsed = TripRouteBodySchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.message });
       return;
@@ -286,12 +289,16 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
   const farePolicy = await getActiveFarePolicy();
   const fareAmount = estimateFare(distanceKm, body.passengerCount, farePolicy);
 
-  let claimedDriverId = await safeMatchDriverForTrip(
+  const initialMatch = await safeMatchDriverForTrip(
     body.pickupLat,
     body.pickupLon,
     body.passengerCount,
     10,
+    undefined,
+    body.vehicleClass,
   );
+  let claimedDriverId = initialMatch?.driverId ?? null;
+  let claimedVehicleClass: string | null = initialMatch?.serviceClass ?? null;
   let claimedVehicleId = claimedDriverId
     ? await getAssignedVehicleId(claimedDriverId)
     : null;
@@ -305,6 +312,7 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
     dropoffLon: body.dropoffLon,
     dropoffAddress: body.dropoffAddress,
     passengerCount: body.passengerCount,
+    requestedClass: body.vehicleClass,
     clientRequestId: body.clientRequestId,
     pickupCode: String(randomInt(0, 10_000)).padStart(4, "0"),
     distanceKm: drivingRoute.distanceKm,
@@ -324,6 +332,7 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
         status: claimedDriverId ? "matched" : "requested",
         driverId: claimedDriverId,
         vehicleId: claimedVehicleId,
+        vehicleClass: claimedVehicleClass,
         matchedAt: claimedDriverId ? new Date() : null,
         offerExpiresAt: claimedDriverId ? new Date(Date.now() + OFFER_TTL_MS) : null,
       })
@@ -375,6 +384,7 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
       await markDriverAvailable(claimedDriverId);
       claimedDriverId = null;
       claimedVehicleId = null;
+      claimedVehicleClass = null;
       [trip] = await db
         .insert(tripsTable)
         .values({
@@ -382,6 +392,7 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
           status: "requested",
           driverId: null,
           vehicleId: null,
+          vehicleClass: null,
           matchedAt: null,
           offerExpiresAt: null,
         })
@@ -623,13 +634,16 @@ router.post(
       return;
     }
 
-    let nextDriverId = await safeMatchDriverForTrip(
+    const nextMatch = await safeMatchDriverForTrip(
       trip.pickupLat,
       trip.pickupLon,
       trip.passengerCount,
       10,
       authReq.user.id,
+      trip.requestedClass as RequestedClass,
     );
+    let nextDriverId = nextMatch?.driverId ?? null;
+    let nextVehicleClass: string | null = nextMatch?.serviceClass ?? null;
     let nextVehicleId = nextDriverId ? await getAssignedVehicleId(nextDriverId) : null;
 
     let updated: Trip | undefined;
@@ -640,6 +654,7 @@ router.post(
           status: nextDriverId ? "matched" : "requested",
           driverId: nextDriverId,
           vehicleId: nextVehicleId,
+          vehicleClass: nextVehicleClass,
           matchedAt: nextDriverId ? new Date() : null,
           offerExpiresAt: nextDriverId ? new Date(Date.now() + OFFER_TTL_MS) : null,
         })
@@ -664,12 +679,14 @@ router.post(
         await markDriverAvailable(nextDriverId);
         nextDriverId = null;
         nextVehicleId = null;
+        nextVehicleClass = null;
         [updated] = await db
           .update(tripsTable)
           .set({
             status: "requested",
             driverId: null,
             vehicleId: null,
+            vehicleClass: null,
             matchedAt: null,
             offerExpiresAt: null,
           })

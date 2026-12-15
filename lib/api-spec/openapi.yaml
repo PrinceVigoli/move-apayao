@@ -555,6 +555,14 @@ paths:
           schema:
             type: number
             default: 5
+        - name: vehicleClass
+          in: query
+          required: false
+          description: Trike class to list. Omitted means any trike (e-jeep drivers are never listed).
+          schema:
+            type: string
+            enum: [any, etrike, ctrike]
+            default: any
       responses:
         "200":
           description: Nearby drivers
@@ -3227,6 +3235,9 @@ components:
           format: uuid
         vehicleType:
           type: string
+        serviceClass:
+          type: string
+          enum: [ejeep, ctrike, etrike]
         vehicleColor:
           type: string
           nullable: true
@@ -3299,6 +3310,23 @@ components:
         passengerCount:
           type: integer
           description: Seats requested for this booking (group booking).
+        requestedClass:
+          type: string
+          enum: [any, etrike, ctrike]
+          description: Trike class the passenger asked for. Never changes after the booking is created.
+        vehicleClass:
+          type: string
+          enum: [ejeep, ctrike, etrike]
+          nullable: true
+          description: Service class of the currently assigned driver, if any.
+        travelledKm:
+          type: number
+          nullable: true
+          description: GPS kilometres travelled, set when the trip is completed.
+        travelledKmSource:
+          type: string
+          enum: [gps, gps_partial, no_gps]
+          nullable: true
         clientRequestId:
           type: string
           nullable: true
@@ -3474,6 +3502,11 @@ components:
           maximum: 15
           default: 1
           description: Seats requested for this booking (group booking).
+        vehicleClass:
+          type: string
+          enum: [any, etrike, ctrike]
+          default: any
+          description: Trike class wanted. Old clients that omit it get any.
       required: [pickupLat, pickupLon, dropoffLat, dropoffLon]
 
     CreateTripBody:

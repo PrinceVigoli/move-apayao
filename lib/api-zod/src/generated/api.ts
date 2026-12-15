@@ -293,6 +293,36 @@ export const DeactivateAccountResponse = zod.object({
 
 
 /**
+ * @summary Create a regular admin (superadmin only; no GIS access)
+ */
+export const createAdminBodyFullNameMax = 100;
+
+export const createAdminBodyEmailMax = 254;
+
+export const createAdminBodyPasswordMin = 12;
+export const createAdminBodyPasswordMax = 200;
+
+
+
+export const CreateAdminBody = zod.object({
+  "fullName": zod.string().min(1).max(createAdminBodyFullNameMax),
+  "email": zod.string().email().max(createAdminBodyEmailMax),
+  "password": zod.string().min(createAdminBodyPasswordMin).max(createAdminBodyPasswordMax)
+})
+
+export const CreateAdminResponse = zod.object({
+  "user": zod.object({
+  "id": zod.string().uuid(),
+  "email": zod.string().email(),
+  "fullName": zod.string(),
+  "role": zod.enum(['admin']),
+  "isActive": zod.boolean(),
+  "createdAt": zod.coerce.date()
+})
+})
+
+
+/**
  * @summary List all users (admin only)
  */
 export const listUsersQueryLimitDefault = 50;
@@ -493,17 +523,20 @@ export const ReviewGisCandidateResponse = zod.object({
  * @summary Get nearby available drivers
  */
 export const getNearbyDriversQueryRadiusDefault = 5;
+export const getNearbyDriversQueryVehicleClassDefault = `any`;
 
 export const GetNearbyDriversQueryParams = zod.object({
   "lat": zod.coerce.number(),
   "lon": zod.coerce.number(),
-  "radius": zod.coerce.number().default(getNearbyDriversQueryRadiusDefault)
+  "radius": zod.coerce.number().default(getNearbyDriversQueryRadiusDefault),
+  "vehicleClass": zod.enum(['any', 'etrike', 'ctrike']).default(getNearbyDriversQueryVehicleClassDefault).describe('Trike class to list. Omitted means any trike (e-jeep drivers are never listed).')
 })
 
 export const GetNearbyDriversResponse = zod.object({
   "drivers": zod.array(zod.object({
   "userId": zod.string().uuid(),
   "vehicleType": zod.string(),
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']).optional(),
   "vehicleColor": zod.string().nullish(),
   "plateNumber": zod.string().nullish(),
   "isAvailable": zod.boolean(),
@@ -665,6 +698,7 @@ export const ListDriverApplicationsResponse = zod.object({
 export const createTripBodyOnePassengerCountDefault = 1;
 export const createTripBodyOnePassengerCountMax = 15;
 
+export const createTripBodyOneVehicleClassDefault = `any`;
 export const createTripBodyTwoClientRequestIdMin = 8;
 export const createTripBodyTwoClientRequestIdMax = 120;
 
@@ -677,7 +711,8 @@ export const CreateTripBody = zod.object({
   "dropoffLat": zod.number(),
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().optional(),
-  "passengerCount": zod.number().min(1).max(createTripBodyOnePassengerCountMax).default(createTripBodyOnePassengerCountDefault).describe('Seats requested for this booking (group booking).')
+  "passengerCount": zod.number().min(1).max(createTripBodyOnePassengerCountMax).default(createTripBodyOnePassengerCountDefault).describe('Seats requested for this booking (group booking).'),
+  "vehicleClass": zod.enum(['any', 'etrike', 'ctrike']).default(createTripBodyOneVehicleClassDefault).describe('Trike class wanted. Old clients that omit it get any.')
 }).and(zod.object({
   "clientRequestId": zod.string().min(createTripBodyTwoClientRequestIdMin).max(createTripBodyTwoClientRequestIdMax)
 }))
@@ -695,6 +730,10 @@ export const CreateTripResponse = zod.object({
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().nullish(),
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -770,6 +809,10 @@ export const ListTripsResponse = zod.object({
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().nullish(),
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -806,7 +849,7 @@ export const ListTripsResponse = zod.object({
 export const previewTripFareBodyPassengerCountDefault = 1;
 export const previewTripFareBodyPassengerCountMax = 15;
 
-
+export const previewTripFareBodyVehicleClassDefault = `any`;
 
 export const PreviewTripFareBody = zod.object({
   "pickupLat": zod.number(),
@@ -815,7 +858,8 @@ export const PreviewTripFareBody = zod.object({
   "dropoffLat": zod.number(),
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().optional(),
-  "passengerCount": zod.number().min(1).max(previewTripFareBodyPassengerCountMax).default(previewTripFareBodyPassengerCountDefault).describe('Seats requested for this booking (group booking).')
+  "passengerCount": zod.number().min(1).max(previewTripFareBodyPassengerCountMax).default(previewTripFareBodyPassengerCountDefault).describe('Seats requested for this booking (group booking).'),
+  "vehicleClass": zod.enum(['any', 'etrike', 'ctrike']).default(previewTripFareBodyVehicleClassDefault).describe('Trike class wanted. Old clients that omit it get any.')
 })
 
 export const PreviewTripFareResponse = zod.object({
@@ -906,6 +950,10 @@ export const GetTripResponse = zod.object({
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().nullish(),
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -990,6 +1038,10 @@ export const AcceptTripResponse = zod.object({
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().nullish(),
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -1065,6 +1117,10 @@ export const DeclineTripResponse = zod.object({
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().nullish(),
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -1136,6 +1192,10 @@ export const ArriveTripResponse = zod.object({
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().nullish(),
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -1214,6 +1274,10 @@ export const StartTripResponse = zod.object({
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().nullish(),
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -1285,6 +1349,10 @@ export const CompleteTripResponse = zod.object({
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().nullish(),
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -1365,6 +1433,10 @@ export const CancelTripResponse = zod.object({
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().nullish(),
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -2662,6 +2734,10 @@ export const GetAllTripsResponse = zod.object({
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().nullish(),
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -3195,3 +3271,5 @@ export const GetFixedLoopPickupAvatarParams = zod.object({
 export const GetFixedLoopPickupAvatarResponse = zod.object({
   "avatarUrl": zod.string().nullable()
 })
+
+

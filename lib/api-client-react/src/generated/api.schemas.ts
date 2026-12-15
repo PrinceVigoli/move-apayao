@@ -581,9 +581,19 @@ export interface AvailabilityBody {
   isAvailable: boolean;
 }
 
+export type NearbyDriverServiceClass = typeof NearbyDriverServiceClass[keyof typeof NearbyDriverServiceClass];
+
+
+export const NearbyDriverServiceClass = {
+  ejeep: 'ejeep',
+  ctrike: 'ctrike',
+  etrike: 'etrike',
+} as const;
+
 export interface NearbyDriver {
   userId: string;
   vehicleType: string;
+  serviceClass?: NearbyDriverServiceClass;
   vehicleColor?: string | null;
   plateNumber?: string | null;
   isAvailable: boolean;
@@ -599,6 +609,39 @@ export interface NearbyDriver {
 export interface NearbyDriversResponse {
   drivers: NearbyDriver[];
 }
+
+/**
+ * Trike class the passenger asked for. Never changes after the booking is created.
+ */
+export type TripRequestedClass = typeof TripRequestedClass[keyof typeof TripRequestedClass];
+
+
+export const TripRequestedClass = {
+  any: 'any',
+  etrike: 'etrike',
+  ctrike: 'ctrike',
+} as const;
+
+/**
+ * Service class of the currently assigned driver, if any.
+ */
+export type TripVehicleClass = typeof TripVehicleClass[keyof typeof TripVehicleClass] | null;
+
+
+export const TripVehicleClass = {
+  ejeep: 'ejeep',
+  ctrike: 'ctrike',
+  etrike: 'etrike',
+} as const;
+
+export type TripTravelledKmSource = typeof TripTravelledKmSource[keyof typeof TripTravelledKmSource] | null;
+
+
+export const TripTravelledKmSource = {
+  gps: 'gps',
+  gps_partial: 'gps_partial',
+  no_gps: 'no_gps',
+} as const;
 
 export type TripStatus = typeof TripStatus[keyof typeof TripStatus];
 
@@ -635,6 +678,13 @@ export interface Trip {
   dropoffAddress?: string | null;
   /** Seats requested for this booking (group booking). */
   passengerCount?: number;
+  /** Trike class the passenger asked for. Never changes after the booking is created. */
+  requestedClass?: TripRequestedClass;
+  /** Service class of the currently assigned driver, if any. */
+  vehicleClass?: TripVehicleClass;
+  /** GPS kilometres travelled, set when the trip is completed. */
+  travelledKm?: number | null;
+  travelledKmSource?: TripTravelledKmSource;
   clientRequestId?: string | null;
   /** Passenger-only pickup verification PIN. */
   pickupCode?: string | null;
@@ -707,6 +757,18 @@ export interface ListTripsResponse {
   offset: number;
 }
 
+/**
+ * Trike class wanted. Old clients that omit it get any.
+ */
+export type TripRouteBodyVehicleClass = typeof TripRouteBodyVehicleClass[keyof typeof TripRouteBodyVehicleClass];
+
+
+export const TripRouteBodyVehicleClass = {
+  any: 'any',
+  etrike: 'etrike',
+  ctrike: 'ctrike',
+} as const;
+
 export interface TripRouteBody {
   pickupLat: number;
   pickupLon: number;
@@ -720,6 +782,8 @@ export interface TripRouteBody {
      * @maximum 15
      */
   passengerCount?: number;
+  /** Trike class wanted. Old clients that omit it get any. */
+  vehicleClass?: TripRouteBodyVehicleClass;
 }
 
 export type CreateTripBody = TripRouteBody & {
@@ -1706,6 +1770,41 @@ export type NotFoundResponse = ErrorResponse;
  */
 export type ConflictResponse = ErrorResponse;
 
+export type CreateAdminBody = {
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  fullName: string;
+  /** @maxLength 254 */
+  email: string;
+  /**
+     * @minLength 12
+     * @maxLength 200
+     */
+  password: string;
+};
+
+export type CreateAdmin201UserRole = typeof CreateAdmin201UserRole[keyof typeof CreateAdmin201UserRole];
+
+
+export const CreateAdmin201UserRole = {
+  admin: 'admin',
+} as const;
+
+export type CreateAdmin201User = {
+  id: string;
+  email: string;
+  fullName: string;
+  role: CreateAdmin201UserRole;
+  isActive: boolean;
+  createdAt: string;
+};
+
+export type CreateAdmin201 = {
+  user: CreateAdmin201User;
+};
+
 export type ListUsersParams = {
 limit?: number;
 offset?: number;
@@ -1732,7 +1831,20 @@ export type GetNearbyDriversParams = {
 lat: number;
 lon: number;
 radius?: number;
+/**
+ * Trike class to list. Omitted means any trike (e-jeep drivers are never listed).
+ */
+vehicleClass?: GetNearbyDriversVehicleClass;
 };
+
+export type GetNearbyDriversVehicleClass = typeof GetNearbyDriversVehicleClass[keyof typeof GetNearbyDriversVehicleClass];
+
+
+export const GetNearbyDriversVehicleClass = {
+  any: 'any',
+  etrike: 'etrike',
+  ctrike: 'ctrike',
+} as const;
 
 export type ListTripsParams = {
 limit?: number;

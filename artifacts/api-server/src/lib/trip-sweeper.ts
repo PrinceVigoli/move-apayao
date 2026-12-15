@@ -1,6 +1,7 @@
 import { and, eq, lt, gte, or, isNull } from "drizzle-orm";
 import { db, tripsTable } from "@workspace/db";
 import { matchDriverForTrip } from "./matching";
+import type { RequestedClass } from "./service-class";
 import { publishTripUpdate } from "./redis";
 import { logger } from "./logger";
 import { markDriverAvailable, markDriverUnavailable } from "./driver-availability";
@@ -76,6 +77,7 @@ async function sweepOnce(): Promise<void> {
             status: "requested",
             driverId: null,
             vehicleId: null,
+            vehicleClass: null,
             matchedAt: null,
             offerExpiresAt: null,
           })
@@ -96,6 +98,7 @@ async function sweepOnce(): Promise<void> {
           trip.passengerCount,
           MATCH_RADIUS_KM,
           previousDriverId,
+          trip.requestedClass as RequestedClass,
         );
         if (!next) {
           await publishTripUpdate(trip.id, {
@@ -114,6 +117,7 @@ async function sweepOnce(): Promise<void> {
               status: "matched",
               driverId: next.driverId,
               vehicleId: nextVehicleId,
+              vehicleClass: next.serviceClass,
               matchedAt: now,
               offerExpiresAt: new Date(Date.now() + OFFER_TTL_MS),
             })
@@ -157,6 +161,8 @@ async function sweepOnce(): Promise<void> {
           trip.pickupLon,
           trip.passengerCount,
           MATCH_RADIUS_KM,
+          undefined,
+          trip.requestedClass as RequestedClass,
         );
         if (!match) continue;
 
@@ -168,6 +174,7 @@ async function sweepOnce(): Promise<void> {
             .set({
               driverId: match.driverId,
               vehicleId,
+              vehicleClass: match.serviceClass,
               status: "matched",
               matchedAt: new Date(),
               offerExpiresAt: new Date(Date.now() + OFFER_TTL_MS),
