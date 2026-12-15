@@ -63,8 +63,8 @@
   },
   "dependencies": {
     "@react-native-community/netinfo": "11.4.1",
-    "@tanstack/query-async-storage-persister": "^5.108.7",
-    "@tanstack/react-query-persist-client": "^5.108.7",
+    "@tanstack/query-async-storage-persister": "5.101.0",
+    "@tanstack/react-query-persist-client": "5.101.0",
     "expo-image-manipulator": "~14.0.8",
     "expo-notifications": "~0.32.17",
     "expo-secure-store": "~15.0.8"

@@ -35,8 +35,9 @@ export function useOfflineBannerStatus(): OfflineBannerStatus {
 }
 
 /**
- * Slim bar for the top of signed-in screens. It sits below the status bar, so
- * it pads for the top safe-area inset itself.
+ * Slim bar overlaid at the top of signed-in screens, below the status bar
+ * (offset by the real top inset). It floats over content and does not change
+ * any screen's layout.
  */
 export function OfflineBanner({ status }: { status: OfflineBannerStatus }) {
   const colors = useColors();
@@ -49,20 +50,33 @@ export function OfflineBanner({ status }: { status: OfflineBannerStatus }) {
 
   return (
     <View
-      accessibilityRole="alert"
-      accessibilityLiveRegion="polite"
-      style={[styles.bar, { backgroundColor: background, paddingTop: insets.top + 6 }]}
+      pointerEvents="box-none"
+      style={[styles.overlay, { top: insets.top }]}
     >
-      <Text style={[styles.text, { color: foreground }]}>
-        {isOffline ? "You're offline. Showing saved information." : "Back online"}
-      </Text>
+      <View
+        pointerEvents="none"
+        accessibilityRole="alert"
+        accessibilityLiveRegion="polite"
+        style={[styles.bar, { backgroundColor: background }]}
+      >
+        <Text style={[styles.text, { color: foreground }]}>
+          {isOffline ? "You're offline. Showing saved information." : "Back online"}
+        </Text>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  overlay: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    zIndex: 1000,
+    elevation: 1000,
+  },
   bar: {
-    paddingBottom: 6,
+    paddingVertical: 6,
     paddingHorizontal: 16,
     alignItems: "center",
   },

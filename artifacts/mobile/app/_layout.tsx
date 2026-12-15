@@ -4,10 +4,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
-import {
-  SafeAreaInsetsContext,
-  SafeAreaProvider,
-} from "react-native-safe-area-context";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AdaptiveAppFrame } from "@/components/AdaptiveAppFrame";
 import { StatusBar } from "expo-status-bar";
@@ -54,7 +51,13 @@ startNetworkMonitoring();
 // gcTime matches the persisted maxAge so restored entries are not collected
 // right after they load. Cleared on sign-out (see AuthProvider).
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { gcTime: CACHE_MAX_AGE_MS } },
+  defaultOptions: {
+    queries: { gcTime: CACHE_MAX_AGE_MS },
+    // Offline, a mutation must fail (so the offline message shows) instead of
+    // pausing and firing later on reconnect, which could book a ride the
+    // passenger already gave up on.
+    mutations: { networkMode: "always" },
+  },
 });
 
 /**
@@ -108,14 +111,6 @@ function RootLayoutNav() {
   return (
     <FixedLoopLiveProvider enabled={isAuthenticated}>
     <View style={{ flex: 1 }}>
-    {showBanner && <OfflineBanner status={bannerStatus} />}
-    {/* While the banner is up it already covers the status bar, so screens
-        must not pad for the top inset a second time. */}
-    <SafeAreaInsetsContext.Consumer>
-    {(insets) => (
-    <SafeAreaInsetsContext.Provider
-      value={showBanner && insets ? { ...insets, top: 0 } : insets}
-    >
     <Stack screenOptions={{ headerBackTitle: "Back", headerShown: false }}>
       <Stack.Screen name="(auth)" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -147,9 +142,8 @@ function RootLayoutNav() {
       <Stack.Screen name="trip/[id]/track" options={{ headerShown: false }} />
       <Stack.Screen name="route/[id]" options={{ presentation: "card" }} />
     </Stack>
-    </SafeAreaInsetsContext.Provider>
-    )}
-    </SafeAreaInsetsContext.Consumer>
+    {/* Overlay below the status bar; it never changes any screen's layout. */}
+    {showBanner && <OfflineBanner status={bannerStatus} />}
     </View>
     {/* Gate order: a future re-consent gate must render BEFORE the required
         rating prompt, so consent is always shown first. The offline banner is
@@ -185,7 +179,12 @@ export default function RootLayout() {
             persister: queryPersister,
             maxAge: CACHE_MAX_AGE_MS,
             buster: CACHE_BUSTER,
-            dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
+            dehydrateOptions: {
+              shouldDehydrateQuery: shouldPersistQuery,
+              // Never save mutations: their variables hold pickup and
+              // drop-off locations.
+              shouldDehydrateMutation: () => false,
+            },
           }}
         >
           <GestureHandlerRootView style={{ flex: 1 }}>
