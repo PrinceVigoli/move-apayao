@@ -79,8 +79,10 @@ function useAuthGuard() {
     if (isLoading) return;
 
     const inAuthGroup = segments[0] === "(auth)";
+    // The Terms and Privacy are readable signed out: sign-up links to them.
+    const inLegal = segments[0] === "legal";
 
-    if (!isAuthenticated && !inAuthGroup) {
+    if (!isAuthenticated && !inAuthGroup && !inLegal) {
       router.replace("/(auth)/login");
     } else if (isAuthenticated && inAuthGroup) {
       router.replace("/(tabs)");
@@ -145,6 +147,7 @@ function RootLayoutNav() {
         name="history"
         options={{ headerShown: false, presentation: "card" }}
       />
+      <Stack.Screen name="legal/[doc]" options={{ headerShown: false, presentation: "card" }} />
       <Stack.Screen
         name="account"
         options={{ headerShown: false, presentation: "card" }}

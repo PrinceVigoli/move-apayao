@@ -2,7 +2,8 @@ import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
-import { openLegalDocument } from "@/lib/legal";
+import { useRouter } from "expo-router";
+import type { LegalDocumentKey } from "@workspace/legal-content";
 
 export interface ConsentChoices {
   terms: boolean;
@@ -37,12 +38,18 @@ export function ConsentBlock({
   value,
   onChange,
   showAge = false,
+  onOpenDocument,
 }: {
   value: ConsentChoices;
   onChange: (next: ConsentChoices) => void;
   showAge?: boolean;
+  /** Opens a document. Default: the in-app legal screen. The re-consent gate passes its own, because a pushed route would sit under the gate. */
+  onOpenDocument?: (doc: LegalDocumentKey) => void;
 }) {
   const colors = useColors();
+  const router = useRouter();
+  const openDocument = (doc: LegalDocumentKey) =>
+    onOpenDocument ? onOpenDocument(doc) : router.push({ pathname: "/legal/[doc]", params: { doc } });
   const link = { color: colors.accent, fontFamily: "Inter_600SemiBold" } as const;
   return (
     <View style={styles.wrap}>
@@ -61,7 +68,7 @@ export function ConsentBlock({
         label="I agree to the Terms of Service"
       >
         I agree to the{" "}
-        <Text style={link} onPress={() => openLegalDocument("terms")}>
+        <Text style={link} onPress={() => openDocument("terms")}>
           Terms of Service
         </Text>
       </ConsentCheck>
@@ -71,7 +78,7 @@ export function ConsentBlock({
         label="I have read the Privacy Notice and I consent to MOVE Apayao processing my personal data"
       >
         I have read the{" "}
-        <Text style={link} onPress={() => openLegalDocument("privacy")}>
+        <Text style={link} onPress={() => openDocument("privacy")}>
           Privacy Notice
         </Text>{" "}
         and I consent to MOVE Apayao processing my personal data, including my location during

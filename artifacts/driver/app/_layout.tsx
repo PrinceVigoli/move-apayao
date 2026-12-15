@@ -69,7 +69,9 @@ function useAuthGuard() {
   useEffect(() => {
     if (isLoading) return;
     const inAuthGroup = segments[0] === "(auth)";
-    if (!isAuthenticated && !inAuthGroup) {
+    // The Terms and Privacy are readable signed out (sign-up links to them).
+    const inLegal = segments[0] === "legal";
+    if (!isAuthenticated && !inAuthGroup && !inLegal) {
       router.replace("/(auth)/login");
     } else if (isAuthenticated && inAuthGroup) {
       router.replace("/(tabs)");
@@ -146,6 +148,7 @@ function RootLayoutNav() {
       <Stack.Screen name="(auth)" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="trip/[id]" options={{ headerShown: false }} />
+      <Stack.Screen name="legal/[doc]" options={{ headerShown: false, presentation: "card" }} />
       <Stack.Screen name="account" options={{ headerShown: false }} />
     </Stack>
     {/* Overlay below the status bar; it never changes any screen's layout. */}

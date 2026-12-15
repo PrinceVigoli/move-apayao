@@ -18,7 +18,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Feather } from "@expo/vector-icons";
 import { useGetProfile } from "@workspace/api-client-react";
 import { useAuth } from "@/contexts/AuthContext";
-import { openLegalDocument, openSupportEmail } from "@/lib/legal";
+import { openSupportEmail } from "@/lib/legal";
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
@@ -162,14 +162,14 @@ export default function ProfileScreen() {
               styles.settingRow,
               { borderBottomColor: colors.border, borderBottomWidth: 1 },
             ]}
-            onPress={() => openLegalDocument("terms")}
+            onPress={() => router.push({ pathname: "/legal/[doc]", params: { doc: "terms" } })}
           >
             <Feather name="file-text" size={20} color={colors.foreground} />
             <Text style={[styles.settingText, { color: colors.foreground }]}>
               Terms of Service
             </Text>
             <Feather
-              name="external-link"
+              name="chevron-right"
               size={18}
               color={colors.mutedForeground}
               style={{ marginLeft: "auto" }}
@@ -180,14 +180,14 @@ export default function ProfileScreen() {
               styles.settingRow,
               { borderBottomColor: colors.border, borderBottomWidth: 1 },
             ]}
-            onPress={() => openLegalDocument("privacy")}
+            onPress={() => router.push({ pathname: "/legal/[doc]", params: { doc: "privacy" } })}
           >
             <Feather name="lock" size={20} color={colors.foreground} />
             <Text style={[styles.settingText, { color: colors.foreground }]}>
               Privacy Notice
             </Text>
             <Feather
-              name="external-link"
+              name="chevron-right"
               size={18}
               color={colors.mutedForeground}
               style={{ marginLeft: "auto" }}

@@ -16,7 +16,9 @@ import {
   type ConsentChoices,
 } from "@/components/ConsentBlock";
 import { OfflineBanner, useOfflineBannerStatus } from "@/components/OfflineBanner";
+import { LegalDocumentView } from "@/components/LegalDocumentView";
 import { useColors } from "@/hooks/useColors";
+import type { LegalDocumentKey } from "@workspace/legal-content";
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 
@@ -48,6 +50,10 @@ export function ReconsentGate({
   const bannerStatus = useOfflineBannerStatus();
   const record = useRecordConsent();
   const [error, setError] = useState<string | null>(null);
+  // The Terms and Privacy open inside this modal: a route pushed from here
+  // would sit under it. Closing the reader never closes the gate or touches
+  // the ticks, which live with the caller.
+  const [legalDoc, setLegalDoc] = useState<LegalDocumentKey | null>(null);
   // Single flight (rule 7): set synchronously, so a double tap sends once.
   const inFlight = useRef(false);
 
@@ -86,7 +92,19 @@ export function ReconsentGate({
   };
 
   return (
-    <Modal visible animationType="fade" presentationStyle="fullScreen" onRequestClose={() => {}}>
+    <Modal
+      visible
+      animationType="fade"
+      presentationStyle="fullScreen"
+      onRequestClose={() => setLegalDoc(null)}
+    >
+      {legalDoc ? (
+        <LegalDocumentView
+          doc={legalDoc}
+          onClose={() => setLegalDoc(null)}
+          onOpenDocument={setLegalDoc}
+        />
+      ) : (
       <View style={{ flex: 1, backgroundColor: colors.background }}>
         <ScrollView
           contentContainerStyle={{
@@ -101,7 +119,12 @@ export function ReconsentGate({
           <Text style={[styles.body, { color: colors.mutedForeground }]}>
             Please read the summary and agree to keep using MOVE Apayao.
           </Text>
-          <ConsentBlock value={consent} onChange={onConsentChange} showAge={showAge} />
+          <ConsentBlock
+            value={consent}
+            onChange={onConsentChange}
+            showAge={showAge}
+            onOpenDocument={setLegalDoc}
+          />
           {error && (
             <Text style={[styles.error, { color: colors.destructive }]} accessibilityRole="alert">
               {error}
@@ -126,6 +149,7 @@ export function ReconsentGate({
         </ScrollView>
         <OfflineBanner status={bannerStatus} />
       </View>
+      )}
     </Modal>
   );
 }

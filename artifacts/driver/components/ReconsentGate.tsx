@@ -16,7 +16,9 @@ import {
   type ConsentChoices,
 } from "@/components/ConsentBlock";
 import { OfflineBanner, useOfflineBannerStatus } from "@/components/OfflineBanner";
+import { LegalDocumentView } from "@/components/LegalDocumentView";
 import { useColors } from "@/hooks/useColors";
+import type { LegalDocumentKey } from "@workspace/legal-content";
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 
@@ -54,11 +56,19 @@ export function ReconsentGate({
   const bannerStatus = useOfflineBannerStatus();
   const record = useRecordConsent();
   const [error, setError] = useState<string | null>(null);
+  // The Terms and Privacy open inside this gate: it replaces the whole
+  // navigator, so a pushed route has nowhere to show. Closing the reader never
+  // dismisses the gate or touches the ticks, which live with the caller.
+  const [legalDoc, setLegalDoc] = useState<LegalDocumentKey | null>(null);
   // Single flight (rule 7): set synchronously, so a double tap sends once.
   const inFlight = useRef(false);
 
   useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => true);
+    // Back closes the reader if it is open; otherwise it does nothing.
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      setLegalDoc(null);
+      return true;
+    });
     return () => sub.remove();
   }, []);
 
@@ -96,6 +106,16 @@ export function ReconsentGate({
     }
   };
 
+  if (legalDoc) {
+    return (
+      <LegalDocumentView
+        doc={legalDoc}
+        onClose={() => setLegalDoc(null)}
+        onOpenDocument={setLegalDoc}
+      />
+    );
+  }
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <ScrollView
@@ -112,7 +132,12 @@ export function ReconsentGate({
         <Text style={[styles.body, { color: colors.mutedForeground }]}>
           Please read the summary and agree to continue driving.
         </Text>
-        <ConsentBlock value={consent} onChange={onConsentChange} showAge={showAge} />
+        <ConsentBlock
+          value={consent}
+          onChange={onConsentChange}
+          showAge={showAge}
+          onOpenDocument={setLegalDoc}
+        />
         {error && (
           <Text style={[styles.error, { color: colors.destructive }]} accessibilityRole="alert">
             {error}

@@ -17,7 +17,7 @@ import { useGetProfile } from "@workspace/api-client-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { useRouter } from "expo-router";
-import { openLegalDocument, openSupportEmail } from "@/lib/legal";
+import { openSupportEmail } from "@/lib/legal";
 import { OfflineMapSetupSheet, useOfflineMapPrompt } from "@/components/OfflineMapSetupSheet";
 
 export default function ProfileScreen() {
@@ -197,7 +197,7 @@ export default function ProfileScreen() {
             />
           </Pressable>
           <Pressable
-            onPress={() => openLegalDocument("terms")}
+            onPress={() => router.push({ pathname: "/legal/[doc]", params: { doc: "terms" } })}
             style={[styles.legalRow, { borderBottomColor: colors.border }]}
           >
             <Feather name="file-text" size={18} color={colors.primaryStrong} />
@@ -205,13 +205,13 @@ export default function ProfileScreen() {
               Terms of Service
             </Text>
             <Feather
-              name="external-link"
+              name="chevron-right"
               size={17}
               color={colors.mutedForeground}
             />
           </Pressable>
           <Pressable
-            onPress={() => openLegalDocument("privacy")}
+            onPress={() => router.push({ pathname: "/legal/[doc]", params: { doc: "privacy" } })}
             style={[styles.legalRow, { borderBottomColor: colors.border }]}
           >
             <Feather name="lock" size={18} color={colors.primaryStrong} />
@@ -219,7 +219,7 @@ export default function ProfileScreen() {
               Privacy Notice
             </Text>
             <Feather
-              name="external-link"
+              name="chevron-right"
               size={17}
               color={colors.mutedForeground}
             />
