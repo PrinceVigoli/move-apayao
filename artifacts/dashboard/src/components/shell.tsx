@@ -17,12 +17,15 @@ import {
   Calculator,
   MessageSquare,
   BatteryCharging,
+  Radio,
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "./ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip"
 import { useAuth } from "@/lib/auth-context"
+import { getListTrackerAlertsQueryKey, useListTrackerAlerts } from "@workspace/api-client-react"
+import { badgeLabel } from "@/lib/tracker-display"
 
 const navItems: Array<{
   href: string
@@ -34,6 +37,7 @@ const navItems: Array<{
   { href: "/trips", label: "Trips", icon: MapIcon },
   { href: "/drivers", label: "Drivers", icon: CarFront },
   { href: "/fleet", label: "Fleet Map", icon: LocateFixed },
+  { href: "/trackers", label: "Trackers", icon: Radio },
   { href: "/incidents", label: "Incidents", icon: AlertTriangle },
   { href: "/feedback", label: "App feedback", icon: MessageSquare },
   { href: "/account-deletion", label: "Account deletion", icon: ShieldCheck },
@@ -56,6 +60,7 @@ function NavRow({
   isActive,
   collapsed,
   onClick,
+  badge,
 }: {
   href: string
   label: string
@@ -63,13 +68,14 @@ function NavRow({
   isActive: boolean
   collapsed: boolean
   onClick: () => void
+  badge?: string | null
 }) {
   const link = (
     <WouterLink
       href={href}
       onClick={onClick}
       className={cn(
-        "flex items-center rounded-lg text-sm font-medium transition-colors",
+        "relative flex items-center rounded-lg text-sm font-medium transition-colors",
         collapsed ? "justify-center h-10 w-10 mx-auto" : "gap-3 px-3 py-2.5",
         isActive
           ? "bg-sidebar-accent text-sidebar-accent-foreground"
@@ -78,6 +84,17 @@ function NavRow({
     >
       <Icon className={cn("h-[18px] w-[18px] shrink-0", isActive ? "text-primary" : "text-sidebar-foreground/50")} />
       {!collapsed && <span className="truncate">{label}</span>}
+      {badge && (
+        <span
+          aria-label={`${badge} open alerts`}
+          className={cn(
+            "rounded-full bg-red-600 text-white text-[11px] font-semibold leading-none px-1.5 py-1 min-w-5 text-center",
+            collapsed ? "absolute -top-0.5 -right-0.5" : "ml-auto",
+          )}
+        >
+          {badge}
+        </span>
+      )}
     </WouterLink>
   )
 
@@ -109,6 +126,20 @@ export function Shell({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     window.localStorage.setItem(COLLAPSE_KEY, collapsed ? "1" : "0")
   }, [collapsed])
+
+  // Badge count comes from the server (Traccar-tracker alerts only). Polled every
+  // 60 s, and only while the tab is visible (refetchIntervalInBackground is off).
+  const alertParams = { status: "open" as const }
+  const { data: openAlerts } = useListTrackerAlerts(alertParams, {
+    query: {
+      queryKey: getListTrackerAlertsQueryKey(alertParams),
+      enabled: !!user && user.role !== "developer",
+      refetchInterval: 60_000,
+      refetchIntervalInBackground: false,
+      refetchOnWindowFocus: true,
+    },
+  })
+  const trackerBadge = badgeLabel(openAlerts?.unacknowledgedOpenCount)
 
   const initials = (user?.email ?? "?").slice(0, 2).toUpperCase()
 
@@ -186,6 +217,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 Icon={item.icon}
                 isActive={isActive}
                 collapsed={collapsed}
+                badge={item.href === "/trackers" ? trackerBadge : null}
                 onClick={() => setMobileOpen(false)}
               />
             )

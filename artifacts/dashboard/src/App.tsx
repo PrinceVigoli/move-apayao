@@ -11,6 +11,7 @@ const Overview = lazy(() => import('@/pages/index'));
 const Trips = lazy(() => import('@/pages/trips'));
 const Drivers = lazy(() => import('@/pages/drivers'));
 const FleetMap = lazy(() => import('@/pages/fleet-map'));
+const Trackers = lazy(() => import('@/pages/trackers'));
 const Incidents = lazy(() => import('@/pages/incidents'));
 const Feedback = lazy(() => import('@/pages/feedback'));
 const AccountDeletion = lazy(() => import('@/pages/account-deletion'));
@@ -72,7 +73,8 @@ function ProtectedApp() {
         <Route path="/trips" component={Trips} />
         <Route path="/drivers" component={Drivers} />
         <Route path="/fleet" component={FleetMap} />
-        <Route path="/incidents" component={Incidents} />
+        <Route path="/trackers" component={Trackers} />
+        <Route path="/incidents"component={Incidents} />
         <Route path="/feedback" component={Feedback} />
         <Route path="/account-deletion" component={AccountDeletion} />
         <Route path="/analytics" component={Analytics} />
