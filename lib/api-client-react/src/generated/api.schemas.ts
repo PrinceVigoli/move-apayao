@@ -1074,6 +1074,46 @@ export interface RateTripBody {
   tags?: string[];
 }
 
+export type PendingRatingItemKind = typeof PendingRatingItemKind[keyof typeof PendingRatingItemKind];
+
+
+export const PendingRatingItemKind = {
+  trip: 'trip',
+  reservation: 'reservation',
+} as const;
+
+export interface PendingRatingItem {
+  kind: PendingRatingItemKind;
+  id: number;
+  completedAt: string;
+  title: string;
+  driverName: string | null;
+  vehiclePlate: string | null;
+}
+
+export interface PendingRatingResponse {
+  item: PendingRatingItem | null;
+}
+
+export interface FixedLoopReservationRating {
+  id: string;
+  reservationId: number;
+  passengerId: string;
+  driverId: string | null;
+  /**
+     * @minimum 1
+     * @maximum 5
+     */
+  rating: number;
+  comment?: string | null;
+  tags: string[];
+  createdAt: string;
+}
+
+export interface FixedLoopReservationRatingResponse {
+  rating: FixedLoopReservationRating;
+}
+
 export type RegisterNotificationDeviceBodyPlatform = typeof RegisterNotificationDeviceBodyPlatform[keyof typeof RegisterNotificationDeviceBodyPlatform];
 
 

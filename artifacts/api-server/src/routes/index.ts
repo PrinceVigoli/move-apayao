@@ -24,6 +24,7 @@ import farePolicyRouter from "./fare-policy";
 import iotRouter from "./iot";
 import docsRouter from "./docs";
 import chargingStationsRouter from "./charging-stations";
+import passengerRatingsRouter from "./passenger-ratings";
 
 const router = Router();
 
@@ -52,6 +53,7 @@ router.use(farePolicyRouter);
 router.use(iotRouter);
 router.use(docsRouter);
 router.use(chargingStationsRouter);
+router.use(passengerRatingsRouter);
 
 
 export default router;

@@ -1719,6 +1719,65 @@ export const RateTripResponse = zod.object({
 
 
 /**
+ * @summary Oldest completed trip or e-jeep reservation the passenger still has to rate
+ */
+export const GetPendingRatingResponse = zod.object({
+  "item": zod.object({
+  "kind": zod.enum(['trip', 'reservation']),
+  "id": zod.number(),
+  "completedAt": zod.coerce.date(),
+  "title": zod.string(),
+  "driverName": zod.string().nullable(),
+  "vehiclePlate": zod.string().nullable()
+}).nullable()
+})
+
+
+/**
+ * @summary Rate a completed e-jeep reservation
+ */
+
+
+
+export const RateFixedLoopReservationParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const rateFixedLoopReservationBodyRatingMax = 5;
+
+export const rateFixedLoopReservationBodyCommentMax = 500;
+
+export const rateFixedLoopReservationBodyTagsItemMax = 50;
+
+export const rateFixedLoopReservationBodyTagsMax = 5;
+
+
+
+export const RateFixedLoopReservationBody = zod.object({
+  "rating": zod.number().min(1).max(rateFixedLoopReservationBodyRatingMax),
+  "comment": zod.string().max(rateFixedLoopReservationBodyCommentMax).optional(),
+  "tags": zod.array(zod.string().max(rateFixedLoopReservationBodyTagsItemMax)).max(rateFixedLoopReservationBodyTagsMax).optional()
+})
+
+export const rateFixedLoopReservationResponseRatingRatingMax = 5;
+
+
+
+export const RateFixedLoopReservationResponse = zod.object({
+  "rating": zod.object({
+  "id": zod.string().uuid(),
+  "reservationId": zod.number(),
+  "passengerId": zod.string().uuid(),
+  "driverId": zod.string().uuid().nullable(),
+  "rating": zod.number().min(1).max(rateFixedLoopReservationResponseRatingRatingMax),
+  "comment": zod.string().nullish(),
+  "tags": zod.array(zod.string()),
+  "createdAt": zod.coerce.date()
+})
+})
+
+
+/**
  * @summary Register or refresh a push notification destination
  */
 export const RegisterNotificationDeviceBody = zod.object({

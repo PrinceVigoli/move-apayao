@@ -83,3 +83,16 @@ export const fixedLoopPlacesTable = pgTable("fixed_loop_places", {
   check("fixed_loop_place_number_check", sql`(${table.placeType} = 'seated' and ${table.placeNumber} between 1 and 19) or (${table.placeType} = 'standing' and ${table.placeNumber} between 1 and 10)`),
   check("fixed_loop_place_segment_check", sql`${table.segment} >= 0`),
 ]);
+
+export const fixedLoopReservationRatingsTable = pgTable("fixed_loop_reservation_ratings", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  reservationId: integer("reservation_id").notNull().references(() => fixedLoopReservationsTable.id).unique(),
+  passengerId: uuid("passenger_id").notNull().references(() => usersTable.id),
+  driverId: uuid("driver_id").references(() => usersTable.id),
+  rating: integer("rating").notNull(),
+  comment: text("comment"),
+  tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, table => [
+  check("fixed_loop_reservation_ratings_rating_check", sql`${table.rating} between 1 and 5`),
+]);

@@ -1088,7 +1088,7 @@ const RateTripBody = z.object({
   comment: z.string().trim().max(500).optional(),
   tags: z.array(z.string().trim().min(1).max(50)).max(5).default([]),
 });
-const DRIVER_FEEDBACK_TAGS = new Set([
+export const DRIVER_FEEDBACK_TAGS = new Set([
   "Safe driving",
   "Polite",
   "Clean vehicle",

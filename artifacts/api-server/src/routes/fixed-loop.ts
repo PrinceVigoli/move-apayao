@@ -1,10 +1,11 @@
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
-import { auditLogsTable, db, fixedLoopPlacesTable as places, fixedLoopReservationsTable as reservations, fixedLoopRunsTable as runs, fixedLoopServicesTable as services, loopVehiclesTable } from "@workspace/db";
+import { auditLogsTable, db, fixedLoopPlacesTable as places, fixedLoopReservationRatingsTable as reservationRatings, fixedLoopReservationsTable as reservations, fixedLoopRunsTable as runs, fixedLoopServicesTable as services, loopVehiclesTable } from "@workspace/db";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
 import { parseIdParam, parsePagination } from "../lib/http";
 import { sensitiveActionLimiter } from "../lib/rate-limit";
 import { requireDriverApp } from "../lib/app-variant";
+import { DRIVER_FEEDBACK_TAGS } from "./trips";
 import { z } from "zod";
 import { allocate, availablePlaces, ensureRuns, FixedLoopError, getRun, loadService, lockRun, published, releaseReservation, requireOperator, reservationsForRun, runResponse, serviceResponse, ticketResponse } from "../lib/fixed-loop";
 import { manilaDate } from "../lib/fixed-loop-schedule";
@@ -104,6 +105,30 @@ router.post("/fixed-loop/reservations/:id/cancel", requireAuth, safe(async (req,
   });
   void publishFixedLoopChange(result.serviceId, result.runId);
   res.json({ reservation: result.ticket });
+}));
+
+const RateReservationBody = z.object({
+  rating: z.number().int().min(1).max(5),
+  comment: z.string().trim().max(500).optional(),
+  tags: z.array(z.string().trim().min(1).max(50)).max(5).default([]),
+});
+
+router.post("/fixed-loop/reservations/:id/rate", requireAuth, requireRole("passenger"), safe(async (req, res) => {
+  const id = idParam(req.params.id);
+  const body = RateReservationBody.safeParse(req.body);
+  if (!body.success) throw new FixedLoopError(400, body.error.message);
+  if (body.data.tags.some(tag => !DRIVER_FEEDBACK_TAGS.has(tag))) throw new FixedLoopError(400, "One or more feedback tags are invalid");
+  const [reservation] = await db.select().from(reservations).where(eq(reservations.id, id));
+  if (!reservation) throw new FixedLoopError(404, "Reservation not found.");
+  if (reservation.passengerId !== req.user.id) throw new FixedLoopError(403, "Forbidden");
+  if (reservation.status !== "completed") throw new FixedLoopError(400, "Reservation not available for rating");
+  const run = await getRun(reservation.runId);
+  const [saved] = await db.insert(reservationRatings).values({
+    reservationId: id, passengerId: req.user.id, driverId: run.driverId ?? null,
+    rating: body.data.rating, comment: body.data.comment, tags: body.data.tags,
+  }).onConflictDoNothing({ target: reservationRatings.reservationId }).returning();
+  if (!saved) throw new FixedLoopError(409, "You have already rated this trip");
+  res.status(201).json({ rating: saved });
 }));
 
 router.get("/fixed-loop/operator/runs", requireAuth, requireRole("driver", "admin"), requireDriverApp("ejeep-driver"), safe(async (req, res) => {

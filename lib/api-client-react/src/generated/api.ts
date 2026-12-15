@@ -67,6 +67,7 @@ import type {
   FixedLoopAvailabilityResponse,
   FixedLoopManifestResponse,
   FixedLoopOperatorRunsResponse,
+  FixedLoopReservationRatingResponse,
   FixedLoopReservationResponse,
   FixedLoopReservationsResponse,
   FixedLoopRunResponse,
@@ -125,6 +126,7 @@ import type {
   NearbyDriversResponse,
   NotFoundResponse,
   OkResponse,
+  PendingRatingResponse,
   PickupSharingPoint,
   PreviewLoopRouteBody,
   ProfileResponse,
@@ -3573,6 +3575,154 @@ export const useRateTrip = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getRateTripMutationOptions(options));
+    }
+
+export const getGetPendingRatingUrl = () => {
+
+
+
+
+  return `/api/passenger/pending-rating`
+}
+
+/**
+ * @summary Oldest completed trip or e-jeep reservation the passenger still has to rate
+ */
+export const getPendingRating = async ( options?: RequestInit): Promise<PendingRatingResponse> => {
+
+  return customFetch<PendingRatingResponse>(getGetPendingRatingUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPendingRatingQueryKey = () => {
+    return [
+    `/api/passenger/pending-rating`
+    ] as const;
+    }
+
+
+export const getGetPendingRatingQueryOptions = <TData = Awaited<ReturnType<typeof getPendingRating>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPendingRating>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPendingRatingQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPendingRating>>> = ({ signal }) => getPendingRating({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPendingRating>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPendingRatingQueryResult = NonNullable<Awaited<ReturnType<typeof getPendingRating>>>
+export type GetPendingRatingQueryError = ErrorType<void>
+
+
+/**
+ * @summary Oldest completed trip or e-jeep reservation the passenger still has to rate
+ */
+
+export function useGetPendingRating<TData = Awaited<ReturnType<typeof getPendingRating>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPendingRating>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPendingRatingQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getRateFixedLoopReservationUrl = (id: number,) => {
+
+
+
+
+  return `/api/fixed-loop/reservations/${id}/rate`
+}
+
+/**
+ * @summary Rate a completed e-jeep reservation
+ */
+export const rateFixedLoopReservation = async (id: number,
+    rateTripBody: RateTripBody, options?: RequestInit): Promise<FixedLoopReservationRatingResponse> => {
+
+  return customFetch<FixedLoopReservationRatingResponse>(getRateFixedLoopReservationUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(rateTripBody)
+  }
+);}
+
+
+
+
+export const getRateFixedLoopReservationMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rateFixedLoopReservation>>, TError,{id: number;data: BodyType<RateTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof rateFixedLoopReservation>>, TError,{id: number;data: BodyType<RateTripBody>}, TContext> => {
+
+const mutationKey = ['rateFixedLoopReservation'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof rateFixedLoopReservation>>, {id: number;data: BodyType<RateTripBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  rateFixedLoopReservation(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RateFixedLoopReservationMutationResult = NonNullable<Awaited<ReturnType<typeof rateFixedLoopReservation>>>
+    export type RateFixedLoopReservationMutationBody = BodyType<RateTripBody>
+    export type RateFixedLoopReservationMutationError = ErrorType<void>
+
+    /**
+ * @summary Rate a completed e-jeep reservation
+ */
+export const useRateFixedLoopReservation = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rateFixedLoopReservation>>, TError,{id: number;data: BodyType<RateTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof rateFixedLoopReservation>>,
+        TError,
+        {id: number;data: BodyType<RateTripBody>},
+        TContext
+      > => {
+      return useMutation(getRateFixedLoopReservationMutationOptions(options));
     }
 
 export const getRegisterNotificationDeviceUrl = () => {
