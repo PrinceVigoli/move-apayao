@@ -113,6 +113,16 @@ router.get("/fixed-loop/operator/runs", requireAuth, requireRole("driver", "admi
   res.json({ service: { id: row.service.id, name: row.service.name, unitLabel: row.service.unitLabel, enabled: row.service.enabled }, runs: departures.map(runResponse) });
 }));
 
+// Read-only history for the admin dashboard: any Manila service date, no run creation.
+router.get("/admin/fixed-loop/runs", requireAuth, requireRole("admin"), safe(async (req, res) => {
+  const date = typeof req.query.date === "string" ? req.query.date : manilaDate();
+  if (!/^d{4}-d{2}-d{2}$/.test(date) || Number.isNaN(new Date(`${date}T00:00:00Z`).getTime())) throw new FixedLoopError(400, "Choose a valid date.");
+  const row = await loadService();
+  if (!row) { res.json({ runs: [] }); return; }
+  const departures = await db.select().from(runs).where(and(eq(runs.serviceId, row.service.id), eq(runs.serviceDate, date))).orderBy(asc(runs.departureAt));
+  res.json({ runs: departures.map(runResponse) });
+}));
+
 router.get("/fixed-loop/runs/:id/manifest", requireAuth, requireRole("driver", "admin"), safe(async (req, res) => {
   const run = await getRun(idParam(req.params.id));
   await requireOperator(req.user, run);

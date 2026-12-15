@@ -2219,6 +2219,36 @@ export const CancelFixedLoopReservationResponse = zod.object({
 })
 
 
+/**
+ * @summary Fixed-loop runs for any service date, read-only (admin only)
+ */
+export const ListAdminFixedLoopRunsQueryParams = zod.object({
+  "date": zod.date()
+})
+
+export const ListAdminFixedLoopRunsResponse = zod.object({
+  "runs": zod.array(zod.object({
+  "id": zod.number(),
+  "serviceDate": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "unitLabel": zod.string(),
+  "departureAt": zod.coerce.date(),
+  "arrivalAt": zod.coerce.date(),
+  "stops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
+  "currentStopIndex": zod.number(),
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
+}))
+})
+
+
 export const ListFixedLoopOperatorRunsQueryParams = zod.object({
   "date": zod.date().optional()
 })

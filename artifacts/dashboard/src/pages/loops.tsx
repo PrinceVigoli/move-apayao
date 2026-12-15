@@ -7,7 +7,8 @@ import {
   useCreateLoopRoute,
   useGetLoopRoute,
   useListDriverApplications,
-  useListFixedLoopOperatorRuns,
+  useListAdminFixedLoopRuns,
+  getListAdminFixedLoopRunsQueryKey,
   useListLoopDriverAssignments,
   useListLoopRoutes,
   useUnassignLoopDriver,
@@ -70,9 +71,9 @@ export default function Loops() {
   })
   const driverApplications = useListDriverApplications()
   const [runDate, setRunDate] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" }))
-  const operatorRuns = useListFixedLoopOperatorRuns(
+  const operatorRuns = useListAdminFixedLoopRuns(
     { date: runDate },
-    { query: { queryKey: ["list-fixed-loop-operator-runs", runDate], enabled: runDate !== "" } },
+    { query: { queryKey: getListAdminFixedLoopRunsQueryKey({ date: runDate }), enabled: runDate !== "" } },
   )
   const assignDriver = useAssignLoopDriver()
   const unassignDriver = useUnassignLoopDriver()
@@ -333,6 +334,11 @@ export default function Loops() {
         <CardContent className="space-y-4">
           {operatorRuns.isLoading ? (
             <Skeleton className="h-24 w-full" />
+          ) : operatorRuns.isError ? (
+            <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-center">
+              <p className="font-semibold text-destructive">Could not load runs for this date.</p>
+              <Button variant="outline" className="mt-3" onClick={() => operatorRuns.refetch()}>Try again</Button>
+            </div>
           ) : runList.length === 0 ? (
             <div className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
               No runs on this date.

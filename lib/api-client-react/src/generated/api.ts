@@ -90,6 +90,7 @@ import type {
   IngestGpsLocation202,
   InternalRunbooksResponse,
   ListAccountDeletionRequestsParams,
+  ListAdminFixedLoopRunsParams,
   ListFeedbackParams,
   ListFeedbackResponse,
   ListFixedLoopOperatorRunsParams,
@@ -4915,6 +4916,90 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       > => {
       return useMutation(getCancelFixedLoopReservationMutationOptions(options));
     }
+
+export const getListAdminFixedLoopRunsUrl = (params: ListAdminFixedLoopRunsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/fixed-loop/runs?${stringifiedParams}` : `/api/admin/fixed-loop/runs`
+}
+
+/**
+ * @summary Fixed-loop runs for any service date, read-only (admin only)
+ */
+export const listAdminFixedLoopRuns = async (params: ListAdminFixedLoopRunsParams, options?: RequestInit): Promise<FixedLoopRunsResponse> => {
+
+  return customFetch<FixedLoopRunsResponse>(getListAdminFixedLoopRunsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAdminFixedLoopRunsQueryKey = (params?: ListAdminFixedLoopRunsParams,) => {
+    return [
+    `/api/admin/fixed-loop/runs`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListAdminFixedLoopRunsQueryOptions = <TData = Awaited<ReturnType<typeof listAdminFixedLoopRuns>>, TError = ErrorType<void>>(params: ListAdminFixedLoopRunsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminFixedLoopRuns>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAdminFixedLoopRunsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminFixedLoopRuns>>> = ({ signal }) => listAdminFixedLoopRuns(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAdminFixedLoopRuns>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListAdminFixedLoopRunsQueryResult = NonNullable<Awaited<ReturnType<typeof listAdminFixedLoopRuns>>>
+export type ListAdminFixedLoopRunsQueryError = ErrorType<void>
+
+
+/**
+ * @summary Fixed-loop runs for any service date, read-only (admin only)
+ */
+
+export function useListAdminFixedLoopRuns<TData = Awaited<ReturnType<typeof listAdminFixedLoopRuns>>, TError = ErrorType<void>>(
+ params: ListAdminFixedLoopRunsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminFixedLoopRuns>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListAdminFixedLoopRunsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getListFixedLoopOperatorRunsUrl = (params?: ListFixedLoopOperatorRunsParams,) => {
   const normalizedParams = new URLSearchParams();

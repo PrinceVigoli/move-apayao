@@ -1950,6 +1950,10 @@ limit?: number;
 offset?: number;
 };
 
+export type ListAdminFixedLoopRunsParams = {
+date: string;
+};
+
 export type ListFixedLoopOperatorRunsParams = {
 date?: string;
 };

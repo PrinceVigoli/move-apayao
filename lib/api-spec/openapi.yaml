@@ -1544,6 +1544,34 @@ paths:
           description: Access denied
         '409':
           description: Availability or run state changed
+  /admin/fixed-loop/runs:
+    get:
+      security:
+        - bearerAuth: []
+      tags:
+        - fixed-loop
+      operationId: listAdminFixedLoopRuns
+      summary: Fixed-loop runs for any service date, read-only (admin only)
+      parameters:
+        - name: date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: FixedLoopRunsResponse
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopRunsResponse'
+        '400':
+          description: Invalid date
+        '401':
+          description: Sign-in required
+        '403':
+          description: Access denied
   /fixed-loop/operator/runs:
     get:
       security:
