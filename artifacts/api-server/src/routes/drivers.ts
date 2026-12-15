@@ -1,7 +1,8 @@
 import { Router, type IRouter } from "express";
-import { eq, and, inArray, desc, gte, gt, lte, isNull } from "drizzle-orm";
+import { eq, and, inArray, desc, gte, gt, lte, isNull, or, sql } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
+  fixedLoopRunsTable,
   auditLogsTable,
   driverProfilesTable,
   usersTable,
@@ -23,6 +24,12 @@ import { markDriverAvailable, markDriverUnavailable, setDriverShift } from "../l
 import { getEligibleDriverProfiles } from "../lib/driver-eligibility";
 import { REQUESTED_CLASSES, SERVICE_CLASSES, allowedClassesFor, type ServiceClass } from "../lib/service-class";
 import { logger } from "../lib/logger";
+import {
+  classifyPoint,
+  runsForCaptures,
+  tripForCapture,
+} from "../lib/location-batch";
+import { recordRunDistance, recordTripDistance } from "../lib/trail-distance-db";
 import { revokeAllUserSessions } from "../lib/tokens";
 import { sendPushToUser } from "../lib/push";
 import { sendDriverApplicationDecisionEmail } from "../lib/mailer";
@@ -85,6 +92,35 @@ const UpdateLocationBody = z.object({
   isMocked: z.boolean().optional(),
 });
 
+/**
+ * The driver's trips whose capture window overlaps [from, to]: started (or
+ * accepted) at or before `to`, and still active or completed at or after
+ * `from`. One query serves a whole batch.
+ */
+async function loadCaptureTrips(driverId: string, from: Date, to: Date) {
+  const windowStart = sql`coalesce(${tripsTable.startedAt}, ${tripsTable.acceptedAt})`;
+  return db
+    .select({
+      id: tripsTable.id,
+      status: tripsTable.status,
+      acceptedAt: tripsTable.acceptedAt,
+      startedAt: tripsTable.startedAt,
+      completedAt: tripsTable.completedAt,
+    })
+    .from(tripsTable)
+    .where(
+      and(
+        eq(tripsTable.driverId, driverId),
+        // Cancelled trips never count; they have no completed_at and would
+        // otherwise look active forever.
+        inArray(tripsTable.status, ["accepted", "arrived", "in_progress", "completed"]),
+        sql`${windowStart} is not null`,
+        sql`${windowStart} <= ${to}`,
+        or(isNull(tripsTable.completedAt), gte(tripsTable.completedAt, from)),
+      ),
+    );
+}
+
 async function safeStoreGisPoint(
   driverId: string,
   point: z.infer<typeof UpdateLocationBody>,
@@ -101,17 +137,6 @@ async function safeStoreGisPoint(
         logger.warn({ err, driverId }, "GIS sampling throttle unavailable; storing sample");
       }
     }
-    const [activeTrip] = await db
-      .select({ id: tripsTable.id })
-      .from(tripsTable)
-      .where(
-        and(
-          eq(tripsTable.driverId, driverId),
-          inArray(tripsTable.status, ["matched", "accepted", "arrived", "in_progress"]),
-        ),
-      )
-      .limit(1);
-
     const suppliedTime = point.capturedAt ? new Date(point.capturedAt) : new Date();
     if (suppliedTime.getTime() < Date.now() - 24 * 60 * 60 * 1000) {
       logger.warn({ driverId, capturedAt: suppliedTime }, "Discarded stale GIS location sample");
@@ -120,11 +145,15 @@ async function safeStoreGisPoint(
     const capturedAt =
       suppliedTime.getTime() <= Date.now() + 5 * 60 * 1000 ? suppliedTime : new Date();
 
+    const now = new Date();
+    const trips = await loadCaptureTrips(driverId, capturedAt, capturedAt);
+    const linkedTrip = tripForCapture(trips, capturedAt, now);
+
     await db
       .insert(driverLocationPointsTable)
       .values({
         driverId,
-        tripId: activeTrip?.id,
+        tripId: linkedTrip?.id,
         capturedAt,
         // PostGIS uses x=longitude and y=latitude.
         position: { x: point.lon, y: point.lat },
@@ -172,12 +201,7 @@ router.put(
     // discoverable there; a busy driver's ping must not re-add them (and
     // actively removes them if they're somehow still present), otherwise
     // they'd be matchable to a second trip while already driving one.
-    const dispatchEligible = profile?.isAvailable
-      ? (await getEligibleDriverProfiles([driverId])).length > 0
-      : false;
-    const geoUpdate = dispatchEligible
-      ? safeUpdateDriverGeo(driverId, lat, lon)
-      : safeRemoveDriverGeo(driverId);
+    const geoUpdate = applyDispatchGeo(driverId, lat, lon, profile?.isAvailable);
 
     await Promise.all([
       geoUpdate,
@@ -188,6 +212,179 @@ router.put(
     res.json({ ok: true });
   },
 );
+
+/** Adds an available, dispatch-eligible driver to the geo index; removes anyone else. */
+async function applyDispatchGeo(
+  driverId: string,
+  lat: number,
+  lon: number,
+  isAvailable: boolean | undefined,
+): Promise<void> {
+  const dispatchEligible = isAvailable
+    ? (await getEligibleDriverProfiles([driverId])).length > 0
+    : false;
+  await (dispatchEligible
+    ? safeUpdateDriverGeo(driverId, lat, lon)
+    : safeRemoveDriverGeo(driverId));
+}
+
+const BatchLocationPoint = UpdateLocationBody.extend({
+  capturedAt: z.string().datetime(),
+  devicePointId: z.string().trim().min(8).max(160),
+});
+const BatchLocationsBody = z.object({
+  points: z.array(BatchLocationPoint).min(1).max(200),
+});
+
+const LIVE_POSITION_MAX_AGE_MS = 2 * 60 * 1000;
+
+/**
+ * POST /api/drivers/locations/batch
+ * Uploads GPS points the phone queued while offline. Each point is linked to
+ * the trip active when it was captured; finished trips/runs are re-measured.
+ */
+router.post(
+  "/drivers/locations/batch",
+  requireAuth,
+  requireRole("driver"),
+  async (req, res): Promise<void> => {
+    const authReq = req as AuthenticatedRequest;
+    const parsed = BatchLocationsBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+    const driverId = authReq.user.id;
+    const now = new Date();
+
+    const accepted: { point: (typeof parsed.data.points)[number]; capturedAt: Date }[] = [];
+    let discarded = 0;
+    for (const point of parsed.data.points) {
+      const capturedAt = new Date(point.capturedAt);
+      if (classifyPoint(capturedAt, now) === "ok") accepted.push({ point, capturedAt });
+      else discarded += 1;
+    }
+
+    let stored = 0;
+    let duplicates = 0;
+    const touchedTripIds = new Set<number>();
+    const storedCaptures: Date[] = [];
+
+    if (accepted.length > 0) {
+      try {
+        const times = accepted.map((a) => a.capturedAt.getTime());
+        const minAt = new Date(Math.min(...times));
+        const maxAt = new Date(Math.max(...times));
+        const trips = await loadCaptureTrips(driverId, minAt, maxAt);
+        const statusById = new Map(trips.map((t) => [t.id, t.status]));
+
+        const values = accepted.map(({ point, capturedAt }) => ({
+          driverId,
+          tripId: tripForCapture(trips, capturedAt, now)?.id ?? null,
+          capturedAt,
+          position: { x: point.lon, y: point.lat },
+          accuracyM: point.accuracyM,
+          speedMps: point.speedMps,
+          headingDegrees: point.headingDegrees,
+          devicePointId: point.devicePointId,
+          source: "driver_app_queue",
+          isMocked: point.isMocked ?? false,
+        }));
+        const inserted = await db
+          .insert(driverLocationPointsTable)
+          .values(values)
+          .onConflictDoNothing()
+          .returning({
+            tripId: driverLocationPointsTable.tripId,
+            capturedAt: driverLocationPointsTable.capturedAt,
+          });
+        stored = inserted.length;
+        duplicates = accepted.length - stored;
+        for (const row of inserted) {
+          storedCaptures.push(row.capturedAt);
+          if (row.tripId !== null && statusById.get(row.tripId) === "completed") {
+            touchedTripIds.add(row.tripId);
+          }
+        }
+      } catch (err) {
+        logger.error({ err, driverId }, "Batch location insert failed");
+        res.status(500).json({ error: "Could not store location points" });
+        return;
+      }
+
+      await updateLivePositionFromBatch(driverId, accepted, now);
+    }
+
+    res.json({ stored, duplicates, discarded });
+
+    if (storedCaptures.length > 0) {
+      void remeasureAfterBatch(driverId, storedCaptures, touchedTripIds);
+    }
+  },
+);
+
+/** Moves the live position only when the batch's newest point is newer and under 2 minutes old. */
+async function updateLivePositionFromBatch(
+  driverId: string,
+  accepted: { point: { lat: number; lon: number }; capturedAt: Date }[],
+  now: Date,
+): Promise<void> {
+  try {
+    const newest = accepted.reduce((a, b) => (b.capturedAt > a.capturedAt ? b : a));
+    if (now.getTime() - newest.capturedAt.getTime() >= LIVE_POSITION_MAX_AGE_MS) return;
+    const [current] = await db
+      .select({ lastLocationAt: driverProfilesTable.lastLocationAt })
+      .from(driverProfilesTable)
+      .where(eq(driverProfilesTable.userId, driverId));
+    if (current?.lastLocationAt && newest.capturedAt <= current.lastLocationAt) return;
+
+    const { lat, lon } = newest.point;
+    const [profile] = await db
+      .update(driverProfilesTable)
+      .set({ currentLat: lat, currentLon: lon, lastLocationAt: newest.capturedAt, updatedAt: new Date() })
+      .where(eq(driverProfilesTable.userId, driverId))
+      .returning({ isAvailable: driverProfilesTable.isAvailable });
+    await Promise.all([
+      applyDispatchGeo(driverId, lat, lon, profile?.isAvailable),
+      safePublishDriverLocation(driverId, lat, lon),
+    ]);
+  } catch (err) {
+    logger.warn({ err, driverId }, "Batch live position update failed (non-fatal)");
+  }
+}
+
+/** Re-measures each finished trip/run that received points, once per batch. */
+async function remeasureAfterBatch(
+  driverId: string,
+  captures: Date[],
+  tripIds: Set<number>,
+): Promise<void> {
+  try {
+    const times = captures.map((c) => c.getTime());
+    const from = new Date(Math.min(...times));
+    const to = new Date(Math.max(...times));
+    const runs = await db
+      .select({
+        id: fixedLoopRunsTable.id,
+        status: fixedLoopRunsTable.status,
+        startedAt: fixedLoopRunsTable.startedAt,
+        endedAt: fixedLoopRunsTable.endedAt,
+      })
+      .from(fixedLoopRunsTable)
+      .where(
+        and(
+          eq(fixedLoopRunsTable.driverId, driverId),
+          eq(fixedLoopRunsTable.status, "completed"),
+          lte(fixedLoopRunsTable.startedAt, to),
+          gte(fixedLoopRunsTable.endedAt, from),
+        ),
+      );
+    for (const tripId of tripIds) void recordTripDistance(tripId);
+    for (const runId of runsForCaptures(runs, captures)) void recordRunDistance(runId);
+  } catch (err) {
+    logger.warn({ err, driverId }, "Could not queue distance re-measure after batch");
+  }
+}
 
 /**
  * GET /api/drivers/nearby?lat=&lon=&radius=5

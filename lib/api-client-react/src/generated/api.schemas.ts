@@ -563,6 +563,22 @@ export interface UpdateLocationBody {
   isMocked?: boolean;
 }
 
+export type DriverLocationBatchPoint = UpdateLocationBody & { [key: string]: unknown } & Required<Pick<UpdateLocationBody & { [key: string]: unknown }, 'capturedAt' | 'devicePointId'>>;
+
+export interface DriverLocationBatchBody {
+  /**
+     * @minItems 1
+     * @maxItems 200
+     */
+  points: DriverLocationBatchPoint[];
+}
+
+export interface DriverLocationBatchResult {
+  stored: number;
+  duplicates: number;
+  discarded: number;
+}
+
 export interface GisOverview {
   totalPoints: number;
   points24h: number;

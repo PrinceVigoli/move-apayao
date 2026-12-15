@@ -385,6 +385,35 @@ export const UpdateDriverLocationResponse = zod.object({
 
 
 /**
+ * @summary Upload queued driver GPS points (driver only, shared by both driver apps)
+ */
+export const uploadDriverLocationBatchBodyPointsMax = 200;
+
+
+
+export const UploadDriverLocationBatchBody = zod.object({
+  "points": zod.array(zod.object({
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "capturedAt": zod.coerce.date(),
+  "accuracyM": zod.number().nullish(),
+  "speedMps": zod.number().nullish(),
+  "headingDegrees": zod.number().nullish(),
+  "devicePointId": zod.string(),
+  "isMocked": zod.boolean().optional()
+}).and(zod.object({
+
+}).passthrough())).min(1).max(uploadDriverLocationBatchBodyPointsMax)
+})
+
+export const UploadDriverLocationBatchResponse = zod.object({
+  "stored": zod.number(),
+  "duplicates": zod.number(),
+  "discarded": zod.number()
+})
+
+
+/**
  * @summary Get privileged GIS collection and candidate statistics
  */
 export const getGisOverviewResponseQualityScoreMin = 0;

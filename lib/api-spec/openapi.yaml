@@ -426,6 +426,28 @@ paths:
               schema:
                 $ref: "#/components/schemas/OkResponse"
 
+  /drivers/locations/batch:
+    post:
+      operationId: uploadDriverLocationBatch
+      tags: [drivers]
+      summary: Upload queued driver GPS points (driver only, shared by both driver apps)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DriverLocationBatchBody"
+      responses:
+        "200":
+          description: Batch processed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DriverLocationBatchResult"
+        "400":
+          description: Invalid batch
+
   /admin/gis/overview:
     get:
       operationId: getGisOverview
@@ -3534,6 +3556,31 @@ components:
         isMocked:
           type: boolean
       required: [lat, lon]
+
+    DriverLocationBatchPoint:
+      allOf:
+        - $ref: "#/components/schemas/UpdateLocationBody"
+        - type: object
+          required: [capturedAt, devicePointId]
+
+    DriverLocationBatchBody:
+      type: object
+      properties:
+        points:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/DriverLocationBatchPoint"
+      required: [points]
+
+    DriverLocationBatchResult:
+      type: object
+      properties:
+        stored: { type: integer }
+        duplicates: { type: integer }
+        discarded: { type: integer }
+      required: [stored, duplicates, discarded]
 
     GisOverview:
       type: object

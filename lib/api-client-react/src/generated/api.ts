@@ -56,6 +56,8 @@ import type {
   DriverApprovalBody,
   DriverApprovalResponse,
   DriverChargingStation,
+  DriverLocationBatchBody,
+  DriverLocationBatchResult,
   DriverProfileResponse,
   DriverServiceClassBody,
   DriverServiceClassResponse,
@@ -1431,6 +1433,76 @@ export const useUpdateDriverLocation = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getUpdateDriverLocationMutationOptions(options));
+    }
+
+export const getUploadDriverLocationBatchUrl = () => {
+
+
+
+
+  return `/api/drivers/locations/batch`
+}
+
+/**
+ * @summary Upload queued driver GPS points (driver only, shared by both driver apps)
+ */
+export const uploadDriverLocationBatch = async (driverLocationBatchBody: DriverLocationBatchBody, options?: RequestInit): Promise<DriverLocationBatchResult> => {
+
+  return customFetch<DriverLocationBatchResult>(getUploadDriverLocationBatchUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(driverLocationBatchBody)
+  }
+);}
+
+
+
+
+export const getUploadDriverLocationBatchMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof uploadDriverLocationBatch>>, TError,{data: BodyType<DriverLocationBatchBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof uploadDriverLocationBatch>>, TError,{data: BodyType<DriverLocationBatchBody>}, TContext> => {
+
+const mutationKey = ['uploadDriverLocationBatch'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof uploadDriverLocationBatch>>, {data: BodyType<DriverLocationBatchBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  uploadDriverLocationBatch(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UploadDriverLocationBatchMutationResult = NonNullable<Awaited<ReturnType<typeof uploadDriverLocationBatch>>>
+    export type UploadDriverLocationBatchMutationBody = BodyType<DriverLocationBatchBody>
+    export type UploadDriverLocationBatchMutationError = ErrorType<void>
+
+    /**
+ * @summary Upload queued driver GPS points (driver only, shared by both driver apps)
+ */
+export const useUploadDriverLocationBatch = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof uploadDriverLocationBatch>>, TError,{data: BodyType<DriverLocationBatchBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof uploadDriverLocationBatch>>,
+        TError,
+        {data: BodyType<DriverLocationBatchBody>},
+        TContext
+      > => {
+      return useMutation(getUploadDriverLocationBatchMutationOptions(options));
     }
 
 export const getGetGisOverviewUrl = () => {
