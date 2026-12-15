@@ -939,3 +939,99 @@ These constraints are added for tasks 28–29:
 - [ ] Step 1: Implement the page, the Analytics card and the Reports entry.
 - [ ] Step 2: Run the dashboard typecheck and build. Expected: exit 0.
 - [ ] Step 3: Commit with the message "feat(dashboard): environmental factors and impact card".
+
+---
+
+## Part 13: Driver wellness monitoring with Garmin (added 2026-12-15, user: "also add the driver wellness check", chose "Garmin watch monitoring")
+
+Spec (authority): `docs/superpowers/specs/2026-12-14-driver-wellness-design.md`, copied into this branch. Read it for the "Decided by the project owner" and "Builder's calls" sections, which are binding here.
+
+Summary of the binding points:
+- **No action:** monitoring only. The system never shows alerts, prompts, blocks or verdict wording. Dashboard colours are neutral.
+- **Who:** e-jeep drivers only, so only the E-Jeep Driver app variant. They must opt in with consent, and can opt out, which deletes their data.
+- **Feature switch:** off by default, and only a superadmin can change it. While it is off:
+  - new summaries are rejected (202 ignored);
+  - nothing is shown to admins or drivers;
+  - consents and watch links are kept;
+  - 30-day deletion keeps running.
+- **Wellness access:** a separate per-account permission that a superadmin grants. It is not automatic for every admin.
+- **Logging and retention:** every admin read is written to the audit log. Summaries are kept for 30 days. There are no exports in v1, so wellness data never appears in the Part 9 reports.
+- **Watch:**
+  - A Forerunner 55 runs a Connect IQ app.
+  - A background service runs every 5 minutes and sends a summary: avg, min and max bpm and the sample count for the window.
+  - Plausibility rules: 30–220 bpm, window ≤ 10 min, not in the future.
+  - Only while the driver is online and consented. Missed summaries are not backed up.
+
+Constraints for tasks 30–33:
+- **Settings and permissions:**
+  - A new table `system_settings` (`key` text primary key, `value` jsonb, `updated_by`, `updated_at`) with the key `wellness_monitoring_enabled`. It defaults to false when the row is absent.
+  - `GET /admin/settings/wellness` is for admins with wellness access or superadmins. `PUT` is superadmin-only and writes the audit action `settings.wellness_toggled`.
+  - A new column `users.can_view_wellness` (boolean, default false). Superadmins can always view.
+  - `PATCH /admin/users/:id/wellness-access` (superadmin-only, audited) sets the column. It works on admin and superadmin accounts only.
+- **Shift:** `driver_profiles.shift_started_at` is set when the driver goes online and cleared when they go offline.
+  - "Since last break" is the time since the last gap of at least 15 minutes with no run in status `on_route`.
+  - Put this in the pure helper `lib/wellness.ts` as `drivingTimes(shiftStartedAt, runIntervals, now)`, with tests. Also put `isPlausibleSummary` there.
+- **Consent:** table `wellness_consents` (`driver_id` primary key, `consented_at`, `withdrawn_at`, `consent_version`).
+  - Consent text version: `WELLNESS_CONSENT_VERSION = "2026-12-15"`. The text is the spec's consent note, and it is a draft for project and DOST review.
+  - `POST /drivers/me/wellness/consent` records consent.
+  - `DELETE /drivers/me/wellness` withdraws consent, deletes the driver's summaries, and revokes their watch devices.
+  - These are allowed for e-jeep drivers only (`requireDriverApp("ejeep-driver")` together with an ejeep class check).
+- **Watch linking:** per the spec's "Linking the watch" section.
+  - Table `wellness_pairings`: `id` uuid, `code` (6 characters, uppercase alphanumeric, no lookalike characters), `poll_secret_hash`, `expires_at` (+10 min), `driver_id` (null until linked), `device_id` (null), `created_at`.
+  - Table `wellness_devices`: `id` uuid, `driver_id`, `token_hash` (`lib/device-auth.ts` pattern), `created_at`, `revoked_at`. One active device per driver: issuing a new one revokes the old.
+  - **Flow:**
+    1. The watch calls `POST /wellness/pairings` (no auth, rate-limited) and gets back `{ pairingId, code, pollSecret, expiresAt }`.
+    2. The driver app calls `POST /drivers/me/wellness/link` with `{ code }`. This requires consent and links the driver.
+    3. The watch polls `GET /wellness/pairings/:id`, with header `x-poll-secret`, until it receives `{ deviceToken }`. The token is returned exactly once.
+- **Ingest:** `POST /wellness/summaries`, authenticated with `Authorization: Device <token>`, body `{ windowStart, windowEnd, avgBpm, minBpm, maxBpm, sampleCount }`.
+  - It returns 202 `{ stored: false, reason }` when the feature is off, there is no consent, the driver is offline, or the summary isn't plausible.
+  - A bad token returns 401.
+  - Accepted summaries go into the table `wellness_summaries`.
+- **Retention:** a daily cleanup deletes summaries older than 30 days, and expired pairings. Start it in `index.ts` like the other timers.
+- **Reads:**
+  - `GET /admin/wellness/drivers` returns the consented e-jeep drivers who are online now: latest summary, minutes since it arrived, the shift's summaries, and `drivingTimes`.
+  - `GET /admin/wellness/drivers/:id/history` returns the last 24 h.
+  - Both require wellness access and write the audit actions `wellness.viewed_list` and `wellness.viewed_driver`.
+  - `GET /drivers/me/wellness` returns the driver's own status (feature on or off, consented, linked) and their last 24 h.
+- **OpenAPI and codegen** cover everything except the watch-only endpoints. Those are documented too, but the generated hooks aren't used for them.
+- **Privacy notice:** add a section "Driver wellness (optional, e-jeep drivers)" to `@workspace/legal-content` privacy (Part 10). Cover what is collected, why, who sees it, the 30 days, and that it is optional. Task 21 runs earlier and includes this section, so no extra version bump is needed.
+- **E-Jeep Driver app:** Profile shows a "Driver wellness" row, only when the feature is on and the driver is ejeep. The screen has:
+  - the consent note with "Turn on wellness sharing";
+  - when consented but not linked: the steps (install MOVE Wellness on the watch, open it, type the code shown on the watch) and a code input;
+  - when linked: a "Sharing" status, the last 24 h as a simple list or line, and "Turn off and delete my wellness data" behind a confirm dialog.
+- **Dashboard:** a "Driver wellness" page at `/wellness`, visible only to accounts with wellness access, with nav icon `HeartPulse`.
+  - **Table:** name, latest avg bpm, the min–max of the last summary, "<n> min ago" (greyed when over 15), on shift, since last break, and a small line chart.
+  - Clicking a row shows the 24 h history.
+  - When the feature is off, the page shows "Driver wellness monitoring is turned off."
+  - A superadmin sees an on/off switch on the page, and the Users page has a "Wellness access" toggle for admin and superadmin accounts.
+- **Watch app:** new folder `artifacts/wellness-watch`, a Connect IQ project in Monkey C targeting the Forerunner 55 (`fr55`). Permissions: Background, SensorHistory, Communications.
+  - Screen: "MOVE Wellness", then "Sharing" / "Not linked", the pairing code while pairing, and the time the last summary was sent.
+  - The background service is registered every 5 minutes. It reads the last 5 minutes of `SensorHistory` heart rate, computes avg, min, max and count, and posts them with `Communications.makeWebRequest`.
+  - The API base URL comes from a build constant.
+  - A README covers how to generate a developer key, build with the Connect IQ SDK, and sideload over USB.
+  - **This task can't be compiled or run here**, because the SDK and watch aren't available. The implementer must say so plainly. Verification is the README plus a careful review. Device testing is a follow-up that needs the user's watch.
+
+### Task 30: Server — wellness settings, consent, pairing, ingest, retention and reads
+- [ ] Step 1: Write the tests:
+  - `isPlausibleSummary`: the bpm and window edges, a future window, `min > max`;
+  - `drivingTimes`: no runs, back-to-back legs, a 15-minute gap boundary;
+  - the pairing code alphabet and format.
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement the tables and migration (next free number), the endpoints, `shift_started_at` on the availability endpoint, the cleanup timer, OpenAPI and codegen.
+- [ ] Step 4: Run the api-server tests and typecheck, then `typecheck:libs`. Expected: pass.
+- [ ] Step 5: Commit with the message "feat(api): opt-in driver wellness monitoring (off by default)".
+
+### Task 31: E-Jeep Driver app — wellness screen
+- [ ] Step 1: Implement the Profile row and the screen with its consent, link, status and delete states.
+- [ ] Step 2: Run `typecheck:libs` and the driver typecheck. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(driver): wellness sharing screen".
+
+### Task 32: Dashboard — Driver wellness page and access controls
+- [ ] Step 1: Implement the page, the superadmin switch, and the Users page toggle. Use the chart library the Analytics page already uses.
+- [ ] Step 2: Run the dashboard typecheck and build. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(dashboard): driver wellness page".
+
+### Task 33: MOVE Wellness watch app (Connect IQ)
+- [ ] Step 1: Create `artifacts/wellness-watch` with the manifest, the app, the background service and the README, so it is not part of the pnpm workspace build.
+- [ ] Step 2: If the Connect IQ SDK isn't available, skip compiling and state that in the report.
+- [ ] Step 3: Commit with the message "feat(watch): MOVE Wellness Connect IQ app (untested on device)".
