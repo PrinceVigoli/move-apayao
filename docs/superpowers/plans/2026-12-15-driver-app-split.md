@@ -1293,3 +1293,64 @@ These constraints are added for tasks 43–45:
 - [ ] Step 1: Implement the global banner with polling, sound and title flash; the SOS incident detail with the trail map; and the type filter.
 - [ ] Step 2: Run the dashboard typecheck and build. Expected: exit 0.
 - [ ] Step 3: Commit with the message "feat(dashboard): SOS alerts".
+
+---
+
+## Part 18: Driver earnings breakdown (added 2026-12-15, user: "also add the driver earnings breakdown")
+
+**Today:** the Trike app's Earnings tab shows 30 days of daily totals (`GET /analytics/earnings`: trip count, total and average fare per day). Fares are cash. `trips.fare_amount` is computed from the trip's fare policy as `max(minimum, base + km × perKm + extraPassengers × extraPassenger)`. E-jeep reservations have **no fare** stored, and there is no commission, boundary or platform fee anywhere.
+
+**Scope:**
+- Show where each trike peso came from, and add week, month and custom periods.
+- E-jeep drivers get a work summary: runs, km and passengers. It shows no pesos, because no e-jeep fare exists.
+- Nothing invented: no commission, fees, payouts or wallet.
+
+Constraints for tasks 46–48:
+- **Pure breakdown:** `lib/earnings.ts` exports `fareBreakdown(trip, policy)`.
+  - Return shape: `{ base, distance, extraPassengers, minimumTopUp, total }`.
+  - `minimumTopUp` = `max(0, minimum − (base + distance + extra))`.
+  - The parts must add up to `trip.fare_amount`. If they differ by more than ₱0.01, because the policy changed or the fare was entered by hand, return `{ ..., unexplained: fare − sum }`. Never silently rescale.
+  - It uses the trip's own `fare_policy_id` policy row. If the trip has none, everything goes into `unexplained`.
+  - Amounts are pesos, rounded to 2 decimals only for display.
+- **`GET /drivers/me/earnings?period=today|week|month|custom&from&to`** (days in Manila; a week runs Monday to Sunday). It returns:
+  - `{ period: { from, to }, totals: { trips, fare, base, distance, extraPassengers, minimumTopUp, unexplained, km, passengers, onlineMinutes }, byDay: [{ date, trips, fare, km }], trips: [{ id, completedAt, pickupLabel, dropoffLabel, km, passengers, fare, breakdown }] }`, newest first, at most 200 trips.
+  - `onlineMinutes` is summed from the driver's availability sessions if they are recorded. If they aren't, it returns null and the app hides the field: don't add tracking just for this.
+  - Cancelled trips are excluded. Fares are shown as "cash collected".
+  - It is for Trike drivers in both trike classes.
+- **`GET /drivers/me/work-summary?period=...`** (E-Jeep app): `{ runs, km, passengers (completed reservations + walk-on counts if stored), activeMinutes, byDay }`.
+- **Admin view:** `GET /admin/drivers/:id/earnings` returns the same response. It uses `requireAdminScope()` from Part 14, so a municipal admin sees only their own town's drivers. The dashboard driver detail gets an "Earnings" tab with the period picker, the totals and the trips list.
+- **Trike app Earnings tab:**
+  - Period chips: Today / This week / This month / Custom. Custom uses a date-range picker and is limited to 92 days.
+  - A big total ("Cash collected").
+  - A stacked bar or simple rows: Base fare, Distance, Extra passengers, Minimum fare top-up, and "Other" (only if `unexplained` ≠ 0).
+  - Stats: trips, km and passengers, plus "hours online" when available.
+  - The daily list, then the trip list. Tapping a trip shows its breakdown lines.
+  - Footnote: "Fares are paid in cash to you. MOVE Apayao does not take a cut." This must be confirmed by the project; flag it in the report and the ledger.
+  - It keeps working offline from the persisted cache (Part 7). Add the query key to the allowlist.
+- **E-Jeep app:**
+  - A "My work" card on Runs, or in Profile, showing the work summary with the same period chips.
+  - Don't add an Earnings tab; the E-Jeep tabs stay as they are.
+- **The old `/analytics/earnings` stays** for older app builds.
+
+### Task 46: Server — earnings breakdown and work summary endpoints
+- [ ] Step 1: Write the tests for `fareBreakdown`:
+  - a normal trip;
+  - a trip that hits the minimum;
+  - extra passengers;
+  - a mismatch giving `unexplained`;
+  - a missing policy;
+  - the period helper's Manila week and month bounds.
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement the endpoints, the admin variant, and OpenAPI with codegen.
+- [ ] Step 4: Run the api-server tests and typecheck, then `typecheck:libs`. Expected: pass.
+- [ ] Step 5: Commit with the message "feat(api): driver earnings breakdown".
+
+### Task 47: Driver apps — Trike earnings breakdown and E-Jeep work summary
+- [ ] Step 1: Implement the screens above, plus the cache allowlist entry.
+- [ ] Step 2: Run `typecheck:libs` and the driver typecheck. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(driver): earnings breakdown".
+
+### Task 48: Dashboard — driver earnings tab
+- [ ] Step 1: Implement the Earnings tab on the driver detail.
+- [ ] Step 2: Run the dashboard typecheck and build. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(dashboard): driver earnings tab".
