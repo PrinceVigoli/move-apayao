@@ -1354,3 +1354,41 @@ Constraints for tasks 46–48:
 - [ ] Step 1: Implement the Earnings tab on the driver detail.
 - [ ] Step 2: Run the dashboard typecheck and build. Expected: exit 0.
 - [ ] Step 3: Commit with the message "feat(dashboard): driver earnings tab".
+
+---
+
+## Part 19: Driver trip history export (added 2026-12-15, user: "also add the driver trip history export")
+
+Why: drivers need their own records, such as proof of income for loans or their association, or for their own bookkeeping. This applies to both apps and covers the driver's own data only.
+
+Constraints for tasks 49–50:
+- **Server:** `GET /drivers/me/trips/export?from&to&format=pdf|xlsx`
+  - Dates are Manila days. The range is at most 366 days. `from` must not be in the future.
+  - It reuses the Part 9 report builders (exceljs / pdfkit helpers) and Part 18's `fareBreakdown`.
+  - Trike drivers get one row per completed trip:
+    - date and time completed, pickup and dropoff labels, km, passengers, fare (cash), base, distance, extra passengers and minimum top-up;
+    - their rating of that trip, if any;
+    - **no passenger name, phone or id.**
+  - E-Jeep drivers get one row per completed run: date, loop name, start and end time, km, and passengers (completed reservations).
+  - **Header:** "MOVE Apayao — Trip history", the driver's full name, plate, period, and generated-at time (Manila).
+  - **Footer totals:** trips or runs, km, passengers, and fare total (trike only).
+  - **PDF wording:** the footer of every PDF says "Generated from MOVE Apayao records. Fares are recorded as collected in cash." This is not an official receipt; don't style it as an official document or add seals.
+  - **Response:** `Content-Disposition` with filename `move-trips-<yyyymmdd>-<yyyymmdd>.<ext>`. A period with no trips still returns a file showing "No trips in this period".
+  - **Limits and audit:** rate limit of 10 exports per hour per driver, and the audit action `driver.trips_exported` with period and format.
+- **Driver apps (both variants):**
+  - The Trips screen (Trike) and the My work card (E-Jeep) get an "Export" button. It opens a sheet with a period (This month / Last month / This year / Custom, limited to 366 days), a format (PDF / Excel) and "Download".
+  - The file is downloaded with the auth header into the cache directory (`expo-file-system`), then opened in the OS share sheet (`expo-sharing`). Install each with `npx expo install` if missing.
+  - Errors: if offline, show "You're offline. Connect to download your trip history." A 429 shows "Too many downloads. Try again later."
+- **Dashboard:** none. Admins already have the Part 9 reports. The admin driver Earnings tab (Part 18) gets an "Export this driver's trips" button that calls `GET /admin/drivers/:id/trips/export`, which returns the same file. It uses `requireAdminScope()`, so municipal admins get their own town only. It is audited.
+
+### Task 49: Server — trip history export
+- [ ] Step 1: Write the tests for the pure row builders: trike rows include no passenger identifiers; the totals; the empty period; the 366-day range check.
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement both endpoints, the rate limit, the audit, and OpenAPI with codegen.
+- [ ] Step 4: Run the api-server tests and typecheck, then `typecheck:libs`. Expected: pass.
+- [ ] Step 5: Commit with the message "feat(api): driver trip history export".
+
+### Task 50: Driver apps and dashboard — export button
+- [ ] Step 1: Implement the driver export sheet with download and share (both variants), and the dashboard button.
+- [ ] Step 2: Run `typecheck:libs`, the driver typecheck, and the dashboard typecheck and build. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(driver): export trip history".
