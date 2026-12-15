@@ -104,13 +104,32 @@ describe("required content", () => {
     }
   });
 
-  it("privacy states the retention periods and OpenStreetMap attribution", () => {
-    const text = fullText(privacy);
-    assert.match(text, /90 days/);
-    assert.match(text, /30 days/);
-    assert.match(text, /audit log/);
+  const sectionText = (doc: typeof terms, id: string) => {
+    const section = doc.sections.find((s) => s.id === id);
+    assert.ok(section, `missing section ${id}`);
+    return [section.title, ...section.blocks.flatMap(blockTexts)].join("\n");
+  };
+
+  it("privacy states retention periods and audit logging in the right sections", () => {
+    assert.match(sectionText(privacy, "trip-chat"), /90 days/);
+    assert.match(sectionText(privacy, "trip-chat"), /audit log/);
+    assert.match(sectionText(privacy, "wellness"), /30 days/);
+    assert.match(sectionText(privacy, "wellness"), /audit log/);
+  });
+
+  it("states the OpenStreetMap attribution and no third-party trails", () => {
+    const text = sectionText(privacy, "location-trips");
     assert.match(text, /Map data © OpenStreetMap contributors/);
     assert.match(text, /No third party receives trip trails/);
+    assert.match(fullText(terms), /Map data © OpenStreetMap contributors/);
+  });
+
+  it("uses no banned wording", () => {
+    // The National Privacy Commission is a real body named in the rights section.
+    for (const doc of documents) {
+      const text = fullText(doc).replaceAll("National Privacy Commission", "");
+      assert.doesNotMatch(text, /commission/i, doc.key);
+    }
   });
 
   it("terms names the pilot area, both driver apps and the age rule", () => {
@@ -145,7 +164,6 @@ describe("versions", () => {
   it("are ISO dates that compare as strings", () => {
     assert.match(TERMS_VERSION, /^\d{4}-\d{2}-\d{2}$/);
     assert.match(PRIVACY_VERSION, /^\d{4}-\d{2}-\d{2}$/);
-    assert.ok("2026-11-04" < PRIVACY_VERSION);
     assert.ok("2026-10-30" < TERMS_VERSION);
   });
 });

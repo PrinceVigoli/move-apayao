@@ -60,11 +60,11 @@ export const privacy: LegalDocument = {
       blocks: [
         {
           type: "p",
-          text: "While a driver is online or on a trip, the driver app reports the phone’s location. After a trip, the driver’s GPS trail is matched to the road network on MOVE Apayao’s own server, which uses OpenStreetMap data. This is done to draw the route taken and to check distance. No third party receives trip trails for this purpose.",
+          text: "While a driver is online or on a trip, the driver app reports the phone’s location. After a trip, the driver’s GPS trail is matched to the road network on MOVE Apayao’s own server, which uses OpenStreetMap data. This is done to draw the route taken and to check distance. No third party receives trip trails for this purpose. For e-jeep pickup, a passenger may choose to share their live position with the assigned driver, as described under Security and location controls.",
         },
         {
           type: "p",
-          text: "Map data © OpenStreetMap contributors.",
+          text: "Trip distance is measured by matching GPS to roads on MOVE Apayao’s own server using OpenStreetMap data (Map data © OpenStreetMap contributors).",
         },
       ],
     },
@@ -94,7 +94,7 @@ export const privacy: LegalDocument = {
       blocks: [
         {
           type: "p",
-          text: "A passenger on a trike ride can create a link and send it to a family member or friend so they can follow the ride. Anyone who has the link can see the passenger’s first name, the driver’s first name and last initial, the vehicle type and plate, the pickup and drop-off places, and the vehicle’s live location, until 30 minutes after the trip ends (and in any case for no more than 6 hours). The link shows no phone number, email, fare, or rating. The passenger can stop sharing at any time in the app. The link does not require the viewer to have an account.",
+          text: "A passenger on a trike ride can create a link and send it to a family member or friend so they can follow the ride. Anyone who has the link can see the passenger’s first name, the driver’s first name and last initial, the vehicle type and plate, the pickup and drop-off places, and the vehicle’s live location while the trip is in progress. After the trip ends, the link shows only that the trip has ended, and it stops working 30 minutes after the end (and in any case no more than 6 hours after it was created). The link shows no phone number, email, fare, or rating. The passenger can stop sharing at any time in the app. The link does not require the viewer to have an account.",
         },
       ],
     },
@@ -104,7 +104,7 @@ export const privacy: LegalDocument = {
       blocks: [
         {
           type: "p",
-          text: "Passenger and driver can exchange messages during a trike trip. Chats are kept for 90 days after the trip ends, and longer if a message or trip is part of an open incident or report. MOVE Apayao administrators can read trip chats for safety, support, and dispute handling. Each time an administrator opens a chat, the access is recorded in the audit log.",
+          text: "Passenger and driver can exchange messages during a trike trip, and a chat can include a location pin that either person chooses to share. Chats are kept for 90 days after the trip ends, and longer if a message or trip is part of an open incident or report. MOVE Apayao administrators can read trip chats for safety, support, and dispute handling. Each time an administrator opens a chat, the access is recorded in the audit log.",
         },
       ],
     },
@@ -121,7 +121,7 @@ export const privacy: LegalDocument = {
           items: [
             "**What is collected:** while you are online and have agreed, the watch sends a summary about every 5 minutes: the average, lowest and highest heart rate and the number of readings in that window, with the time. We also use your shift time (when you went online and your last break). The watch app sends only these summaries.",
             "**Why:** so operations staff can see driver fatigue and shift length patterns and support safe operation. The data is for monitoring only. It does not trigger automatic alerts, warnings to you, or automatic action on your account.",
-            "**Who sees it:** you, in the app, and only those MOVE Apayao administrators who have been given wellness access. Each time an administrator views wellness data, the access is recorded in the audit log. Wellness data is not included in routine reports.",
+            "**Who sees it:** you, in the app, and only those MOVE Apayao administrators who have been given wellness access, and superadmins. Each time an administrator views wellness data, the access is recorded in the audit log. Wellness data is not included in routine reports.",
             "**How long:** summaries are deleted after 30 days.",
             "**Your choice:** you can turn sharing off at any time in the app. Turning it off deletes your wellness data and disconnects your watch.",
           ],

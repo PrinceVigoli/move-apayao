@@ -41,7 +41,7 @@ export const terms: LegalDocument = {
         },
         {
           type: "p",
-          text: "Availability, arrival times, routes, schedules and map estimates can change because of connectivity, weather, road conditions, demand, GPS accuracy, or driver availability. An estimate is not a guarantee. Map data © OpenStreetMap contributors.",
+          text: "Availability, arrival times, routes, schedules and map estimates can change because of connectivity, weather, road conditions, demand, GPS accuracy, or driver availability. An estimate is not a guarantee. Trip distance is measured by matching GPS to roads on MOVE Apayao’s own server using OpenStreetMap data (Map data © OpenStreetMap contributors).",
         },
       ],
     },
