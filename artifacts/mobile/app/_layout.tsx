@@ -1,9 +1,13 @@
 import React, { useEffect } from "react";
 import { View, ActivityIndicator } from "react-native";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import {
+  SafeAreaInsetsContext,
+  SafeAreaProvider,
+} from "react-native-safe-area-context";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AdaptiveAppFrame } from "@/components/AdaptiveAppFrame";
 import { StatusBar } from "expo-status-bar";
@@ -23,6 +27,17 @@ import { FixedLoopLiveProvider } from "@/hooks/useFixedLoopLive";
 import { useColors } from "@/hooks/useColors";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
 import { RequiredRatingPrompt } from "@/components/RequiredRatingPrompt";
+import {
+  OfflineBanner,
+  useOfflineBannerStatus,
+} from "@/components/OfflineBanner";
+import { startNetworkMonitoring } from "@/lib/network";
+import {
+  CACHE_BUSTER,
+  CACHE_MAX_AGE_MS,
+  queryPersister,
+  shouldPersistQuery,
+} from "@/lib/query-persist";
 
 // Initialize API Base URL.
 // Set EXPO_PUBLIC_API_URL to the API server's address. On a physical device
@@ -33,7 +48,14 @@ setBaseUrl(API_BASE_URL);
 
 SplashScreen.preventAutoHideAsync();
 
-const queryClient = new QueryClient();
+// Pause queries while offline and refetch when signal returns.
+startNetworkMonitoring();
+
+// gcTime matches the persisted maxAge so restored entries are not collected
+// right after they load. Cleared on sign-out (see AuthProvider).
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { gcTime: CACHE_MAX_AGE_MS } },
+});
 
 /**
  * Redirects between the (auth) group and the rest of the app based on
@@ -64,6 +86,9 @@ function RootLayoutNav() {
   const inAuthGroup = segments[0] === "(auth)";
   useAuthGuard();
   usePushNotifications(isAuthenticated);
+  const bannerStatus = useOfflineBannerStatus();
+  const showBanner =
+    isAuthenticated && !inAuthGroup && bannerStatus !== "hidden";
 
   if (isLoading) {
     return (
@@ -82,6 +107,15 @@ function RootLayoutNav() {
 
   return (
     <FixedLoopLiveProvider enabled={isAuthenticated}>
+    <View style={{ flex: 1 }}>
+    {showBanner && <OfflineBanner status={bannerStatus} />}
+    {/* While the banner is up it already covers the status bar, so screens
+        must not pad for the top inset a second time. */}
+    <SafeAreaInsetsContext.Consumer>
+    {(insets) => (
+    <SafeAreaInsetsContext.Provider
+      value={showBanner && insets ? { ...insets, top: 0 } : insets}
+    >
     <Stack screenOptions={{ headerBackTitle: "Back", headerShown: false }}>
       <Stack.Screen name="(auth)" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -113,8 +147,13 @@ function RootLayoutNav() {
       <Stack.Screen name="trip/[id]/track" options={{ headerShown: false }} />
       <Stack.Screen name="route/[id]" options={{ presentation: "card" }} />
     </Stack>
-    {/* Mount order matters: a future re-consent gate must render BEFORE
-        this prompt, so consent is always shown first. */}
+    </SafeAreaInsetsContext.Provider>
+    )}
+    </SafeAreaInsetsContext.Consumer>
+    </View>
+    {/* Gate order: a future re-consent gate must render BEFORE the required
+        rating prompt, so consent is always shown first. The offline banner is
+        not a gate; it renders above the Stack. */}
     {isAuthenticated && !inAuthGroup && <RequiredRatingPrompt />}
     </FixedLoopLiveProvider>
   );
@@ -140,7 +179,15 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <StatusBar style="dark" />
       <ErrorBoundary>
-        <QueryClientProvider client={queryClient}>
+        <PersistQueryClientProvider
+          client={queryClient}
+          persistOptions={{
+            persister: queryPersister,
+            maxAge: CACHE_MAX_AGE_MS,
+            buster: CACHE_BUSTER,
+            dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
+          }}
+        >
           <GestureHandlerRootView style={{ flex: 1 }}>
             <KeyboardProvider>
               <AuthProvider>
@@ -150,7 +197,7 @@ export default function RootLayout() {
               </AuthProvider>
             </KeyboardProvider>
           </GestureHandlerRootView>
-        </QueryClientProvider>
+        </PersistQueryClientProvider>
       </ErrorBoundary>
     </SafeAreaProvider>
   );

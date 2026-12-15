@@ -26,6 +26,7 @@ import {
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "@/hooks/useLocation";
+import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { RouteMap, type NearbyDriverPin } from "@/components/RouteMap";
 import {
   searchPlaces,
@@ -318,7 +319,7 @@ export default function BookRideScreen() {
           }
           Alert.alert(
             "Booking failed",
-            error?.response?.data?.error ?? "Unable to book a ride right now.",
+            offlineAwareErrorMessage(error, "Unable to book a ride right now."),
           );
         },
       },

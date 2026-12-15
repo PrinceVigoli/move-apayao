@@ -23,6 +23,7 @@ import {
 import { useColors } from "@/hooks/useColors";
 import { Button } from "@/components/ui/Button";
 import { usePendingRating } from "@/hooks/usePendingRating";
+import { isOfflineFailure, OFFLINE_ACTION_MESSAGE } from "@/lib/offline-errors";
 
 // Same list the server accepts as DRIVER_FEEDBACK_TAGS.
 export const DRIVER_FEEDBACK_TAGS = [
@@ -100,9 +101,11 @@ export function RequiredRatingPrompt() {
         return;
       }
       setError(
-        typeof serverMsg === "string"
-          ? serverMsg
-          : "Could not submit your rating. Please try again.",
+        isOfflineFailure(err)
+          ? OFFLINE_ACTION_MESSAGE
+          : typeof serverMsg === "string"
+            ? serverMsg
+            : "Could not submit your rating. Please try again.",
       );
     }
   };

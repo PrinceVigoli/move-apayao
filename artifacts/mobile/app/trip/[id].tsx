@@ -32,6 +32,7 @@ import {
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
+import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 
 function openInMaps(lat: number, lon: number, label: string) {
   const encodedLabel = encodeURIComponent(label);
@@ -115,11 +116,8 @@ export default function TripDetailScreen() {
           queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
           router.back();
         },
-        onError: (error: any) =>
-          Alert.alert(
-            "Could not cancel",
-            error?.response?.data?.error ?? "Please try again.",
-          ),
+        onError: (error: unknown) =>
+          Alert.alert("Could not cancel", offlineAwareErrorMessage(error)),
       },
     );
   };
@@ -149,12 +147,14 @@ export default function TripDetailScreen() {
           setRatingTags([]);
           Alert.alert("Thank you!", "Your rating has been submitted.");
         },
-        onError: (err: any) => {
-          const msg =
-            err?.response?.data?.error ??
-            err?.message ??
-            "Could not submit your rating. Please try again.";
-          Alert.alert("Rating failed", String(msg));
+        onError: (err: unknown) => {
+          Alert.alert(
+            "Rating failed",
+            offlineAwareErrorMessage(
+              err,
+              "Could not submit your rating. Please try again.",
+            ),
+          );
         },
       },
     );

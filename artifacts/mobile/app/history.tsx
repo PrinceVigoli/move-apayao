@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Feather } from "@expo/vector-icons";
-import { useListTrips } from "@workspace/api-client-react";
+import { useListTrips, getListTripsQueryKey } from "@workspace/api-client-react";
 
 export default function HistoryScreen() {
   const insets = useSafeAreaInsets();
@@ -24,7 +24,7 @@ export default function HistoryScreen() {
 
   const { data, isLoading, isRefetching, refetch } = useListTrips(
     { limit: 30 },
-    { query: { queryKey: ["list-trips", 30] } },
+    { query: { queryKey: getListTripsQueryKey({ limit: 30 }) } },
   );
 
   const getStatusVariant = (status: string) => {

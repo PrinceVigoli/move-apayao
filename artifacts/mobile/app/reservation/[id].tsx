@@ -22,6 +22,7 @@ import {
   useGetFixedLoopReservation,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
+import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { Button } from "@/components/ui/Button";
 import { PassengerLocationSharing } from "@/components/PassengerLocationSharing";
 export default function ReservationScreen() {
@@ -63,9 +64,10 @@ export default function ReservationScreen() {
                 onError: (error) =>
                   Alert.alert(
                     "Could not cancel",
-                    error instanceof Error
-                      ? error.message
-                      : "Check your connection and try again.",
+                    offlineAwareErrorMessage(
+                      error,
+                      "Check your connection and try again.",
+                    ),
                   ),
               },
             ),

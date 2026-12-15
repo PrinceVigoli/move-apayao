@@ -15,6 +15,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -172,9 +173,10 @@ export default function FixedLoopBookingScreen() {
           });
           Alert.alert(
             "Could not confirm reservation",
-            error instanceof Error
-              ? error.message
-              : "Check your connection and your reservations before trying again.",
+            offlineAwareErrorMessage(
+              error,
+              "Check your connection and your reservations before trying again.",
+            ),
             [
               { text: "OK" },
               {
