@@ -7,6 +7,7 @@ import { sensitiveActionLimiter } from "../lib/rate-limit";
 import { z } from "zod";
 import { allocate, availablePlaces, ensureRuns, FixedLoopError, getRun, loadService, lockRun, published, releaseReservation, requireOperator, reservationsForRun, runResponse, serviceResponse, ticketResponse } from "../lib/fixed-loop";
 import { manilaDate } from "../lib/fixed-loop-schedule";
+import { isIsoDate } from "../lib/iso-date";
 import { sendPushToUser } from "../lib/push";
 import { publishFixedLoopChange } from "../lib/fixed-loop-live";
 import { recordRunDistance, runDriverForStart } from "../lib/trail-distance-db";
@@ -116,7 +117,7 @@ router.get("/fixed-loop/operator/runs", requireAuth, requireRole("driver", "admi
 // Read-only history for the admin dashboard: any Manila service date, no run creation.
 router.get("/admin/fixed-loop/runs", requireAuth, requireRole("admin"), safe(async (req, res) => {
   const date = typeof req.query.date === "string" ? req.query.date : manilaDate();
-  if (!/^d{4}-d{2}-d{2}$/.test(date) || Number.isNaN(new Date(`${date}T00:00:00Z`).getTime())) throw new FixedLoopError(400, "Choose a valid date.");
+  if (!isIsoDate(date)) throw new FixedLoopError(400, "Choose a valid date.");
   const row = await loadService();
   if (!row) { res.json({ runs: [] }); return; }
   const departures = await db.select().from(runs).where(and(eq(runs.serviceId, row.service.id), eq(runs.serviceDate, date))).orderBy(asc(runs.departureAt));
