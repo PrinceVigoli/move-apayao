@@ -56,6 +56,14 @@ export const tripsTable = pgTable(
     routeDurationSeconds: integer("route_duration_seconds"),
     routePolyline: text("route_polyline"),
     distanceSource: text("distance_source"),
+    // What the passenger asked for (any, ctrike, etrike). Never changes
+    // after insert. vehicleClass is the class of the driver currently
+    // assigned (set whenever a driver is assigned).
+    requestedClass: text("requested_class").notNull().default("any"),
+    vehicleClass: text("vehicle_class"),
+    // GPS-measured kilometres for a completed trip, and how trustworthy.
+    travelledKm: doublePrecision("travelled_km"),
+    travelledKmSource: text("travelled_km_source"),
     cancelReason: text("cancel_reason"),
     cancelReasonCode: text("cancel_reason_code"),
     cancelDetails: text("cancel_details"),
@@ -115,6 +123,18 @@ export const tripsTable = pgTable(
       "trips_distance_nonnegative_check",
       sql`${table.distanceKm} is null or ${table.distanceKm} >= 0`,
     ),
+    requestedClassCheck: check(
+      "trips_requested_class_check",
+      sql`${table.requestedClass} in ('any', 'ctrike', 'etrike')`,
+    ),
+    vehicleClassCheck: check(
+      "trips_vehicle_class_check",
+      sql`${table.vehicleClass} is null or ${table.vehicleClass} in ('ejeep', 'ctrike', 'etrike')`,
+    ),
+    travelledKmSourceCheck: check(
+      "trips_travelled_km_source_check",
+      sql`${table.travelledKmSource} is null or ${table.travelledKmSource} in ('gps', 'gps_partial', 'no_gps')`,
+    ),
     statusCheck: check(
       "trips_status_check",
       sql`${table.status} in ('requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled')`,
@@ -172,6 +192,9 @@ export const insertTripSchema = createInsertSchema(tripsTable).omit({
   routeDurationSeconds: true,
   routePolyline: true,
   distanceSource: true,
+  vehicleClass: true,
+  travelledKm: true,
+  travelledKmSource: true,
   pickupCode: true,
   matchedAt: true,
   offerExpiresAt: true,

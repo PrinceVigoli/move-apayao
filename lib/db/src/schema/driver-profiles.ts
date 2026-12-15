@@ -28,6 +28,9 @@ export const driverProfilesTable = pgTable(
     // API server) but can be overridden per-driver — e.g. two "jeepney"
     // drivers might run different-sized units.
     capacity: integer("capacity").notNull().default(4),
+    // Which service this driver's vehicle belongs to: ejeep (fixed-loop
+    // e-jeep), ctrike or etrike. Trike matching filters on this.
+    serviceClass: text("service_class").notNull().default("etrike"),
     licenseNumber: text("license_number"),
     plateNumber: text("plate_number"),
     vehicleColor: text("vehicle_color"),
@@ -57,6 +60,10 @@ export const driverProfilesTable = pgTable(
     capacityPositiveCheck: check(
       "driver_profiles_capacity_positive_check",
       sql`${table.capacity} > 0`,
+    ),
+    serviceClassCheck: check(
+      "driver_profiles_service_class_check",
+      sql`${table.serviceClass} in ('ejeep', 'ctrike', 'etrike')`,
     ),
     approvalStatusCheck: check(
       "driver_profiles_approval_status_check",

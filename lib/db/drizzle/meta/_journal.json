@@ -36,6 +36,13 @@
       "when": 1793323708396,
       "tag": "0004_account_deletion",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797311294678,
+      "tag": "0005_service_class_distance",
+      "breakpoints": true
     }
   ]
 }

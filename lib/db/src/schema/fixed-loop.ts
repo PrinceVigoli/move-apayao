@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, date, foreignKey, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, doublePrecision, foreignKey, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { usersTable } from "./users";
 import { loopVehiclesTable } from "./loops";
 
@@ -33,11 +33,15 @@ export const fixedLoopRunsTable = pgTable("fixed_loop_runs", {
   currentStopIndex: integer("current_stop_index").notNull().default(0),
   startedAt: timestamp("started_at", { withTimezone: true }),
   endedAt: timestamp("ended_at", { withTimezone: true }),
+  driverId: uuid("driver_id").references(() => usersTable.id),
+  distanceKm: doublePrecision("distance_km"),
+  distanceSource: text("distance_source"),
 }, table => [
   uniqueIndex("fixed_loop_runs_departure_idx").on(table.serviceId, table.departureAt),
   uniqueIndex("fixed_loop_one_active_run_idx").on(table.vehicleId).where(sql`${table.status} in ('boarding', 'on_route')`),
   index("fixed_loop_runs_date_idx").on(table.serviceId, table.serviceDate),
   check("fixed_loop_run_direction_check", sql`${table.direction} in ('to_asc', 'to_pudtol')`),
+  check("fixed_loop_run_distance_source_check", sql`${table.distanceSource} is null or ${table.distanceSource} in ('gps', 'gps_partial', 'no_gps')`),
   check("fixed_loop_run_status_check", sql`${table.status} in ('scheduled', 'boarding', 'on_route', 'completed', 'cancelled')`),
   check("fixed_loop_run_times_check", sql`${table.arrivalAt} > ${table.departureAt}`),
   check("fixed_loop_run_stop_index_check", sql`${table.currentStopIndex} >= 0 and ${table.currentStopIndex} < jsonb_array_length(${table.stops})`),
