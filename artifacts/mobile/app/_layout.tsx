@@ -22,6 +22,7 @@ import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { FixedLoopLiveProvider } from "@/hooks/useFixedLoopLive";
 import { useColors } from "@/hooks/useColors";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
+import { RequiredRatingPrompt } from "@/components/RequiredRatingPrompt";
 
 // Initialize API Base URL.
 // Set EXPO_PUBLIC_API_URL to the API server's address. On a physical device
@@ -59,6 +60,8 @@ function useAuthGuard() {
 function RootLayoutNav() {
   const { isLoading, isAuthenticated } = useAuth();
   const colors = useColors();
+  const segments = useSegments();
+  const inAuthGroup = segments[0] === "(auth)";
   useAuthGuard();
   usePushNotifications(isAuthenticated);
 
@@ -110,6 +113,9 @@ function RootLayoutNav() {
       <Stack.Screen name="trip/[id]/track" options={{ headerShown: false }} />
       <Stack.Screen name="route/[id]" options={{ presentation: "card" }} />
     </Stack>
+    {/* Mount order matters: a future re-consent gate must render BEFORE
+        this prompt, so consent is always shown first. */}
+    {isAuthenticated && !inAuthGroup && <RequiredRatingPrompt />}
     </FixedLoopLiveProvider>
   );
 }

@@ -28,6 +28,7 @@ import {
   useRateTrip,
   getGetTripQueryKey,
   getListTripsQueryKey,
+  getGetPendingRatingQueryKey,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
@@ -138,6 +139,9 @@ export default function TripDetailScreen() {
         onSuccess: () => {
           queryClient.invalidateQueries({
             queryKey: getGetTripQueryKey(tripId),
+          });
+          queryClient.invalidateQueries({
+            queryKey: getGetPendingRatingQueryKey(),
           });
           setRateVisible(false);
           setRating(0);
