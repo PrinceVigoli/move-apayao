@@ -15,7 +15,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { Button } from "@/components/ui/Button";
 import { Feather } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { useRouter, useFocusEffect } from "expo-router";
 import * as Location from "expo-location";
 import {
   useGetNearbyDrivers,
@@ -122,7 +122,11 @@ export default function BookRideScreen() {
     labelForCoord(coord).then((l) => setPickupLabel((prev) => prev || l));
   }, [lat, lon, isFallback, locLoading, pickupCoord]);
 
-  const { data: nearbyData, isLoading: nearbyLoading } = useGetNearbyDrivers(
+  const {
+    data: nearbyData,
+    isLoading: nearbyLoading,
+    isError: nearbyError,
+  } = useGetNearbyDrivers(
     { lat, lon, radius: 5, vehicleClass },
     { query: { queryKey: ["nearby-drivers", lat, lon, vehicleClass] } },
   );
@@ -143,7 +147,16 @@ export default function BookRideScreen() {
   const specificClass = vehicleClass !== "any";
   const noMatch =
     specificClass &&
-    ((!nearbyLoading && availableCount === 0) || unmatchedClass === vehicleClass);
+    ((!nearbyLoading && !nearbyError && availableCount === 0) ||
+      unmatchedClass === vehicleClass);
+
+  // A remembered "no match" belongs to the booking just made; drop it when the
+  // screen regains focus (e.g. back from the trip screen).
+  useFocusEffect(
+    useCallback(() => {
+      setUnmatchedClass(null);
+    }, []),
+  );
 
   const chooseClass = (next: TrikeClass) => {
     Haptics.selectionAsync();

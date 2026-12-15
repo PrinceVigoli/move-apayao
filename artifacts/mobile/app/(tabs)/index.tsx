@@ -222,7 +222,10 @@ export default function HomeScreen() {
           departuresLoading={runs.isLoading}
           departuresError={runs.isError}
           onRetryDepartures={() => runs.refetch()}
-          onReserve={() => router.push("/trips")}
+          onReserve={() => {
+            setService("ejeep");
+            router.push("/trips");
+          }}
         />
       ) : (
         <View
@@ -271,7 +274,10 @@ export default function HomeScreen() {
           "calendar",
           "Departure schedules",
           "Choose a day and departure time",
-          () => router.push("/trips"),
+          () => {
+            setService("ejeep");
+            router.push("/trips");
+          },
         )}
         {link(
           "map-pin",
