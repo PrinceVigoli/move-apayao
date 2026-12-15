@@ -1567,3 +1567,93 @@ This runs **next**, before Task 11, because D1 affects every driver in productio
 - [ ] Step 3: Implement.
 - [ ] Step 4: Run the api-server tests, the driver tests, `typecheck:libs`, and the api-server and driver typechecks. Expected: pass.
 - [ ] Step 5: Commit with the message "fix: refresh-token grace, sweeper locks, Manila time, local-first go-offline".
+
+---
+
+## Part 23: Trip cancellation reasons for passengers, with the driver side considered (added 2026-12-15, user: "also add the passenger trip cancellation reasons (but we need to consider driver here)")
+
+**Today** (`routes/trips.ts:1000-1085`):
+- `POST /trips/:id/cancel` takes one reason enum that mixes passenger and driver reasons (`changed_mind`, …, `driver_emergency`, `other`) plus details. It is allowed from requested, matched, accepted or arrived, and stores `cancel_reason_code`, `cancel_details` and `cancelled_by`.
+- The passenger app shows a reason list. The driver app has no cancel flow after accepting; its only options are decline (offer stage) and "Emergency".
+- Both sides get the same push, "The booking was cancelled before pickup."
+- E-jeep reservation cancel takes no reason.
+
+**What "consider the driver" means here:**
+1. Drivers get their own reasons, including a fair **passenger no-show** path.
+2. A passenger's reason that blames the driver is never taken as proof. It is recorded as the passenger's statement, not as a driver fault.
+3. Drivers are told why a trip was cancelled, in neutral wording.
+4. Cancellation counts are split by **who cancelled and why**, so drivers aren't marked down for passenger-side cancellations.
+5. There are no automatic penalties or bans for either side in v1. The dashboard shows patterns and admins decide.
+
+These constraints are added for tasks 57–59:
+- **Reason sets.** Create `lib/cancel-reasons.ts`, the single source, exported to apps through an OpenAPI enum per actor.
+  - **Passenger reasons**, by stage:
+    - Before a driver accepts (requested or matched): `changed_mind`, `wrong_pickup`, `found_other_ride`, `waited_too_long_for_match`, `other`.
+    - After accept (accepted or arrived): `changed_mind`, `wrong_pickup`, `found_other_ride`, `driver_taking_too_long`, `driver_not_moving`, `cannot_contact_driver`, `driver_asked_to_cancel`, `safety_concern`, `other`.
+    - `other` requires details of 5–300 characters.
+  - **Driver reasons** (accepted or arrived only; new driver cancel flow):
+    - `passenger_no_show`, restricted (see below);
+    - `passenger_asked_to_cancel`;
+    - `cannot_reach_pickup` (road, flood or unsafe);
+    - `vehicle_problem`;
+    - `unsafe_passenger`;
+    - `wrong_pickup_location`;
+    - `driver_emergency`;
+    - `other`, which requires details.
+  - The existing legacy codes stay valid on input for old app builds and are mapped: `driver_emergency` sent by a passenger is stored as `other`. They are stored unchanged in `cancel_reason_code`.
+- **Who may cancel, and when** (conditional `UPDATE … WHERE status IN (...) RETURNING`, per cross-cutting rule 1):
+  - Passengers: requested, matched, accepted or arrived.
+  - Drivers: accepted or arrived.
+  - Nobody cancels from `in_progress` in the app. A started trip ends with "Complete" or through an admin.
+  - Admins: any non-final status, with a reason `admin_*` and details.
+  - The server validates that the reason belongs to the caller's actor set and stage, returning 400 otherwise.
+  - The same-actor replay of an already cancelled trip returns 200, per rule 1.
+  - A cancel racing accept, arrive or start is settled by the conditional update. The loser gets 409 "This trip already changed — refresh", never a silent success.
+- **New columns:** add `cancelled_by_role` (`passenger` | `driver` | `admin` | `system`) and `cancel_stage` (the status at the time of the cancel) to `trips`. The existing sweeper timeouts write `system` with the reason `no_driver_found` or `offer_timeouts_exhausted`. The migration backfills `cancelled_by_role` from `cancelled_by` joined to the users' role.
+- **Passenger no-show (driver fairness):**
+  - `passenger_no_show` is allowed only when the trip is `arrived`, AND at least **5 minutes** have passed since `arrived_at` (server time), AND the driver's latest location (fresh per `lib/freshness.ts`) is within **150 m** of the pickup.
+  - Otherwise the call returns 409 with the remaining wait, so the app can show a countdown.
+  - Use a pure `canCancelAsNoShow(trip, driverPos, now)` with tests.
+  - **App flow:** the driver app's arrived screen shows "Passenger not here?", disabled with a countdown until 5:00. It first offers "Call passenger" if a contact path exists, then "Cancel — passenger didn't show".
+  - The passenger is notified: "Your driver waited 5 minutes at the pickup and cancelled the trip."
+- **Notifications:** push copy is chosen by the actor and the reason, from a table in `lib/cancel-reasons.ts`, and is neutral. The other party sees a short reason label, never the free-text details.
+  - The driver sees "The passenger cancelled — changed their mind" or "— found another ride". Driver-blaming reasons show as "The passenger cancelled the trip", without the blame.
+  - The passenger sees "Your driver cancelled — vehicle problem". `unsafe_passenger` shows only "Your driver cancelled the trip".
+- **Driver availability after a cancel:** the driver is marked available again, via `markDriverAvailable` (or `startDriverShift` / `endDriverShift` per rule 12) inside the transaction lock. The exception is `vehicle_problem` or `driver_emergency`, which take the driver **offline** with a toast "You're offline. Go online when you're ready." `unsafe_passenger` and `safety_concern` also create an `incident_reports` row of type `safety_report` (severity `high`) linked to the trip, so the office reviews it.
+- **E-jeep reservations:**
+  - The passenger cancel takes the optional reason `changed_mind | schedule_changed | found_other_ride | other`.
+  - Stored as the new `fixed_loop_reservations.cancel_reason_code` and `cancel_details`, and shown on the run manifest.
+  - The e-jeep driver doesn't act on it.
+- **Ratings:** a cancelled trip is never rated, which is consistent with Part 3.
+- **Dashboard:**
+  - Trips list filter: cancelled by passenger / driver / system, and by reason.
+  - Driver detail gets a "Cancellations" card: driver-initiated count and rate over 30 days, broken down by reason. Passenger-initiated cancels on that driver's trips are shown **separately**, labelled "Passenger cancellations (not counted against the driver)".
+  - A passenger account view shows the passenger's own cancel count over 30 days.
+  - No automatic flags or penalties in v1.
+- **Reports:** the Part 9 `trips` report gains `cancelled_by_role`, `cancel_stage` and reason columns. The `drivers` report gains the columns "Driver cancellations", "Driver cancel rate", "Passenger no-shows" and "Passenger cancellations on their trips".
+- **Earnings and receipts:** cancelled trips are excluded, as already stated in Parts 18 and 20. There is no cancellation fee, because fares are cash only and no fee exists.
+
+### Task 57: Server — reason sets, the driver cancel path, no-show rule and cancel metadata
+- [ ] Step 1: Write the tests:
+  - reason-set validation by actor and stage;
+  - legacy code mapping;
+  - `canCancelAsNoShow` at 4:59 and 5:00, at 149 m and 151 m, with a stale location;
+  - notification copy that never leaks details or blame;
+  - a backfill-mapping pure helper.
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement the migration, the cancel endpoint changes (actor-aware, still conditional), system cancels in the sweeper, the safety-report incident, the e-jeep reservation reason, the report columns, and OpenAPI with codegen.
+- [ ] Step 4: Run the api-server tests and typecheck, then `typecheck:libs`. Expected: pass.
+- [ ] Step 5: Commit with the message "feat(api): actor-aware trip cancellation reasons and passenger no-show".
+
+### Task 58: Passenger and driver apps — reason pickers and the no-show flow
+- [ ] Step 1: Implement:
+  - **Passenger:** the stage-aware reason list, and required details for "Other". The e-jeep cancel shows the optional reason.
+  - **Driver (Trike):** "Cancel trip" on accepted and arrived, with the driver reasons; the arrived-screen no-show countdown; the handling of the offline-on-vehicle-problem path; neutral cancel notices.
+  - Both buttons are disabled while pending (rule 7) and send a `clientRequestId` (rule 6).
+- [ ] Step 2: Run `typecheck:libs`, then the mobile and driver typechecks. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(apps): cancellation reasons and passenger no-show".
+
+### Task 59: Dashboard — cancellation filters and driver cancellation card
+- [ ] Step 1: Implement the trips filters, the driver Cancellations card with the passenger-side split, and the passenger count.
+- [ ] Step 2: Run the dashboard typecheck and build. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(dashboard): cancellation insights".
