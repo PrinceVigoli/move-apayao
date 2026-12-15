@@ -1,13 +1,13 @@
+import { PRIVACY_VERSION, TERMS_VERSION } from "@workspace/legal-content";
+
 /**
- * Legal document versions bundled with this build. They match `legalVersion`
- * and `privacyVersion` in artifacts/landing/src/content/site.ts and the
- * server's lib/legal-versions.ts. Task 21 moves them into
- * @workspace/legal-content; this file is the one import to swap.
+ * Legal document versions bundled with this build. They come from
+ * @workspace/legal-content, the single source shared with the API server and
+ * the website, so the three cannot drift apart.
  *
  * Kept free of React Native imports so it can be unit tested with node:test.
  */
-export const TERMS_VERSION = "2026-10-30";
-export const PRIVACY_VERSION = "2026-11-04";
+export { PRIVACY_VERSION, TERMS_VERSION };
 
 interface ConsentFields {
   termsVersion?: string | null;

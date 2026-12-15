@@ -1,0 +1,237 @@
+import type { LegalDocument } from "./types";
+import { PRIVACY_VERSION } from "./versions";
+
+export const privacy: LegalDocument = {
+  key: "privacy",
+  title: "Privacy Notice",
+  description:
+    "How MOVE Apayao collects, uses, shares, retains, and protects personal data.",
+  version: PRIVACY_VERSION,
+  lead:
+    "MOVE Apayao is a project of the Department of Science and Technology (DOST). The responsible project privacy contact will be identified here once confirmed. This notice explains the processing performed across the passenger app, the MOVE E-Jeep Driver and MOVE Trike Driver apps, the public site, the operations dashboard, the API, vehicle GPS trackers, and support channels.",
+  sections: [
+    {
+      id: "collection",
+      title: "Personal data we collect",
+      blocks: [
+        {
+          type: "ul",
+          items: [
+            "**Account and contact data:** name, email address, phone number, credentials in protected form, role, account status, the versions of the Terms and this notice you agreed to, and notification token.",
+            "**Driver and vehicle data:** licence number, plate number, vehicle type and colour, capacity, application review, approval or revocation details, and supporting records supplied for verification.",
+            "**Booking and trip data:** pickup and destination, route and stops, passenger count, fare, timestamps, status events, driver assignment, e-jeep reservations and tickets, boarding and no-show records, ratings, feedback, and cash collection records.",
+            "**Location and telemetry:** precise passenger location while needed for booking or an active trip; smartphone driver location while online; and vehicle tracker GPS points, accuracy, speed, heading, device state, source, and timestamps.",
+            "**Safety, support, and technical data:** incident reports and attachments, service requests, security and audit events, IP and device-related diagnostics, and records needed to investigate errors or misuse.",
+          ],
+        },
+      ],
+    },
+    {
+      id: "purposes",
+      title: "Why we process it",
+      blocks: [
+        {
+          type: "p",
+          text: "We process only data reasonably needed to create and protect accounts; verify drivers and vehicles; receive, match, navigate, complete, and support rides and e-jeep reservations; calculate and report fares; show live vehicle positions; send service notifications; respond to incidents; prevent fraud and abuse; maintain auditability; improve route, fleet, and transport planning; and meet legal and public-service obligations.",
+        },
+        {
+          type: "p",
+          text: "The applicable lawful basis may include your consent, steps needed to provide the requested service, compliance with law, protection of life and safety, performance of a public function, or a legitimate interest that does not override your rights. Consent can be withdrawn where processing relies on consent, but this does not undo lawful processing already performed.",
+        },
+      ],
+    },
+    {
+      id: "sharing",
+      title: "Who receives data",
+      blocks: [
+        {
+          type: "p",
+          text: "Access is limited by role and purpose. A matched passenger and driver receive only the trip and contact information needed to complete the ride. Authorized operations, safety, finance, and system-administration staff receive the minimum information needed for their duties.",
+        },
+        {
+          type: "p",
+          text: "Service providers may process data under appropriate agreements, including hosting and database providers, Google Maps Platform for maps, routing, and navigation, Expo services for mobile delivery and notifications, and Brevo for transactional email. Data may also be disclosed to another government body or lawful authority when authorized or required by law. We do not sell personal data.",
+        },
+      ],
+    },
+    {
+      id: "location-trips",
+      title: "Location during trips",
+      blocks: [
+        {
+          type: "p",
+          text: "While a driver is online or on a trip, the driver app reports the phone’s location. After a trip, the driver’s GPS trail is matched to the road network on MOVE Apayao’s own server, which uses OpenStreetMap data. This is done to draw the route taken and to check distance. No third party receives trip trails for this purpose.",
+        },
+        {
+          type: "p",
+          text: "Map data © OpenStreetMap contributors.",
+        },
+      ],
+    },
+    {
+      id: "ratings-feedback",
+      title: "Ratings and comments",
+      blocks: [
+        {
+          type: "p",
+          text: "After a completed trip, passengers are asked to rate the trip and may add a comment. We keep the rating and comment with the trip record. Ratings and comments are visible to operations staff and are used to monitor service quality and safety.",
+        },
+      ],
+    },
+    {
+      id: "trackers",
+      title: "Vehicle tracker data",
+      blocks: [
+        {
+          type: "p",
+          text: "Some vehicles provided under the pilot carry a fixed GPS tracker. It reports the vehicle’s location and power status (for example, when the power is disconnected or the battery is low). This data is linked to the driver assigned to the vehicle at that time and is seen by operations staff to run the fleet, respond to incidents, and detect tampering. Because a tracker belongs to the vehicle, it may report while the vehicle is powered, whether or not a trip is in progress.",
+        },
+      ],
+    },
+    {
+      id: "trip-sharing",
+      title: "Trip sharing",
+      blocks: [
+        {
+          type: "p",
+          text: "A passenger on a trike ride can create a link and send it to a family member or friend so they can follow the ride. Anyone who has the link can see the passenger’s first name, the driver’s first name and last initial, the vehicle type and plate, the pickup and drop-off places, and the vehicle’s live location, until 30 minutes after the trip ends (and in any case for no more than 6 hours). The link shows no phone number, email, fare, or rating. The passenger can stop sharing at any time in the app. The link does not require the viewer to have an account.",
+        },
+      ],
+    },
+    {
+      id: "trip-chat",
+      title: "Trip chat",
+      blocks: [
+        {
+          type: "p",
+          text: "Passenger and driver can exchange messages during a trike trip. Chats are kept for 90 days after the trip ends, and longer if a message or trip is part of an open incident or report. MOVE Apayao administrators can read trip chats for safety, support, and dispute handling. Each time an administrator opens a chat, the access is recorded in the audit log.",
+        },
+      ],
+    },
+    {
+      id: "wellness",
+      title: "Driver wellness (optional, e-jeep drivers)",
+      blocks: [
+        {
+          type: "p",
+          text: "E-jeep drivers can choose to share heart-rate summaries from a compatible smartwatch. It is optional, it is off unless you agree in the MOVE E-Jeep Driver app, and declining has no effect on your approval or access to the app.",
+        },
+        {
+          type: "ul",
+          items: [
+            "**What is collected:** while you are online and have agreed, the watch sends a summary about every 5 minutes: the average, lowest and highest heart rate and the number of readings in that window, with the time. We also use your shift time (when you went online and your last break). The watch app sends only these summaries.",
+            "**Why:** so operations staff can see driver fatigue and shift length patterns and support safe operation. The data is for monitoring only. It does not trigger automatic alerts, warnings to you, or automatic action on your account.",
+            "**Who sees it:** you, in the app, and only those MOVE Apayao administrators who have been given wellness access. Each time an administrator views wellness data, the access is recorded in the audit log. Wellness data is not included in routine reports.",
+            "**How long:** summaries are deleted after 30 days.",
+            "**Your choice:** you can turn sharing off at any time in the app. Turning it off deletes your wellness data and disconnects your watch.",
+          ],
+        },
+      ],
+    },
+    {
+      id: "device-data",
+      title: "Data saved on your device",
+      blocks: [
+        {
+          type: "p",
+          text: "The apps save some information on your phone so they work with a weak or missing signal: your sign-in, your profile, recent trips and tickets, queued actions waiting to be sent, and settings. Driver apps may also keep recent location points until they can be sent. This information stays on your phone until you sign out or uninstall the app. Sign out on a shared phone.",
+        },
+      ],
+    },
+    {
+      id: "admin-reports",
+      title: "Reports and analytics",
+      blocks: [
+        {
+          type: "p",
+          text: "Operations staff receive daily and periodic reports on trips, reservations, ridership, ratings, vehicles, and incidents. Reports are built from trip records using the least passenger data needed: they are mainly totals, routes and times, and avoid passenger names, phone numbers, and email addresses.",
+        },
+      ],
+    },
+    {
+      id: "automated",
+      title: "Matching and analytics",
+      blocks: [
+        {
+          type: "p",
+          text: "The service uses location, availability, route compatibility, and vehicle capacity to recommend or assign an eligible driver. Operations staff retain review and override controls. Aggregated or de-identified trip and GPS patterns may be used for route proposals, demand forecasting, fleet planning, safety analysis, and public-service reports; candidate GIS routes do not become published routes without authorized human review.",
+        },
+      ],
+    },
+    {
+      id: "retention",
+      title: "Retention and deletion",
+      blocks: [
+        {
+          type: "p",
+          text: "Data is kept only for as long as needed for the declared purpose and the project’s approved records-retention, audit, safety, dispute, and legal requirements. Retention varies by record: live operational cache data is short-lived; trip chats are kept 90 days and wellness summaries 30 days, as described above; account data is kept while the account is active; and trip, incident, financial, approval, security, and government records may need longer retention. At the end of the applicable period, records are securely deleted, anonymized, or archived as required by law.",
+        },
+        {
+          type: "p",
+          text: "A deactivated account is not the same as immediate deletion. You may request erasure or blocking, and the operator will explain any record that must lawfully be retained.",
+        },
+        {
+          type: "p",
+          text: "[Request permanent account deletion](delete-account) from our website, including after uninstalling the app. The page explains identity verification, removed data, required retained records and how to check your request. This is separate from recoverable deactivation.",
+        },
+      ],
+    },
+    {
+      id: "security",
+      title: "Security and location controls",
+      blocks: [
+        {
+          type: "p",
+          text: "Profile photos are optional. You can upload, replace or remove your photo in Edit profile. Photos are resized before upload and stored with your account until replaced, removed or deleted with your account.",
+        },
+        {
+          type: "p",
+          text: "For fixed-loop pickup, you may choose to share your current position, name and profile photo with the driver assigned to your confirmed reservation. Sharing is available near departure while your reservation screen is open. It stops when you leave that screen, stop sharing, board, cancel or pass the pickup stop. Live pickup points expire from the live map within one minute without updates and are not added to a passenger trip-location history. An interrupted connection may leave the last pin visible until it expires.",
+        },
+        {
+          type: "p",
+          text: "MOVE Apayao uses role-based access, protected authentication, encrypted network connections in deployment, audit logs, restricted infrastructure access, and monitoring appropriate to the data and risk. No system can promise absolute security; suspected privacy or security incidents are investigated and notified as required by applicable law.",
+        },
+        {
+          type: "p",
+          text: "Passenger location is requested for booking and active-trip features. Driver smartphone background location may continue while the driver is online or on a trip. A vehicle tracker can upload stored points after connectivity returns. Device permissions can be changed in system settings, but disabling required location access can prevent matching or live-tracking features.",
+        },
+      ],
+    },
+    {
+      id: "rights",
+      title: "Your privacy rights",
+      blocks: [
+        {
+          type: "p",
+          text: "Subject to the Data Privacy Act of 2012 and its implementing rules, you may ask to be informed, access your data, object to processing, correct inaccurate data, request erasure or blocking, obtain portable data where applicable, claim damages, and file a complaint with the National Privacy Commission. We may verify identity before acting on a request to protect the account.",
+        },
+        {
+          type: "p",
+          text: "Read the official [Data Privacy Act](https://privacy.gov.ph/data-privacy-act/) and the National Privacy Commission guidance on [data-subject rights](https://privacy.gov.ph/data-subject-rights/).",
+        },
+      ],
+    },
+    {
+      id: "contact",
+      title: "Exercise your rights or ask a question",
+      blocks: [
+        {
+          type: "p",
+          text: "Send a request with your name, account email or phone, the right you want to exercise, and enough detail to locate the relevant record. Do not email passwords, one-time codes, or unnecessary identity documents. The privacy contact will acknowledge, verify, and handle the request under the operator’s privacy procedure.",
+        },
+      ],
+      contact: "privacy",
+    },
+    {
+      id: "updates",
+      title: "Updates to this notice",
+      blocks: [
+        {
+          type: "p",
+          text: "Material changes will be shown by a new version and effective date and, when appropriate, communicated in the apps or by another available contact channel. The apps ask you to review the updated [Terms of Service](terms) and this notice when either changes. A privacy notice provides transparency; it is not a substitute for consent where the law specifically requires consent.",
+        },
+      ],
+    },
+  ],
+};

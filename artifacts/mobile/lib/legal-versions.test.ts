@@ -1,21 +1,27 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as legalContent from "@workspace/legal-content";
 import { PRIVACY_VERSION, TERMS_VERSION, needsAgeConfirmation, needsReconsent } from "./legal-versions";
 
-test("bundled versions", () => {
-  assert.equal(TERMS_VERSION, "2026-10-30");
-  assert.equal(PRIVACY_VERSION, "2026-11-04");
+test("bundled versions come from @workspace/legal-content", () => {
+  assert.equal(TERMS_VERSION, legalContent.TERMS_VERSION);
+  assert.equal(PRIVACY_VERSION, legalContent.PRIVACY_VERSION);
+  assert.match(TERMS_VERSION, /^\d{4}-\d{2}-\d{2}$/);
+  assert.match(PRIVACY_VERSION, /^\d{4}-\d{2}-\d{2}$/);
 });
 
 test("needsReconsent compares stored < bundled; null needs consent", () => {
+  const older = "2020-01-01";
+  const newer = "2999-01-01";
   const cases: { user: { termsVersion?: string | null; privacyVersion?: string | null }; want: boolean }[] = [
-    { user: { termsVersion: "2026-10-30", privacyVersion: "2026-11-04" }, want: false },
-    { user: { termsVersion: null, privacyVersion: "2026-11-04" }, want: true },
-    { user: { termsVersion: "2026-10-30", privacyVersion: null }, want: true },
+    { user: { termsVersion: TERMS_VERSION, privacyVersion: PRIVACY_VERSION }, want: false },
+    { user: { termsVersion: null, privacyVersion: PRIVACY_VERSION }, want: true },
+    { user: { termsVersion: TERMS_VERSION, privacyVersion: null }, want: true },
     { user: {}, want: true },
-    { user: { termsVersion: "2026-10-30", privacyVersion: "2026-10-30" }, want: true },
+    { user: { termsVersion: older, privacyVersion: PRIVACY_VERSION }, want: true },
+    { user: { termsVersion: TERMS_VERSION, privacyVersion: older }, want: true },
     // Agreed on a newer build: an older build must not ask again (C13).
-    { user: { termsVersion: "2027-01-01", privacyVersion: "2027-01-01" }, want: false },
+    { user: { termsVersion: newer, privacyVersion: newer }, want: false },
   ];
   for (const c of cases) assert.equal(needsReconsent(c.user), c.want, JSON.stringify(c.user));
 });

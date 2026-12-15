@@ -2,8 +2,10 @@ const value = (input: string | undefined) => input?.trim() ?? "";
 const emailLink = (email: string, subject?: string) =>
   email ? `mailto:${email}${subject ? `?subject=${encodeURIComponent(subject)}` : ""}` : "#contact";
 
-export const legalVersion = "2026-10-30";
-export const privacyVersion = "2026-11-04";
+export {
+  PRIVACY_VERSION as privacyVersion,
+  TERMS_VERSION as legalVersion,
+} from "@workspace/legal-content";
 
 export const publicContact = {
   operator:

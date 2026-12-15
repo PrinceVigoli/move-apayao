@@ -1,4 +1,4 @@
-import { PRIVACY_VERSION, TERMS_VERSION } from "./legal-versions";
+import { PRIVACY_VERSION, TERMS_VERSION } from "@workspace/legal-content";
 
 export { PRIVACY_VERSION, TERMS_VERSION };
 
