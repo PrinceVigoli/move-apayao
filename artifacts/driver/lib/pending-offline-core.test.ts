@@ -111,6 +111,58 @@ describe("pending go-offline", () => {
     assert.equal(await pending.sync(), true);
   });
 
+  it("a go-online during a go-offline's first awaits wins: the old mark is never stored", async () => {
+    const storage = memoryStorage();
+    let sends = 0;
+    const pending = createPendingOffline({ storage, getOwnerId: async () => "u1", send: async () => void sends++ });
+    // goOffline reads the generation when tapped, then awaits other work...
+    const tapped = pending.generation();
+    // ...and goOnline cancels in that gap, before the mark exists.
+    await pending.cancel();
+    await pending.mark(tapped);
+    assert.equal(await pending.isPending(), false);
+    assert.equal(await pending.sync(), true);
+    assert.equal(sends, 0);
+    // A go-offline tapped after the go-online is recorded normally.
+    await pending.mark(pending.generation());
+    assert.equal(await pending.isPending(), true);
+  });
+
+  it("a mark already being written when go-online cancels does not survive the cancel", async () => {
+    const storage = memoryStorage();
+    const owner = deferred();
+    const pending = createPendingOffline({
+      storage,
+      getOwnerId: async () => {
+        await owner.promise;
+        return "u1";
+      },
+      send: async () => undefined,
+    });
+    const marking = pending.mark(pending.generation());
+    const cancelling = pending.cancel();
+    owner.resolve();
+    await Promise.all([marking, cancelling]);
+    assert.equal(await pending.isPending(), false);
+  });
+
+  it("going online waits at most cancelWaitMs for a send stuck in a dead zone", async () => {
+    const storage = memoryStorage();
+    const pending = createPendingOffline({
+      storage,
+      getOwnerId: async () => "u1",
+      send: () => new Promise<void>(() => undefined), // never answers
+      cancelWaitMs: 20,
+    });
+    await pending.mark();
+    void pending.sync();
+    await new Promise((r) => setImmediate(r));
+    const started = Date.now();
+    await pending.cancel();
+    assert.ok(Date.now() - started < 1_000);
+    assert.equal(await pending.isPending(), false);
+  });
+
   it("a newer go-offline made during a send is not lost", async () => {
     const storage = memoryStorage();
     const gate = deferred();

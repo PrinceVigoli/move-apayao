@@ -53,15 +53,30 @@ export function createPendingOffline({
   storage,
   getOwnerId,
   send,
+  cancelWaitMs = 3_000,
 }: {
   storage: KeyValueStorage;
   getOwnerId: () => Promise<string | null>;
   /** Sends `isAvailable: false`; rejects when the server did not accept it. */
   send: () => Promise<void>;
+  /** How long cancel() waits for a send in flight (default 3 s). */
+  cancelWaitMs?: number;
 }) {
   let inFlight: Promise<boolean> | null = null;
+  // Bumped synchronously by cancel(). A go-offline that began before a
+  // go-online (an older generation) must never be stored or sent after it.
+  let generation = 0;
+  // Storage writes of mark() and cancel() run one at a time, so a mark that
+  // passed its generation check cannot land after a cancel's removal.
+  let lock: Promise<unknown> = Promise.resolve();
+  function locked<T>(work: () => Promise<T>): Promise<T> {
+    const run = lock.then(work, work);
+    lock = run.catch(() => undefined);
+    return run;
+  }
 
   async function attempt(): Promise<boolean> {
+    const startedIn = generation;
     const raw = await storage.getItem(PENDING_OFFLINE_KEY);
     const mark = parseMark(raw);
     if (!mark) {
@@ -74,6 +89,8 @@ export function createPendingOffline({
       await storage.removeItem(PENDING_OFFLINE_KEY);
       return true;
     }
+    // The driver went online while we were reading: the mark is cancelled.
+    if (generation !== startedIn) return true;
     try {
       await send();
     } catch (error) {
@@ -89,12 +106,26 @@ export function createPendingOffline({
   }
 
   return {
-    /** Records that the server must be told the driver went offline. */
-    async mark(): Promise<void> {
+    /**
+     * The current generation. Read it synchronously when the driver taps
+     * "Go offline", before any await, and pass it to mark().
+     */
+    generation(): number {
+      return generation;
+    },
+
+    /**
+     * Records that the server must be told the driver went offline. Skipped
+     * when a go-online (cancel) happened since `startedIn` was read.
+     */
+    async mark(startedIn: number = generation): Promise<void> {
       const ownerId = await getOwnerId();
       if (!ownerId) return;
       const mark: PendingMark = { ownerId, markedAt: new Date().toISOString() };
-      await storage.setItem(PENDING_OFFLINE_KEY, JSON.stringify(mark));
+      await locked(async () => {
+        if (generation !== startedIn) return;
+        await storage.setItem(PENDING_OFFLINE_KEY, JSON.stringify(mark));
+      });
     },
 
     /**
@@ -114,12 +145,25 @@ export function createPendingOffline({
     },
 
     /**
-     * Going online: forget the pending go-offline, and wait for one already
-     * in flight so it cannot reach the server after the go-online request.
+     * Going online: forget the pending go-offline (and any go-offline still
+     * being marked), and wait for a send already in flight so it cannot
+     * reach the server after the go-online request. The wait is capped so
+     * going online never hangs in a dead zone; past the cap a late
+     * `isAvailable: false` is possible, and the next go-online fixes it.
      */
     async cancel(): Promise<void> {
-      await storage.removeItem(PENDING_OFFLINE_KEY);
-      if (inFlight) await inFlight;
+      generation += 1;
+      await locked(() => storage.removeItem(PENDING_OFFLINE_KEY));
+      const sending = inFlight;
+      if (!sending) return;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        sending,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, cancelWaitMs);
+        }),
+      ]);
+      clearTimeout(timer);
     },
 
     async isPending(): Promise<boolean> {

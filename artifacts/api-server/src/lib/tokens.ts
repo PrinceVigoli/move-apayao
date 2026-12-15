@@ -172,8 +172,9 @@ export type RefreshClassification = "rotate" | "grace_reissue" | "replay";
  *    a fresh pair; no one is signed out or taken off shift.
  *  - replay: rotated longer ago, or revoked without a successor (sign-out,
  *    revoke-all). Treated as theft: every session is revoked.
- * A revocation stamped slightly in the future (another instance's clock)
- * counts as within the window.
+ * The window is symmetric: a revocation stamped slightly in the future
+ * (another instance's clock) counts as within it, but one more than
+ * `graceMs` ahead does not, so clock skew can never grant unbounded grace.
  */
 export function classifyRefresh(
   token: { revokedAt: Date | null; replacedBy: string | null },
@@ -182,7 +183,7 @@ export function classifyRefresh(
 ): RefreshClassification {
   if (!token.revokedAt) return "rotate";
   if (!token.replacedBy) return "replay";
-  return now.getTime() - token.revokedAt.getTime() <= graceMs ? "grace_reissue" : "replay";
+  return Math.abs(now.getTime() - token.revokedAt.getTime()) <= graceMs ? "grace_reissue" : "replay";
 }
 
 export class RefreshTokenError extends Error {
@@ -200,6 +201,7 @@ export async function rotateRefreshToken(
   rawToken: string,
   lookupUser: (userId: string) => Promise<{ id: string; email: string; role: string; isActive: boolean } | undefined>,
   userAgent?: string,
+  ip?: string,
 ): Promise<IssuedSession> {
   const tokenHash = hashToken(rawToken);
 
@@ -268,7 +270,7 @@ export async function rotateRefreshToken(
         .update(refreshTokensTable)
         .set({ replacedBy: hashToken(newRaw) })
         .where(eq(refreshTokensTable.id, row.id));
-      return { kind: "reissued" as const, user, newRaw };
+      return { kind: "reissued" as const, user, newRaw, tokenRowId: row.id, previousUserAgent: row.userAgent };
     }
 
     const [claimed] = await trx
@@ -287,7 +289,18 @@ export async function rotateRefreshToken(
   }
   if (result.kind === "reissued") {
     // Not a sign-out: the driver stays on shift and keeps their other sessions.
-    logger.info({ userId: result.user.id }, "Refresh token retried within the grace window; reissued");
+    // Warn level: benign for a lost response, but it is also what a thief
+    // using a freshly rotated token looks like. No token values are logged.
+    logger.warn(
+      {
+        userId: result.user.id,
+        tokenRowId: result.tokenRowId,
+        previousUserAgent: result.previousUserAgent,
+        userAgent: userAgent?.slice(0, 200),
+        ip,
+      },
+      "Refresh token retried within the grace window; reissued",
+    );
   }
   if (result.kind !== "rotated" && result.kind !== "reissued") {
     throw new RefreshTokenError(

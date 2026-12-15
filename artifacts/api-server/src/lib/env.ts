@@ -39,6 +39,9 @@ const productionSchema = z.object({
   TRIP_DROPOFF_RADIUS_M: z.coerce.number().int().min(100).max(10_000),
   TRIP_MIN_DURATION_SECONDS: z.coerce.number().int().min(0).max(900),
   PILOT_BOOKING_MODE: z.literal("point_to_point"),
+  // Legacy guards: reporting no longer reads these (lib/manila-time.ts is the
+  // single source of Manila time). Kept so a deploy env that sets anything
+  // else fails loudly instead of being silently ignored.
   REPORTING_TIME_ZONE: z.literal("Asia/Manila"),
   REPORTING_UTC_OFFSET: z.literal("+08:00"),
 });

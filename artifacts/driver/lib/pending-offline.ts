@@ -41,16 +41,25 @@ export function syncPendingOffline(): void {
   });
 }
 
+/**
+ * Call synchronously when the driver taps "Go offline" (before any await)
+ * and pass the result to markWentOffline, so a go-online in between wins.
+ */
+export function offlineGeneration(): number {
+  return pendingOffline.generation();
+}
+
 /** Records the go-offline and starts sending it. Never waits for the network. */
-export async function markWentOffline(): Promise<void> {
-  await pendingOffline.mark();
+export async function markWentOffline(startedIn: number = offlineGeneration()): Promise<void> {
+  await pendingOffline.mark(startedIn);
   attempt = 0;
   syncPendingOffline();
 }
 
 /**
- * Going online: drop the pending go-offline and wait for any request already
- * in flight, so it cannot reach the server after the go-online request.
+ * Going online: drop the pending go-offline and wait (at most 3 s) for a
+ * request already in flight, so it cannot reach the server after the
+ * go-online request.
  */
 export async function cancelPendingOffline(): Promise<void> {
   stopRetries();

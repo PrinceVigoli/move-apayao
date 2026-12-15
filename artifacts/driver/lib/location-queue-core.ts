@@ -4,6 +4,8 @@
  */
 
 export const QUEUE_KEY = "moveapayao.locationQueue";
+/** Set by an involuntary sign-out (session.ts); cleared by the next sign-in. */
+export const SESSION_ENDED_KEY = "moveapayao.sessionEndedAt";
 export const MAX_QUEUED_POINTS = 6000;
 export const FLUSH_CHUNK_SIZE = 200;
 
@@ -141,10 +143,18 @@ export function createQueueStore(
     return run;
   }
 
-  /** Points of the signed-in user; anyone else's (or untagged) points are discarded. */
+  /**
+   * Points of the signed-in user; anyone else's (or untagged) points are
+   * discarded, and so is anything captured after an involuntary sign-out.
+   */
   async function readOwn(owner: string): Promise<QueuedPoint[]> {
     const env = parseEnvelope(await storage.getItem(QUEUE_KEY));
-    if (env && env.ownerId === owner) return env.points;
+    if (env && env.ownerId === owner) {
+      const kept = capturedBefore(env.points, await storage.getItem(SESSION_ENDED_KEY));
+      // Prune for good, so they do not come back after the next sign-in.
+      if (kept.length < env.points.length) await write(owner, kept);
+      return kept;
+    }
     await storage.removeItem(QUEUE_KEY);
     return [];
   }
@@ -155,13 +165,17 @@ export function createQueueStore(
   }
 
   return {
-    /** Appends (capped). With nobody signed in the points are dropped, not stored. */
+    /**
+     * Appends (capped). With nobody signed in the points are dropped, not
+     * stored; after an involuntary sign-out, points captured later are too.
+     */
     enqueue: (points: QueuedPoint[]) =>
       locked(async () => {
-        if (points.length === 0) return;
         const owner = await getOwnerId();
         if (!owner) return;
-        await write(owner, appendCapped(await readOwn(owner), points));
+        const fresh = capturedBefore(points, await storage.getItem(SESSION_ENDED_KEY));
+        if (fresh.length === 0) return;
+        await write(owner, appendCapped(await readOwn(owner), fresh));
       }),
     /** The owner and their oldest `size` points, or null when nobody is signed in. */
     peek: (size: number) =>
@@ -184,6 +198,16 @@ export function createQueueStore(
       }),
     clear: () => locked(() => storage.removeItem(QUEUE_KEY)),
   };
+}
+
+/**
+ * The points captured at or before `endedAt` (an involuntary sign-out). With
+ * no end recorded, or an unreadable one, every point is kept.
+ */
+export function capturedBefore(points: QueuedPoint[], endedAt: string | null): QueuedPoint[] {
+  const end = endedAt ? Date.parse(endedAt) : Number.NaN;
+  if (Number.isNaN(end)) return points;
+  return points.filter((p) => Date.parse(p.capturedAt) <= end);
 }
 
 /** Appends points and keeps only the newest `max`, dropping the oldest first. */

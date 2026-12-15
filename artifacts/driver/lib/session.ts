@@ -3,7 +3,8 @@ import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { API_BASE_URL } from "@/lib/api-config";
 import { appHeaders } from "@/lib/app-variant";
-import { jwtSubject } from "@/lib/location-queue-core";
+import { SESSION_ENDED_KEY, jwtSubject } from "@/lib/location-queue-core";
+import { PENDING_OFFLINE_KEY } from "@/lib/pending-offline-core";
 import { WRONG_SERVICE_APP_CODE, WrongServiceAppError } from "@/lib/wrong-app";
 
 /**
@@ -86,6 +87,14 @@ export async function loadStoredSession(): Promise<boolean> {
   return !!refreshToken;
 }
 
+/**
+ * True when a session exists, loading the stored refresh token first if this
+ * runtime has not yet (the headless background task). No network.
+ */
+export function loadSessionIfStored(): Promise<boolean> {
+  return ensureStoredSessionLoaded();
+}
+
 async function ensureStoredSessionLoaded(): Promise<boolean> {
   if (refreshToken) return true;
   if (!storedSessionPromise) {
@@ -104,6 +113,8 @@ export async function persistSession(s: SessionPayload): Promise<void> {
   else await SecureStore.setItemAsync(REFRESH_KEY, refreshToken);
   const userId = s.user?.id ?? jwtSubject(s.accessToken);
   if (userId) await AsyncStorage.setItem(SESSION_USER_KEY, userId);
+  // Signed in again: location points may be recorded once more.
+  await AsyncStorage.removeItem(SESSION_ENDED_KEY);
   notify();
 }
 
@@ -141,6 +152,14 @@ export async function clearSession(reason: SessionEndReason = "signed-out"): Pro
     await AsyncStorage.removeItem(SESSION_USER_KEY);
     const { clearLocationQueue } = await import("@/lib/location-queue");
     await clearLocationQueue();
+    // A go-offline still waiting to be sent belongs to this account too; the
+    // server's logout takes the driver out of the pool anyway.
+    await AsyncStorage.multiRemove([PENDING_OFFLINE_KEY, SESSION_ENDED_KEY]);
+  } else {
+    // Keep what was queued (rule 18), but queue nothing captured from now
+    // on: keeping data is not a licence to record without a session. The
+    // queue store drops later points until the next sign-in clears this.
+    await AsyncStorage.setItem(SESSION_ENDED_KEY, new Date().toISOString());
   }
   await AsyncStorage.multiRemove([
     ACCESS_KEY,

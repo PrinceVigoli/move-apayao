@@ -1,6 +1,6 @@
 import * as TaskManager from "expo-task-manager";
 import * as Location from "expo-location";
-import { getAccessToken } from "@/lib/session";
+import { getAccessToken, hasSession, loadSessionIfStored } from "@/lib/session";
 import { API_BASE_URL } from "@/lib/api-config";
 import { appHeaders } from "@/lib/app-variant";
 import { enqueuePoints, flushLocationQueue } from "@/lib/location-queue";
@@ -38,6 +38,15 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
   if (!locations?.length || !API_BASE_URL) return;
 
   try {
+    // In a headless runtime nothing else stops this task when the session
+    // dies (DriverStatusContext only runs with the app open). No session
+    // means no recording: stop the updates instead of queueing. Checked from
+    // storage only, so it works with no signal.
+    if (!(await loadSessionIfStored())) {
+      await stopBackgroundLocation();
+      return;
+    }
+
     // Queue EVERY fix before any network call, so a failed send (no signal)
     // loses nothing. Invalid fixes are skipped: one bad point would make the
     // server reject its whole batch.
@@ -52,7 +61,13 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
     // getAccessToken() refreshes if needed, which matters here: a driver can
     // be on shift for hours, far longer than one access token lives.
     const token = await getAccessToken();
-    if (!token) return; // No token (signed out or offline): the queue keeps the points.
+    if (!token) {
+      // The refresh was refused (401): the session is gone, so stop
+      // recording. Points already queued stay (rule 18), and the queue drops
+      // anything captured after the sign-out. Offline: keep going.
+      if (!hasSession()) await stopBackgroundLocation();
+      return;
+    }
 
     // The live PUT carries only the newest fix, so the map stays real-time.
     // If it fails, the point is still queued and the flush below retries it.

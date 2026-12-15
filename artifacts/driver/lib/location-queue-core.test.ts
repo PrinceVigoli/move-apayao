@@ -2,8 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   appendCapped,
+  capturedBefore,
   outcomeForStatus,
   QUEUE_KEY,
+  SESSION_ENDED_KEY,
   createQueueStore,
   jwtSubject,
   parseEnvelope,
@@ -162,6 +164,29 @@ test("store: remove only touches the queue of the owner that uploaded", async ()
   assert.equal(parseEnvelope(st.m.get(QUEUE_KEY) ?? null)?.points.length, 1);
   await store.remove("u2", [pt(0)]);
   assert.equal(st.m.has(QUEUE_KEY), false);
+});
+
+test("capturedBefore keeps points up to an involuntary sign-out and drops later ones", () => {
+  const ended = pt(1).capturedAt;
+  assert.deepEqual(ids(capturedBefore([pt(0), pt(1), pt(2)], ended)), ids([pt(0), pt(1)]));
+  assert.deepEqual(ids(capturedBefore([pt(0), pt(2)], null)), ids([pt(0), pt(2)]));
+  assert.deepEqual(ids(capturedBefore([pt(0)], "not a date")), ids([pt(0)]));
+});
+
+test("store: after an involuntary sign-out, queued points stay but later fixes are not recorded", async () => {
+  const st = fakeStorage(JSON.stringify({ ownerId: "u1", points: [pt(0), pt(1)] }));
+  st.m.set(SESSION_ENDED_KEY, pt(1).capturedAt);
+  const store = createQueueStore(st, async () => "u1");
+  await store.enqueue([pt(2), pt(3)]);
+  assert.deepEqual(ids(parseEnvelope(st.m.get(QUEUE_KEY) ?? null)!.points), ids([pt(0), pt(1)]));
+  // Anything captured later that reached storage anyway is pruned on read.
+  st.m.set(QUEUE_KEY, JSON.stringify({ ownerId: "u1", points: [pt(0), pt(5)] }));
+  assert.deepEqual(ids((await store.peek(10))!.chunk), ids([pt(0)]));
+  // The same driver signs in again (the marker is cleared): recording resumes,
+  // and the pruned point does not come back.
+  st.m.delete(SESSION_ENDED_KEY);
+  await store.enqueue([pt(6)]);
+  assert.deepEqual(ids((await store.peek(10))!.chunk), ids([pt(0), pt(6)]));
 });
 
 test("removePoints keeps points added after the chunk was read", () => {

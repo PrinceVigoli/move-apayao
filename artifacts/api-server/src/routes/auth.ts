@@ -343,6 +343,7 @@ router.post("/auth/refresh", async (req, res): Promise<void> => {
         return u;
       },
       req.headers["user-agent"],
+      req.ip,
     );
     if (cookieToken) {
       setDashboardRefreshCookie(res, session.refreshToken);

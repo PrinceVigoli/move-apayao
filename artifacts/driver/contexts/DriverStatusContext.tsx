@@ -26,6 +26,7 @@ import { useIsOffline } from "@/lib/network";
 import {
   cancelPendingOffline,
   markWentOffline,
+  offlineGeneration,
   syncPendingOffline,
 } from "@/lib/pending-offline";
 
@@ -189,11 +190,13 @@ export function DriverStatusProvider({
   // never heard, the server drops the driver from dispatch once their
   // location goes stale. Queued GPS is uploaded best effort.
   const goOffline = useCallback(async () => {
+    // Read before any await: a go-online tapped in the gap below must win.
+    const startedIn = offlineGeneration();
     setError(null);
     stopBroadcasting();
     setIsOnline(false);
     await AsyncStorage.removeItem(SHIFT_ONLINE_KEY).catch(() => undefined);
-    await markWentOffline().catch(() => undefined);
+    await markWentOffline(startedIn).catch(() => undefined);
     void flushLocationQueue();
   }, [stopBroadcasting]);
 

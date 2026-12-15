@@ -22,6 +22,13 @@ test("a rotated token presented after the grace window is a replay", () => {
   assert.equal(classifyRefresh({ revokedAt: ago(24 * 60 * 60_000), replacedBy: "next" }, now), "replay");
 });
 
+test("a revocation stamped far in the future (clock skew) does not give unbounded grace", () => {
+  const ahead = (ms: number) => new Date(now.getTime() + ms);
+  assert.equal(classifyRefresh({ revokedAt: ahead(60_000), replacedBy: "next" }, now), "grace_reissue");
+  assert.equal(classifyRefresh({ revokedAt: ahead(60_001), replacedBy: "next" }, now), "replay");
+  assert.equal(classifyRefresh({ revokedAt: ahead(24 * 60 * 60_000), replacedBy: "next" }, now), "replay");
+});
+
 test("a token revoked without a successor (sign-out, revoke-all) is always a replay", () => {
   assert.equal(classifyRefresh({ revokedAt: ago(1_000), replacedBy: null }, now), "replay");
 });
