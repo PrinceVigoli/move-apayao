@@ -1215,3 +1215,81 @@ These constraints are added for tasks 41–42:
 - [ ] Step 1: Implement the gate in the trike booking entry point and screens. E-jeep flows are untouched.
 - [ ] Step 2: Run `typecheck:libs` and the mobile typecheck. Expected: exit 0.
 - [ ] Step 3: Commit with the message "feat(mobile): location required for trike booking".
+
+---
+
+## Part 17: Driver SOS button (added 2026-12-15, user: "also add the driver incident SOS button")
+
+What exists today:
+- `incident_reports`, with types `accident`, `flood` and `fleet_issue`, and `POST /incidents`.
+- The driver trip screen has an "Emergency" button that only offers "Call 911".
+- The passenger app has its own emergency button; it is unchanged.
+
+There is no one-touch alert that reaches the office.
+
+These constraints are added for tasks 43–45:
+- **Data:**
+  - `incident_reports` gains a type `sos`; there is no DB check on `type`, so only the zod enum changes.
+  - New nullable columns: `fixed_loop_run_id` (FK runs, set null), `vehicle_plate` text, `last_location_at`, `acknowledged_by` (FK users, set null), `acknowledged_at`, and `cancelled_by_reporter` boolean (default false).
+  - New table `incident_location_updates`: `id` bigserial, `incident_id` (FK, cascade), `captured_at`, `position` point, `accuracy_m`. It holds the live trail while an SOS is open.
+  - The migration uses the next free number.
+- **Driver endpoints** (any approved driver, both apps):
+  - `POST /drivers/me/sos` takes `{ lat?, lon?, accuracyM?, note? }`.
+    - Missing coordinates are filled from `driver_profiles` current lat/lon. If there is none, coordinates are left null, so the lat/lon columns become nullable for `sos` only (relax the not-null constraint).
+    - The SOS is linked to the driver's active trip or active e-jeep run, and to the vehicle plate.
+    - It is created with severity `critical` and status `open`.
+    - **De-duplication:** if the driver already has an open SOS created within the last 10 minutes, the call returns that one (200) and adds a location update, rather than creating a second.
+    - A new SOS returns 201.
+  - `POST /drivers/me/sos/:id/location` takes `{ lat, lon, accuracyM?, capturedAt }`. It appends an update and refreshes the incident's lat/lon and `last_location_at`. It only works while the SOS is open or reviewing.
+  - `POST /drivers/me/sos/:id/cancel` takes `{ note? }`. It sets the status to resolved with `cancelled_by_reporter = true`.
+  - All three write audit rows: `sos.raised`, `sos.location`, which is throttled to at most 1 audit row a minute, and `sos.cancelled`.
+- **Notifying people:**
+  - On a new SOS, send a push (`lib/push.ts`) to every admin and superadmin with a registered device, and to municipal admins whose municipality matches the driver's (Part 14):
+    - Title: "SOS from <driver name>".
+    - Body: "<plate> · tap to open". It deep-links to the incident.
+  - Push failures never fail the request.
+- **Admin endpoints:**
+  - `GET /admin/sos/active` returns open and reviewing SOS incidents, newest first, with: driver name and phone, plate, the trip or run, the latest location and its age, and `acknowledged_by`.
+  - `GET /admin/sos/:id/trail` returns the updates.
+  - `POST /admin/sos/:id/acknowledge` sets the status to reviewing plus `acknowledged_by`/`acknowledged_at`, and writes the audit action `sos.acknowledged`.
+  - Resolving uses the existing incident PATCH.
+  - These use `requireAdminScope()` from Part 14, so a municipal admin sees their own town's drivers. Part 14 runs earlier.
+- **Driver apps (both variants):**
+  - **Where the button is:** a red "SOS" button is always reachable while signed in. It sits on Home (Trike) and Runs (E-Jeep), on the trip and run screens, and on the location gate and pre-shift check screens.
+  - The trip screen's current "Emergency" button opens the same SOS flow.
+  - **Trigger:** press and **hold for 3 seconds**, with a progress ring and haptics, so pocket taps can't set it off. Letting go early cancels it.
+  - **After triggering**, a full-screen "SOS sent" screen appears:
+    - "The MOVE Apayao office has been alerted with your location."
+    - Buttons: "Call 911" (`tel:911`), "Call MOVE office" (shown only if `EXPO_PUBLIC_SUPPORT_PHONE` is set), and "I'm safe — cancel SOS", which asks for confirmation.
+  - **Live location:** while the SOS is open, the app sends its location to `/sos/:id/location` every 30 s. This uses foreground and background, reusing the location task, and runs even if the driver is offline for dispatch.
+  - **No signal:**
+    - The SOS request is retried every 15 s until it is accepted.
+    - The screen says "No signal — still trying. Call 911 if you can."
+    - If `EXPO_PUBLIC_SUPPORT_PHONE` is set, a "Send SMS instead" button opens `sms:` to that number with the text: "MOVE SOS: <driver name>, <plate>, at https://maps.google.com/?q=<lat>,<lon>".
+  - The SOS state is persisted, so reopening the app returns to the "SOS sent" screen until it is cancelled or resolved. The app polls `GET /drivers/me/sos/active` every 30 s to learn when the office resolves it.
+- **Dashboard:**
+  - A global SOS banner appears on every page when there is any open SOS: red, "SOS: <driver> · <plate> · <n> min ago", with Open and Acknowledge buttons.
+  - The banner polls every 10 s. It plays a short sound when a new SOS appears, using the Web Audio API; if the browser blocks sound, it says "Click anywhere to enable SOS sound". It also flashes the browser tab title.
+  - The incident detail for an SOS shows a map with the trail, the latest location and its age, a call link for the driver's phone, and Acknowledge and Resolve.
+  - The Incidents page can filter by type, including "SOS".
+- **Reports:** the Part 9 `safety` report already includes incidents. Add the SOS-specific columns there: acknowledged-by, time to acknowledge, and cancelled by the driver.
+
+### Task 43: Server — SOS endpoints, location trail and push to admins
+- [ ] Step 1: Write the tests for the pure helpers in `lib/sos.ts`:
+  - `shouldReuseOpenSos(existing, now)` (the 10-minute window);
+  - `sosPushRecipients(admins, driverMunicipality)` (provincial admins always, plus municipal admins for the same town);
+  - the audit throttle.
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement the migration, the endpoints, the push, the safety-report columns, and OpenAPI with codegen.
+- [ ] Step 4: Run the api-server tests and typecheck, then `typecheck:libs`. Expected: pass.
+- [ ] Step 5: Commit with the message "feat(api): driver SOS alerts with live location".
+
+### Task 44: Driver apps — SOS button and SOS screen
+- [ ] Step 1: Implement the hold-to-send button, the SOS screen, the persisted state, the live location sends, the retry and SMS fallback, and the trip "Emergency" redirect.
+- [ ] Step 2: Run `typecheck:libs` and the driver typecheck. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(driver): SOS button".
+
+### Task 45: Dashboard — SOS banner, sound and SOS incident view
+- [ ] Step 1: Implement the global banner with polling, sound and title flash; the SOS incident detail with the trail map; and the type filter.
+- [ ] Step 2: Run the dashboard typecheck and build. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(dashboard): SOS alerts".
