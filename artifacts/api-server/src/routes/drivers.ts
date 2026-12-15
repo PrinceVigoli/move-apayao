@@ -614,6 +614,12 @@ router.patch(
         .for("update");
       if (!profile) return { kind: "not_found" as const };
 
+      // Best-effort courtesy check, not a hard guarantee. Only this profile row is
+      // locked; matching, decline-rematch and the sweeper deliberately do not lock
+      // driver_profiles (hot paths), so a trip matched an instant before this commit
+      // can keep the old class. That is acceptable: trips.vehicle_class is a snapshot
+      // of the driver's class at match time and a later reclass never rewrites past
+      // trips (docs/superpowers/specs/2026-12-15-passenger-trikes-ejeep-km-design.md).
       const [activeTrip] = await trx
         .select({ id: tripsTable.id })
         .from(tripsTable)
@@ -624,7 +630,7 @@ router.patch(
           ),
         )
         .limit(1);
-      if (activeTrip) return { kind: "active_trip" as const, tripId: activeTrip.id };
+      if (activeTrip) return { kind: "active_trip" as const };
 
       const from = profile.serviceClass;
       if (from !== to) {
@@ -647,7 +653,7 @@ router.patch(
       return;
     }
     if (result.kind === "active_trip") {
-      res.status(409).json({ error: "Driver has an active trip", activeTripId: result.tripId });
+      res.status(409).json({ error: "Driver has an active trip" });
       return;
     }
     res.json({ userId, serviceClass: to });
