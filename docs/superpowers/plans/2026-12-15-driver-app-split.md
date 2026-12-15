@@ -335,3 +335,78 @@ Behaviour:
 - [ ] Step 1: Implement the above.
 - [ ] Step 2: Run `pnpm --filter @workspace/mobile run typecheck`. Expected: exit 0.
 - [ ] Step 3: Commit with the message "feat(passenger): required rating prompt on open".
+
+---
+
+## Part 4: Driver offline location queue (added 2026-12-15, user: "also add the offline queue for driver location")
+
+Why: today `artifacts/driver/lib/location-task.ts` sends only the newest point of each batch, and drops it if the send fails. Without signal, points are lost, so kilometres undercount and trips show "no GPS". The server already keeps the time a point was captured (up to 24 h old) and dedupes on `(driver_id, device_point_id)`.
+
+These constraints are added for tasks 9–10:
+- **Batch endpoint:** `POST /drivers/locations/batch`, behind `requireAuth` and `requireRole("driver")`. It is shared, so it has no app guard.
+  - Body: `{ points: [ ...UpdateLocationBody items, each with **required** capturedAt and devicePointId ] }`, with 1–200 points.
+  - Response: `{ stored, duplicates, discarded }`.
+- **Point rules:**
+  - A point captured more than 24 h ago, or more than 5 min in the future, is `discarded`.
+  - A point that conflicts on `(driver_id, device_point_id)` counts as a `duplicate`.
+  - Stored points get `source = "driver_app_queue"`.
+  - Batch points skip the 15 s Redis GIS throttle.
+- **Trip by capture time:** a point's `trip_id` is the driver's trip whose window contains `capturedAt`.
+  - The window starts at `started_at`, or `accepted_at` if `started_at` is null.
+  - It ends at `completed_at`, or at now if the trip is still active.
+  - Use one query per batch, not one per point.
+  - The pure matching function lives in a lib file and has tests.
+  - Apply the same capture-time rule in the single `PUT /drivers/location` GIS write, replacing the "current active trip" lookup.
+- **Live position:** the batch updates the driver's live position (`current_lat`/`current_lon`/`last_location_at` and the Redis geo index, following the PUT's existing rules) only when the newest point in the batch is newer than `last_location_at` and less than 2 minutes old.
+- **Re-measuring distance:** after a batch stores any point inside a completed trip's or completed e-jeep run's window, that trip or run's distance is recomputed. Call `recordTripDistance` or `recordRunDistance` from `trail-distance-db.ts` with `void`, after the response is sent, at most once per trip or run per batch.
+- **Device queue:**
+  - Kept in AsyncStorage under the key `moveapayao.locationQueue`.
+  - **Every** location in each background batch is enqueued, not only the newest, in the same point shape with `devicePointId` `${Math.round(timestamp)}:${lat.toFixed(6)}:${lon.toFixed(6)}` (today's format).
+  - The queue holds at most **6000** points. Past that, the oldest are dropped first.
+- **Sending from the device:**
+  - The live `PUT /drivers/location` with the newest point is still sent each time, so the live map stays real-time.
+  - After that, the queue is flushed in chunks of 200, oldest first.
+  - A chunk is removed from the queue only after a 2xx response.
+  - A 400 response drops that chunk, so one bad point can't block the queue forever, and the drop is logged.
+  - A 401/403 or a network error keeps the chunk and stops the flush until the next run.
+  - Only one flush runs at a time (module-level in-flight promise).
+  - The queue also flushes when the driver taps Go offline (best-effort, before tracking stops) and when the app returns to the foreground while signed in.
+  - Sign-out clears the queue, so one driver's points are never sent under another account.
+
+### Task 9: Server — batch location upload and capture-time trip linking
+
+**Files:**
+- Create: `artifacts/api-server/src/lib/location-batch.ts`, with the pure helpers:
+  - `classifyPoint(capturedAt, now)`, which returns `"ok" | "discard"`;
+  - `tripForCapture(trips, capturedAt)`;
+  - `runsForCaptures(runs, captures)`.
+- Create: its test, `location-batch.test.ts`.
+- Modify: `artifacts/api-server/src/routes/drivers.ts` (the batch route, and capture-time linking in `safeStoreGisPoint`).
+- Modify: OpenAPI, then run codegen.
+
+- [ ] Step 1: Write the tests:
+  - the 24 h and +5 min edges;
+  - a point before any trip, inside a trip, inside a trip still active (null `completed_at`), and in the gap between two trips;
+  - `accepted_at` used when `started_at` is null.
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement.
+- [ ] Step 4: Add the route and its wiring, with an insert of many rows using `.onConflictDoNothing()` and counting the rows returned. Then the OpenAPI changes and codegen.
+- [ ] Step 5: Run the api-server tests and typecheck, then `typecheck:libs`. Expected: pass.
+- [ ] Step 6: Commit with the message "feat(api): batch driver location upload with capture-time trip linking".
+
+### Task 10: Driver app — offline location queue
+
+**Files:**
+- Create: `artifacts/driver/lib/location-queue.ts`. It exports:
+  - `enqueuePoints(points)`, which caps at 6000 and drops the oldest;
+  - `flushLocationQueue()`, single-flight, chunks of 200, with the response handling described above;
+  - `clearLocationQueue()`;
+  - `queueSize()`.
+- Modify: `artifacts/driver/lib/location-task.ts` so it builds a point for every location, enqueues them all, sends the live PUT for the newest, and then calls `flushLocationQueue()`. The header and auth handling stay as they are now.
+- Modify: `artifacts/driver/contexts/DriverStatusContext.tsx`: flush on Go offline before tracking stops, and flush when the app returns to the foreground while signed in. The `AppState` listener already exists or should be added.
+- Modify: `artifacts/driver/lib/session.ts` (or the sign-out path in `AuthContext`) so that `clearLocationQueue()` runs on sign-out.
+- Optional, nice-to-have: show "N location points waiting to upload" on the home screen when `queueSize() > 0`. Only if it's simple.
+
+- [ ] Step 1: Implement the above.
+- [ ] Step 2: Run `pnpm -w run typecheck:libs` and `pnpm --filter @workspace/driver run typecheck`. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(driver): offline location queue with batch upload".
