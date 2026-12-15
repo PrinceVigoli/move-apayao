@@ -694,6 +694,162 @@ export const UpdateDriverServiceClassResponse = zod.object({
 
 
 /**
+ * @summary List every charging station, active and inactive, by name (admin only)
+ */
+export const ListAdminChargingStationsResponseItem = zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "serves": zod.array(zod.enum(['ejeep', 'ctrike', 'etrike'])),
+  "chargerType": zod.string().nullable(),
+  "spots": zod.number().nullable(),
+  "openingHours": zod.string().nullable(),
+  "contactName": zod.string().nullable(),
+  "contactPhone": zod.string().nullable(),
+  "notes": zod.string().nullable(),
+  "isActive": zod.boolean(),
+  "updatedAt": zod.coerce.date()
+})
+export const ListAdminChargingStationsResponse = zod.array(ListAdminChargingStationsResponseItem)
+
+
+/**
+ * @summary Pin a charging station (admin only)
+ */
+export const createChargingStationBodyNameMax = 120;
+
+
+export const createChargingStationBodyChargerTypeMax = 200;
+
+export const createChargingStationBodySpotsMax = 100;
+
+export const createChargingStationBodyOpeningHoursMax = 200;
+
+export const createChargingStationBodyContactNameMax = 200;
+
+export const createChargingStationBodyContactPhoneMax = 200;
+
+export const createChargingStationBodyNotesMax = 200;
+
+
+
+export const CreateChargingStationBody = zod.object({
+  "name": zod.string().min(1).max(createChargingStationBodyNameMax),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "serves": zod.array(zod.enum(['ejeep', 'ctrike', 'etrike'])).min(1),
+  "chargerType": zod.string().max(createChargingStationBodyChargerTypeMax).nullish(),
+  "spots": zod.number().min(1).max(createChargingStationBodySpotsMax).nullish(),
+  "openingHours": zod.string().max(createChargingStationBodyOpeningHoursMax).nullish(),
+  "contactName": zod.string().max(createChargingStationBodyContactNameMax).nullish(),
+  "contactPhone": zod.string().max(createChargingStationBodyContactPhoneMax).nullish(),
+  "notes": zod.string().max(createChargingStationBodyNotesMax).nullish(),
+  "isActive": zod.boolean().optional()
+})
+
+export const CreateChargingStationResponse = zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "serves": zod.array(zod.enum(['ejeep', 'ctrike', 'etrike'])),
+  "chargerType": zod.string().nullable(),
+  "spots": zod.number().nullable(),
+  "openingHours": zod.string().nullable(),
+  "contactName": zod.string().nullable(),
+  "contactPhone": zod.string().nullable(),
+  "notes": zod.string().nullable(),
+  "isActive": zod.boolean(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Update a charging station, including isActive (admin only)
+ */
+export const UpdateChargingStationParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const updateChargingStationBodyNameMax = 120;
+
+
+export const updateChargingStationBodyChargerTypeMax = 200;
+
+export const updateChargingStationBodySpotsMax = 100;
+
+export const updateChargingStationBodyOpeningHoursMax = 200;
+
+export const updateChargingStationBodyContactNameMax = 200;
+
+export const updateChargingStationBodyContactPhoneMax = 200;
+
+export const updateChargingStationBodyNotesMax = 200;
+
+
+
+export const UpdateChargingStationBody = zod.object({
+  "name": zod.string().min(1).max(updateChargingStationBodyNameMax).optional(),
+  "lat": zod.number().optional(),
+  "lon": zod.number().optional(),
+  "serves": zod.array(zod.enum(['ejeep', 'ctrike', 'etrike'])).min(1).optional(),
+  "chargerType": zod.string().max(updateChargingStationBodyChargerTypeMax).nullish(),
+  "spots": zod.number().min(1).max(updateChargingStationBodySpotsMax).nullish(),
+  "openingHours": zod.string().max(updateChargingStationBodyOpeningHoursMax).nullish(),
+  "contactName": zod.string().max(updateChargingStationBodyContactNameMax).nullish(),
+  "contactPhone": zod.string().max(updateChargingStationBodyContactPhoneMax).nullish(),
+  "notes": zod.string().max(updateChargingStationBodyNotesMax).nullish(),
+  "isActive": zod.boolean().optional()
+}).describe('Partial update. lat and lon must be sent together.')
+
+export const UpdateChargingStationResponse = zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "serves": zod.array(zod.enum(['ejeep', 'ctrike', 'etrike'])),
+  "chargerType": zod.string().nullable(),
+  "spots": zod.number().nullable(),
+  "openingHours": zod.string().nullable(),
+  "contactName": zod.string().nullable(),
+  "contactPhone": zod.string().nullable(),
+  "notes": zod.string().nullable(),
+  "isActive": zod.boolean(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * Drivers see active stations that serve their service class; admins see all active stations. With valid lat and lon the list is sorted nearest first and distanceKm is set; otherwise it is sorted by name and distanceKm is null.
+ * @summary Active charging stations for the caller's vehicle class, nearest first
+ */
+export const ListDriverChargingStationsQueryParams = zod.object({
+  "lat": zod.coerce.number().optional(),
+  "lon": zod.coerce.number().optional()
+})
+
+export const ListDriverChargingStationsResponseItem = zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "serves": zod.array(zod.enum(['ejeep', 'ctrike', 'etrike'])),
+  "chargerType": zod.string().nullable(),
+  "spots": zod.number().nullable(),
+  "openingHours": zod.string().nullable(),
+  "contactName": zod.string().nullable(),
+  "contactPhone": zod.string().nullable(),
+  "notes": zod.string().nullable(),
+  "isActive": zod.boolean(),
+  "updatedAt": zod.coerce.date()
+}).and(zod.object({
+  "distanceKm": zod.number().nullable().describe('Distance from the caller, rounded to 0.1 km, or null without a valid lat\/lon.')
+}))
+export const ListDriverChargingStationsResponse = zod.array(ListDriverChargingStationsResponseItem)
+
+
+/**
  * @summary List driver applications and review counts (admin only)
  */
 export const ListDriverApplicationsResponse = zod.object({

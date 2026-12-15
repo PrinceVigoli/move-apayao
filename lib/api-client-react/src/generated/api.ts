@@ -31,6 +31,9 @@ import type {
   BadRequestResponse,
   CancelTripBody,
   ChangePasswordBody,
+  ChargingStation,
+  ChargingStationInput,
+  ChargingStationUpdate,
   CheckInFixedLoopReservationBody,
   ConflictResponse,
   ControlFixedLoopRunBody,
@@ -52,6 +55,7 @@ import type {
   DriverApplicationsResponse,
   DriverApprovalBody,
   DriverApprovalResponse,
+  DriverChargingStation,
   DriverProfileResponse,
   DriverServiceClassBody,
   DriverServiceClassResponse,
@@ -91,6 +95,7 @@ import type {
   InternalRunbooksResponse,
   ListAccountDeletionRequestsParams,
   ListAdminFixedLoopRunsParams,
+  ListDriverChargingStationsParams,
   ListFeedbackParams,
   ListFeedbackResponse,
   ListFixedLoopOperatorRunsParams,
@@ -2177,6 +2182,309 @@ export const useUpdateDriverServiceClass = <TError = ErrorType<BadRequestRespons
       > => {
       return useMutation(getUpdateDriverServiceClassMutationOptions(options));
     }
+
+export const getListAdminChargingStationsUrl = () => {
+
+
+
+
+  return `/api/admin/charging-stations`
+}
+
+/**
+ * @summary List every charging station, active and inactive, by name (admin only)
+ */
+export const listAdminChargingStations = async ( options?: RequestInit): Promise<ChargingStation[]> => {
+
+  return customFetch<ChargingStation[]>(getListAdminChargingStationsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAdminChargingStationsQueryKey = () => {
+    return [
+    `/api/admin/charging-stations`
+    ] as const;
+    }
+
+
+export const getListAdminChargingStationsQueryOptions = <TData = Awaited<ReturnType<typeof listAdminChargingStations>>, TError = ErrorType<UnauthorizedResponse | void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminChargingStations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAdminChargingStationsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminChargingStations>>> = ({ signal }) => listAdminChargingStations({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAdminChargingStations>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListAdminChargingStationsQueryResult = NonNullable<Awaited<ReturnType<typeof listAdminChargingStations>>>
+export type ListAdminChargingStationsQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary List every charging station, active and inactive, by name (admin only)
+ */
+
+export function useListAdminChargingStations<TData = Awaited<ReturnType<typeof listAdminChargingStations>>, TError = ErrorType<UnauthorizedResponse | void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminChargingStations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListAdminChargingStationsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateChargingStationUrl = () => {
+
+
+
+
+  return `/api/admin/charging-stations`
+}
+
+/**
+ * @summary Pin a charging station (admin only)
+ */
+export const createChargingStation = async (chargingStationInput: ChargingStationInput, options?: RequestInit): Promise<ChargingStation> => {
+
+  return customFetch<ChargingStation>(getCreateChargingStationUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(chargingStationInput)
+  }
+);}
+
+
+
+
+export const getCreateChargingStationMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createChargingStation>>, TError,{data: BodyType<ChargingStationInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createChargingStation>>, TError,{data: BodyType<ChargingStationInput>}, TContext> => {
+
+const mutationKey = ['createChargingStation'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createChargingStation>>, {data: BodyType<ChargingStationInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createChargingStation(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateChargingStationMutationResult = NonNullable<Awaited<ReturnType<typeof createChargingStation>>>
+    export type CreateChargingStationMutationBody = BodyType<ChargingStationInput>
+    export type CreateChargingStationMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>
+
+    /**
+ * @summary Pin a charging station (admin only)
+ */
+export const useCreateChargingStation = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createChargingStation>>, TError,{data: BodyType<ChargingStationInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createChargingStation>>,
+        TError,
+        {data: BodyType<ChargingStationInput>},
+        TContext
+      > => {
+      return useMutation(getCreateChargingStationMutationOptions(options));
+    }
+
+export const getUpdateChargingStationUrl = (id: string,) => {
+
+
+
+
+  return `/api/admin/charging-stations/${id}`
+}
+
+/**
+ * @summary Update a charging station, including isActive (admin only)
+ */
+export const updateChargingStation = async (id: string,
+    chargingStationUpdate: ChargingStationUpdate, options?: RequestInit): Promise<ChargingStation> => {
+
+  return customFetch<ChargingStation>(getUpdateChargingStationUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(chargingStationUpdate)
+  }
+);}
+
+
+
+
+export const getUpdateChargingStationMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateChargingStation>>, TError,{id: string;data: BodyType<ChargingStationUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateChargingStation>>, TError,{id: string;data: BodyType<ChargingStationUpdate>}, TContext> => {
+
+const mutationKey = ['updateChargingStation'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateChargingStation>>, {id: string;data: BodyType<ChargingStationUpdate>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateChargingStation(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateChargingStationMutationResult = NonNullable<Awaited<ReturnType<typeof updateChargingStation>>>
+    export type UpdateChargingStationMutationBody = BodyType<ChargingStationUpdate>
+    export type UpdateChargingStationMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
+
+    /**
+ * @summary Update a charging station, including isActive (admin only)
+ */
+export const useUpdateChargingStation = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateChargingStation>>, TError,{id: string;data: BodyType<ChargingStationUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateChargingStation>>,
+        TError,
+        {id: string;data: BodyType<ChargingStationUpdate>},
+        TContext
+      > => {
+      return useMutation(getUpdateChargingStationMutationOptions(options));
+    }
+
+export const getListDriverChargingStationsUrl = (params?: ListDriverChargingStationsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/drivers/charging-stations?${stringifiedParams}` : `/api/drivers/charging-stations`
+}
+
+/**
+ * Drivers see active stations that serve their service class; admins see all active stations. With valid lat and lon the list is sorted nearest first and distanceKm is set; otherwise it is sorted by name and distanceKm is null.
+ * @summary Active charging stations for the caller's vehicle class, nearest first
+ */
+export const listDriverChargingStations = async (params?: ListDriverChargingStationsParams, options?: RequestInit): Promise<DriverChargingStation[]> => {
+
+  return customFetch<DriverChargingStation[]>(getListDriverChargingStationsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListDriverChargingStationsQueryKey = (params?: ListDriverChargingStationsParams,) => {
+    return [
+    `/api/drivers/charging-stations`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListDriverChargingStationsQueryOptions = <TData = Awaited<ReturnType<typeof listDriverChargingStations>>, TError = ErrorType<UnauthorizedResponse | void>>(params?: ListDriverChargingStationsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listDriverChargingStations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListDriverChargingStationsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listDriverChargingStations>>> = ({ signal }) => listDriverChargingStations(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listDriverChargingStations>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListDriverChargingStationsQueryResult = NonNullable<Awaited<ReturnType<typeof listDriverChargingStations>>>
+export type ListDriverChargingStationsQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary Active charging stations for the caller's vehicle class, nearest first
+ */
+
+export function useListDriverChargingStations<TData = Awaited<ReturnType<typeof listDriverChargingStations>>, TError = ErrorType<UnauthorizedResponse | void>>(
+ params?: ListDriverChargingStationsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listDriverChargingStations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListDriverChargingStationsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getListDriverApplicationsUrl = () => {
 

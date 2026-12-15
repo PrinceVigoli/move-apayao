@@ -430,6 +430,86 @@ export interface DriverServiceClassResponse {
   serviceClass: DriverServiceClass;
 }
 
+export interface ChargingStation {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  serves: DriverServiceClass[];
+  chargerType: string | null;
+  spots: number | null;
+  openingHours: string | null;
+  contactName: string | null;
+  contactPhone: string | null;
+  notes: string | null;
+  isActive: boolean;
+  updatedAt: string;
+}
+
+export interface ChargingStationInput {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name: string;
+  lat: number;
+  lon: number;
+  /** @minItems 1 */
+  serves: DriverServiceClass[];
+  /** @maxLength 200 */
+  chargerType?: string | null;
+  /**
+     * @minimum 1
+     * @maximum 100
+     */
+  spots?: number | null;
+  /** @maxLength 200 */
+  openingHours?: string | null;
+  /** @maxLength 200 */
+  contactName?: string | null;
+  /** @maxLength 200 */
+  contactPhone?: string | null;
+  /** @maxLength 200 */
+  notes?: string | null;
+  isActive?: boolean;
+}
+
+/**
+ * Partial update. lat and lon must be sent together.
+ */
+export interface ChargingStationUpdate {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name?: string;
+  lat?: number;
+  lon?: number;
+  /** @minItems 1 */
+  serves?: DriverServiceClass[];
+  /** @maxLength 200 */
+  chargerType?: string | null;
+  /**
+     * @minimum 1
+     * @maximum 100
+     */
+  spots?: number | null;
+  /** @maxLength 200 */
+  openingHours?: string | null;
+  /** @maxLength 200 */
+  contactName?: string | null;
+  /** @maxLength 200 */
+  contactPhone?: string | null;
+  /** @maxLength 200 */
+  notes?: string | null;
+  isActive?: boolean;
+}
+
+export type DriverChargingStation = ChargingStation & ({
+  /** Distance from the caller, rounded to 0.1 km, or null without a valid lat/lon. */
+  distanceKm: number | null;
+});
+
 export type DriverApplicationApprovalStatus = typeof DriverApplicationApprovalStatus[keyof typeof DriverApplicationApprovalStatus];
 
 
@@ -1922,6 +2002,11 @@ export const GetNearbyDriversVehicleClass = {
   etrike: 'etrike',
   ctrike: 'ctrike',
 } as const;
+
+export type ListDriverChargingStationsParams = {
+lat?: number;
+lon?: number;
+};
 
 export type ListTripsParams = {
 limit?: number;
