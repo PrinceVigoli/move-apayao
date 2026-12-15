@@ -1657,3 +1657,81 @@ These constraints are added for tasks 57–59:
 - [ ] Step 1: Implement the trips filters, the driver Cancellations card with the passenger-side split, and the passenger count.
 - [ ] Step 2: Run the dashboard typecheck and build. Expected: exit 0.
 - [ ] Step 3: Commit with the message "feat(dashboard): cancellation insights".
+
+---
+
+## Part 24: Street-level maps, road-snapped distance (OSRM) and precise geolocation (added 2026-12-15, user: "the maps should be street level, so we can measure the most accurate distance right and geolocating the driver or passenger"; chose: our own OSRM server; fare stays the quoted road route)
+
+**Today:**
+- The fare quote already uses Google Routes road distance. That is `trips.distance_km` with source `google_routes`, and there is a labelled `haversine_fallback` that booking rejects.
+- Travelled distance (`trips.travelled_km` / `travelled_km_source`, and the e-jeep run `distance_km`) is the sum of straight lines between 5 s GPS points, filtered by accuracy (≤ 50 m), speed (≤ 80 km/h) and a 10 m jitter floor (`lib/trail-distance.ts`). It cuts corners on winding roads, and GPS drift can add phantom distance.
+- The passenger app locates the passenger with `Accuracy.Balanced`, which can be off by about 100 m.
+- The tightest map zoom shows about 1 km across (`USER_ZOOM_DELTA = 0.01`).
+
+**Decisions:**
+- The **fare stays the quoted road route** (user). This keeps cross-cutting rule 20: `distance_km` = the fare route, `travelled_km` = the measured distance.
+- **Measured distance becomes road-snapped** using a self-hosted **OSRM** `match` service on OpenStreetMap (user). Our earlier coverage check found about 400 km of mapped roads around each of Pudtol and Luna, so the road geometry is good enough for matching.
+- The existing GPS method stays as the fallback.
+
+These constraints are added for tasks 60–63:
+- **OSRM service (infra):**
+  - Add `infra/osrm/` containing:
+    - `prepare.sh`: download the Geofabrik Philippines extract, `osmium extract` it to the bounding box of Apayao plus a 15 km buffer, then `osrm-extract` with the car profile, `osrm-partition` and `osrm-customize` (MLD);
+    - a README;
+    - a compose service `osrm` in `compose.production.yml`: image `ghcr.io/project-osrm/osrm-backend` pinned by tag; `osrm-routed --algorithm mld --max-matching-size 500`; on the **private** network only, never public; memory limit 1 GB; healthcheck.
+  - The clipped extract is small: tens of MB, so tens to a few hundred MB of RAM.
+  - A monthly refresh is documented as a manual re-run of `prepare.sh`.
+  - **Deploying it to the VPS is a separate step that needs the user's go-ahead.** It includes the server-side download of the OSM extract. Nothing in this Part runs against the VPS.
+- **Server — road matching:**
+  - `lib/road-match.ts` exports `matchTrail(points) → { distanceKm, source: 'osrm_match' | 'osrm_partial' | ..., confidence, matchedPolyline }`.
+  - **Request:** call `${OSRM_URL}/match/v1/driving/{coords}` with:
+    - `timestamps` from `capturedAt` (after the skew correction from C5 where it is available);
+    - `radiuses` = `clamp(accuracyM, 5, 50)`;
+    - `gaps=split`, `tidy=true`, `overview=full`, `geometries=polyline6`, `annotations=distance`.
+  - **Chunking:** points are chunked at 500, with a 1-point overlap between chunks. Use the same filtering as `computeTrailDistance` first: drop mocked fixes, accuracy > 50 m and speed > 80 km/h.
+  - **Result:** the sum of the matchings' `distance`.
+    - If the confidence-weighted coverage is below 0.6, or OSRM is unreachable, slower than 5 s, or not configured (`OSRM_URL` unset), fall back to today's `computeTrailDistance`, with source `gps` / `gps_partial` as now.
+    - Split matchings (signal gaps) are summed with a straight-line bridge only when the gap is < 3 min (`MAX_GAP_MS`). Otherwise the source becomes `osrm_partial`.
+  - **Where it's used:** `recordTripDistance` and `recordRunDistance` (`lib/trail-distance-db.ts`) call `matchTrail` first. The check constraint `trips_travelled_km_source_check` and the e-jeep equivalent are widened to include `osrm_match` and `osrm_partial` (migration).
+  - **Concurrency (rules 8 and 22):** the batch recompute (Task 9) and trip completion can both call this. Writes are conditional on the newest `computed_at`, so an older computation never overwrites a newer one. Add a `travelled_km_computed_at` column.
+  - Store the matched polyline in `trips.travelled_polyline` (polyline6, nullable) for the dashboard and receipts.
+  - **Tests (pure):** request URL and parameter building; chunking with overlap; result summing; the confidence fallback; gap handling; the source mapping. Fixture OSRM responses are committed as JSON. No live OSRM is used in tests.
+- **Admin visibility:**
+  - Trip detail shows quoted vs travelled km with its source, and the matched route drawn over the planned route.
+  - The trips list flags `|travelled − quoted| > 30% and > 1 km` as "Distance differs". This is information only, with no automatic action.
+- **Street-level maps (apps and dashboard):**
+  - **Passenger app:** pickup selection and live tracking use a street-level zoom (`latitudeDelta` about 0.003, roughly zoom 17–18) centred on the passenger or vehicle.
+    - Pickup selection is a **draggable pin on the street-level map**, with reverse-geocoded text. The passenger can fine-tune the exact gate or corner.
+    - It shows the GPS accuracy circle.
+  - **Driver apps:** the pickup map and trip map follow the driver at street level, with a recentre button. The charging map keeps its overview.
+  - **Dashboard:** trip detail and the live fleet map allow zoom to street level (maxZoom 20). Driver and vehicle markers show an accuracy halo when it is above 30 m.
+- **Precise geolocation:**
+  - **Passenger:** pickup and booking use `Accuracy.High` (`BestForNavigation` on iOS), watched for up to 10 s, keeping the best fix.
+    - If the best fix is still above 50 m, show "Your location is approximate — drag the pin to your exact pickup spot" and require a pin confirm before booking.
+    - The request sends `pickupAccuracyM` and `pickupSource` (`gps` | `pin_adjusted`), stored on the trip (new nullable columns).
+  - **Driver:** during `accepted`, `arrived` and `in_progress`, the location task uses `Accuracy.BestForNavigation` with `distanceInterval: 10` **plus** the existing 5 s time cadence, so curves get points. Idle and online-without-trip keep the current cadence for battery.
+  - The cadence switch reuses the existing single start/stop/restart mechanism in `location-task.ts`. Per rule 15, features never stop background location directly.
+  - The arrival and no-show checks (Part 23, 150 m) use the fresh, accuracy-filtered position.
+
+### Task 60: Infra — OSRM service files (no deploy)
+- [ ] Step 1: Add `infra/osrm/prepare.sh`, the README, and the `osrm` service in `compose.production.yml` (private network, pinned image, memory limit, healthcheck). Add `OSRM_URL` to the API service environment and to the env example docs. Don't touch real env files.
+- [ ] Step 2: Validate the compose file syntax (`docker compose -f compose.production.yml config` if Docker is available; otherwise say so).
+- [ ] Step 3: Commit with the message "infra: self-hosted OSRM for road matching (not deployed)".
+
+### Task 61: Server — OSRM road matching for travelled distance
+- [ ] Step 1: Write the pure tests listed above, using fixture JSON.
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement `lib/road-match.ts`; wire it into `recordTripDistance` and `recordRunDistance` with fallback; add the migration (source checks, `travelled_km_computed_at`, `travelled_polyline`, `pickup_accuracy_m`, `pickup_source`); add the API fields and OpenAPI with codegen.
+- [ ] Step 4: Run the api-server tests and typecheck, then `typecheck:libs`. Expected: pass.
+- [ ] Step 5: Commit with the message "feat(api): road-snapped travelled distance via OSRM with GPS fallback".
+
+### Task 62: Apps — street-level maps, draggable pickup pin, precise location
+- [ ] Step 1: Passenger: street zoom, draggable pin with the accuracy circle and the approximate-location rule, sending `pickupAccuracyM` and `pickupSource`.
+- [ ] Step 2: Driver: street-level follow maps, and the trip-time `BestForNavigation` plus 10 m cadence.
+- [ ] Step 3: Run `typecheck:libs`, then the mobile and driver typechecks. Expected: exit 0.
+- [ ] Step 4: Commit with the message "feat(apps): street-level maps and precise pickup location".
+
+### Task 63: Dashboard — street-level zoom, matched route and distance difference flag
+- [ ] Step 1: Implement maxZoom 20, the matched route overlay, quoted vs travelled km, the accuracy halos, and the "Distance differs" flag.
+- [ ] Step 2: Run the dashboard typecheck and build. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(dashboard): street-level trip maps and distance comparison".
