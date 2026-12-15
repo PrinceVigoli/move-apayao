@@ -256,3 +256,82 @@ The screen:
 - [ ] Step 1: Implement the above.
 - [ ] Step 2: Run `pnpm --filter @workspace/driver run typecheck`. Expected: exit 0.
 - [ ] Step 3: Commit with the message "feat(driver): charging stations tab".
+
+---
+
+## Part 3: Required passenger rating (added 2026-12-15, user: "the passenger must rate the driver or the trip … even if they close the app, when they open again it will have a reminder")
+
+These constraints are added for tasks 7–8:
+- **What needs a rating.**
+  - A trike trip with status `completed`, a driver, and no `trip_ratings` row whose rater is the passenger.
+  - An e-jeep reservation with status `completed` and no `fixed_loop_reservation_ratings` row.
+  - Only items completed in the **last 7 days** count, so very old trips don't nag. This is the controller's call.
+- **Required, not optional.** On every app open, sign-in and return to the foreground, the passenger app shows a full-screen rating prompt for the oldest pending item.
+  - It has no close or skip button, and Android back does nothing.
+  - After a submit, the next pending item shows, until none are left.
+  - The server does NOT block bookings, because old installed passenger builds have no prompt.
+- **Rating input** (the same as today's trip rating): 1–5 stars (required), optional tags and an optional comment of up to 500 characters.
+  - Tags for both kinds of trip: the existing `DRIVER_FEEDBACK_TAGS`.
+  - The e-jeep prompt rates "the trip and driver". If the run has no `driver_id`, the rating is stored with a null driver.
+- **New table `fixed_loop_reservation_ratings`:**
+  - `id` uuid pk;
+  - `reservation_id` fk, **unique**;
+  - `passenger_id` fk to users, not null;
+  - `driver_id` fk to users, null;
+  - `rating` int, check 1–5;
+  - `comment` text null;
+  - `tags` text[] not null default `{}`;
+  - `created_at`.
+  - Migration `0007_reservation_ratings.sql`, plus its snapshot and journal.
+- **API:**
+  - `GET /passenger/pending-rating` (requireAuth, role passenger) returns `{ item: null }` or `{ item: { kind: "trip" | "reservation", id, completedAt, title, driverName | null, vehiclePlate | null } }`. The item is the oldest pending one within the 7 days.
+  - `POST /fixed-loop/reservations/:id/rate` (requireAuth, passenger who owns the reservation):
+    - body `{ rating, comment?, tags[] }`, validated like the trip rating;
+    - 400 if the reservation is not completed;
+    - 403 if it isn't the passenger's;
+    - 409 if it is already rated.
+  - `POST /trips/:id/rate` is unchanged.
+- **Prompt copy:**
+  - Title: "Rate your trip".
+  - Subtitle: "Your rating helps keep MOVE Apayao safe. Please rate before continuing."
+  - The body shows the item's title, date and driver name.
+  - Button: "Submit rating".
+
+### Task 7: Server — pending rating and e-jeep reservation rating
+
+**Files:**
+- Create: `lib/db/src/schema` table, and migration `0007`.
+- Create: `artifacts/api-server/src/lib/pending-rating.ts`. It holds the pure selection logic `pickPendingRating(trips, reservations, now)`, which returns the oldest item within the 7 days that has no rating.
+- Create: its test, `pending-rating.test.ts`.
+- Modify: `artifacts/api-server/src/routes/fixed-loop.ts` (rate endpoint).
+- Create: the pending route in a new `routes/passenger-ratings.ts`, mounted in `routes/index.ts`.
+- Modify: OpenAPI, then run codegen.
+
+- [ ] Step 1: Write the tests:
+  - items older than 7 days are excluded;
+  - rated items are excluded;
+  - the oldest is picked across both kinds;
+  - none gives null;
+  - a trip without a driver is excluded.
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement.
+- [ ] Step 4: Add the routes, migration and OpenAPI, then run codegen.
+- [ ] Step 5: Run the api-server tests and typecheck, then `typecheck:libs`. Expected: pass.
+- [ ] Step 6: Commit with the message "feat(api): pending passenger rating and e-jeep ratings".
+
+### Task 8: Passenger app — required rating prompt
+
+**Files:**
+- Create: `artifacts/mobile/components/RequiredRatingPrompt.tsx`, a full-screen `Modal` with `onRequestClose` as a no-op. It reuses the star, tag and comment UI pattern from `app/trip/[id].tsx`, and calls `useRateTrip` or the new reservation-rate mutation depending on `kind`.
+- Create: `artifacts/mobile/hooks/usePendingRating.ts`. It uses the generated pending-rating query, enabled only when signed in as a passenger, and refetches when the app returns to the foreground (`AppState` "active").
+- Modify: `artifacts/mobile/app/_layout.tsx` to mount the prompt above the navigator for signed-in passengers.
+- Modify: `app/trip/[id].tsx` so that a successful rating there also invalidates the pending-rating query.
+
+Behaviour:
+- After a submit, invalidate the pending-rating query and the trip or reservation queries, then show the next item.
+- A 409 counts as done and moves to the next item.
+- Other errors show inline under the button, and the prompt stays open.
+
+- [ ] Step 1: Implement the above.
+- [ ] Step 2: Run `pnpm --filter @workspace/mobile run typecheck`. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(passenger): required rating prompt on open".
