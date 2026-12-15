@@ -1427,7 +1427,7 @@ These constraints are added for tasks 51–52:
   - The trip detail and history items for completed trips get a **"Receipt"** button. It opens a receipt screen that renders the JSON nicely and has "Share PDF". Share downloads the file with the auth header to the cache directory (`expo-file-system`) and opens the share sheet (`expo-sharing`), installed with `npx expo install` if missing.
   - The trip-complete screen shows "View receipt".
   - **Offline:** the receipt JSON query is added to the persisted cache allowlist (Part 7), so receipts already opened still show offline. Share PDF while offline shows "You're offline. Connect to share the PDF receipt."
-- **No email receipts in v1**, because there is no mail service in the API. This is noted as a possible follow-up.
+- **Email receipt:** `POST /trips/:id/receipt/email` and `POST /fixed-loop/reservations/:id/receipt/email` (owner only, completed only) send the PDF as an attachment to the passenger account's own email address, through the existing `lib/mailer.ts` (add `sendTripReceiptEmail`). The address is never taken from the request body. When `isMailConfigured()` is false, these return 503 `{ error: "Email is not available right now." }`. They share the 30 per hour receipt rate limit and are audited as `receipt.emailed`. The receipt screen gets an "Email to me" button that shows the masked address (for example `ju***@gmail.com`) in its confirmation toast.
 
 ### Task 51: Server — trip and reservation receipts
 - [ ] Step 1: Write the tests for the pure `buildTripReceipt` and `buildReservationReceipt`:
@@ -1438,7 +1438,7 @@ These constraints are added for tasks 51–52:
   - missing distance;
   - no passenger contact fields.
 - [ ] Step 2: Run them and confirm they fail.
-- [ ] Step 3: Implement the endpoints, the PDF, the audit and rate limit, and OpenAPI with codegen.
+- [ ] Step 3: Implement the endpoints, the PDF, the email endpoints, the audit and rate limit, and OpenAPI with codegen.
 - [ ] Step 4: Run the api-server tests and typecheck, then `typecheck:libs`. Expected: pass.
 - [ ] Step 5: Commit with the message "feat(api): passenger trip receipts".
 
