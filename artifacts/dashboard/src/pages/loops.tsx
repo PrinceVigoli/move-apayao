@@ -7,11 +7,13 @@ import {
   useCreateLoopRoute,
   useGetLoopRoute,
   useListDriverApplications,
+  useListFixedLoopOperatorRuns,
   useListLoopDriverAssignments,
   useListLoopRoutes,
   useUnassignLoopDriver,
 } from "@workspace/api-client-react"
 import { formatPHP } from "@/lib/utils"
+import { formatKm } from "@/lib/distance"
 import { useToast } from "@/hooks/use-toast"
 import { 
   Dialog,
@@ -31,6 +33,7 @@ import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { RouteMapPicker, RouteStopsMap, type RouteStop } from "@/components/route-map-picker"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
 export default function Loops() {
@@ -66,6 +69,11 @@ export default function Loops() {
     },
   })
   const driverApplications = useListDriverApplications()
+  const [runDate, setRunDate] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" }))
+  const operatorRuns = useListFixedLoopOperatorRuns(
+    { date: runDate },
+    { query: { queryKey: ["list-fixed-loop-operator-runs", runDate], enabled: runDate !== "" } },
+  )
   const assignDriver = useAssignLoopDriver()
   const unassignDriver = useUnassignLoopDriver()
 
@@ -84,6 +92,21 @@ export default function Loops() {
       driver.approvalStatus === "approved" &&
       driver.isActive &&
       !assignedDriverIds.has(driver.userId),
+  )
+
+  const runList = operatorRuns.data?.runs ?? []
+  // Daily kilometres per unit. A "~" marks a total that includes runs only
+  // partly tracked or without GPS, so it may undercount.
+  const unitTotals = Object.values(
+    runList
+      .filter((run) => run.status === "completed")
+      .reduce<Record<string, { unitLabel: string; km: number; runs: number; incomplete: boolean }>>((acc, run) => {
+        const row = (acc[run.unitLabel] ??= { unitLabel: run.unitLabel, km: 0, runs: 0, incomplete: false })
+        row.runs += 1
+        row.km += run.distanceKm ?? 0
+        if (run.distanceSource !== "gps") row.incomplete = true
+        return acc
+      }, {}),
   )
 
   const refreshAssignments = async () => {
@@ -298,6 +321,62 @@ export default function Loops() {
           ))
         )}
       </div>
+
+      <Card>
+        <CardHeader className="flex flex-row items-start justify-between space-y-0">
+          <div className="space-y-1">
+            <CardTitle className="text-lg">E-jeep runs</CardTitle>
+            <CardDescription>GPS kilometres per run. ~ means only part of the trail was tracked; a dash means no GPS.</CardDescription>
+          </div>
+          <Input type="date" value={runDate} onChange={(e) => setRunDate(e.target.value)} className="w-40" />
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {operatorRuns.isLoading ? (
+            <Skeleton className="h-24 w-full" />
+          ) : runList.length === 0 ? (
+            <div className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
+              No runs on this date.
+            </div>
+          ) : (
+            <>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Unit</TableHead>
+                    <TableHead>Departure</TableHead>
+                    <TableHead>Direction</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Distance</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {runList.map((run) => (
+                    <TableRow key={run.id}>
+                      <TableCell>{run.unitLabel}</TableCell>
+                      <TableCell>{new Date(run.departureAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</TableCell>
+                      <TableCell>{run.direction === "to_asc" ? "To ASC" : "To Pudtol"}</TableCell>
+                      <TableCell className="capitalize">{run.status.replace("_", " ")}</TableCell>
+                      <TableCell className="text-right">
+                        {run.status === "completed" ? formatKm(run.distanceKm, run.distanceSource) : "—"}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              {unitTotals.length > 0 && (
+                <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+                  {unitTotals.map((unit) => (
+                    <span key={unit.unitLabel}>
+                      <span className="text-muted-foreground">{unit.unitLabel} total: </span>
+                      <span className="font-semibold">{unit.incomplete ? "~" : ""}{unit.km.toFixed(1)} km</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
 
       <Dialog
         open={selectedRouteId !== null}

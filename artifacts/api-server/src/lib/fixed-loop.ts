@@ -55,6 +55,7 @@ export function runResponse(run: FixedRun) {
     departureAt: run.departureAt.toISOString(), arrivalAt: run.arrivalAt.toISOString(),
     stops: run.stops, status: run.status, currentStopIndex: run.currentStopIndex,
     bookingOpen: ["scheduled", "boarding"].includes(run.status) && run.departureAt.getTime() > Date.now(),
+    distanceKm: run.distanceKm ?? null, distanceSource: run.distanceSource ?? null,
   };
 }
 

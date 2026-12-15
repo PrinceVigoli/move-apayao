@@ -1937,7 +1937,9 @@ export const GetFixedLoopServiceResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean()
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
 }).nullable()
 }).nullable()
 })
@@ -1963,7 +1965,9 @@ export const ListFixedLoopRunsResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean()
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
 }))
 })
 
@@ -2001,7 +2005,9 @@ export const GetFixedLoopAvailabilityResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean()
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
 }),
   "pickupIndex": zod.number(),
   "dropoffIndex": zod.number(),
@@ -2055,7 +2061,9 @@ export const CreateFixedLoopReservationResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean()
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
 }),
   "pickupIndex": zod.number(),
   "dropoffIndex": zod.number(),
@@ -2103,7 +2111,9 @@ export const ListMyFixedLoopReservationsResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean()
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
 }),
   "pickupIndex": zod.number(),
   "dropoffIndex": zod.number(),
@@ -2147,7 +2157,9 @@ export const GetFixedLoopReservationResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean()
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
 }),
   "pickupIndex": zod.number(),
   "dropoffIndex": zod.number(),
@@ -2189,7 +2201,9 @@ export const CancelFixedLoopReservationResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean()
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
 }),
   "pickupIndex": zod.number(),
   "dropoffIndex": zod.number(),
@@ -2231,7 +2245,9 @@ export const ListFixedLoopOperatorRunsResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean()
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
 }))
 })
 
@@ -2259,7 +2275,9 @@ export const GetFixedLoopManifestResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean()
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
 }),
   "reservations": zod.array(zod.object({
   "id": zod.number(),
@@ -2279,7 +2297,9 @@ export const GetFixedLoopManifestResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean()
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
 }),
   "pickupIndex": zod.number(),
   "dropoffIndex": zod.number(),
@@ -2342,7 +2362,9 @@ export const RecordFixedLoopWalkInResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean()
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
 }),
   "pickupIndex": zod.number(),
   "dropoffIndex": zod.number(),
@@ -2388,7 +2410,9 @@ export const CheckInFixedLoopReservationResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean()
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
 }),
   "pickupIndex": zod.number(),
   "dropoffIndex": zod.number(),
@@ -2437,7 +2461,9 @@ export const ControlFixedLoopRunResponse = zod.object({
 })),
   "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
   "currentStopIndex": zod.number(),
-  "bookingOpen": zod.boolean()
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
 })
 })
 
@@ -2696,6 +2722,16 @@ export const GetDailyAnalyticsResponse = zod.object({
   "totalPassengers": zod.number().describe('Sum of passenger headcount on completed trips (group bookings count all seats).'),
   "totalFareCollected": zod.number(),
   "avgTripDurationMinutes": zod.number()
+})),
+  "dailyDistance": zod.array(zod.object({
+  "date": zod.string(),
+  "ejeepKm": zod.number(),
+  "ejeepRuns": zod.number(),
+  "ejeepPartialRuns": zod.number(),
+  "ejeepNoGpsRuns": zod.number(),
+  "etrikeKm": zod.number(),
+  "ctrikeKm": zod.number(),
+  "trikeKmEstimatedTrips": zod.number()
 })),
   "startDate": zod.string(),
   "endDate": zod.string()

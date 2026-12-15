@@ -4112,6 +4112,16 @@ components:
           type: integer
         bookingOpen:
           type: boolean
+        distanceKm:
+          type: number
+          nullable: true
+        distanceSource:
+          type: string
+          nullable: true
+          enum:
+            - gps
+            - gps_partial
+            - no_gps
       required:
         - id
         - serviceDate
@@ -4696,6 +4706,27 @@ components:
           type: number
       required: [date, tripCount, completedCount, cancelledCount, uniquePassengers, totalPassengers, totalFareCollected, avgTripDurationMinutes]
 
+    DailyDistanceMetric:
+      type: object
+      properties:
+        date:
+          type: string
+        ejeepKm:
+          type: number
+        ejeepRuns:
+          type: integer
+        ejeepPartialRuns:
+          type: integer
+        ejeepNoGpsRuns:
+          type: integer
+        etrikeKm:
+          type: number
+        ctrikeKm:
+          type: number
+        trikeKmEstimatedTrips:
+          type: integer
+      required: [date, ejeepKm, ejeepRuns, ejeepPartialRuns, ejeepNoGpsRuns, etrikeKm, ctrikeKm, trikeKmEstimatedTrips]
+
     DailyAnalyticsResponse:
       type: object
       properties:
@@ -4703,11 +4734,15 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DailyTripMetric"
+        dailyDistance:
+          type: array
+          items:
+            $ref: "#/components/schemas/DailyDistanceMetric"
         startDate:
           type: string
         endDate:
           type: string
-      required: [dailyTrips, startDate, endDate]
+      required: [dailyTrips, dailyDistance, startDate, endDate]
 
     AnalyticsSummaryResponse:
       type: object

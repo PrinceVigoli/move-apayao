@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
-import { sql, eq, and, gte, lt, desc } from "drizzle-orm";
+import { sql, eq, and, gte, lt, desc, inArray } from "drizzle-orm";
 import { db } from "@workspace/db";
-import { tripsTable, fareTransactionsTable, incidentReportsTable, usersTable } from "@workspace/db";
+import { tripsTable, fareTransactionsTable, incidentReportsTable, usersTable, fixedLoopRunsTable } from "@workspace/db";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import { parsePagination, parseDateRange } from "../lib/http";
 import { hasProvincialAdminAccess, type AuthenticatedRequest } from "../middlewares/auth";
@@ -69,9 +69,80 @@ router.get(
       .groupBy(reportingDay)
       .orderBy(reportingDay);
 
-    res.json({ dailyTrips, startDate, endDate, reportingTimeZone: REPORTING_TIME_ZONE });
+    const dailyDistance = await loadDailyDistance(range);
+
+    res.json({ dailyTrips, dailyDistance, startDate, endDate, reportingTimeZone: REPORTING_TIME_ZONE });
   },
 );
+
+/**
+ * Kilometres per reporting day. E-jeep: completed runs by the day they ended.
+ * Trikes: completed trips by the day they completed, using the GPS-measured
+ * distance when there is one and the booked estimate otherwise. Runs whose
+ * distance is not recorded yet add to the run count but to no km or flag count.
+ */
+async function loadDailyDistance(range: { start: Date; endExclusive: Date }) {
+  const runDay = sql<string>`timezone(${reportingZone}, ${fixedLoopRunsTable.endedAt})::date`;
+  const tripDay = sql<string>`timezone(${reportingZone}, ${tripsTable.completedAt})::date`;
+
+  const runRows = await db
+    .select({
+      date: runDay,
+      km: sql<number>`coalesce(sum(${fixedLoopRunsTable.distanceKm}), 0)::float8`,
+      runs: sql<number>`count(*)::int`,
+      partial: sql<number>`count(*) filter (where ${fixedLoopRunsTable.distanceSource} = 'gps_partial')::int`,
+      noGps: sql<number>`count(*) filter (where ${fixedLoopRunsTable.distanceSource} = 'no_gps')::int`,
+    })
+    .from(fixedLoopRunsTable)
+    .where(
+      and(
+        eq(fixedLoopRunsTable.status, "completed"),
+        gte(fixedLoopRunsTable.endedAt, range.start),
+        lt(fixedLoopRunsTable.endedAt, range.endExclusive),
+      ),
+    )
+    .groupBy(runDay);
+
+  const tripKm = sql`coalesce(${tripsTable.travelledKm}, ${tripsTable.distanceKm})`;
+  const tripRows = await db
+    .select({
+      date: tripDay,
+      etrikeKm: sql<number>`coalesce(sum(${tripKm}) filter (where ${tripsTable.vehicleClass} = 'etrike'), 0)::float8`,
+      ctrikeKm: sql<number>`coalesce(sum(${tripKm}) filter (where ${tripsTable.vehicleClass} = 'ctrike'), 0)::float8`,
+      estimatedTrips: sql<number>`count(*) filter (where ${tripsTable.travelledKm} is null or ${tripsTable.travelledKmSource} = 'no_gps')::int`,
+    })
+    .from(tripsTable)
+    .where(
+      and(
+        eq(tripsTable.status, "completed"),
+        inArray(tripsTable.vehicleClass, ["etrike", "ctrike"]),
+        gte(tripsTable.completedAt, range.start),
+        lt(tripsTable.completedAt, range.endExclusive),
+      ),
+    )
+    .groupBy(tripDay);
+
+  const blank = (date: string) => ({
+    date, ejeepKm: 0, ejeepRuns: 0, ejeepPartialRuns: 0, ejeepNoGpsRuns: 0,
+    etrikeKm: 0, ctrikeKm: 0, trikeKmEstimatedTrips: 0,
+  });
+  const byDate = new Map<string, ReturnType<typeof blank>>();
+  const row = (date: string) => {
+    let existing = byDate.get(date);
+    if (!existing) {
+      existing = blank(date);
+      byDate.set(date, existing);
+    }
+    return existing;
+  };
+  for (const r of runRows) {
+    Object.assign(row(r.date), { ejeepKm: r.km, ejeepRuns: r.runs, ejeepPartialRuns: r.partial, ejeepNoGpsRuns: r.noGps });
+  }
+  for (const t of tripRows) {
+    Object.assign(row(t.date), { etrikeKm: t.etrikeKm, ctrikeKm: t.ctrikeKm, trikeKmEstimatedTrips: t.estimatedTrips });
+  }
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
 
 /**
  * GET /api/analytics/summary

@@ -1217,6 +1217,15 @@ export const FixedLoopRunStatus = {
   cancelled: 'cancelled',
 } as const;
 
+export type FixedLoopRunDistanceSource = typeof FixedLoopRunDistanceSource[keyof typeof FixedLoopRunDistanceSource] | null;
+
+
+export const FixedLoopRunDistanceSource = {
+  gps: 'gps',
+  gps_partial: 'gps_partial',
+  no_gps: 'no_gps',
+} as const;
+
 export interface FixedLoopRun {
   id: number;
   serviceDate: string;
@@ -1228,6 +1237,8 @@ export interface FixedLoopRun {
   status: FixedLoopRunStatus;
   currentStopIndex: number;
   bookingOpen: boolean;
+  distanceKm?: number | null;
+  distanceSource?: FixedLoopRunDistanceSource;
 }
 
 export type FixedLoopServiceVehicleStatus = typeof FixedLoopServiceVehicleStatus[keyof typeof FixedLoopServiceVehicleStatus];
@@ -1664,8 +1675,20 @@ export interface DailyTripMetric {
   avgTripDurationMinutes: number;
 }
 
+export interface DailyDistanceMetric {
+  date: string;
+  ejeepKm: number;
+  ejeepRuns: number;
+  ejeepPartialRuns: number;
+  ejeepNoGpsRuns: number;
+  etrikeKm: number;
+  ctrikeKm: number;
+  trikeKmEstimatedTrips: number;
+}
+
 export interface DailyAnalyticsResponse {
   dailyTrips: DailyTripMetric[];
+  dailyDistance: DailyDistanceMetric[];
   startDate: string;
   endDate: string;
 }
