@@ -1735,3 +1735,43 @@ These constraints are added for tasks 60–63:
 - [ ] Step 1: Implement maxZoom 20, the matched route overlay, quoted vs travelled km, the accuracy halos, and the "Distance differs" flag.
 - [ ] Step 2: Run the dashboard typecheck and build. Expected: exit 0.
 - [ ] Step 3: Commit with the message "feat(dashboard): street-level trip maps and distance comparison".
+
+---
+
+## Part 25: Driver turn-by-turn navigation via Google Maps (added 2026-12-15, user: "also add the driver navigation turn-by-turn"; chose: open Google Maps navigation)
+
+**Today:** the driver trip screen already has a basic hand-off (`artifacts/driver/app/trip/[id].tsx:41-46`, `google.navigation:q=` on Android and a web directions URL otherwise). It always points at one spot, isn't phase-aware, and nothing brings the driver back to MOVE. Drivers already save an offline Apayao map in Google Maps during onboarding (Part 6), so Google navigation works without signal.
+
+**Decision:** turn-by-turn, voice, traffic and rerouting all come from the **Google Maps app**. MOVE stays the source of truth for trip state, and keeps tracking in the background while Google Maps is in front. There is no in-app turn-by-turn in v1.
+
+These constraints are added for task 64 (Trike Driver app; E-Jeep is excluded because its loop is fixed and drivers know it):
+- **Phase-aware destination:** use `lib/navigation.ts` with a pure `navigationTarget(trip)`:
+  - `accepted` → the pickup;
+  - `arrived` → none (the button is hidden; the driver is at the pickup);
+  - `in_progress` → the drop-off;
+  - any other status → none.
+  - Coordinates come from the trip, never from a cached list item (rule 16).
+  - The pickup uses the passenger's pin, `pickupLat/Lon` (Part 24). The pickup address text shows on the trip card, not in the URL.
+- **Hand-off URLs:** a pure `navigationUrls(target, platform)` returns them in order.
+  - **Android:** `google.navigation:q=<lat>,<lon>&mode=d`, falling back to `https://www.google.com/maps/dir/?api=1&destination=<lat>,<lon>&travelmode=driving&dir_action=navigate`.
+  - **iOS:** `comgooglemaps://?daddr=<lat>,<lon>&directionsmode=driving`, falling back to the same https URL. Add `comgooglemaps` to `LSApplicationQueriesSchemes`.
+  - Coordinates use 6 decimals.
+  - If Google Maps isn't installed, the https URL opens the browser or another maps app.
+- **UI:**
+  - The big primary button reads **"Navigate to pickup"** while accepted and **"Navigate to drop-off"** while in progress.
+  - **Optional auto-launch:** a Profile setting "Open navigation automatically", default **off**. When it is on, Google Maps opens right after Accept and right after Start trip.
+  - The first time a driver uses it, a tip says: "Tricycles may not be allowed on national highways. Follow local rules — Google may suggest highway routes." This wording needs project and LGU confirmation, and is flagged in the report.
+- **Staying in touch while Google Maps is in front:**
+  - The location task's Android foreground-service notification text tracks the trip: "MOVE: On the way to pickup" / "MOVE: Trip in progress — tap to return". Tapping it deep-links to `trip/<id>`.
+  - Trip changes (passenger cancelled, new message) already arrive by push. Confirm they use a high-priority channel with sound, so they show over Google Maps. New **offers** must too, because their TTL is 20–30 s.
+  - **Arrival nudge:** when the trip is `accepted` and the latest fresh, accuracy-filtered fix is within **75 m** of the pickup, the app posts one local notification, "You're near the pickup — tap to mark Arrived". The tap opens the trip screen. It **never** marks Arrived automatically (cross-cutting rule 13).
+  - Use the same nudge "Near the drop-off — tap to complete" within 75 m of the drop-off when `in_progress`.
+  - De-duplicate with a pure `shouldNudge(trip, fix, alreadyNudged)`, keyed by trip id and phase, and persisted for the trip's life.
+- **No server changes**, and no navigation data is sent to MOVE servers.
+
+### Task 64: Trike Driver app — phase-aware Google Maps navigation, return path and arrival nudges
+- [ ] Step 1: Write the pure tests for `navigationTarget`, `navigationUrls` (both platforms, with fallback order and 6-decimal formatting) and `shouldNudge` (75 m boundary, stale fix, once per phase).
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement the buttons, the auto-launch setting, the first-use tip, the foreground notification text and deep link, the arrival and drop-off nudges, and the iOS query scheme. Confirm the push channel priority for offers and trip changes.
+- [ ] Step 4: Run `typecheck:libs` and the driver typecheck. Expected: exit 0.
+- [ ] Step 5: Commit with the message "feat(driver): phase-aware Google Maps navigation and arrival nudges".
