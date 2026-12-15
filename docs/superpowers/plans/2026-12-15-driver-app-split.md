@@ -808,3 +808,80 @@ These constraints are added for tasks 21–22:
 - [ ] Step 1: Add the `legal/[doc].tsx` screens and a shared `LegalDocumentView` component in each app. Point the sign-up, re-consent and Profile links to them. `lib/legal.ts` re-exports the versions.
 - [ ] Step 2: Run `typecheck:libs` and the mobile and driver typechecks. Expected: exit 0.
 - [ ] Step 3: Commit with the message "feat(apps): read terms and privacy in the app, offline".
+
+---
+
+## Part 11: Trike terminals and the terminal queue (added 2026-12-15, user: "also add the terminals and queue for e-trikes")
+
+Source: the approved service-split design, section 3, "Terminals and queue". That spec lives in the main checkout at `docs/superpowers/specs/2026-12-15-service-split-design.md` and is restated here. This part applies to the trike classes (ctrike and etrike), and both share one queue.
+
+Constraints for tasks 23–27:
+- **Terminal table `trike_terminals`:**
+  - Columns: `id` serial, `name`, `position` (PostGIS point, same convention as `charging_stations`), `radius_m` int (default 75, check 25–500), `status` text (`open` | `closed`, default `open`), `notes`, `created_at`, `updated_at`.
+  - Admin CRUD: `GET`/`POST /admin/terminals` and `PATCH /admin/terminals/:id`. There is no DELETE; closing a terminal is the replacement. Positions use the same Apayao bounds check as charging stations. Audit actions: `terminal.created` and `terminal.updated`.
+  - Closing a terminal empties its queue, and those drivers get the push "Terminal <name> closed".
+- **Queue table `trike_terminal_queue`:** `id` serial, `terminal_id`, `driver_id`, `joined_at`, `left_at` (null while queued), `leave_reason` (`left` | `offline` | `accepted` | `out_of_radius` | `terminal_closed` | `walk_up`).
+  - A partial unique index allows one open entry per driver (`left_at` is null), so a driver is in at most one queue.
+  - A driver's place is their order by `joined_at` among the open entries at that terminal, counting from 1.
+- **Driver endpoints** (trike-only via `requireDriverApp("trike-driver")`, as in Task 1; the driver must be online, eligible and of class ctrike or etrike):
+  - `GET /drivers/terminals?lat=&lon=` lists the open terminals, nearest first, each with `waitingCount` and `insideRadius`.
+  - `POST /terminals/:id/queue/join`.
+    - Joining needs the driver's latest location (`driver_profiles` current lat/lon, under 2 minutes old) to be inside the radius. Otherwise it returns 400 "Move inside the terminal area to join the queue."
+    - It returns 409 when the driver is already queued, or has an active trip.
+  - `POST /terminals/queue/leave`.
+  - `GET /drivers/me/queue` returns `{ terminal, place, waitingCount, joinedAt } | null`.
+- **Automatic leaving:**
+  - **Going offline** (the existing availability endpoint) closes the entry with `offline`.
+  - **Accepting any trip** closes it with `accepted`.
+  - **Out of radius:** the location ping handler tracks the first ping outside the radius in Redis key `queue:out:<driverId>`, and clears it when a ping is back inside. A new sweeper, `startQueueSweeper()`, runs every 30 s and closes entries that have been out for 3 minutes or more (`out_of_radius`). The same sweeper also closes entries for drivers whose location is older than 5 min, on the grounds that the phone has gone silent.
+  - The pure rule functions live in `lib/terminal-queue.ts` with tests: `placeInQueue`, `isInsideTerminal` (haversine ≤ radius), and `shouldDropForRadius(firstOutsideAt, now)`.
+- **Dispatch** (this changes the trike matching in `lib/matching.ts` or its caller):
+  - A booking whose pickup lies inside an open terminal's radius offers the trip to that terminal's queued drivers first, in queue order.
+  - The same eligibility, class (`requested`) and capacity filters apply as in `pickCandidate`.
+  - The offer TTL is **20 s**, a new constant `TERMINAL_OFFER_TTL_MS`. A decline or expiry moves the offer to the next queued driver, using the existing decline and rematch path. The trip remembers that it is in "terminal mode" through a nullable column on trips, `terminal_id`.
+  - Once the queue is exhausted or empty, the trip falls back to today's nearest-driver matching with the normal TTL.
+  - A booking outside every terminal is unchanged.
+  - Cover the pure selection with tests: `pickFromQueue(queue, profiles, passengerCount, allowed, excluded)`.
+- **Walk-up trips** (a passenger without the app, boarding at a terminal):
+  - Table `walk_up_trips`: `id`, `driver_id`, `terminal_id` (null), `service_class`, `passenger_count` (1–6), `started_at`, `start_position`, `ended_at`, `end_position`, `distance_m` (null), `fare` numeric(10,2) (null, entered by the driver), `status` (`in_progress` | `completed` | `cancelled`).
+  - `POST /drivers/walk-up-trips` takes `{ passengerCount }` and starts one. It requires the driver to be online, with no active trip and no open walk-up. If the driver is queued, it closes the entry with `walk_up`. It marks the driver unavailable for dispatch for the duration, the same way an accepted trip does.
+  - `POST /drivers/walk-up-trips/:id/complete` takes `{ fare }`. It sets the end, computes the distance from the driver's location points in the window (reuse `trail-distance`), and makes the driver available again.
+  - `POST /drivers/walk-up-trips/:id/cancel`.
+  - Walk-ups count in earnings and in the Part 9 reports. They are a separate source with service "C-Trike/E-Trike (walk-up)". Task 18 must include them; it is executed after this part.
+- **Passenger visibility:**
+  - Public (authed passenger) `GET /terminals` returns the open terminals with `{ id, name, lat, lon, radiusM, waitingCount }`. It carries counts only and never driver details.
+  - In the trike booking flow, the pickup defaults to the nearest open terminal when the passenger is inside its radius. The passenger can still move the pin.
+  - The passenger trike map shows the terminals with a "<n> trikes waiting" label.
+- **Trike Driver app (Home):**
+  - When online, it shows a nearest-terminal card: name, distance, and "Join queue" (enabled only inside the radius) or "In queue · #<place> of <n>" with a Leave button. The card polls `GET /drivers/me/queue` every 15 s.
+  - A "Walk-up trip" button (passenger count picker) starts a walk-up. An in-progress walk-up shows its elapsed time and a "Finish" button with a fare entry.
+  - A 20 s terminal offer uses the existing incoming-request UI, with the countdown matching the server TTL.
+  - E-Jeep variant: none of this.
+- **Dashboard:** a "Terminals" page at `/terminals`, with nav after "Charging Stations" and icon `MapPinned`.
+  - A map picker with the radius circle (reuse the station picker pattern) and an open/closed toggle.
+  - A table showing name, status, waiting now and walk-ups today, plus a "Trips per terminal per day" table for the last 14 days.
+  - Empty state: "No terminals yet. Add the first one."
+- **OpenAPI and codegen** are updated for every endpoint above.
+
+### Task 23: Server — terminals, queue, and automatic leaving
+- [ ] Step 1: Write the tests for `lib/terminal-queue.ts`: place ordering, the inside/outside radius edge, and the 3-minute boundary.
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement the tables and migration (next free number), the admin CRUD, the driver queue endpoints, the auto-leave hooks in availability, accept and location, the queue sweeper, the passenger `GET /terminals`, and OpenAPI with codegen.
+- [ ] Step 4: Run the api-server tests and typecheck, then `typecheck:libs`. Expected: pass.
+- [ ] Step 5: Commit with the message "feat(api): trike terminals and queue".
+
+### Task 24: Server — terminal-first dispatch and walk-up trips
+- [ ] Step 1: Write the tests for `pickFromQueue` and for the walk-up state rules: you can't start a walk-up while on an active trip, and you can't complete one twice.
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement the dispatch change (the `trips.terminal_id` column, the 20 s TTL, rematch through the queue, then the fallback), the walk-up endpoints with the distance calculation, and walk-ups in the driver earnings endpoint. Then OpenAPI and codegen.
+- [ ] Step 4: Run the api-server tests and typecheck. Expected: pass. The existing matching tests are unchanged.
+- [ ] Step 5: Commit with the message "feat(api): terminal-first trike dispatch and walk-up trips".
+
+### Task 25: Dashboard — Terminals page
+- [ ] Step 1: Implement the page, nav and route. Step 2: Run the dashboard typecheck and build. Step 3: Commit with the message "feat(dashboard): terminals page".
+
+### Task 26: Trike Driver app — queue card and walk-up trips
+- [ ] Step 1: Implement in the trike Home: the terminal card, join and leave, the place number, the walk-up start and finish, and the terminal offer countdown. Step 2: Run `typecheck:libs` and the driver typecheck. Step 3: Commit with the message "feat(driver): terminal queue and walk-up trips".
+
+### Task 27: Passenger app — terminals on the trike map
+- [ ] Step 1: Implement the terminal markers with waiting counts and the default pickup at the nearest terminal. Step 2: Run `typecheck:libs` and the mobile typecheck. Step 3: Commit with the message "feat(mobile): show trike terminals and default pickup".
