@@ -1446,3 +1446,79 @@ These constraints are added for tasks 51–52:
 - [ ] Step 1: Implement the Receipt buttons, the receipt screen, the PDF share, and the cache allowlist entry.
 - [ ] Step 2: Run `typecheck:libs` and the mobile typecheck. Expected: exit 0.
 - [ ] Step 3: Commit with the message "feat(mobile): trip receipts".
+
+---
+
+## Part 21: Passenger trip sharing (added 2026-12-15, user: "also add the passenger trip sharing")
+
+Why: a passenger riding a trike can send a family member or friend a link to follow the ride live. It's a safety feature: the person following needs no app and no account.
+
+These constraints are added for tasks 53–55:
+- **Scope:** trike trips only (on-demand, both trike classes). E-jeep runs follow a fixed loop and already have a live view, so they are not in v1.
+- **Share tokens:**
+  - Table `trip_share_links`:
+    - `id` uuid; `trip_id` (FK, cascade); `created_by` (passenger);
+    - `token_hash` (store only the SHA-256 of a 32-byte random token, base64url);
+    - `created_at`; `expires_at`; `revoked_at`; `view_count`; `last_viewed_at`.
+  - The migration uses the next free number.
+  - **`POST /trips/:id/share`:**
+    - Only the trip's own passenger may call it, and only while the trip status is matched, accepted, arrived or in_progress. Otherwise it returns 409 "You can share a trip once a driver is on the way."
+    - It returns `{ url, expiresAt }`.
+    - Calling it again for the same trip returns a fresh token and revokes the previous one, so there is one live link per trip.
+    - Rate limit: 10 per hour.
+    - Audit: `trip.share_created`.
+  - **`DELETE /trips/:id/share`** revokes the link (audit `trip.share_revoked`).
+  - **Expiry:** the link stops working 30 minutes after the trip is completed or cancelled. The hard cap is 6 hours after creation.
+- **Public read:** `GET /public/trip-share/:token`, with no auth.
+  - **Rate limit:** 120 requests a minute per IP and token. Unknown, expired or revoked tokens return 404 `{ error: "This trip link has ended." }`, with the same response for all three.
+  - **It returns ONLY:**
+    - `status` (in plain words);
+    - the passenger's first name;
+    - the driver's first name plus last initial, the vehicle class and the plate;
+    - pickup and drop-off labels and coordinates;
+    - the vehicle's latest position (lat/lon/heading) and its age in seconds — but **only** while the status is accepted, arrived or in_progress;
+    - ETA if the trip already computes one;
+    - `updatedAt`.
+  - **It never returns:** any phone number, email, id, fare, rating, the driver's photo, or the position after the trip ends.
+  - `view_count` and `last_viewed_at` are updated, throttled to once a minute.
+  - CORS is allowed only from the landing site origin (env `PUBLIC_SITE_ORIGIN`), with `Cache-Control: no-store`.
+- **Public page:** on the website (`artifacts/landing`).
+  - The route is `/t/<token>` in `App.tsx`'s pathname switch. It uses the existing `@vis.gl/react-google-maps` with the landing site's existing browser Maps key setup; check how `.env` keys are wired and don't read env files.
+  - The page polls every 10 s, and stops when the trip ends.
+  - **It shows:**
+    - "<Passenger first name> is riding with MOVE Apayao";
+    - a status line ("Driver on the way", "Driver has arrived", "On the trip", "Trip completed", "Trip cancelled");
+    - the driver, class and plate;
+    - the map with pickup, drop-off and the vehicle marker;
+    - "Updated <n> s ago";
+    - and, if the position is more than 2 minutes old, "Location may be delayed — weak signal on the road."
+  - **Emergency:** the page has a visible "Emergency? Call 911" (`tel:911`) link.
+  - **When the link has ended:** the page shows "This trip link has ended."
+  - `<meta name="robots" content="noindex">`, and the token never appears in analytics.
+  - In the deployed site, `/t/*` must serve `index.html`. Check the landing hosting config (the SPA fallback that `/terms` already relies on). If none is found, note it in the report as a deploy step.
+- **Passenger app:**
+  - The trip tracking screen (`trip/[id]/track.tsx`) gets a "Share trip" button. It calls create, then opens the OS share sheet (`Share.share` from react-native) with the message: "Follow my MOVE Apayao trike ride live: <url>".
+  - When a link is active, it shows "Sharing with a link · Stop sharing".
+  - It is not offered for e-jeep reservations.
+  - Copy on first use: "Anyone with this link can see your trike's location until 30 minutes after your trip ends."
+- **Privacy notice:** add a short "Trip sharing" paragraph to the privacy content (`@workspace/legal-content`, Part 10). Task 21 runs first, so do it here without a version bump. Note that a privacy notice change doesn't require re-consent.
+
+### Task 53: Server — share links and the public trip status
+- [ ] Step 1: Write the tests for the pure helpers:
+  - `shareExpiry(trip, createdAt)`, covering the 30-minute after-end rule and the 6-hour cap;
+  - `publicTripView(trip, driver, position)`: no contact fields; position only in active statuses;
+  - token hashing and lookup.
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement the table and migration, the endpoints, the rate limits, CORS, the audit, and OpenAPI with codegen.
+- [ ] Step 4: Run the api-server tests and typecheck, then `typecheck:libs`. Expected: pass.
+- [ ] Step 5: Commit with the message "feat(api): passenger trip share links".
+
+### Task 54: Website — public live trip page
+- [ ] Step 1: Implement `/t/<token>` in `artifacts/landing`.
+- [ ] Step 2: Run the landing typecheck and build. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(landing): live trip share page".
+
+### Task 55: Passenger app — Share trip button and privacy paragraph
+- [ ] Step 1: Implement the button, the active and stop states, the first-use note, and the privacy paragraph.
+- [ ] Step 2: Run `typecheck:libs` and the mobile typecheck. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(mobile): share trip link".
