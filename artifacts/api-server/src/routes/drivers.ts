@@ -614,6 +614,14 @@ router.patch(
         .for("update");
       if (!profile) return { kind: "not_found" as const };
 
+      // The deleted-account guard trigger rejects writes to a deleted user's profile.
+      const [account] = await trx
+        .select({ deletedAt: usersTable.deletedAt })
+        .from(usersTable)
+        .where(eq(usersTable.id, userId))
+        .limit(1);
+      if (!account || account.deletedAt) return { kind: "not_found" as const };
+
       // Best-effort courtesy check, not a hard guarantee. Only this profile row is
       // locked; matching, decline-rematch and the sweeper deliberately do not lock
       // driver_profiles (hot paths), so a trip matched an instant before this commit

@@ -40,7 +40,7 @@ async function main() {
       const [user] = await tx.insert(usersTable).values({ email: account.email, passwordHash, fullName: account.fullName, role, termsAcceptedAt: new Date(), termsVersion: "2026-08-27" }).returning();
       await tx.insert(fareWalletsTable).values({ userId: user!.id });
       if (role === "driver") {
-        await tx.insert(driverProfilesTable).values({ userId: user!.id, vehicleType: "e-jeepney", capacity: 29, approvalStatus: "approved", isOnShift: false, isAvailable: false });
+        await tx.insert(driverProfilesTable).values({ userId: user!.id, vehicleType: "e-jeepney", serviceClass: "ejeep", capacity: 29, approvalStatus: "approved", isOnShift: false, isAvailable: false });
         const startsAt = new Date(), expiresAt = new Date(startsAt); expiresAt.setFullYear(expiresAt.getFullYear()+1);
         await tx.insert(subscriptionsTable).values({ userId: user!.id, plan: "annual", status: "active", startsAt, expiresAt });
       }

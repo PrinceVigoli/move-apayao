@@ -79,7 +79,7 @@ router.get(
  * Kilometres per reporting day. E-jeep: completed runs by the day they ended.
  * Trikes: completed trips by the day they completed, using the GPS-measured
  * distance when there is one and the booked estimate otherwise. Runs whose
- * distance is not recorded yet add to the run count but to no km or flag count.
+ * distance is not recorded yet add to the run count and to ejeepUnmeasuredRuns.
  */
 async function loadDailyDistance(range: { start: Date; endExclusive: Date }) {
   const runDay = sql<string>`timezone(${reportingZone}, ${fixedLoopRunsTable.endedAt})::date`;
@@ -92,6 +92,7 @@ async function loadDailyDistance(range: { start: Date; endExclusive: Date }) {
       runs: sql<number>`count(*)::int`,
       partial: sql<number>`count(*) filter (where ${fixedLoopRunsTable.distanceSource} = 'gps_partial')::int`,
       noGps: sql<number>`count(*) filter (where ${fixedLoopRunsTable.distanceSource} = 'no_gps')::int`,
+      unmeasured: sql<number>`count(*) filter (where ${fixedLoopRunsTable.distanceSource} is null)::int`,
     })
     .from(fixedLoopRunsTable)
     .where(
@@ -110,6 +111,7 @@ async function loadDailyDistance(range: { start: Date; endExclusive: Date }) {
       etrikeKm: sql<number>`coalesce(sum(${tripKm}) filter (where ${tripsTable.vehicleClass} = 'etrike'), 0)::float8`,
       ctrikeKm: sql<number>`coalesce(sum(${tripKm}) filter (where ${tripsTable.vehicleClass} = 'ctrike'), 0)::float8`,
       estimatedTrips: sql<number>`count(*) filter (where ${tripsTable.travelledKm} is null or ${tripsTable.travelledKmSource} = 'no_gps')::int`,
+      partialTrips: sql<number>`count(*) filter (where ${tripsTable.travelledKmSource} = 'gps_partial')::int`,
     })
     .from(tripsTable)
     .where(
@@ -124,7 +126,7 @@ async function loadDailyDistance(range: { start: Date; endExclusive: Date }) {
 
   const blank = (date: string) => ({
     date, ejeepKm: 0, ejeepRuns: 0, ejeepPartialRuns: 0, ejeepNoGpsRuns: 0,
-    etrikeKm: 0, ctrikeKm: 0, trikeKmEstimatedTrips: 0,
+    ejeepUnmeasuredRuns: 0, etrikeKm: 0, ctrikeKm: 0, trikeKmEstimatedTrips: 0, trikeKmPartialTrips: 0,
   });
   const byDate = new Map<string, ReturnType<typeof blank>>();
   const row = (date: string) => {
@@ -136,10 +138,10 @@ async function loadDailyDistance(range: { start: Date; endExclusive: Date }) {
     return existing;
   };
   for (const r of runRows) {
-    Object.assign(row(r.date), { ejeepKm: r.km, ejeepRuns: r.runs, ejeepPartialRuns: r.partial, ejeepNoGpsRuns: r.noGps });
+    Object.assign(row(r.date), { ejeepKm: r.km, ejeepRuns: r.runs, ejeepPartialRuns: r.partial, ejeepNoGpsRuns: r.noGps, ejeepUnmeasuredRuns: r.unmeasured });
   }
   for (const t of tripRows) {
-    Object.assign(row(t.date), { etrikeKm: t.etrikeKm, ctrikeKm: t.ctrikeKm, trikeKmEstimatedTrips: t.estimatedTrips });
+    Object.assign(row(t.date), { etrikeKm: t.etrikeKm, ctrikeKm: t.ctrikeKm, trikeKmEstimatedTrips: t.estimatedTrips, trikeKmPartialTrips: t.partialTrips });
   }
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }

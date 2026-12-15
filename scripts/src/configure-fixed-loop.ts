@@ -37,6 +37,7 @@ async function main(){
     if(priorVehicle&&priorVehicle.routeId!==route.id)throw Error("The dedicated driver is assigned to another route; no reassignment was made.");
     if(priorVehicle?.status==="on_route")throw Error("The vehicle is currently on route; initial configuration was stopped.");
     const vehicle=priorVehicle??(await tx.insert(loopVehiclesTable).values({routeId:route.id,driverId:operator.user.id,status:"off_duty"}).returning())[0]!;
+    await tx.update(driverProfilesTable).set({serviceClass:"ejeep",updatedAt:new Date()}).where(eq(driverProfilesTable.userId,operator.user.id));
     const [service]=await tx.insert(fixedLoopServicesTable).values({key:"pudtol-luna",name,vehicleId:vehicle.id,unitLabel:"Pudtol–Luna E-jeep · Unit 01",enabled:true,outboundStops:outbound,returnStops}).returning();
     await tx.insert(auditLogsTable).values({actorUserId:operator.user.id,action:"fixed_loop.pilot_configured",metadata:{serviceId:service!.id,vehicleId:vehicle.id,provisioningScript:"configure-fixed-loop",seated:19,standing:10}});
     console.log("Configured the confirmed directional pilot with 19 seats, 10 standing places and daily half-hour departure legs.");

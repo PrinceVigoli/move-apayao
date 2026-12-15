@@ -15,9 +15,12 @@ ALTER TABLE "fixed_loop_runs" ADD CONSTRAINT "fixed_loop_run_distance_source_che
 --> statement-breakpoint
 -- Backfill: drivers assigned to a loop vehicle, or whose vehicle type is a
 -- jeepney, become e-jeep drivers. Everyone else keeps the 'etrike' default.
+-- Deleted accounts are skipped: the 0004 driver_profiles_deleted_account_guard
+-- trigger rejects any UPDATE on their rows and would roll back the migration.
 UPDATE "driver_profiles" SET "service_class" = 'ejeep'
-WHERE "user_id" IN (SELECT "driver_id" FROM "loop_vehicles" WHERE "driver_id" IS NOT NULL)
-   OR lower("vehicle_type") IN ('jeepney', 'e-jeepney');--> statement-breakpoint
+WHERE ("user_id" IN (SELECT "driver_id" FROM "loop_vehicles" WHERE "driver_id" IS NOT NULL)
+   OR lower(trim("vehicle_type")) IN ('jeepney', 'e-jeepney'))
+  AND "user_id" NOT IN (SELECT "id" FROM "users" WHERE "deleted_at" IS NOT NULL);--> statement-breakpoint
 -- Trips that already have a driver take that driver's class.
 UPDATE "trips" SET "vehicle_class" = "driver_profiles"."service_class"
 FROM "driver_profiles"

@@ -155,6 +155,22 @@ This is the first step of the e-jeep/trike service split (`2026-12-15-service-sp
 - **Server first:** migration 0005, then the API. Then the dashboard. Then the passenger app (new EAS build, versionCode 10).
 - **Driver app:** no change is needed. Today's build already handles trike offers.
 
+#### Rollout
+
+Before deploying, on a copy of the production database:
+
+1. Run the preflight query. It counts deleted accounts that the 0005 backfill would otherwise touch (migration 0005 now skips them, so a non-zero count is informational):
+   `select count(*) from driver_profiles dp join users u on u.id=dp.user_id where u.deleted_at is not null and (dp.user_id in (select driver_id from loop_vehicles where driver_id is not null) or lower(trim(dp.vehicle_type)) in ('jeepney','e-jeepney'))`
+2. Apply migration 0005.
+3. Hit `GET /api/analytics/daily`.
+4. Run the distance backfill.
+
+After the production deploy, run the distance backfill against production:
+
+`docker compose --profile tools run migrate pnpm --filter @workspace/scripts run distance:backfill`
+
+(`migrate` is the one-off service in `compose.production.yml`, under the `tools` profile. The `Dockerfile.migrate` image holds the full repo, so the scripts package is available.)
+
 ## Decisions I made (open to correction)
 
 - C-trikes are re-marked by hand, because nothing in today's data tells them apart.

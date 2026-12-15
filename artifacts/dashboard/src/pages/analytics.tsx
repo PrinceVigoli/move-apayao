@@ -77,7 +77,9 @@ export default function Analytics() {
     return {
       partialRuns: rows.reduce((sum, r) => sum + r.ejeepPartialRuns, 0),
       noGpsRuns: rows.reduce((sum, r) => sum + r.ejeepNoGpsRuns, 0),
+      unmeasuredRuns: rows.reduce((sum, r) => sum + r.ejeepUnmeasuredRuns, 0),
       estimatedTrips: rows.reduce((sum, r) => sum + r.trikeKmEstimatedTrips, 0),
+      partialTrips: rows.reduce((sum, r) => sum + r.trikeKmPartialTrips, 0),
     }
   }, [dailyAnalytics])
 
@@ -413,7 +415,7 @@ export default function Analytics() {
                   ))}
                   <TableRow>
                     <TableCell colSpan={4} className="text-xs text-muted-foreground">
-                      {distanceTotals.partialRuns} runs partly tracked, {distanceTotals.noGpsRuns} without GPS; {distanceTotals.estimatedTrips} trike trips use the booked estimate
+                      {distanceTotals.partialRuns} runs partly tracked, {distanceTotals.noGpsRuns} without GPS, {distanceTotals.unmeasuredRuns} not yet measured; {distanceTotals.estimatedTrips} trike trips use the booked estimate, {distanceTotals.partialTrips} partly tracked
                     </TableCell>
                   </TableRow>
                 </TableBody>

@@ -46,6 +46,7 @@ async function main() {
     await tx.insert(driverProfilesTable).values({
       userId: user.id,
       vehicleType: "e-jeepney",
+      serviceClass: "ejeep",
       capacity: 29,
       approvalStatus: "approved",
       isOnShift: false,

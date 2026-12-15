@@ -4751,9 +4751,13 @@ components:
           type: number
         ctrikeKm:
           type: number
+        ejeepUnmeasuredRuns:
+          type: integer
         trikeKmEstimatedTrips:
           type: integer
-      required: [date, ejeepKm, ejeepRuns, ejeepPartialRuns, ejeepNoGpsRuns, etrikeKm, ctrikeKm, trikeKmEstimatedTrips]
+        trikeKmPartialTrips:
+          type: integer
+      required: [date, ejeepKm, ejeepRuns, ejeepPartialRuns, ejeepNoGpsRuns, ejeepUnmeasuredRuns, etrikeKm, ctrikeKm, trikeKmEstimatedTrips, trikeKmPartialTrips]
 
     DailyAnalyticsResponse:
       type: object

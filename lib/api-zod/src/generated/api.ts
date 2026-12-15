@@ -2761,7 +2761,9 @@ export const GetDailyAnalyticsResponse = zod.object({
   "ejeepNoGpsRuns": zod.number(),
   "etrikeKm": zod.number(),
   "ctrikeKm": zod.number(),
-  "trikeKmEstimatedTrips": zod.number()
+  "ejeepUnmeasuredRuns": zod.number(),
+  "trikeKmEstimatedTrips": zod.number(),
+  "trikeKmPartialTrips": zod.number()
 })),
   "startDate": zod.string(),
   "endDate": zod.string()

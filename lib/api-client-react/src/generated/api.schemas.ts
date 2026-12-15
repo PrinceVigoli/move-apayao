@@ -1683,7 +1683,9 @@ export interface DailyDistanceMetric {
   ejeepNoGpsRuns: number;
   etrikeKm: number;
   ctrikeKm: number;
+  ejeepUnmeasuredRuns: number;
   trikeKmEstimatedTrips: number;
+  trikeKmPartialTrips: number;
 }
 
 export interface DailyAnalyticsResponse {
