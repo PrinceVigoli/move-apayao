@@ -410,3 +410,82 @@ These constraints are added for tasks 9–10:
 - [ ] Step 1: Implement the above.
 - [ ] Step 2: Run `pnpm -w run typecheck:libs` and `pnpm --filter @workspace/driver run typecheck`. Expected: exit 0.
 - [ ] Step 3: Commit with the message "feat(driver): offline location queue with batch upload".
+
+---
+
+## Part 5: Privacy consent fixes (added 2026-12-15, user: "also add the privacy consent fixes")
+
+Why (Data Privacy Act, RA 10173, and NPC guidance on consent):
+- The sign-up checkbox sits below "Create account".
+- One checkbox bundles the Terms with the privacy consent.
+- There is no in-app summary of how data is used.
+- Nobody is asked to agree again when the notice changes. The apps send `2026-10-30`, but the privacy notice is `2026-11-04`.
+- Passengers are never asked about age or guardian permission.
+
+The DPO's name is NOT part of this. It comes from the LGU later, as a change to the website text.
+
+These constraints are added for tasks 11–12:
+- **Versions:** `TERMS_VERSION = "2026-10-30"` and `PRIVACY_VERSION = "2026-11-04"`. They match `legalVersion` and `privacyVersion` in `artifacts/landing/src/content/site.ts`. Both apps keep them in `lib/legal.ts`, next to the existing `LEGAL_VERSION`, which stays as an alias of `TERMS_VERSION`.
+- **New `users` columns:** `privacy_version` text null, `privacy_accepted_at` timestamptz null and `age_confirmed_at` timestamptz null, added by migration `0008_privacy_consent.sql`. There is no backfill: existing users have a null `privacy_version`, so they will be asked to agree again.
+- **Register:**
+  - The body gains `acceptedPrivacy: true`, `privacyVersion`, and, for passengers, `ageConfirmed: true`.
+  - **Backward compatible:** an old app sends only `acceptedTerms`. When `acceptedPrivacy` is absent, keep today's behaviour and leave the privacy columns null, so that user is asked again in the new app.
+  - When `acceptedPrivacy` is present, it must be `true`. Set `privacy_version` and `privacy_accepted_at`, plus `age_confirmed_at` when `ageConfirmed` is true.
+- **Consent endpoint:** `POST /auth/consent` (requireAuth), with body `{ termsVersion, privacyVersion, acceptedTerms: true, acceptedPrivacy: true, ageConfirmed?: true }`.
+  - It sets `terms_version`/`terms_accepted_at`, `privacy_version`/`privacy_accepted_at`, and `age_confirmed_at` when `ageConfirmed` is given.
+  - It writes an audit row with the action `user.consent_updated`.
+  - It returns the public user. `GET /auth/profile` already returns these fields through `publicUser`.
+- **Sign-up layout (both apps):** the consent block goes **above** the "Create account" button. It has a short summary box, then separate checkboxes, all required:
+  1. "I agree to the Terms of Service" (with a link).
+  2. "I have read the Privacy Notice and I consent to MOVE Apayao processing my personal data, including my location during bookings and trips, to provide rides, safety and service reports." (with a link)
+  3. Passenger app only: "I am 18 or older, or I have my parent's or guardian's permission to use this app."
+- **Summary box text (passenger):**
+  - "We collect your name, contact details, profile photo, bookings and your location while you book or ride."
+  - "Your driver sees your name, photo and pickup point. The LGU and DOST project team see trip records for operations and safety."
+  - "You can download or delete your data anytime in Account & security."
+
+  The driver app uses the same layout, with its own text:
+  - "We collect your name, contact details, licence and vehicle details, and your location while you are online."
+  - "Passengers see your name, photo, vehicle and live location during their trip. The LGU and DOST project team see trip and location records for operations, safety and reports."
+- **Asking again:** after sign-in, and on each profile load, if the user's `termsVersion` differs from `TERMS_VERSION` or their `privacyVersion` differs from `PRIVACY_VERSION`, a full-screen "We've updated our terms and privacy notice" screen appears.
+  - It shows the same summary and checkboxes (the age box for passengers only when `ageConfirmedAt` is null) and an "Agree and continue" button, which calls `POST /auth/consent`.
+  - It also has "Sign out". There is no skip, and Android back does nothing.
+  - In the passenger app it shows before the required-rating prompt.
+
+### Task 11: Server — consent fields, register and consent endpoint
+
+**Files:**
+- Modify: `lib/db/src/schema/users.ts`, and create migration `0008` with its snapshot and journal.
+- Create: `artifacts/api-server/src/lib/consent.ts`, with the pure helpers:
+  - `consentFieldsForRegister(body, now)`;
+  - `needsReconsent(user, termsVersion, privacyVersion)`.
+- Create: its test, `consent.test.ts`.
+- Modify: `artifacts/api-server/src/routes/auth.ts` (the register body and the new `POST /auth/consent`).
+- Modify: OpenAPI (the `User` fields, the register body and the consent operation), then run codegen.
+
+- [ ] Step 1: Write the tests:
+  - a legacy body with no `acceptedPrivacy` leaves the privacy fields null;
+  - a new body sets all fields;
+  - `ageConfirmed` sets `age_confirmed_at`;
+  - `needsReconsent` returns true for a null or outdated version on either document, and false when both match.
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement.
+- [ ] Step 4: Add the routes, migration and OpenAPI, then run codegen.
+- [ ] Step 5: Run the api-server tests and typecheck, then `typecheck:libs`. Expected: pass.
+- [ ] Step 6: Commit with the message "feat(api): separate privacy consent, age confirmation and re-consent".
+
+### Task 12: Passenger and driver apps — consent UI and asking again
+
+**Files:**
+- Modify: `artifacts/mobile/lib/legal.ts` and `artifacts/driver/lib/legal.ts` (the versions).
+- Modify: `artifacts/mobile/app/(auth)/signup.tsx` and `artifacts/driver/app/(auth)/signup.tsx` (the consent block above the button, separate checkboxes, and the new body fields). Driver sign-up keeps its vehicle choices from Task 3.
+- Create: `artifacts/mobile/components/ConsentBlock.tsx` and `artifacts/driver/components/ConsentBlock.tsx`. These are the summary plus checkboxes, reused by sign-up and the re-consent screen.
+- Create: `artifacts/mobile/components/ReconsentGate.tsx` and `artifacts/driver/components/ReconsentGate.tsx`.
+- Modify: each app's `app/_layout.tsx` to mount the gate for signed-in users.
+  - In the driver app, the wrong-app gate takes priority over the re-consent gate.
+  - While the re-consent gate shows in the driver app, location must not broadcast. Reuse the `suspended` mechanism from Task 3 so a driver can't stay online without consent.
+- Modify: `artifacts/mobile/lib/session.ts` and `artifacts/driver/lib/session.ts` to send the new register fields.
+
+- [ ] Step 1: Implement the above.
+- [ ] Step 2: Run `pnpm -w run typecheck:libs`, `pnpm --filter @workspace/mobile run typecheck` and `pnpm --filter @workspace/driver run typecheck`. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(apps): separate consent checkboxes and re-consent on policy updates".
