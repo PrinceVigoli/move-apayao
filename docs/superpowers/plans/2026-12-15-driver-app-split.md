@@ -1104,3 +1104,73 @@ These constraints are added for tasks 34–37:
 - [ ] Step 1: Implement the restricted nav, route guard and header for `municipal_admin`; the Municipality column, filter and change action for provincial admins; and the create-admin role and municipality fields.
 - [ ] Step 2: Run the dashboard typecheck and build. Expected: exit 0.
 - [ ] Step 3: Commit with the message "feat(dashboard): municipal admin role".
+
+---
+
+## Part 15: Pre-shift self-check for drivers (added 2026-12-15, user: "also add the pre-shift self-check for drivers")
+
+Why: before driving, a driver confirms they are fit to drive and the vehicle is safe. This applies to every driver in both apps (E-Jeep and Trike) and needs no hardware. It is separate from the opt-in Garmin monitoring in Part 13.
+
+These constraints are added for tasks 38–40:
+- **Checklist** (fixed in v1; `lib/shift-check.ts` exports `SHIFT_CHECK_ITEMS` with `id` and `label`, and the apps get the same labels through the API, so there is one source).
+
+  Every item is answered **Yes** or **No**, and nothing is pre-selected:
+  - "Fit to drive":
+    - `rested`: "I slept enough and feel rested."
+    - `well`: "I feel well enough to drive safely."
+    - `no_alcohol`: "I have not had alcohol, or any drug or medicine that makes me drowsy, in the last 12 hours."
+    - `licence`: "I have my driver's licence with me."
+  - "Vehicle":
+    - `brakes_lights`: "Brakes, lights and horn work."
+    - `tyres`: "Tyres look OK — no flats or damage."
+    - `battery`: "The battery is charged enough for my shift."
+    - `no_warnings`: "No warning lights, smoke or unusual noises."
+  - An optional note, up to 300 characters.
+- **Data:**
+  - Table `driver_shift_checks`: `id` serial, `driver_id` (FK users, cascade), `manila_date` date, `checked_at`, `answers` jsonb (`{ [itemId]: boolean }`, all items required), `passed` boolean (true only when every answer is Yes), `failed_items` text[], `note`, `app` (the X-Move-App value).
+  - Index on `(manila_date, driver_id)`. Every attempt is kept.
+  - The migration uses the next free number.
+- **Endpoints:**
+  - `GET /drivers/me/shift-check` returns `{ items, today: { passed, checkedAt, failedItems } | null }`.
+  - `POST /drivers/me/shift-check` takes `{ answers, note? }`. It returns 400 when an item is missing or unknown, and 201 with the stored check.
+  - Both are for drivers in both apps, so there is no variant guard.
+- **Going online is enforced:**
+  - When the request carries `X-Move-App` (the new apps only; old builds are unaffected, as in Task 1), the existing go-online availability endpoint returns 409 `{ error: "Complete today's pre-shift check before going online.", code: "SHIFT_CHECK_REQUIRED" }` unless the driver has a **passed** check for today's Manila date.
+  - A failed check doesn't lock the driver out. They may retake it after fixing the problem (for example charging the battery). Every failed attempt stays visible to admins.
+  - Going offline is never blocked.
+- **Driver apps (both variants):**
+  - Tapping "Go online", or opening Runs on E-Jeep before a shift, opens the check screen "Pre-shift check" when today's check isn't passed, instead of going online.
+  - Items appear in the two groups with Yes/No toggles, then "Submit".
+  - **If any answer is No**, the screen shows:
+    - a fitness item: "Please don't drive today. Rest, and contact the MOVE Apayao office if you need help.";
+    - a vehicle item: "Fix the problem before driving. You can report it in Report an issue.";
+    - buttons "Retake check" and "Close". The driver stays offline.
+  - **If all are Yes**, it shows "Check complete" and continues going online.
+  - The 409 `SHIFT_CHECK_REQUIRED` response also opens the screen, so the server stays the source of truth.
+  - Home shows a small "Today's check: done ✓" line once it has passed.
+- **Dashboard:**
+  - A "Shift checks" page at `/shift-checks`, with nav after "Drivers" and icon `ClipboardCheck`.
+  - It has a date picker, default today in Manila.
+  - The table shows each approved driver: name, class, status (Passed / Failed / Failed then passed / Not done), the time of the last check, failed items as labels, and the note.
+  - Wording and colours are neutral: no "unfit" labels.
+  - `GET /admin/shift-checks?date=` uses `requireAdminScope()` from Part 14, so a municipal admin sees their own town's drivers. Part 14 runs before this part, so reuse its scope helper.
+- **Reports:** the Part 9 `safety` report gains a sheet "Shift checks (failed)": date, driver, failed items, note, and whether a later attempt passed. The `drivers` report gains the columns "Shift checks done" and "Failed checks".
+
+### Task 38: Server — shift checks and the go-online rule
+- [ ] Step 1: Write the tests for `lib/shift-check.ts`:
+  - `evaluateCheck(answers)`: all Yes passes; any No fails and lists that item; a missing item or an unknown key is an error;
+  - `hasPassedToday(checks, now)`: the Manila midnight boundary.
+- [ ] Step 2: Run them and confirm they fail.
+- [ ] Step 3: Implement the table and migration, the endpoints, the go-online rule (header-gated), the admin list, the report additions, and OpenAPI with codegen.
+- [ ] Step 4: Run the api-server tests and typecheck, then `typecheck:libs`. Expected: pass.
+- [ ] Step 5: Commit with the message "feat(api): driver pre-shift self-check".
+
+### Task 39: Driver apps — pre-shift check screen
+- [ ] Step 1: Implement the screen, the go-online interception (both variants), the 409 handling, and the Home "done" line.
+- [ ] Step 2: Run `typecheck:libs` and the driver typecheck. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(driver): pre-shift self-check".
+
+### Task 40: Dashboard — Shift checks page
+- [ ] Step 1: Implement the page, the nav entry (visible to provincial and municipal admins) and the route.
+- [ ] Step 2: Run the dashboard typecheck and build. Expected: exit 0.
+- [ ] Step 3: Commit with the message "feat(dashboard): shift checks page".
