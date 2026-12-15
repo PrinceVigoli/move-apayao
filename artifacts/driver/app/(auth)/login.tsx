@@ -85,7 +85,7 @@ export default function LoginScreen() {
           <PremiumField
             icon="user"
             value={identifier}
-            onChangeText={setIdentifier}
+            onChangeText={(v) => { setIdentifier(v); setWrongApp(false); }}
             placeholder="Email or phone"
             autoCapitalize="none"
             autoComplete="username"
@@ -93,7 +93,7 @@ export default function LoginScreen() {
           <PremiumField
             icon="lock"
             value={password}
-            onChangeText={setPassword}
+            onChangeText={(v) => { setPassword(v); setWrongApp(false); }}
             placeholder="Password"
             secure
             autoComplete="password"

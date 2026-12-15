@@ -1,6 +1,6 @@
 import React, { useEffect } from "react";
 import { View, ActivityIndicator } from "react-native";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -14,11 +14,11 @@ import {
 } from "@expo-google-fonts/inter";
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { setBaseUrl, setDefaultHeaders, getGetProfileQueryKey, useGetProfile } from "@workspace/api-client-react";
+import { setBaseUrl, setDefaultHeaders } from "@workspace/api-client-react";
 import { WrongAppGate } from "@/components/WrongAppGate";
-import { isServiceClassForOtherApp, isWrongAppError } from "@/lib/wrong-app";
+import { useWrongApp } from "@/hooks/useWrongApp";
 import { API_BASE_URL } from "@/lib/api-config";
-import { appHeaders } from "@/lib/app-variant";
+import { APP_VARIANT, appHeaders } from "@/lib/app-variant";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { FixedLoopLiveProvider } from "@/hooks/useFixedLoopLive";
 import { DriverStatusProvider } from "@/contexts/DriverStatusContext";
@@ -54,15 +54,16 @@ function useAuthGuard() {
 function RootLayoutNav() {
   const { isLoading, isAuthenticated, signOut } = useAuth();
   const colors = useColors();
-  const profile = useGetProfile({ query: { queryKey: getGetProfileQueryKey(), enabled: isAuthenticated, retry: (count, err) => !isWrongAppError(err) && count < 3 } });
+  const queryClient = useQueryClient();
+  const wrongApp = useWrongApp();
   useAuthGuard();
   usePushNotifications(isAuthenticated);
 
-  // Server said so (403 WRONG_SERVICE_APP) or the loaded profile's class belongs to the other app.
-  const wrongApp =
-    isAuthenticated &&
-    (isWrongAppError(profile.error) ||
-      isServiceClassForOtherApp(profile.data?.driverProfile?.serviceClass));
+  // Drop cached data on sign-out so one account's profile or wrong-app error
+  // can never show for the next account.
+  useEffect(() => {
+    if (!isAuthenticated) queryClient.clear();
+  }, [isAuthenticated, queryClient]);
 
   if (isLoading) {
     return (
@@ -82,7 +83,7 @@ function RootLayoutNav() {
   if (wrongApp) return <WrongAppGate onSignOut={() => void signOut()} />;
 
   return (
-    <FixedLoopLiveProvider enabled={isAuthenticated}>
+    <FixedLoopLiveProvider enabled={isAuthenticated && APP_VARIANT === "ejeep"}>
     <Stack screenOptions={{ headerBackTitle: "Back", headerShown: false }}>
       <Stack.Screen name="(auth)" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />

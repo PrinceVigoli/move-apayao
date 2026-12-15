@@ -14,6 +14,7 @@ import {
   useUpdateDriverLocation,
 } from "@workspace/api-client-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { useWrongApp } from "@/hooks/useWrongApp";
 import {
   startBackgroundLocation,
   stopBackgroundLocation,
@@ -53,6 +54,8 @@ export function DriverStatusProvider({
   children: React.ReactNode;
 }) {
   const { isAuthenticated } = useAuth();
+  // A wrong-app account must not broadcast location or restore its shift.
+  const suspended = useWrongApp();
   const [isOnline, setIsOnline] = useState(false);
   const [location, setLocation] = useState<Coords | null>(null);
   const [toggling, setToggling] = useState(false);
@@ -185,7 +188,7 @@ export function DriverStatusProvider({
   // separate from `isAvailable`: a matched/on-trip driver is still online and
   // must keep broadcasting even though matching correctly marks them busy.
   useEffect(() => {
-    if (!isAuthenticated || isOnline) return;
+    if (!isAuthenticated || isOnline || suspended) return;
     let cancelled = false;
     void AsyncStorage.getItem(SHIFT_ONLINE_KEY).then(async (saved) => {
       if (cancelled || saved !== "1") return;
@@ -206,16 +209,23 @@ export function DriverStatusProvider({
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, isOnline, startBroadcasting]);
+  }, [isAuthenticated, isOnline, suspended, startBroadcasting]);
 
-  // If the user logs out while online, tear everything down.
+  // If the user logs out (or is gated as a wrong-app account), tear everything
+  // down: stop the watch and background task and forget the saved shift.
   useEffect(() => {
+    if (suspended) {
+      stopBroadcasting();
+      void AsyncStorage.removeItem(SHIFT_ONLINE_KEY);
+      if (isOnline) setIsOnline(false);
+      return;
+    }
     if (!isAuthenticated && isOnline) {
       stopBroadcasting();
       void AsyncStorage.removeItem(SHIFT_ONLINE_KEY);
       setIsOnline(false);
     }
-  }, [isAuthenticated, isOnline, stopBroadcasting]);
+  }, [isAuthenticated, isOnline, suspended, stopBroadcasting]);
 
   useEffect(() => stopBroadcasting, [stopBroadcasting]);
 
