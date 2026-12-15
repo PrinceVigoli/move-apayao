@@ -1042,6 +1042,167 @@ export interface DeviceLocationBody {
   signalDbm?: number | null;
 }
 
+export type TraccarPositionBodyPositionAttributes = {
+  /** External supply voltage (volts) */
+  power?: number;
+  battery?: number;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  batteryLevel?: number;
+  ignition?: boolean;
+  rssi?: number;
+  [key: string]: unknown;
+ } | null;
+
+export type TraccarPositionBodyPosition = {
+  id: number;
+  fixTime: string;
+  /**
+     * @minimum -90
+     * @maximum 90
+     */
+  latitude: number;
+  /**
+     * @minimum -180
+     * @maximum 180
+     */
+  longitude: number;
+  /** Knots */
+  speed?: number | null;
+  course?: number | null;
+  accuracy?: number | null;
+  valid?: boolean | null;
+  attributes?: TraccarPositionBodyPositionAttributes;
+  [key: string]: unknown;
+ };
+
+export type TraccarPositionBodyDevice = {
+  /** The tracker IMEI */
+  uniqueId: string;
+  name?: string | null;
+  [key: string]: unknown;
+ };
+
+/**
+ * Traccar JSON forwarding payload. Unknown fields are allowed.
+ */
+export interface TraccarPositionBody {
+  position: TraccarPositionBodyPosition;
+  device: TraccarPositionBodyDevice;
+  [key: string]: unknown;
+ }
+
+export type TraccarPositionResultReason = typeof TraccarPositionResultReason[keyof typeof TraccarPositionResultReason];
+
+
+export const TraccarPositionResultReason = {
+  unknown_device: 'unknown_device',
+  out_of_window: 'out_of_window',
+  invalid_fix: 'invalid_fix',
+} as const;
+
+export interface TraccarPositionResult {
+  accepted: boolean;
+  reason?: TraccarPositionResultReason;
+  stored?: boolean;
+  duplicate?: boolean;
+  liveUpdated?: boolean;
+}
+
+export type TrackerStatus = typeof TrackerStatus[keyof typeof TrackerStatus];
+
+
+export const TrackerStatus = {
+  online: 'online',
+  silent: 'silent',
+  power_cut: 'power_cut',
+  never_reported: 'never_reported',
+  inactive: 'inactive',
+} as const;
+
+export type TrackerAlertKind = typeof TrackerAlertKind[keyof typeof TrackerAlertKind];
+
+
+export const TrackerAlertKind = {
+  silent: 'silent',
+  power_cut: 'power_cut',
+} as const;
+
+export interface TrackerAlert {
+  id: number;
+  kind: TrackerAlertKind;
+  deviceId: string;
+  vehicleId: string;
+  /** The tracker IMEI or external ID */
+  externalId: string;
+  deviceLabel: string | null;
+  plateNumber: string;
+  startedAt: string;
+  /** Null while the alert is open */
+  endedAt: string | null;
+  acknowledgedAt: string | null;
+  acknowledgedById: string | null;
+  acknowledgedByName: string | null;
+}
+
+export interface Tracker {
+  id: string;
+  /** The tracker IMEI or external ID */
+  externalId: string;
+  label: string | null;
+  protocol: string;
+  isActive: boolean;
+  lastSeenAt: string | null;
+  /** External supply voltage (volts) */
+  lastExternalVoltage: number | null;
+  lastPowerAt: string | null;
+  lastBatteryPercent: number | null;
+  createdAt: string;
+  vehicleId: string;
+  plateNumber: string;
+  vehicleLabel: string | null;
+  vehicleType: string;
+  currentLat: number | null;
+  currentLon: number | null;
+  lastLocationAt: string | null;
+  status: TrackerStatus;
+  openAlerts: TrackerAlert[];
+}
+
+export interface TrackerListResponse {
+  trackers: Tracker[];
+}
+
+export interface TrackerAlertListResponse {
+  alerts: TrackerAlert[];
+  /** Open alerts no admin has acknowledged (the nav badge count) */
+  unacknowledgedOpenCount: number;
+}
+
+export interface TrackerAlertResponse {
+  alert: TrackerAlert;
+}
+
+export interface RegisterTrackerBody {
+  vehicleId: string;
+  /**
+     * 15-digit tracker IMEI
+     * @pattern ^[0-9]{15}$
+     */
+  imei: string;
+  /**
+     * @minLength 2
+     * @maxLength 100
+     */
+  label?: string;
+}
+
+export interface RegisterTrackerResponse {
+  tracker: Tracker;
+}
+
 export type DeclineTripBodyReason = typeof DeclineTripBodyReason[keyof typeof DeclineTripBodyReason];
 
 
@@ -2227,6 +2388,18 @@ export type AssignIotVehicle201 = { [key: string]: unknown };
 export type RevokeGpsDevice200 = { [key: string]: unknown };
 
 export type IngestGpsLocation202 = { [key: string]: unknown };
+
+export type ListTrackerAlertsParams = {
+status?: ListTrackerAlertsStatus;
+};
+
+export type ListTrackerAlertsStatus = typeof ListTrackerAlertsStatus[keyof typeof ListTrackerAlertsStatus];
+
+
+export const ListTrackerAlertsStatus = {
+  open: 'open',
+  all: 'all',
+} as const;
 
 export type ListAccountDeletionRequestsParams = {
 /**

@@ -64,6 +64,13 @@
       "when": 1797324072729,
       "tag": "0008_privacy_consent",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797327221439,
+      "tag": "0009_tracker_alerts",
+      "breakpoints": true
     }
   ]
 }

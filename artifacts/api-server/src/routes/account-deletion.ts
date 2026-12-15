@@ -109,6 +109,10 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
     await tx.execute(sql`update vehicle_driver_assignments set unassigned_at=coalesce(unassigned_at,now()) where driver_id=${uid}`);
     await tx.execute(sql`update audit_logs set metadata=null where actor_user_id=${uid} or target_user_id=${uid}`);
     await tx.execute(sql`update gis_audit_events set metadata=null where actor_user_id=${uid}`);
+    // tracker_alerts.acknowledged_by: only staff acknowledge alerts and staff
+    // accounts are rejected above. A former staff member's acknowledgement is
+    // retained as an operational record pointing at the anonymised user, like
+    // audit_logs.actor_user_id (the FK is SET NULL, never CASCADE; C17).
     await tx.update(usersTable).set({email:`deleted-${uid}@deleted.invalid`,fullName:null,phone:null,avatarUrl:null,passwordHash:null,emailVerifiedAt:null,termsAcceptedAt:null,termsVersion:null,privacyVersion:null,privacyAcceptedAt:null,ageConfirmedAt:null,lastLoginAt:null,isActive:false,deletedAt:new Date(),updatedAt:new Date()}).where(eq(usersTable.id,uid));
     const [saved] = await tx.update(requests).set({status:"completed",completedAt:new Date(),reviewedBy:actor.id,retentionReason:retaining?body.data.retentionReason!:null,retentionUntil:retaining?until:null}).where(eq(requests.id,request.id)).returning();
     await tx.insert(auditLogsTable).values({actorUserId:actor.id,targetUserId:uid,action:"account_deletion.completed",metadata:{requestId:request.id,operationalRecordsRetained:retaining}});

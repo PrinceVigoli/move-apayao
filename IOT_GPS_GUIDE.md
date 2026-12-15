@@ -149,3 +149,58 @@ cannot replace a newer live position.
   payloads in application logs.
 - Define a retention policy before a large rollout; raw 10-second telemetry is
   about 8,640 observations per continuously reporting vehicle per day.
+
+## Traccar bridge (e-trike hardware trackers)
+
+Hard-wired trackers (Teltonika class) don't speak the JSON contract above.
+[Traccar](https://www.traccar.org/) (self-hosted) receives their protocol and
+forwards each position as JSON to the API. Traccar is **not deployed yet**;
+the steps below are the rollout plan and need the operator's go-ahead.
+
+1. Register each tracker in the dashboard (Trackers page) or with
+   `POST /api/admin/trackers` `{ "vehicleId", "imei", "label?" }`. The 15-digit
+   IMEI becomes the device `externalId` with protocol `traccar`. No device
+   token is issued: Traccar authenticates with a shared secret instead, and it
+   can only post for devices registered with protocol `traccar`.
+2. Run Traccar on the VPS and open its Teltonika port (5027/TCP).
+3. In Traccar's `traccar.xml`:
+
+   ```xml
+   <entry key='forward.enable'>true</entry>
+   <entry key='forward.json'>true</entry>
+   <entry key='forward.url'>https://<api-host>/api/iot/traccar/positions</entry>
+   <entry key='forward.header'>x-traccar-secret: <secret></entry>
+   ```
+
+4. Set the same secret as `TRACCAR_FORWARD_SECRET` in the API environment.
+   While it is unset the bridge answers 503 "Traccar bridge not configured".
+5. Configure every tracker to report at least every **10 minutes while
+   parked** (Teltonika: "Min period" on stop ≤ 600 s). Otherwise the
+   30-minute "tracker silent" alert fires on parked e-trikes.
+
+Bridge behaviour (`POST /api/iot/traccar/positions`):
+
+- Wrong or missing `x-traccar-secret`: 401.
+- Unknown or inactive tracker: 202 `{ accepted: false, reason: "unknown_device" }`
+  (202 so Traccar doesn't retry forever; logged at warn).
+- Fix time outside the backfill window: 202
+  `{ accepted: false, reason: "out_of_window" }`. The tracker still counts as
+  seen.
+- `valid: false` or 0/0 coordinates: health only (last seen, voltage), no
+  location stored.
+- Valid positions go through the same storage, live update and GIS path as
+  `/iot/v1/locations`. Speed is converted from knots, `accuracy: 0` is
+  treated as unknown, and `batteryLevel` becomes `batteryPercent`.
+
+Alerts (`tracker_alerts`, swept every 5 minutes, one open alert per device
+and kind):
+
+- **Silent:** an active tracker last seen 30 minutes ago or more, or never
+  seen and registered 30 or more minutes ago. Closed as soon as a position
+  arrives.
+- **Power cut:** external supply (`attributes.power`) below 9.0 V. Closed
+  only at 9.5 V or above, so a supply hovering near 9 V doesn't flap. Late,
+  buffered positions never overwrite a newer voltage reading.
+- Deactivating or replacing a tracker closes its open alerts. Acknowledging
+  an alert (`POST /api/admin/tracker-alerts/{id}/acknowledge`) doesn't close
+  it; it stays open until the condition clears.

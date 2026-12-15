@@ -110,6 +110,7 @@ import type {
   ListMyFixedLoopReservationsParams,
   ListSubscriptionsParams,
   ListSubscriptionsResponse,
+  ListTrackerAlertsParams,
   ListTransactionsParams,
   ListTransactionsResponse,
   ListTripsParams,
@@ -139,6 +140,8 @@ import type {
   RecordFixedLoopWalkInBody,
   RefreshBody,
   RegisterNotificationDeviceBody,
+  RegisterTrackerBody,
+  RegisterTrackerResponse,
   RegisterUserBody,
   ResetPasswordBody,
   ReviewAccountDeletionBody,
@@ -153,6 +156,11 @@ import type {
   SubscriptionResponse,
   TapBody,
   TapResponse,
+  TraccarPositionBody,
+  TraccarPositionResult,
+  TrackerAlertListResponse,
+  TrackerAlertResponse,
+  TrackerListResponse,
   TrackingTicketResponse,
   TripFarePreviewResponse,
   TripRatingResponse,
@@ -7617,6 +7625,379 @@ export const useIngestGpsLocation = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getIngestGpsLocationMutationOptions(options));
+    }
+
+export const getIngestTraccarPositionUrl = () => {
+
+
+
+
+  return `/api/iot/traccar/positions`
+}
+
+/**
+ * Unknown or inactive trackers and positions outside the backfill window get 202 with accepted false, so Traccar does not retry them forever. Invalid fixes (valid false, or 0/0) update tracker health only.
+ * @summary Ingest one position forwarded by Traccar
+ */
+export const ingestTraccarPosition = async (traccarPositionBody: TraccarPositionBody, options?: RequestInit): Promise<TraccarPositionResult> => {
+
+  return customFetch<TraccarPositionResult>(getIngestTraccarPositionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(traccarPositionBody)
+  }
+);}
+
+
+
+
+export const getIngestTraccarPositionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ingestTraccarPosition>>, TError,{data: BodyType<TraccarPositionBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof ingestTraccarPosition>>, TError,{data: BodyType<TraccarPositionBody>}, TContext> => {
+
+const mutationKey = ['ingestTraccarPosition'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof ingestTraccarPosition>>, {data: BodyType<TraccarPositionBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  ingestTraccarPosition(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type IngestTraccarPositionMutationResult = NonNullable<Awaited<ReturnType<typeof ingestTraccarPosition>>>
+    export type IngestTraccarPositionMutationBody = BodyType<TraccarPositionBody>
+    export type IngestTraccarPositionMutationError = ErrorType<void>
+
+    /**
+ * @summary Ingest one position forwarded by Traccar
+ */
+export const useIngestTraccarPosition = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ingestTraccarPosition>>, TError,{data: BodyType<TraccarPositionBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof ingestTraccarPosition>>,
+        TError,
+        {data: BodyType<TraccarPositionBody>},
+        TContext
+      > => {
+      return useMutation(getIngestTraccarPositionMutationOptions(options));
+    }
+
+export const getListTrackersUrl = () => {
+
+
+
+
+  return `/api/admin/trackers`
+}
+
+/**
+ * @summary List hardware trackers with health status and open alerts
+ */
+export const listTrackers = async ( options?: RequestInit): Promise<TrackerListResponse> => {
+
+  return customFetch<TrackerListResponse>(getListTrackersUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListTrackersQueryKey = () => {
+    return [
+    `/api/admin/trackers`
+    ] as const;
+    }
+
+
+export const getListTrackersQueryOptions = <TData = Awaited<ReturnType<typeof listTrackers>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTrackers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListTrackersQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listTrackers>>> = ({ signal }) => listTrackers({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listTrackers>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListTrackersQueryResult = NonNullable<Awaited<ReturnType<typeof listTrackers>>>
+export type ListTrackersQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary List hardware trackers with health status and open alerts
+ */
+
+export function useListTrackers<TData = Awaited<ReturnType<typeof listTrackers>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTrackers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListTrackersQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getRegisterTrackerUrl = () => {
+
+
+
+
+  return `/api/admin/trackers`
+}
+
+/**
+ * @summary Register a Traccar tracker (by IMEI) on a fleet vehicle
+ */
+export const registerTracker = async (registerTrackerBody: RegisterTrackerBody, options?: RequestInit): Promise<RegisterTrackerResponse> => {
+
+  return customFetch<RegisterTrackerResponse>(getRegisterTrackerUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(registerTrackerBody)
+  }
+);}
+
+
+
+
+export const getRegisterTrackerMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof registerTracker>>, TError,{data: BodyType<RegisterTrackerBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof registerTracker>>, TError,{data: BodyType<RegisterTrackerBody>}, TContext> => {
+
+const mutationKey = ['registerTracker'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof registerTracker>>, {data: BodyType<RegisterTrackerBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  registerTracker(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RegisterTrackerMutationResult = NonNullable<Awaited<ReturnType<typeof registerTracker>>>
+    export type RegisterTrackerMutationBody = BodyType<RegisterTrackerBody>
+    export type RegisterTrackerMutationError = ErrorType<void>
+
+    /**
+ * @summary Register a Traccar tracker (by IMEI) on a fleet vehicle
+ */
+export const useRegisterTracker = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof registerTracker>>, TError,{data: BodyType<RegisterTrackerBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof registerTracker>>,
+        TError,
+        {data: BodyType<RegisterTrackerBody>},
+        TContext
+      > => {
+      return useMutation(getRegisterTrackerMutationOptions(options));
+    }
+
+export const getListTrackerAlertsUrl = (params?: ListTrackerAlertsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/tracker-alerts?${stringifiedParams}` : `/api/admin/tracker-alerts`
+}
+
+/**
+ * @summary List tracker alerts, newest first (at most 200)
+ */
+export const listTrackerAlerts = async (params?: ListTrackerAlertsParams, options?: RequestInit): Promise<TrackerAlertListResponse> => {
+
+  return customFetch<TrackerAlertListResponse>(getListTrackerAlertsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListTrackerAlertsQueryKey = (params?: ListTrackerAlertsParams,) => {
+    return [
+    `/api/admin/tracker-alerts`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListTrackerAlertsQueryOptions = <TData = Awaited<ReturnType<typeof listTrackerAlerts>>, TError = ErrorType<void>>(params?: ListTrackerAlertsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTrackerAlerts>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListTrackerAlertsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listTrackerAlerts>>> = ({ signal }) => listTrackerAlerts(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listTrackerAlerts>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListTrackerAlertsQueryResult = NonNullable<Awaited<ReturnType<typeof listTrackerAlerts>>>
+export type ListTrackerAlertsQueryError = ErrorType<void>
+
+
+/**
+ * @summary List tracker alerts, newest first (at most 200)
+ */
+
+export function useListTrackerAlerts<TData = Awaited<ReturnType<typeof listTrackerAlerts>>, TError = ErrorType<void>>(
+ params?: ListTrackerAlertsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTrackerAlerts>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListTrackerAlertsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getAcknowledgeTrackerAlertUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/tracker-alerts/${id}/acknowledge`
+}
+
+/**
+ * The alert stays open until its condition clears. Repeating the call as the same admin returns 200; an alert another admin acknowledged returns 409.
+ * @summary Acknowledge a tracker alert
+ */
+export const acknowledgeTrackerAlert = async (id: number, options?: RequestInit): Promise<TrackerAlertResponse> => {
+
+  return customFetch<TrackerAlertResponse>(getAcknowledgeTrackerAlertUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getAcknowledgeTrackerAlertMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acknowledgeTrackerAlert>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof acknowledgeTrackerAlert>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['acknowledgeTrackerAlert'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof acknowledgeTrackerAlert>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  acknowledgeTrackerAlert(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AcknowledgeTrackerAlertMutationResult = NonNullable<Awaited<ReturnType<typeof acknowledgeTrackerAlert>>>
+
+    export type AcknowledgeTrackerAlertMutationError = ErrorType<void>
+
+    /**
+ * @summary Acknowledge a tracker alert
+ */
+export const useAcknowledgeTrackerAlert = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acknowledgeTrackerAlert>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof acknowledgeTrackerAlert>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getAcknowledgeTrackerAlertMutationOptions(options));
     }
 
 export const getCreateAccountDeletionRequestUrl = () => {

@@ -3449,6 +3449,209 @@ export const IngestGpsLocationBody = zod.object({
 export const IngestGpsLocationResponse = zod.record(zod.string(), zod.unknown())
 
 
+/**
+ * Unknown or inactive trackers and positions outside the backfill window get 202 with accepted false, so Traccar does not retry them forever. Invalid fixes (valid false, or 0/0) update tracker health only.
+ * @summary Ingest one position forwarded by Traccar
+ */
+export const IngestTraccarPositionHeader = zod.object({
+  "x-traccar-secret": zod.string()
+})
+
+export const ingestTraccarPositionBodyPositionLatitudeMin = -90;
+export const ingestTraccarPositionBodyPositionLatitudeMax = 90;
+
+export const ingestTraccarPositionBodyPositionLongitudeMin = -180;
+export const ingestTraccarPositionBodyPositionLongitudeMax = 180;
+
+export const ingestTraccarPositionBodyPositionAttributesBatteryLevelMin = 0;
+export const ingestTraccarPositionBodyPositionAttributesBatteryLevelMax = 100;
+
+
+
+export const IngestTraccarPositionBody = zod.object({
+  "position": zod.object({
+  "id": zod.number(),
+  "fixTime": zod.coerce.date(),
+  "latitude": zod.number().min(ingestTraccarPositionBodyPositionLatitudeMin).max(ingestTraccarPositionBodyPositionLatitudeMax),
+  "longitude": zod.number().min(ingestTraccarPositionBodyPositionLongitudeMin).max(ingestTraccarPositionBodyPositionLongitudeMax),
+  "speed": zod.number().nullish().describe('Knots'),
+  "course": zod.number().nullish(),
+  "accuracy": zod.number().nullish(),
+  "valid": zod.boolean().nullish(),
+  "attributes": zod.object({
+  "power": zod.number().optional().describe('External supply voltage (volts)'),
+  "battery": zod.number().optional(),
+  "batteryLevel": zod.number().min(ingestTraccarPositionBodyPositionAttributesBatteryLevelMin).max(ingestTraccarPositionBodyPositionAttributesBatteryLevelMax).optional(),
+  "ignition": zod.boolean().optional(),
+  "rssi": zod.number().optional()
+}).nullish()
+}),
+  "device": zod.object({
+  "uniqueId": zod.string().describe('The tracker IMEI'),
+  "name": zod.string().nullish()
+})
+}).describe('Traccar JSON forwarding payload. Unknown fields are allowed.')
+
+export const IngestTraccarPositionResponse = zod.object({
+  "accepted": zod.boolean(),
+  "reason": zod.enum(['unknown_device', 'out_of_window', 'invalid_fix']).optional(),
+  "stored": zod.boolean().optional(),
+  "duplicate": zod.boolean().optional(),
+  "liveUpdated": zod.boolean().optional()
+})
+
+
+/**
+ * @summary List hardware trackers with health status and open alerts
+ */
+export const ListTrackersResponse = zod.object({
+  "trackers": zod.array(zod.object({
+  "id": zod.string().uuid(),
+  "externalId": zod.string().describe('The tracker IMEI or external ID'),
+  "label": zod.string().nullable(),
+  "protocol": zod.string(),
+  "isActive": zod.boolean(),
+  "lastSeenAt": zod.coerce.date().nullable(),
+  "lastExternalVoltage": zod.number().nullable().describe('External supply voltage (volts)'),
+  "lastPowerAt": zod.coerce.date().nullable(),
+  "lastBatteryPercent": zod.number().nullable(),
+  "createdAt": zod.coerce.date(),
+  "vehicleId": zod.string().uuid(),
+  "plateNumber": zod.string(),
+  "vehicleLabel": zod.string().nullable(),
+  "vehicleType": zod.string(),
+  "currentLat": zod.number().nullable(),
+  "currentLon": zod.number().nullable(),
+  "lastLocationAt": zod.coerce.date().nullable(),
+  "status": zod.enum(['online', 'silent', 'power_cut', 'never_reported', 'inactive']),
+  "openAlerts": zod.array(zod.object({
+  "id": zod.number(),
+  "kind": zod.enum(['silent', 'power_cut']),
+  "deviceId": zod.string().uuid(),
+  "vehicleId": zod.string().uuid(),
+  "externalId": zod.string().describe('The tracker IMEI or external ID'),
+  "deviceLabel": zod.string().nullable(),
+  "plateNumber": zod.string(),
+  "startedAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable().describe('Null while the alert is open'),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "acknowledgedById": zod.string().uuid().nullable(),
+  "acknowledgedByName": zod.string().nullable()
+}))
+}))
+})
+
+
+/**
+ * @summary Register a Traccar tracker (by IMEI) on a fleet vehicle
+ */
+export const registerTrackerBodyImeiRegExp = new RegExp('^[0-9]{15}$');
+export const registerTrackerBodyLabelMin = 2;
+export const registerTrackerBodyLabelMax = 100;
+
+
+
+export const RegisterTrackerBody = zod.object({
+  "vehicleId": zod.string().uuid(),
+  "imei": zod.string().regex(registerTrackerBodyImeiRegExp).describe('15-digit tracker IMEI'),
+  "label": zod.string().min(registerTrackerBodyLabelMin).max(registerTrackerBodyLabelMax).optional()
+})
+
+export const RegisterTrackerResponse = zod.object({
+  "tracker": zod.object({
+  "id": zod.string().uuid(),
+  "externalId": zod.string().describe('The tracker IMEI or external ID'),
+  "label": zod.string().nullable(),
+  "protocol": zod.string(),
+  "isActive": zod.boolean(),
+  "lastSeenAt": zod.coerce.date().nullable(),
+  "lastExternalVoltage": zod.number().nullable().describe('External supply voltage (volts)'),
+  "lastPowerAt": zod.coerce.date().nullable(),
+  "lastBatteryPercent": zod.number().nullable(),
+  "createdAt": zod.coerce.date(),
+  "vehicleId": zod.string().uuid(),
+  "plateNumber": zod.string(),
+  "vehicleLabel": zod.string().nullable(),
+  "vehicleType": zod.string(),
+  "currentLat": zod.number().nullable(),
+  "currentLon": zod.number().nullable(),
+  "lastLocationAt": zod.coerce.date().nullable(),
+  "status": zod.enum(['online', 'silent', 'power_cut', 'never_reported', 'inactive']),
+  "openAlerts": zod.array(zod.object({
+  "id": zod.number(),
+  "kind": zod.enum(['silent', 'power_cut']),
+  "deviceId": zod.string().uuid(),
+  "vehicleId": zod.string().uuid(),
+  "externalId": zod.string().describe('The tracker IMEI or external ID'),
+  "deviceLabel": zod.string().nullable(),
+  "plateNumber": zod.string(),
+  "startedAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable().describe('Null while the alert is open'),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "acknowledgedById": zod.string().uuid().nullable(),
+  "acknowledgedByName": zod.string().nullable()
+}))
+})
+})
+
+
+/**
+ * @summary List tracker alerts, newest first (at most 200)
+ */
+export const listTrackerAlertsQueryStatusDefault = `open`;
+
+export const ListTrackerAlertsQueryParams = zod.object({
+  "status": zod.enum(['open', 'all']).default(listTrackerAlertsQueryStatusDefault)
+})
+
+export const ListTrackerAlertsResponse = zod.object({
+  "alerts": zod.array(zod.object({
+  "id": zod.number(),
+  "kind": zod.enum(['silent', 'power_cut']),
+  "deviceId": zod.string().uuid(),
+  "vehicleId": zod.string().uuid(),
+  "externalId": zod.string().describe('The tracker IMEI or external ID'),
+  "deviceLabel": zod.string().nullable(),
+  "plateNumber": zod.string(),
+  "startedAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable().describe('Null while the alert is open'),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "acknowledgedById": zod.string().uuid().nullable(),
+  "acknowledgedByName": zod.string().nullable()
+})),
+  "unacknowledgedOpenCount": zod.number().describe('Open alerts no admin has acknowledged (the nav badge count)')
+})
+
+
+/**
+ * The alert stays open until its condition clears. Repeating the call as the same admin returns 200; an alert another admin acknowledged returns 409.
+ * @summary Acknowledge a tracker alert
+ */
+
+
+
+export const AcknowledgeTrackerAlertParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const AcknowledgeTrackerAlertResponse = zod.object({
+  "alert": zod.object({
+  "id": zod.number(),
+  "kind": zod.enum(['silent', 'power_cut']),
+  "deviceId": zod.string().uuid(),
+  "vehicleId": zod.string().uuid(),
+  "externalId": zod.string().describe('The tracker IMEI or external ID'),
+  "deviceLabel": zod.string().nullable(),
+  "plateNumber": zod.string(),
+  "startedAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable().describe('Null while the alert is open'),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "acknowledgedById": zod.string().uuid().nullable(),
+  "acknowledgedByName": zod.string().nullable()
+})
+})
+
+
 export const createAccountDeletionRequestBodyEmailMax = 254;
 
 export const createAccountDeletionRequestBodyPasswordMax = 256;

@@ -36,6 +36,8 @@ tags:
     description: Privileged internal GIS Intelligence gateway
   - name: iot
     description: Developer/superadmin fleet GPS provisioning and device telemetry
+  - name: trackers
+    description: Admin view of hardware vehicle trackers (e-trikes) and their silent / power-cut alerts
   - name: docs
     description: Developer/superadmin internal operational documentation
 
@@ -2487,6 +2489,130 @@ paths:
                 type: object
                 additionalProperties: true
 
+  # Traccar JSON position forwarding (forward.json = true). Authenticated by
+  # the shared x-traccar-secret header, not by a user or device token.
+  /iot/traccar/positions:
+    post:
+      operationId: ingestTraccarPosition
+      tags: [iot]
+      summary: Ingest one position forwarded by Traccar
+      description: >
+        Unknown or inactive trackers and positions outside the backfill window
+        get 202 with accepted false, so Traccar does not retry them forever.
+        Invalid fixes (valid false, or 0/0) update tracker health only.
+      security: []
+      parameters:
+        - name: x-traccar-secret
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TraccarPositionBody"
+      responses:
+        "202":
+          description: Position handled (see accepted / reason)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TraccarPositionResult"
+        "400":
+          description: Body is not a Traccar position
+        "401":
+          description: Missing or wrong x-traccar-secret
+        "503":
+          description: Traccar bridge not configured (TRACCAR_FORWARD_SECRET unset)
+
+  /admin/trackers:
+    get:
+      operationId: listTrackers
+      tags: [trackers]
+      summary: List hardware trackers with health status and open alerts
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Active and inactive trackers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrackerListResponse"
+    post:
+      operationId: registerTracker
+      tags: [trackers]
+      summary: Register a Traccar tracker (by IMEI) on a fleet vehicle
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterTrackerBody"
+      responses:
+        "201":
+          description: Tracker registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegisterTrackerResponse"
+        "400":
+          description: Invalid vehicle ID, IMEI or label
+        "404":
+          description: Active vehicle not found
+        "409":
+          description: IMEI already registered, or the vehicle already has an active tracker
+
+  /admin/tracker-alerts:
+    get:
+      operationId: listTrackerAlerts
+      tags: [trackers]
+      summary: List tracker alerts, newest first (at most 200)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, all]
+            default: open
+      responses:
+        "200":
+          description: Tracker alerts and the open, unacknowledged count (for the nav badge)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrackerAlertListResponse"
+        "400":
+          description: Invalid status filter
+
+  /admin/tracker-alerts/{id}/acknowledge:
+    post:
+      operationId: acknowledgeTrackerAlert
+      tags: [trackers]
+      summary: Acknowledge a tracker alert
+      description: >
+        The alert stays open until its condition clears. Repeating the call as
+        the same admin returns 200; an alert another admin acknowledged returns 409.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Alert acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrackerAlertResponse"
+        "404":
+          description: Alert not found
+        "409":
+          description: Already acknowledged by another administrator
+
   /account-deletion/requests:
     post:
       tags:
@@ -4131,6 +4257,176 @@ components:
         batteryPercent: { type: number, nullable: true, minimum: 0, maximum: 100 }
         signalDbm: { type: number, nullable: true, minimum: -200, maximum: 0 }
       required: [eventId, capturedAt, lat, lon]
+
+    TraccarPositionBody:
+      type: object
+      description: Traccar JSON forwarding payload. Unknown fields are allowed.
+      additionalProperties: true
+      properties:
+        position:
+          type: object
+          additionalProperties: true
+          properties:
+            id: { type: integer }
+            fixTime: { type: string, format: date-time }
+            latitude: { type: number, minimum: -90, maximum: 90 }
+            longitude: { type: number, minimum: -180, maximum: 180 }
+            speed: { type: number, nullable: true, description: Knots }
+            course: { type: number, nullable: true }
+            accuracy: { type: number, nullable: true }
+            valid: { type: boolean, nullable: true }
+            attributes:
+              type: object
+              nullable: true
+              additionalProperties: true
+              properties:
+                power: { type: number, description: External supply voltage (volts) }
+                battery: { type: number }
+                batteryLevel: { type: number, minimum: 0, maximum: 100 }
+                ignition: { type: boolean }
+                rssi: { type: number }
+          required: [id, fixTime, latitude, longitude]
+        device:
+          type: object
+          additionalProperties: true
+          properties:
+            uniqueId: { type: string, description: The tracker IMEI }
+            name: { type: string, nullable: true }
+          required: [uniqueId]
+      required: [position, device]
+
+    TraccarPositionResult:
+      type: object
+      properties:
+        accepted: { type: boolean }
+        reason:
+          type: string
+          enum: [unknown_device, out_of_window, invalid_fix]
+        stored: { type: boolean }
+        duplicate: { type: boolean }
+        liveUpdated: { type: boolean }
+      required: [accepted]
+
+    TrackerStatus:
+      type: string
+      enum: [online, silent, power_cut, never_reported, inactive]
+
+    TrackerAlertKind:
+      type: string
+      enum: [silent, power_cut]
+
+    TrackerAlert:
+      type: object
+      properties:
+        id: { type: integer }
+        kind: { $ref: "#/components/schemas/TrackerAlertKind" }
+        deviceId: { type: string, format: uuid }
+        vehicleId: { type: string, format: uuid }
+        externalId: { type: string, description: The tracker IMEI or external ID }
+        deviceLabel: { type: string, nullable: true }
+        plateNumber: { type: string }
+        startedAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time, nullable: true, description: Null while the alert is open }
+        acknowledgedAt: { type: string, format: date-time, nullable: true }
+        acknowledgedById: { type: string, format: uuid, nullable: true }
+        acknowledgedByName: { type: string, nullable: true }
+      required:
+        - id
+        - kind
+        - deviceId
+        - vehicleId
+        - externalId
+        - deviceLabel
+        - plateNumber
+        - startedAt
+        - endedAt
+        - acknowledgedAt
+        - acknowledgedById
+        - acknowledgedByName
+
+    Tracker:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        externalId: { type: string, description: The tracker IMEI or external ID }
+        label: { type: string, nullable: true }
+        protocol: { type: string }
+        isActive: { type: boolean }
+        lastSeenAt: { type: string, format: date-time, nullable: true }
+        lastExternalVoltage: { type: number, nullable: true, description: External supply voltage (volts) }
+        lastPowerAt: { type: string, format: date-time, nullable: true }
+        lastBatteryPercent: { type: number, nullable: true }
+        createdAt: { type: string, format: date-time }
+        vehicleId: { type: string, format: uuid }
+        plateNumber: { type: string }
+        vehicleLabel: { type: string, nullable: true }
+        vehicleType: { type: string }
+        currentLat: { type: number, nullable: true }
+        currentLon: { type: number, nullable: true }
+        lastLocationAt: { type: string, format: date-time, nullable: true }
+        status: { $ref: "#/components/schemas/TrackerStatus" }
+        openAlerts:
+          type: array
+          items: { $ref: "#/components/schemas/TrackerAlert" }
+      required:
+        - id
+        - externalId
+        - label
+        - protocol
+        - isActive
+        - lastSeenAt
+        - lastExternalVoltage
+        - lastPowerAt
+        - lastBatteryPercent
+        - createdAt
+        - vehicleId
+        - plateNumber
+        - vehicleLabel
+        - vehicleType
+        - currentLat
+        - currentLon
+        - lastLocationAt
+        - status
+        - openAlerts
+
+    TrackerListResponse:
+      type: object
+      properties:
+        trackers:
+          type: array
+          items: { $ref: "#/components/schemas/Tracker" }
+      required: [trackers]
+
+    TrackerAlertListResponse:
+      type: object
+      properties:
+        alerts:
+          type: array
+          items: { $ref: "#/components/schemas/TrackerAlert" }
+        unacknowledgedOpenCount:
+          type: integer
+          description: Open alerts no admin has acknowledged (the nav badge count)
+      required: [alerts, unacknowledgedOpenCount]
+
+    TrackerAlertResponse:
+      type: object
+      properties:
+        alert: { $ref: "#/components/schemas/TrackerAlert" }
+      required: [alert]
+
+    RegisterTrackerBody:
+      type: object
+      properties:
+        vehicleId: { type: string, format: uuid }
+        imei: { type: string, pattern: "^[0-9]{15}$", description: 15-digit tracker IMEI }
+        label: { type: string, minLength: 2, maxLength: 100 }
+      required: [vehicleId, imei]
+
+    RegisterTrackerResponse:
+      type: object
+      properties:
+        tracker: { $ref: "#/components/schemas/Tracker" }
+      required: [tracker]
 
     DeclineTripBody:
       type: object

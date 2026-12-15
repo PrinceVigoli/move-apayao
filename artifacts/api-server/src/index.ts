@@ -1,6 +1,7 @@
 import app from "./app";
 import { logger } from "./lib/logger";
 import { startTripSweeper } from "./lib/trip-sweeper";
+import { startTrackerSweeper } from "./lib/tracker-sweeper";
 import { purgeExpiredRefreshTokens } from "./lib/tokens";
 import { validateRuntimeEnvironment } from "./lib/env";
 import { startPushReceiptSweeper } from "./lib/push";
@@ -34,6 +35,8 @@ app.listen(port, (err) => {
   // time (retries matching, expires stale requests). See lib/trip-sweeper.ts.
   startTripSweeper();
   startPushReceiptSweeper();
+  // Opens/closes "tracker silent" and "power cut" alerts every 5 minutes.
+  startTrackerSweeper();
 
   // Idempotent and cheap, so it runs at boot and hourly rather than on a
   // 24 h timer that every deploy restarts. One instance per pass.
