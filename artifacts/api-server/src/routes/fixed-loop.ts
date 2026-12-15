@@ -9,6 +9,7 @@ import { allocate, availablePlaces, ensureRuns, FixedLoopError, getRun, loadServ
 import { manilaDate } from "../lib/fixed-loop-schedule";
 import { sendPushToUser } from "../lib/push";
 import { publishFixedLoopChange } from "../lib/fixed-loop-live";
+import { recordRunDistance, runDriverForStart } from "../lib/trail-distance-db";
 
 const router: IRouter = Router();
 // Inventory, vehicle location and tickets must be refreshed from the server.
@@ -187,7 +188,12 @@ router.post("/fixed-loop/runs/:id/control", requireAuth, requireRole("driver", "
       if (action === "start" && Date.now() < current.departureAt.getTime()) throw new FixedLoopError(409, "Wait until the published departure time before starting.");
       if (current.status === "on_route" && action === "boarding") throw new FixedLoopError(409, "The run has already departed.");
       const status = action === "boarding" ? "boarding" : "on_route";
-      const [saved] = await tx.update(runs).set({ status, ...(action === "start" ? { startedAt: current.startedAt ?? new Date() } : {}) }).where(eq(runs.id, current.id)).returning();
+      let startFields = {};
+      if (action === "start") {
+        const [vehicle] = await tx.select({ driverId: loopVehiclesTable.driverId }).from(loopVehiclesTable).where(eq(loopVehiclesTable.id, current.vehicleId));
+        startFields = { startedAt: current.startedAt ?? new Date(), driverId: current.driverId ?? runDriverForStart(req.user, vehicle?.driverId ?? null) };
+      }
+      const [saved] = await tx.update(runs).set({ status, ...startFields }).where(eq(runs.id, current.id)).returning();
       await tx.update(loopVehiclesTable).set({ status: status === "on_route" ? "on_route" : "idle", updatedAt: new Date() }).where(eq(loopVehiclesTable.id, current.vehicleId));
       await tx.insert(auditLogsTable).values({ actorUserId: req.user.id, action: `fixed_loop.${action}`, metadata: { runId: current.id } });
       return saved!;
@@ -206,6 +212,7 @@ router.post("/fixed-loop/runs/:id/control", requireAuth, requireRole("driver", "
     return saved!;
   });
   void publishFixedLoopChange(run.serviceId, run.id);
+  if (updated.status === "completed") void recordRunDistance(updated.id);
   for (const userId of new Set(cancelledPassengers)) {
     void sendPushToUser(userId, { title: "E-jeep departure cancelled", body: `${run.unitLabel}: your scheduled departure was cancelled. Open your reservation for details.`, data: { type: "fixed_loop_cancelled", runId: run.id } }).catch(error => req.log.warn({ error }, "Fixed-loop cancellation notification failed"));
   }

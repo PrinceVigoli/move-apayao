@@ -8,6 +8,7 @@
     "user:set-password": "tsx ./src/set-user-password.ts",
     "staff:set-role": "tsx ./src/set-staff-role.ts",
     "hello": "tsx ./src/hello.ts",
+    "distance:backfill": "tsx ./src/backfill-distances.ts",
     "seed:driver": "tsx ./src/seed-driver.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },

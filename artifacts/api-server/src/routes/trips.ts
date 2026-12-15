@@ -19,6 +19,7 @@ import { matchDriverForTrip, type MatchResult } from "../lib/matching";
 import { REQUESTED_CLASSES, type RequestedClass } from "../lib/service-class";
 import { markDriverAvailable, markDriverUnavailable } from "../lib/driver-availability";
 import { logger } from "../lib/logger";
+import { recordTripDistance } from "../lib/trail-distance-db";
 import { sendPushToUser } from "../lib/push";
 import { z } from "zod";
 import { parseIdParam, parsePagination } from "../lib/http";
@@ -966,6 +967,7 @@ router.post(
         return completedTrip;
       });
 
+      void recordTripDistance(tripId);
       await markDriverAvailable(authReq.user.id);
       await safePublishTripUpdate(tripId, { event: "completed", trip: updated });
       void sendPushToUser(updated.passengerId, {
