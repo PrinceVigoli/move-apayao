@@ -133,3 +133,20 @@ export function terminalAccessibilityLabel(
 ): string {
   return `${terminal.name} terminal, ${waitingLabel(terminal, vehicleClass)}`;
 }
+
+export interface TerminalDefaultGate {
+  /** The default was already applied this booking session. */
+  alreadyApplied: boolean;
+  /** The passenger moved, searched or cleared the pickup. */
+  pinTouched: boolean;
+  /**
+   * The passenger committed to the booking: Book was tapped, a booking
+   * request is in flight, or a destination is set and a fare preview shown.
+   */
+  committed: boolean;
+}
+
+/** Whether the terminal default may still be applied. Applies at most once. */
+export function mayApplyTerminalDefault(g: TerminalDefaultGate): boolean {
+  return !g.alreadyApplied && !g.pinTouched && !g.committed;
+}

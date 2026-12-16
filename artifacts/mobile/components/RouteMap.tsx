@@ -277,6 +277,7 @@ export function RouteMap({
           <Marker
             coordinate={pickup}
             title="Pickup"
+            zIndex={10}
             anchor={{ x: 0.5, y: 0.5 }}
             draggable={!!onPickupDragEnd}
             onDragEnd={
@@ -332,7 +333,8 @@ export function RouteMap({
 
         {(terminals ?? []).map((t) => (
           <Marker
-            key={`terminal-${t.id}-${t.waitingLabel}`}
+            key={`terminal-${t.id}`}
+            zIndex={1}
             coordinate={{ latitude: t.latitude, longitude: t.longitude }}
             title={t.name}
             description={t.waitingLabel}

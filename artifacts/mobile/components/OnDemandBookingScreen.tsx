@@ -35,6 +35,7 @@ import {
   type TerminalPin,
 } from "@/components/RouteMap";
 import {
+  mayApplyTerminalDefault,
   nearestTerminalForPickup,
   terminalAccessibilityLabel,
   waitingLabel,
@@ -143,6 +144,9 @@ export default function BookRideScreen() {
   const mountedAtRef = useRef(Date.now());
   const pinTouchedRef = useRef(false);
   const terminalDefaultDoneRef = useRef(false);
+  // Latched when Book is tapped: the pickup is then committed.
+  const bookingStartedRef = useRef(false);
+  const createTrip = useCreateTrip();
   const [defaultedTerminal, setDefaultedTerminal] = useState<{
     terminal: TerminalLike;
     coord: LatLng;
@@ -167,7 +171,17 @@ export default function BookRideScreen() {
   // pin, and only with a fresh, accurate fix; otherwise the existing GPS
   // confirm-pin behaviour stands.
   useEffect(() => {
-    if (terminalDefaultDoneRef.current || pinTouchedRef.current) return;
+    if (
+      !mayApplyTerminalDefault({
+        alreadyApplied: terminalDefaultDoneRef.current,
+        pinTouched: pinTouchedRef.current,
+        committed:
+          bookingStartedRef.current ||
+          createTrip.isPending ||
+          (!!dropoffCoord && !!farePreview),
+      })
+    )
+      return;
     if (isFallback || locLoading) return;
     const match = nearestTerminalForPickup(
       terminalData,
@@ -192,6 +206,9 @@ export default function BookRideScreen() {
     fixedAtMs,
     isFallback,
     locLoading,
+    createTrip.isPending,
+    dropoffCoord,
+    farePreview,
   ]);
 
   const {
@@ -202,8 +219,6 @@ export default function BookRideScreen() {
     { lat, lon, radius: 5, vehicleClass },
     { query: { queryKey: ["nearby-drivers", lat, lon, vehicleClass] } },
   );
-  const createTrip = useCreateTrip();
-
   const driverPins: NearbyDriverPin[] = (nearbyData?.drivers ?? [])
     .filter((d) => d.currentLat != null && d.currentLon != null)
     .map((d) => ({
@@ -351,6 +366,7 @@ export default function BookRideScreen() {
       return;
     }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    bookingStartedRef.current = true;
 
     bookingRequestIdRef.current ??=
       `booking-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
