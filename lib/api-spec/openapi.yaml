@@ -43,6 +43,8 @@ tags:
 
   - name: account-deletion
     description: Verified deletion requests and administrator processing
+  - name: terminals
+    description: Trike terminals and their per-class driver queues
 
 paths:
   /healthz:
@@ -855,6 +857,240 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           description: Driver or administrator role required
+
+  /admin/terminals:
+    get:
+      operationId: listAdminTerminals
+      tags: [terminals]
+      summary: List every trike terminal, open and closed, by name, with queue counts (admin only)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Terminals
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AdminTerminal"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator role required
+    post:
+      operationId: createTerminal
+      tags: [terminals]
+      summary: Pin a trike terminal (admin only)
+      description: Audited as `terminal.created`. The position must lie inside Apayao.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TerminalInput"
+      responses:
+        "201":
+          description: Terminal created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminTerminal"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator role required
+
+  /admin/terminals/{id}:
+    patch:
+      operationId: updateTerminal
+      tags: [terminals]
+      summary: Update a trike terminal, including opening or closing it (admin only)
+      description: >
+        Audited as `terminal.updated`. There is no delete: closing a terminal
+        is the replacement. Closing empties its queue; each removed driver gets
+        the push "Terminal <name> closed".
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TerminalUpdate"
+      responses:
+        "200":
+          description: Terminal updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminTerminal"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator role required
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /terminals:
+    get:
+      operationId: listTerminals
+      tags: [terminals]
+      summary: Open trike terminals with how many trikes are waiting
+      description: Counts only; never driver details.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Open terminals by name
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PublicTerminal"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /drivers/terminals:
+    get:
+      operationId: listDriverTerminals
+      tags: [terminals]
+      summary: Open terminals for a trike driver, nearest first
+      description: >
+        With valid lat and lon (else the driver's last stored position) the
+        list is nearest first with distanceM and insideRadius; otherwise it is
+        by name with distanceM null. waitingCount is the driver's own class line.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MoveApp"
+        - name: lat
+          in: query
+          required: false
+          schema:
+            type: number
+        - name: lon
+          in: query
+          required: false
+          schema:
+            type: number
+      responses:
+        "200":
+          description: Open terminals
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DriverTerminal"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not a trike driver, or the request came from the E-Jeep Driver app
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ErrorResponse"
+                  - $ref: "#/components/schemas/WrongServiceAppResponse"
+
+  /drivers/me/queue:
+    get:
+      operationId: getMyTerminalQueue
+      tags: [terminals]
+      summary: The signed-in trike driver's terminal queue place, or null when not queued
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MoveApp"
+      responses:
+        "200":
+          description: Queue state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DriverQueueResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WrongServiceApp"
+
+  /terminals/{id}/queue/join:
+    post:
+      operationId: joinTerminalQueue
+      tags: [terminals]
+      summary: Join the queue (the driver's class line) at a terminal
+      description: >
+        The driver must be an online, eligible trike driver with no active
+        trip and not already queued, and their stored location must be under
+        2 minutes old and inside the terminal radius.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MoveApp"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "201":
+          description: Joined
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DriverQueueResponse"
+        "400":
+          description: '"Move inside the terminal area to join the queue." (or an invalid ID)'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not a trike driver, not eligible to take trips, or the wrong driver app
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ErrorResponse"
+                  - $ref: "#/components/schemas/WrongServiceAppResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Already queued, active trip, offline, or the terminal is closed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /terminals/queue/leave:
+    post:
+      operationId: leaveTerminalQueue
+      tags: [terminals]
+      summary: Leave the terminal queue
+      description: Idempotent. `left` is false when the driver was not queued.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MoveApp"
+      responses:
+        "200":
+          description: Left (or was not queued)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveTerminalQueueResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WrongServiceApp"
 
   /admin/drivers/applications:
     get:
@@ -3682,6 +3918,189 @@ components:
               nullable: true
               description: Distance from the caller, rounded to 0.1 km, or null without a valid lat/lon.
           required: [distanceKm]
+
+    TerminalStatus:
+      type: string
+      enum: [open, closed]
+
+    TerminalWaitingByClass:
+      type: object
+      description: Open queue entries per class line (Part 22).
+      properties:
+        ctrike:
+          type: integer
+        etrike:
+          type: integer
+      required: [ctrike, etrike]
+
+    AdminTerminal:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        lat:
+          type: number
+        lon:
+          type: number
+        radiusM:
+          type: integer
+        status:
+          $ref: "#/components/schemas/TerminalStatus"
+        notes:
+          type: string
+          nullable: true
+        waitingCount:
+          type: integer
+        waitingByClass:
+          $ref: "#/components/schemas/TerminalWaitingByClass"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required: [id, name, lat, lon, radiusM, status, notes, waitingCount, waitingByClass, createdAt, updatedAt]
+
+    TerminalInput:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        lat:
+          type: number
+        lon:
+          type: number
+        radiusM:
+          type: integer
+          minimum: 25
+          maximum: 500
+          description: Defaults to 75.
+        status:
+          $ref: "#/components/schemas/TerminalStatus"
+        notes:
+          type: string
+          maxLength: 500
+          nullable: true
+      required: [name, lat, lon]
+
+    TerminalUpdate:
+      type: object
+      description: Partial update. lat and lon must be sent together.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        lat:
+          type: number
+        lon:
+          type: number
+        radiusM:
+          type: integer
+          minimum: 25
+          maximum: 500
+        status:
+          $ref: "#/components/schemas/TerminalStatus"
+        notes:
+          type: string
+          maxLength: 500
+          nullable: true
+
+    PublicTerminal:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        lat:
+          type: number
+        lon:
+          type: number
+        radiusM:
+          type: integer
+        waitingCount:
+          type: integer
+        waitingByClass:
+          $ref: "#/components/schemas/TerminalWaitingByClass"
+      required: [id, name, lat, lon, radiusM, waitingCount, waitingByClass]
+
+    DriverTerminal:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        lat:
+          type: number
+        lon:
+          type: number
+        radiusM:
+          type: integer
+        distanceM:
+          type: integer
+          nullable: true
+        insideRadius:
+          type: boolean
+        waitingCount:
+          type: integer
+          description: Drivers waiting in the caller's class line.
+      required: [id, name, lat, lon, radiusM, distanceM, insideRadius, waitingCount]
+
+    DriverQueueTerminal:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        lat:
+          type: number
+        lon:
+          type: number
+        radiusM:
+          type: integer
+      required: [id, name, lat, lon, radiusM]
+
+    DriverQueueState:
+      type: object
+      properties:
+        terminal:
+          $ref: "#/components/schemas/DriverQueueTerminal"
+        serviceClass:
+          type: string
+          enum: [ctrike, etrike]
+        place:
+          type: integer
+          minimum: 1
+          description: Position in the class line by (joinedAt, id), counting from 1.
+        waitingCount:
+          type: integer
+        joinedAt:
+          type: string
+          format: date-time
+      required: [terminal, serviceClass, place, waitingCount, joinedAt]
+
+    DriverQueueResponse:
+      type: object
+      properties:
+        queue:
+          allOf:
+            - $ref: "#/components/schemas/DriverQueueState"
+          nullable: true
+      required: [queue]
+
+    LeaveTerminalQueueResponse:
+      type: object
+      properties:
+        left:
+          type: boolean
+      required: [left]
 
     DriverApplication:
       type: object

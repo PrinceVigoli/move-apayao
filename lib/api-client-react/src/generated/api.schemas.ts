@@ -535,6 +535,134 @@ export type DriverChargingStation = ChargingStation & ({
   distanceKm: number | null;
 });
 
+export type TerminalStatus = typeof TerminalStatus[keyof typeof TerminalStatus];
+
+
+export const TerminalStatus = {
+  open: 'open',
+  closed: 'closed',
+} as const;
+
+/**
+ * Open queue entries per class line (Part 22).
+ */
+export interface TerminalWaitingByClass {
+  ctrike: number;
+  etrike: number;
+}
+
+export interface AdminTerminal {
+  id: number;
+  name: string;
+  lat: number;
+  lon: number;
+  radiusM: number;
+  status: TerminalStatus;
+  notes: string | null;
+  waitingCount: number;
+  waitingByClass: TerminalWaitingByClass;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TerminalInput {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name: string;
+  lat: number;
+  lon: number;
+  /**
+     * Defaults to 75.
+     * @minimum 25
+     * @maximum 500
+     */
+  radiusM?: number;
+  status?: TerminalStatus;
+  /** @maxLength 500 */
+  notes?: string | null;
+}
+
+/**
+ * Partial update. lat and lon must be sent together.
+ */
+export interface TerminalUpdate {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name?: string;
+  lat?: number;
+  lon?: number;
+  /**
+     * @minimum 25
+     * @maximum 500
+     */
+  radiusM?: number;
+  status?: TerminalStatus;
+  /** @maxLength 500 */
+  notes?: string | null;
+}
+
+export interface PublicTerminal {
+  id: number;
+  name: string;
+  lat: number;
+  lon: number;
+  radiusM: number;
+  waitingCount: number;
+  waitingByClass: TerminalWaitingByClass;
+}
+
+export interface DriverTerminal {
+  id: number;
+  name: string;
+  lat: number;
+  lon: number;
+  radiusM: number;
+  distanceM: number | null;
+  insideRadius: boolean;
+  /** Drivers waiting in the caller's class line. */
+  waitingCount: number;
+}
+
+export interface DriverQueueTerminal {
+  id: number;
+  name: string;
+  lat: number;
+  lon: number;
+  radiusM: number;
+}
+
+export type DriverQueueStateServiceClass = typeof DriverQueueStateServiceClass[keyof typeof DriverQueueStateServiceClass];
+
+
+export const DriverQueueStateServiceClass = {
+  ctrike: 'ctrike',
+  etrike: 'etrike',
+} as const;
+
+export interface DriverQueueState {
+  terminal: DriverQueueTerminal;
+  serviceClass: DriverQueueStateServiceClass;
+  /**
+     * Position in the class line by (joinedAt, id), counting from 1.
+     * @minimum 1
+     */
+  place: number;
+  waitingCount: number;
+  joinedAt: string;
+}
+
+export interface DriverQueueResponse {
+  queue: DriverQueueState | null;
+}
+
+export interface LeaveTerminalQueueResponse {
+  left: boolean;
+}
+
 export type DriverApplicationApprovalStatus = typeof DriverApplicationApprovalStatus[keyof typeof DriverApplicationApprovalStatus];
 
 
@@ -2260,6 +2388,11 @@ export const GetNearbyDriversVehicleClass = {
 } as const;
 
 export type ListDriverChargingStationsParams = {
+lat?: number;
+lon?: number;
+};
+
+export type ListDriverTerminalsParams = {
 lat?: number;
 lon?: number;
 };

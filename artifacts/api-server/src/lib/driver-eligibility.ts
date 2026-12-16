@@ -10,8 +10,9 @@ import {
 } from "@workspace/db";
 
 import type { ServiceClass } from "./service-class";
+import { DISPATCH_LOCATION_FRESH_MS } from "./freshness";
 
-export const DRIVER_LOCATION_FRESHNESS_MS = 3 * 60 * 1000;
+export const DRIVER_LOCATION_FRESHNESS_MS = DISPATCH_LOCATION_FRESH_MS;
 
 const hasCurrentSubscription = sql<boolean>`exists (
   select 1
@@ -22,11 +23,14 @@ const hasCurrentSubscription = sql<boolean>`exists (
     and ${subscriptionsTable.expiresAt} > now()
 )`;
 
+/** Trip statuses during which the driver is busy and cannot be dispatched or queued. */
+export const DRIVER_BUSY_TRIP_STATUSES = ["matched", "accepted", "arrived", "in_progress"] as const;
+
 const hasNoActiveTrip = sql<boolean>`not exists (
   select 1
   from ${tripsTable}
   where ${tripsTable.driverId} = ${driverProfilesTable.userId}
-    and ${tripsTable.status} in ('matched', 'accepted', 'arrived', 'in_progress')
+    and ${inArray(tripsTable.status, [...DRIVER_BUSY_TRIP_STATUSES])}
 )`;
 
 /**

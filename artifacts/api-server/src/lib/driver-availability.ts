@@ -3,6 +3,8 @@ import { db, driverProfilesTable } from "@workspace/db";
 import { updateDriverGeo, removeDriverGeo } from "./redis";
 import { logger } from "./logger";
 import { getEligibleDriverProfile } from "./driver-eligibility";
+import { withDriverLock, type Transaction } from "./driver-lock";
+import { clearQueueOutMarks, closeOpenQueueEntry } from "./terminal-queue-db";
 
 /**
  * Single place that keeps `driver_profiles.is_available` and the Redis geo
@@ -16,6 +18,10 @@ import { getEligibleDriverProfile } from "./driver-eligibility";
  * trip, and `markDriverAvailable` the moment they're free again (trip
  * completed/cancelled/declined). Redis failures here are logged but never
  * thrown — matching degrades, it doesn't take down the request.
+ *
+ * The shift lifecycle (race review C3, rule 12) also lives here:
+ * `startDriverShift` and `endDriverShift` are the only writers of
+ * `is_on_shift`. `endDriverShift` also closes any open terminal queue entry.
  */
 
 export async function markDriverUnavailable(driverId: string): Promise<void> {
@@ -64,23 +70,103 @@ export async function markDriverAvailable(driverId: string): Promise<void> {
   }
 }
 
-/** Explicit online/offline shift transition requested by the driver app. */
-export async function setDriverShift(driverId: string, isOnShift: boolean): Promise<void> {
-  await db
-    .update(driverProfilesTable)
-    .set({
-      isOnShift,
-      isAvailable: false,
-      updatedAt: new Date(),
-    })
-    .where(eq(driverProfilesTable.userId, driverId));
+/* ------------------------------------------------------------------ */
+/* Shift lifecycle (C3)                                                */
+/* ------------------------------------------------------------------ */
 
-  if (isOnShift) await markDriverAvailable(driverId);
-  else {
-    try {
-      await removeDriverGeo(driverId);
-    } catch (err) {
-      logger.warn({ err, driverId }, "Redis geo remove failed while ending driver shift");
-    }
+export interface ShiftState {
+  onShift: boolean;
+  available: boolean;
+  queued: boolean;
+}
+
+export type ShiftEvent = { type: "start"; eligible: boolean } | { type: "end" };
+
+export interface ShiftOutcome {
+  state: ShiftState;
+  /** Close the open terminal queue entry (reason `offline`). */
+  closeQueue: boolean;
+  /** What to do with the dispatch geo index after commit. */
+  geo: "add" | "remove";
+}
+
+/**
+ * The shift state machine. Starting a shift never touches an existing queue
+ * place (a restore or double tap must not lose it); ending one clears
+ * everything, including the queue place.
+ */
+export function shiftTransition(state: ShiftState, event: ShiftEvent): ShiftOutcome {
+  if (event.type === "start") {
+    return {
+      state: { onShift: true, available: event.eligible, queued: state.queued },
+      closeQueue: false,
+      geo: event.eligible ? "add" : "remove",
+    };
   }
+  return {
+    state: { onShift: false, available: false, queued: false },
+    closeQueue: state.queued,
+    geo: "remove",
+  };
+}
+
+/**
+ * Puts the driver on shift inside `trx`. Dispatch availability needs the
+ * committed row (eligibility is read outside the transaction), so the
+ * caller runs `markDriverAvailable` after commit; `goOnline` does both.
+ * Task 30 adds `shift_started_at = coalesce(shift_started_at, now())` here.
+ */
+export async function startDriverShift(trx: Transaction, driverId: string): Promise<void> {
+  await withDriverLock(trx, driverId);
+  await trx
+    .update(driverProfilesTable)
+    .set({ isOnShift: true, isAvailable: false, updatedAt: new Date() })
+    .where(eq(driverProfilesTable.userId, driverId));
+}
+
+export interface EndShiftResult {
+  /** Set when this call closed the driver's queue entry, for post-commit cleanup. */
+  closedQueueDriverId: string | null;
+}
+
+/**
+ * Ends the driver's shift inside `trx`: closes any open terminal queue entry
+ * (reason `offline`) and clears `is_on_shift` and `is_available`. The caller
+ * runs `afterDriverShiftEnded` after commit (geo removal, Redis mark).
+ * Never touches an active trip, run or walk-up (rule 13).
+ */
+export async function endDriverShift(trx: Transaction, driverId: string): Promise<EndShiftResult> {
+  await withDriverLock(trx, driverId);
+  const closed = await closeOpenQueueEntry(trx, driverId, "offline");
+  const { state } = shiftTransition(
+    { onShift: true, available: true, queued: closed !== null },
+    { type: "end" },
+  );
+  await trx
+    .update(driverProfilesTable)
+    .set({ isOnShift: state.onShift, isAvailable: state.available, updatedAt: new Date() })
+    .where(eq(driverProfilesTable.userId, driverId));
+  return { closedQueueDriverId: closed?.driverId ?? null };
+}
+
+/** Post-commit side effects of `endDriverShift`. Never throws. */
+export async function afterDriverShiftEnded(driverId: string, result: EndShiftResult): Promise<void> {
+  if (result.closedQueueDriverId) await clearQueueOutMarks([result.closedQueueDriverId]);
+  try {
+    await removeDriverGeo(driverId);
+  } catch (err) {
+    logger.warn({ err, driverId }, "Redis geo remove failed while ending driver shift");
+  }
+}
+
+/** "Go online" from the driver app: start the shift, then join dispatch if eligible. */
+export async function goOnline(driverId: string): Promise<void> {
+  await db.transaction((trx) => startDriverShift(trx, driverId));
+  await markDriverAvailable(driverId);
+}
+
+/** Ends the shift in its own transaction, then runs the post-commit cleanup. */
+export async function goOffline(driverId: string): Promise<void> {
+  const result = await db.transaction((trx) => endDriverShift(trx, driverId));
+  await afterDriverShiftEnded(driverId, result);
 }

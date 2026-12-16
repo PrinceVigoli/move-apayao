@@ -26,6 +26,7 @@ import trackersRouter from "./trackers";
 import docsRouter from "./docs";
 import chargingStationsRouter from "./charging-stations";
 import passengerRatingsRouter from "./passenger-ratings";
+import terminalsRouter from "./terminals";
 
 const router = Router();
 
@@ -56,6 +57,7 @@ router.use(trackersRouter);
 router.use(docsRouter);
 router.use(chargingStationsRouter);
 router.use(passengerRatingsRouter);
+router.use(terminalsRouter);
 
 
 export default router;

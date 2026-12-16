@@ -946,6 +946,229 @@ export const ListDriverChargingStationsResponse = zod.array(ListDriverChargingSt
 
 
 /**
+ * @summary List every trike terminal, open and closed, by name, with queue counts (admin only)
+ */
+export const ListAdminTerminalsResponseItem = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "radiusM": zod.number(),
+  "status": zod.enum(['open', 'closed']),
+  "notes": zod.string().nullable(),
+  "waitingCount": zod.number(),
+  "waitingByClass": zod.object({
+  "ctrike": zod.number(),
+  "etrike": zod.number()
+}).describe('Open queue entries per class line (Part 22).'),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+export const ListAdminTerminalsResponse = zod.array(ListAdminTerminalsResponseItem)
+
+
+/**
+ * Audited as `terminal.created`. The position must lie inside Apayao.
+ * @summary Pin a trike terminal (admin only)
+ */
+export const createTerminalBodyNameMax = 120;
+
+export const createTerminalBodyRadiusMMin = 25;
+export const createTerminalBodyRadiusMMax = 500;
+
+export const createTerminalBodyNotesMax = 500;
+
+
+
+export const CreateTerminalBody = zod.object({
+  "name": zod.string().min(1).max(createTerminalBodyNameMax),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "radiusM": zod.number().min(createTerminalBodyRadiusMMin).max(createTerminalBodyRadiusMMax).optional().describe('Defaults to 75.'),
+  "status": zod.enum(['open', 'closed']).optional(),
+  "notes": zod.string().max(createTerminalBodyNotesMax).nullish()
+})
+
+export const CreateTerminalResponse = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "radiusM": zod.number(),
+  "status": zod.enum(['open', 'closed']),
+  "notes": zod.string().nullable(),
+  "waitingCount": zod.number(),
+  "waitingByClass": zod.object({
+  "ctrike": zod.number(),
+  "etrike": zod.number()
+}).describe('Open queue entries per class line (Part 22).'),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * Audited as `terminal.updated`. There is no delete: closing a terminal is the replacement. Closing empties its queue; each removed driver gets the push "Terminal <name> closed".
+ * @summary Update a trike terminal, including opening or closing it (admin only)
+ */
+export const UpdateTerminalParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const updateTerminalBodyNameMax = 120;
+
+export const updateTerminalBodyRadiusMMin = 25;
+export const updateTerminalBodyRadiusMMax = 500;
+
+export const updateTerminalBodyNotesMax = 500;
+
+
+
+export const UpdateTerminalBody = zod.object({
+  "name": zod.string().min(1).max(updateTerminalBodyNameMax).optional(),
+  "lat": zod.number().optional(),
+  "lon": zod.number().optional(),
+  "radiusM": zod.number().min(updateTerminalBodyRadiusMMin).max(updateTerminalBodyRadiusMMax).optional(),
+  "status": zod.enum(['open', 'closed']).optional(),
+  "notes": zod.string().max(updateTerminalBodyNotesMax).nullish()
+}).describe('Partial update. lat and lon must be sent together.')
+
+export const UpdateTerminalResponse = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "radiusM": zod.number(),
+  "status": zod.enum(['open', 'closed']),
+  "notes": zod.string().nullable(),
+  "waitingCount": zod.number(),
+  "waitingByClass": zod.object({
+  "ctrike": zod.number(),
+  "etrike": zod.number()
+}).describe('Open queue entries per class line (Part 22).'),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * Counts only; never driver details.
+ * @summary Open trike terminals with how many trikes are waiting
+ */
+export const ListTerminalsResponseItem = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "radiusM": zod.number(),
+  "waitingCount": zod.number(),
+  "waitingByClass": zod.object({
+  "ctrike": zod.number(),
+  "etrike": zod.number()
+}).describe('Open queue entries per class line (Part 22).')
+})
+export const ListTerminalsResponse = zod.array(ListTerminalsResponseItem)
+
+
+/**
+ * With valid lat and lon (else the driver's last stored position) the list is nearest first with distanceM and insideRadius; otherwise it is by name with distanceM null. waitingCount is the driver's own class line.
+ * @summary Open terminals for a trike driver, nearest first
+ */
+export const ListDriverTerminalsQueryParams = zod.object({
+  "lat": zod.coerce.number().optional(),
+  "lon": zod.coerce.number().optional()
+})
+
+export const ListDriverTerminalsHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const ListDriverTerminalsResponseItem = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "radiusM": zod.number(),
+  "distanceM": zod.number().nullable(),
+  "insideRadius": zod.boolean(),
+  "waitingCount": zod.number().describe('Drivers waiting in the caller\'s class line.')
+})
+export const ListDriverTerminalsResponse = zod.array(ListDriverTerminalsResponseItem)
+
+
+/**
+ * @summary The signed-in trike driver's terminal queue place, or null when not queued
+ */
+export const GetMyTerminalQueueHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+
+
+
+export const GetMyTerminalQueueResponse = zod.object({
+  "queue": zod.object({
+  "terminal": zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "radiusM": zod.number()
+}),
+  "serviceClass": zod.enum(['ctrike', 'etrike']),
+  "place": zod.number().min(1).describe('Position in the class line by (joinedAt, id), counting from 1.'),
+  "waitingCount": zod.number(),
+  "joinedAt": zod.coerce.date()
+}).nullable()
+})
+
+
+/**
+ * The driver must be an online, eligible trike driver with no active trip and not already queued, and their stored location must be under 2 minutes old and inside the terminal radius.
+ * @summary Join the queue (the driver's class line) at a terminal
+ */
+export const JoinTerminalQueueParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const JoinTerminalQueueHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+
+
+
+export const JoinTerminalQueueResponse = zod.object({
+  "queue": zod.object({
+  "terminal": zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "radiusM": zod.number()
+}),
+  "serviceClass": zod.enum(['ctrike', 'etrike']),
+  "place": zod.number().min(1).describe('Position in the class line by (joinedAt, id), counting from 1.'),
+  "waitingCount": zod.number(),
+  "joinedAt": zod.coerce.date()
+}).nullable()
+})
+
+
+/**
+ * Idempotent. `left` is false when the driver was not queued.
+ * @summary Leave the terminal queue
+ */
+export const LeaveTerminalQueueHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const LeaveTerminalQueueResponse = zod.object({
+  "left": zod.boolean()
+})
+
+
+/**
  * @summary List driver applications and review counts (admin only)
  */
 export const ListDriverApplicationsResponse = zod.object({

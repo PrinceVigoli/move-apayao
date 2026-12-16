@@ -19,6 +19,8 @@ import { matchDriverForTrip, type MatchResult } from "../lib/matching";
 import { REQUESTED_CLASSES, type RequestedClass } from "../lib/service-class";
 import { requireDriverApp } from "../lib/app-variant";
 import { markDriverAvailable, markDriverUnavailable } from "../lib/driver-availability";
+import { withDriverLock } from "../lib/driver-lock";
+import { clearQueueOutMarks, closeOpenQueueEntry } from "../lib/terminal-queue-db";
 import { logger } from "../lib/logger";
 import { recordTripDistance } from "../lib/trail-distance-db";
 import { sendPushToUser } from "../lib/push";
@@ -565,34 +567,46 @@ router.post(
 
     const vehicleId = await getAssignedVehicleId(authReq.user.id);
 
-    const [updated] = await db
-      .update(tripsTable)
+    // The accept and the queue close commit together (A4 b), under the
+    // per-driver lock (rule 4), so a ghost queue entry can never survive an
+    // accepted trip.
+    const { trip: updated, leftQueue } = await db.transaction(async (trx) => {
+      await withDriverLock(trx, authReq.user.id);
+      const [trip] = await trx
+        .update(tripsTable)
         .set({
           status: "accepted",
           acceptedAt: new Date(),
           offerExpiresAt: null,
           vehicleId,
         })
-      .where(
-        and(
-          eq(tripsTable.id, tripId),
-          eq(tripsTable.driverId, authReq.user.id),
-          eq(tripsTable.status, "matched"),
-          or(
-            gt(tripsTable.offerExpiresAt, new Date()),
-            and(
-              isNull(tripsTable.offerExpiresAt),
-              gt(tripsTable.matchedAt, new Date(Date.now() - OFFER_TTL_MS)),
+        .where(
+          and(
+            eq(tripsTable.id, tripId),
+            eq(tripsTable.driverId, authReq.user.id),
+            eq(tripsTable.status, "matched"),
+            or(
+              gt(tripsTable.offerExpiresAt, new Date()),
+              and(
+                isNull(tripsTable.offerExpiresAt),
+                gt(tripsTable.matchedAt, new Date(Date.now() - OFFER_TTL_MS)),
+              ),
             ),
           ),
-        ),
-      )
-      .returning();
+        )
+        .returning();
+      if (!trip) return { trip: undefined, leftQueue: null };
+      // An ordinary booking claimed a queued driver (C12): reason `trip`.
+      // Task 24's terminal-mode offers close with `accepted` instead.
+      const closed = await closeOpenQueueEntry(trx, authReq.user.id, "trip");
+      return { trip, leftQueue: closed };
+    });
 
     if (!updated) {
       res.status(400).json({ error: "Trip not available to accept" });
       return;
     }
+    if (leftQueue) await clearQueueOutMarks([leftQueue.driverId]);
 
     await safePublishTripUpdate(tripId, { event: "accepted", trip: updated });
     void sendPushToUser(updated.passengerId, {

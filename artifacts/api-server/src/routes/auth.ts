@@ -29,7 +29,7 @@ import { randomBytes, randomInt } from "node:crypto";
 import { z } from "zod";
 import { serviceClassForVehicleType, type ServiceClass } from "../lib/service-class";
 import { appForServiceClass, appFromRequest, wrongAppBody } from "../lib/app-variant";
-import { removeDriverGeo } from "../lib/redis";
+import { afterDriverShiftEnded, endDriverShift, goOffline } from "../lib/driver-availability";
 import { validProfilePhoto } from "../lib/profile-photo";
 import {
   LEGAL_VERSION_PATTERN,
@@ -65,12 +65,9 @@ function clearDashboardRefreshCookie(res: Response): void {
   });
 }
 
+/** Ends any driver shift (and terminal queue place) when the account's sessions end. */
 async function takeAccountOutOfDriverPool(userId: string): Promise<void> {
-  await db
-    .update(driverProfilesTable)
-    .set({ isOnShift: false, isAvailable: false, updatedAt: new Date() })
-    .where(eq(driverProfilesTable.userId, userId));
-  await removeDriverGeo(userId).catch(() => undefined);
+  await goOffline(userId);
 }
 
 /** Length beats character-class rules; keep the floor simple and honest. */
@@ -738,20 +735,15 @@ router.post(
       });
       return;
     }
-    await db.transaction(async (trx) => {
+    const shiftEnded = await db.transaction(async (trx) => {
       await trx
         .update(usersTable)
         .set({ isActive: false, updatedAt: new Date() })
         .where(eq(usersTable.id, user.id));
-      if (user.role === "driver") {
-        await trx
-          .update(driverProfilesTable)
-          .set({ isOnShift: false, isAvailable: false, updatedAt: new Date() })
-          .where(eq(driverProfilesTable.userId, user.id));
-      }
+      return endDriverShift(trx, user.id);
     });
     await revokeAllUserSessions(user.id);
-    await takeAccountOutOfDriverPool(user.id);
+    await afterDriverShiftEnded(user.id, shiftEnded);
     req.log.info({ userId: user.id, reason: parsed.data.reason }, "Account deactivated by owner");
     res.json({ message: "Your account has been deactivated." });
   },

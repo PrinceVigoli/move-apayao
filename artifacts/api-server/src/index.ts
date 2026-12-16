@@ -2,6 +2,7 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { startTripSweeper } from "./lib/trip-sweeper";
 import { startTrackerSweeper } from "./lib/tracker-sweeper";
+import { startQueueSweeper } from "./lib/terminal-queue-db";
 import { purgeExpiredRefreshTokens } from "./lib/tokens";
 import { validateRuntimeEnvironment } from "./lib/env";
 import { startPushReceiptSweeper } from "./lib/push";
@@ -45,6 +46,8 @@ app.listen(port, (err) => {
   startPushReceiptSweeper();
   // Opens/closes "tracker silent" and "power cut" alerts every 5 minutes.
   startTrackerSweeper();
+  // Closes terminal queue entries that went out of radius or silent (30 s).
+  startQueueSweeper();
 
   // Idempotent and cheap, so it runs at boot and hourly rather than on a
   // 24 h timer that every deploy restarts. One instance per pass.

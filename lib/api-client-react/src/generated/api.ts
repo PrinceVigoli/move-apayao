@@ -22,6 +22,7 @@ import type {
 import type {
   AccountDeletionListResponse,
   AccountDeletionResponse,
+  AdminTerminal,
   AnalyticsSummaryResponse,
   AssignIotVehicle201,
   AssignIotVehicleBody,
@@ -59,8 +60,10 @@ import type {
   DriverLocationBatchBody,
   DriverLocationBatchResult,
   DriverProfileResponse,
+  DriverQueueResponse,
   DriverServiceClassBody,
   DriverServiceClassResponse,
+  DriverTerminal,
   DrivingRouteResponse,
   EarningsResponse,
   ErrorResponse,
@@ -97,9 +100,11 @@ import type {
   IncidentResponse,
   IngestGpsLocation202,
   InternalRunbooksResponse,
+  LeaveTerminalQueueResponse,
   ListAccountDeletionRequestsParams,
   ListAdminFixedLoopRunsParams,
   ListDriverChargingStationsParams,
+  ListDriverTerminalsParams,
   ListFeedbackParams,
   ListFeedbackResponse,
   ListFixedLoopOperatorRunsParams,
@@ -137,6 +142,7 @@ import type {
   ProfileResponse,
   ProvisionGpsDevice201,
   ProvisionGpsDeviceBody,
+  PublicTerminal,
   RateTripBody,
   RecordConsentBody,
   RecordFixedLoopWalkInBody,
@@ -158,6 +164,8 @@ import type {
   SubscriptionResponse,
   TapBody,
   TapResponse,
+  TerminalInput,
+  TerminalUpdate,
   TraccarPositionBody,
   TraccarPositionResult,
   TrackerAlertListResponse,
@@ -2641,6 +2649,608 @@ export function useListDriverChargingStations<TData = Awaited<ReturnType<typeof 
 
 
 
+
+export const getListAdminTerminalsUrl = () => {
+
+
+
+
+  return `/api/admin/terminals`
+}
+
+/**
+ * @summary List every trike terminal, open and closed, by name, with queue counts (admin only)
+ */
+export const listAdminTerminals = async ( options?: RequestInit): Promise<AdminTerminal[]> => {
+
+  return customFetch<AdminTerminal[]>(getListAdminTerminalsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAdminTerminalsQueryKey = () => {
+    return [
+    `/api/admin/terminals`
+    ] as const;
+    }
+
+
+export const getListAdminTerminalsQueryOptions = <TData = Awaited<ReturnType<typeof listAdminTerminals>>, TError = ErrorType<UnauthorizedResponse | void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminTerminals>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAdminTerminalsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminTerminals>>> = ({ signal }) => listAdminTerminals({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAdminTerminals>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListAdminTerminalsQueryResult = NonNullable<Awaited<ReturnType<typeof listAdminTerminals>>>
+export type ListAdminTerminalsQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary List every trike terminal, open and closed, by name, with queue counts (admin only)
+ */
+
+export function useListAdminTerminals<TData = Awaited<ReturnType<typeof listAdminTerminals>>, TError = ErrorType<UnauthorizedResponse | void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminTerminals>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListAdminTerminalsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateTerminalUrl = () => {
+
+
+
+
+  return `/api/admin/terminals`
+}
+
+/**
+ * Audited as `terminal.created`. The position must lie inside Apayao.
+ * @summary Pin a trike terminal (admin only)
+ */
+export const createTerminal = async (terminalInput: TerminalInput, options?: RequestInit): Promise<AdminTerminal> => {
+
+  return customFetch<AdminTerminal>(getCreateTerminalUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(terminalInput)
+  }
+);}
+
+
+
+
+export const getCreateTerminalMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTerminal>>, TError,{data: BodyType<TerminalInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createTerminal>>, TError,{data: BodyType<TerminalInput>}, TContext> => {
+
+const mutationKey = ['createTerminal'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createTerminal>>, {data: BodyType<TerminalInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createTerminal(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateTerminalMutationResult = NonNullable<Awaited<ReturnType<typeof createTerminal>>>
+    export type CreateTerminalMutationBody = BodyType<TerminalInput>
+    export type CreateTerminalMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>
+
+    /**
+ * @summary Pin a trike terminal (admin only)
+ */
+export const useCreateTerminal = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTerminal>>, TError,{data: BodyType<TerminalInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createTerminal>>,
+        TError,
+        {data: BodyType<TerminalInput>},
+        TContext
+      > => {
+      return useMutation(getCreateTerminalMutationOptions(options));
+    }
+
+export const getUpdateTerminalUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/terminals/${id}`
+}
+
+/**
+ * Audited as `terminal.updated`. There is no delete: closing a terminal is the replacement. Closing empties its queue; each removed driver gets the push "Terminal <name> closed".
+ * @summary Update a trike terminal, including opening or closing it (admin only)
+ */
+export const updateTerminal = async (id: number,
+    terminalUpdate: TerminalUpdate, options?: RequestInit): Promise<AdminTerminal> => {
+
+  return customFetch<AdminTerminal>(getUpdateTerminalUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(terminalUpdate)
+  }
+);}
+
+
+
+
+export const getUpdateTerminalMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateTerminal>>, TError,{id: number;data: BodyType<TerminalUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateTerminal>>, TError,{id: number;data: BodyType<TerminalUpdate>}, TContext> => {
+
+const mutationKey = ['updateTerminal'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateTerminal>>, {id: number;data: BodyType<TerminalUpdate>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateTerminal(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateTerminalMutationResult = NonNullable<Awaited<ReturnType<typeof updateTerminal>>>
+    export type UpdateTerminalMutationBody = BodyType<TerminalUpdate>
+    export type UpdateTerminalMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
+
+    /**
+ * @summary Update a trike terminal, including opening or closing it (admin only)
+ */
+export const useUpdateTerminal = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateTerminal>>, TError,{id: number;data: BodyType<TerminalUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateTerminal>>,
+        TError,
+        {id: number;data: BodyType<TerminalUpdate>},
+        TContext
+      > => {
+      return useMutation(getUpdateTerminalMutationOptions(options));
+    }
+
+export const getListTerminalsUrl = () => {
+
+
+
+
+  return `/api/terminals`
+}
+
+/**
+ * Counts only; never driver details.
+ * @summary Open trike terminals with how many trikes are waiting
+ */
+export const listTerminals = async ( options?: RequestInit): Promise<PublicTerminal[]> => {
+
+  return customFetch<PublicTerminal[]>(getListTerminalsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListTerminalsQueryKey = () => {
+    return [
+    `/api/terminals`
+    ] as const;
+    }
+
+
+export const getListTerminalsQueryOptions = <TData = Awaited<ReturnType<typeof listTerminals>>, TError = ErrorType<UnauthorizedResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTerminals>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListTerminalsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listTerminals>>> = ({ signal }) => listTerminals({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listTerminals>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListTerminalsQueryResult = NonNullable<Awaited<ReturnType<typeof listTerminals>>>
+export type ListTerminalsQueryError = ErrorType<UnauthorizedResponse>
+
+
+/**
+ * @summary Open trike terminals with how many trikes are waiting
+ */
+
+export function useListTerminals<TData = Awaited<ReturnType<typeof listTerminals>>, TError = ErrorType<UnauthorizedResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTerminals>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListTerminalsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListDriverTerminalsUrl = (params?: ListDriverTerminalsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/drivers/terminals?${stringifiedParams}` : `/api/drivers/terminals`
+}
+
+/**
+ * With valid lat and lon (else the driver's last stored position) the list is nearest first with distanceM and insideRadius; otherwise it is by name with distanceM null. waitingCount is the driver's own class line.
+ * @summary Open terminals for a trike driver, nearest first
+ */
+export const listDriverTerminals = async (params?: ListDriverTerminalsParams, options?: RequestInit): Promise<DriverTerminal[]> => {
+
+  return customFetch<DriverTerminal[]>(getListDriverTerminalsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListDriverTerminalsQueryKey = (params?: ListDriverTerminalsParams,) => {
+    return [
+    `/api/drivers/terminals`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListDriverTerminalsQueryOptions = <TData = Awaited<ReturnType<typeof listDriverTerminals>>, TError = ErrorType<UnauthorizedResponse | ErrorResponse | WrongServiceAppResponse>>(params?: ListDriverTerminalsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listDriverTerminals>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListDriverTerminalsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listDriverTerminals>>> = ({ signal }) => listDriverTerminals(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listDriverTerminals>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListDriverTerminalsQueryResult = NonNullable<Awaited<ReturnType<typeof listDriverTerminals>>>
+export type ListDriverTerminalsQueryError = ErrorType<UnauthorizedResponse | ErrorResponse | WrongServiceAppResponse>
+
+
+/**
+ * @summary Open terminals for a trike driver, nearest first
+ */
+
+export function useListDriverTerminals<TData = Awaited<ReturnType<typeof listDriverTerminals>>, TError = ErrorType<UnauthorizedResponse | ErrorResponse | WrongServiceAppResponse>>(
+ params?: ListDriverTerminalsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listDriverTerminals>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListDriverTerminalsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetMyTerminalQueueUrl = () => {
+
+
+
+
+  return `/api/drivers/me/queue`
+}
+
+/**
+ * @summary The signed-in trike driver's terminal queue place, or null when not queued
+ */
+export const getMyTerminalQueue = async ( options?: RequestInit): Promise<DriverQueueResponse> => {
+
+  return customFetch<DriverQueueResponse>(getGetMyTerminalQueueUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyTerminalQueueQueryKey = () => {
+    return [
+    `/api/drivers/me/queue`
+    ] as const;
+    }
+
+
+export const getGetMyTerminalQueueQueryOptions = <TData = Awaited<ReturnType<typeof getMyTerminalQueue>>, TError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyTerminalQueue>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyTerminalQueueQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyTerminalQueue>>> = ({ signal }) => getMyTerminalQueue({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyTerminalQueue>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMyTerminalQueueQueryResult = NonNullable<Awaited<ReturnType<typeof getMyTerminalQueue>>>
+export type GetMyTerminalQueueQueryError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>
+
+
+/**
+ * @summary The signed-in trike driver's terminal queue place, or null when not queued
+ */
+
+export function useGetMyTerminalQueue<TData = Awaited<ReturnType<typeof getMyTerminalQueue>>, TError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyTerminalQueue>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMyTerminalQueueQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getJoinTerminalQueueUrl = (id: number,) => {
+
+
+
+
+  return `/api/terminals/${id}/queue/join`
+}
+
+/**
+ * The driver must be an online, eligible trike driver with no active trip and not already queued, and their stored location must be under 2 minutes old and inside the terminal radius.
+ * @summary Join the queue (the driver's class line) at a terminal
+ */
+export const joinTerminalQueue = async (id: number, options?: RequestInit): Promise<DriverQueueResponse> => {
+
+  return customFetch<DriverQueueResponse>(getJoinTerminalQueueUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getJoinTerminalQueueMutationOptions = <TError = ErrorType<ErrorResponse | UnauthorizedResponse | WrongServiceAppResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof joinTerminalQueue>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof joinTerminalQueue>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['joinTerminalQueue'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof joinTerminalQueue>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  joinTerminalQueue(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type JoinTerminalQueueMutationResult = NonNullable<Awaited<ReturnType<typeof joinTerminalQueue>>>
+
+    export type JoinTerminalQueueMutationError = ErrorType<ErrorResponse | UnauthorizedResponse | WrongServiceAppResponse | NotFoundResponse>
+
+    /**
+ * @summary Join the queue (the driver's class line) at a terminal
+ */
+export const useJoinTerminalQueue = <TError = ErrorType<ErrorResponse | UnauthorizedResponse | WrongServiceAppResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof joinTerminalQueue>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof joinTerminalQueue>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getJoinTerminalQueueMutationOptions(options));
+    }
+
+export const getLeaveTerminalQueueUrl = () => {
+
+
+
+
+  return `/api/terminals/queue/leave`
+}
+
+/**
+ * Idempotent. `left` is false when the driver was not queued.
+ * @summary Leave the terminal queue
+ */
+export const leaveTerminalQueue = async ( options?: RequestInit): Promise<LeaveTerminalQueueResponse> => {
+
+  return customFetch<LeaveTerminalQueueResponse>(getLeaveTerminalQueueUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getLeaveTerminalQueueMutationOptions = <TError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof leaveTerminalQueue>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof leaveTerminalQueue>>, TError,void, TContext> => {
+
+const mutationKey = ['leaveTerminalQueue'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof leaveTerminalQueue>>, void> = () => {
+
+
+          return  leaveTerminalQueue(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type LeaveTerminalQueueMutationResult = NonNullable<Awaited<ReturnType<typeof leaveTerminalQueue>>>
+
+    export type LeaveTerminalQueueMutationError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>
+
+    /**
+ * @summary Leave the terminal queue
+ */
+export const useLeaveTerminalQueue = <TError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof leaveTerminalQueue>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof leaveTerminalQueue>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getLeaveTerminalQueueMutationOptions(options));
+    }
 
 export const getListDriverApplicationsUrl = () => {
 

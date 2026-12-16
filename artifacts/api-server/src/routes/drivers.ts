@@ -20,7 +20,15 @@ import {
   publishDriverLocation,
   getRedis,
 } from "../lib/redis";
-import { markDriverAvailable, markDriverUnavailable, setDriverShift } from "../lib/driver-availability";
+import {
+  afterDriverShiftEnded,
+  endDriverShift,
+  goOffline,
+  goOnline,
+} from "../lib/driver-availability";
+import { withDriverLock } from "../lib/driver-lock";
+import { applyQueueRadiusPing } from "../lib/terminal-queue-db";
+import { LIVE_POSITION_MAX_AGE_MS } from "../lib/freshness";
 import { getEligibleDriverProfiles } from "../lib/driver-eligibility";
 import { RUN_ACTIVE } from "../lib/run-status";
 import { REQUESTED_CLASSES, SERVICE_CLASSES, allowedClassesFor, type ServiceClass } from "../lib/service-class";
@@ -204,10 +212,18 @@ router.put(
     // they'd be matchable to a second trip while already driving one.
     const geoUpdate = applyDispatchGeo(driverId, lat, lon, profile?.isAvailable);
 
+    // Terminal queue radius rule (A4 c): only this live route drives it, and
+    // only for a point captured under 2 minutes ago. A future capturedAt
+    // (device clock ahead) counts as now.
+    const now = new Date();
+    const supplied = parsed.data.capturedAt ? new Date(parsed.data.capturedAt) : now;
+    const capturedAt = supplied > now ? now : supplied;
+
     await Promise.all([
       geoUpdate,
       safePublishDriverLocation(driverId, lat, lon),
       safeStoreGisPoint(driverId, parsed.data),
+      applyQueueRadiusPing(driverId, { lat, lon }, capturedAt, now),
     ]);
 
     res.json({ ok: true });
@@ -236,8 +252,6 @@ const BatchLocationPoint = UpdateLocationBody.extend({
 const BatchLocationsBody = z.object({
   points: z.array(BatchLocationPoint).min(1).max(200),
 });
-
-const LIVE_POSITION_MAX_AGE_MS = 2 * 60 * 1000;
 
 /**
  * POST /api/drivers/locations/batch
@@ -480,10 +494,11 @@ router.put(
       return;
     }
 
+    // Going offline also closes any terminal queue entry (reason `offline`).
     if (parsed.data.isAvailable) {
-      await setDriverShift(authReq.user.id, true);
+      await goOnline(authReq.user.id);
     } else {
-      await setDriverShift(authReq.user.id, false);
+      await goOffline(authReq.user.id);
     }
 
     const [profile] = await db
@@ -611,6 +626,9 @@ router.patch(
     }
 
     const result = await db.transaction(async (trx) => {
+      // Driver lock before the profile row lock: endDriverShift below takes
+      // it too, and every other path takes the driver lock first (rule 4).
+      await withDriverLock(trx, userId);
       const [profile] = await trx
         .select()
         .from(driverProfilesTable)
@@ -662,6 +680,7 @@ router.patch(
         })
         .where(eq(usersTable.id, userId))
         .returning();
+      const shiftEnded = await endDriverShift(trx, userId);
       const [updatedProfile] = await trx
         .update(driverProfilesTable)
         .set({
@@ -669,8 +688,6 @@ router.patch(
           reviewReason: approved ? null : parsed.data.reason,
           reviewedBy: authReq.user.id,
           reviewedAt,
-          isOnShift: false,
-          isAvailable: false,
           updatedAt: reviewedAt,
         })
         .where(eq(driverProfilesTable.userId, userId))
@@ -730,7 +747,7 @@ router.patch(
         },
       });
 
-      return { kind: "updated" as const, user: updatedUser!, profile: updatedProfile! };
+      return { kind: "updated" as const, user: updatedUser!, profile: updatedProfile!, shiftEnded };
     });
 
     if (!result) {
@@ -752,9 +769,7 @@ router.patch(
     // Approval changes are security-sensitive; end old sessions so the next
     // login receives a token carrying the current role as well.
     await revokeAllUserSessions(userId);
-    if (parsed.data.status !== "approved") {
-      await safeRemoveDriverGeo(userId);
-    }
+    await afterDriverShiftEnded(userId, result.shiftEnded);
     void sendPushToUser(userId, {
       title:
         parsed.data.status === "approved"

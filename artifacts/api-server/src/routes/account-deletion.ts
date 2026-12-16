@@ -4,7 +4,7 @@ import { accountDeletionRequestsTable as requests, auditLogsTable, db, usersTabl
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
 import { sensitiveActionLimiter } from "../lib/rate-limit";
 import { parsePagination } from "../lib/http";
-import { removeDriverGeo } from "../lib/redis";
+import { afterDriverShiftEnded, endDriverShift, type EndShiftResult } from "../lib/driver-availability";
 import { z } from "zod";
 
 const router: IRouter = Router();
@@ -62,6 +62,7 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
   const id = z.string().uuid().safeParse(req.params.id), body = Review.safeParse(req.body);
   if (!id.success || !body.success) throw new DeletionError(400,"Choose a valid request and action. Retention explanations must contain at least 20 characters.");
   const actor = (req as AuthenticatedRequest).user;
+  let shiftEnded: EndShiftResult | null = null;
   const result = await db.transaction(async tx => {
     const [request] = await tx.select().from(requests).where(eq(requests.id,id.data)).for("update");
     if (!request) throw new DeletionError(404,"Request not found.");
@@ -104,7 +105,12 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
     await tx.execute(sql`update vehicle_location_points set driver_id=null where driver_id=${uid}`);
     await tx.execute(sql`update trip_ratings set comment=null,tags='[]'::jsonb where rater_id=${uid} or ratee_id=${uid}`);
     await tx.execute(sql`delete from subscriptions where user_id=${uid}`);
-    await tx.execute(sql`update driver_profiles set license_number=null,plate_number=null,vehicle_color=null,review_reason=null,is_on_shift=false,is_available=false,current_lat=null,current_lon=null,last_location_at=null,approval_status='revoked',updated_at=now() where user_id=${uid}`);
+    // Ends the shift and closes any terminal queue place (C3). The queue rows
+    // are where and when the driver waited, so they are erased like the
+    // location points; the insert guard trigger blocks new ones afterwards.
+    shiftEnded = await endDriverShift(tx,uid);
+    await tx.execute(sql`delete from trike_terminal_queue where driver_id=${uid}`);
+    await tx.execute(sql`update driver_profiles set license_number=null,plate_number=null,vehicle_color=null,review_reason=null,current_lat=null,current_lon=null,last_location_at=null,approval_status='revoked',updated_at=now() where user_id=${uid}`);
     await tx.execute(sql`update loop_vehicles set status='off_duty',current_lat=null,current_lon=null,updated_at=now() where driver_id=${uid}`);
     await tx.execute(sql`update vehicle_driver_assignments set unassigned_at=coalesce(unassigned_at,now()) where driver_id=${uid}`);
     await tx.execute(sql`update audit_logs set metadata=null where actor_user_id=${uid} or target_user_id=${uid}`);
@@ -118,7 +124,9 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
     await tx.insert(auditLogsTable).values({actorUserId:actor.id,targetUserId:uid,action:"account_deletion.completed",metadata:{requestId:request.id,operationalRecordsRetained:retaining}});
     return saved!;
   });
-  if (result.status === "completed") await removeDriverGeo(result.userId).catch(error=>req.log.warn({error},"Deleted account geo cleanup failed"));
+  // Set only by the call that completed the deletion (assigned in the callback).
+  const ended = shiftEnded as EndShiftResult | null;
+  if (ended) await afterDriverShiftEnded(result.userId,ended);
   res.json({request:receipt(result)});
 }));
 
