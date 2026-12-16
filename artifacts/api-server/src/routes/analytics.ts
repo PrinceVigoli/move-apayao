@@ -7,6 +7,9 @@ import { parsePagination, parseDateRange } from "../lib/http";
 import { hasProvincialAdminAccess, type AuthenticatedRequest } from "../middlewares/auth";
 import { z } from "zod";
 import { MANILA_TIME_ZONE, manilaDateRange, manilaDaySql } from "../lib/manila-time";
+import { walkUpTripsTable } from "@workspace/db";
+import { mergeEarningDays } from "../lib/earnings";
+import { WALK_UP_SERVICE_LABEL } from "../lib/walk-up";
 
 const router: IRouter = Router();
 
@@ -228,27 +231,59 @@ router.get("/analytics/earnings", requireAuth, requireRole("driver", "admin"), a
   const { startDate, endDate } = parseDateRange(req.query);
   const range = reportingRange(startDate, endDate);
   const reportingDay = manilaDaySql(tripsTable.completedAt);
+  const walkUpDay = manilaDaySql(walkUpTripsTable.endedAt);
 
-  const earnings = await db
-    .select({
-      date: reportingDay,
-      tripCount: sql<number>`count(*)::int`,
-      totalEarnings: sql<number>`coalesce(sum(${tripsTable.fareAmount}), 0)`,
-      avgFare: sql<number>`coalesce(avg(${tripsTable.fareAmount}), 0)`,
-    })
-    .from(tripsTable)
-    .where(
-      and(
-        eq(tripsTable.driverId, driverId),
-        eq(tripsTable.status, "completed"),
-        gte(tripsTable.completedAt, range.start),
-        lt(tripsTable.completedAt, range.endExclusive),
-      ),
-    )
-    .groupBy(reportingDay)
-    .orderBy(reportingDay);
+  // Both sources in one repeatable-read, read-only snapshot (rule 19).
+  const { appDays, walkUpDays } = await db.transaction(
+    async (trx) => {
+      const appDays = await trx
+        .select({
+          date: reportingDay,
+          count: sql<number>`count(*)::int`,
+          total: sql<number>`coalesce(sum(${tripsTable.fareAmount}), 0)::float8`.mapWith(Number),
+        })
+        .from(tripsTable)
+        .where(
+          and(
+            eq(tripsTable.driverId, driverId),
+            eq(tripsTable.status, "completed"),
+            gte(tripsTable.completedAt, range.start),
+            lt(tripsTable.completedAt, range.endExclusive),
+          ),
+        )
+        .groupBy(reportingDay)
+        .orderBy(reportingDay);
+      // Walk-ups: their own source, "C-Trike/E-Trike (walk-up)" (Part 11).
+      const walkUpDays = await trx
+        .select({
+          date: walkUpDay,
+          count: sql<number>`count(*)::int`,
+          total: sql<number>`coalesce(sum(${walkUpTripsTable.fare}), 0)::float8`.mapWith(Number),
+        })
+        .from(walkUpTripsTable)
+        .where(
+          and(
+            eq(walkUpTripsTable.driverId, driverId),
+            eq(walkUpTripsTable.status, "completed"),
+            gte(walkUpTripsTable.endedAt, range.start),
+            lt(walkUpTripsTable.endedAt, range.endExclusive),
+          ),
+        )
+        .groupBy(walkUpDay)
+        .orderBy(walkUpDay);
+      return { appDays, walkUpDays };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
 
-  res.json({ earnings, driverId, startDate, endDate, reportingTimeZone: REPORTING_TIME_ZONE });
+  res.json({
+    earnings: mergeEarningDays(appDays, walkUpDays),
+    driverId,
+    startDate,
+    endDate,
+    reportingTimeZone: REPORTING_TIME_ZONE,
+    walkUpServiceLabel: WALK_UP_SERVICE_LABEL,
+  });
 });
 
 export default router;

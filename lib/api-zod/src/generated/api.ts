@@ -1169,6 +1169,325 @@ export const LeaveTerminalQueueResponse = zod.object({
 
 
 /**
+ * A passenger without the app boards the trike. The driver must be on shift with no accepted ride and no open walk-up. A ride offer still waiting is released to the next driver; an open queue entry closes with `walk_up`. The driver is out of dispatch until the walk-up ends. Idempotent on `clientRequestId`: a retry returns the stored walk-up with 200.
+ * @summary Start a walk-up trip (trike drivers)
+ */
+export const StartWalkUpTripHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const startWalkUpTripBodyPassengerCountMax = 6;
+
+export const startWalkUpTripBodyClientRequestIdMin = 8;
+export const startWalkUpTripBodyClientRequestIdMax = 120;
+
+
+
+export const StartWalkUpTripBody = zod.object({
+  "passengerCount": zod.number().min(1).max(startWalkUpTripBodyPassengerCountMax),
+  "clientRequestId": zod.string().min(startWalkUpTripBodyClientRequestIdMin).max(startWalkUpTripBodyClientRequestIdMax).describe('Made when the driver taps \"Walk-up trip\"; reused on every retry.')
+})
+
+export const startWalkUpTripResponseWalkUpPassengerCountMax = 6;
+
+
+
+export const StartWalkUpTripResponse = zod.object({
+  "walkUp": zod.object({
+  "id": zod.number(),
+  "driverId": zod.string().uuid(),
+  "terminalId": zod.number().nullable().describe('The terminal the driver was queued at or standing in, if any.'),
+  "serviceClass": zod.enum(['ctrike', 'etrike']),
+  "passengerCount": zod.number().min(1).max(startWalkUpTripResponseWalkUpPassengerCountMax),
+  "status": zod.enum(['in_progress', 'completed', 'cancelled']),
+  "startedAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable(),
+  "startLat": zod.number().nullable(),
+  "startLon": zod.number().nullable(),
+  "endLat": zod.number().nullable(),
+  "endLon": zod.number().nullable(),
+  "distanceM": zod.number().nullable().describe('GPS distance from the driver\'s location points during the trip.'),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullable(),
+  "fare": zod.number().nullable().describe('Cash fare entered by the driver at completion (PHP).')
+}).describe('A trip with a passenger who has no app, recorded by the trike driver. Counts in earnings and reports as its own source, \"C-Trike\/E-Trike (walk-up)\". No fare breakdown.\n'),
+  "idempotentReplay": zod.boolean().optional()
+})
+
+
+/**
+ * @summary The driver's walk-up trip in progress, or null
+ */
+export const GetCurrentWalkUpTripHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const getCurrentWalkUpTripResponseWalkUpOnePassengerCountMax = 6;
+
+
+
+export const GetCurrentWalkUpTripResponse = zod.object({
+  "walkUp": zod.object({
+  "id": zod.number(),
+  "driverId": zod.string().uuid(),
+  "terminalId": zod.number().nullable().describe('The terminal the driver was queued at or standing in, if any.'),
+  "serviceClass": zod.enum(['ctrike', 'etrike']),
+  "passengerCount": zod.number().min(1).max(getCurrentWalkUpTripResponseWalkUpOnePassengerCountMax),
+  "status": zod.enum(['in_progress', 'completed', 'cancelled']),
+  "startedAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable(),
+  "startLat": zod.number().nullable(),
+  "startLon": zod.number().nullable(),
+  "endLat": zod.number().nullable(),
+  "endLon": zod.number().nullable(),
+  "distanceM": zod.number().nullable().describe('GPS distance from the driver\'s location points during the trip.'),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullable(),
+  "fare": zod.number().nullable().describe('Cash fare entered by the driver at completion (PHP).')
+}).describe('A trip with a passenger who has no app, recorded by the trike driver. Counts in earnings and reports as its own source, \"C-Trike\/E-Trike (walk-up)\". No fare breakdown.\n').nullable()
+})
+
+
+/**
+ * Records the end and the fare, measures the GPS distance from the driver's location points during the trip, and returns the driver to dispatch. A repeat call returns the stored walk-up with 200.
+ * @summary Finish a walk-up trip with the cash fare collected
+ */
+export const CompleteWalkUpTripParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const CompleteWalkUpTripHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const completeWalkUpTripBodyFareMin = 0;
+export const completeWalkUpTripBodyFareMax = 10000;
+
+
+
+export const CompleteWalkUpTripBody = zod.object({
+  "fare": zod.number().min(completeWalkUpTripBodyFareMin).max(completeWalkUpTripBodyFareMax).describe('Cash fare collected (PHP), rounded to centavos.')
+})
+
+export const completeWalkUpTripResponseWalkUpPassengerCountMax = 6;
+
+
+
+export const CompleteWalkUpTripResponse = zod.object({
+  "walkUp": zod.object({
+  "id": zod.number(),
+  "driverId": zod.string().uuid(),
+  "terminalId": zod.number().nullable().describe('The terminal the driver was queued at or standing in, if any.'),
+  "serviceClass": zod.enum(['ctrike', 'etrike']),
+  "passengerCount": zod.number().min(1).max(completeWalkUpTripResponseWalkUpPassengerCountMax),
+  "status": zod.enum(['in_progress', 'completed', 'cancelled']),
+  "startedAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable(),
+  "startLat": zod.number().nullable(),
+  "startLon": zod.number().nullable(),
+  "endLat": zod.number().nullable(),
+  "endLon": zod.number().nullable(),
+  "distanceM": zod.number().nullable().describe('GPS distance from the driver\'s location points during the trip.'),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullable(),
+  "fare": zod.number().nullable().describe('Cash fare entered by the driver at completion (PHP).')
+}).describe('A trip with a passenger who has no app, recorded by the trike driver. Counts in earnings and reports as its own source, \"C-Trike\/E-Trike (walk-up)\". No fare breakdown.\n'),
+  "idempotentReplay": zod.boolean().optional()
+})
+
+
+/**
+ * Returns the driver to dispatch. A repeat call returns the stored walk-up with 200.
+ * @summary Cancel a walk-up trip
+ */
+export const CancelWalkUpTripParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const CancelWalkUpTripHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const cancelWalkUpTripResponseWalkUpPassengerCountMax = 6;
+
+
+
+export const CancelWalkUpTripResponse = zod.object({
+  "walkUp": zod.object({
+  "id": zod.number(),
+  "driverId": zod.string().uuid(),
+  "terminalId": zod.number().nullable().describe('The terminal the driver was queued at or standing in, if any.'),
+  "serviceClass": zod.enum(['ctrike', 'etrike']),
+  "passengerCount": zod.number().min(1).max(cancelWalkUpTripResponseWalkUpPassengerCountMax),
+  "status": zod.enum(['in_progress', 'completed', 'cancelled']),
+  "startedAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable(),
+  "startLat": zod.number().nullable(),
+  "startLon": zod.number().nullable(),
+  "endLat": zod.number().nullable(),
+  "endLon": zod.number().nullable(),
+  "distanceM": zod.number().nullable().describe('GPS distance from the driver\'s location points during the trip.'),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullable(),
+  "fare": zod.number().nullable().describe('Cash fare entered by the driver at completion (PHP).')
+}).describe('A trip with a passenger who has no app, recorded by the trike driver. Counts in earnings and reports as its own source, \"C-Trike\/E-Trike (walk-up)\". No fare breakdown.\n'),
+  "idempotentReplay": zod.boolean().optional()
+})
+
+
+/**
+ * Audited as `walk_up.force_closed`. A completed outcome needs the fare.
+ * @summary Force-close a stuck walk-up trip (admin only)
+ */
+export const ForceCloseWalkUpTripParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const forceCloseWalkUpTripBodyReasonMin = 5;
+export const forceCloseWalkUpTripBodyReasonMax = 300;
+
+export const forceCloseWalkUpTripBodyFareMin = 0;
+export const forceCloseWalkUpTripBodyFareMax = 10000;
+
+
+
+export const ForceCloseWalkUpTripBody = zod.object({
+  "outcome": zod.enum(['completed', 'cancelled']),
+  "reason": zod.string().min(forceCloseWalkUpTripBodyReasonMin).max(forceCloseWalkUpTripBodyReasonMax),
+  "fare": zod.number().min(forceCloseWalkUpTripBodyFareMin).max(forceCloseWalkUpTripBodyFareMax).optional().describe('Required when the outcome is completed.')
+})
+
+export const forceCloseWalkUpTripResponseWalkUpPassengerCountMax = 6;
+
+
+
+export const ForceCloseWalkUpTripResponse = zod.object({
+  "walkUp": zod.object({
+  "id": zod.number(),
+  "driverId": zod.string().uuid(),
+  "terminalId": zod.number().nullable().describe('The terminal the driver was queued at or standing in, if any.'),
+  "serviceClass": zod.enum(['ctrike', 'etrike']),
+  "passengerCount": zod.number().min(1).max(forceCloseWalkUpTripResponseWalkUpPassengerCountMax),
+  "status": zod.enum(['in_progress', 'completed', 'cancelled']),
+  "startedAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable(),
+  "startLat": zod.number().nullable(),
+  "startLon": zod.number().nullable(),
+  "endLat": zod.number().nullable(),
+  "endLon": zod.number().nullable(),
+  "distanceM": zod.number().nullable().describe('GPS distance from the driver\'s location points during the trip.'),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullable(),
+  "fare": zod.number().nullable().describe('Cash fare entered by the driver at completion (PHP).')
+}).describe('A trip with a passenger who has no app, recorded by the trike driver. Counts in earnings and reports as its own source, \"C-Trike\/E-Trike (walk-up)\". No fare breakdown.\n'),
+  "idempotentReplay": zod.boolean().optional()
+})
+
+
+/**
+ * Ends a trip in any live status (requested through in_progress) as completed or cancelled, for example when the driver's phone died mid-trip. Audited as `trip.force_closed`. Repeating the same outcome returns the stored trip.
+ * @summary Force-close a stuck trip (admin only)
+ */
+export const ForceCloseTripParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const forceCloseTripBodyReasonMin = 5;
+export const forceCloseTripBodyReasonMax = 300;
+
+
+
+export const ForceCloseTripBody = zod.object({
+  "outcome": zod.enum(['completed', 'cancelled']),
+  "reason": zod.string().min(forceCloseTripBodyReasonMin).max(forceCloseTripBodyReasonMax)
+})
+
+export const ForceCloseTripResponse = zod.object({
+  "trip": zod.object({
+  "id": zod.number(),
+  "passengerId": zod.string().uuid(),
+  "driverId": zod.string().uuid().nullish(),
+  "vehicleId": zod.string().uuid().nullish(),
+  "pickupLat": zod.number(),
+  "pickupLon": zod.number(),
+  "pickupAddress": zod.string().nullish(),
+  "dropoffLat": zod.number(),
+  "dropoffLon": zod.number(),
+  "dropoffAddress": zod.string().nullish(),
+  "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
+  "clientRequestId": zod.string().nullish(),
+  "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
+  "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
+  "driverRatingComment": zod.string().nullish().describe('Free-text feedback the passenger left with their rating, if any.'),
+  "driverRatingTags": zod.array(zod.string()).nullish(),
+  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']),
+  "fareAmount": zod.number().nullish(),
+  "farePolicyId": zod.number().nullish(),
+  "distanceKm": zod.number().nullish(),
+  "routeDurationSeconds": zod.number().nullish(),
+  "routePolyline": zod.string().nullish(),
+  "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
+  "cancelReason": zod.string().nullish(),
+  "cancelReasonCode": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish(),
+  "cancelledBy": zod.string().uuid().nullish(),
+  "matchedAt": zod.coerce.date().nullish(),
+  "offerExpiresAt": zod.coerce.date().nullish(),
+  "acceptedAt": zod.coerce.date().nullish(),
+  "arrivedAt": zod.coerce.date().nullish(),
+  "startedAt": zod.coerce.date().nullish(),
+  "completedAt": zod.coerce.date().nullish(),
+  "cancelledAt": zod.coerce.date().nullish(),
+  "createdAt": zod.coerce.date()
+}),
+  "myRating": zod.object({
+  "rating": zod.number(),
+  "comment": zod.string().nullish(),
+  "tags": zod.array(zod.string()).optional()
+}).nullish().describe('The calling user\'s own rating for this trip, if already given.'),
+  "passenger": zod.object({
+  "id": zod.string().uuid(),
+  "fullName": zod.string().nullish(),
+  "phone": zod.string().nullish(),
+  "avatarUrl": zod.string().nullish()
+}).nullish(),
+  "driver": zod.object({
+  "id": zod.string().uuid(),
+  "fullName": zod.string().nullish(),
+  "phone": zod.string().nullish(),
+  "avatarUrl": zod.string().nullish(),
+  "vehicleType": zod.string(),
+  "vehicleColor": zod.string().nullish(),
+  "plateNumber": zod.string().nullish(),
+  "rating": zod.number(),
+  "totalTrips": zod.number()
+}).nullish(),
+  "idempotentReplay": zod.boolean().optional()
+})
+
+
+/**
+ * @summary Trips and walk-ups active for more than 3 hours (admin only)
+ */
+export const ListStuckTripsResponse = zod.object({
+  "trips": zod.array(zod.object({
+  "id": zod.number(),
+  "status": zod.string(),
+  "passengerId": zod.string().uuid(),
+  "driverId": zod.string().uuid().nullable(),
+  "since": zod.coerce.date().describe('When the current stage of the trip began.')
+})),
+  "walkUps": zod.array(zod.object({
+  "id": zod.number(),
+  "status": zod.string(),
+  "driverId": zod.string().uuid(),
+  "since": zod.coerce.date()
+})),
+  "stuckAfterMinutes": zod.number()
+})
+
+
+/**
  * @summary List driver applications and review counts (admin only)
  */
 export const ListDriverApplicationsResponse = zod.object({
@@ -1240,6 +1559,7 @@ export const CreateTripResponse = zod.object({
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
   "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
   "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
   "clientRequestId": zod.string().nullish(),
@@ -1319,6 +1639,7 @@ export const ListTripsResponse = zod.object({
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
   "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
   "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
   "clientRequestId": zod.string().nullish(),
@@ -1460,6 +1781,7 @@ export const GetTripResponse = zod.object({
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
   "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
   "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
   "clientRequestId": zod.string().nullish(),
@@ -1548,6 +1870,7 @@ export const AcceptTripResponse = zod.object({
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
   "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
   "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
   "clientRequestId": zod.string().nullish(),
@@ -1627,6 +1950,7 @@ export const DeclineTripResponse = zod.object({
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
   "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
   "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
   "clientRequestId": zod.string().nullish(),
@@ -1702,6 +2026,7 @@ export const ArriveTripResponse = zod.object({
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
   "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
   "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
   "clientRequestId": zod.string().nullish(),
@@ -1784,6 +2109,7 @@ export const StartTripResponse = zod.object({
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
   "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
   "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
   "clientRequestId": zod.string().nullish(),
@@ -1859,6 +2185,7 @@ export const CompleteTripResponse = zod.object({
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
   "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
   "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
   "clientRequestId": zod.string().nullish(),
@@ -1943,6 +2270,7 @@ export const CancelTripResponse = zod.object({
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
   "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
   "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
   "clientRequestId": zod.string().nullish(),
@@ -3371,6 +3699,7 @@ export const GetAllTripsResponse = zod.object({
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
   "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
   "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
   "clientRequestId": zod.string().nullish(),
@@ -3415,13 +3744,16 @@ export const GetEarningsQueryParams = zod.object({
 export const GetEarningsResponse = zod.object({
   "earnings": zod.array(zod.object({
   "date": zod.coerce.date(),
-  "tripCount": zod.number(),
-  "totalEarnings": zod.number(),
-  "avgFare": zod.number()
+  "tripCount": zod.number().describe('Completed app trips plus completed walk-ups.'),
+  "totalEarnings": zod.number().describe('App trip fares plus walk-up fares.'),
+  "avgFare": zod.number(),
+  "walkUpCount": zod.number().describe('Completed walk-ups (included in tripCount).'),
+  "walkUpEarnings": zod.number().describe('Walk-up fares (included in totalEarnings).')
 })),
   "driverId": zod.string(),
   "startDate": zod.string(),
-  "endDate": zod.string()
+  "endDate": zod.string(),
+  "walkUpServiceLabel": zod.string().optional().describe('How reports name the walk-up source (\"C-Trike\/E-Trike (walk-up)\").')
 })
 
 

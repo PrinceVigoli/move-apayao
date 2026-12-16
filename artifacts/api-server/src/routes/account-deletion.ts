@@ -87,12 +87,14 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
       (exists(select 1 from trips where (passenger_id=${uid} or driver_id=${uid}) and status in ('requested','matched','accepted','arrived','in_progress','completing'))
        or exists(select 1 from fixed_loop_reservations where (passenger_id=${uid} or booked_by_id=${uid}) and status in ('confirmed','boarded'))
        or exists(select 1 from fixed_loop_runs r join loop_vehicles v on v.id=r.vehicle_id where v.driver_id=${uid} and r.status in ('boarding','on_route'))
+       or exists(select 1 from walk_up_trips where driver_id=${uid} and status='in_progress')
        or exists(select 1 from pending_top_ups where user_id=${uid} and status='pending')) as active,
       exists(select 1 from fare_wallets where user_id=${uid} and balance<>0) as balance,
       exists(select 1 from fixed_loop_services s join loop_vehicles v on v.id=s.vehicle_id where v.driver_id=${uid} and s.enabled) as assigned,
       ((select count(*) from trips where passenger_id=${uid} or driver_id=${uid})+
        (select count(*) from fixed_loop_reservations where passenger_id=${uid} or booked_by_id=${uid})+
        (select count(*) from fare_transactions where user_id=${uid})+
+       (select count(*) from walk_up_trips where driver_id=${uid})+
        (select count(*) from pending_top_ups where user_id=${uid})+
        (select count(*) from incident_reports where reporter_id=${uid})+
        (select count(*) from vehicle_driver_assignments where driver_id=${uid}))::int as history`);
@@ -114,6 +116,10 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
     // location points; the insert guard trigger blocks new ones afterwards.
     shiftEnded = await endDriverShift(tx,uid);
     await tx.execute(sql`delete from trike_terminal_queue where driver_id=${uid}`);
+    // Walk-ups stay for earnings and reports; their positions are location
+    // data and go like the location points. trip_offer_attempts hold no
+    // location or contact data and stay, pointing at the anonymised user.
+    await tx.execute(sql`update walk_up_trips set start_position=null,end_position=null where driver_id=${uid}`);
     await tx.execute(sql`update driver_profiles set license_number=null,plate_number=null,vehicle_color=null,review_reason=null,current_lat=null,current_lon=null,last_location_at=null,approval_status='revoked',updated_at=now() where user_id=${uid}`);
     await tx.execute(sql`update loop_vehicles set status='off_duty',current_lat=null,current_lon=null,updated_at=now() where driver_id=${uid}`);
     await tx.execute(sql`update vehicle_driver_assignments set unassigned_at=coalesce(unassigned_at,now()) where driver_id=${uid}`);

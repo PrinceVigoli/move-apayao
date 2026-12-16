@@ -78,6 +78,13 @@
       "when": 1797460827952,
       "tag": "0010_trike_terminals",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797462505002,
+      "tag": "0011_terminal_dispatch_walk_ups",
+      "breakpoints": true
     }
   ]
 }

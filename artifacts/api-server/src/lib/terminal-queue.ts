@@ -36,6 +36,38 @@ export const QUEUE_RULES: Record<TerminalQueueClass, QueueRules> = {
   ctrike: { keepPlaceOnMissedOffer: true, maxConsecutiveExpiredOffers: 3 },
 };
 
+export type QueueOfferOutcome =
+  | { action: "keep"; consecutiveExpired: number }
+  | { action: "leave"; reason: "offer_timeout" | "left"; consecutiveExpired: number };
+
+/**
+ * What a missed (expired) or declined ride offer does to the driver's open
+ * queue entry (C11). With the default rules the driver keeps their place
+ * either way (the trip itself excludes them, A3). Expiries in a row are
+ * counted; reaching `maxConsecutiveExpiredOffers` removes the driver with
+ * `offer_timeout`, so a phone left in a pocket cannot block a line. A decline
+ * is an answer: it does not count and it ends the run of expiries.
+ *
+ * A line with `keepPlaceOnMissedOffer: false` drops the driver on any missed
+ * (`offer_timeout`) or declined (`left`) offer.
+ */
+export function queueAfterOfferOutcome(
+  state: { consecutiveExpired: number },
+  outcome: "expired" | "declined",
+  rules: QueueRules,
+): QueueOfferOutcome {
+  if (outcome === "declined") {
+    return rules.keepPlaceOnMissedOffer
+      ? { action: "keep", consecutiveExpired: 0 }
+      : { action: "leave", reason: "left", consecutiveExpired: 0 };
+  }
+  const consecutiveExpired = state.consecutiveExpired + 1;
+  if (!rules.keepPlaceOnMissedOffer || consecutiveExpired >= rules.maxConsecutiveExpiredOffers) {
+    return { action: "leave", reason: "offer_timeout", consecutiveExpired };
+  }
+  return { action: "keep", consecutiveExpired };
+}
+
 export interface LatLon {
   lat: number;
   lon: number;

@@ -1092,6 +1092,222 @@ paths:
         "403":
           $ref: "#/components/responses/WrongServiceApp"
 
+  /drivers/walk-up-trips:
+    post:
+      operationId: startWalkUpTrip
+      tags: [terminals]
+      summary: Start a walk-up trip (trike drivers)
+      description: >
+        A passenger without the app boards the trike. The driver must be on
+        shift with no accepted ride and no open walk-up. A ride offer still
+        waiting is released to the next driver; an open queue entry closes
+        with `walk_up`. The driver is out of dispatch until the walk-up ends.
+        Idempotent on `clientRequestId`: a retry returns the stored walk-up
+        with 200.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MoveApp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartWalkUpTripBody"
+      responses:
+        "200":
+          description: Replay of an earlier start with the same clientRequestId
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WalkUpTripResponse"
+        "201":
+          description: Walk-up started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WalkUpTripResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WrongServiceApp"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /drivers/walk-up-trips/current:
+    get:
+      operationId: getCurrentWalkUpTrip
+      tags: [terminals]
+      summary: The driver's walk-up trip in progress, or null
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MoveApp"
+      responses:
+        "200":
+          description: Current walk-up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentWalkUpTripResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WrongServiceApp"
+
+  /drivers/walk-up-trips/{id}/complete:
+    post:
+      operationId: completeWalkUpTrip
+      tags: [terminals]
+      summary: Finish a walk-up trip with the cash fare collected
+      description: >
+        Records the end and the fare, measures the GPS distance from the
+        driver's location points during the trip, and returns the driver to
+        dispatch. A repeat call returns the stored walk-up with 200.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MoveApp"
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteWalkUpTripBody"
+      responses:
+        "200":
+          description: Walk-up completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WalkUpTripResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WrongServiceApp"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /drivers/walk-up-trips/{id}/cancel:
+    post:
+      operationId: cancelWalkUpTrip
+      tags: [terminals]
+      summary: Cancel a walk-up trip
+      description: Returns the driver to dispatch. A repeat call returns the stored walk-up with 200.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MoveApp"
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Walk-up cancelled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WalkUpTripResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WrongServiceApp"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/walk-up-trips/{id}/force-close:
+    post:
+      operationId: forceCloseWalkUpTrip
+      tags: [terminals]
+      summary: Force-close a stuck walk-up trip (admin only)
+      description: Audited as `walk_up.force_closed`. A completed outcome needs the fare.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ForceCloseWalkUpTripBody"
+      responses:
+        "200":
+          description: Walk-up closed (or already closed with that outcome)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WalkUpTripResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/trips/{id}/force-close:
+    post:
+      operationId: forceCloseTrip
+      tags: [trips]
+      summary: Force-close a stuck trip (admin only)
+      description: >
+        Ends a trip in any live status (requested through in_progress) as
+        completed or cancelled, for example when the driver's phone died
+        mid-trip. Audited as `trip.force_closed`. Repeating the same outcome
+        returns the stored trip.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ForceCloseTripBody"
+      responses:
+        "200":
+          description: Trip closed (or already closed with that outcome)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/trips/stuck:
+    get:
+      operationId: listStuckTrips
+      tags: [trips]
+      summary: Trips and walk-ups active for more than 3 hours (admin only)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Possibly stuck work, oldest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StuckWorkResponse"
+
   /admin/drivers/applications:
     get:
       operationId: listDriverApplications
@@ -1291,7 +1507,10 @@ paths:
               $ref: "#/components/schemas/DeclineTripBody"
       responses:
         "200":
-          description: Trip declined and re-queued
+          description: >
+            Offer released (the trip as released, `requested` with no driver).
+            The trip is offered to the next queued or nearest driver who has
+            not been offered it yet. The driver keeps their terminal queue place.
           content:
             application/json:
               schema:
@@ -4102,6 +4321,191 @@ components:
           type: boolean
       required: [left]
 
+    WalkUpTripStatus:
+      type: string
+      enum: [in_progress, completed, cancelled]
+
+    WalkUpTrip:
+      type: object
+      description: >
+        A trip with a passenger who has no app, recorded by the trike driver.
+        Counts in earnings and reports as its own source,
+        "C-Trike/E-Trike (walk-up)". No fare breakdown.
+      properties:
+        id:
+          type: integer
+        driverId:
+          type: string
+          format: uuid
+        terminalId:
+          type: integer
+          nullable: true
+          description: The terminal the driver was queued at or standing in, if any.
+        serviceClass:
+          type: string
+          enum: [ctrike, etrike]
+        passengerCount:
+          type: integer
+          minimum: 1
+          maximum: 6
+        status:
+          $ref: "#/components/schemas/WalkUpTripStatus"
+        startedAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: string
+          format: date-time
+          nullable: true
+        startLat:
+          type: number
+          nullable: true
+        startLon:
+          type: number
+          nullable: true
+        endLat:
+          type: number
+          nullable: true
+        endLon:
+          type: number
+          nullable: true
+        distanceM:
+          type: integer
+          nullable: true
+          description: GPS distance from the driver's location points during the trip.
+        distanceSource:
+          type: string
+          enum: [gps, gps_partial, no_gps]
+          nullable: true
+        fare:
+          type: number
+          nullable: true
+          description: Cash fare entered by the driver at completion (PHP).
+      required:
+        [id, driverId, terminalId, serviceClass, passengerCount, status, startedAt, endedAt,
+         startLat, startLon, endLat, endLon, distanceM, distanceSource, fare]
+
+    WalkUpTripResponse:
+      type: object
+      properties:
+        walkUp:
+          $ref: "#/components/schemas/WalkUpTrip"
+        idempotentReplay:
+          type: boolean
+      required: [walkUp]
+
+    CurrentWalkUpTripResponse:
+      type: object
+      properties:
+        walkUp:
+          allOf:
+            - $ref: "#/components/schemas/WalkUpTrip"
+          nullable: true
+      required: [walkUp]
+
+    StartWalkUpTripBody:
+      type: object
+      properties:
+        passengerCount:
+          type: integer
+          minimum: 1
+          maximum: 6
+        clientRequestId:
+          type: string
+          minLength: 8
+          maxLength: 120
+          description: Made when the driver taps "Walk-up trip"; reused on every retry.
+      required: [passengerCount, clientRequestId]
+
+    CompleteWalkUpTripBody:
+      type: object
+      properties:
+        fare:
+          type: number
+          minimum: 0
+          maximum: 10000
+          description: Cash fare collected (PHP), rounded to centavos.
+      required: [fare]
+
+    ForceCloseWalkUpTripBody:
+      type: object
+      properties:
+        outcome:
+          type: string
+          enum: [completed, cancelled]
+        reason:
+          type: string
+          minLength: 5
+          maxLength: 300
+        fare:
+          type: number
+          minimum: 0
+          maximum: 10000
+          description: Required when the outcome is completed.
+      required: [outcome, reason]
+
+    ForceCloseTripBody:
+      type: object
+      properties:
+        outcome:
+          type: string
+          enum: [completed, cancelled]
+        reason:
+          type: string
+          minLength: 5
+          maxLength: 300
+      required: [outcome, reason]
+
+    StuckTrip:
+      type: object
+      properties:
+        id:
+          type: integer
+        status:
+          type: string
+        passengerId:
+          type: string
+          format: uuid
+        driverId:
+          type: string
+          format: uuid
+          nullable: true
+        since:
+          type: string
+          format: date-time
+          description: When the current stage of the trip began.
+      required: [id, status, passengerId, driverId, since]
+
+    StuckWalkUp:
+      type: object
+      properties:
+        id:
+          type: integer
+        status:
+          type: string
+        driverId:
+          type: string
+          format: uuid
+        since:
+          type: string
+          format: date-time
+      required: [id, status, driverId, since]
+
+    StuckWorkResponse:
+      type: object
+      properties:
+        trips:
+          type: array
+          items:
+            $ref: "#/components/schemas/StuckTrip"
+        walkUps:
+          type: array
+          items:
+            $ref: "#/components/schemas/StuckWalkUp"
+        stuckAfterMinutes:
+          type: integer
+      required: [trips, walkUps, stuckAfterMinutes]
+
     DriverApplication:
       type: object
       properties:
@@ -4460,6 +4864,13 @@ components:
           enum: [ejeep, ctrike, etrike]
           nullable: true
           description: Service class of the currently assigned driver, if any.
+        terminalId:
+          type: integer
+          nullable: true
+          description: >
+            Set when the pickup lies inside an open trike terminal's radius
+            (terminal mode). Offers go to that terminal's queue first, with a
+            20 s offer TTL, then fall back to nearest-driver matching (30 s).
         travelledKm:
           type: number
           nullable: true
@@ -6140,11 +6551,19 @@ components:
           format: date
         tripCount:
           type: integer
+          description: Completed app trips plus completed walk-ups.
         totalEarnings:
           type: number
+          description: App trip fares plus walk-up fares.
         avgFare:
           type: number
-      required: [date, tripCount, totalEarnings, avgFare]
+        walkUpCount:
+          type: integer
+          description: Completed walk-ups (included in tripCount).
+        walkUpEarnings:
+          type: number
+          description: Walk-up fares (included in totalEarnings).
+      required: [date, tripCount, totalEarnings, avgFare, walkUpCount, walkUpEarnings]
 
     EarningsResponse:
       type: object
@@ -6159,6 +6578,9 @@ components:
           type: string
         endDate:
           type: string
+        walkUpServiceLabel:
+          type: string
+          description: How reports name the walk-up source ("C-Trike/E-Trike (walk-up)").
       required: [earnings, driverId, startDate, endDate]
 
     # ── Weather ──────────────────────────────────────────────────────────────

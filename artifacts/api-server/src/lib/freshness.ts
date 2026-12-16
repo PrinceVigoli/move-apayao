@@ -29,3 +29,10 @@ export const QUEUE_STALE_DROP_MS = DISPATCH_LOCATION_FRESH_MS;
  * rule) when it was captured less than this long ago.
  */
 export const LIVE_POSITION_MAX_AGE_MS = 2 * 60_000;
+
+/**
+ * An active trip or open walk-up older than this is listed for admins as
+ * possibly stuck (D3), so it can be force-closed. Nothing closes it
+ * automatically (rule 13).
+ */
+export const STUCK_ACTIVE_WORK_MS = 3 * 60 * 60_000;

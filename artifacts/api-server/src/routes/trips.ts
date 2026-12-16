@@ -1,11 +1,12 @@
 import { Router, type IRouter } from "express";
-import { eq, and, desc, inArray, sql, getTableColumns, gt, isNull, or } from "drizzle-orm";
+import { eq, and, desc, inArray, sql, getTableColumns, gt, isNull, lt, or } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
   tripsTable,
   tripRatingsTable,
   driverProfilesTable,
   usersTable,
+  auditLogsTable,
   type Trip,
 } from "@workspace/db";
 import {
@@ -15,12 +16,24 @@ import {
   type AuthenticatedRequest,
 } from "../middlewares/auth";
 import { publishTripUpdate } from "../lib/redis";
-import { matchDriverForTrip, type MatchResult } from "../lib/matching";
-import { REQUESTED_CLASSES, type RequestedClass } from "../lib/service-class";
+import { REQUESTED_CLASSES } from "../lib/service-class";
 import { requireDriverApp } from "../lib/app-variant";
-import { markDriverAvailable, markDriverUnavailable } from "../lib/driver-availability";
+import { markDriverAvailable } from "../lib/driver-availability";
 import { withDriverLock } from "../lib/driver-lock";
 import { clearQueueOutMarks, closeOpenQueueEntry } from "../lib/terminal-queue-db";
+import {
+  OFFER_TTL_MS,
+  dispatchTrip,
+  findTerminalForPickup,
+  markOfferAccepted,
+  offerModeFor,
+  rematchTrip,
+} from "../lib/dispatch";
+import { CANCELLABLE, FORCE_CLOSABLE, PASSENGER_ACTIVE, forceCloseAllowed } from "../lib/trip-status";
+import { uniqueConstraint } from "../lib/pg-errors";
+import { walkUpTripsTable } from "@workspace/db";
+import { WALK_UP_OPEN } from "../lib/walk-up";
+import { STUCK_ACTIVE_WORK_MS } from "../lib/freshness";
 import { logger } from "../lib/logger";
 import { recordTripDistance } from "../lib/trail-distance-db";
 import { sendPushToUser } from "../lib/push";
@@ -47,8 +60,6 @@ const router: IRouter = Router();
 // party means more fuel/wear/time loading, so each seat beyond the first
 // adds a modest flat fee. Adjust this if your actual fare policy differs —
 // it's a simple default, not something derived from real pricing data.
-const OFFER_TTL_MS = 30_000;
-
 function estimateFare(
   distanceKm: number,
   passengerCount: number,
@@ -112,33 +123,12 @@ async function getTripParticipants(trip: Trip) {
   };
 }
 
-// Postgres unique_violation. Used to detect the (extremely unlikely, given
-// the atomic Redis claim above) case where the DB's partial unique index on
-// active trips-per-driver is what ends up catching a double-booking.
-function isUniqueViolation(err: unknown): boolean {
-  if (typeof err !== "object" || err === null) return false;
-  const value = err as { code?: string; cause?: { code?: string } };
-  return value.code === "23505" || value.cause?.code === "23505";
-}
-
-function uniqueConstraint(err: unknown): string | undefined {
-  if (typeof err !== "object" || err === null) return undefined;
-  const value = err as { constraint?: string; cause?: { constraint?: string } };
-  return value.constraint ?? value.cause?.constraint;
-}
-
-async function safeMatchDriverForTrip(
-  lat: number,
-  lon: number,
-  passengerCount: number,
-  radiusKm: number,
-  excludeDriverId?: string,
-  requested: RequestedClass = "any",
-): Promise<MatchResult | null> {
+/** The open terminal around the pickup, or null; never fails a booking. */
+async function safeFindTerminalForPickup(lat: number, lon: number): Promise<number | null> {
   try {
-    return await matchDriverForTrip(lat, lon, passengerCount, radiusKm, excludeDriverId, requested);
+    return await findTerminalForPickup(lat, lon);
   } catch (err) {
-    logger.warn({ err }, "Driver matching failed (non-fatal)");
+    logger.warn({ err }, "Terminal lookup failed (non-fatal); booking dispatches without terminal mode");
     return null;
   }
 }
@@ -262,7 +252,7 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
     .where(
       and(
         eq(tripsTable.passengerId, authReq.user.id),
-        inArray(tripsTable.status, ["requested", "matched", "accepted", "arrived", "in_progress"]),
+        inArray(tripsTable.status, [...PASSENGER_ACTIVE]),
       ),
     )
     .limit(1);
@@ -293,21 +283,11 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
   const farePolicy = await getActiveFarePolicy();
   const fareAmount = estimateFare(distanceKm, body.passengerCount, farePolicy);
 
-  const initialMatch = await safeMatchDriverForTrip(
-    body.pickupLat,
-    body.pickupLon,
-    body.passengerCount,
-    10,
-    undefined,
-    body.vehicleClass,
-  );
-  let claimedDriverId = initialMatch?.driverId ?? null;
-  let claimedVehicleClass: string | null = initialMatch?.serviceClass ?? null;
-  let claimedVehicleId = claimedDriverId
-    ? await getAssignedVehicleId(claimedDriverId)
-    : null;
+  // Terminal mode (Part 11): a pickup inside an open terminal's radius offers
+  // the trip to that terminal's queue first.
+  const terminalId = await safeFindTerminalForPickup(body.pickupLat, body.pickupLon);
 
-  const baseTripValues = {
+  const tripValues = {
     passengerId: authReq.user.id,
     pickupLat: body.pickupLat,
     pickupLon: body.pickupLon,
@@ -325,26 +305,20 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
     routeDurationSeconds: drivingRoute.durationSeconds,
     routePolyline: drivingRoute.encodedPolyline,
     distanceSource: drivingRoute.source,
+    terminalId,
   };
 
+  // The trip is created `requested`; the offer to a driver is a separate
+  // match commit under that driver's lock (lib/dispatch.ts, A1).
   let trip: Trip;
   try {
     [trip] = await db
       .insert(tripsTable)
-      .values({
-        ...baseTripValues,
-        status: claimedDriverId ? "matched" : "requested",
-        driverId: claimedDriverId,
-        vehicleId: claimedVehicleId,
-        vehicleClass: claimedVehicleClass,
-        matchedAt: claimedDriverId ? new Date() : null,
-        offerExpiresAt: claimedDriverId ? new Date(Date.now() + OFFER_TTL_MS) : null,
-      })
+      .values({ ...tripValues, status: "requested" })
       .returning();
   } catch (err) {
     const constraint = uniqueConstraint(err);
     if (constraint === "trips_client_request_id_unique_idx") {
-      if (claimedDriverId) await markDriverAvailable(claimedDriverId);
       const [existing] = await db
         .select()
         .from(tripsTable)
@@ -357,68 +331,25 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
       throw err;
     }
     if (constraint === "trips_active_passenger_unique_idx") {
-      if (claimedDriverId) await markDriverAvailable(claimedDriverId);
       const [existing] = await db
         .select({ id: tripsTable.id })
         .from(tripsTable)
         .where(
           and(
             eq(tripsTable.passengerId, authReq.user.id),
-            inArray(tripsTable.status, ["requested", "matched", "accepted", "arrived", "in_progress"]),
+            inArray(tripsTable.status, [...PASSENGER_ACTIVE]),
           ),
         )
         .limit(1);
       res.status(409).json({ error: "You already have an active booking", activeTripId: existing?.id });
       return;
     }
-    if (
-      claimedDriverId &&
-      isUniqueViolation(err) &&
-      constraint === "trips_active_driver_unique_idx"
-    ) {
-      // The atomic Redis claim above should make this unreachable in
-      // practice — but if it's ever wrong (e.g. the DB row was already in
-      // an active state some other way), the DB constraint is the last
-      // line of defense. Hand the driver back and create an unmatched
-      // trip instead of failing the passenger's request outright.
-      logger.warn(
-        { err, claimedDriverId },
-        "Active-trip unique constraint hit at creation — falling back to unmatched trip",
-      );
-      await markDriverAvailable(claimedDriverId);
-      claimedDriverId = null;
-      claimedVehicleId = null;
-      claimedVehicleClass = null;
-      [trip] = await db
-        .insert(tripsTable)
-        .values({
-          ...baseTripValues,
-          status: "requested",
-          driverId: null,
-          vehicleId: null,
-          vehicleClass: null,
-          matchedAt: null,
-          offerExpiresAt: null,
-        })
-        .returning();
-    } else {
-      if (claimedDriverId) await markDriverAvailable(claimedDriverId);
-      throw err;
-    }
+    throw err;
   }
 
-  if (claimedDriverId) {
-    // DB isAvailable flip for consistency (the Redis geo index was already
-    // atomically claimed above — this just keeps the driver's own profile
-    // state, and any UI reading it, in sync with that).
-    await markDriverUnavailable(claimedDriverId);
-    await safePublishTripUpdate(trip.id, { event: "matched", trip, driverId: claimedDriverId });
-    void sendPushToUser(claimedDriverId, {
-      title: "New ride request",
-      body: `${body.pickupAddress ?? "Pickup"} → ${body.dropoffAddress ?? "Destination"}`,
-      data: { type: "trip_offer", tripId: trip.id },
-    });
-  }
+  // Terminal queue first, then nearest drivers. No driver yet is fine: the
+  // trip stays `requested` and the sweeper keeps trying.
+  trip = (await dispatchTrip(trip.id)) ?? trip;
 
   res.status(201).json({
     trip: {
@@ -596,9 +527,15 @@ router.post(
         )
         .returning();
       if (!trip) return { trip: undefined, leftQueue: null };
-      // An ordinary booking claimed a queued driver (C12): reason `trip`.
-      // Task 24's terminal-mode offers close with `accepted` instead.
-      const closed = await closeOpenQueueEntry(trx, authReq.user.id, "trip");
+      // A terminal-queue offer closes the entry with `accepted`; an ordinary
+      // (nearest-driver) booking that claimed a queued driver with `trip` (C12).
+      const mode = await offerModeFor(trx, tripId, authReq.user.id);
+      await markOfferAccepted(trx, tripId, authReq.user.id);
+      const closed = await closeOpenQueueEntry(
+        trx,
+        authReq.user.id,
+        mode === "terminal" ? "accepted" : "trip",
+      );
       return { trip, leftQueue: closed };
     });
 
@@ -643,109 +580,19 @@ router.post(
       return;
     }
 
-    // Still need to read the trip first here (to know the pickup point for
-    // re-matching), but the actual state transition below is guarded by the
-    // same atomic conditional-update pattern as accept/complete.
-    const [trip] = await db.select().from(tripsTable).where(eq(tripsTable.id, tripId));
-    if (!trip || trip.driverId !== authReq.user.id || trip.status !== "matched") {
-      res.status(400).json({ error: "Trip not available to decline" });
-      return;
-    }
-
-    const nextMatch = await safeMatchDriverForTrip(
-      trip.pickupLat,
-      trip.pickupLon,
-      trip.passengerCount,
-      10,
-      authReq.user.id,
-      trip.requestedClass as RequestedClass,
+    // The same release-and-rematch path as sweeper expiry (A2): conditional
+    // release under the driver lock, the attempt recorded so this driver is
+    // never offered the trip again (A3), the queue place kept (C11). The
+    // next offer goes out after commit.
+    const rematch = await db.transaction((trx) =>
+      rematchTrip(trx, tripId, authReq.user.id, "declined"),
     );
-    let nextDriverId = nextMatch?.driverId ?? null;
-    let nextVehicleClass: string | null = nextMatch?.serviceClass ?? null;
-    let nextVehicleId = nextDriverId ? await getAssignedVehicleId(nextDriverId) : null;
-
-    let updated: Trip | undefined;
-    try {
-      [updated] = await db
-        .update(tripsTable)
-        .set({
-          status: nextDriverId ? "matched" : "requested",
-          driverId: nextDriverId,
-          vehicleId: nextVehicleId,
-          vehicleClass: nextVehicleClass,
-          matchedAt: nextDriverId ? new Date() : null,
-          offerExpiresAt: nextDriverId ? new Date(Date.now() + OFFER_TTL_MS) : null,
-        })
-        .where(
-          and(
-            eq(tripsTable.id, tripId),
-            eq(tripsTable.driverId, authReq.user.id),
-            eq(tripsTable.status, "matched"),
-          ),
-        )
-        .returning();
-    } catch (err) {
-      if (
-        nextDriverId &&
-        isUniqueViolation(err) &&
-        uniqueConstraint(err) === "trips_active_driver_unique_idx"
-      ) {
-        logger.warn(
-          { err, tripId, nextDriverId },
-          "Active-trip unique constraint hit at decline rematch — falling back to unmatched trip",
-        );
-        await markDriverAvailable(nextDriverId);
-        nextDriverId = null;
-        nextVehicleId = null;
-        nextVehicleClass = null;
-        [updated] = await db
-          .update(tripsTable)
-          .set({
-            status: "requested",
-            driverId: null,
-            vehicleId: null,
-            vehicleClass: null,
-            matchedAt: null,
-            offerExpiresAt: null,
-          })
-          .where(
-            and(
-              eq(tripsTable.id, tripId),
-              eq(tripsTable.driverId, authReq.user.id),
-              eq(tripsTable.status, "matched"),
-            ),
-          )
-          .returning();
-      } else {
-        if (nextDriverId) await markDriverAvailable(nextDriverId);
-        throw err;
-      }
-    }
-
-    if (!updated) {
-      if (nextDriverId) await markDriverAvailable(nextDriverId);
+    if (!rematch) {
       res.status(400).json({ error: "Trip not available to decline" });
       return;
     }
-
-    // The declining driver is free again; whoever (if anyone) was just
-    // claimed above takes over as unavailable.
-    await markDriverAvailable(authReq.user.id);
-    if (nextDriverId) {
-      await markDriverUnavailable(nextDriverId);
-      void sendPushToUser(nextDriverId, {
-        title: "New ride request",
-        body: `${trip.pickupAddress ?? "Pickup"} → ${trip.dropoffAddress ?? "Destination"}`,
-        data: { type: "trip_offer", tripId },
-      });
-    }
-
-    await safePublishTripUpdate(tripId, {
-      event: "declined",
-      trip: updated,
-      reason: parsed.data.reason,
-    });
-    res.json({ trip: updated });
+    await rematch.after({ reason: parsed.data.reason });
+    res.json({ trip: rematch.released });
   },
 );
 
@@ -1066,7 +913,7 @@ router.post("/trips/:id/cancel", requireAuth, async (req, res): Promise<void> =>
     .where(
       and(
         eq(tripsTable.id, tripId),
-        inArray(tripsTable.status, ["requested", "matched", "accepted", "arrived"]),
+        inArray(tripsTable.status, [...CANCELLABLE]),
       ),
     )
     .returning();
@@ -1200,5 +1047,144 @@ router.post("/trips/:id/rate", requireAuth, async (req, res): Promise<void> => {
 
   res.status(201).json({ rating });
 });
+
+/* ------------------------------------------------------------------ */
+/* Admin: stuck trips (race review D3)                                 */
+/* ------------------------------------------------------------------ */
+
+export const ForceCloseBody = z.object({
+  outcome: z.enum(["completed", "cancelled"]),
+  reason: z.string().trim().min(5).max(300),
+});
+
+/**
+ * POST /api/admin/trips/:id/force-close
+ *
+ * Ends a trip stuck in a live status (a dead phone mid-trip blocks both the
+ * driver and the passenger through the active-trip indexes). A conditional
+ * update on the live statuses, under the driver lock, audited. A replay of
+ * the same outcome returns the stored trip (rule 1).
+ */
+router.post(
+  "/admin/trips/:id/force-close",
+  requireAuth,
+  requireRole("admin"),
+  async (req, res): Promise<void> => {
+    const authReq = req as AuthenticatedRequest;
+    const tripId = parseIdParam(req.params.id);
+    const parsed = ForceCloseBody.safeParse(req.body);
+    if (tripId === null || !parsed.success) {
+      res.status(400).json({ error: "Choose an outcome and give a reason (5–300 characters)." });
+      return;
+    }
+    const { outcome, reason } = parsed.data;
+
+    const [current] = await db.select().from(tripsTable).where(eq(tripsTable.id, tripId)).limit(1);
+    if (!current) {
+      res.status(404).json({ error: "Trip not found" });
+      return;
+    }
+    if (!forceCloseAllowed(current.status)) {
+      if (current.status === outcome) {
+        res.json({ trip: current, idempotentReplay: true });
+        return;
+      }
+      res.status(409).json({ error: "Trip is already finished" });
+      return;
+    }
+
+    const now = new Date();
+    const closed = await db.transaction(async (trx) => {
+      // Driver lock first (rule 4); the update re-checks the driver it locked.
+      if (current.driverId) await withDriverLock(trx, current.driverId);
+      const [trip] = await trx
+        .update(tripsTable)
+        .set(
+          outcome === "completed"
+            ? { status: "completed", completedAt: now, offerExpiresAt: null }
+            : {
+                status: "cancelled",
+                cancelledAt: now,
+                cancelReason: `admin_force_close: ${reason}`,
+                cancelReasonCode: "admin_force_close",
+                cancelDetails: reason,
+                cancelledBy: authReq.user.id,
+                offerExpiresAt: null,
+              },
+        )
+        .where(
+          and(
+            eq(tripsTable.id, tripId),
+            inArray(tripsTable.status, [...FORCE_CLOSABLE]),
+            current.driverId ? eq(tripsTable.driverId, current.driverId) : isNull(tripsTable.driverId),
+          ),
+        )
+        .returning();
+      if (!trip) return null;
+      await trx.insert(auditLogsTable).values({
+        actorUserId: authReq.user.id,
+        action: "trip.force_closed",
+        targetUserId: trip.driverId ?? trip.passengerId,
+        metadata: { tripId, from: current.status, outcome, reason },
+      });
+      return trip;
+    });
+
+    if (!closed) {
+      const [latest] = await db.select().from(tripsTable).where(eq(tripsTable.id, tripId)).limit(1);
+      if (latest?.status === outcome) {
+        res.json({ trip: latest, idempotentReplay: true });
+        return;
+      }
+      res.status(409).json({ error: "Trip changed while closing it. Reload and try again." });
+      return;
+    }
+
+    if (closed.driverId) await markDriverAvailable(closed.driverId);
+    if (outcome === "completed" && closed.startedAt) void recordTripDistance(tripId);
+    await safePublishTripUpdate(tripId, { event: outcome, trip: closed, forceClosed: true });
+    res.json({ trip: closed });
+  },
+);
+
+/**
+ * GET /api/admin/trips/stuck
+ *
+ * Trips in a live status and walk-ups in progress whose work began more than
+ * STUCK_ACTIVE_WORK_MS ago, oldest first, for the dashboard's force-close list.
+ */
+router.get(
+  "/admin/trips/stuck",
+  requireAuth,
+  requireRole("admin"),
+  async (_req, res): Promise<void> => {
+    const cutoff = new Date(Date.now() - STUCK_ACTIVE_WORK_MS);
+    const since = sql<Date>`coalesce(${tripsTable.startedAt}, ${tripsTable.arrivedAt}, ${tripsTable.acceptedAt}, ${tripsTable.matchedAt}, ${tripsTable.createdAt})`;
+    const trips = await db
+      .select({
+        id: tripsTable.id,
+        status: tripsTable.status,
+        passengerId: tripsTable.passengerId,
+        driverId: tripsTable.driverId,
+        since: since.mapWith(tripsTable.createdAt),
+      })
+      .from(tripsTable)
+      .where(and(inArray(tripsTable.status, [...FORCE_CLOSABLE]), lt(since, cutoff)))
+      .orderBy(since)
+      .limit(200);
+    const walkUps = await db
+      .select({
+        id: walkUpTripsTable.id,
+        status: walkUpTripsTable.status,
+        driverId: walkUpTripsTable.driverId,
+        since: walkUpTripsTable.startedAt,
+      })
+      .from(walkUpTripsTable)
+      .where(and(inArray(walkUpTripsTable.status, [...WALK_UP_OPEN]), lt(walkUpTripsTable.startedAt, cutoff)))
+      .orderBy(walkUpTripsTable.startedAt)
+      .limit(200);
+    res.json({ trips, walkUps, stuckAfterMinutes: STUCK_ACTIVE_WORK_MS / 60_000 });
+  },
+);
 
 export default router;

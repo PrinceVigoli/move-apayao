@@ -16,3 +16,4 @@ export * from "./notifications";
 export * from "./vehicles";
 export * from "./charging-stations";
 export * from "./trike-terminals";
+export * from "./walk-up-trips";

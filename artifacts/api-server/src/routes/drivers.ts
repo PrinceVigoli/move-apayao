@@ -36,6 +36,7 @@ import {
 import { LIVE_POSITION_MAX_AGE_MS } from "../lib/freshness";
 import { DRIVER_BUSY_TRIP_STATUSES, getEligibleDriverProfiles } from "../lib/driver-eligibility";
 import { RUN_ACTIVE } from "../lib/run-status";
+import { CAPTURE as TRIP_CAPTURE, DRIVER_ACTIVE } from "../lib/trip-status";
 import { REQUESTED_CLASSES, SERVICE_CLASSES, allowedClassesFor, type ServiceClass } from "../lib/service-class";
 import { logger } from "../lib/logger";
 import {
@@ -127,7 +128,7 @@ async function loadCaptureTrips(driverId: string, from: Date, to: Date) {
         eq(tripsTable.driverId, driverId),
         // Cancelled trips never count; they have no completed_at and would
         // otherwise look active forever.
-        inArray(tripsTable.status, ["accepted", "arrived", "in_progress", "completed"]),
+        inArray(tripsTable.status, [...TRIP_CAPTURE]),
         sql`${windowStart} is not null`,
         sql`${windowStart} <= ${to}`,
         or(isNull(tripsTable.completedAt), gte(tripsTable.completedAt, from)),
@@ -670,7 +671,7 @@ router.patch(
           .where(
             and(
               eq(tripsTable.driverId, userId),
-              inArray(tripsTable.status, ["matched", "accepted", "arrived", "in_progress"]),
+              inArray(tripsTable.status, [...DRIVER_ACTIVE]),
             ),
           )
           .limit(1);
@@ -974,7 +975,7 @@ router.get(
         tripsTable,
         and(
           eq(tripsTable.driverId, driverProfilesTable.userId),
-          inArray(tripsTable.status, ["matched", "accepted", "arrived", "in_progress"]),
+          inArray(tripsTable.status, [...DRIVER_ACTIVE]),
         ),
       )
       .where(

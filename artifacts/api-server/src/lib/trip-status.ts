@@ -1,0 +1,56 @@
+/**
+ * The one home for trip status sets (race review C1, rule 2). Inline status
+ * arrays are not allowed elsewhere. A pure test ties DRIVER_ACTIVE and
+ * PASSENGER_ACTIVE to the predicates of the partial unique indexes
+ * `trips_active_driver_unique_idx` and `trips_active_passenger_unique_idx`.
+ *
+ * `completing` is a transient claim lock that the complete transaction sets
+ * and replaces with `completed` before it commits. It is never committed, so
+ * it is in no set.
+ */
+
+export const TRIP_STATUSES = [
+  "requested",
+  "matched",
+  "accepted",
+  "arrived",
+  "in_progress",
+  "completing",
+  "completed",
+  "cancelled",
+] as const;
+export type TripStatus = (typeof TRIP_STATUSES)[number];
+
+/** The driver is busy: one per driver (trips_active_driver_unique_idx). */
+export const DRIVER_ACTIVE = ["matched", "accepted", "arrived", "in_progress"] as const satisfies readonly TripStatus[];
+
+/** The passenger has a live booking: one per passenger (trips_active_passenger_unique_idx). */
+export const PASSENGER_ACTIVE = [
+  "requested",
+  "matched",
+  "accepted",
+  "arrived",
+  "in_progress",
+] as const satisfies readonly TripStatus[];
+
+/** A participant may cancel; never once the ride is in progress. */
+export const CANCELLABLE = ["requested", "matched", "accepted", "arrived"] as const satisfies readonly TripStatus[];
+
+/** A share link may be created only once a driver accepted (C1 overrides Part 21). */
+export const SHAREABLE = ["accepted", "arrived", "in_progress"] as const satisfies readonly TripStatus[];
+
+/** The driver's live position is visible to the passenger / share page. */
+export const POSITION_VISIBLE = ["accepted", "arrived", "in_progress"] as const satisfies readonly TripStatus[];
+
+/** Location points captured while the driver works the trip (the GPS km window). */
+export const CAPTURE = ["accepted", "arrived", "in_progress", "completed"] as const satisfies readonly TripStatus[];
+
+/** Finished: nothing changes a trip in one of these. */
+export const TERMINAL = ["completed", "cancelled"] as const satisfies readonly TripStatus[];
+
+/** An admin may force-close a stuck trip in any live status (D3). */
+export const FORCE_CLOSABLE = PASSENGER_ACTIVE;
+
+export function forceCloseAllowed(status: string): boolean {
+  return (FORCE_CLOSABLE as readonly string[]).includes(status);
+}

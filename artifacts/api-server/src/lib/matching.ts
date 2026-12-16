@@ -63,19 +63,23 @@ export function pickCandidate(
   return order;
 }
 
-export async function matchDriverForTrip(
+/**
+ * Eligible nearest drivers for a pickup, nearest first, WITHOUT claiming any
+ * of them. `excluded` drivers (already offered this trip, A3) are skipped.
+ * Callers claim with `claimDriver` and then commit under the driver lock
+ * (lib/dispatch.ts).
+ */
+export async function findNearestCandidates(
   lat: number,
   lon: number,
   passengerCount: number,
-  radiusKm = 10,
-  excludeDriverId?: string,
+  radiusKm: number,
+  excluded: ReadonlySet<string>,
   requested: RequestedClass = "any",
-): Promise<MatchResult | null> {
+): Promise<MatchResult[]> {
   const candidates = await findNearestDrivers(lat, lon, radiusKm, CANDIDATE_FETCH_COUNT);
-  if (candidates.length === 0) return null;
-
-  const relevant = candidates.filter((c) => c.driverId !== excludeDriverId);
-  if (relevant.length === 0) return null;
+  const relevant = candidates.filter((c) => !excluded.has(c.driverId));
+  if (relevant.length === 0) return [];
 
   // Redis is a disposable spatial accelerator, not an authorization source.
   // Revalidate every candidate against PostgreSQL before attempting a claim,
@@ -102,20 +106,27 @@ export async function matchDriverForTrip(
 
   const profileByDriver = new Map(profiles.map((p) => [p.userId, p]));
   const distanceByDriver = new Map(relevant.map((c) => [c.driverId, c.distanceKm]));
-  const claimOrder = pickCandidate(relevant, profiles, passengerCount, allowed);
+  return pickCandidate(relevant, profiles, passengerCount, allowed).map((driverId) => ({
+    driverId,
+    distanceKm: distanceByDriver.get(driverId) ?? 0,
+    serviceClass: profileByDriver.get(driverId)!.serviceClass,
+  }));
+}
 
-  for (const driverId of claimOrder) {
-    const claimed = await claimDriver(driverId);
-    if (claimed) {
-      return {
-        driverId,
-        distanceKm: distanceByDriver.get(driverId) ?? 0,
-        serviceClass: profileByDriver.get(driverId)!.serviceClass,
-      };
-    }
+export async function matchDriverForTrip(
+  lat: number,
+  lon: number,
+  passengerCount: number,
+  radiusKm = 10,
+  excludeDriverId?: string,
+  requested: RequestedClass = "any",
+): Promise<MatchResult | null> {
+  const excluded = new Set(excludeDriverId ? [excludeDriverId] : []);
+  const claimOrder = await findNearestCandidates(lat, lon, passengerCount, radiusKm, excluded, requested);
+  for (const candidate of claimOrder) {
+    if (await claimDriver(candidate.driverId)) return candidate;
     // Someone else claimed them between our read and this write — try the
     // next-nearest qualifying candidate.
   }
-
   return null;
 }

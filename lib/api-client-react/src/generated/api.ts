@@ -36,6 +36,7 @@ import type {
   ChargingStationInput,
   ChargingStationUpdate,
   CheckInFixedLoopReservationBody,
+  CompleteWalkUpTripBody,
   ConflictResponse,
   ControlFixedLoopRunBody,
   CreateAccountDeletionBody,
@@ -49,6 +50,7 @@ import type {
   CreateLoopRouteBody,
   CreateSubscriptionBody,
   CreateTripBody,
+  CurrentWalkUpTripResponse,
   DailyAnalyticsResponse,
   DeactivateAccountBody,
   DeclineTripBody,
@@ -79,6 +81,8 @@ import type {
   FixedLoopRunsResponse,
   FixedLoopServiceResponse,
   FleetVehicleListResponse,
+  ForceCloseTripBody,
+  ForceCloseWalkUpTripBody,
   ForgotPasswordBody,
   GenerateGisCandidatesBody,
   GenerateGisCandidatesResponse,
@@ -160,7 +164,9 @@ import type {
   SessionTokens,
   StartFixedLoopPickupSharing201,
   StartTripBody,
+  StartWalkUpTripBody,
   StopFixedLoopPickupSharingBody,
+  StuckWorkResponse,
   SubscriptionResponse,
   TapBody,
   TapResponse,
@@ -187,6 +193,7 @@ import type {
   UpdateProfileBody,
   UpdateProfileResponse,
   UpdateSubscriptionBody,
+  WalkUpTripResponse,
   WalletResponse,
   WeatherResponse,
   WrongServiceAppResponse
@@ -3251,6 +3258,518 @@ export const useLeaveTerminalQueue = <TError = ErrorType<UnauthorizedResponse | 
       > => {
       return useMutation(getLeaveTerminalQueueMutationOptions(options));
     }
+
+export const getStartWalkUpTripUrl = () => {
+
+
+
+
+  return `/api/drivers/walk-up-trips`
+}
+
+/**
+ * A passenger without the app boards the trike. The driver must be on shift with no accepted ride and no open walk-up. A ride offer still waiting is released to the next driver; an open queue entry closes with `walk_up`. The driver is out of dispatch until the walk-up ends. Idempotent on `clientRequestId`: a retry returns the stored walk-up with 200.
+ * @summary Start a walk-up trip (trike drivers)
+ */
+export const startWalkUpTrip = async (startWalkUpTripBody: StartWalkUpTripBody, options?: RequestInit): Promise<WalkUpTripResponse> => {
+
+  return customFetch<WalkUpTripResponse>(getStartWalkUpTripUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(startWalkUpTripBody)
+  }
+);}
+
+
+
+
+export const getStartWalkUpTripMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startWalkUpTrip>>, TError,{data: BodyType<StartWalkUpTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof startWalkUpTrip>>, TError,{data: BodyType<StartWalkUpTripBody>}, TContext> => {
+
+const mutationKey = ['startWalkUpTrip'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startWalkUpTrip>>, {data: BodyType<StartWalkUpTripBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  startWalkUpTrip(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartWalkUpTripMutationResult = NonNullable<Awaited<ReturnType<typeof startWalkUpTrip>>>
+    export type StartWalkUpTripMutationBody = BodyType<StartWalkUpTripBody>
+    export type StartWalkUpTripMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | ConflictResponse>
+
+    /**
+ * @summary Start a walk-up trip (trike drivers)
+ */
+export const useStartWalkUpTrip = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startWalkUpTrip>>, TError,{data: BodyType<StartWalkUpTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof startWalkUpTrip>>,
+        TError,
+        {data: BodyType<StartWalkUpTripBody>},
+        TContext
+      > => {
+      return useMutation(getStartWalkUpTripMutationOptions(options));
+    }
+
+export const getGetCurrentWalkUpTripUrl = () => {
+
+
+
+
+  return `/api/drivers/walk-up-trips/current`
+}
+
+/**
+ * @summary The driver's walk-up trip in progress, or null
+ */
+export const getCurrentWalkUpTrip = async ( options?: RequestInit): Promise<CurrentWalkUpTripResponse> => {
+
+  return customFetch<CurrentWalkUpTripResponse>(getGetCurrentWalkUpTripUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetCurrentWalkUpTripQueryKey = () => {
+    return [
+    `/api/drivers/walk-up-trips/current`
+    ] as const;
+    }
+
+
+export const getGetCurrentWalkUpTripQueryOptions = <TData = Awaited<ReturnType<typeof getCurrentWalkUpTrip>>, TError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCurrentWalkUpTrip>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCurrentWalkUpTripQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCurrentWalkUpTrip>>> = ({ signal }) => getCurrentWalkUpTrip({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCurrentWalkUpTrip>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetCurrentWalkUpTripQueryResult = NonNullable<Awaited<ReturnType<typeof getCurrentWalkUpTrip>>>
+export type GetCurrentWalkUpTripQueryError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>
+
+
+/**
+ * @summary The driver's walk-up trip in progress, or null
+ */
+
+export function useGetCurrentWalkUpTrip<TData = Awaited<ReturnType<typeof getCurrentWalkUpTrip>>, TError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCurrentWalkUpTrip>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetCurrentWalkUpTripQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCompleteWalkUpTripUrl = (id: number,) => {
+
+
+
+
+  return `/api/drivers/walk-up-trips/${id}/complete`
+}
+
+/**
+ * Records the end and the fare, measures the GPS distance from the driver's location points during the trip, and returns the driver to dispatch. A repeat call returns the stored walk-up with 200.
+ * @summary Finish a walk-up trip with the cash fare collected
+ */
+export const completeWalkUpTrip = async (id: number,
+    completeWalkUpTripBody: CompleteWalkUpTripBody, options?: RequestInit): Promise<WalkUpTripResponse> => {
+
+  return customFetch<WalkUpTripResponse>(getCompleteWalkUpTripUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(completeWalkUpTripBody)
+  }
+);}
+
+
+
+
+export const getCompleteWalkUpTripMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeWalkUpTrip>>, TError,{id: number;data: BodyType<CompleteWalkUpTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof completeWalkUpTrip>>, TError,{id: number;data: BodyType<CompleteWalkUpTripBody>}, TContext> => {
+
+const mutationKey = ['completeWalkUpTrip'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof completeWalkUpTrip>>, {id: number;data: BodyType<CompleteWalkUpTripBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  completeWalkUpTrip(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CompleteWalkUpTripMutationResult = NonNullable<Awaited<ReturnType<typeof completeWalkUpTrip>>>
+    export type CompleteWalkUpTripMutationBody = BodyType<CompleteWalkUpTripBody>
+    export type CompleteWalkUpTripMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | NotFoundResponse | ConflictResponse>
+
+    /**
+ * @summary Finish a walk-up trip with the cash fare collected
+ */
+export const useCompleteWalkUpTrip = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeWalkUpTrip>>, TError,{id: number;data: BodyType<CompleteWalkUpTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof completeWalkUpTrip>>,
+        TError,
+        {id: number;data: BodyType<CompleteWalkUpTripBody>},
+        TContext
+      > => {
+      return useMutation(getCompleteWalkUpTripMutationOptions(options));
+    }
+
+export const getCancelWalkUpTripUrl = (id: number,) => {
+
+
+
+
+  return `/api/drivers/walk-up-trips/${id}/cancel`
+}
+
+/**
+ * Returns the driver to dispatch. A repeat call returns the stored walk-up with 200.
+ * @summary Cancel a walk-up trip
+ */
+export const cancelWalkUpTrip = async (id: number, options?: RequestInit): Promise<WalkUpTripResponse> => {
+
+  return customFetch<WalkUpTripResponse>(getCancelWalkUpTripUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getCancelWalkUpTripMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelWalkUpTrip>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelWalkUpTrip>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['cancelWalkUpTrip'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelWalkUpTrip>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  cancelWalkUpTrip(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelWalkUpTripMutationResult = NonNullable<Awaited<ReturnType<typeof cancelWalkUpTrip>>>
+
+    export type CancelWalkUpTripMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | NotFoundResponse | ConflictResponse>
+
+    /**
+ * @summary Cancel a walk-up trip
+ */
+export const useCancelWalkUpTrip = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelWalkUpTrip>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof cancelWalkUpTrip>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getCancelWalkUpTripMutationOptions(options));
+    }
+
+export const getForceCloseWalkUpTripUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/walk-up-trips/${id}/force-close`
+}
+
+/**
+ * Audited as `walk_up.force_closed`. A completed outcome needs the fare.
+ * @summary Force-close a stuck walk-up trip (admin only)
+ */
+export const forceCloseWalkUpTrip = async (id: number,
+    forceCloseWalkUpTripBody: ForceCloseWalkUpTripBody, options?: RequestInit): Promise<WalkUpTripResponse> => {
+
+  return customFetch<WalkUpTripResponse>(getForceCloseWalkUpTripUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(forceCloseWalkUpTripBody)
+  }
+);}
+
+
+
+
+export const getForceCloseWalkUpTripMutationOptions = <TError = ErrorType<BadRequestResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof forceCloseWalkUpTrip>>, TError,{id: number;data: BodyType<ForceCloseWalkUpTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof forceCloseWalkUpTrip>>, TError,{id: number;data: BodyType<ForceCloseWalkUpTripBody>}, TContext> => {
+
+const mutationKey = ['forceCloseWalkUpTrip'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof forceCloseWalkUpTrip>>, {id: number;data: BodyType<ForceCloseWalkUpTripBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  forceCloseWalkUpTrip(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ForceCloseWalkUpTripMutationResult = NonNullable<Awaited<ReturnType<typeof forceCloseWalkUpTrip>>>
+    export type ForceCloseWalkUpTripMutationBody = BodyType<ForceCloseWalkUpTripBody>
+    export type ForceCloseWalkUpTripMutationError = ErrorType<BadRequestResponse | NotFoundResponse | ConflictResponse>
+
+    /**
+ * @summary Force-close a stuck walk-up trip (admin only)
+ */
+export const useForceCloseWalkUpTrip = <TError = ErrorType<BadRequestResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof forceCloseWalkUpTrip>>, TError,{id: number;data: BodyType<ForceCloseWalkUpTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof forceCloseWalkUpTrip>>,
+        TError,
+        {id: number;data: BodyType<ForceCloseWalkUpTripBody>},
+        TContext
+      > => {
+      return useMutation(getForceCloseWalkUpTripMutationOptions(options));
+    }
+
+export const getForceCloseTripUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/trips/${id}/force-close`
+}
+
+/**
+ * Ends a trip in any live status (requested through in_progress) as completed or cancelled, for example when the driver's phone died mid-trip. Audited as `trip.force_closed`. Repeating the same outcome returns the stored trip.
+ * @summary Force-close a stuck trip (admin only)
+ */
+export const forceCloseTrip = async (id: number,
+    forceCloseTripBody: ForceCloseTripBody, options?: RequestInit): Promise<TripResponse> => {
+
+  return customFetch<TripResponse>(getForceCloseTripUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(forceCloseTripBody)
+  }
+);}
+
+
+
+
+export const getForceCloseTripMutationOptions = <TError = ErrorType<BadRequestResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof forceCloseTrip>>, TError,{id: number;data: BodyType<ForceCloseTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof forceCloseTrip>>, TError,{id: number;data: BodyType<ForceCloseTripBody>}, TContext> => {
+
+const mutationKey = ['forceCloseTrip'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof forceCloseTrip>>, {id: number;data: BodyType<ForceCloseTripBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  forceCloseTrip(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ForceCloseTripMutationResult = NonNullable<Awaited<ReturnType<typeof forceCloseTrip>>>
+    export type ForceCloseTripMutationBody = BodyType<ForceCloseTripBody>
+    export type ForceCloseTripMutationError = ErrorType<BadRequestResponse | NotFoundResponse | ConflictResponse>
+
+    /**
+ * @summary Force-close a stuck trip (admin only)
+ */
+export const useForceCloseTrip = <TError = ErrorType<BadRequestResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof forceCloseTrip>>, TError,{id: number;data: BodyType<ForceCloseTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof forceCloseTrip>>,
+        TError,
+        {id: number;data: BodyType<ForceCloseTripBody>},
+        TContext
+      > => {
+      return useMutation(getForceCloseTripMutationOptions(options));
+    }
+
+export const getListStuckTripsUrl = () => {
+
+
+
+
+  return `/api/admin/trips/stuck`
+}
+
+/**
+ * @summary Trips and walk-ups active for more than 3 hours (admin only)
+ */
+export const listStuckTrips = async ( options?: RequestInit): Promise<StuckWorkResponse> => {
+
+  return customFetch<StuckWorkResponse>(getListStuckTripsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListStuckTripsQueryKey = () => {
+    return [
+    `/api/admin/trips/stuck`
+    ] as const;
+    }
+
+
+export const getListStuckTripsQueryOptions = <TData = Awaited<ReturnType<typeof listStuckTrips>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listStuckTrips>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListStuckTripsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listStuckTrips>>> = ({ signal }) => listStuckTrips({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listStuckTrips>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListStuckTripsQueryResult = NonNullable<Awaited<ReturnType<typeof listStuckTrips>>>
+export type ListStuckTripsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary Trips and walk-ups active for more than 3 hours (admin only)
+ */
+
+export function useListStuckTrips<TData = Awaited<ReturnType<typeof listStuckTrips>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listStuckTrips>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListStuckTripsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getListDriverApplicationsUrl = () => {
 

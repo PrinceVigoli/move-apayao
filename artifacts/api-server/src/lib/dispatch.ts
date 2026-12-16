@@ -1,0 +1,533 @@
+import { and, asc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import {
+  db,
+  tripOfferAttemptsTable,
+  tripsTable,
+  trikeTerminalQueueTable,
+  trikeTerminalsTable,
+  walkUpTripsTable,
+  TERMINAL_QUEUE_CLASSES,
+  type OfferMode,
+  type TerminalQueueClass,
+  type Trip,
+} from "@workspace/db";
+import { claimDriver, publishTripUpdate } from "./redis";
+import { logger } from "./logger";
+import { getEligibleDriverProfiles } from "./driver-eligibility";
+import { findNearestCandidates } from "./matching";
+import { markDriverAvailable, markDriverUnavailable } from "./driver-availability";
+import { withDriverLock, type Transaction } from "./driver-lock";
+import { clearQueueOutMarks, closeOpenQueueEntry, type ClosedEntry } from "./terminal-queue-db";
+import { QUEUE_RULES, orderQueue, queueAfterOfferOutcome } from "./terminal-queue";
+import { allowedClassesFor, type RequestedClass, type ServiceClass } from "./service-class";
+import { getAssignedVehicleId } from "./vehicles";
+import { sendPushToUser } from "./push";
+import { isUniqueViolation, uniqueConstraint } from "./pg-errors";
+import { WALK_UP_OPEN } from "./walk-up";
+
+/**
+ * Trike dispatch: terminal-first offers, then nearest-driver matching
+ * (Part 11, race review A1, A2, A3, A5, C11, C12).
+ *
+ * - A booking whose pickup lies inside an open terminal's radius records the
+ *   terminal on `trips.terminal_id`. Its offers go to that terminal's queued
+ *   drivers first, in queue order, with a 20 s TTL.
+ * - Every offer writes a `trip_offer_attempts` row in the same transaction as
+ *   the transition to `matched`. Every rematch excludes every attempted
+ *   driver, so an offer never ping-pongs (A3, D2), and "queue exhausted"
+ *   means every eligible open entry has been attempted.
+ * - Once the queue is exhausted (or empty) the trip falls back to ordinary
+ *   nearest-driver matching with the normal 30 s TTL. Nearest matching may
+ *   claim a queued driver like anyone else (C12).
+ * - Decline, sweeper expiry and walk-up start all release an offer through
+ *   `rematchTrip` (A2), never through a private copy.
+ * - Every assignment goes Redis claim → conditional write under the driver
+ *   lock → 23505 handling (A1); the partial unique index on active trips per
+ *   driver stays the only authority. Side effects run after commit (rule 22).
+ */
+
+/** Ordinary (nearest-driver) offer TTL. The one definition (A2). */
+export const OFFER_TTL_MS = 30_000;
+
+/** Terminal-queue offer TTL (Part 11). The driver app's countdown matches it. */
+export const TERMINAL_OFFER_TTL_MS = 20_000;
+
+/** Search radius of nearest-driver matching. */
+export const MATCH_RADIUS_KM = 10;
+
+export function ttlFor(mode: OfferMode): number {
+  return mode === "terminal" ? TERMINAL_OFFER_TTL_MS : OFFER_TTL_MS;
+}
+
+/* ------------------------------------------------------------------ */
+/* Pure selection                                                      */
+/* ------------------------------------------------------------------ */
+
+export interface QueueCandidate {
+  id: number;
+  driverId: string;
+  serviceClass: TerminalQueueClass;
+  joinedAt: Date;
+}
+
+export interface CandidateProfile {
+  userId: string;
+  capacity: number;
+  serviceClass: ServiceClass;
+}
+
+/**
+ * Queued drivers to offer a trip to, in offer order (Part 11, Part 22).
+ *
+ * Applies the same filters as `pickCandidate`: an eligible profile (callers
+ * pass only eligible profiles), an allowed class and enough seats. A driver
+ * whose current class no longer matches their line is skipped. `excluded`
+ * drivers (already offered this trip) are never returned; an empty result
+ * means the queue is exhausted.
+ *
+ * Lines are per class. A class request uses that class's line. With no class
+ * preference, the line whose head has waited longest goes first and the
+ * other line follows. The head is taken before exclusions: an attempted
+ * driver keeps their place (C11), so the passenger stays on the same line.
+ */
+export function pickFromQueue(
+  queue: readonly QueueCandidate[],
+  profiles: readonly CandidateProfile[],
+  passengerCount: number,
+  allowed: readonly ServiceClass[],
+  excluded: ReadonlySet<string>,
+): string[] {
+  const byDriver = new Map(profiles.map((p) => [p.userId, p]));
+  const fits = orderQueue(queue).filter((entry) => {
+    const profile = byDriver.get(entry.driverId);
+    if (!profile) return false;
+    if (profile.serviceClass !== entry.serviceClass) return false;
+    if (!allowed.includes(profile.serviceClass)) return false;
+    return profile.capacity >= passengerCount;
+  });
+
+  const lines = new Map<TerminalQueueClass, QueueCandidate[]>();
+  for (const entry of fits) {
+    const line = lines.get(entry.serviceClass) ?? [];
+    line.push(entry);
+    lines.set(entry.serviceClass, line);
+  }
+  // Lines are already in queue order, so line[0] is the head.
+  const lineOrder = [...lines.values()].sort((a, b) => {
+    const [headA, headB] = [a[0]!, b[0]!];
+    return headA.joinedAt.getTime() - headB.joinedAt.getTime() || headA.id - headB.id;
+  });
+  return lineOrder.flat().map((e) => e.driverId).filter((id) => !excluded.has(id));
+}
+
+export interface OfferTarget {
+  driverId: string;
+  ttlMs: number;
+  mode: OfferMode;
+}
+
+export interface OfferPlanInput {
+  /** `trips.terminal_id`: null for a booking outside every terminal. */
+  terminalId: number | null;
+  /** Eligible queued drivers in offer order (`pickFromQueue`). */
+  queue: readonly string[];
+  /** Drivers already offered this trip (`trip_offer_attempts`). */
+  attempted: ReadonlySet<string>;
+  /** Eligible nearest drivers, nearest first. */
+  nearest: readonly string[];
+}
+
+/**
+ * Every target to try, in order: un-attempted queued drivers while in
+ * terminal mode (20 s), then un-attempted nearest drivers (30 s). Each driver
+ * appears once. The claim loop walks it because a claim can lose a race.
+ */
+export function offerPlan(input: OfferPlanInput): OfferTarget[] {
+  const seen = new Set(input.attempted);
+  const plan: OfferTarget[] = [];
+  const add = (driverId: string, mode: OfferMode) => {
+    if (seen.has(driverId)) return;
+    seen.add(driverId);
+    plan.push({ driverId, ttlMs: ttlFor(mode), mode });
+  };
+  if (input.terminalId !== null) for (const id of input.queue) add(id, "terminal");
+  for (const id of input.nearest) add(id, "nearest");
+  return plan;
+}
+
+/** The next driver to offer a trip to, or null when nobody is left (A2, A3). */
+export function nextOfferTarget(input: OfferPlanInput): OfferTarget | null {
+  return offerPlan(input)[0] ?? null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Database                                                            */
+/* ------------------------------------------------------------------ */
+
+/** The open terminal whose radius contains the pickup (nearest wins), or null. */
+export async function findTerminalForPickup(lat: number, lon: number): Promise<number | null> {
+  const point = sql`ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326)`;
+  const distance = sql`ST_DistanceSphere(${trikeTerminalsTable.position}, ${point})`;
+  const [terminal] = await db
+    .select({ id: trikeTerminalsTable.id })
+    .from(trikeTerminalsTable)
+    .where(and(eq(trikeTerminalsTable.status, "open"), lte(distance, trikeTerminalsTable.radiusM)))
+    .orderBy(distance, asc(trikeTerminalsTable.id))
+    .limit(1);
+  return terminal?.id ?? null;
+}
+
+async function loadAttemptedDrivers(tripId: number): Promise<Set<string>> {
+  const rows = await db
+    .select({ driverId: tripOfferAttemptsTable.driverId })
+    .from(tripOfferAttemptsTable)
+    .where(eq(tripOfferAttemptsTable.tripId, tripId));
+  return new Set(rows.map((r) => r.driverId));
+}
+
+/** Open entries of the trip's terminal lines (only while the terminal is open). */
+async function loadQueueCandidates(
+  terminalId: number,
+  allowed: readonly ServiceClass[],
+): Promise<QueueCandidate[]> {
+  const classes = TERMINAL_QUEUE_CLASSES.filter((c) => allowed.includes(c));
+  if (classes.length === 0) return [];
+  const rows = await db
+    .select({
+      id: trikeTerminalQueueTable.id,
+      driverId: trikeTerminalQueueTable.driverId,
+      serviceClass: trikeTerminalQueueTable.serviceClass,
+      joinedAt: trikeTerminalQueueTable.joinedAt,
+    })
+    .from(trikeTerminalQueueTable)
+    .innerJoin(trikeTerminalsTable, eq(trikeTerminalsTable.id, trikeTerminalQueueTable.terminalId))
+    .where(
+      and(
+        eq(trikeTerminalQueueTable.terminalId, terminalId),
+        isNull(trikeTerminalQueueTable.leftAt),
+        eq(trikeTerminalsTable.status, "open"),
+        inArray(trikeTerminalQueueTable.serviceClass, classes),
+      ),
+    );
+  return rows.map((r) => ({ ...r, serviceClass: r.serviceClass as TerminalQueueClass }));
+}
+
+export type CommitOfferResult =
+  | { kind: "matched"; trip: Trip }
+  /** The trip is no longer `requested` (another offer, a cancel). Stop. */
+  | { kind: "trip_changed" }
+  /** The driver has an active trip or an open walk-up, or was already offered. */
+  | { kind: "driver_busy" };
+
+/**
+ * The match commit (A1, A5): under the driver lock, refuses a driver with an
+ * open walk-up, moves the trip `requested → matched` with a conditional
+ * UPDATE, and records the offer attempt. `trips_active_driver_unique_idx`
+ * and the attempt's unique (trip, driver) turn a lost race into a 23505,
+ * which rolls the whole transaction back.
+ */
+export async function commitOffer(
+  tripId: number,
+  target: OfferTarget & { serviceClass: string },
+  vehicleId: string | null,
+): Promise<CommitOfferResult> {
+  try {
+    return await db.transaction(async (trx): Promise<CommitOfferResult> => {
+      await withDriverLock(trx, target.driverId);
+      const [walkUp] = await trx
+        .select({ id: walkUpTripsTable.id })
+        .from(walkUpTripsTable)
+        .where(
+          and(eq(walkUpTripsTable.driverId, target.driverId), inArray(walkUpTripsTable.status, [...WALK_UP_OPEN])),
+        )
+        .limit(1);
+      if (walkUp) return { kind: "driver_busy" };
+
+      const now = new Date();
+      const [trip] = await trx
+        .update(tripsTable)
+        .set({
+          status: "matched",
+          driverId: target.driverId,
+          vehicleId,
+          vehicleClass: target.serviceClass,
+          matchedAt: now,
+          offerExpiresAt: new Date(now.getTime() + target.ttlMs),
+        })
+        .where(and(eq(tripsTable.id, tripId), eq(tripsTable.status, "requested")))
+        .returning();
+      if (!trip) return { kind: "trip_changed" };
+      await trx
+        .insert(tripOfferAttemptsTable)
+        .values({ tripId, driverId: target.driverId, mode: target.mode, offeredAt: now });
+      return { kind: "matched", trip };
+    });
+  } catch (err) {
+    const constraint = uniqueConstraint(err);
+    if (
+      isUniqueViolation(err) &&
+      (constraint === "trips_active_driver_unique_idx" ||
+        constraint === "trip_offer_attempts_trip_driver_unique_idx")
+    ) {
+      return { kind: "driver_busy" };
+    }
+    throw err;
+  }
+}
+
+async function safePublish(tripId: number, payload: object): Promise<void> {
+  try {
+    await publishTripUpdate(tripId, payload);
+  } catch (err) {
+    logger.warn({ err, tripId }, "Redis publish failed (non-fatal)");
+  }
+}
+
+/** Claims and commits the first target that works. Returns the matched trip. */
+async function offerToTargets(
+  trip: Trip,
+  targets: readonly OfferTarget[],
+  classOf: (driverId: string) => string,
+  tried: Set<string>,
+): Promise<{ trip: Trip | null; stop: boolean }> {
+  for (const target of targets) {
+    tried.add(target.driverId);
+    if (!(await claimDriver(target.driverId))) continue;
+    let result: CommitOfferResult;
+    try {
+      const vehicleId = await getAssignedVehicleId(target.driverId);
+      result = await commitOffer(trip.id, { ...target, serviceClass: classOf(target.driverId) }, vehicleId);
+    } catch (err) {
+      // The claim removed the driver from the geo index; hand them back.
+      await markDriverAvailable(target.driverId);
+      throw err;
+    }
+    if (result.kind === "matched") {
+      await markDriverUnavailable(target.driverId);
+      await safePublish(trip.id, { event: "matched", trip: result.trip, driverId: target.driverId });
+      void sendPushToUser(target.driverId, {
+        title: "New ride request",
+        body: `${trip.pickupAddress ?? "Pickup"} → ${trip.dropoffAddress ?? "Destination"}`,
+        data: { type: "trip_offer", tripId: trip.id, ttlMs: target.ttlMs },
+      });
+      return { trip: result.trip, stop: true };
+    }
+    // markDriverAvailable re-checks eligibility before re-adding them.
+    await markDriverAvailable(target.driverId);
+    if (result.kind === "trip_changed") return { trip: null, stop: true };
+  }
+  return { trip: null, stop: false };
+}
+
+/**
+ * Offers a `requested` trip to the next driver: un-attempted queued drivers
+ * while the trip is in terminal mode, then nearest drivers. Returns the
+ * matched trip, or null (the trip stays `requested` for the sweeper).
+ * Never call inside a transaction: it takes other drivers' locks.
+ */
+export async function offerTrip(tripId: number): Promise<Trip | null> {
+  const [trip] = await db.select().from(tripsTable).where(eq(tripsTable.id, tripId)).limit(1);
+  if (!trip || trip.status !== "requested") return null;
+
+  const attempted = await loadAttemptedDrivers(trip.id);
+  const requested = trip.requestedClass as RequestedClass;
+  const allowed = allowedClassesFor(requested);
+  const tried = new Set<string>();
+
+  // 1. Terminal mode: the queue first, in queue order (20 s offers).
+  if (trip.terminalId !== null) {
+    const entries = await loadQueueCandidates(trip.terminalId, allowed);
+    if (entries.length > 0) {
+      const profiles = (
+        await getEligibleDriverProfiles(entries.map((e) => e.driverId), { classes: allowed })
+      ).map((p) => ({ ...p, serviceClass: p.serviceClass as ServiceClass }));
+      const classByDriver = new Map(profiles.map((p) => [p.userId, p.serviceClass as string]));
+      const queue = pickFromQueue(entries, profiles, trip.passengerCount, allowed, attempted);
+      const targets = offerPlan({ terminalId: trip.terminalId, queue, attempted, nearest: [] });
+      const outcome = await offerToTargets(trip, targets, (id) => classByDriver.get(id)!, tried);
+      if (outcome.stop) return outcome.trip;
+    }
+  }
+
+  // 2. Queue exhausted, empty, or no terminal: nearest drivers (30 s offers).
+  const excluded = new Set([...attempted, ...tried]);
+  const nearest = await findNearestCandidates(
+    trip.pickupLat,
+    trip.pickupLon,
+    trip.passengerCount,
+    MATCH_RADIUS_KM,
+    excluded,
+    requested,
+  );
+  const classByDriver = new Map(nearest.map((n) => [n.driverId, n.serviceClass as string]));
+  const targets = offerPlan({
+    terminalId: trip.terminalId,
+    queue: [],
+    attempted: excluded,
+    nearest: nearest.map((n) => n.driverId),
+  });
+  const outcome = await offerToTargets(trip, targets, (id) => classByDriver.get(id)!, tried);
+  return outcome.trip;
+}
+
+/** `offerTrip` that never throws: a failed offer leaves the trip `requested`. */
+export async function dispatchTrip(tripId: number): Promise<Trip | null> {
+  try {
+    return await offerTrip(tripId);
+  } catch (err) {
+    logger.warn({ err, tripId }, "Trip dispatch failed (non-fatal)");
+    return null;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Release and rematch (A2)                                            */
+/* ------------------------------------------------------------------ */
+
+export type ReleaseReason = "declined" | "expired" | "walk_up";
+
+const RELEASE_EVENT: Record<ReleaseReason, string> = {
+  declined: "declined",
+  expired: "offer_expired",
+  walk_up: "offer_withdrawn",
+};
+
+export interface Rematch {
+  /** The trip as released (`requested`, no driver). */
+  released: Trip;
+  /** Post-commit: hand the driver back, publish, and offer the next driver. */
+  after: (extra?: Record<string, unknown>) => Promise<Trip | null>;
+}
+
+/**
+ * Updates the released driver's open queue entry after a missed or declined
+ * offer (C11). Returns the entry when this closed it (`offer_timeout`).
+ */
+async function applyQueueOfferOutcome(
+  trx: Transaction,
+  driverId: string,
+  outcome: "expired" | "declined",
+): Promise<ClosedEntry | null> {
+  const [entry] = await trx
+    .select({
+      id: trikeTerminalQueueTable.id,
+      serviceClass: trikeTerminalQueueTable.serviceClass,
+      consecutiveExpiredOffers: trikeTerminalQueueTable.consecutiveExpiredOffers,
+    })
+    .from(trikeTerminalQueueTable)
+    .where(and(eq(trikeTerminalQueueTable.driverId, driverId), isNull(trikeTerminalQueueTable.leftAt)))
+    .limit(1);
+  if (!entry) return null;
+  const rules = QUEUE_RULES[entry.serviceClass as TerminalQueueClass];
+  if (!rules) return null;
+  const next = queueAfterOfferOutcome({ consecutiveExpired: entry.consecutiveExpiredOffers }, outcome, rules);
+  if (next.action === "leave") return closeOpenQueueEntry(trx, driverId, next.reason);
+  await trx
+    .update(trikeTerminalQueueTable)
+    .set({ consecutiveExpiredOffers: next.consecutiveExpired })
+    .where(and(eq(trikeTerminalQueueTable.id, entry.id), isNull(trikeTerminalQueueTable.leftAt)));
+  return null;
+}
+
+/**
+ * The one release path for an offer (A2): decline, sweeper expiry and
+ * walk-up start. Inside `trx`, under the released driver's lock:
+ * - moves the trip `matched → requested` with a conditional UPDATE (for an
+ *   expiry, only once the offer really expired, so a racing accept wins);
+ * - records the attempt's outcome;
+ * - updates the driver's queue entry (C11).
+ * Returns null when the offer was no longer this driver's to release.
+ *
+ * The next offer happens in `after()`, after commit, because it takes
+ * another driver's lock (lock order: one driver per transaction).
+ */
+export async function rematchTrip(
+  trx: Transaction,
+  tripId: number,
+  driverId: string,
+  reason: ReleaseReason,
+): Promise<Rematch | null> {
+  await withDriverLock(trx, driverId);
+  const now = new Date();
+  const stillOffered = and(
+    eq(tripsTable.id, tripId),
+    eq(tripsTable.status, "matched"),
+    eq(tripsTable.driverId, driverId),
+  );
+  const expired = or(
+    lt(tripsTable.offerExpiresAt, now),
+    and(isNull(tripsTable.offerExpiresAt), lt(tripsTable.matchedAt, new Date(now.getTime() - OFFER_TTL_MS))),
+  );
+  const [released] = await trx
+    .update(tripsTable)
+    .set({
+      status: "requested",
+      driverId: null,
+      vehicleId: null,
+      vehicleClass: null,
+      matchedAt: null,
+      offerExpiresAt: null,
+    })
+    .where(reason === "expired" ? and(stillOffered, expired) : stillOffered)
+    .returning();
+  if (!released) return null;
+
+  await trx
+    .update(tripOfferAttemptsTable)
+    .set({ outcome: reason, respondedAt: now })
+    .where(
+      and(
+        eq(tripOfferAttemptsTable.tripId, tripId),
+        eq(tripOfferAttemptsTable.driverId, driverId),
+        isNull(tripOfferAttemptsTable.outcome),
+      ),
+    );
+
+  // A walk-up start closes the queue entry itself (`walk_up`).
+  const closedQueue = reason === "walk_up" ? null : await applyQueueOfferOutcome(trx, driverId, reason);
+
+  return {
+    released,
+    after: async (extra = {}) => {
+      if (closedQueue) await clearQueueOutMarks([closedQueue.driverId]);
+      // The walk-up driver is busy now; everyone else is free again
+      // (markDriverAvailable re-checks eligibility first).
+      if (reason !== "walk_up") await markDriverAvailable(driverId);
+      await safePublish(tripId, {
+        event: RELEASE_EVENT[reason],
+        trip: released,
+        previousDriverId: driverId,
+        ...extra,
+      });
+      return dispatchTrip(tripId);
+    },
+  };
+}
+
+/** How the driver was offered the trip; decides the queue leave reason on accept. */
+export async function offerModeFor(
+  trx: Transaction,
+  tripId: number,
+  driverId: string,
+): Promise<OfferMode | null> {
+  const [attempt] = await trx
+    .select({ mode: tripOfferAttemptsTable.mode })
+    .from(tripOfferAttemptsTable)
+    .where(and(eq(tripOfferAttemptsTable.tripId, tripId), eq(tripOfferAttemptsTable.driverId, driverId)))
+    .limit(1);
+  return (attempt?.mode as OfferMode | undefined) ?? null;
+}
+
+/** Records an accepted offer (inside the accept transaction). */
+export async function markOfferAccepted(trx: Transaction, tripId: number, driverId: string): Promise<void> {
+  await trx
+    .update(tripOfferAttemptsTable)
+    .set({ outcome: "accepted", respondedAt: new Date() })
+    .where(
+      and(
+        eq(tripOfferAttemptsTable.tripId, tripId),
+        eq(tripOfferAttemptsTable.driverId, driverId),
+        isNull(tripOfferAttemptsTable.outcome),
+      ),
+    );
+}

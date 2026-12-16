@@ -104,6 +104,10 @@ export const trikeTerminalQueueTable = pgTable(
     joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
     leftAt: timestamp("left_at", { withTimezone: true }),
     leaveReason: text("leave_reason"),
+    // Offers this entry let expire in a row (C11). A decline resets it;
+    // reaching QUEUE_RULES[class].maxConsecutiveExpiredOffers closes the
+    // entry with `offer_timeout`.
+    consecutiveExpiredOffers: integer("consecutive_expired_offers").notNull().default(0),
   },
   (table) => ({
     oneOpenPerDriver: uniqueIndex("trike_terminal_queue_open_driver_idx")

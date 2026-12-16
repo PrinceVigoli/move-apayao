@@ -8,6 +8,7 @@ import {
   tripsTable,
   trikeTerminalQueueTable,
   trikeTerminalsTable,
+  walkUpTripsTable,
   TERMINAL_QUEUE_CLASSES,
   TERMINAL_RADIUS_MAX_M,
   TERMINAL_RADIUS_MIN_M,
@@ -25,6 +26,7 @@ import { DRIVER_BUSY_TRIP_STATUSES, getEligibleDriverProfiles } from "../lib/dri
 import { withDriverLock } from "../lib/driver-lock";
 import { QUEUE_JOIN_LOCATION_FRESH_MS } from "../lib/freshness";
 import { isInsideTerminal, sortTerminalsByDistance } from "../lib/terminal-queue";
+import { WALK_UP_OPEN } from "../lib/walk-up";
 import {
   clearQueueOutMarks,
   closeOpenQueueEntry,
@@ -39,7 +41,7 @@ import {
 
 /**
  * Trike terminals and their queues (Part 11, Part 22, race review A4).
- * Dispatch from the queue and walk-up trips are Task 24.
+ * Dispatch from the queue is lib/dispatch.ts; walk-up trips are routes/walk-up-trips.ts.
  */
 const router: IRouter = Router();
 
@@ -449,6 +451,14 @@ router.post(
           .where(and(eq(tripsTable.driverId, driverId), inArray(tripsTable.status, [...DRIVER_BUSY_TRIP_STATUSES])))
           .limit(1);
         if (busy) return { kind: "active_trip" };
+
+        // Carrying walk-up passengers counts as an active trip (A5).
+        const [walkUp] = await trx
+          .select({ id: walkUpTripsTable.id })
+          .from(walkUpTripsTable)
+          .where(and(eq(walkUpTripsTable.driverId, driverId), inArray(walkUpTripsTable.status, [...WALK_UP_OPEN])))
+          .limit(1);
+        if (walkUp) return { kind: "active_trip" };
 
         const [open] = await trx
           .select({ id: trikeTerminalQueueTable.id })

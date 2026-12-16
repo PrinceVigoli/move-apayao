@@ -17,6 +17,7 @@ import { z } from "zod/v4";
 import { usersTable } from "./users";
 import { farePoliciesTable } from "./fare-policies";
 import { fleetVehiclesTable } from "./vehicles";
+import { trikeTerminalsTable } from "./trike-terminals";
 
 export const tripsTable = pgTable(
   "trips",
@@ -61,6 +62,11 @@ export const tripsTable = pgTable(
     // assigned (set whenever a driver is assigned).
     requestedClass: text("requested_class").notNull().default("any"),
     vehicleClass: text("vehicle_class"),
+    // Terminal mode (Part 11): set at booking when the pickup lies inside an
+    // open terminal's radius. Offers go to that terminal's queue first; once
+    // the queue is exhausted the trip falls back to nearest-driver matching.
+    // Kept after the fallback, for per-terminal reporting.
+    terminalId: integer("terminal_id").references(() => trikeTerminalsTable.id),
     // GPS-measured kilometres for a completed trip, and how trustworthy.
     travelledKm: doublePrecision("travelled_km"),
     travelledKmSource: text("travelled_km_source"),
@@ -88,6 +94,7 @@ export const tripsTable = pgTable(
       table.createdAt,
     ),
     driverCreatedIdx: index("trips_driver_created_idx").on(table.driverId, table.createdAt),
+    terminalIdx: index("trips_terminal_id_idx").on(table.terminalId),
     statusIdx: index("trips_status_idx").on(table.status),
     clientRequestUniqueIdx: uniqueIndex("trips_client_request_id_unique_idx").on(
       table.passengerId,
@@ -180,9 +187,68 @@ export const tripRatingsTable = pgTable(
   }),
 );
 
+/** How a ride offer was made: from a terminal queue, or by nearest-driver matching. */
+export const OFFER_MODES = ["terminal", "nearest"] as const;
+export type OfferMode = (typeof OFFER_MODES)[number];
+
+/**
+ * How an offer ended. Null while the offer is open.
+ * - accepted: the driver accepted.
+ * - declined: the driver declined.
+ * - expired: the offer TTL ran out.
+ * - walk_up: the driver started a walk-up trip, which released the offer (A5).
+ */
+export const OFFER_OUTCOMES = ["accepted", "declined", "expired", "walk_up"] as const;
+export type OfferOutcome = (typeof OFFER_OUTCOMES)[number];
+
+/**
+ * One row per driver a trip was offered to (race review A3). The unique
+ * (trip_id, driver_id) means a trip is never offered to the same driver
+ * twice, so a decline or expiry never ping-pongs between two drivers, and
+ * "queue exhausted" is "every open queue entry has a row here". Written in
+ * the same transaction as the transition to `matched`.
+ *
+ * Account deletion keeps these rows: they hold no location or contact data
+ * and point at the anonymised user (C17, never CASCADE).
+ */
+export const tripOfferAttemptsTable = pgTable(
+  "trip_offer_attempts",
+  {
+    id: serial("id").primaryKey(),
+    tripId: integer("trip_id")
+      .notNull()
+      .references(() => tripsTable.id),
+    driverId: uuid("driver_id")
+      .notNull()
+      .references(() => usersTable.id),
+    mode: text("mode").notNull(),
+    offeredAt: timestamp("offered_at", { withTimezone: true }).notNull().defaultNow(),
+    outcome: text("outcome"),
+    respondedAt: timestamp("responded_at", { withTimezone: true }),
+  },
+  (table) => ({
+    tripDriverUniqueIdx: uniqueIndex("trip_offer_attempts_trip_driver_unique_idx").on(
+      table.tripId,
+      table.driverId,
+    ),
+    driverIdx: index("trip_offer_attempts_driver_idx").on(table.driverId),
+    modeCheck: check(
+      "trip_offer_attempts_mode_check",
+      sql`${table.mode} in ('terminal', 'nearest')`,
+    ),
+    outcomeCheck: check(
+      "trip_offer_attempts_outcome_check",
+      sql`${table.outcome} is null or ${table.outcome} in ('accepted', 'declined', 'expired', 'walk_up')`,
+    ),
+  }),
+);
+
+export type TripOfferAttempt = typeof tripOfferAttemptsTable.$inferSelect;
+
 export const insertTripSchema = createInsertSchema(tripsTable).omit({
   id: true,
   createdAt: true,
+  terminalId: true,
   driverId: true,
   vehicleId: true,
   status: true,

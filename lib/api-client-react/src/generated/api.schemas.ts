@@ -663,6 +663,154 @@ export interface LeaveTerminalQueueResponse {
   left: boolean;
 }
 
+export type WalkUpTripStatus = typeof WalkUpTripStatus[keyof typeof WalkUpTripStatus];
+
+
+export const WalkUpTripStatus = {
+  in_progress: 'in_progress',
+  completed: 'completed',
+  cancelled: 'cancelled',
+} as const;
+
+export type WalkUpTripServiceClass = typeof WalkUpTripServiceClass[keyof typeof WalkUpTripServiceClass];
+
+
+export const WalkUpTripServiceClass = {
+  ctrike: 'ctrike',
+  etrike: 'etrike',
+} as const;
+
+export type WalkUpTripDistanceSource = typeof WalkUpTripDistanceSource[keyof typeof WalkUpTripDistanceSource] | null;
+
+
+export const WalkUpTripDistanceSource = {
+  gps: 'gps',
+  gps_partial: 'gps_partial',
+  no_gps: 'no_gps',
+} as const;
+
+/**
+ * A trip with a passenger who has no app, recorded by the trike driver. Counts in earnings and reports as its own source, "C-Trike/E-Trike (walk-up)". No fare breakdown.
+ */
+export interface WalkUpTrip {
+  id: number;
+  driverId: string;
+  /** The terminal the driver was queued at or standing in, if any. */
+  terminalId: number | null;
+  serviceClass: WalkUpTripServiceClass;
+  /**
+     * @minimum 1
+     * @maximum 6
+     */
+  passengerCount: number;
+  status: WalkUpTripStatus;
+  startedAt: string;
+  endedAt: string | null;
+  startLat: number | null;
+  startLon: number | null;
+  endLat: number | null;
+  endLon: number | null;
+  /** GPS distance from the driver's location points during the trip. */
+  distanceM: number | null;
+  distanceSource: WalkUpTripDistanceSource;
+  /** Cash fare entered by the driver at completion (PHP). */
+  fare: number | null;
+}
+
+export interface WalkUpTripResponse {
+  walkUp: WalkUpTrip;
+  idempotentReplay?: boolean;
+}
+
+export interface CurrentWalkUpTripResponse {
+  walkUp: WalkUpTrip | null;
+}
+
+export interface StartWalkUpTripBody {
+  /**
+     * @minimum 1
+     * @maximum 6
+     */
+  passengerCount: number;
+  /**
+     * Made when the driver taps "Walk-up trip"; reused on every retry.
+     * @minLength 8
+     * @maxLength 120
+     */
+  clientRequestId: string;
+}
+
+export interface CompleteWalkUpTripBody {
+  /**
+     * Cash fare collected (PHP), rounded to centavos.
+     * @minimum 0
+     * @maximum 10000
+     */
+  fare: number;
+}
+
+export type ForceCloseWalkUpTripBodyOutcome = typeof ForceCloseWalkUpTripBodyOutcome[keyof typeof ForceCloseWalkUpTripBodyOutcome];
+
+
+export const ForceCloseWalkUpTripBodyOutcome = {
+  completed: 'completed',
+  cancelled: 'cancelled',
+} as const;
+
+export interface ForceCloseWalkUpTripBody {
+  outcome: ForceCloseWalkUpTripBodyOutcome;
+  /**
+     * @minLength 5
+     * @maxLength 300
+     */
+  reason: string;
+  /**
+     * Required when the outcome is completed.
+     * @minimum 0
+     * @maximum 10000
+     */
+  fare?: number;
+}
+
+export type ForceCloseTripBodyOutcome = typeof ForceCloseTripBodyOutcome[keyof typeof ForceCloseTripBodyOutcome];
+
+
+export const ForceCloseTripBodyOutcome = {
+  completed: 'completed',
+  cancelled: 'cancelled',
+} as const;
+
+export interface ForceCloseTripBody {
+  outcome: ForceCloseTripBodyOutcome;
+  /**
+     * @minLength 5
+     * @maxLength 300
+     */
+  reason: string;
+}
+
+export interface StuckTrip {
+  id: number;
+  status: string;
+  passengerId: string;
+  driverId: string | null;
+  /** When the current stage of the trip began. */
+  since: string;
+}
+
+export interface StuckWalkUp {
+  id: number;
+  status: string;
+  driverId: string;
+  since: string;
+}
+
+export interface StuckWorkResponse {
+  trips: StuckTrip[];
+  walkUps: StuckWalkUp[];
+  stuckAfterMinutes: number;
+}
+
 export type DriverApplicationApprovalStatus = typeof DriverApplicationApprovalStatus[keyof typeof DriverApplicationApprovalStatus];
 
 
@@ -975,6 +1123,8 @@ export interface Trip {
   requestedClass?: TripRequestedClass;
   /** Service class of the currently assigned driver, if any. */
   vehicleClass?: TripVehicleClass;
+  /** Set when the pickup lies inside an open trike terminal's radius (terminal mode). Offers go to that terminal's queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s). */
+  terminalId?: number | null;
   /** GPS kilometres travelled, set when the trip is completed. */
   travelledKm?: number | null;
   travelledKmSource?: TripTravelledKmSource;
@@ -2214,9 +2364,15 @@ export interface AnalyticsSummaryResponse {
 
 export interface EarningDay {
   date: string;
+  /** Completed app trips plus completed walk-ups. */
   tripCount: number;
+  /** App trip fares plus walk-up fares. */
   totalEarnings: number;
   avgFare: number;
+  /** Completed walk-ups (included in tripCount). */
+  walkUpCount: number;
+  /** Walk-up fares (included in totalEarnings). */
+  walkUpEarnings: number;
 }
 
 export interface EarningsResponse {
@@ -2224,6 +2380,8 @@ export interface EarningsResponse {
   driverId: string;
   startDate: string;
   endDate: string;
+  /** How reports name the walk-up source ("C-Trike/E-Trike (walk-up)"). */
+  walkUpServiceLabel?: string;
 }
 
 export type WeatherResponseLocation = {
