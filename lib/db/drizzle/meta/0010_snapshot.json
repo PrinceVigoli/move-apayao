@@ -5279,7 +5279,7 @@
         },
         "trike_terminal_queue_leave_reason_check": {
           "name": "trike_terminal_queue_leave_reason_check",
-          "value": "\"trike_terminal_queue\".\"leave_reason\" is null or \"trike_terminal_queue\".\"leave_reason\" in ('left', 'offline', 'accepted', 'trip', 'out_of_radius', 'location_stale', 'terminal_closed', 'walk_up', 'offer_timeout')"
+          "value": "\"trike_terminal_queue\".\"leave_reason\" is null or \"trike_terminal_queue\".\"leave_reason\" in ('left', 'offline', 'accepted', 'trip', 'out_of_radius', 'location_stale', 'terminal_closed', 'walk_up', 'offer_timeout', 'reclassed')"
         },
         "trike_terminal_queue_left_check": {
           "name": "trike_terminal_queue_left_check",

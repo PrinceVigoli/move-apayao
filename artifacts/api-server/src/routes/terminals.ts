@@ -240,17 +240,21 @@ router.patch(
       }
 
       const changed = AUDITED.filter((key) => !sameValue(before[key], after![key]));
-      await trx.insert(auditLogsTable).values({
-        actorUserId: authReq.user.id,
-        action: "terminal.updated",
-        metadata: {
-          terminalId: id,
-          before: pick(before, changed),
-          after: pick(after!, changed),
-          ...(closedEntries.length > 0 ? { queueEntriesClosed: closedEntries.length } : {}),
-        },
-      });
-      return { after: after!, closedEntries };
+      // A PATCH that changes nothing records nothing.
+      if (changed.length > 0) {
+        await trx.insert(auditLogsTable).values({
+          actorUserId: authReq.user.id,
+          action: "terminal.updated",
+          metadata: {
+            terminalId: id,
+            before: pick(before, changed),
+            after: pick(after!, changed),
+            ...(closedEntries.length > 0 ? { queueEntriesClosed: closedEntries.length } : {}),
+          },
+        });
+      }
+      // Drivers knew the terminal by its name before this change.
+      return { after: after!, closedEntries, nameBefore: before.name };
     });
 
     if (!result) {
@@ -263,7 +267,7 @@ router.patch(
     await clearQueueOutMarks(driverIds);
     for (const driverId of driverIds) {
       void sendPushToUser(driverId, {
-        title: `Terminal ${result.after.name} closed`,
+        title: `Terminal ${result.nameBefore} closed`,
         body: "You have left its queue.",
         data: { type: "terminal_closed", terminalId: id },
       });
@@ -418,13 +422,6 @@ router.post(
       outcome = await db.transaction(async (trx): Promise<JoinOutcome> => {
         await withDriverLock(trx, driverId);
 
-        const [terminal] = await trx
-          .select(terminalColumns)
-          .from(trikeTerminalsTable)
-          .where(eq(trikeTerminalsTable.id, terminalId));
-        if (!terminal) return { kind: "not_found" };
-        if (terminal.status !== "open") return { kind: "closed" };
-
         const [profile] = await trx
           .select({
             serviceClass: driverProfilesTable.serviceClass,
@@ -436,6 +433,14 @@ router.post(
           .from(driverProfilesTable)
           .where(eq(driverProfilesTable.userId, driverId));
         if (!profile || !isQueueClass(profile.serviceClass)) return { kind: "not_trike" };
+
+        const [terminal] = await trx
+          .select(terminalColumns)
+          .from(trikeTerminalsTable)
+          .where(eq(trikeTerminalsTable.id, terminalId));
+        if (!terminal) return { kind: "not_found" };
+        if (terminal.status !== "open") return { kind: "closed" };
+
         if (!profile.isOnShift) return { kind: "offline" };
 
         const [busy] = await trx

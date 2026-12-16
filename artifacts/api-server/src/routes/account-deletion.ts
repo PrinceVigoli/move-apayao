@@ -5,6 +5,7 @@ import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewa
 import { sensitiveActionLimiter } from "../lib/rate-limit";
 import { parsePagination } from "../lib/http";
 import { afterDriverShiftEnded, endDriverShift, type EndShiftResult } from "../lib/driver-availability";
+import { withDriverLock } from "../lib/driver-lock";
 import { z } from "zod";
 
 const router: IRouter = Router();
@@ -67,6 +68,9 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
     const [request] = await tx.select().from(requests).where(eq(requests.id,id.data)).for("update");
     if (!request) throw new DeletionError(404,"Request not found.");
     if (request.status === "completed") return request;
+    // The account id is only known from the request row, so the driver lock
+    // comes right after it and before the users row (same order as approval).
+    await withDriverLock(tx,request.userId);
     const [user] = await tx.select().from(usersTable).where(eq(usersTable.id,request.userId)).for("update");
     if (!user || !["passenger","driver","driver_applicant"].includes(user.role)) throw new DeletionError(409,"This account requires staff review outside the consumer deletion flow.");
     if (body.data.action === "review") {

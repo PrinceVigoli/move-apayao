@@ -7,7 +7,7 @@ CREATE TABLE "trike_terminal_queue" (
 	"left_at" timestamp with time zone,
 	"leave_reason" text,
 	CONSTRAINT "trike_terminal_queue_service_class_check" CHECK ("trike_terminal_queue"."service_class" in ('ctrike', 'etrike')),
-	CONSTRAINT "trike_terminal_queue_leave_reason_check" CHECK ("trike_terminal_queue"."leave_reason" is null or "trike_terminal_queue"."leave_reason" in ('left', 'offline', 'accepted', 'trip', 'out_of_radius', 'location_stale', 'terminal_closed', 'walk_up', 'offer_timeout')),
+	CONSTRAINT "trike_terminal_queue_leave_reason_check" CHECK ("trike_terminal_queue"."leave_reason" is null or "trike_terminal_queue"."leave_reason" in ('left', 'offline', 'accepted', 'trip', 'out_of_radius', 'location_stale', 'terminal_closed', 'walk_up', 'offer_timeout', 'reclassed')),
 	CONSTRAINT "trike_terminal_queue_left_check" CHECK (("trike_terminal_queue"."left_at" is null) = ("trike_terminal_queue"."leave_reason" is null))
 );
 --> statement-breakpoint

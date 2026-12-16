@@ -11,6 +11,7 @@ import {
   driverLocationPointsTable,
   fleetVehiclesTable,
   vehicleDriverAssignmentsTable,
+  TERMINAL_QUEUE_CLASSES,
 } from "@workspace/db";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
 import {
@@ -27,9 +28,13 @@ import {
   goOnline,
 } from "../lib/driver-availability";
 import { withDriverLock } from "../lib/driver-lock";
-import { applyQueueRadiusPing } from "../lib/terminal-queue-db";
+import {
+  applyQueueRadiusPing,
+  clearQueueOutMarks,
+  closeOpenQueueEntry,
+} from "../lib/terminal-queue-db";
 import { LIVE_POSITION_MAX_AGE_MS } from "../lib/freshness";
-import { getEligibleDriverProfiles } from "../lib/driver-eligibility";
+import { DRIVER_BUSY_TRIP_STATUSES, getEligibleDriverProfiles } from "../lib/driver-eligibility";
 import { RUN_ACTIVE } from "../lib/run-status";
 import { REQUESTED_CLASSES, SERVICE_CLASSES, allowedClassesFor, type ServiceClass } from "../lib/service-class";
 import { logger } from "../lib/logger";
@@ -202,7 +207,10 @@ router.put(
       .update(driverProfilesTable)
       .set({ currentLat: lat, currentLon: lon, lastLocationAt: new Date(), updatedAt: new Date() })
       .where(eq(driverProfilesTable.userId, driverId))
-      .returning({ isAvailable: driverProfilesTable.isAvailable });
+      .returning({
+        isAvailable: driverProfilesTable.isAvailable,
+        serviceClass: driverProfilesTable.serviceClass,
+      });
 
     // Location pings keep flowing while a driver is mid-trip (that's what
     // feeds the passenger's live tracking map) — but this geo index is what
@@ -214,16 +222,20 @@ router.put(
 
     // Terminal queue radius rule (A4 c): only this live route drives it, and
     // only for a point captured under 2 minutes ago. A future capturedAt
-    // (device clock ahead) counts as now.
+    // (device clock ahead) counts as now. Only trike drivers can be queued,
+    // so e-jeep pings skip the lookup.
     const now = new Date();
     const supplied = parsed.data.capturedAt ? new Date(parsed.data.capturedAt) : now;
     const capturedAt = supplied > now ? now : supplied;
+    const mayBeQueued =
+      profile?.serviceClass !== undefined &&
+      (TERMINAL_QUEUE_CLASSES as readonly string[]).includes(profile.serviceClass);
 
     await Promise.all([
       geoUpdate,
       safePublishDriverLocation(driverId, lat, lon),
       safeStoreGisPoint(driverId, parsed.data),
-      applyQueueRadiusPing(driverId, { lat, lon }, capturedAt, now),
+      mayBeQueued ? applyQueueRadiusPing(driverId, { lat, lon }, capturedAt, now) : undefined,
     ]);
 
     res.json({ ok: true });
@@ -821,6 +833,8 @@ router.patch(
     const to = parsed.data.serviceClass;
 
     const result = await db.transaction(async (trx) => {
+      // Driver lock before the profile row lock, as in approval (rule 4).
+      await withDriverLock(trx, userId);
       const [profile] = await trx
         .select({ serviceClass: driverProfilesTable.serviceClass })
         .from(driverProfilesTable)
@@ -848,7 +862,7 @@ router.patch(
         .where(
           and(
             eq(tripsTable.driverId, userId),
-            inArray(tripsTable.status, ["matched", "accepted", "arrived", "in_progress"]),
+            inArray(tripsTable.status, [...DRIVER_BUSY_TRIP_STATUSES]),
           ),
         )
         .limit(1);
@@ -869,19 +883,23 @@ router.patch(
       if (activeRun) return { kind: "active_run" as const };
 
       const from = profile.serviceClass;
+      let leftQueue = false;
       if (from !== to) {
         await trx
           .update(driverProfilesTable)
           .set({ serviceClass: to, updatedAt: new Date() })
           .where(eq(driverProfilesTable.userId, userId));
+        // The queue entry belongs to the old class line (and an e-jeep
+        // driver could no longer leave it), so it closes with the reclass.
+        leftQueue = (await closeOpenQueueEntry(trx, userId, "reclassed")) !== null;
         await trx.insert(auditLogsTable).values({
           actorUserId: authReq.user.id,
           action: "driver.service_class_changed",
           targetUserId: userId,
-          metadata: { driverId: userId, from, to },
+          metadata: { driverId: userId, from, to, ...(leftQueue ? { leftQueue: true } : {}) },
         });
       }
-      return { kind: "updated" as const };
+      return { kind: "updated" as const, leftQueue };
     });
 
     if (result.kind === "not_found") {
@@ -896,6 +914,7 @@ router.patch(
       res.status(409).json({ error: "Driver has an e-jeep run in progress" });
       return;
     }
+    if (result.leftQueue) await clearQueueOutMarks([userId]);
     res.json({ userId, serviceClass: to });
   },
 );

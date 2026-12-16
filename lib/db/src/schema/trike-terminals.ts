@@ -68,6 +68,7 @@ export type TerminalQueueClass = (typeof TERMINAL_QUEUE_CLASSES)[number];
  * - terminal_closed: an admin closed the terminal.
  * - walk_up: the driver started a walk-up trip (Task 24).
  * - offer_timeout: three consecutive expired offers (C11, Task 24).
+ * - reclassed: an admin changed the driver's service class (the line no longer fits).
  */
 export const TERMINAL_QUEUE_LEAVE_REASONS = [
   "left",
@@ -79,6 +80,7 @@ export const TERMINAL_QUEUE_LEAVE_REASONS = [
   "terminal_closed",
   "walk_up",
   "offer_timeout",
+  "reclassed",
 ] as const;
 export type TerminalQueueLeaveReason = (typeof TERMINAL_QUEUE_LEAVE_REASONS)[number];
 

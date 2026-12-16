@@ -76,8 +76,17 @@ async function setup(driverCount: number) {
     return rows[0]?.leave_reason ?? null;
   };
 
+  const closedRows = async (driverId: string) => {
+    const { rows } = await db.execute<{ n: number }>(
+      sql`select count(*)::int as n from trike_terminal_queue where driver_id = ${driverId} and left_at is not null`,
+    );
+    return rows[0]!.n;
+  };
+
   const cleanup = async () => {
     const ids = sql.join(userIds.map((id) => sql`${id}`), sql`, `);
+    await db.execute(sql`delete from trips where passenger_id in (${ids}) or driver_id in (${ids})`);
+    await db.execute(sql`delete from account_deletion_requests where user_id in (${ids})`);
     await db.execute(sql`delete from trike_terminal_queue where driver_id in (${ids})`);
     if (terminalIds.length > 0) {
       const tids = sql.join(terminalIds.map((id) => sql`${id}`), sql`, `);
@@ -90,7 +99,20 @@ async function setup(driverCount: number) {
     await db.execute(sql`delete from users where id in (${ids})`);
   };
 
-  return { db, sql, queueDb, availability, admin, drivers, terminal, openEntries, leaveReason, cleanup };
+  return {
+    db,
+    sql,
+    queueDb,
+    availability,
+    admin,
+    drivers,
+    createUser,
+    terminal,
+    openEntries,
+    leaveReason,
+    closedRows,
+    cleanup,
+  };
 }
 
 async function withApi<T>(
@@ -217,10 +239,110 @@ test("the sweeper closes an entry whose location went stale, and only once", { s
     });
     await t.db.execute(t.sql`update driver_profiles set last_location_at = now() - interval '4 minutes'
                              where user_id = ${driver.id}`);
-    const [first, second] = await Promise.all([t.queueDb.sweepTerminalQueues(), t.queueDb.sweepTerminalQueues()]);
-    assert.equal(first.locationStale + second.locationStale, 1);
+    await Promise.all([t.queueDb.sweepTerminalQueues(), t.queueDb.sweepTerminalQueues()]);
+    // Scoped to this test's rows: a shared database may hold other entries.
     assert.equal(await t.leaveReason(driver.id), "location_stale");
+    assert.equal(await t.closedRows(driver.id), 1, "closed exactly once");
+    assert.equal(await t.openEntries(terminalId), 0);
   } finally {
     await t.cleanup();
   }
 });
+
+test("an admin reclass closes the queue entry with reclassed", { skip }, async () => {
+  const t = await setup(1);
+  try {
+    const terminalId = await t.terminal();
+    const driver = t.drivers[0]!;
+    await withApi(async (call) => {
+      assert.equal((await call("POST", `/terminals/${terminalId}/queue/join`, driver.token)).status, 201);
+      const { rows: [p] } = await t.db.execute<{ service_class: string }>(
+        t.sql`select service_class from driver_profiles where user_id = ${driver.id}`,
+      );
+      const to = p!.service_class === "etrike" ? "ctrike" : "etrike";
+      const res = await call("PATCH", `/admin/drivers/${driver.id}/service-class`, t.admin.token, { serviceClass: to });
+      assert.equal(res.status, 200);
+      assert.equal(await t.leaveReason(driver.id), "reclassed");
+      assert.equal(await t.openEntries(terminalId), 0);
+
+      // Same class again: nothing to close, still 200.
+      const again = await call("PATCH", `/admin/drivers/${driver.id}/service-class`, t.admin.token, { serviceClass: to });
+      assert.equal(again.status, 200);
+      assert.equal(await t.closedRows(driver.id), 1);
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("accepting a trip closes the queue entry in the same transaction (A4 b)", { skip }, async () => {
+  const t = await setup(1);
+  try {
+    const terminalId = await t.terminal();
+    const driver = t.drivers[0]!;
+    const passenger = await t.createUser("passenger");
+    await withApi(async (call) => {
+      assert.equal((await call("POST", `/terminals/${terminalId}/queue/join`, driver.token)).status, 201);
+      const { rows: [trip] } = await t.db.execute<{ id: number }>(t.sql`
+        insert into trips (passenger_id, driver_id, status, pickup_lat, pickup_lon, dropoff_lat, dropoff_lon,
+                           matched_at, offer_expires_at)
+        values (${passenger.id}, ${driver.id}, 'matched', ${TERMINAL.lat}, ${TERMINAL.lon},
+                ${TERMINAL.lat + 0.01}, ${TERMINAL.lon}, now(), now() + interval '30 seconds')
+        returning id`);
+      const res = await call("POST", `/trips/${trip!.id}/accept`, driver.token);
+      assert.equal(res.status, 200);
+      assert.equal(await t.leaveReason(driver.id), "trip");
+      assert.equal(await t.openEntries(terminalId), 0);
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("closing a terminal closes every entry with terminal_closed", { skip }, async () => {
+  const t = await setup(3);
+  try {
+    const terminalId = await t.terminal();
+    await withApi(async (call) => {
+      for (const d of t.drivers) {
+        assert.equal((await call("POST", `/terminals/${terminalId}/queue/join`, d.token)).status, 201);
+      }
+      const res = await call("PATCH", `/admin/terminals/${terminalId}`, t.admin.token, { status: "closed" });
+      assert.equal(res.status, 200);
+      assert.equal(res.json.waitingCount, 0);
+      for (const d of t.drivers) assert.equal(await t.leaveReason(d.id), "terminal_closed");
+      const rejoin = await call("POST", `/terminals/${terminalId}/queue/join`, t.drivers[0]!.token);
+      assert.equal(rejoin.status, 409);
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("completing an account deletion erases the driver's queue rows", { skip }, async () => {
+  const t = await setup(1);
+  try {
+    const terminalId = await t.terminal();
+    const driver = t.drivers[0]!;
+    await withApi(async (call) => {
+      assert.equal((await call("POST", `/terminals/${terminalId}/queue/join`, driver.token)).status, 201);
+      const { rows: [request] } = await t.db.execute<{ id: string }>(
+        t.sql`insert into account_deletion_requests (user_id) values (${driver.id}) returning id`,
+      );
+      const res = await call("PATCH", `/account-deletion/requests/${request!.id}`, t.admin.token, {
+        action: "complete",
+        confirmDeletion: true,
+      });
+      assert.equal(res.status, 200);
+      const { rows } = await t.db.execute<{ n: number }>(
+        t.sql`select count(*)::int as n from trike_terminal_queue where driver_id = ${driver.id}`,
+      );
+      assert.equal(rows[0]!.n, 0);
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+// Not covered here: the out-of-radius sweep needs a live Redis for the
+// queue:out marks; its pure boundary is covered in terminal-queue.test.ts.

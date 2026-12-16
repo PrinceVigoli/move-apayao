@@ -30,6 +30,7 @@ import { z } from "zod";
 import { serviceClassForVehicleType, type ServiceClass } from "../lib/service-class";
 import { appForServiceClass, appFromRequest, wrongAppBody } from "../lib/app-variant";
 import { afterDriverShiftEnded, endDriverShift, goOffline } from "../lib/driver-availability";
+import { withDriverLock } from "../lib/driver-lock";
 import { validProfilePhoto } from "../lib/profile-photo";
 import {
   LEGAL_VERSION_PATTERN,
@@ -736,6 +737,8 @@ router.post(
       return;
     }
     const shiftEnded = await db.transaction(async (trx) => {
+      // Driver lock before the users row, the same order as approval (rule 4).
+      await withDriverLock(trx, user.id);
       await trx
         .update(usersTable)
         .set({ isActive: false, updatedAt: new Date() })
