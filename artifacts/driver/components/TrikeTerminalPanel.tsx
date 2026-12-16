@@ -53,13 +53,12 @@ import {
   queueCardState,
   queueDropNotice,
   roundCoord,
+  walkUpKeyAfter,
+  walkUpRequestKey,
+  type WalkUpRequestKey,
 } from "@/lib/trike-home";
 
 const isConflict = (e: unknown) => httpStatus(e) === 409;
-
-function newRequestId(): string {
-  return `walkup-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
 
 interface PanelProps {
   /** An accepted, arrived or in-progress app trip (from the Home trips poll). */
@@ -77,7 +76,7 @@ function Panel({ hasActiveTrip, hasOffer }: PanelProps) {
   const colors = useColors();
   const queryClient = useQueryClient();
   const { isOnline, location } = useDriverStatus();
-  const flight = useRef(createSingleFlight()).current;
+  const [flight] = useState(createSingleFlight);
 
   // --- Queries (never persisted: see lib/query-persist-rules.ts) ---------
   const queueKey = getGetMyTerminalQueueQueryKey();
@@ -96,7 +95,7 @@ function Panel({ hasActiveTrip, hasOffer }: PanelProps) {
       placeholderData: keepPreviousData,
     },
   });
-  const terminals = useSessionData(terminalsQuery, isOnline);
+  const terminals = useSessionData(terminalsQuery, isOnline && queue?.queue === null);
 
   const walkUpKey = getGetCurrentWalkUpTripQueryKey();
   // Always on in the trike app: an open walk-up must show after a restart,
@@ -181,29 +180,44 @@ function Panel({ hasActiveTrip, hasOffer }: PanelProps) {
       },
     ]);
 
-  // Walk-up start, idempotent on clientRequestId (rule 6): one id per tap,
-  // reused on every retry of that tap until the server answers.
+  // Walk-up start, idempotent on clientRequestId (rule 6). The key is bound
+  // to the passenger count: a retry of the same count after an ambiguous
+  // failure replays, a different count gets a new key, and Close (with no
+  // request in flight) drops it. See walkUpRequestKey / walkUpKeyAfter.
   const [pickerOpen, setPickerOpen] = useState(false);
   const [passengers, setPassengers] = useState(1);
-  const startRequestId = useRef<string | null>(null);
+  const startKey = useRef<WalkUpRequestKey | null>(null);
+  const closePicker = () => {
+    startKey.current = walkUpKeyAfter(startKey.current, "closed", flight.isRunning("walkup-start"));
+    setPickerOpen(false);
+  };
   const onStart = () =>
     flight.run("walkup-start", async () => {
-      startRequestId.current ??= newRequestId();
+      const key = walkUpRequestKey(startKey.current, passengers);
+      startKey.current = key;
       try {
         const res = await start.mutateAsync({
-          data: { passengerCount: passengers, clientRequestId: startRequestId.current },
+          data: { passengerCount: key.passengers, clientRequestId: key.id },
         });
-        startRequestId.current = null;
+        startKey.current = walkUpKeyAfter(key, "success");
         intentionalLeave.current = true; // the server closes the queue entry (walk_up)
-        queryClient.setQueryData<CurrentWalkUpTripResponse>(walkUpKey, { walkUp: res.walkUp });
+        if (res.walkUp.status === "in_progress") {
+          queryClient.setQueryData<CurrentWalkUpTripResponse>(walkUpKey, { walkUp: res.walkUp });
+        } else {
+          // A replay of an older, already closed walk-up: read the truth.
+          walkUpQuery.refetch();
+        }
         queryClient.invalidateQueries({ queryKey: queueKey });
         setPickerOpen(false);
       } catch (e) {
-        if (isOfflineFailure(e)) {
-          Alert.alert("Could not start the walk-up trip", offlineAwareErrorMessage(e));
-          return; // keep the id so the retry is a replay
+        const status = httpStatus(e);
+        if (isOfflineFailure(e) || status === null || status >= 500) {
+          // The request may have landed: keep the key so a same-count retry replays.
+          startKey.current = walkUpKeyAfter(key, "unknown");
+          Alert.alert("Could not start the walk-up trip", offlineAwareErrorMessage(e, "Please try again."));
+          return;
         }
-        startRequestId.current = null;
+        startKey.current = walkUpKeyAfter(key, "rejected");
         if (isConflict(e)) {
           const fresh = await walkUpQuery.refetch();
           if (fresh.data?.walkUp) {
@@ -378,7 +392,7 @@ function Panel({ hasActiveTrip, hasOffer }: PanelProps) {
       ) : null}
 
       {/* Passenger count picker */}
-      <Modal visible={pickerOpen} transparent animationType="fade" onRequestClose={() => setPickerOpen(false)}>
+      <Modal visible={pickerOpen} transparent animationType="fade" onRequestClose={closePicker}>
         <View style={styles.backdrop}>
           <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Text style={[styles.title, { color: colors.foreground }]} accessibilityRole="header">
@@ -409,7 +423,7 @@ function Panel({ hasActiveTrip, hasOffer }: PanelProps) {
               })}
             </View>
             <Button title="Start walk-up trip" size="lg" onPress={onStart} loading={start.isPending} disabled={walkUpOpen !== false || hasActiveTrip} />
-            <Button title="Close" variant="ghost" onPress={() => setPickerOpen(false)} disabled={start.isPending} />
+            <Button title="Close" variant="ghost" onPress={closePicker} disabled={start.isPending} />
           </View>
         </View>
       </Modal>

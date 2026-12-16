@@ -430,7 +430,10 @@ export default function DriverTripScreen() {
               title="Accept ride"
               onPress={onAccept}
               loading={acceptTrip.isPending}
-              disabled={offerSeconds === 0 || !offerFresh}
+              // The countdown is display only: the server decides expiry
+              // (rule 9). Accept stays enabled while the offer, fetched this
+              // session, is still "matched"; a late tap gets the server's 409.
+              disabled={!offerFresh}
             />
             <Button
               title="Decline"

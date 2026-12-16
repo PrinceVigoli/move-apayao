@@ -16,7 +16,10 @@ export function useOfferSecondsLeft(trip: OfferLike): number {
   const status = trip?.status;
   const offerExpiresAt = trip?.offerExpiresAt ?? null;
   const matchedAt = trip?.matchedAt ?? null;
-  const [seconds, setSeconds] = useState(0);
+  // Lazy first value, so the first frame never shows 0.
+  const [seconds, setSeconds] = useState(() =>
+    status === "matched" ? offerSecondsLeft({ offerExpiresAt, matchedAt }, Date.now()) : 0,
+  );
   useEffect(() => {
     if (status !== "matched") {
       setSeconds(0);

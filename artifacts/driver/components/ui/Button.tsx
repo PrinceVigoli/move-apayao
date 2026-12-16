@@ -106,7 +106,10 @@ export function Button({
             backgroundColor,
             borderColor: variant === "outline" ? colors.input : "transparent",
             borderWidth: variant === "outline" ? 1.5 : 0,
-            height,
+            // minHeight, not height: at large font scales the label grows
+            // the button instead of being clipped.
+            minHeight: height,
+            paddingVertical: 6,
             borderRadius: colors.radius,
             opacity: disabled ? 0.45 : 1,
           },

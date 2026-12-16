@@ -13,6 +13,9 @@ import {
   queueDropNotice,
   queueLabel,
   roundCoord,
+  uuidV4,
+  walkUpKeyAfter,
+  walkUpRequestKey,
   type QueueCardInput,
 } from "./trike-home";
 
@@ -184,6 +187,45 @@ describe("offerSecondsLeft", () => {
   });
   it("is 0 with neither field", () => {
     assert.equal(offerSecondsLeft({ offerExpiresAt: null, matchedAt: null }, t0), 0);
+  });
+});
+
+describe("walk-up clientRequestId lifecycle (rule 6)", () => {
+  let n = 0;
+  const mint = () => `id-${++n}`;
+
+  it("mints a UUID v4", () => {
+    const id = uuidV4();
+    assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.notEqual(uuidV4(), id);
+  });
+
+  it("reuses the key for a retry with the same count", () => {
+    const first = walkUpRequestKey(null, 2, mint);
+    const kept = walkUpKeyAfter(first, "unknown");
+    assert.equal(kept, first);
+    assert.equal(walkUpRequestKey(kept, 2, mint).id, first.id);
+  });
+
+  it("mints a new key when the count changes after an ambiguous failure", () => {
+    const first = walkUpRequestKey(null, 2, mint);
+    const kept = walkUpKeyAfter(first, "unknown");
+    const next = walkUpRequestKey(kept, 3, mint);
+    assert.notEqual(next.id, first.id);
+    assert.equal(next.passengers, 3);
+  });
+
+  it("clears the key after success, a definitive rejection, or Close", () => {
+    const key = walkUpRequestKey(null, 1, mint);
+    assert.equal(walkUpKeyAfter(key, "success"), null);
+    assert.equal(walkUpKeyAfter(key, "rejected"), null);
+    assert.equal(walkUpKeyAfter(key, "closed"), null);
+    assert.notEqual(walkUpRequestKey(null, 1, mint).id, key.id);
+  });
+
+  it("keeps the key on Close while a request is in flight", () => {
+    const key = walkUpRequestKey(null, 4, mint);
+    assert.equal(walkUpKeyAfter(key, "closed", true), key);
   });
 });
 

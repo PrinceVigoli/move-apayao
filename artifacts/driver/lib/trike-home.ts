@@ -170,6 +170,52 @@ export function offerSecondsLeft(
   return Math.max(0, Math.ceil(left / 1000));
 }
 
+/** RFC 4122 version 4 UUID. `random` returns [0, 1); injectable for tests. */
+export function uuidV4(random: () => number = Math.random): string {
+  const bytes = Array.from({ length: 16 }, () => Math.floor(random() * 256) & 0xff);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.map((b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/**
+ * The walk-up start's idempotency key (rule 6), bound to the passenger count
+ * it was made for. The server replays a known clientRequestId whatever the
+ * body says, so a key must never be reused for a different count.
+ */
+export interface WalkUpRequestKey {
+  id: string;
+  passengers: number;
+}
+
+/** The key to send for this tap: the kept one if it is for the same count, else a new one. */
+export function walkUpRequestKey(
+  current: WalkUpRequestKey | null,
+  passengers: number,
+  mint: () => string = uuidV4,
+): WalkUpRequestKey {
+  if (current && current.passengers === passengers) return current;
+  return { id: mint(), passengers };
+}
+
+/**
+ * What to keep after a start attempt, or a Close of the picker:
+ * - "success" or "rejected" (a definitive server answer): nothing;
+ * - "unknown" (offline or network failure; the request may have landed):
+ *   the same key, so the retry is a replay;
+ * - "closed": nothing, unless a request is still in flight.
+ */
+export function walkUpKeyAfter(
+  current: WalkUpRequestKey | null,
+  outcome: "success" | "rejected" | "unknown" | "closed",
+  inFlight = false,
+): WalkUpRequestKey | null {
+  if (outcome === "unknown") return current;
+  if (outcome === "closed" && inFlight) return current;
+  return null;
+}
+
 /** The HTTP status of a generated-client ApiError, else null (network failure etc.). */
 export function httpStatus(error: unknown): number | null {
   const status = (error as { status?: unknown } | null)?.status;
