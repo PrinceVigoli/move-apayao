@@ -66,6 +66,11 @@ export function walkUpView(row: WalkUpTrip): WalkUpView {
   };
 }
 
+/** Stored with SRID 4326, like terminals and stations (review M1). */
+function pointSql(position: { x: number; y: number } | null) {
+  return position ? sql`ST_SetSRID(ST_MakePoint(${position.x}, ${position.y}), 4326)` : null;
+}
+
 /** The driver's stored position, if fresh enough to stamp a walk-up end. */
 async function freshPosition(trx: Transaction, driverId: string): Promise<{ x: number; y: number } | null> {
   const [profile] = await trx
@@ -200,7 +205,7 @@ export async function startWalkUp(
           serviceClass: profile.serviceClass,
           passengerCount: input.passengerCount,
           clientRequestId: input.clientRequestId,
-          startPosition: position,
+          startPosition: pointSql(position),
         })
         .returning();
       return { kind: "started", walkUp: walkUp!, rematch, leftQueue: closed !== null };
@@ -259,7 +264,7 @@ export async function finishWalkUp(
       .set({
         status: target,
         endedAt: sql`now()`,
-        endPosition,
+        endPosition: pointSql(endPosition),
         ...(target === "completed" ? { fare } : {}),
       })
       .where(

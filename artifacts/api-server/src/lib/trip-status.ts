@@ -54,3 +54,14 @@ export const FORCE_CLOSABLE = PASSENGER_ACTIVE;
 export function forceCloseAllowed(status: string): boolean {
   return (FORCE_CLOSABLE as readonly string[]).includes(status);
 }
+
+/**
+ * A force-close may mark a trip completed only once a driver accepted it;
+ * a requested or matched trip can only be cancelled (review M2).
+ */
+export const FORCE_COMPLETABLE = ["accepted", "arrived", "in_progress"] as const satisfies readonly TripStatus[];
+
+export function forceCloseOutcomeAllowed(status: string, outcome: "completed" | "cancelled"): boolean {
+  if (!forceCloseAllowed(status)) return false;
+  return outcome === "cancelled" || (FORCE_COMPLETABLE as readonly string[]).includes(status);
+}

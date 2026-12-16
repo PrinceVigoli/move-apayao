@@ -29,7 +29,14 @@ import {
   offerModeFor,
   rematchTrip,
 } from "../lib/dispatch";
-import { CANCELLABLE, FORCE_CLOSABLE, PASSENGER_ACTIVE, forceCloseAllowed } from "../lib/trip-status";
+import {
+  CANCELLABLE,
+  FORCE_CLOSABLE,
+  FORCE_COMPLETABLE,
+  PASSENGER_ACTIVE,
+  forceCloseAllowed,
+  forceCloseOutcomeAllowed,
+} from "../lib/trip-status";
 import { uniqueConstraint } from "../lib/pg-errors";
 import { walkUpTripsTable } from "@workspace/db";
 import { WALK_UP_OPEN } from "../lib/walk-up";
@@ -1092,6 +1099,10 @@ router.post(
       res.status(409).json({ error: "Trip is already finished" });
       return;
     }
+    if (!forceCloseOutcomeAllowed(current.status, outcome)) {
+      res.status(409).json({ error: "Only a trip a driver accepted can be closed as completed; cancel it instead." });
+      return;
+    }
 
     const now = new Date();
     const closed = await db.transaction(async (trx) => {
@@ -1115,7 +1126,8 @@ router.post(
         .where(
           and(
             eq(tripsTable.id, tripId),
-            inArray(tripsTable.status, [...FORCE_CLOSABLE]),
+            // Re-checked in the update: a trip that fell back to matched meanwhile is never completed.
+            inArray(tripsTable.status, outcome === "completed" ? [...FORCE_COMPLETABLE] : [...FORCE_CLOSABLE]),
             current.driverId ? eq(tripsTable.driverId, current.driverId) : isNull(tripsTable.driverId),
           ),
         )

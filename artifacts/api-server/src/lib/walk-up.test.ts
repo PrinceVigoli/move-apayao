@@ -8,7 +8,8 @@ import {
   walkUpReplayOutcome,
   walkUpStartDecision,
 } from "./walk-up";
-import { FORCE_CLOSABLE, forceCloseAllowed } from "./trip-status";
+import { FORCE_CLOSABLE, forceCloseAllowed, forceCloseOutcomeAllowed } from "./trip-status";
+import { readFileSync } from "node:fs";
 
 /* ------------------------------------------------------------------ */
 /* Start (A5)                                                          */
@@ -98,4 +99,26 @@ test("forceCloseAllowed: any active status, never a finished one", () => {
     assert.equal(forceCloseAllowed(status), false, status);
   }
   assert.ok(FORCE_CLOSABLE.includes("in_progress"));
+});
+
+test("force-close as completed only after a driver accepted; requested or matched can only be cancelled (M2)", () => {
+  for (const status of ["accepted", "arrived", "in_progress"]) {
+    assert.equal(forceCloseOutcomeAllowed(status, "completed"), true, status);
+    assert.equal(forceCloseOutcomeAllowed(status, "cancelled"), true, status);
+  }
+  for (const status of ["requested", "matched"]) {
+    assert.equal(forceCloseOutcomeAllowed(status, "completed"), false, status);
+    assert.equal(forceCloseOutcomeAllowed(status, "cancelled"), true, status);
+  }
+  for (const status of ["completed", "cancelled"]) {
+    assert.equal(forceCloseOutcomeAllowed(status, "completed"), false, status);
+    assert.equal(forceCloseOutcomeAllowed(status, "cancelled"), false, status);
+  }
+});
+
+test("walk-up positions are written with SRID 4326 (M1)", () => {
+  const source = readFileSync(new URL("./walk-up-db.ts", import.meta.url), "utf8");
+  assert.match(source, /ST_SetSRID\(ST_MakePoint\([^)]*\), 4326\)/);
+  assert.match(source, /startPosition: pointSql\(/);
+  assert.match(source, /endPosition: pointSql\(/);
 });
