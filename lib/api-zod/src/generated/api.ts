@@ -3598,6 +3598,26 @@ export const RegisterTrackerResponse = zod.object({
 
 
 /**
+ * @summary List fleet vehicles with their assigned driver and tracker state (for the Register tracker picker)
+ */
+export const ListFleetVehiclesQueryParams = zod.object({
+  "withoutTracker": zod.coerce.boolean().optional().describe('When true, only vehicles with no active tracker')
+})
+
+export const ListFleetVehiclesResponse = zod.object({
+  "vehicles": zod.array(zod.object({
+  "id": zod.string().uuid(),
+  "plateNumber": zod.string(),
+  "label": zod.string().nullable(),
+  "vehicleType": zod.string(),
+  "isActive": zod.boolean(),
+  "assignedDriverName": zod.string().nullable(),
+  "hasActiveTracker": zod.boolean()
+}))
+})
+
+
+/**
  * @summary List tracker alerts, newest first (at most 200)
  */
 export const listTrackerAlertsQueryStatusDefault = `open`;

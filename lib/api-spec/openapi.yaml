@@ -2564,6 +2564,27 @@ paths:
         "409":
           description: IMEI already registered, or the vehicle already has an active tracker
 
+  /admin/fleet-vehicles:
+    get:
+      operationId: listFleetVehicles
+      tags: [trackers]
+      summary: List fleet vehicles with their assigned driver and tracker state (for the Register tracker picker)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: withoutTracker
+          schema: { type: boolean }
+          description: When true, only vehicles with no active tracker
+      responses:
+        "200":
+          description: Fleet vehicles sorted by plate (at most 1000)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FleetVehicleListResponse"
+        "400":
+          description: withoutTracker is not true or false
+
   /admin/tracker-alerts:
     get:
       operationId: listTrackerAlerts
@@ -4393,6 +4414,26 @@ components:
         - lastLocationAt
         - status
         - openAlerts
+
+    FleetVehicle:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        plateNumber: { type: string }
+        label: { type: string, nullable: true }
+        vehicleType: { type: string }
+        isActive: { type: boolean }
+        assignedDriverName: { type: string, nullable: true }
+        hasActiveTracker: { type: boolean }
+      required: [id, plateNumber, label, vehicleType, isActive, assignedDriverName, hasActiveTracker]
+
+    FleetVehicleListResponse:
+      type: object
+      properties:
+        vehicles:
+          type: array
+          items: { $ref: "#/components/schemas/FleetVehicle" }
+      required: [vehicles]
 
     TrackerListResponse:
       type: object

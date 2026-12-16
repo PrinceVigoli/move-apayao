@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
+  getListFleetVehiclesQueryKey,
   getListTrackerAlertsQueryKey,
   getListTrackersQueryKey,
   useAcknowledgeTrackerAlert,
+  useListFleetVehicles,
   useListTrackerAlerts,
   useListTrackers,
   useRegisterTracker,
@@ -11,7 +13,6 @@ import {
   type TrackerAlert,
 } from "@workspace/api-client-react"
 import { useToast } from "@/hooks/use-toast"
-import { useLiveDrivers } from "@/lib/fleet"
 import {
   ALERT_KIND_LABEL,
   CHIP_CLASSES,
@@ -71,7 +72,10 @@ export default function Trackers() {
       refetchIntervalInBackground: false,
     },
   })
-  const liveDrivers = useLiveDrivers({ pollMs: false })
+  const fleetParams = { withoutTracker: true }
+  const fleetQuery = useListFleetVehicles(fleetParams, {
+    query: { queryKey: getListFleetVehiclesQueryKey(fleetParams), enabled: dialogOpen },
+  })
   const registerMutation = useRegisterTracker()
   const acknowledgeMutation = useAcknowledgeTrackerAlert()
 
@@ -81,22 +85,22 @@ export default function Trackers() {
 
   const refreshAll = () => {
     void queryClient.invalidateQueries({ queryKey: getListTrackersQueryKey() })
+    void queryClient.invalidateQueries({ queryKey: [getListFleetVehiclesQueryKey()[0]] })
     // Prefix key: refreshes the open list, the history list and the nav badge.
     void queryClient.invalidateQueries({ queryKey: [getListTrackerAlertsQueryKey()[0]] })
   }
 
-  // The API has no admin vehicle list, so offer vehicles from the live driver
-  // feed that don't already have an active tracker.
-  const vehicleOptions = useMemo(() => {
-    const taken = new Set(trackers.filter((t) => t.isActive).map((t) => t.vehicleId))
-    const seen = new Map<string, string>()
-    for (const d of liveDrivers.data?.drivers ?? []) {
-      if (d.vehicleId && !taken.has(d.vehicleId) && !seen.has(d.vehicleId)) {
-        seen.set(d.vehicleId, d.plateNumber ?? d.vehicleId.slice(0, 8))
-      }
-    }
-    return [...seen.entries()].map(([id, plate]) => ({ id, plate })).sort((a, b) => a.plate.localeCompare(b.plate))
-  }, [liveDrivers.data, trackers])
+  // Active vehicles with no active tracker (a vehicle can have one). A driver is optional.
+  const vehicleOptions = useMemo(
+    () =>
+      (fleetQuery.data?.vehicles ?? [])
+        .filter((v) => v.isActive && !v.hasActiveTracker)
+        .map((v) => ({
+          id: v.id,
+          text: `${v.plateNumber} · ${v.vehicleType}${v.assignedDriverName ? ` · ${v.assignedDriverName}` : ""}`,
+        })),
+    [fleetQuery.data],
+  )
 
   const openRegister = () => {
     setVehicleId("")
@@ -302,9 +306,9 @@ export default function Trackers() {
             <div className="space-y-2">
               <Label>Vehicle</Label>
               <Select value={vehicleId} onValueChange={setVehicleId}>
-                <SelectTrigger><SelectValue placeholder={vehicleOptions.length ? "Pick a vehicle" : "No vehicles without a tracker"} /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder={fleetQuery.isLoading ? "Loading vehicles..." : vehicleOptions.length ? "Pick a vehicle" : "No vehicles without a tracker"} /></SelectTrigger>
                 <SelectContent>
-                  {vehicleOptions.map((v) => <SelectItem key={v.id} value={v.id}>{v.plate}</SelectItem>)}
+                  {vehicleOptions.map((v) => <SelectItem key={v.id} value={v.id}>{v.text}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>

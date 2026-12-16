@@ -75,6 +75,7 @@ import type {
   FixedLoopRunResponse,
   FixedLoopRunsResponse,
   FixedLoopServiceResponse,
+  FleetVehicleListResponse,
   ForgotPasswordBody,
   GenerateGisCandidatesBody,
   GenerateGisCandidatesResponse,
@@ -104,6 +105,7 @@ import type {
   ListFixedLoopOperatorRunsParams,
   ListFixedLoopPickupPins200,
   ListFixedLoopRunsParams,
+  ListFleetVehiclesParams,
   ListIncidentsParams,
   ListIncidentsResponse,
   ListLoopRoutesResponse,
@@ -7844,6 +7846,90 @@ export const useRegisterTracker = <TError = ErrorType<void>,
       > => {
       return useMutation(getRegisterTrackerMutationOptions(options));
     }
+
+export const getListFleetVehiclesUrl = (params?: ListFleetVehiclesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/fleet-vehicles?${stringifiedParams}` : `/api/admin/fleet-vehicles`
+}
+
+/**
+ * @summary List fleet vehicles with their assigned driver and tracker state (for the Register tracker picker)
+ */
+export const listFleetVehicles = async (params?: ListFleetVehiclesParams, options?: RequestInit): Promise<FleetVehicleListResponse> => {
+
+  return customFetch<FleetVehicleListResponse>(getListFleetVehiclesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListFleetVehiclesQueryKey = (params?: ListFleetVehiclesParams,) => {
+    return [
+    `/api/admin/fleet-vehicles`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListFleetVehiclesQueryOptions = <TData = Awaited<ReturnType<typeof listFleetVehicles>>, TError = ErrorType<void>>(params?: ListFleetVehiclesParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listFleetVehicles>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListFleetVehiclesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listFleetVehicles>>> = ({ signal }) => listFleetVehicles(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFleetVehicles>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListFleetVehiclesQueryResult = NonNullable<Awaited<ReturnType<typeof listFleetVehicles>>>
+export type ListFleetVehiclesQueryError = ErrorType<void>
+
+
+/**
+ * @summary List fleet vehicles with their assigned driver and tracker state (for the Register tracker picker)
+ */
+
+export function useListFleetVehicles<TData = Awaited<ReturnType<typeof listFleetVehicles>>, TError = ErrorType<void>>(
+ params?: ListFleetVehiclesParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listFleetVehicles>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListFleetVehiclesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getListTrackerAlertsUrl = (params?: ListTrackerAlertsParams,) => {
   const normalizedParams = new URLSearchParams();

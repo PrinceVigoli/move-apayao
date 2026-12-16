@@ -1171,6 +1171,20 @@ export interface Tracker {
   openAlerts: TrackerAlert[];
 }
 
+export interface FleetVehicle {
+  id: string;
+  plateNumber: string;
+  label: string | null;
+  vehicleType: string;
+  isActive: boolean;
+  assignedDriverName: string | null;
+  hasActiveTracker: boolean;
+}
+
+export interface FleetVehicleListResponse {
+  vehicles: FleetVehicle[];
+}
+
 export interface TrackerListResponse {
   trackers: Tracker[];
 }
@@ -2388,6 +2402,13 @@ export type AssignIotVehicle201 = { [key: string]: unknown };
 export type RevokeGpsDevice200 = { [key: string]: unknown };
 
 export type IngestGpsLocation202 = { [key: string]: unknown };
+
+export type ListFleetVehiclesParams = {
+/**
+ * When true, only vehicles with no active tracker
+ */
+withoutTracker?: boolean;
+};
 
 export type ListTrackerAlertsParams = {
 status?: ListTrackerAlertsStatus;

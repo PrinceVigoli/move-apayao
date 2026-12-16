@@ -22,6 +22,7 @@ import {
 } from "../lib/traccar";
 import { TRACCAR_PROTOCOL, trackerStatus } from "../lib/tracker-health";
 import { logger } from "../lib/logger";
+import { listFleetVehicles, parseWithoutTracker } from "../lib/fleet-vehicles";
 
 /**
  * Hardware trackers on e-trikes (Part 8):
@@ -204,6 +205,15 @@ async function loadTrackers(deviceId?: string) {
 
 router.get("/admin/trackers", ...admin, async (_req, res): Promise<void> => {
   res.json({ trackers: await loadTrackers() });
+});
+
+router.get("/admin/fleet-vehicles", ...admin, async (req, res): Promise<void> => {
+  const parsed = parseWithoutTracker(req.query.withoutTracker);
+  if (!parsed.ok) {
+    res.status(400).json({ error: "withoutTracker must be true or false" });
+    return;
+  }
+  res.json({ vehicles: await listFleetVehicles(parsed.value) });
 });
 
 const AlertListQuery = z.object({ status: z.enum(["open", "all"]).default("open") });
