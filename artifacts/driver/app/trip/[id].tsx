@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   View,
   Text,
@@ -33,6 +33,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import * as Haptics from "expo-haptics";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { useSessionData } from "@/hooks/useSessionData";
+import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
 
 function navigateTo(lat: number, lon: number, label: string) {
   const q = encodeURIComponent(label);
@@ -59,7 +61,7 @@ export default function DriverTripScreen() {
   const queryClient = useQueryClient();
   const { location } = useDriverStatus();
 
-  const { data, isLoading } = useGetTrip(tripId, {
+  const tripQuery = useGetTrip(tripId, {
     query: {
       queryKey: getGetTripQueryKey(tripId),
       enabled: !!tripId,
@@ -73,9 +75,14 @@ export default function DriverTripScreen() {
       },
     },
   });
+  const { data, isLoading } = tripQuery;
   const trip = data?.trip;
+  // Rule 16: accept only an offer fetched this session, never a restored copy.
+  const sessionTrip = useSessionData(tripQuery, !!tripId)?.trip;
+  const offerFresh = sessionTrip?.status === "matched";
 
   const acceptTrip = useAcceptTrip();
+  const acceptInFlight = useRef(false);
   const declineTrip = useDeclineTrip();
   const completeTrip = useCompleteTrip();
   const arriveTrip = useArriveTrip();
@@ -85,27 +92,9 @@ export default function DriverTripScreen() {
   const [rateVisible, setRateVisible] = useState(false);
   const [rating, setRating] = useState(0);
   const [ratingTags, setRatingTags] = useState<string[]>([]);
-  const [offerSeconds, setOfferSeconds] = useState(0);
-
-  useEffect(() => {
-    const expiresAt = trip?.offerExpiresAt
-      ? new Date(trip.offerExpiresAt).getTime()
-      : trip?.matchedAt
-        ? new Date(trip.matchedAt).getTime() + 30_000
-        : 0;
-    if (trip?.status !== "matched" || !expiresAt) {
-      setOfferSeconds(0);
-      return;
-    }
-    const update = () => {
-      setOfferSeconds(
-        Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000)),
-      );
-    };
-    update();
-    const timer = setInterval(update, 1000);
-    return () => clearInterval(timer);
-  }, [trip?.status, trip?.offerExpiresAt, trip?.matchedAt]);
+  // From the server's offerExpiresAt: 20 s for a terminal offer, 30 s for a
+  // nearest offer (the server picks the TTL per offer mode).
+  const offerSeconds = useOfferSecondsLeft(trip);
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
@@ -113,16 +102,23 @@ export default function DriverTripScreen() {
   };
 
   const onAccept = () => {
+    if (!offerFresh || acceptInFlight.current) return;
+    acceptInFlight.current = true;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     acceptTrip.mutate(
       { id: tripId },
       {
         onSuccess: () => invalidate(),
-        onError: (e: any) =>
+        onError: (e: any) => {
+          invalidate();
           Alert.alert(
             "Could not accept",
             offlineAwareErrorMessage(e, "Trip no longer available."),
-          ),
+          );
+        },
+        onSettled: () => {
+          acceptInFlight.current = false;
+        },
       },
     );
   };
@@ -290,7 +286,11 @@ export default function DriverTripScreen() {
                     : "Trip"}
           </Text>
           {isMatched ? (
-            <View style={[styles.timer, { borderColor: colors.accent }]}>
+            <View
+              style={[styles.timer, { borderColor: colors.accent }]}
+              accessible
+              accessibilityLabel={`${offerSeconds} seconds left to respond`}
+            >
               <Text style={[styles.timerText, { color: colors.accent }]}>
                 {offerSeconds}
               </Text>
@@ -430,7 +430,7 @@ export default function DriverTripScreen() {
               title="Accept ride"
               onPress={onAccept}
               loading={acceptTrip.isPending}
-              disabled={offerSeconds === 0}
+              disabled={offerSeconds === 0 || !offerFresh}
             />
             <Button
               title="Decline"

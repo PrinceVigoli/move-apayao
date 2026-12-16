@@ -41,7 +41,8 @@ const DENIED_PATHS: RegExp[] = [
   /\/queues?(\/|$)/,
   /\/sos(\/|$)/,
   /\/shift-checks?(\/|$)/,
-  /\/walk-ups?(\/|$)/,
+  /\/walk-ups?(-trips?)?(\/|$)/, // includes /api/drivers/walk-up-trips/current
+  /^\/api\/drivers\/terminals$/, // its insideRadius gates Join
   /\/offers?(\/|$)/,
 ];
 

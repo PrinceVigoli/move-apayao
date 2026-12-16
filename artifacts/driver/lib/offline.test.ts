@@ -110,6 +110,13 @@ describe("shouldPersistQuery", () => {
     assert.equal(isDeniedPersistPath("/api/trips/12"), false);
     assert.equal(isDeniedPersistPath("/api/fixed-loop/runs/4/manifest"), false);
   });
+
+  it("denies the trike walk-up and terminal list paths (rule 16)", () => {
+    assert.equal(isDeniedPersistPath("/api/drivers/walk-up-trips/current"), true);
+    assert.equal(isDeniedPersistPath("/api/drivers/walk-up-trips"), true);
+    assert.equal(isDeniedPersistPath("/api/drivers/terminals"), true);
+    assert.equal(isDeniedPersistPath("/api/drivers/charging-stations"), false);
+  });
 });
 
 describe("isOfflineState", () => {

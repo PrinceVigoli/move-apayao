@@ -29,6 +29,8 @@ import { Button } from "@/components/ui/Button";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
 import { OfflineMapSetupSheet, useOfflineMapPrompt } from "@/components/OfflineMapSetupSheet";
+import { TrikeTerminalPanel } from "@/components/TrikeTerminalPanel";
+import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
 
 export default function DriveScreen() {
   const offlineMap = useOfflineMapPrompt();
@@ -95,6 +97,7 @@ function OnDemandDriveScreen() {
       ),
     [data],
   );
+  const offerSeconds = useOfferSecondsLeft(incoming);
   const todayRow = earnings?.earnings?.[0];
   const firstName = profile?.user?.fullName?.split(" ")[0] || "Joel";
   const coord = location
@@ -262,6 +265,7 @@ function OnDemandDriveScreen() {
             <Text style={{ color: colors.destructive, flex: 1 }}>{error}</Text>
           </View>
         )}
+        <TrikeTerminalPanel hasActiveTrip={!!active} hasOffer={!!incoming} />
         <View
           style={[
             styles.mapCard,
@@ -370,6 +374,12 @@ function OnDemandDriveScreen() {
               <View style={styles.fare}>
                 <Text style={[styles.fareValue, { color: colors.foreground }]}>
                   ₱{incoming.fareAmount?.toFixed(0) ?? "--"}
+                </Text>
+                <Text
+                  style={[styles.offerTimer, { color: colors.accent }]}
+                  accessibilityLabel={`${offerSeconds} seconds left to respond`}
+                >
+                  {offerSeconds} s
                 </Text>
                 <Feather name="chevron-right" size={20} color={colors.accent} />
               </View>
@@ -533,6 +543,7 @@ const styles = StyleSheet.create({
   routeAddress: { fontFamily: "Inter_600SemiBold", fontSize: 13, marginTop: 2 },
   fare: { justifyContent: "center", alignItems: "flex-end" },
   fareValue: { fontFamily: "Inter_700Bold", fontSize: 18 },
+  offerTimer: { fontFamily: "Inter_700Bold", fontSize: 13, marginTop: 2 },
   continue: {
     margin: 12,
     borderRadius: 14,
