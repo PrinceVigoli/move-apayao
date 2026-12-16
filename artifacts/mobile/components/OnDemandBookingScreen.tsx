@@ -20,6 +20,8 @@ import * as Location from "expo-location";
 import {
   useGetNearbyDrivers,
   useCreateTrip,
+  useListTerminals,
+  getListTerminalsQueryKey,
   getListTripsQueryKey,
   previewTripFare,
   type TripFarePreviewResponse,
@@ -27,7 +29,17 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "@/hooks/useLocation";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
-import { RouteMap, type NearbyDriverPin } from "@/components/RouteMap";
+import {
+  RouteMap,
+  type NearbyDriverPin,
+  type TerminalPin,
+} from "@/components/RouteMap";
+import {
+  nearestTerminalForPickup,
+  terminalAccessibilityLabel,
+  waitingLabel,
+  type TerminalLike,
+} from "@/lib/terminal-pickup";
 import {
   searchPlaces,
   getPlaceDetails,
@@ -84,6 +96,8 @@ export default function BookRideScreen() {
     lat,
     lon,
     isFallback,
+    accuracyM,
+    fixedAtMs,
     loading: locLoading,
     permission,
     refresh,
@@ -122,6 +136,63 @@ export default function BookRideScreen() {
     setPickupCoord(coord);
     labelForCoord(coord).then((l) => setPickupLabel((prev) => prev || l));
   }, [lat, lon, isFallback, locLoading, pickupCoord]);
+
+  // Terminals. Fetched live on every mount and refreshed while the screen is
+  // open; /terminals is not in the persist allowlist, and the default below
+  // only trusts a list fetched since this screen mounted (rule 16).
+  const mountedAtRef = useRef(Date.now());
+  const pinTouchedRef = useRef(false);
+  const terminalDefaultDoneRef = useRef(false);
+  const [defaultedTerminal, setDefaultedTerminal] = useState<{
+    terminal: TerminalLike;
+    coord: LatLng;
+  } | null>(null);
+  const { data: terminalData, dataUpdatedAt: terminalsUpdatedAt } =
+    useListTerminals({
+      query: {
+        queryKey: getListTerminalsQueryKey(),
+        staleTime: 0,
+        gcTime: 0,
+        refetchOnMount: "always",
+        refetchInterval: 30_000,
+      },
+    });
+  const terminalsFetchedAtMs =
+    terminalData && terminalsUpdatedAt >= mountedAtRef.current
+      ? terminalsUpdatedAt
+      : null;
+
+  // Default the pickup to the nearest open terminal the passenger stands in.
+  // Once per booking session, never after the passenger touched the pickup
+  // pin, and only with a fresh, accurate fix; otherwise the existing GPS
+  // confirm-pin behaviour stands.
+  useEffect(() => {
+    if (terminalDefaultDoneRef.current || pinTouchedRef.current) return;
+    if (isFallback || locLoading) return;
+    const match = nearestTerminalForPickup(
+      terminalData,
+      { lat, lon, accuracyM, fixedAtMs },
+      { nowMs: Date.now(), terminalsFetchedAtMs },
+    );
+    if (!match) return;
+    terminalDefaultDoneRef.current = true;
+    const coord = {
+      latitude: match.terminal.lat,
+      longitude: match.terminal.lon,
+    };
+    setPickupCoord(coord);
+    setPickupLabel(match.terminal.name);
+    setDefaultedTerminal({ terminal: match.terminal, coord });
+  }, [
+    terminalData,
+    terminalsFetchedAtMs,
+    lat,
+    lon,
+    accuracyM,
+    fixedAtMs,
+    isFallback,
+    locLoading,
+  ]);
 
   const {
     data: nearbyData,
@@ -172,6 +243,7 @@ export default function BookRideScreen() {
       setPredictions([]);
       setSearchField(null);
       if (mode === "pickup") {
+        pinTouchedRef.current = true;
         setPickupCoord(coord);
         setPickupLabel(presetLabel ?? "Locating…");
       } else {
@@ -204,8 +276,10 @@ export default function BookRideScreen() {
 
   // Debounced text search with availability feedback.
   const runSearch = useCallback((field: SelectMode, text: string) => {
-    if (field === "pickup") setPickupLabel(text);
-    else setDropoffLabel(text);
+    if (field === "pickup") {
+      pinTouchedRef.current = true;
+      setPickupLabel(text);
+    } else setDropoffLabel(text);
     setSearchField(field);
     setSearchUnavailable(false);
     if (text.trim().length < 2) {
@@ -361,11 +435,30 @@ export default function BookRideScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeKey]);
   const estimatedFare = farePreview?.fareAmount ?? null;
+
+  const terminalPins: TerminalPin[] = (terminalData ?? []).map((t) => ({
+    id: t.id,
+    name: t.name,
+    latitude: t.lat,
+    longitude: t.lon,
+    waitingLabel: waitingLabel(t, vehicleClass),
+    accessibilityLabel: terminalAccessibilityLabel(t, vehicleClass),
+  }));
+  // Shown only while the pickup is still the terminal that was defaulted;
+  // uses the latest counts for that terminal (it may have closed since).
+  const defaultedLive =
+    defaultedTerminal &&
+    pickupCoord &&
+    pickupCoord.latitude === defaultedTerminal.coord.latitude &&
+    pickupCoord.longitude === defaultedTerminal.coord.longitude
+      ? (terminalData ?? []).find((t) => t.id === defaultedTerminal.terminal.id)
+      : undefined;
   const permissionDenied = permission === "denied";
 
   const clearPoint = (mode: SelectMode) => {
     Haptics.selectionAsync();
     if (mode === "pickup") {
+      pinTouchedRef.current = true;
       setPickupCoord(null);
       setPickupLabel("");
     } else {
@@ -385,6 +478,7 @@ export default function BookRideScreen() {
         userLocation={{ latitude: lat, longitude: lon }}
         userLocationIsFallback={isFallback}
         nearbyDrivers={bothSet ? undefined : driverPins}
+        terminals={terminalPins}
         onMapPress={handleMapPress}
         onPickupDragEnd={(c) => void applyPoint("pickup", c)}
         onDropoffDragEnd={(c) => void applyPoint("dropoff", c)}
@@ -652,6 +746,17 @@ export default function BookRideScreen() {
                   </View>
                 </View>
               </View>
+
+              {defaultedLive && (
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={[styles.terminalNote, { color: colors.mutedForeground }]}
+                >
+                  Pickup set to {defaultedLive.name} terminal ·{" "}
+                  {waitingLabel(defaultedLive, vehicleClass)}. Move the pin to
+                  change it.
+                </Text>
+              )}
 
               {/* Search results / availability feedback */}
               {searchField &&
@@ -1091,6 +1196,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 9,
     marginBottom: 10,
+  },
+  terminalNote: {
+    fontFamily: "Inter_500Medium",
+    fontSize: 12,
+    marginTop: 8,
   },
   pilotNoticeText: {
     flex: 1,

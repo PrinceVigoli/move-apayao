@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { StyleSheet, View, Platform, Pressable } from "react-native";
+import { StyleSheet, View, Text, Platform, Pressable } from "react-native";
 import MapView, {
   Marker,
   Polyline,
@@ -19,6 +19,17 @@ export type NearbyDriverPin = {
   label?: string;
 };
 
+export type TerminalPin = {
+  id: number;
+  name: string;
+  latitude: number;
+  longitude: number;
+  /** Visible badge text, e.g. "3 trikes waiting". */
+  waitingLabel: string;
+  /** Spoken label, e.g. "Luna Plaza terminal, 3 trikes waiting". */
+  accessibilityLabel: string;
+};
+
 // Grab-style tight zoom for "here's where you are" — roughly a few blocks
 // across, not the wide province-level view used as a loading fallback.
 const USER_ZOOM_DELTA = 0.01;
@@ -33,6 +44,8 @@ interface RouteMapProps {
   driver?: LatLng | null;
   /** Nearby-available-drivers mode: multiple pins, no route line. */
   nearbyDrivers?: NearbyDriverPin[];
+  /** Open trike terminals with a "<n> trikes waiting" label (counts only). */
+  terminals?: TerminalPin[];
   /** The passenger's/driver's own location (blue dot style pin). */
   userLocation?: LatLng | null;
   /**
@@ -115,6 +128,7 @@ export function RouteMap({
   routePolyline,
   driver,
   nearbyDrivers,
+  terminals,
   userLocation,
   userLocationIsFallback = false,
   followDriver = false,
@@ -316,6 +330,39 @@ export function RouteMap({
           </Marker>
         )}
 
+        {(terminals ?? []).map((t) => (
+          <Marker
+            key={`terminal-${t.id}-${t.waitingLabel}`}
+            coordinate={{ latitude: t.latitude, longitude: t.longitude }}
+            title={t.name}
+            description={t.waitingLabel}
+            anchor={{ x: 0.5, y: 1 }}
+            accessibilityLabel={t.accessibilityLabel}
+          >
+            <View
+              accessible
+              accessibilityLabel={t.accessibilityLabel}
+              style={styles.terminalWrap}
+            >
+              <View
+                style={[styles.terminalBadge, { backgroundColor: colors.card }]}
+              >
+                <Text
+                  style={[styles.terminalText, { color: colors.foreground }]}
+                  numberOfLines={1}
+                >
+                  {t.waitingLabel}
+                </Text>
+              </View>
+              <View
+                style={[styles.terminalDot, { backgroundColor: colors.accent }]}
+              >
+                <Feather name="flag" size={12} color="#fff" />
+              </View>
+            </View>
+          </Marker>
+        ))}
+
         {(nearbyDrivers ?? []).map((d) => (
           <Marker
             key={d.id}
@@ -396,6 +443,25 @@ const styles = StyleSheet.create({
         shadowOffset: { width: 0, height: 2 },
       },
     }),
+  },
+  terminalWrap: { alignItems: "center" },
+  terminalBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    marginBottom: 2,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "#999",
+  },
+  terminalText: { fontSize: 11, fontWeight: "600" },
+  terminalDot: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 2,
+    borderColor: "#fff",
   },
   etrikePin: { alignItems: "center", justifyContent: "center" },
   etrikeInner: {

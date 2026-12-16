@@ -15,6 +15,10 @@ export type LocationState = {
   permission: Location.PermissionStatus | "undetermined";
   /** True when lat/lon are the Apayao fallback rather than a real device fix. */
   isFallback: boolean;
+  /** Horizontal accuracy (m) of the current real fix; null when unknown/fallback. */
+  accuracyM: number | null;
+  /** When the current real fix was taken (ms since epoch); null when none. */
+  fixedAtMs: number | null;
   /** Human-readable error, if any. */
   error: string | null;
   /** Manually re-request a fresh fix (e.g. pull-to-refresh). */
@@ -37,6 +41,8 @@ export function useLocation(): LocationState {
   const [permission, setPermission] =
     useState<LocationState["permission"]>("undetermined");
   const [isFallback, setIsFallback] = useState<boolean>(true);
+  const [accuracyM, setAccuracyM] = useState<number | null>(null);
+  const [fixedAtMs, setFixedAtMs] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -58,9 +64,13 @@ export function useLocation(): LocationState {
       });
       setLat(pos.coords.latitude);
       setLon(pos.coords.longitude);
+      setAccuracyM(pos.coords.accuracy ?? null);
+      setFixedAtMs(pos.timestamp ?? Date.now());
       setIsFallback(false);
     } catch (e) {
       setIsFallback(true);
+      setAccuracyM(null);
+      setFixedAtMs(null);
       setError(
         e instanceof Error ? e.message : "Could not determine your location.",
       );
@@ -73,5 +83,15 @@ export function useLocation(): LocationState {
     void load();
   }, [load]);
 
-  return { lat, lon, loading, permission, isFallback, error, refresh: load };
+  return {
+    lat,
+    lon,
+    loading,
+    permission,
+    isFallback,
+    accuracyM,
+    fixedAtMs,
+    error,
+    refresh: load,
+  };
 }
