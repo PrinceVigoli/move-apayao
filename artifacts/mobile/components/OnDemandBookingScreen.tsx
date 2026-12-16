@@ -146,6 +146,9 @@ export default function BookRideScreen() {
   const terminalDefaultDoneRef = useRef(false);
   // Latched when Book is tapped: the pickup is then committed.
   const bookingStartedRef = useRef(false);
+  // Latched once a destination has been chosen; never reset (the preview and
+  // dropoff state flip on every route change).
+  const destinationChosenRef = useRef(false);
   const createTrip = useCreateTrip();
   const [defaultedTerminal, setDefaultedTerminal] = useState<{
     terminal: TerminalLike;
@@ -178,7 +181,7 @@ export default function BookRideScreen() {
         committed:
           bookingStartedRef.current ||
           createTrip.isPending ||
-          (!!dropoffCoord && !!farePreview),
+          destinationChosenRef.current,
       })
     )
       return;
@@ -208,7 +211,6 @@ export default function BookRideScreen() {
     locLoading,
     createTrip.isPending,
     dropoffCoord,
-    farePreview,
   ]);
 
   const {
@@ -262,6 +264,7 @@ export default function BookRideScreen() {
         setPickupCoord(coord);
         setPickupLabel(presetLabel ?? "Locating…");
       } else {
+        destinationChosenRef.current = true;
         setDropoffCoord(coord);
         setDropoffLabel(presetLabel ?? "Locating…");
       }

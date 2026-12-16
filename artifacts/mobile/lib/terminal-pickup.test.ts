@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   distanceMeters,
+  mayApplyTerminalDefault,
   nearestTerminalForPickup,
   terminalAccessibilityLabel,
   waitingFor,
@@ -102,8 +103,6 @@ test("waiting counts and labels", () => {
   assert.equal(terminalAccessibilityLabel(T1, "any"), "Luna Plaza terminal, 3 trikes waiting");
 });
 
-import { mayApplyTerminalDefault } from "./terminal-pickup";
-
 test("terminal default guards: once-only, touched, committed", () => {
   const open = { alreadyApplied: false, pinTouched: false, committed: false };
   assert.equal(mayApplyTerminalDefault(open), true);
@@ -112,8 +111,6 @@ test("terminal default guards: once-only, touched, committed", () => {
   assert.equal(mayApplyTerminalDefault({ ...open, committed: true }), false);
 });
 
-test("closed terminals: the server lists open terminals only, so a closed one is absent from a fresh list and cannot match", () => {
-  // The public list carries no status field; a terminal closed since the list
-  // was fetched is caught by the 120 s list age and the 30 s refetch.
-  assert.equal(nearestTerminalForPickup([], fixAt(18.3, 121.3), goodOpts), null);
-});
+// Closed terminals: the server lists open terminals only and PublicTerminal has
+// no status field, so there is nothing to filter here. A closure is reflected
+// at the next refetch (about 30 s), and the 120 s list-age cap bounds staleness.

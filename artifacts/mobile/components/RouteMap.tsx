@@ -300,6 +300,7 @@ export function RouteMap({
           <Marker
             coordinate={dropoff}
             title="Dropoff"
+            zIndex={5}
             anchor={{ x: 0.5, y: 0.5 }}
             draggable={!!onDropoffDragEnd}
             onDragEnd={
@@ -318,6 +319,7 @@ export function RouteMap({
           <Marker
             coordinate={driver}
             title="Driver"
+            zIndex={5}
             anchor={{ x: 0.5, y: 0.5 }}
             flat
           >
