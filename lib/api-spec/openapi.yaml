@@ -903,6 +903,35 @@ paths:
         "403":
           description: Administrator role required
 
+  /admin/terminals/stats:
+    get:
+      operationId: getTerminalStats
+      tags: [terminals]
+      summary: Completed trips and walk-ups per terminal per Manila day (admin only)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: days
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 90
+            default: 14
+      responses:
+        "200":
+          description: Per-day counts for the last N days, including today
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TerminalStats"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator role required
+
   /admin/terminals/{id}:
     patch:
       operationId: updateTerminal
@@ -4181,6 +4210,37 @@ components:
           type: string
           format: date-time
       required: [id, name, lat, lon, radiusM, status, notes, waitingCount, waitingByClass, createdAt, updatedAt]
+
+    TerminalDailyStat:
+      type: object
+      properties:
+        date:
+          type: string
+          description: Manila calendar date, YYYY-MM-DD.
+        terminalId:
+          type: integer
+        trips:
+          type: integer
+          description: Completed app trips booked from this terminal, by completion day.
+        walkUps:
+          type: integer
+          description: Completed walk-up trips at this terminal, by end day.
+      required: [date, terminalId, trips, walkUps]
+
+    TerminalStats:
+      type: object
+      properties:
+        today:
+          type: string
+          description: Today in Manila (server clock), the last day of the range.
+        days:
+          type: integer
+        daily:
+          type: array
+          description: Only (date, terminal) pairs with at least one completed trip or walk-up.
+          items:
+            $ref: "#/components/schemas/TerminalDailyStat"
+      required: [today, days, daily]
 
     TerminalInput:
       type: object

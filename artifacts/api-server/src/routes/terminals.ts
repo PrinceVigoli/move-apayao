@@ -26,6 +26,11 @@ import { DRIVER_BUSY_TRIP_STATUSES, getEligibleDriverProfiles } from "../lib/dri
 import { withDriverLock } from "../lib/driver-lock";
 import { QUEUE_JOIN_LOCATION_FRESH_MS } from "../lib/freshness";
 import { isInsideTerminal, sortTerminalsByDistance } from "../lib/terminal-queue";
+import {
+  TERMINAL_STATS_DEFAULT_DAYS,
+  TERMINAL_STATS_MAX_DAYS,
+  terminalDailyStats,
+} from "../lib/terminal-stats";
 import { WALK_UP_OPEN } from "../lib/walk-up";
 import {
   clearQueueOutMarks,
@@ -139,6 +144,21 @@ router.get(
     const rows = await db.select(terminalColumns).from(trikeTerminalsTable).orderBy(asc(trikeTerminalsTable.name));
     const counts = await waitingCountsByTerminal(rows.map((r) => r.id));
     res.json(rows.map((row) => toAdminJson(row, counts.get(row.id) ?? NOBODY_WAITING)));
+  },
+);
+
+router.get(
+  "/admin/terminals/stats",
+  requireAuth,
+  requireRole("admin"),
+  async (req, res): Promise<void> => {
+    const raw = req.query.days;
+    const days = raw === undefined ? TERMINAL_STATS_DEFAULT_DAYS : Number(raw);
+    if (!Number.isInteger(days) || days < 1 || days > TERMINAL_STATS_MAX_DAYS) {
+      res.status(400).json({ error: `days must be a whole number from 1 to ${TERMINAL_STATS_MAX_DAYS}` });
+      return;
+    }
+    res.json(await terminalDailyStats(days));
   },
 );
 

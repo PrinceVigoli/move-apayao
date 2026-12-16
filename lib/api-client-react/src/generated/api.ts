@@ -96,6 +96,7 @@ import type {
   GetLoopVehiclesParams,
   GetNearbyDriversParams,
   GetRecentGisTracksParams,
+  GetTerminalStatsParams,
   GetWeatherParams,
   GisCandidateList,
   GisOverview,
@@ -171,6 +172,7 @@ import type {
   TapBody,
   TapResponse,
   TerminalInput,
+  TerminalStats,
   TerminalUpdate,
   TraccarPositionBody,
   TraccarPositionResult,
@@ -2804,6 +2806,90 @@ export const useCreateTerminal = <TError = ErrorType<BadRequestResponse | Unauth
       > => {
       return useMutation(getCreateTerminalMutationOptions(options));
     }
+
+export const getGetTerminalStatsUrl = (params?: GetTerminalStatsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/terminals/stats?${stringifiedParams}` : `/api/admin/terminals/stats`
+}
+
+/**
+ * @summary Completed trips and walk-ups per terminal per Manila day (admin only)
+ */
+export const getTerminalStats = async (params?: GetTerminalStatsParams, options?: RequestInit): Promise<TerminalStats> => {
+
+  return customFetch<TerminalStats>(getGetTerminalStatsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetTerminalStatsQueryKey = (params?: GetTerminalStatsParams,) => {
+    return [
+    `/api/admin/terminals/stats`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetTerminalStatsQueryOptions = <TData = Awaited<ReturnType<typeof getTerminalStats>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>>(params?: GetTerminalStatsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTerminalStats>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTerminalStatsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTerminalStats>>> = ({ signal }) => getTerminalStats(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTerminalStats>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetTerminalStatsQueryResult = NonNullable<Awaited<ReturnType<typeof getTerminalStats>>>
+export type GetTerminalStatsQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>
+
+
+/**
+ * @summary Completed trips and walk-ups per terminal per Manila day (admin only)
+ */
+
+export function useGetTerminalStats<TData = Awaited<ReturnType<typeof getTerminalStats>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>>(
+ params?: GetTerminalStatsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTerminalStats>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetTerminalStatsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getUpdateTerminalUrl = (id: number,) => {
 

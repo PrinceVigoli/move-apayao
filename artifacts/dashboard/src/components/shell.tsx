@@ -17,6 +17,7 @@ import {
   Calculator,
   MessageSquare,
   BatteryCharging,
+  MapPinned,
   Radio,
 } from "lucide-react"
 
@@ -45,6 +46,7 @@ const navItems: Array<{
   { href: "/subscriptions", label: "Subscriptions", icon: CreditCard },
   { href: "/loops", label: "Loop Routes", icon: MapIcon },
   { href: "/charging-stations", label: "Charging Stations", icon: BatteryCharging },
+  { href: "/terminals", label: "Terminals", icon: MapPinned },
   { href: "/fare-policy", label: "Fare Policy", icon: Calculator },
   { href: "/users", label: "Users", icon: Users },
   { href: "/audit-logs", label: "Audit Logs", icon: ShieldCheck },

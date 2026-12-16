@@ -565,6 +565,24 @@ export interface AdminTerminal {
   updatedAt: string;
 }
 
+export interface TerminalDailyStat {
+  /** Manila calendar date, YYYY-MM-DD. */
+  date: string;
+  terminalId: number;
+  /** Completed app trips booked from this terminal, by completion day. */
+  trips: number;
+  /** Completed walk-up trips at this terminal, by end day. */
+  walkUps: number;
+}
+
+export interface TerminalStats {
+  /** Today in Manila (server clock), the last day of the range. */
+  today: string;
+  days: number;
+  /** Only (date, terminal) pairs with at least one completed trip or walk-up. */
+  daily: TerminalDailyStat[];
+}
+
 export interface TerminalInput {
   /**
      * @minLength 1
@@ -2548,6 +2566,14 @@ export const GetNearbyDriversVehicleClass = {
 export type ListDriverChargingStationsParams = {
 lat?: number;
 lon?: number;
+};
+
+export type GetTerminalStatsParams = {
+/**
+ * @minimum 1
+ * @maximum 90
+ */
+days?: number;
 };
 
 export type ListDriverTerminalsParams = {

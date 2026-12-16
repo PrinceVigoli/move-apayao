@@ -1008,6 +1008,30 @@ export const CreateTerminalResponse = zod.object({
 
 
 /**
+ * @summary Completed trips and walk-ups per terminal per Manila day (admin only)
+ */
+export const getTerminalStatsQueryDaysDefault = 14;
+export const getTerminalStatsQueryDaysMax = 90;
+
+
+
+export const GetTerminalStatsQueryParams = zod.object({
+  "days": zod.coerce.number().min(1).max(getTerminalStatsQueryDaysMax).default(getTerminalStatsQueryDaysDefault)
+})
+
+export const GetTerminalStatsResponse = zod.object({
+  "today": zod.string().describe('Today in Manila (server clock), the last day of the range.'),
+  "days": zod.number(),
+  "daily": zod.array(zod.object({
+  "date": zod.string().describe('Manila calendar date, YYYY-MM-DD.'),
+  "terminalId": zod.number(),
+  "trips": zod.number().describe('Completed app trips booked from this terminal, by completion day.'),
+  "walkUps": zod.number().describe('Completed walk-up trips at this terminal, by end day.')
+})).describe('Only (date, terminal) pairs with at least one completed trip or walk-up.')
+})
+
+
+/**
  * Audited as `terminal.updated`. There is no delete: closing a terminal is the replacement. Closing empties its queue; each removed driver gets the push "Terminal <name> closed".
  * @summary Update a trike terminal, including opening or closing it (admin only)
  */
