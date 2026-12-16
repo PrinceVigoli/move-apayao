@@ -43,7 +43,9 @@ export async function listFleetVehicles(withoutTracker: boolean) {
       ),
     )
     .leftJoin(usersTable, eq(usersTable.id, vehicleDriverAssignmentsTable.driverId))
-    .where(withoutTracker ? not(activeTracker) : undefined)
+    // withoutTracker (the Register picker) also drops inactive vehicles in SQL, before the
+    // cap, so inactive ones can't crowd it out. (Not yet stated in the OpenAPI description.)
+    .where(withoutTracker ? and(not(activeTracker), eq(fleetVehiclesTable.isActive, true)) : undefined)
     .orderBy(asc(fleetVehiclesTable.plateNumber))
     .limit(FLEET_VEHICLE_LIMIT);
 }

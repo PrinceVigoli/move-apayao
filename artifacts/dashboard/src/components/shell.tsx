@@ -86,7 +86,7 @@ function NavRow({
       {!collapsed && <span className="truncate">{label}</span>}
       {badge && (
         <span
-          aria-label={`${badge} open alerts`}
+          aria-label={`${badge} unacknowledged alerts`}
           className={cn(
             "rounded-full bg-red-600 text-white text-[11px] font-semibold leading-none px-1.5 py-1 min-w-5 text-center",
             collapsed ? "absolute -top-0.5 -right-0.5" : "ml-auto",

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   getListFleetVehiclesQueryKey,
@@ -101,6 +101,19 @@ export default function Trackers() {
         })),
     [fleetQuery.data],
   )
+
+  // After a 409 (or any refetch) the picked vehicle may have just got a tracker:
+  // drop the selection once fresh data no longer lists it.
+  useEffect(() => {
+    if (
+      vehicleId &&
+      fleetQuery.data &&
+      !fleetQuery.isFetching &&
+      !vehicleOptions.some((v) => v.id === vehicleId)
+    ) {
+      setVehicleId("")
+    }
+  }, [vehicleId, vehicleOptions, fleetQuery.data, fleetQuery.isFetching])
 
   const openRegister = () => {
     setVehicleId("")

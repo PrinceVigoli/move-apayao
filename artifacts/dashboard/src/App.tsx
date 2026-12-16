@@ -74,7 +74,7 @@ function ProtectedApp() {
         <Route path="/drivers" component={Drivers} />
         <Route path="/fleet" component={FleetMap} />
         <Route path="/trackers" component={Trackers} />
-        <Route path="/incidents"component={Incidents} />
+        <Route path="/incidents" component={Incidents} />
         <Route path="/feedback" component={Feedback} />
         <Route path="/account-deletion" component={AccountDeletion} />
         <Route path="/analytics" component={Analytics} />
