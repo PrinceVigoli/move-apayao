@@ -14,6 +14,86 @@ export const SOS_POLL_MS = 10_000
 export const SOS_LIST_PATH = "/sos"
 export const LOCATION_UNKNOWN = "Location unknown"
 export const SOS_MUTE_KEY = "move-apayao:sos-sound-muted"
+/** The feed counts as not updating once its data is older than this. */
+export const SOS_FEED_STALE_MS = 30_000
+export const SOS_MAP_ZOOM = 16
+
+// --- feed health and polling -------------------------------------------------------
+
+const MANILA_CLOCK = new Intl.DateTimeFormat("en-PH", {
+  timeZone: "Asia/Manila",
+  hour: "numeric",
+  minute: "2-digit",
+})
+
+export interface FeedHealth {
+  /** False when the feed errored or its data is too old to trust. */
+  ok: boolean
+  /** The warning to show when not ok, else null. */
+  message: string | null
+}
+
+/**
+ * Whether the SOS feed can be trusted. A failed poll keeps the last data in
+ * React Query, so an errored or old feed must never read as "no SOS".
+ * `dataUpdatedAt` is 0 before the first success; while that first request is
+ * still running without an error, the feed is just loading.
+ */
+export function feedHealth(isError: boolean, dataUpdatedAt: number, now: number): FeedHealth {
+  const never = !(dataUpdatedAt > 0)
+  if (!isError && never) return { ok: true, message: null }
+  if (!isError && now - dataUpdatedAt <= SOS_FEED_STALE_MS) return { ok: true, message: null }
+  return {
+    ok: false,
+    message: never
+      ? "SOS feed not updating, no successful check yet"
+      : `SOS feed not updating, last checked ${MANILA_CLOCK.format(new Date(dataUpdatedAt))} (Manila)`,
+  }
+}
+
+/**
+ * Whether the next poll is due: 10 s after the last attempt (success or
+ * error), and never while one is running.
+ */
+export function sosPollDue(input: {
+  now: number
+  dataUpdatedAt: number
+  errorUpdatedAt: number
+  isFetching: boolean
+}): boolean {
+  if (input.isFetching) return false
+  const last = Math.max(input.dataUpdatedAt || 0, input.errorUpdatedAt || 0)
+  return input.now - last >= SOS_POLL_MS
+}
+
+// --- map view -----------------------------------------------------------------------
+
+/** Below this span (degrees, about 11 m) the bounds have no useful area. */
+const MIN_SPAN_DEG = 0.0001
+
+export type SosMapView =
+  | { kind: "fit"; bounds: { north: number; south: number; east: number; west: number } }
+  | { kind: "center"; center: { lat: number; lng: number }; zoom: number }
+
+/**
+ * How to frame the SOS points. One point, or a driver who has not moved,
+ * gives zero-area bounds that `fitBounds` would zoom to the maximum, so those
+ * are centred at street zoom instead.
+ */
+export function sosMapView(points: ReadonlyArray<{ lat: number; lng: number }>): SosMapView | null {
+  const valid = points.filter((p) => finite(p.lat) && finite(p.lng))
+  if (valid.length === 0) return null
+  const lats = valid.map((p) => p.lat)
+  const lngs = valid.map((p) => p.lng)
+  const north = Math.max(...lats)
+  const south = Math.min(...lats)
+  const east = Math.max(...lngs)
+  const west = Math.min(...lngs)
+  if (north - south < MIN_SPAN_DEG && east - west < MIN_SPAN_DEG) {
+    return { kind: "center", center: valid[valid.length - 1]!, zoom: SOS_MAP_ZOOM }
+  }
+  return { kind: "fit", bounds: { north, south, east, west } }
+}
 
 /** The fields of an `AdminSos` these helpers read. */
 export interface SosLike {

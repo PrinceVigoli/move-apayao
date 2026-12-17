@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react"
+import { useEffect, useMemo, useRef } from "react"
 import {
   APIProvider,
   Map as GoogleMap,
@@ -10,9 +10,9 @@ import {
 import { ExternalLink, KeyRound, MapPinOff, MapPinned } from "lucide-react"
 import { googleMapsBrowserKey, grabMapStyles } from "@/lib/google-maps"
 import { mapLink } from "@/lib/trip-chat"
-import { LOCATION_UNKNOWN, formatSosPosition } from "@/lib/sos"
+import { LOCATION_UNKNOWN, SOS_MAP_ZOOM, formatSosPosition, sosMapView } from "@/lib/sos"
 
-const DEFAULT_ZOOM = 16
+const DEFAULT_ZOOM = SOS_MAP_ZOOM
 
 /** Fits the trail, or centres the latest position; the accuracy circle follows it. */
 function FitAndAccuracy({
@@ -26,22 +26,30 @@ function FitAndAccuracy({
 }) {
   const map = useMap()
   const mapsLibrary = useMapsLibrary("maps")
+  const framed = useRef(false)
   const pathKey = `${path.length}:${latest?.lat},${latest?.lng}`
 
   useEffect(() => {
     if (!map) return
-    const points = latest ? [...path, latest] : path
-    if (points.length >= 2) {
-      const lats = points.map((p) => p.lat)
-      const lngs = points.map((p) => p.lng)
-      map.fitBounds(
-        { north: Math.max(...lats), south: Math.min(...lats), east: Math.max(...lngs), west: Math.min(...lngs) },
-        40,
-      )
-    } else if (points.length === 1) {
-      map.panTo(points[0]!)
+    // After the first framing, leave an admin's pan and zoom alone; only
+    // follow the driver when the latest position leaves the visible area.
+    if (framed.current) {
+      const bounds = map.getBounds()
+      if (latest && bounds && !bounds.contains(latest)) map.panTo(latest)
+      return
     }
-    // Refit only when the trail grows or the latest point moves.
+    const view = sosMapView(latest ? [...path, latest] : path)
+    if (!view) return
+    if (view.kind === "fit") {
+      map.fitBounds(view.bounds, 40)
+    } else {
+      // One point, or a driver who hasn't moved: zero-area bounds would zoom
+      // to the maximum, so centre at street zoom instead.
+      map.setCenter(view.center)
+      map.setZoom(view.zoom)
+    }
+    framed.current = true
+    // Re-run only when the trail grows or the latest point moves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, pathKey])
 

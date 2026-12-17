@@ -1,0 +1,56 @@
+import { useEffect } from "react"
+import { getListActiveSosQueryKey, useListActiveSos } from "@workspace/api-client-react"
+import { WifiOff } from "lucide-react"
+import { feedHealth, sosPollDue } from "@/lib/sos"
+import { useSosNow } from "@/lib/sos-ticker"
+
+/**
+ * Re-runs `refetch` every 10 s from the shared SOS clock (a Web Worker
+ * timer, so background tabs keep polling) instead of React Query's
+ * page-timer `refetchInterval`.
+ */
+export function usePollOnSosClock(
+  query: { dataUpdatedAt: number; errorUpdatedAt: number; isFetching: boolean; refetch: () => unknown },
+  enabled: boolean,
+): number {
+  const now = useSosNow()
+  const { dataUpdatedAt, errorUpdatedAt, isFetching, refetch } = query
+  useEffect(() => {
+    if (enabled && sosPollDue({ now, dataUpdatedAt, errorUpdatedAt, isFetching })) void refetch()
+  }, [enabled, now, dataUpdatedAt, errorUpdatedAt, isFetching, refetch])
+  return now
+}
+
+/**
+ * The active-SOS feed (`GET /admin/sos/active`) with its health. Only the
+ * global banner drives the poll (`drive`); other views read the same cache.
+ */
+export function useSosFeed({ drive }: { drive: boolean }) {
+  const query = useListActiveSos({
+    query: {
+      queryKey: getListActiveSosQueryKey(),
+      refetchOnWindowFocus: true,
+      retry: 1,
+    },
+  })
+  const now = usePollOnSosClock(query, drive)
+  const health = feedHealth(query.isError, query.dataUpdatedAt, now)
+  return { ...query, now, health }
+}
+
+/** The "SOS feed not updating" strip. Renders nothing while the feed is healthy. */
+export function SosFeedWarning({ message, className = "" }: { message: string | null; className?: string }) {
+  if (!message) return null
+  return (
+    <div
+      role="status"
+      className={`flex items-center gap-2 border-b border-amber-300 bg-amber-100 px-4 py-2 text-sm font-medium text-amber-950 md:px-8 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-100 ${className}`}
+    >
+      <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>
+        {message}. Alerts may be missing; retrying every 10 seconds. If this stays, check the connection or sign in
+        again.
+      </span>
+    </div>
+  )
+}

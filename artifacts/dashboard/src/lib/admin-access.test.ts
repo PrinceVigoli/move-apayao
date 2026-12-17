@@ -10,13 +10,27 @@ import {
   homePathFor,
   isDashboardRole,
   isProvincialAdmin,
+  loginPathFor,
   matchesMunicipality,
+  returnPathAfterLogin,
   navPathsFor,
   normalisePath,
   profileErrorEndsSession,
   roleLabel,
   shouldClearQueryCache,
 } from "./admin-access"
+
+test("a deep link survives sign-in; only same-dashboard paths are followed", () => {
+  assert.equal(loginPathFor("/sos/42"), "/login?next=%2Fsos%2F42")
+  assert.equal(returnPathAfterLogin("?next=%2Fsos%2F42"), "/sos/42")
+  assert.equal(returnPathAfterLogin(loginPathFor("/incidents?type=sos").split("?").slice(1).join("?")), "/incidents?type=sos")
+  assert.equal(loginPathFor("/"), "/login")
+  assert.equal(loginPathFor("/login"), "/login")
+  assert.equal(returnPathAfterLogin(""), "/")
+  for (const bad of ["https://evil.example", "//evil.example", "/\\evil.example", "javascript:alert(1)", "/login", "sos/1"]) {
+    assert.equal(returnPathAfterLogin(`next=${encodeURIComponent(bad)}`), "/", bad)
+  }
+})
 
 const ALL_PATHS = [...PROVINCIAL_PATHS, GIS_PATH]
 

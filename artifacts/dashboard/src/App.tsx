@@ -6,7 +6,8 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 
 import { Shell } from '@/components/shell';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
-import { canOpenPath, homePathFor, normalisePath } from '@/lib/admin-access';
+import { canOpenPath, homePathFor, loginPathFor, normalisePath } from '@/lib/admin-access';
+import { SOS_LIST_PATH, sosDetailId } from '@/lib/sos';
 
 const Overview = lazy(() => import('@/pages/index'));
 const Trips = lazy(() => import('@/pages/trips'));
@@ -42,9 +43,13 @@ function ProtectedApp() {
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
-      navigate('/login');
+      // Keep an SOS deep link (e.g. from a push) across sign-in. Other pages
+      // start from home, so the next account isn't dropped onto the last
+      // account's page after a sign-out.
+      const keep = normalisePath(location) === SOS_LIST_PATH || sosDetailId(location) !== null;
+      navigate(keep ? loginPathFor(location) : '/login');
     }
-  }, [isLoading, isAuthenticated, navigate]);
+  }, [isLoading, isAuthenticated, navigate, location]);
 
   useEffect(() => {
     if (!isLoading && isAuthenticated && user?.role === 'developer' && location !== '/gis-intelligence') {

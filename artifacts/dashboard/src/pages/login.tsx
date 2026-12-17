@@ -1,6 +1,7 @@
 import { useState } from "react"
-import { useLocation } from "wouter"
+import { useLocation, useSearch } from "wouter"
 import { useAuth } from "@/lib/auth-context"
+import { returnPathAfterLogin } from "@/lib/admin-access"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -12,6 +13,8 @@ export default function Login() {
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [, navigate] = useLocation()
+  // `?next=` keeps a deep link (e.g. an SOS) across sign-in; same-dashboard paths only.
+  const search = useSearch()
   const { signIn } = useAuth()
 
   async function handleSubmit(e: React.FormEvent) {
@@ -28,7 +31,7 @@ export default function Login() {
       return
     }
 
-    navigate("/")
+    navigate(returnPathAfterLogin(search))
   }
 
   return (

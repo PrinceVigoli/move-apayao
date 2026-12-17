@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { Link } from "wouter"
-import { getListActiveSosQueryKey, useListActiveSos } from "@workspace/api-client-react"
 import { History, Siren } from "lucide-react"
+import { SosFeedWarning, useSosFeed } from "@/components/sos-feed"
 import { SosStatusBadge } from "@/components/sos-status-badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -10,7 +10,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { SosActionDialog, type SosActionRequest } from "@/components/sos-action-dialog"
 import { useAuth } from "@/lib/auth-context"
 import {
-  SOS_POLL_MS,
   canResolveSos,
   formatLocationAge,
   formatSosPosition,
@@ -19,17 +18,15 @@ import {
   sosTime,
 } from "@/lib/sos"
 
-/** Open and acknowledged SOS, newest first. The banner and this page share one 10 s poll. */
+/**
+ * Open and acknowledged SOS, newest first. The global banner (always mounted
+ * for roles that reach this page) drives the 10 s poll; this page reads the
+ * same cache and warns when the feed is not updating.
+ */
 export default function SosAlerts() {
   const { user } = useAuth()
   const provincial = canResolveSos(user?.role)
-  const { data, isLoading, isError, refetch } = useListActiveSos({
-    query: {
-      queryKey: getListActiveSosQueryKey(),
-      refetchInterval: SOS_POLL_MS,
-      refetchIntervalInBackground: true,
-    },
-  })
+  const { data, isLoading, isError, refetch, health } = useSosFeed({ drive: false })
   const [action, setAction] = useState<SosActionRequest | null>(null)
   const items = data?.items ?? []
   const serverTime = data?.serverTime ?? new Date().toISOString()
@@ -56,6 +53,8 @@ export default function SosAlerts() {
           </Button>
         )}
       </div>
+
+      <SosFeedWarning message={health.message} className="rounded-md border" />
 
       <Card>
         <CardContent className="p-0">
@@ -90,7 +89,9 @@ export default function SosAlerts() {
               ) : items.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={5} className="h-32 text-center text-muted-foreground">
-                    No open SOS. Drivers' SOS alerts appear here and in a red banner on every page.
+                    {health.ok
+                      ? "No open SOS. Drivers' SOS alerts appear here and in a red banner on every page."
+                      : "No open SOS at the last successful check. The feed is not updating, so this list may be out of date."}
                   </TableCell>
                 </TableRow>
               ) : (

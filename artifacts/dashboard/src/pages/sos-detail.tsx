@@ -14,10 +14,11 @@ import { SosActionDialog, type SosActionRequest } from "@/components/sos-action-
 import { SosMap } from "@/components/sos-map"
 import { SosStatusBadge } from "@/components/sos-status-badge"
 import { useAuth } from "@/lib/auth-context"
+import { SosFeedWarning, usePollOnSosClock } from "@/components/sos-feed"
 import {
   SOS_LIST_PATH,
-  SOS_POLL_MS,
   canResolveSos,
+  feedHealth,
   formatAccuracy,
   formatLocationAge,
   formatSosPosition,
@@ -54,8 +55,6 @@ export default function SosDetail() {
       queryKey: getGetAdminSosQueryKey(id ?? 0),
       enabled: id !== null,
       retry: false,
-      refetchInterval: (query) => (query.state.data?.sos.status === "resolved" ? false : SOS_POLL_MS),
-      refetchIntervalInBackground: true,
     },
   })
   const sos = sosQuery.data?.sos
@@ -65,10 +64,14 @@ export default function SosDetail() {
       queryKey: getGetAdminSosTrailQueryKey(id ?? 0),
       enabled: id !== null && sos !== undefined,
       retry: false,
-      refetchInterval: closed ? false : SOS_POLL_MS,
-      refetchIntervalInBackground: true,
     },
   })
+  // Poll both every 10 s on the shared SOS clock (not throttled in a
+  // background tab) until the SOS is resolved.
+  const live = id !== null && sos !== undefined && !closed
+  const now = usePollOnSosClock(sosQuery, live)
+  usePollOnSosClock(trailQuery, live)
+  const health = live ? feedHealth(sosQuery.isError, sosQuery.dataUpdatedAt, now) : { ok: true, message: null }
 
   const back = (
     <Button asChild variant="ghost" size="sm" className="gap-1.5">
@@ -123,6 +126,7 @@ export default function SosDetail() {
   return (
     <div className="space-y-6">
       {back}
+      <SosFeedWarning message={health.message} className="rounded-md border" />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="flex items-center gap-2 text-3xl font-bold tracking-tight text-destructive">

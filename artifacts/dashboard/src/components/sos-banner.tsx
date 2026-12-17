@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "wouter"
-import { getListActiveSosQueryKey, useListActiveSos, type AdminSos } from "@workspace/api-client-react"
-import { BellRing, Siren, Volume2, VolumeX, WifiOff } from "lucide-react"
+import type { AdminSos } from "@workspace/api-client-react"
+import { BellRing, Siren, Volume2, VolumeX } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { SosActionDialog, type SosActionRequest } from "@/components/sos-action-dialog"
+import { SosFeedWarning, useSosFeed } from "@/components/sos-feed"
 import { createSosSound } from "@/lib/sos-sound"
 import {
   SOS_LIST_PATH,
   SOS_MUTE_KEY,
-  SOS_POLL_MS,
   detectNewSos,
   sosAnnouncement,
   sosBannerState,
@@ -19,7 +19,6 @@ import {
 
 /** At most this many SOS rows in the banner; the rest are on the SOS page. */
 const MAX_ROWS = 5
-const TITLE_FLASH_MS = 1_000
 
 function readMuted(): boolean {
   try {
@@ -29,23 +28,25 @@ function readMuted(): boolean {
   }
 }
 
+function prefersReducedMotion(): boolean {
+  try {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  } catch {
+    return false
+  }
+}
+
 /**
  * The global SOS banner (Part 17): shown on every page to a role that can see
- * SOS. It polls `GET /admin/sos/active` every 10 s, also while the tab is in
- * the background (polling, not push, is the source of truth), and stays up
- * until each SOS is acknowledged or resolved. A new SOS plays a short tone
- * once, flashes the tab title and is announced once to screen readers.
+ * SOS. It drives the 10 s poll of `GET /admin/sos/active` from the shared SOS
+ * clock (a Web Worker timer, so a background tab keeps polling; polling, not
+ * push, is the source of truth) and stays up until each SOS is acknowledged
+ * or resolved. A new SOS plays a short tone once, flashes the tab title and
+ * is announced once to screen readers. A failed or old feed shows a warning
+ * strip, so it never reads as "no SOS".
  */
 export function SosBanner() {
-  const { data, isError } = useListActiveSos({
-    query: {
-      queryKey: getListActiveSosQueryKey(),
-      refetchInterval: SOS_POLL_MS,
-      refetchIntervalInBackground: true,
-      refetchOnWindowFocus: true,
-      retry: 1,
-    },
-  })
+  const { data, health, now } = useSosFeed({ drive: true })
   const items: AdminSos[] = data?.items ?? []
   // "n min ago" is on the server clock, so it moves with each 10 s poll.
   const banner = sosBannerState(items, data?.serverTime ?? new Date().toISOString())
@@ -54,24 +55,28 @@ export function SosBanner() {
   // --- sound -------------------------------------------------------------
   const sound = useMemo(() => createSosSound(), [])
   const [muted, setMuted] = useState(readMuted)
-  const [unlocked, setUnlocked] = useState(false)
-  const [waitingForClick, setWaitingForClick] = useState(false)
-  const latest = useRef({ muted, openCount, waitingForClick })
-  latest.current = { muted, openCount, waitingForClick }
+  // An SOS arrived while audio was blocked; play it on the next click or key.
+  const pendingSound = useRef(false)
+  const latest = useRef({ muted, openCount })
+  latest.current = { muted, openCount }
 
-  useEffect(() => () => sound.stop(), [sound])
-
-  // Browsers block audio until a click or key press. Unlock on the first one
-  // anywhere; if an SOS arrived meanwhile and is still open, play it then.
   useEffect(() => {
-    if (unlocked) return
+    // Succeeds when the page already had a gesture (e.g. the sign-in click).
+    void sound.unlock()
+    return () => sound.stop()
+  }, [sound])
+
+  // Browsers block audio until a click or key press, and an AudioContext can
+  // be suspended again later (Safari "interrupted"). Every gesture re-checks:
+  // if audio is not running, resume it and play an alert still pending.
+  useEffect(() => {
     const onGesture = () => {
+      if (sound.isUnlocked()) return
       void sound.unlock().then((ok) => {
         if (!ok) return
-        const { waitingForClick, muted, openCount } = latest.current
-        if (waitingForClick && !muted && openCount > 0) sound.play()
-        setWaitingForClick(false)
-        setUnlocked(true)
+        const { muted, openCount } = latest.current
+        if (pendingSound.current && !muted && openCount > 0) sound.play()
+        pendingSound.current = false
       })
     }
     document.addEventListener("pointerdown", onGesture, true)
@@ -80,7 +85,7 @@ export function SosBanner() {
       document.removeEventListener("pointerdown", onGesture, true)
       document.removeEventListener("keydown", onGesture, true)
     }
-  }, [sound, unlocked])
+  }, [sound])
 
   // --- new-SOS detection: one sound and one announcement per new id --------
   const seen = useRef<Set<number>>(new Set())
@@ -96,14 +101,14 @@ export function SosBanner() {
     }
     const decision = sosSoundDecision({ newOpenIds, muted: latest.current.muted, unlocked: sound.isUnlocked() })
     if (decision === "play") sound.play()
-    if (decision === "wait-for-unlock") setWaitingForClick(true)
+    if (decision === "wait-for-unlock") pendingSound.current = true
   }, [data, sound])
 
-  // Nothing waiting for an admin any more: stop the tone and the click prompt.
+  // Nothing waiting for an admin any more: stop the tone and drop a pending one.
   useEffect(() => {
     if (openCount === 0) {
       sound.stop()
-      setWaitingForClick(false)
+      pendingSound.current = false
     }
   }, [openCount, sound])
 
@@ -120,21 +125,32 @@ export function SosBanner() {
     })
   }, [sound])
 
-  // --- tab title flash ------------------------------------------------------
+  // Read on every render (the SOS clock re-renders each second), never cached:
+  // the context may have been suspended since the last gesture.
+  const soundBlocked = !muted && openCount > 0 && !sound.isUnlocked()
+
+  // --- tab title flash, on the SOS clock's 1 s tick -----------------------------
+  const baseTitle = useRef<string | null>(null)
+  const reducedMotion = useMemo(prefersReducedMotion, [])
   useEffect(() => {
-    if (openCount === 0) return
-    const base = document.title
-    let tick = 0
-    document.title = sosTitle(base, openCount, tick)
-    const timer = window.setInterval(() => {
-      tick += 1
-      document.title = sosTitle(base, openCount, tick)
-    }, TITLE_FLASH_MS)
-    return () => {
-      window.clearInterval(timer)
-      document.title = base
+    if (openCount === 0) {
+      if (baseTitle.current !== null) {
+        document.title = baseTitle.current
+        baseTitle.current = null
+      }
+      return
     }
-  }, [openCount])
+    if (baseTitle.current === null) baseTitle.current = document.title
+    // Reduced motion: a steady "(n) SOS!" title instead of a flashing one.
+    const tick = reducedMotion ? 0 : Math.floor(now / 1_000)
+    document.title = sosTitle(baseTitle.current, openCount, tick)
+  }, [now, openCount, reducedMotion])
+  useEffect(
+    () => () => {
+      if (baseTitle.current !== null) document.title = baseTitle.current
+    },
+    [],
+  )
 
   // --- actions -------------------------------------------------------------
   const [action, setAction] = useState<SosActionRequest | null>(null)
@@ -146,16 +162,29 @@ export function SosBanner() {
     </div>
   )
 
+  const muteButton = (
+    <Button
+      size="sm"
+      variant="ghost"
+      onClick={toggleMute}
+      aria-pressed={muted}
+      className={
+        openCount > 0
+          ? "h-8 gap-1.5 text-white hover:bg-white/15 hover:text-white"
+          : "h-7 gap-1.5 text-current hover:bg-black/5"
+      }
+    >
+      {muted ? <VolumeX className="h-4 w-4" aria-hidden="true" /> : <Volume2 className="h-4 w-4" aria-hidden="true" />}
+      {muted ? (openCount > 0 ? "Sound off" : "Turn SOS sound on") : "Mute sound"}
+    </Button>
+  )
+
   if (openCount === 0) {
     return (
       <>
         {liveRegion}
-        {isError && !data ? (
-          <div className="flex items-center gap-2 border-b bg-amber-50 px-4 py-2 text-sm text-amber-900 md:px-8 dark:bg-amber-950/40 dark:text-amber-200">
-            <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
-            Can't check for SOS alerts right now. Retrying every 10 seconds.
-          </div>
-        ) : banner.handlingCount > 0 ? (
+        <SosFeedWarning message={health.message} />
+        {banner.handlingCount > 0 && (
           <div className="flex items-center gap-2 border-b bg-amber-50 px-4 py-2 text-sm text-amber-900 md:px-8 dark:bg-amber-950/40 dark:text-amber-200">
             <BellRing className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>
@@ -166,7 +195,15 @@ export function SosBanner() {
               View
             </Link>
           </div>
-        ) : null}
+        )}
+        {/* A mute left on from an earlier day must not silently swallow the next alarm. */}
+        {muted && (
+          <div className="flex items-center gap-2 border-b bg-muted/60 px-4 py-1.5 text-sm text-muted-foreground md:px-8">
+            <VolumeX className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>SOS sound is off. New SOS alerts will only show here and in the tab title.</span>
+            <span className="ml-auto">{muteButton}</span>
+          </div>
+        )}
         <SosActionDialog request={action} onClose={closeAction} />
       </>
     )
@@ -178,9 +215,10 @@ export function SosBanner() {
   return (
     <>
       {liveRegion}
+      <SosFeedWarning message={health.message} />
       <section aria-label="Open SOS alerts" className="border-b border-red-800 bg-red-600 px-4 py-3 text-white md:px-8">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <Siren className="h-5 w-5 shrink-0 animate-pulse" aria-hidden="true" />
+          <Siren className="h-5 w-5 shrink-0 motion-safe:animate-pulse" aria-hidden="true" />
           <p className="font-bold">{banner.headline}</p>
           {openCount === 1 && (
             <SosRowActions
@@ -189,21 +227,14 @@ export function SosBanner() {
             />
           )}
           <div className="ml-auto flex items-center gap-2">
-            {waitingForClick && !muted && !unlocked && (
-              <span className="rounded bg-white/15 px-2 py-1 text-xs font-medium">
-                Click anywhere to enable SOS sound
-              </span>
-            )}
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={toggleMute}
-              aria-pressed={muted}
-              className="h-8 gap-1.5 text-white hover:bg-white/15 hover:text-white"
-            >
-              {muted ? <VolumeX className="h-4 w-4" aria-hidden="true" /> : <Volume2 className="h-4 w-4" aria-hidden="true" />}
-              {muted ? "Sound off" : "Mute sound"}
-            </Button>
+            <span role="status" aria-live="polite">
+              {soundBlocked && (
+                <span className="rounded bg-white/15 px-2 py-1 text-xs font-medium">
+                  Click anywhere or press any key to enable SOS sound
+                </span>
+              )}
+            </span>
+            {muteButton}
           </div>
         </div>
         {openCount > 1 && (

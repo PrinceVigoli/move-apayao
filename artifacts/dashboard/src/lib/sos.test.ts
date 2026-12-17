@@ -2,6 +2,10 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {
   LOCATION_UNKNOWN,
+  SOS_MAP_ZOOM,
+  feedHealth,
+  sosMapView,
+  sosPollDue,
   canResolveSos,
   canSeeSos,
   detectNewSos,
@@ -261,4 +265,63 @@ test("times are on the Manila clock", () => {
   // 17:30 UTC on the 16th is 01:30 on the 17th in Manila.
   assert.match(sosTime("2026-12-16T17:30:00Z"), /Dec 17, 2026.*1:30:00\s?am \(Manila\)/i)
   assert.equal(sosTime(null), "—")
+})
+
+// --- feed health, polling, map framing (fix round 1) ------------------------------
+
+test("feed health: an errored or old feed never reads as 'no SOS'", () => {
+  const checked = Date.parse("2026-12-16T17:30:00Z") // 1:30 am Manila
+  assert.deepEqual(feedHealth(false, checked, checked + 5_000), { ok: true, message: null })
+  assert.equal(feedHealth(false, checked, checked + 30_000).ok, true, "30 s is still fresh")
+
+  const old = feedHealth(false, checked, checked + 30_001)
+  assert.equal(old.ok, false, "older than 30 s without an error")
+  assert.match(old.message!, /^SOS feed not updating, last checked 1:30\s?am \(Manila\)$/i)
+
+  const errored = feedHealth(true, checked, checked + 1_000)
+  assert.equal(errored.ok, false, "an error with fresh data still warns")
+  assert.match(errored.message!, /last checked 1:30\s?am \(Manila\)/i)
+
+  assert.deepEqual(feedHealth(false, 0, checked), { ok: true, message: null }, "first load still running")
+  assert.deepEqual(feedHealth(true, 0, checked), {
+    ok: false,
+    message: "SOS feed not updating, no successful check yet",
+  })
+})
+
+test("poll is due 10 s after the last attempt, success or error, never mid-request", () => {
+  const t = 1_000_000
+  assert.equal(sosPollDue({ now: t + 9_999, dataUpdatedAt: t, errorUpdatedAt: 0, isFetching: false }), false)
+  assert.equal(sosPollDue({ now: t + 10_000, dataUpdatedAt: t, errorUpdatedAt: 0, isFetching: false }), true)
+  assert.equal(sosPollDue({ now: t + 10_000, dataUpdatedAt: t, errorUpdatedAt: 0, isFetching: true }), false)
+  assert.equal(
+    sosPollDue({ now: t + 12_000, dataUpdatedAt: t, errorUpdatedAt: t + 5_000, isFetching: false }),
+    false,
+    "a recent failed attempt counts",
+  )
+  assert.equal(sosPollDue({ now: t, dataUpdatedAt: 0, errorUpdatedAt: 0, isFetching: false }), true)
+})
+
+test("map framing: centred at street zoom when the points have no area", () => {
+  assert.equal(sosMapView([]), null)
+  assert.deepEqual(sosMapView([{ lat: 18.1, lng: 121.1 }]), {
+    kind: "center",
+    center: { lat: 18.1, lng: 121.1 },
+    zoom: SOS_MAP_ZOOM,
+  })
+  // A trail point plus the identical latest point, or a stationary driver.
+  const still = sosMapView([
+    { lat: 18.1, lng: 121.1 },
+    { lat: 18.10001, lng: 121.10002 },
+    { lat: 18.1, lng: 121.1 },
+  ])
+  assert.equal(still?.kind, "center")
+  assert.equal(SOS_MAP_ZOOM, 16)
+
+  const moving = sosMapView([
+    { lat: 18.1, lng: 121.1 },
+    { lat: 18.12, lng: 121.13 },
+  ])
+  assert.deepEqual(moving, { kind: "fit", bounds: { north: 18.12, south: 18.1, east: 121.13, west: 121.1 } })
+  assert.equal(sosMapView([{ lat: Number.NaN, lng: 1 }]), null)
 })

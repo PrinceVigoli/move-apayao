@@ -165,6 +165,32 @@ export function isProvincialAdmin(role: string | null | undefined): boolean {
 export const NOT_AVAILABLE_MESSAGE = "Not available for your role"
 
 /**
+ * The login URL that returns to `from` afterwards, so a deep link such as an
+ * SOS (`/sos/<id>`) survives a sign-in. "/" and "/login" need no return path.
+ */
+export function loginPathFor(from: string): string {
+  const next = safeReturnPath(from)
+  return next && next !== "/" ? `/login?next=${encodeURIComponent(next)}` : "/login"
+}
+
+/**
+ * Where to go after sign-in, from the login page's `?next=`: only a path on
+ * this dashboard (one leading slash, never "//" or a scheme), else "/". The
+ * role guard still decides what the page shows.
+ */
+export function returnPathAfterLogin(search: string): string {
+  const raw = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search).get("next")
+  return safeReturnPath(raw) ?? "/"
+}
+
+function safeReturnPath(path: string | null | undefined): string | null {
+  if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//") || path.includes("\\")) return null
+  if (/[\u0000-\u001f]/.test(path)) return null
+  const p = normalisePath(path)
+  return p === "/login" ? null : path
+}
+
+/**
  * Whether the React Query cache must be dropped when the signed-in identity
  * changes. Query keys are not per user, and since Part 14 two accounts on one
  * browser can have different data scopes (province vs one town), so cached
