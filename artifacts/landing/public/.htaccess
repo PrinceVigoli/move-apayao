@@ -13,10 +13,13 @@ RewriteRule ^ index.html [L]
   # /t/<token> is a bearer link to a live trip. Keep it out of search results
   # and never send its path as a Referer. `origin` (not `no-referrer`) because
   # the Google Maps key is restricted by HTTP referrer and needs the origin.
-  # THE_REQUEST keeps the original URL after the SPA rewrite above.
-  <If "%{THE_REQUEST} =~ m#^[A-Z]+ /t(/|\?| )#">
-    Header always set Referrer-Policy "origin"
-    Header always set X-Robots-Tag "noindex, nofollow"
-    Header always set Cache-Control "no-store"
-  </If>
+  # SetEnvIf/env= (not <If>) so it also works on LiteSpeed. Matches /t, /t/live
+  # and /t/<token>. The REDIRECT_ variable covers the internal SPA rewrite.
+  SetEnvIf Request_URI "^/t(/|$)" TRIP_SHARE
+  Header always set Referrer-Policy "origin" env=TRIP_SHARE
+  Header always set X-Robots-Tag "noindex, nofollow" env=TRIP_SHARE
+  Header always set Cache-Control "no-store" env=TRIP_SHARE
+  Header always set Referrer-Policy "origin" env=REDIRECT_TRIP_SHARE
+  Header always set X-Robots-Tag "noindex, nofollow" env=REDIRECT_TRIP_SHARE
+  Header always set Cache-Control "no-store" env=REDIRECT_TRIP_SHARE
 </IfModule>

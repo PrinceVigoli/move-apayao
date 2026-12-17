@@ -12,8 +12,12 @@ import {
   headline,
   isLocationDelayed,
   isTripSharePath,
+  TOKEN_STORAGE_KEY,
+  currentVehicleAge,
+  nextPollDelayMs,
   nextState,
   parsePublicTripShare,
+  resolveShareToken,
   parseShareToken,
   pollDelayMs,
   shouldPoll,
@@ -65,6 +69,58 @@ describe("parseShareToken", () => {
     assert.equal(parseShareToken(`/t/${"A".repeat(42)}!`), null);
     assert.equal(parseShareToken(`/t/${TOKEN}/extra`), null);
     assert.equal(parseShareToken(`/x/${TOKEN}`), null);
+  });
+});
+
+describe("resolveShareToken", () => {
+  function memory(initial: Record<string, string> = {}) {
+    const data = { ...initial };
+    return {
+      data,
+      getItem: (k: string) => data[k] ?? null,
+      setItem: (k: string, v: string) => {
+        data[k] = v;
+      },
+    };
+  }
+
+  it("takes the token from /t/<token> and asks to hide it behind /t/live", () => {
+    const r = resolveShareToken(`/t/${TOKEN}`, memory());
+    assert.deepEqual(r, { token: TOKEN, persist: true, cleanPath: "/t/live" });
+    assert.ok(!r.cleanPath?.includes(TOKEN));
+  });
+
+  it("reads the token back from storage on /t/live", () => {
+    const store = memory({ [TOKEN_STORAGE_KEY]: TOKEN });
+    assert.deepEqual(resolveShareToken("/t/live", store), {
+      token: TOKEN,
+      persist: false,
+      cleanPath: null,
+    });
+    assert.equal(resolveShareToken("/t/live/", store).token, TOKEN);
+  });
+
+  it("has no token on /t/live when storage is empty, invalid, null or throws", () => {
+    assert.equal(resolveShareToken("/t/live", memory()).token, null);
+    assert.equal(
+      resolveShareToken("/t/live", memory({ [TOKEN_STORAGE_KEY]: "bad" })).token,
+      null,
+    );
+    assert.equal(resolveShareToken("/t/live", null).token, null);
+    const throwing = {
+      getItem: () => {
+        throw new Error("blocked");
+      },
+      setItem: () => {},
+    };
+    assert.equal(resolveShareToken("/t/live", throwing).token, null);
+  });
+
+  it("has no token for other paths, even with a stored token", () => {
+    const store = memory({ [TOKEN_STORAGE_KEY]: TOKEN });
+    assert.equal(resolveShareToken("/t", store).token, null);
+    assert.equal(resolveShareToken("/t/short", store).token, null);
+    assert.equal(resolveShareToken("/", store).token, null);
   });
 });
 
@@ -171,11 +227,15 @@ describe("nextState and polling", () => {
     assert.equal(shouldPoll(s), false);
   });
 
-  it("a first-poll error shows the error state and stops until retried", () => {
-    const s = nextState(INITIAL_STATE, { kind: "error" }, 1000);
-    assert.equal(s.phase, "error");
-    assert.equal(s.failures, 1);
-    assert.equal(shouldPoll(s), false);
+  it("a failed first load retries once, then shows the error and stops", () => {
+    const first = nextState(INITIAL_STATE, { kind: "error" }, 1000);
+    assert.equal(first.phase, "loading");
+    assert.equal(shouldPoll(first), true);
+    assert.equal(nextPollDelayMs(first), 3000);
+    const second = nextState(first, { kind: "error" }, 4000);
+    assert.equal(second.phase, "error");
+    assert.equal(second.failures, 2);
+    assert.equal(shouldPoll(second), false);
   });
 
   it("an error after good data keeps the data, keeps polling, counts failures", () => {
@@ -234,6 +294,30 @@ describe("location age", () => {
     assert.equal(formatUpdatedAgo(60), "Updated 1 min ago");
     assert.equal(formatUpdatedAgo(185), "Updated 3 min ago");
     assert.equal(formatUpdatedAgo(-4), "Updated 0 s ago");
+  });
+});
+
+describe("unknown vehicle age (ageSeconds null)", () => {
+  it("keeps the vehicle and treats the location as delayed", () => {
+    const data = parsed({
+      vehicle: { lat: 18.25, lon: 121.15, heading: null, ageSeconds: null },
+    });
+    assert.deepEqual(data.vehicle, {
+      lat: 18.25,
+      lon: 121.15,
+      heading: null,
+      ageSeconds: null,
+    });
+    const age = currentVehicleAge(data.vehicle!.ageSeconds, 1000, 9000);
+    assert.equal(age, null);
+    assert.equal(isLocationDelayed(age), true);
+    assert.match(announcement(data, isLocationDelayed(age)), /Location may be delayed/);
+  });
+
+  it("still drops a vehicle with no coordinates, and keeps known ages normal", () => {
+    assert.equal(parsed({ vehicle: { lat: 1, ageSeconds: null } }).vehicle, null);
+    assert.equal(currentVehicleAge(20, 1000, 8500), 27);
+    assert.equal(isLocationDelayed(27), false);
   });
 });
 

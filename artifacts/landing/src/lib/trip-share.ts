@@ -44,7 +44,8 @@ export type PublicTripShare = {
     lat: number;
     lon: number;
     heading: number | null;
-    ageSeconds: number;
+    /** null: the server does not know how old the position is. */
+    ageSeconds: number | null;
   } | null;
   updatedAt: string | null;
 };
@@ -76,6 +77,51 @@ export function parseShareToken(pathname: string): string | null {
   if (!match) return null;
   const candidate = match[1]!;
   return TOKEN_PATTERN.test(candidate) ? candidate : null;
+}
+
+/** The visible URL once the token has been moved out of the address bar. */
+export const SHARE_PLACEHOLDER_PATH = "/t/live";
+export const TOKEN_STORAGE_KEY = "move.tripShare.token";
+
+export type TokenStorage = {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+};
+
+export type ResolvedShareToken = {
+  token: string | null;
+  /** True when the token came from the path and must be saved to storage. */
+  persist: boolean;
+  /** When set, replace the visible URL with this path before anything loads. */
+  cleanPath: string | null;
+};
+
+/**
+ * Work out the token for this page load. `/t/<token>` yields the token plus a
+ * request to store it and swap the URL for `/t/live`, so no token sits in
+ * `location.href` while third-party scripts (Google Maps) load. A reload of
+ * `/t/live` reads it back from the tab's sessionStorage; if it is gone the
+ * page shows the ended state.
+ */
+export function resolveShareToken(
+  pathname: string,
+  storage: TokenStorage | null,
+): ResolvedShareToken {
+  const fromPath = parseShareToken(pathname);
+  if (fromPath) {
+    return { token: fromPath, persist: true, cleanPath: SHARE_PLACEHOLDER_PATH };
+  }
+  if (pathname.replace(/\/+$/, "") === SHARE_PLACEHOLDER_PATH) {
+    let stored: string | null = null;
+    try {
+      stored = storage?.getItem(TOKEN_STORAGE_KEY) ?? null;
+    } catch {
+      stored = null;
+    }
+    const valid = stored && TOKEN_PATTERN.test(stored) ? stored : null;
+    return { token: valid, persist: false, cleanPath: null };
+  }
+  return { token: null, persist: false, cleanPath: null };
 }
 
 /** True for `/t` and anything under `/t/`: analytics must skip these. */
@@ -133,7 +179,7 @@ export function parsePublicTripShare(body: unknown): PublicTripShare | null {
     const lat = asNumber(v.lat);
     const lon = asNumber(v.lon);
     const ageSeconds = asNumber(v.ageSeconds);
-    if (lat !== null && lon !== null && ageSeconds !== null) {
+    if (lat !== null && lon !== null) {
       vehicle = { lat, lon, heading: asNumber(v.heading), ageSeconds };
     }
   }
@@ -206,10 +252,14 @@ export function nextState(
       // Drop the last position: the link is dead, so show nothing about it.
       return { phase: "gone", data: null, receivedAt: null, failures: 0 };
     case "error":
-      // Keep what we already know on screen; with nothing to show, surface
-      // the error and its retry button.
+      // Keep what we already know on screen. With nothing to show, retry
+      // once automatically, then surface the error and its retry button.
       return {
-        phase: prev.data ? prev.phase : "error",
+        phase: prev.data
+          ? prev.phase
+          : prev.failures + 1 <= FIRST_LOAD_AUTO_RETRIES
+            ? "loading"
+            : "error",
         data: prev.data,
         receivedAt: prev.receivedAt,
         failures: prev.failures + 1,
@@ -220,6 +270,14 @@ export function nextState(
 /** Polling stops in the ended, gone and (data-less) error states. */
 export function shouldPoll(state: PageState): boolean {
   return state.phase === "loading" || state.phase === "live";
+}
+
+export const FIRST_LOAD_AUTO_RETRIES = 1;
+export const FIRST_LOAD_RETRY_DELAY_MS = 3_000;
+
+/** Delay before the next poll: quick for the first-load retry, else backoff. */
+export function nextPollDelayMs(state: PageState): number {
+  return state.data ? pollDelayMs(state.failures) : FIRST_LOAD_RETRY_DELAY_MS;
 }
 
 /** 10 s, doubling per consecutive failure, capped at 60 s. */
@@ -238,8 +296,20 @@ export function vehicleAgeSeconds(
   return Math.max(0, Math.floor(ageAtReceipt)) + elapsed;
 }
 
-export function isLocationDelayed(ageSeconds: number): boolean {
-  return ageSeconds > LOCATION_DELAYED_AFTER_SECONDS;
+/** An unknown age (null) counts as delayed: we cannot vouch for the fix. */
+export function isLocationDelayed(ageSeconds: number | null): boolean {
+  return ageSeconds === null || ageSeconds > LOCATION_DELAYED_AFTER_SECONDS;
+}
+
+/** Age now, or null when the server did not know the age at receipt. */
+export function currentVehicleAge(
+  ageAtReceipt: number | null,
+  receivedAt: number,
+  now: number,
+): number | null {
+  return ageAtReceipt === null
+    ? null
+    : vehicleAgeSeconds(ageAtReceipt, receivedAt, now);
 }
 
 /** "Updated 12 s ago", or minutes once past a minute. */

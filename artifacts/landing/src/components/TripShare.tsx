@@ -22,6 +22,7 @@ import {
   GONE_STATE,
   INITIAL_STATE,
   announcement,
+  currentVehicleAge,
   formatCoordinates,
   formatManilaTime,
   formatUpdatedAgo,
@@ -30,10 +31,10 @@ import {
   isLocationDelayed,
   nextState,
   parsePublicTripShare,
-  parseShareToken,
-  pollDelayMs,
+  TOKEN_STORAGE_KEY,
+  nextPollDelayMs,
+  resolveShareToken,
   shouldPoll,
-  vehicleAgeSeconds,
   type PageState,
   type PollOutcome,
   type PublicTripShare,
@@ -69,6 +70,27 @@ async function fetchShare(
   }
 }
 
+function takeShareToken(): string | null {
+  let storage: Storage | null = null;
+  try {
+    storage = window.sessionStorage;
+  } catch {
+    storage = null;
+  }
+  const resolved = resolveShareToken(window.location.pathname, storage);
+  if (resolved.persist && resolved.token) {
+    try {
+      storage?.setItem(TOKEN_STORAGE_KEY, resolved.token);
+    } catch {
+      // Storage blocked: the token stays in memory for this load only.
+    }
+  }
+  if (resolved.cleanPath) {
+    window.history.replaceState(null, "", resolved.cleanPath);
+  }
+  return resolved.token;
+}
+
 function useTripShare(token: string | null) {
   const [state, setState] = useState<PageState>(
     token ? INITIAL_STATE : GONE_STATE,
@@ -90,7 +112,7 @@ function useTripShare(token: string | null) {
       const next = nextState(stateRef.current, outcome, Date.now());
       stateRef.current = next;
       setState(next);
-      if (shouldPoll(next)) timer = setTimeout(poll, pollDelayMs(next.failures));
+      if (shouldPoll(next)) timer = setTimeout(poll, nextPollDelayMs(next));
     };
 
     // A phone that was asleep catches up as soon as the page is visible.
@@ -337,7 +359,7 @@ function LiveTrip({
   onRetry,
 }: {
   state: PageState;
-  age: number;
+  age: number | null;
   delayed: boolean;
   onRetry: () => void;
 }) {
@@ -427,8 +449,9 @@ function LiveTrip({
                   {formatCoordinates(vehicle.lat, vehicle.lon)}
                 </span>
                 <span className="block text-muted-foreground">
-                  {formatUpdatedAgo(age)}
-                  {updated && <> &middot; {updated} Manila time</>}
+                  {age !== null && formatUpdatedAgo(age)}
+                  {age !== null && updated && <> &middot; </>}
+                  {updated && <>{updated} Manila time</>}
                 </span>
                 <a
                   href={googleMapsUrl(vehicle.lat, vehicle.lon)}
@@ -475,7 +498,11 @@ function LiveTrip({
 
 export function TripShare() {
   useSharePageMeta();
-  const token = useMemo(() => parseShareToken(window.location.pathname), []);
+  // Runs before any map or script mounts: the token moves to sessionStorage
+  // and the address bar becomes /t/live, so location.href (which the Maps
+  // loader may send to Google) never holds it. StrictMode's second run reads
+  // the token back from storage.
+  const token = useMemo(() => takeShareToken(), []);
   const { state, retry } = useTripShare(token);
 
   // The clock ticks every second so "Updated n s ago" counts up, but the live
@@ -484,8 +511,8 @@ export function TripShare() {
   const vehicle = state.data?.vehicle ?? null;
   const now = useNow(vehicle !== null && state.phase === "live");
   const age = vehicle
-    ? vehicleAgeSeconds(vehicle.ageSeconds, state.receivedAt ?? now, now)
-    : 0;
+    ? currentVehicleAge(vehicle.ageSeconds, state.receivedAt ?? now, now)
+    : null;
   const delayed = vehicle !== null && isLocationDelayed(age);
 
   let liveText = "";
@@ -505,18 +532,15 @@ export function TripShare() {
       <section className="rounded-[1.5rem] border border-border bg-white p-6 sm:p-8">
         <h1 className="text-2xl font-extrabold tracking-tight">{ENDED_COPY}</h1>
         <p className="mt-3 leading-7 text-muted-foreground">
-          The trip is over, or the passenger stopped sharing it. Ask them for a
-          new link if you still want to follow their ride.
+          The trip is over, or the passenger stopped sharing it. Open the link
+          your contact sent you, or ask them for a new one.
         </p>
       </section>
     );
   } else if (state.phase === "error") {
     liveText = "Could not load the trip.";
     body = (
-      <section
-        role="alert"
-        className="rounded-[1.5rem] border border-border bg-white p-6 sm:p-8"
-      >
+      <section className="rounded-[1.5rem] border border-border bg-white p-6 sm:p-8">
         <h1 className="text-2xl font-extrabold tracking-tight">
           Can't load the trip right now
         </h1>
