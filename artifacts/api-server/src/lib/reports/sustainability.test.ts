@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { manilaDateRange } from "../manila-time";
-import type { EnvironmentalFactors, FactorSet, ImpactDay } from "../environment";
+import { calculateImpact, roundFigure, type EnvironmentalFactors, type FactorSet, type ImpactDay } from "../environment";
 import { ESTIMATED_LABEL, SUSTAINABILITY_REPORT, buildSustainabilityReport } from "./sustainability";
 
 function factors(kwhPerKm: number): EnvironmentalFactors {
@@ -17,9 +17,9 @@ function factors(kwhPerKm: number): EnvironmentalFactors {
 }
 
 const sets: FactorSet[] = [
-  { id: 1, effectiveFrom: "2027-01-01", sourceNote: "DOST memo 1", factors: factors(0.5) },
-  { id: 2, effectiveFrom: "2027-02-15", sourceNote: "DOST memo 2", factors: factors(0.6) },
-  { id: 3, effectiveFrom: "2027-06-01", sourceNote: "not in the period", factors: factors(0.7) },
+  { id: 1, effectiveFrom: "2027-01-01", sourceNote: "DOST memo 1", factors: factors(0.5), createdAt: "2026-12-20T01:00:00.000Z" },
+  { id: 2, effectiveFrom: "2027-02-15", sourceNote: "DOST memo 2", factors: factors(0.6), createdAt: "2027-04-02T03:00:00.000Z" },
+  { id: 3, effectiveFrom: "2027-06-01", sourceNote: "not in the period", factors: factors(0.7), createdAt: "2027-05-01T00:00:00.000Z" },
 ];
 
 const days: ImpactDay[] = [
@@ -45,30 +45,45 @@ test("Summary totals equal the sum of the monthly detail rows (A15)", () => {
   const report = buildSustainabilityReport(manilaDateRange("2027-01-01", "2027-03-31"), sets, days);
   // 3 months × 3 classes.
   assert.equal(report.monthly.length, 9);
-  const sum = (key: "km" | "energyKwh" | "fuelAvoidedL" | "co2AvoidedKg" | "unmeasuredCount") =>
-    report.monthly.reduce((acc, row) => acc + (row[key] ?? 0), 0);
-  const close = (a: number, b: number, rows: number) => Math.abs(a - b) <= 0.005 * rows + 1e-9;
-
-  assert.ok(close(sum("km"), report.totals.total.km, report.monthly.length));
-  assert.equal(sum("unmeasuredCount"), report.totals.total.unmeasuredCount);
+  const keys = ["km", "energyKwh", "fuelAvoidedL", "co2AvoidedKg", "unmeasuredCount"] as const;
+  // Exact equality of the raw (unrounded) sums: rows per class in row order,
+  // then the classes in order.
+  const classes = ["ejeep", "ctrike", "etrike"] as const;
+  for (const key of keys) {
+    let total = 0;
+    for (const cls of classes) {
+      const classSum = report.monthly.filter((r) => r.serviceClass === cls).reduce((acc, r) => acc + (r[key] as number), 0);
+      assert.equal(report.totals.byClass[cls][key], classSum, `${cls}.${key}`);
+      total += classSum;
+    }
+    assert.equal(report.totals.total[key], total, key);
+  }
   assert.equal(report.totals.total.unmeasuredCount, 8); // 1 + 2 + 5
-  for (const key of ["energyKwh", "fuelAvoidedL", "co2AvoidedKg"] as const) {
-    assert.ok(close(sum(key), report.totals.total[key]!, report.monthly.length), key);
-  }
-  // Per class too.
-  for (const cls of ["ejeep", "ctrike", "etrike"] as const) {
-    const rows = report.monthly.filter((r) => r.serviceClass === cls);
-    const km = rows.reduce((acc, r) => acc + r.km, 0);
-    assert.ok(close(km, report.totals.byClass[cls].km, rows.length), cls);
-  }
+  // The raw totals also agree with the direct period calculation.
+  const direct = calculateImpact(days.filter((d) => d.date <= "2027-03-31"), sets);
+  for (const key of keys) assert.ok(Math.abs((direct.total[key] as number) - (report.totals.total[key] as number)) < 1e-9, key);
+  // Nothing is pre-rounded: 40.123 km × 0.5 kWh/km survives to 3 decimals.
+  assert.ok(Math.abs(report.monthly.find((r) => r.month === "2027-01" && r.serviceClass === "ejeep")!.energyKwh! - 20.0615) < 1e-9);
 });
 
 test("each day uses its own set: Feb 14 with set 1, Feb 15 with set 2", () => {
   const report = buildSustainabilityReport(manilaDateRange("2027-02-01", "2027-02-28"), sets, days);
   const feb = report.monthly.find((r) => r.month === "2027-02" && r.serviceClass === "ejeep")!;
   // 12.345 × 0.5 + 9.999 × 0.6 = 6.1725 + 5.9994 = 12.1719
-  assert.equal(feb.energyKwh, 12.17);
+  assert.ok(Math.abs(feb.energyKwh! - 12.1719) < 1e-9);
+  assert.equal(roundFigure(feb.energyKwh!), 12.17);
   assert.equal(feb.unmeasuredCount, 2);
+});
+
+test("Factors used carries createdAt and each set's own gaps; factorGaps and noClassCount are exposed", () => {
+  const partial: FactorSet = { ...sets[1]!, factors: { ...factors(0.6), gridEmissionKgPerKwh: null } };
+  const report = buildSustainabilityReport(manilaDateRange("2027-01-01", "2027-03-31"), [sets[0]!, partial], days, 3);
+  assert.deepEqual(report.factorSets.map((s) => [s.id, s.createdAt, s.missing]), [
+    [1, "2026-12-20T01:00:00.000Z", []],
+    [2, "2027-04-02T03:00:00.000Z", ["gridEmissionKgPerKwh"]],
+  ]);
+  assert.deepEqual(report.factorGaps, ["gridEmissionKgPerKwh"]);
+  assert.equal(report.noClassCount, 3);
 });
 
 test("Factors used lists every set applied to the period with its source note", () => {
@@ -84,7 +99,9 @@ test("Factors used lists every set applied to the period with its source note", 
 });
 
 test("missing factors carry through to the report as nulls and a list", () => {
-  const gappy: FactorSet[] = [{ id: 9, effectiveFrom: "2027-01-01", sourceNote: "seed", factors: { ...factors(0.5), gridEmissionKgPerKwh: null } }];
+  const gappy: FactorSet[] = [
+    { id: 9, effectiveFrom: "2027-01-01", sourceNote: "seed", factors: { ...factors(0.5), gridEmissionKgPerKwh: null }, createdAt: "2026-12-01T00:00:00.000Z" },
+  ];
   const report = buildSustainabilityReport(manilaDateRange("2027-01-01", "2027-01-31"), gappy, days);
   assert.equal(report.totals.total.co2AvoidedKg, null);
   assert.notEqual(report.totals.total.energyKwh, null);

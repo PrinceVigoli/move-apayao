@@ -43,6 +43,8 @@ export const fixedLoopRunsTable = pgTable("fixed_loop_runs", {
   uniqueIndex("fixed_loop_runs_departure_idx").on(table.serviceId, table.departureAt),
   uniqueIndex("fixed_loop_one_active_run_idx").on(table.vehicleId).where(sql`${table.status} in ('boarding', 'on_route')`),
   index("fixed_loop_runs_date_idx").on(table.serviceId, table.serviceDate),
+  // Range scans over completed runs by end time (reports, Part 12).
+  index("fixed_loop_runs_completed_ended_idx").on(table.endedAt).where(sql`${table.status} = 'completed'`),
   check("fixed_loop_run_direction_check", sql`${table.direction} in ('to_asc', 'to_pudtol')`),
   check("fixed_loop_run_distance_source_check", sql`${table.distanceSource} is null or ${table.distanceSource} in ('gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial')`),
   check("fixed_loop_run_status_check", sql`${table.status} in ('scheduled', 'boarding', 'on_route', 'completed', 'cancelled')`),

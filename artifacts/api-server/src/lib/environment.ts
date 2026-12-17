@@ -39,6 +39,8 @@ export interface FactorSet {
   effectiveFrom: string;
   sourceNote: string;
   factors: EnvironmentalFactors;
+  /** When the set was entered (ISO instant); shows a later correction of a past period. */
+  createdAt: string;
 }
 
 /**
@@ -108,14 +110,13 @@ export function normalizeFactors(raw: unknown): EnvironmentalFactors {
   return out;
 }
 
-/** Round half away from zero to 2 decimals; never -0. */
+/**
+ * Display rounding only: half away from zero to 2 decimals, never -0. The
+ * calculation never rounds; renderers and the dashboard call this.
+ */
 export function roundFigure(value: number): number {
   const rounded = Math.round(Math.abs(value) * 100 * (1 + Number.EPSILON)) / 100;
   return rounded === 0 ? 0 : Math.sign(value) * rounded;
-}
-
-function roundOrNull(value: number | null): number | null {
-  return value === null ? null : roundFigure(value);
 }
 
 export interface ClassImpact {
@@ -155,10 +156,22 @@ export function factorSetFor(sets: readonly FactorSet[], date: string): FactorSe
   return best;
 }
 
+/**
+ * Every factor a set lacks, for all three classes, whether or not any km
+ * was driven: what an admin still has to enter. Sorted, unique.
+ */
+export function factorSetGaps(factors: EnvironmentalFactors): string[] {
+  const gaps = new Set<string>();
+  for (const cls of SERVICE_CLASSES) classImpact(0, cls, factors).missing.forEach((m) => gaps.add(m));
+  return [...gaps].sort();
+}
+
 export interface AppliedFactorSet extends FactorSet {
   /** First and last Manila day of the period this set covers. */
   appliedFrom: string;
   appliedTo: string;
+  /** `factorSetGaps` of this set (all classes, independent of km). */
+  missing: string[];
 }
 
 /** Every set effective on some day of [from, to], oldest first, its window clipped to the period. */
@@ -170,9 +183,22 @@ export function factorSetsApplied(sets: readonly FactorSet[], from: string, to: 
     const windowEnd = next ? addDays(next.effectiveFrom, -1) : to;
     const appliedFrom = s.effectiveFrom > from ? s.effectiveFrom : from;
     const appliedTo = windowEnd < to ? windowEnd : to;
-    if (appliedFrom <= appliedTo) out.push({ ...s, appliedFrom, appliedTo });
+    if (appliedFrom <= appliedTo) out.push({ ...s, appliedFrom, appliedTo, missing: factorSetGaps(s.factors) });
   });
   return out;
+}
+
+/**
+ * Gaps in the factors that apply to [from, to], independent of km: the
+ * union of every applied set's gaps, plus `factorSet` when part of the
+ * period falls before the first set. Empty means every estimate for the
+ * period can be computed.
+ */
+export function factorGapsForPeriod(applied: readonly AppliedFactorSet[], from: string): string[] {
+  const gaps = new Set<string>();
+  applied.forEach((s) => s.missing.forEach((m) => gaps.add(m)));
+  if (applied.length === 0 || applied[0]!.appliedFrom > from) gaps.add(NO_FACTOR_SET);
+  return [...gaps].sort();
 }
 
 /** Km for one class on one Manila day, already aggregated from trips, runs and walk-ups. */
@@ -206,22 +232,16 @@ type Sum = { km: number; energyKwh: number | null; fuelAvoidedL: number | null; 
 const zero = (): Sum => ({ km: 0, energyKwh: 0, fuelAvoidedL: 0, co2AvoidedKg: 0, unmeasuredCount: 0 });
 const add = (a: number | null, b: number | null) => (a === null || b === null ? null : a + b);
 
-function rounded(sum: Sum): ImpactFigures {
-  return {
-    km: roundFigure(sum.km),
-    energyKwh: roundOrNull(sum.energyKwh),
-    fuelAvoidedL: roundOrNull(sum.fuelAvoidedL),
-    co2AvoidedKg: roundOrNull(sum.co2AvoidedKg),
-    unmeasuredCount: sum.unmeasuredCount,
-  };
-}
+const figures = (sum: Sum): ImpactFigures => ({ ...sum });
 
 /**
  * Per-class and total figures for a set of day rows. Days are grouped by
- * (factor set, class) and each group is computed once; outputs are summed
- * unrounded and rounded to 2 decimals at the end. A class with no measured
- * items needs no factors (its outputs are 0). The total is null for an
- * output when any class's is.
+ * (factor set, class) and each group is computed once. Values are returned
+ * UNROUNDED: rounding happens only when formatting for display
+ * (`roundFigure`), so a report's totals always equal the
+ * sum of its detail rows (A15). A class with no measured items needs no
+ * factors (its outputs are 0); `factorGaps` still reports gaps for it. The
+ * total is null for an output when any class's is.
  */
 export function calculateImpact(days: readonly ImpactDay[], sets: readonly FactorSet[]): ImpactResult {
   const groups = new Map<string, { set: FactorSet | null; serviceClass: ServiceClass; km: number; measured: number }>();
@@ -267,11 +287,38 @@ export function calculateImpact(days: readonly ImpactDay[], sets: readonly Facto
   }
 
   return {
-    byClass: { ejeep: rounded(sums.ejeep), ctrike: rounded(sums.ctrike), etrike: rounded(sums.etrike) },
-    total: rounded(total),
+    byClass: { ejeep: figures(sums.ejeep), ctrike: figures(sums.ctrike), etrike: figures(sums.etrike) },
+    total: figures(total),
     missingFactors: [...missing].sort(),
     factorSetIdsApplied: [...applied].sort((a, b) => a - b),
   };
+}
+
+/**
+ * Totals as the plain sum of detail rows, in row order (A15): per class,
+ * then the total over the classes in SERVICE_CLASSES order. A null in any
+ * row makes that output null. Used by the report so its Summary equals the
+ * sum of its "By month" rows exactly.
+ */
+export function sumImpactRows(rows: readonly MonthlyImpactRow[]): { byClass: Record<ServiceClass, ImpactFigures>; total: ImpactFigures } {
+  const byClass: Record<ServiceClass, Sum> = { ejeep: zero(), ctrike: zero(), etrike: zero() };
+  for (const r of rows) {
+    const s = byClass[r.serviceClass];
+    s.km += r.km;
+    s.energyKwh = add(s.energyKwh, r.energyKwh);
+    s.fuelAvoidedL = add(s.fuelAvoidedL, r.fuelAvoidedL);
+    s.co2AvoidedKg = add(s.co2AvoidedKg, r.co2AvoidedKg);
+    s.unmeasuredCount += r.unmeasuredCount;
+  }
+  const total = zero();
+  for (const cls of SERVICE_CLASSES) {
+    total.km += byClass[cls].km;
+    total.energyKwh = add(total.energyKwh, byClass[cls].energyKwh);
+    total.fuelAvoidedL = add(total.fuelAvoidedL, byClass[cls].fuelAvoidedL);
+    total.co2AvoidedKg = add(total.co2AvoidedKg, byClass[cls].co2AvoidedKg);
+    total.unmeasuredCount += byClass[cls].unmeasuredCount;
+  }
+  return { byClass: { ejeep: figures(byClass.ejeep), ctrike: figures(byClass.ctrike), etrike: figures(byClass.etrike) }, total: figures(total) };
 }
 
 /** `YYYY-MM` for every calendar month that [from, to] touches. */
@@ -321,7 +368,12 @@ export function monthlyImpact(
   return rows;
 }
 
-export type FactorSetValidation = { ok: true } | { ok: false; error: string };
+/** True only when a correction was requested and the date really is before today (Manila). */
+export function isBackdatedCorrection({ effectiveFrom, today, correction }: { effectiveFrom: string; today: string; correction: boolean }): boolean {
+  return correction && effectiveFrom < today;
+}
+
+export type FactorSetValidation ={ ok: true } | { ok: false; error: string };
 
 /**
  * C14: a new set takes effect today (Manila) or later. An earlier date

@@ -1965,31 +1965,31 @@ export const createEnvironmentalFactorSetBodyFactorsGridEmissionKgPerKwhMax = 10
 export const CreateEnvironmentalFactorSetBody = zod.object({
   "effectiveFrom": zod.coerce.date(),
   "sourceNote": zod.string().min(1).max(createEnvironmentalFactorSetBodySourceNoteMax).describe('Required, e.g. \"DOST memo …\".'),
-  "correction": zod.boolean().default(createEnvironmentalFactorSetBodyCorrectionDefault).describe('Required to set an effectiveFrom before today (Manila). Audited.'),
+  "correction": zod.boolean().default(createEnvironmentalFactorSetBodyCorrectionDefault).describe('Required to set an effectiveFrom before today (Manila). The audit row records\n`correction` as whether a backdated set was actually applied, and `correctionRequested`.\n'),
   "factors": zod.object({
   "classes": zod.object({
   "ejeep": zod.object({
-  "kwhPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesEjeepKwhPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesEjeepKwhPerKmMax).nullable(),
-  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
-  "baselineLitresPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesEjeepBaselineLitresPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesEjeepBaselineLitresPerKmMax).nullable()
-}).describe('Per-class factors. Null means not entered yet.'),
+  "kwhPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesEjeepKwhPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesEjeepKwhPerKmMax).nullish(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullish(),
+  "baselineLitresPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesEjeepBaselineLitresPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesEjeepBaselineLitresPerKmMax).nullish()
+}).describe('Per-class factors to create. An omitted key is stored as null (not entered), never 0.'),
   "ctrike": zod.object({
-  "kwhPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesCtrikeKwhPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesCtrikeKwhPerKmMax).nullable(),
-  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
-  "baselineLitresPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesCtrikeBaselineLitresPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesCtrikeBaselineLitresPerKmMax).nullable()
-}).describe('Per-class factors. Null means not entered yet.'),
+  "kwhPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesCtrikeKwhPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesCtrikeKwhPerKmMax).nullish(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullish(),
+  "baselineLitresPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesCtrikeBaselineLitresPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesCtrikeBaselineLitresPerKmMax).nullish()
+}).describe('Per-class factors to create. An omitted key is stored as null (not entered), never 0.'),
   "etrike": zod.object({
-  "kwhPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesEtrikeKwhPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesEtrikeKwhPerKmMax).nullable(),
-  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
-  "baselineLitresPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesEtrikeBaselineLitresPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesEtrikeBaselineLitresPerKmMax).nullable()
-}).describe('Per-class factors. Null means not entered yet.')
+  "kwhPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesEtrikeKwhPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesEtrikeKwhPerKmMax).nullish(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullish(),
+  "baselineLitresPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesEtrikeBaselineLitresPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesEtrikeBaselineLitresPerKmMax).nullish()
+}).describe('Per-class factors to create. An omitted key is stored as null (not entered), never 0.')
 }),
   "fuelEmissionKgPerLitre": zod.object({
-  "gasoline": zod.number().min(createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreGasolineMin).max(createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreGasolineMax).nullable(),
-  "diesel": zod.number().min(createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreDieselMin).max(createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreDieselMax).nullable()
+  "gasoline": zod.number().min(createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreGasolineMin).max(createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreGasolineMax).nullish(),
+  "diesel": zod.number().min(createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreDieselMin).max(createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreDieselMax).nullish()
 }),
-  "gridEmissionKgPerKwh": zod.number().min(createEnvironmentalFactorSetBodyFactorsGridEmissionKgPerKwhMin).max(createEnvironmentalFactorSetBodyFactorsGridEmissionKgPerKwhMax).nullable()
-})
+  "gridEmissionKgPerKwh": zod.number().min(createEnvironmentalFactorSetBodyFactorsGridEmissionKgPerKwhMin).max(createEnvironmentalFactorSetBodyFactorsGridEmissionKgPerKwhMax).nullish()
+}).describe('Factors to create. `classes` (with all three classes) and `fuelEmissionKgPerLitre` are\nrequired objects; every factor key inside them, and `gridEmissionKgPerKwh`, may be\nomitted, meaning null.\n')
 })
 
 export const createEnvironmentalFactorSetResponseSetFactorsClassesEjeepKwhPerKmMin = 0;
@@ -2112,21 +2112,21 @@ export const GetEnvironmentalImpactSummaryResponse = zod.object({
   "fuelAvoidedL": zod.number().nullable(),
   "co2AvoidedKg": zod.number().nullable().describe('Can be negative when the grid factor is high.'),
   "unmeasuredCount": zod.number().describe('Completed trips, runs and walk-ups with no measured distance; they add no km.')
-}).describe('Estimated figures. An output is null when a factor it needs is missing.'),
+}).describe('Estimated figures, unrounded (round to 2 decimals for display only). An output is null\nwhen a factor it needs is missing.\n'),
   "ctrike": zod.object({
   "km": zod.number().describe('Measured km only.'),
   "energyKwh": zod.number().nullable(),
   "fuelAvoidedL": zod.number().nullable(),
   "co2AvoidedKg": zod.number().nullable().describe('Can be negative when the grid factor is high.'),
   "unmeasuredCount": zod.number().describe('Completed trips, runs and walk-ups with no measured distance; they add no km.')
-}).describe('Estimated figures. An output is null when a factor it needs is missing.'),
+}).describe('Estimated figures, unrounded (round to 2 decimals for display only). An output is null\nwhen a factor it needs is missing.\n'),
   "etrike": zod.object({
   "km": zod.number().describe('Measured km only.'),
   "energyKwh": zod.number().nullable(),
   "fuelAvoidedL": zod.number().nullable(),
   "co2AvoidedKg": zod.number().nullable().describe('Can be negative when the grid factor is high.'),
   "unmeasuredCount": zod.number().describe('Completed trips, runs and walk-ups with no measured distance; they add no km.')
-}).describe('Estimated figures. An output is null when a factor it needs is missing.')
+}).describe('Estimated figures, unrounded (round to 2 decimals for display only). An output is null\nwhen a factor it needs is missing.\n')
 }),
   "total": zod.object({
   "km": zod.number().describe('Measured km only.'),
@@ -2134,8 +2134,10 @@ export const GetEnvironmentalImpactSummaryResponse = zod.object({
   "fuelAvoidedL": zod.number().nullable(),
   "co2AvoidedKg": zod.number().nullable().describe('Can be negative when the grid factor is high.'),
   "unmeasuredCount": zod.number().describe('Completed trips, runs and walk-ups with no measured distance; they add no km.')
-}).describe('Estimated figures. An output is null when a factor it needs is missing.'),
-  "missingFactors": zod.array(zod.string()).describe('Factors needed but not set, e.g. \"ejeep.kwhPerKm\", \"gridEmissionKgPerKwh\",\n\"fuelEmissionKgPerLitre.diesel\"; \"factorSet\" when a day falls before the first set.\n'),
+}).describe('Estimated figures, unrounded (round to 2 decimals for display only). An output is null\nwhen a factor it needs is missing.\n'),
+  "missingFactors": zod.array(zod.string()).describe('Gaps that actually nulled a figure in this period (only classes with measured km),\ne.g. \"ejeep.kwhPerKm\", \"gridEmissionKgPerKwh\", \"fuelEmissionKgPerLitre.diesel\";\n\"factorSet\" when a measured day falls before the first set.\n'),
+  "factorGaps": zod.array(zod.string()).describe('Gaps in the factor sets that apply to the period, for all classes and independent of\nkm (the union of each `factorSets[].missing`, plus \"factorSet\" when part of the\nperiod falls before the first set). Empty means every estimate can be computed.\n'),
+  "noClassCount": zod.number().describe('Completed trike trips in the period with no service class (legacy rows); they are in no figure.'),
   "factorSets": zod.array(zod.object({
   "id": zod.number(),
   "effectiveFrom": zod.coerce.date(),
@@ -2165,7 +2167,9 @@ export const GetEnvironmentalImpactSummaryResponse = zod.object({
   "gridEmissionKgPerKwh": zod.number().min(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsGridEmissionKgPerKwhMin).max(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsGridEmissionKgPerKwhMax).nullable()
 }),
   "appliedFrom": zod.coerce.date().describe('First day of the period this set covers.'),
-  "appliedTo": zod.coerce.date().describe('Last day of the period this set covers.')
+  "appliedTo": zod.coerce.date().describe('Last day of the period this set covers.'),
+  "createdAt": zod.coerce.date().describe('When the set was entered; a later date than effectiveFrom marks a correction of a past period.'),
+  "missing": zod.array(zod.string()).describe('Factors this set lacks, for all classes, independent of km.')
 })).describe('Every set in effect on some day of the period, oldest first.')
 })
 

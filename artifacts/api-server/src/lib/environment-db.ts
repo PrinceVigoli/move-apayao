@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, lt, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, sql, type SQL } from "drizzle-orm";
 import {
   auditLogsTable,
   db,
@@ -13,8 +13,10 @@ import {
   ESTIMATED_LABEL,
   MEASURED_DISTANCE_SOURCES,
   calculateImpact,
+  factorGapsForPeriod,
   factorSetFor,
   factorSetsApplied,
+  isBackdatedCorrection,
   normalizeFactors,
   type AppliedFactorSet,
   type EnvironmentalFactors,
@@ -36,10 +38,49 @@ export async function loadFactorSets(reader: Reader): Promise<FactorSet[]> {
       effectiveFrom: environmentalFactorSetsTable.effectiveFrom,
       sourceNote: environmentalFactorSetsTable.sourceNote,
       factors: environmentalFactorSetsTable.factors,
+      createdAt: environmentalFactorSetsTable.createdAt,
     })
     .from(environmentalFactorSetsTable)
     .orderBy(asc(environmentalFactorSetsTable.effectiveFrom));
-  return rows.map((r) => ({ ...r, factors: normalizeFactors(r.factors) }));
+  return rows.map((r) => ({ ...r, factors: normalizeFactors(r.factors), createdAt: r.createdAt.toISOString() }));
+}
+
+/**
+ * Completed trike trips in the range with no `vehicle_class` (legacy rows).
+ * No factor set can apply without a class, so they add no km; they are
+ * counted here so the summary never under-reports silently (review M3).
+ */
+export async function loadNoClassCount(reader: Reader, range: Pick<ManilaRange, "start" | "endExclusive">): Promise<number> {
+  const [row] = await reader
+    .select({ count: sql<number>`count(*)::int` })
+    .from(tripsTable)
+    .where(
+      and(
+        eq(tripsTable.status, "completed"),
+        isNull(tripsTable.vehicleClass),
+        gte(tripsTable.completedAt, range.start),
+        lt(tripsTable.completedAt, range.endExclusive),
+      ),
+    );
+  return row?.count ?? 0;
+}
+
+/** Everything the summary and the report read, in one repeatable-read, read-only transaction (rule 19). */
+export async function loadImpactInputs(range: ManilaRange): Promise<ImpactInputs> {
+  return db.transaction(
+    async (trx) => ({
+      sets: await loadFactorSets(trx),
+      days: await loadImpactDays(trx, range),
+      noClassCount: await loadNoClassCount(trx, range),
+    }),
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
+}
+
+export interface ImpactInputs {
+  sets: FactorSet[];
+  days: ImpactDay[];
+  noClassCount: number;
 }
 
 /** A Manila day as `YYYY-MM-DD` text, whatever the driver's date parsing. GROUP BY keeps the bare expression. */
@@ -133,15 +174,25 @@ export interface ImpactSummary {
   to: string;
   estimated: true;
   label: typeof ESTIMATED_LABEL;
+  /** Unrounded; round only for display. */
   byClass: Record<ServiceClass, ImpactFigures>;
   total: ImpactFigures;
+  /** Gaps that actually nulled a figure in this period (classes with measured km). */
   missingFactors: string[];
+  /** Gaps in the factors that apply to the period, all classes, independent of km. */
+  factorGaps: string[];
+  /** Completed trike trips with no class (legacy); not in any figure. */
+  noClassCount: number;
   factorSets: AppliedFactorSet[];
 }
 
 /** Pure assembly of the summary response from the loaded rows. */
-export function buildImpactSummary(range: Pick<ManilaRange, "startDate" | "endDate">, sets: FactorSet[], days: ImpactDay[]): ImpactSummary {
-  const result = calculateImpact(days, sets);
+export function buildImpactSummary(
+  range: Pick<ManilaRange, "startDate" | "endDate">,
+  inputs: { sets: FactorSet[]; days: ImpactDay[]; noClassCount: number },
+): ImpactSummary {
+  const result = calculateImpact(inputs.days, inputs.sets);
+  const factorSets = factorSetsApplied(inputs.sets, range.startDate, range.endDate);
   return {
     from: range.startDate,
     to: range.endDate,
@@ -150,17 +201,15 @@ export function buildImpactSummary(range: Pick<ManilaRange, "startDate" | "endDa
     byClass: result.byClass,
     total: result.total,
     missingFactors: result.missingFactors,
-    factorSets: factorSetsApplied(sets, range.startDate, range.endDate),
+    factorGaps: factorGapsForPeriod(factorSets, range.startDate),
+    noClassCount: inputs.noClassCount,
+    factorSets,
   };
 }
 
 /** The dashboard impact card's data, read in one repeatable-read, read-only transaction (rule 19). */
 export async function loadImpactSummary(range: ManilaRange): Promise<ImpactSummary> {
-  const { sets, days } = await db.transaction(
-    async (trx) => ({ sets: await loadFactorSets(trx), days: await loadImpactDays(trx, range) }),
-    { isolationLevel: "repeatable read", accessMode: "read only" },
-  );
-  return buildImpactSummary(range, sets, days);
+  return buildImpactSummary(range, await loadImpactInputs(range));
 }
 
 export interface FactorSetView {
@@ -200,9 +249,13 @@ export type CreateFactorSetResult = { status: "created"; set: FactorSetView } | 
  * transaction. The caller has already validated the date rule (C14). A
  * concurrent create for the same `effectiveFrom` loses on the unique key
  * and gets `conflict` (409).
+ *
+ * The audit's `correction` is whether a backdated set was actually applied
+ * (`effectiveFrom` before today, Manila); `correctionRequested` is the flag
+ * as sent.
  */
 export async function createFactorSet(
-  input: { effectiveFrom: string; sourceNote: string; correction: boolean; factors: EnvironmentalFactors },
+  input: { effectiveFrom: string; sourceNote: string; correction: boolean; factors: EnvironmentalFactors; today: string },
   actor: { id: string; fullName: string | null },
 ): Promise<CreateFactorSetResult> {
   try {
@@ -219,7 +272,12 @@ export async function createFactorSet(
       await trx.insert(auditLogsTable).values({
         actorUserId: actor.id,
         action: "environment_factors.created",
-        metadata: { factorSetId: row!.id, effectiveFrom: input.effectiveFrom, correction: input.correction },
+        metadata: {
+          factorSetId: row!.id,
+          effectiveFrom: input.effectiveFrom,
+          correction: isBackdatedCorrection(input),
+          correctionRequested: input.correction,
+        },
       });
       return row!;
     });

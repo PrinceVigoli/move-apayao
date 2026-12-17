@@ -70,6 +70,10 @@ export const walkUpTripsTable = pgTable(
     ),
     driverEndedIdx: index("walk_up_trips_driver_ended_idx").on(table.driverId, table.endedAt),
     terminalIdx: index("walk_up_trips_terminal_idx").on(table.terminalId),
+    // Range scans over completed walk-ups by end time (reports, Part 12).
+    completedEndedIdx: index("walk_up_trips_completed_ended_idx")
+      .on(table.endedAt)
+      .where(sql`${table.status} = 'completed'`),
     statusCheck: check(
       "walk_up_trips_status_check",
       sql`${table.status} in ('in_progress', 'completed', 'cancelled')`,

@@ -2860,6 +2860,65 @@ export interface EnvironmentalFactorSetResponse {
   set: EnvironmentalFactorSet;
 }
 
+export type EnvironmentalClassFactorsInputBaselineFuel = typeof EnvironmentalClassFactorsInputBaselineFuel[keyof typeof EnvironmentalClassFactorsInputBaselineFuel] | null;
+
+
+export const EnvironmentalClassFactorsInputBaselineFuel = {
+  gasoline: 'gasoline',
+  diesel: 'diesel',
+} as const;
+
+/**
+ * Per-class factors to create. An omitted key is stored as null (not entered), never 0.
+ */
+export interface EnvironmentalClassFactorsInput {
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  kwhPerKm?: number | null;
+  baselineFuel?: EnvironmentalClassFactorsInputBaselineFuel;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  baselineLitresPerKm?: number | null;
+}
+
+export type EnvironmentalFactorsInputClasses = {
+  ejeep: EnvironmentalClassFactorsInput;
+  ctrike: EnvironmentalClassFactorsInput;
+  etrike: EnvironmentalClassFactorsInput;
+};
+
+export type EnvironmentalFactorsInputFuelEmissionKgPerLitre = {
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  gasoline?: number | null;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  diesel?: number | null;
+};
+
+/**
+ * Factors to create. `classes` (with all three classes) and `fuelEmissionKgPerLitre` are
+ * required objects; every factor key inside them, and `gridEmissionKgPerKwh`, may be
+ * omitted, meaning null.
+ */
+export interface EnvironmentalFactorsInput {
+  classes: EnvironmentalFactorsInputClasses;
+  fuelEmissionKgPerLitre: EnvironmentalFactorsInputFuelEmissionKgPerLitre;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  gridEmissionKgPerKwh?: number | null;
+}
+
 export interface CreateEnvironmentalFactorSetBody {
   effectiveFrom: string;
   /**
@@ -2868,13 +2927,17 @@ export interface CreateEnvironmentalFactorSetBody {
      * @maxLength 2000
      */
   sourceNote: string;
-  /** Required to set an effectiveFrom before today (Manila). Audited. */
+  /**
+     * Required to set an effectiveFrom before today (Manila). The audit row records
+     * `correction` as whether a backdated set was actually applied, and `correctionRequested`.
+     */
   correction?: boolean;
-  factors: EnvironmentalFactors;
+  factors: EnvironmentalFactorsInput;
 }
 
 /**
- * Estimated figures. An output is null when a factor it needs is missing.
+ * Estimated figures, unrounded (round to 2 decimals for display only). An output is null
+ * when a factor it needs is missing.
  */
 export interface EnvironmentalImpactFigures {
   /** Measured km only. */
@@ -2896,6 +2959,10 @@ export interface EnvironmentalAppliedFactorSet {
   appliedFrom: string;
   /** Last day of the period this set covers. */
   appliedTo: string;
+  /** When the set was entered; a later date than effectiveFrom marks a correction of a past period. */
+  createdAt: string;
+  /** Factors this set lacks, for all classes, independent of km. */
+  missing: string[];
 }
 
 export type EnvironmentalImpactSummaryByClass = {
@@ -2913,10 +2980,19 @@ export interface EnvironmentalImpactSummary {
   byClass: EnvironmentalImpactSummaryByClass;
   total: EnvironmentalImpactFigures;
   /**
-     * Factors needed but not set, e.g. "ejeep.kwhPerKm", "gridEmissionKgPerKwh",
-     * "fuelEmissionKgPerLitre.diesel"; "factorSet" when a day falls before the first set.
+     * Gaps that actually nulled a figure in this period (only classes with measured km),
+     * e.g. "ejeep.kwhPerKm", "gridEmissionKgPerKwh", "fuelEmissionKgPerLitre.diesel";
+     * "factorSet" when a measured day falls before the first set.
      */
   missingFactors: string[];
+  /**
+     * Gaps in the factor sets that apply to the period, for all classes and independent of
+     * km (the union of each `factorSets[].missing`, plus "factorSet" when part of the
+     * period falls before the first set). Empty means every estimate can be computed.
+     */
+  factorGaps: string[];
+  /** Completed trike trips in the period with no service class (legacy rows); they are in no figure. */
+  noClassCount: number;
   /** Every set in effect on some day of the period, oldest first. */
   factorSets: EnvironmentalAppliedFactorSet[];
 }

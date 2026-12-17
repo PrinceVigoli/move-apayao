@@ -24,30 +24,33 @@ test("createFactorSet audits, rejects a duplicate date and lists newest first", 
   );
   const actor = { id: admin!.id, fullName: "Env Admin" };
   try {
+    const today = "2034-01-15";
+    // A correction flag on a future date is not a correction (review M2).
     const first = await createFactorSet(
-      { effectiveFrom: "2034-02-01", sourceNote: "DOST memo A", correction: false, factors: SEED_FACTORS },
+      { effectiveFrom: "2034-02-01", sourceNote: "DOST memo A", correction: true, factors: SEED_FACTORS, today },
       actor,
     );
     assert.equal(first.status, "created");
     const second = await createFactorSet(
-      { effectiveFrom: "2034-01-01", sourceNote: "Correction memo", correction: true, factors: SEED_FACTORS },
+      { effectiveFrom: "2034-01-01", sourceNote: "Correction memo", correction: true, factors: SEED_FACTORS, today },
       actor,
     );
     assert.equal(second.status, "created");
     const duplicate = await createFactorSet(
-      { effectiveFrom: "2034-02-01", sourceNote: "again", correction: false, factors: SEED_FACTORS },
+      { effectiveFrom: "2034-02-01", sourceNote: "again", correction: false, factors: SEED_FACTORS, today },
       actor,
     );
     assert.equal(duplicate.status, "conflict");
 
-    const { rows: audits } = await db.execute<{ action: string; metadata: { effectiveFrom: string; correction: boolean } }>(
-      sql`select action, metadata from audit_logs where actor_user_id = ${admin!.id} order by id`,
-    );
+    const { rows: audits } = await db.execute<{
+      action: string;
+      metadata: { effectiveFrom: string; correction: boolean; correctionRequested: boolean };
+    }>(sql`select action, metadata from audit_logs where actor_user_id = ${admin!.id} order by id`);
     assert.deepEqual(
-      audits.map((a) => [a.action, a.metadata.effectiveFrom, a.metadata.correction]),
+      audits.map((a) => [a.action, a.metadata.effectiveFrom, a.metadata.correction, a.metadata.correctionRequested]),
       [
-        ["environment_factors.created", "2034-02-01", false],
-        ["environment_factors.created", "2034-01-01", true],
+        ["environment_factors.created", "2034-02-01", false, true],
+        ["environment_factors.created", "2034-01-01", true, true],
       ],
     );
 
@@ -116,6 +119,7 @@ test("loadImpactDays: measured km per class and Manila day from trips, runs and 
     await trip("etrike", "completed", "2034-02-02T01:00:00Z", 4, "osrm_match"); //  Feb 02
     await trip("etrike", "cancelled", null, null, null); //                         not completed
     await trip("etrike", "completed", "2034-02-28T16:00:00Z", 7, "gps"); //         Mar 01: out of range
+    await trip(null, "completed", "2034-02-03T01:00:00Z", 6, "gps"); //             no class: noClassCount only
 
     const { rows: [route] } = await db.execute<{ id: number }>(sql`insert into loop_routes (name) values (${`env ${run}`}) returning id`);
     routeId = route!.id;
@@ -180,6 +184,9 @@ test("loadImpactDays: measured km per class and Manila day from trips, runs and 
     assert.equal(summary.byClass.etrike.km, 5.5);
     assert.equal(summary.total.km, 65.5);
     assert.equal(summary.total.unmeasuredCount, 4);
+    assert.equal(summary.noClassCount, 1);
+    assert.ok(Array.isArray(summary.factorGaps));
+    assert.ok(summary.factorSets.every((s) => typeof s.createdAt === "string" && Array.isArray(s.missing)));
 
     // Monthly bucketing follows the Manila date: 15:59:59Z on Jan 31 is January.
     const report = await loadSustainabilityReport(range);

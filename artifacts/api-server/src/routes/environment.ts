@@ -62,7 +62,8 @@ router.post(
       return;
     }
     const body = parsed.data;
-    const valid = validateFactorSet({ effectiveFrom: body.effectiveFrom, today: manilaDate(), correction: body.correction });
+    const today = manilaDate();
+    const valid = validateFactorSet({ effectiveFrom: body.effectiveFrom, today, correction: body.correction });
     if (!valid.ok) {
       res.status(400).json({ error: valid.error });
       return;
@@ -73,6 +74,7 @@ router.post(
         sourceNote: body.sourceNote,
         correction: body.correction,
         factors: body.factors as EnvironmentalFactors,
+        today,
       },
       { id: authReq.user.id, fullName: authReq.user.fullName },
     );

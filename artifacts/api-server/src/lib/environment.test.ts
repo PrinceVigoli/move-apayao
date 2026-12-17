@@ -8,8 +8,11 @@ import {
   calculateImpact,
   classImpact,
   emptyFactors,
+  factorGapsForPeriod,
   factorSetFor,
+  factorSetGaps,
   factorSetsApplied,
+  isBackdatedCorrection,
   isMeasuredSource,
   monthsInRange,
   monthlyImpact,
@@ -35,8 +38,10 @@ function fullFactors(): EnvironmentalFactors {
 }
 
 function set(id: number, effectiveFrom: string, factors: EnvironmentalFactors = fullFactors()): FactorSet {
-  return { id, effectiveFrom, sourceNote: `set ${id}`, factors };
+  return { id, effectiveFrom, sourceNote: `set ${id}`, factors, createdAt: `${effectiveFrom}T00:00:00.000Z` };
 }
+
+const near = (a: number | null, b: number) => a !== null && Math.abs(a - b) < 1e-9;
 
 function day(date: string, serviceClass: ImpactDay["serviceClass"], km: number, measuredCount = 1, unmeasuredCount = 0): ImpactDay {
   return { date, serviceClass, km, measuredCount, unmeasuredCount };
@@ -70,8 +75,9 @@ test("a negative CO2 result is allowed and kept when the grid factor is high", (
   const out = classImpact(100, "ejeep", factors);
   assert.ok(Math.abs(out.co2AvoidedKg! - -46.4) < 1e-9);
   const summary = calculateImpact([day("2027-01-05", "ejeep", 100)], [set(1, "2027-01-01", factors)]);
-  assert.equal(summary.byClass.ejeep.co2AvoidedKg, -46.4);
-  assert.equal(summary.total.co2AvoidedKg, -46.4);
+  assert.ok(near(summary.byClass.ejeep.co2AvoidedKg, -46.4));
+  assert.ok(near(summary.total.co2AvoidedKg, -46.4));
+  assert.equal(roundFigure(summary.total.co2AvoidedKg!), -46.4);
 });
 
 // --- missing factors ----------------------------------------------------------
@@ -193,7 +199,7 @@ test("a period spanning two factor sets uses each day's own set", () => {
   assert.equal(summary.byClass.ejeep.km, 20);
   assert.deepEqual(summary.factorSetIdsApplied, [1, 2]);
   // CO2 is per set too: (2 L × 2.68 − 5 × 0.7) + (2 L × 2.68 − 10 × 0.7)
-  assert.equal(summary.byClass.ejeep.co2AvoidedKg, roundFigure(5.36 - 3.5 + 5.36 - 7));
+  assert.ok(near(summary.byClass.ejeep.co2AvoidedKg, 5.36 - 3.5 + 5.36 - 7));
 });
 
 test("factorSetsApplied clips each set's window to the period", () => {
@@ -250,15 +256,79 @@ test("roundFigure rounds half away from zero to 2 decimals and never returns -0"
   assert.equal(roundFigure(1234567.891), 1234567.89);
 });
 
-test("figures are summed unrounded and rounded once at the end", () => {
+test("the calculation never rounds; display rounding happens once on the raw sum", () => {
   // Three days of 0.333 km × 0.5 kWh/km: 0.1665 each. Rounding each day
-  // first would give 0.17 × 3 = 0.51; summing first gives 0.4995 → 0.5.
+  // first would give 0.17 × 3 = 0.51; the raw sum is 0.4995 → 0.5 on display.
   const summary = calculateImpact(
     [day("2027-01-05", "ejeep", 0.333), day("2027-01-06", "ejeep", 0.333), day("2027-01-07", "ejeep", 0.333)],
     [set(1, "2027-01-01")],
   );
-  assert.equal(summary.byClass.ejeep.km, 1);
-  assert.equal(summary.byClass.ejeep.energyKwh, 0.5);
+  assert.ok(near(summary.byClass.ejeep.km, 0.999));
+  assert.ok(near(summary.byClass.ejeep.energyKwh, 0.4995));
+  assert.equal(roundFigure(summary.byClass.ejeep.km), 1);
+  assert.equal(roundFigure(summary.byClass.ejeep.energyKwh!), 0.5);
+});
+
+// --- factor gaps, independent of km (review I1) ----------------------------------
+
+test("factorSetGaps lists every class's gaps even with no km", () => {
+  assert.deepEqual(factorSetGaps(fullFactors()), []);
+  const partial = fullFactors();
+  partial.classes.ctrike.kwhPerKm = null;
+  partial.classes.etrike.baselineFuel = null;
+  assert.deepEqual(factorSetGaps(partial), ["ctrike.kwhPerKm", "etrike.baselineFuel"]);
+  assert.deepEqual(factorSetGaps(SEED_FACTORS), [
+    "ctrike.baselineFuel", "ctrike.baselineLitresPerKm", "ctrike.kwhPerKm",
+    "ejeep.baselineFuel", "ejeep.baselineLitresPerKm", "ejeep.kwhPerKm",
+    "etrike.baselineFuel", "etrike.baselineLitresPerKm", "etrike.kwhPerKm",
+    "gridEmissionKgPerKwh",
+  ]);
+});
+
+test("each applied set carries its own missing list and createdAt", () => {
+  const partial = fullFactors();
+  partial.gridEmissionKgPerKwh = null;
+  const applied = factorSetsApplied([set(1, "2027-01-01"), set(2, "2027-02-01", partial)], "2027-01-10", "2027-02-10");
+  assert.deepEqual(applied.map((s) => [s.id, s.missing, s.createdAt]), [
+    [1, [], "2027-01-01T00:00:00.000Z"],
+    [2, ["gridEmissionKgPerKwh"], "2027-02-01T00:00:00.000Z"],
+  ]);
+});
+
+test("factorGapsForPeriod unions the applied sets and flags days before the first set", () => {
+  const partial = fullFactors();
+  partial.classes.ejeep.kwhPerKm = null;
+  const sets = [set(1, "2027-01-01"), set(2, "2027-02-01", partial)];
+  assert.deepEqual(factorGapsForPeriod(factorSetsApplied(sets, "2027-01-05", "2027-01-20"), "2027-01-05"), []);
+  assert.deepEqual(factorGapsForPeriod(factorSetsApplied(sets, "2027-01-05", "2027-02-20"), "2027-01-05"), ["ejeep.kwhPerKm"]);
+  assert.deepEqual(factorGapsForPeriod(factorSetsApplied(sets, "2026-12-20", "2027-01-20"), "2026-12-20"), ["factorSet"]);
+  assert.deepEqual(factorGapsForPeriod([], "2026-01-01"), ["factorSet"]);
+});
+
+test("no km at all: zero figures, no missingFactors, but factorGaps still says what to enter", async () => {
+  const { buildImpactSummary } = await import("./environment-db");
+  const seed = { ...set(1, "2020-01-01", SEED_FACTORS) };
+  const summary = buildImpactSummary(
+    { startDate: "2027-01-01", endDate: "2027-01-31" },
+    { sets: [seed], days: [day("2027-01-05", "ctrike", 0, 0, 4)], noClassCount: 2 },
+  );
+  assert.equal(summary.total.energyKwh, 0);
+  assert.equal(summary.total.unmeasuredCount, 4);
+  assert.deepEqual(summary.missingFactors, []);
+  assert.equal(summary.factorGaps.length, 10);
+  assert.ok(summary.factorGaps.includes("ejeep.kwhPerKm"));
+  assert.equal(summary.noClassCount, 2);
+  assert.deepEqual(summary.factorSets[0]!.missing, summary.factorGaps);
+});
+
+// --- audit flag (review M2) -----------------------------------------------------
+
+test("isBackdatedCorrection is true only for a requested correction before today", () => {
+  const today = "2027-03-10";
+  assert.equal(isBackdatedCorrection({ effectiveFrom: "2027-03-09", today, correction: true }), true);
+  assert.equal(isBackdatedCorrection({ effectiveFrom: "2027-03-10", today, correction: true }), false);
+  assert.equal(isBackdatedCorrection({ effectiveFrom: "2027-04-01", today, correction: true }), false);
+  assert.equal(isBackdatedCorrection({ effectiveFrom: "2027-03-09", today, correction: false }), false);
 });
 
 // --- monthly bucketing ------------------------------------------------------------
@@ -327,9 +397,10 @@ test("the summary response is labelled estimated and lists the sets applied to t
   const { buildImpactSummary } = await import("./environment-db");
   const summary = buildImpactSummary(
     { startDate: "2027-01-20", endDate: "2027-02-10" },
-    [set(1, "2027-01-01"), set(2, "2027-02-01")],
-    [day("2027-01-25", "ejeep", 10, 1, 2)],
+    { sets: [set(1, "2027-01-01"), set(2, "2027-02-01")], days: [day("2027-01-25", "ejeep", 10, 1, 2)], noClassCount: 0 },
   );
+  assert.deepEqual(summary.factorGaps, []);
+  assert.equal(summary.noClassCount, 0);
   assert.equal(summary.estimated, true);
   assert.equal(summary.label, "Estimated — based on the factors listed");
   assert.equal(summary.from, "2027-01-20");

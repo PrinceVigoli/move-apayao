@@ -113,6 +113,10 @@ export const tripsTable = pgTable(
     driverCreatedIdx: index("trips_driver_created_idx").on(table.driverId, table.createdAt),
     terminalIdx: index("trips_terminal_id_idx").on(table.terminalId),
     statusIdx: index("trips_status_idx").on(table.status),
+    // Range scans over completed trips by completion time (reports, Part 12).
+    completedAtIdx: index("trips_completed_at_idx")
+      .on(table.completedAt)
+      .where(sql`${table.status} = 'completed'`),
     clientRequestUniqueIdx: uniqueIndex("trips_client_request_id_unique_idx").on(
       table.passengerId,
       table.clientRequestId,

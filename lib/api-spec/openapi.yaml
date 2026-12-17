@@ -7743,14 +7743,78 @@ components:
         correction:
           type: boolean
           default: false
-          description: Required to set an effectiveFrom before today (Manila). Audited.
+          description: |
+            Required to set an effectiveFrom before today (Manila). The audit row records
+            `correction` as whether a backdated set was actually applied, and `correctionRequested`.
         factors:
-          $ref: "#/components/schemas/EnvironmentalFactors"
+          $ref: "#/components/schemas/EnvironmentalFactorsInput"
       required: [effectiveFrom, sourceNote, factors]
+
+    EnvironmentalClassFactorsInput:
+      type: object
+      additionalProperties: false
+      description: Per-class factors to create. An omitted key is stored as null (not entered), never 0.
+      properties:
+        kwhPerKm:
+          type: number
+          minimum: 0
+          maximum: 100
+          nullable: true
+        baselineFuel:
+          type: string
+          enum: [gasoline, diesel]
+          nullable: true
+        baselineLitresPerKm:
+          type: number
+          minimum: 0
+          maximum: 100
+          nullable: true
+
+    EnvironmentalFactorsInput:
+      type: object
+      additionalProperties: false
+      description: |
+        Factors to create. `classes` (with all three classes) and `fuelEmissionKgPerLitre` are
+        required objects; every factor key inside them, and `gridEmissionKgPerKwh`, may be
+        omitted, meaning null.
+      properties:
+        classes:
+          type: object
+          additionalProperties: false
+          properties:
+            ejeep:
+              $ref: "#/components/schemas/EnvironmentalClassFactorsInput"
+            ctrike:
+              $ref: "#/components/schemas/EnvironmentalClassFactorsInput"
+            etrike:
+              $ref: "#/components/schemas/EnvironmentalClassFactorsInput"
+          required: [ejeep, ctrike, etrike]
+        fuelEmissionKgPerLitre:
+          type: object
+          additionalProperties: false
+          properties:
+            gasoline:
+              type: number
+              minimum: 0
+              maximum: 100
+              nullable: true
+            diesel:
+              type: number
+              minimum: 0
+              maximum: 100
+              nullable: true
+        gridEmissionKgPerKwh:
+          type: number
+          minimum: 0
+          maximum: 100
+          nullable: true
+      required: [classes, fuelEmissionKgPerLitre]
 
     EnvironmentalImpactFigures:
       type: object
-      description: Estimated figures. An output is null when a factor it needs is missing.
+      description: |
+        Estimated figures, unrounded (round to 2 decimals for display only). An output is null
+        when a factor it needs is missing.
       properties:
         km:
           type: number
@@ -7790,7 +7854,16 @@ components:
           type: string
           format: date
           description: Last day of the period this set covers.
-      required: [id, effectiveFrom, sourceNote, factors, appliedFrom, appliedTo]
+        createdAt:
+          type: string
+          format: date-time
+          description: When the set was entered; a later date than effectiveFrom marks a correction of a past period.
+        missing:
+          type: array
+          description: Factors this set lacks, for all classes, independent of km.
+          items:
+            type: string
+      required: [id, effectiveFrom, sourceNote, factors, appliedFrom, appliedTo, createdAt, missing]
 
     EnvironmentalImpactSummary:
       type: object
@@ -7822,16 +7895,28 @@ components:
         missingFactors:
           type: array
           description: |
-            Factors needed but not set, e.g. "ejeep.kwhPerKm", "gridEmissionKgPerKwh",
-            "fuelEmissionKgPerLitre.diesel"; "factorSet" when a day falls before the first set.
+            Gaps that actually nulled a figure in this period (only classes with measured km),
+            e.g. "ejeep.kwhPerKm", "gridEmissionKgPerKwh", "fuelEmissionKgPerLitre.diesel";
+            "factorSet" when a measured day falls before the first set.
           items:
             type: string
+        factorGaps:
+          type: array
+          description: |
+            Gaps in the factor sets that apply to the period, for all classes and independent of
+            km (the union of each `factorSets[].missing`, plus "factorSet" when part of the
+            period falls before the first set). Empty means every estimate can be computed.
+          items:
+            type: string
+        noClassCount:
+          type: integer
+          description: Completed trike trips in the period with no service class (legacy rows); they are in no figure.
         factorSets:
           type: array
           description: Every set in effect on some day of the period, oldest first.
           items:
             $ref: "#/components/schemas/EnvironmentalAppliedFactorSet"
-      required: [from, to, estimated, label, byClass, total, missingFactors, factorSets]
+      required: [from, to, estimated, label, byClass, total, missingFactors, factorGaps, noClassCount, factorSets]
 
     UpdateFarePolicyBody:
       type: object
