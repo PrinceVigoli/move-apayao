@@ -20,8 +20,18 @@ const IOT_PRIMARY_TTL_MS = Number.isFinite(configuredIotPrimaryTtlMs)
   ? Math.min(5 * 60_000, Math.max(10_000, configuredIotPrimaryTtlMs))
   : 45_000;
 
-/** The trip's vehicle position: fresh IoT first, then the driver's phone. Also used by the share page (Part 21). */
+/** The trip's vehicle position: fresh IoT first, then the driver's phone (the SSE payload). */
 export async function getBestTripLocation(driverId: string, vehicleId: string | null) {
+  return (await getTripPosition(driverId, vehicleId))?.location ?? null;
+}
+
+/**
+ * The same position plus the stored fix time, which is null when the row has
+ * none. The SSE stream keeps its `ts` fallback to now; the share page (Part 21,
+ * review M3) uses `capturedAt` so an untimed fix shows as of unknown age,
+ * never as fresh.
+ */
+export async function getTripPosition(driverId: string, vehicleId: string | null) {
   const [driverRows, vehicleRows] = await Promise.all([
     db
       .select({
@@ -54,33 +64,42 @@ export async function getBestTripLocation(driverId: string, vehicleId: string | 
 
   if (iotIsFresh) {
     return {
-      driverId,
-      vehicleId,
-      lat: vehicle.lat!,
-      lon: vehicle.lon!,
-      ts: vehicleTs,
-      source: "iot_gps" as const,
+      location: {
+        driverId,
+        vehicleId,
+        lat: vehicle.lat!,
+        lon: vehicle.lon!,
+        ts: vehicleTs,
+        source: "iot_gps" as const,
+      },
+      capturedAt: vehicle.capturedAt,
     };
   }
   if (phone?.lat != null && phone?.lon != null) {
     return {
-      driverId,
-      vehicleId,
-      lat: phone.lat,
-      lon: phone.lon,
-      ts: phone.capturedAt?.getTime() ?? Date.now(),
-      source: "smartphone_gps" as const,
+      location: {
+        driverId,
+        vehicleId,
+        lat: phone.lat,
+        lon: phone.lon,
+        ts: phone.capturedAt?.getTime() ?? Date.now(),
+        source: "smartphone_gps" as const,
+      },
+      capturedAt: phone.capturedAt,
     };
   }
   if (vehicle?.lat != null && vehicle?.lon != null) {
     return {
-      driverId,
-      vehicleId,
-      lat: vehicle.lat,
-      lon: vehicle.lon,
-      ts: vehicleTs || Date.now(),
-      source: "iot_gps" as const,
-      stale: true,
+      location: {
+        driverId,
+        vehicleId,
+        lat: vehicle.lat,
+        lon: vehicle.lon,
+        ts: vehicleTs || Date.now(),
+        source: "iot_gps" as const,
+        stale: true,
+      },
+      capturedAt: vehicle.capturedAt,
     };
   }
   return null;

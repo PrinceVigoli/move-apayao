@@ -5,7 +5,7 @@ import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
 import { generalLimiter } from "./lib/rate-limit";
-import { isPublicTripSharePath, parsePublicSiteOrigin } from "./lib/trip-share";
+import { isPublicTripSharePath, parsePublicSiteOrigin, redactLogPath } from "./lib/trip-share";
 import type { AuthenticatedRequest } from "./middlewares/auth";
 
 const app: Express = express();
@@ -39,7 +39,8 @@ app.use(
         return {
           id: req.id,
           method: req.method,
-          url: req.url?.split("?")[0],
+          // No query string, and never a trip share token (review I1).
+          url: redactLogPath(req.url),
         };
       },
       res(res) {
@@ -91,7 +92,7 @@ app.use("/api", generalLimiter, router);
 app.use((err: unknown, req: Request, res: Response, _next: NextFunction): void => {
   const authReq = req as AuthenticatedRequest;
   req.log?.error(
-    { err, userId: authReq.user?.id, path: req.path, method: req.method },
+    { err, userId: authReq.user?.id, path: redactLogPath(req.originalUrl), method: req.method },
     "Unhandled error",
   );
   if (res.headersSent) return;

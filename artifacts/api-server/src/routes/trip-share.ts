@@ -18,6 +18,13 @@ const noStore = (_req: Request, res: Response, next: NextFunction) => {
   next();
 };
 
+/** The public read: never cached, never indexed, on every answer (200, 404 and 429). */
+export const publicShareHeaders = (_req: Request, res: Response, next: NextFunction) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Robots-Tag", "noindex, nofollow");
+  next();
+};
+
 function tripIdOf(req: Request, res: Response): number | null {
   const tripId = parseIdParam(req.params.id);
   if (tripId === null) res.status(400).json({ error: "Invalid trip ID" });
@@ -102,11 +109,11 @@ router.delete("/trips/:id/share", noStore, requireAuth, requireRole("passenger")
  */
 router.get(
   "/public/trip-share/:token",
+  // Headers first, so a 429 from the limiters is never cached or indexed (review M2).
+  publicShareHeaders,
   publicTripShareIpLimiter,
   publicTripShareLimiter,
-  noStore,
   async (req, res): Promise<void> => {
-    res.setHeader("X-Robots-Tag", "noindex, nofollow");
     const view = await readPublicShare(req.params.token);
     if (!view) {
       res.status(404).json(SHARE_ENDED_BODY);

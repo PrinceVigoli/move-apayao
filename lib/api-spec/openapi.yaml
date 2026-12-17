@@ -8973,8 +8973,11 @@ components:
               type: ["number", "null"]
               description: Degrees from north, 0 to 359
             ageSeconds:
-              type: integer
-              description: Seconds since the position was taken (server clock)
+              type: ["integer", "null"]
+              description: >
+                Seconds since the position was taken (server clock). Null when
+                the fix has no stored time: treat it like an old fix and show
+                the "Location may be delayed" warning.
           required: [lat, lon, heading, ageSeconds]
         updatedAt:
           type: string

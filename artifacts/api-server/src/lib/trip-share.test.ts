@@ -16,6 +16,7 @@ import {
   parsePublicSiteOrigin,
   publicShareRateKey,
   publicTripView,
+  redactLogPath,
   shareExpiry,
   shareUrl,
   type ShareTrip,
@@ -160,6 +161,35 @@ test("shareUrl: <origin>/t/<token>", () => {
   assert.equal(shareUrl("https://moveapayao.example", token), `https://moveapayao.example/t/${token}`);
 });
 
+test("redactLogPath: the share token never reaches a log line (review I1)", () => {
+  const { token } = newShareToken();
+  const cases: Array<[string, string]> = [
+    [`/api/public/trip-share/${token}`, "/api/public/trip-share/:token"],
+    [`/api/public/trip-share/${token}?x=1&t=${token}`, "/api/public/trip-share/:token"],
+    [`/api/public/trip-share/${token}/`, "/api/public/trip-share/:token/"],
+    [`/api/Public/Trip-Share/${token}`, "/api/Public/Trip-Share/:token"],
+    [`/public/trip-share/${token}#frag`, "/public/trip-share/:token"],
+    ["/api/public/trip-share/not-a-real-token", "/api/public/trip-share/:token"],
+    ["/api/public/trip-share/", "/api/public/trip-share/:token"],
+    ["/api/trips/12/share?a=b", "/api/trips/12/share"],
+    ["/api/auth/login", "/api/auth/login"],
+  ];
+  for (const [input, expected] of cases) {
+    const out = redactLogPath(input)!;
+    assert.equal(out, expected, input);
+    assert.ok(!out.includes(token), input);
+  }
+  assert.equal(redactLogPath(undefined), undefined);
+});
+
+test("app.ts logs request URLs and error paths only through redactLogPath (review I1)", () => {
+  const src = readFileSync(new URL("../app.ts", import.meta.url), "utf8");
+  assert.match(src, /url: redactLogPath\(req\.url\)/);
+  assert.match(src, /path: redactLogPath\(req\.originalUrl\)/);
+  assert.doesNotMatch(src, /path: req\.path/);
+  assert.doesNotMatch(src, /url: req\.url/);
+});
+
 test("isPublicTripSharePath: only the public read uses the website CORS policy", () => {
   assert.equal(isPublicTripSharePath(`/api/public/trip-share/${newShareToken().token}`), true);
   for (const path of ["/api/trips/1/share", "/api/public/trip-share", "/api/public/other", "/public/trip-share/x", "/api/auth/login"]) {
@@ -272,6 +302,11 @@ test("publicTripView: names, labels and ages degrade safely", () => {
   // A future-dated fix (device clock ahead) is age 0, never negative.
   const ahead = publicTripView(trip(), DRIVER, { ...POSITION, capturedAt: at(min(11)) }, { passenger: PASSENGER, now: NOW });
   assert.equal(ahead.vehicle?.ageSeconds, 0);
+  // A fix with no stored time has unknown age (null), never "fresh", and never moves updatedAt (review M3).
+  const untimed = publicTripView(trip(), DRIVER, { ...POSITION, capturedAt: null }, { passenger: PASSENGER, now: NOW });
+  assert.equal(untimed.vehicle?.ageSeconds, null);
+  assert.equal(untimed.vehicle?.lat, POSITION.lat);
+  assert.equal(untimed.updatedAt, at(min(2)).toISOString());
   // No heading recorded.
   assert.equal(publicTripView(trip(), DRIVER, { ...POSITION, headingDegrees: null }, { passenger: PASSENGER, now: NOW }).vehicle?.heading, null);
 });

@@ -3866,7 +3866,7 @@ export const GetPublicTripShareResponse = zod.object({
   "lat": zod.number(),
   "lon": zod.number(),
   "heading": zod.number().nullable().describe('Degrees from north, 0 to 359'),
-  "ageSeconds": zod.number().describe('Seconds since the position was taken (server clock)')
+  "ageSeconds": zod.number().nullable().describe('Seconds since the position was taken (server clock). Null when the fix has no stored time: treat it like an old fix and show the \"Location may be delayed\" warning.\n')
 }).nullable(),
   "updatedAt": zod.coerce.date()
 })

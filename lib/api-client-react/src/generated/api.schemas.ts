@@ -3185,8 +3185,11 @@ export type PublicTripShareVehicle = {
      * @nullable
      */
   heading: number | null;
-  /** Seconds since the position was taken (server clock) */
-  ageSeconds: number;
+  /**
+     * Seconds since the position was taken (server clock). Null when the fix has no stored time: treat it like an old fix and show the "Location may be delayed" warning.
+     * @nullable
+     */
+  ageSeconds: number | null;
 } | null;
 
 export interface PublicTripShare {

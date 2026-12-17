@@ -26,7 +26,7 @@ import {
   type PublicTripView,
   type SharePosition,
 } from "./trip-share";
-import { getBestTripLocation } from "../routes/tracking";
+import { getTripPosition } from "../routes/tracking";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -211,13 +211,17 @@ export async function readPublicShare(token: unknown): Promise<PublicTripView | 
 
   let position: SharePosition | null = null;
   if (trip.driverId && (POSITION_VISIBLE as readonly string[]).includes(trip.status)) {
-    const best = await getBestTripLocation(trip.driverId, trip.vehicleId);
+    const best = await getTripPosition(trip.driverId, trip.vehicleId);
     if (best) {
+      const { location, capturedAt } = best;
       position = {
-        lat: best.lat,
-        lon: best.lon,
-        headingDegrees: await headingFor(best.source, trip.driverId, trip.vehicleId, best.ts),
-        capturedAt: new Date(best.ts),
+        lat: location.lat,
+        lon: location.lon,
+        // No stored fix time: no heading match, and the age is unknown (review M3).
+        headingDegrees: capturedAt
+          ? await headingFor(location.source, trip.driverId, trip.vehicleId, capturedAt.getTime())
+          : null,
+        capturedAt,
       };
     }
   }

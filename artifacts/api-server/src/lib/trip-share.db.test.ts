@@ -279,6 +279,37 @@ test("unknown, malformed, revoked and expired all give the same 404; views count
   }
 });
 
+test("headers on every public answer, 429 included (M2); an untimed fix has unknown age (M3)", { skip }, async () => {
+  const t = await setup();
+  try {
+    const passenger = await t.createUser("passenger", "Hedy Lamarr");
+    const driver = await t.createDriver();
+    const tripId = await t.createTrip(passenger.id, driver.id, "accepted");
+    await withApi(async (call) => {
+      const token = tokenOf((await call("POST", `/trips/${tripId}/share`, passenger.token)).json.url);
+      await t.db.execute(t.sql`update driver_profiles set last_location_at = null where user_id = ${driver.id}`);
+      const untimed = await call("GET", `/public/trip-share/${token}`);
+      assert.equal(untimed.status, 200);
+      assert.equal(untimed.json.vehicle.lat, 18.25);
+      assert.equal(untimed.json.vehicle.ageSeconds, null, "unknown age, never shown as fresh");
+
+      const headersOf = (r: Result) => [r.headers.get("cache-control"), r.headers.get("x-robots-tag")];
+      assert.deepEqual(headersOf(untimed), ["no-store", "noindex, nofollow"]);
+      const unknown = await call("GET", `/public/trip-share/${"B".repeat(43)}`);
+      assert.deepEqual([unknown.status, ...headersOf(unknown)], [404, "no-store", "noindex, nofollow"]);
+
+      // 120 a minute per IP and token: the 121st on one token is a 429 with both headers.
+      const flood = "C".repeat(43);
+      let last: Result | undefined;
+      for (let i = 0; i < 121; i++) last = await call("GET", `/public/trip-share/${flood}`);
+      assert.equal(last!.status, 429);
+      assert.deepEqual(headersOf(last!), ["no-store", "noindex, nofollow"]);
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
 test("CORS: only PUBLIC_SITE_ORIGIN may read the public share, without credentials", { skip }, async () => {
   const t = await setup();
   try {

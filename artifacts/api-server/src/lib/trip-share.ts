@@ -134,6 +134,18 @@ export function shareUrl(origin: string, token: string): string {
   return `${origin}/t/${token}`;
 }
 
+const SHARE_PATH_TOKEN = /(\/public\/trip-share\/)[^/?#]*/gi;
+
+/**
+ * A request path safe to log (review I1): the query string is dropped and the
+ * share token segment becomes `:token`, matched case-insensitively like Express
+ * routing. The token is the whole capability, so it never reaches a log line.
+ */
+export function redactLogPath(url: string | undefined): string | undefined {
+  if (url === undefined) return undefined;
+  return url.split("?")[0]!.split("#")[0]!.replace(SHARE_PATH_TOKEN, "$1:token");
+}
+
 /** The public read's path at the app level, where CORS switches to PUBLIC_SITE_ORIGIN only. */
 export function isPublicTripSharePath(path: string): boolean {
   return path.startsWith("/api/public/trip-share/");
@@ -170,7 +182,8 @@ const CLASS_LABELS: Readonly<Record<string, string>> = Object.freeze({
 });
 
 export type ShareDriver = { fullName: string | null; vehicleClass: string | null; plate: string | null };
-export type SharePosition = { lat: number; lon: number; headingDegrees: number | null; capturedAt: Date };
+/** `capturedAt` null: the fix has no stored time, so its age is unknown (review M3). */
+export type SharePosition = { lat: number; lon: number; headingDegrees: number | null; capturedAt: Date | null };
 
 export type PublicTripView = {
   status: PublicShareStatus;
@@ -180,7 +193,8 @@ export type PublicTripView = {
   driver: { name: string | null; vehicleClass: string | null; vehicleClassLabel: string | null; plate: string | null } | null;
   pickup: { label: string | null; lat: number; lon: number };
   dropoff: { label: string | null; lat: number; lon: number };
-  vehicle: { lat: number; lon: number; heading: number | null; ageSeconds: number } | null;
+  /** `ageSeconds` null = unknown age; the page treats it like an old fix (the delay warning). */
+  vehicle: { lat: number; lon: number; heading: number | null; ageSeconds: number | null } | null;
   updatedAt: string;
 };
 
@@ -220,7 +234,7 @@ export function publicTripView(
   const vehicleClass = trip.vehicleClass ?? driver?.vehicleClass ?? null;
 
   const events = [trip.createdAt, trip.matchedAt, trip.acceptedAt, trip.arrivedAt, trip.startedAt, trip.completedAt, trip.cancelledAt];
-  if (showPosition) events.push(position!.capturedAt);
+  if (showPosition && position!.capturedAt) events.push(position!.capturedAt);
   const updatedAt = Math.max(...events.filter((d): d is Date => d instanceof Date).map((d) => d.getTime()));
 
   return {
@@ -243,7 +257,9 @@ export function publicTripView(
           lat: position!.lat,
           lon: position!.lon,
           heading: position!.headingDegrees ?? null,
-          ageSeconds: Math.max(0, Math.floor((context.now.getTime() - position!.capturedAt.getTime()) / 1000)),
+          ageSeconds: position!.capturedAt
+            ? Math.max(0, Math.floor((context.now.getTime() - position!.capturedAt.getTime()) / 1000))
+            : null,
         }
       : null,
     updatedAt: new Date(updatedAt).toISOString(),
