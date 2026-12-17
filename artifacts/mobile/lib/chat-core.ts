@@ -13,7 +13,12 @@ import {
   OUTBOX_FULL_TEXT,
   SAVED_TEXT,
   TRIP_LIMIT_TEXT,
+  CHAR_LIMIT_OVER_TEXT,
+  CHAR_LIMIT_REACHED_TEXT,
+  SEND_AGAIN_TEXT,
+  charactersLeftText,
   closedReasonText,
+  rateLimitedAnnouncement,
   rateLimitedText,
 } from "./chat-copy";
 
@@ -523,6 +528,8 @@ export interface ComposerState {
   canQuickReply: boolean;
   canShareLocation: boolean;
   notice: string | null;
+  /** Seconds until rate-limited messages go out (0 when not rate limited). */
+  rateLimitedSeconds: number;
   /** Characters left (code points). */
   remaining: number;
 }
@@ -538,6 +545,7 @@ export function composerState(input: ComposerInput): ComposerState {
     canQuickReply: false,
     canShareLocation: false,
     notice,
+    rateLimitedSeconds: 0,
     remaining,
   });
   if (input.forbidden) return shut("closed", FORBIDDEN_TEXT);
@@ -559,11 +567,9 @@ export function composerState(input: ComposerInput): ComposerState {
     0,
     ...pending.filter((i) => i.lastError === "rate_limited").map((i) => i.nextAttemptAtMs),
   );
-  const notice = input.offline
-    ? OFFLINE_TEXT
-    : limitedUntil > input.nowMs
-      ? rateLimitedText(Math.ceil((limitedUntil - input.nowMs) / 1000))
-      : null;
+  const rateLimitedSeconds =
+    !input.offline && limitedUntil > input.nowMs ? Math.ceil((limitedUntil - input.nowMs) / 1000) : 0;
+  const notice = input.offline ? OFFLINE_TEXT : rateLimitedSeconds > 0 ? rateLimitedText(rateLimitedSeconds) : null;
   return {
     mode: "open",
     canType: true,
@@ -571,8 +577,40 @@ export function composerState(input: ComposerInput): ComposerState {
     canQuickReply: true,
     canShareLocation: true,
     notice,
+    rateLimitedSeconds,
     remaining,
   };
+}
+
+/**
+ * What the screen reader should say when the composer notice changes, or
+ * null. The visible rate-limit countdown ticks every second; it is spoken
+ * once when it starts and once when it ends (review m3).
+ */
+export function noticeAnnouncement(
+  prev: Pick<ComposerState, "notice" | "rateLimitedSeconds">,
+  next: Pick<ComposerState, "notice" | "rateLimitedSeconds">,
+): string | null {
+  if (next.rateLimitedSeconds > 0) {
+    return prev.rateLimitedSeconds > 0 ? null : rateLimitedAnnouncement(next.rateLimitedSeconds);
+  }
+  if (prev.rateLimitedSeconds > 0) return next.notice ?? SEND_AGAIN_TEXT;
+  return next.notice && next.notice !== prev.notice ? next.notice : null;
+}
+
+/** Thresholds (characters left) at which the counter is spoken while typing. */
+export const COUNTER_ANNOUNCE_AT = [50, 20] as const;
+
+/**
+ * What the screen reader should say about the character counter after an
+ * edit, or null: only when crossing 50 and 20 left, the limit and going over
+ * it (review m3), never on every keystroke.
+ */
+export function counterAnnouncement(prevRemaining: number, remaining: number): string | null {
+  if (remaining < 0) return prevRemaining >= 0 ? CHAR_LIMIT_OVER_TEXT : null;
+  if (remaining === 0) return prevRemaining !== 0 ? CHAR_LIMIT_REACHED_TEXT : null;
+  const crossed = COUNTER_ANNOUNCE_AT.filter((t) => prevRemaining > t && remaining <= t);
+  return crossed.length > 0 ? charactersLeftText(remaining) : null;
 }
 
 // --- Entry point --------------------------------------------------------------

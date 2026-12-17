@@ -15,6 +15,8 @@ import {
   classifyChatError,
   closeTripOutbox,
   composerState,
+  counterAnnouncement,
+  noticeAnnouncement,
   enqueue,
   jwtSubject,
   markSent,
@@ -558,6 +560,63 @@ describe("composerState", () => {
     const s = composerState({ ...base, tripItems });
     assert.equal(s.canSend || s.canQuickReply || s.canShareLocation, false);
     assert.equal(s.canType, true);
+  });
+
+  it("reports the rate-limit seconds (0 when not limited or offline)", () => {
+    const tripItems = [item(1, { lastError: "rate_limited", nextAttemptAtMs: 9_500 })];
+    assert.equal(composerState({ ...base, nowMs: 1000, tripItems }).rateLimitedSeconds, 9);
+    assert.equal(composerState({ ...base, nowMs: 10_000, tripItems }).rateLimitedSeconds, 0);
+    assert.equal(composerState({ ...base, nowMs: 1000, tripItems, offline: true }).rateLimitedSeconds, 0);
+    assert.equal(composerState(base).rateLimitedSeconds, 0);
+  });
+});
+
+describe("noticeAnnouncement (m3: no per-second chatter)", () => {
+  const quiet = { notice: null, rateLimitedSeconds: 0 };
+  const limited = (n: number) => ({ notice: `They'll go out in ${n} s.`, rateLimitedSeconds: n });
+
+  it("speaks the rate limit once when it starts, then stays quiet while it counts down", () => {
+    assert.match(noticeAnnouncement(quiet, limited(30)) ?? "", /about 30 seconds/);
+    for (let n = 30; n > 1; n--) assert.equal(noticeAnnouncement(limited(n), limited(n - 1)), null, String(n));
+  });
+
+  it("says you can send again when it ends", () => {
+    assert.match(noticeAnnouncement(limited(1), quiet) ?? "", /send messages again/i);
+  });
+
+  it("when it ends because the device went offline, speaks the offline notice instead", () => {
+    const offline = { notice: "You're offline.", rateLimitedSeconds: 0 };
+    assert.equal(noticeAnnouncement(limited(5), offline), "You're offline.");
+  });
+
+  it("speaks other notices once when they appear or change, and never their removal", () => {
+    const closed = { notice: "The trip was cancelled.", rateLimitedSeconds: 0 };
+    assert.equal(noticeAnnouncement(quiet, closed), "The trip was cancelled.");
+    assert.equal(noticeAnnouncement(closed, closed), null);
+    assert.equal(noticeAnnouncement(closed, quiet), null);
+  });
+});
+
+describe("counterAnnouncement (m3: thresholds only)", () => {
+  it("is quiet on ordinary keystrokes", () => {
+    assert.equal(counterAnnouncement(400, 399), null);
+    assert.equal(counterAnnouncement(49, 48), null);
+    assert.equal(counterAnnouncement(19, 18), null);
+    assert.equal(counterAnnouncement(-3, -4), null);
+    assert.equal(counterAnnouncement(10, 500), null, "clearing after a send");
+  });
+
+  it("speaks when crossing 50 and 20 left", () => {
+    assert.equal(counterAnnouncement(51, 50), "50 characters left");
+    assert.equal(counterAnnouncement(21, 20), "20 characters left");
+    assert.equal(counterAnnouncement(60, 15), "15 characters left", "a paste across both thresholds speaks once");
+  });
+
+  it("speaks the limit and going over it, once each", () => {
+    assert.match(counterAnnouncement(1, 0) ?? "", /limit reached/i);
+    assert.equal(counterAnnouncement(0, 0), null);
+    assert.match(counterAnnouncement(0, -1) ?? "", /over the character limit/i);
+    assert.match(counterAnnouncement(30, -10) ?? "", /over the character limit/i);
   });
 });
 

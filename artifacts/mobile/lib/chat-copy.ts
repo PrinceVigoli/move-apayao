@@ -89,6 +89,15 @@ export function rateLimitedText(seconds: number): string {
   return `You're sending messages quickly. They'll go out in ${seconds} s.`;
 }
 
+/** Screen-reader copy, spoken once at a state change (never per second or per keystroke). */
+export function rateLimitedAnnouncement(seconds: number): string {
+  return `You're sending messages quickly. They'll go out in about ${seconds} seconds.`;
+}
+export const SEND_AGAIN_TEXT = "You can send messages again.";
+export const CHAR_LIMIT_REACHED_TEXT = "Character limit reached.";
+export const CHAR_LIMIT_OVER_TEXT = "Your message is over the character limit.";
+export const charactersLeftText = (n: number): string => `${n} characters left`;
+
 /** Text a failed message shows under its bubble. */
 export function failureText(failure: string | null, detail: string | null): string {
   switch (failure) {

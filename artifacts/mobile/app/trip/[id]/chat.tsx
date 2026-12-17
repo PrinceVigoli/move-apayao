@@ -60,6 +60,8 @@ import {
   buildTimeline,
   classifyChatError,
   composerState,
+  counterAnnouncement,
+  noticeAnnouncement,
   tripOutbox,
   type OutboxItem,
   type TimelineRow,
@@ -253,6 +255,24 @@ export default function TripChatScreen() {
       }
     }
   }, [snapshot?.messages, visible, driverLabel]);
+
+  // The notice and the counter are not live regions: the countdown changes
+  // every second and the counter on every keystroke. Speak only at state
+  // changes (rate limit starts/ends, offline, closed; 50/20/0 left, over).
+  const lastNotice = useRef({ notice: composer.notice, rateLimitedSeconds: composer.rateLimitedSeconds });
+  useEffect(() => {
+    const next = { notice: composer.notice, rateLimitedSeconds: composer.rateLimitedSeconds };
+    const say = noticeAnnouncement(lastNotice.current, next);
+    lastNotice.current = next;
+    if (say && visible) AccessibilityInfo.announceForAccessibilityWithOptions(say, { queue: true });
+  }, [composer.notice, composer.rateLimitedSeconds, visible]);
+
+  const lastRemaining = useRef(composer.remaining);
+  useEffect(() => {
+    const say = composer.canType ? counterAnnouncement(lastRemaining.current, composer.remaining) : null;
+    lastRemaining.current = composer.remaining;
+    if (say && visible) AccessibilityInfo.announceForAccessibilityWithOptions(say, { queue: true });
+  }, [composer.remaining, composer.canType, visible]);
 
   const rows = useMemo(() => buildTimeline<TripChatMessage>(snapshot, tripItems), [snapshot, tripItems]);
 
@@ -754,7 +774,6 @@ export default function TripChatScreen() {
                 borderTopColor: colors.border,
               },
             ]}
-            accessibilityLiveRegion="polite"
             accessible
             accessibilityRole="text"
           >
@@ -852,7 +871,6 @@ export default function TripChatScreen() {
             {counterVisible && (
               <Text
                 style={[styles.counter, { color: composer.remaining < 0 ? colors.destructive : colors.mutedForeground }]}
-                accessibilityLiveRegion="polite"
               >
                 {composer.remaining < 0
                   ? `${-composer.remaining} characters over the limit`

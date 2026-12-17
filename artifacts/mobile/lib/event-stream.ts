@@ -51,7 +51,9 @@ export function openEventStream(
   for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
 
   const announceOpen = () => {
-    if (opened || closed) return;
+    // Status 0 is a network failure before any headers (readyState jumps to
+    // DONE): not an open. onerror reports it through onEnd instead (review m9).
+    if (opened || closed || xhr.status === 0) return;
     opened = true;
     handlers.onOpen?.(xhr.status);
   };

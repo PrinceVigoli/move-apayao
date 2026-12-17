@@ -47,7 +47,7 @@ import {
   uuidV4,
 } from "@/lib/cancel-reasons";
 import type { PassengerCancelReason } from "@workspace/api-client-react";
-import { useTripChatQuery } from "@/hooks/useTripChat";
+import { useScreenVisible, useTripChatQuery } from "@/hooks/useTripChat";
 import {
   CHAT_ACTIVE_STATUSES,
   CHAT_POLL_MS,
@@ -259,11 +259,15 @@ export default function TripDetailScreen() {
     ["matched", "accepted", "arrived", "in_progress"].includes(trip?.status ?? "");
 
   // Driver chat (Part 26, trike trips only): the button and its unread badge.
-  // While the trip is live the chat is re-read every 15 s (a push refreshes
-  // it sooner).
+  // While the trip is live and this screen is the one in front, the chat is
+  // re-read every 15 s for the badge (a push refreshes it sooner). Paused
+  // under the chat screen (which polls and streams itself) and in the
+  // background, so the two screens never poll together (review m5).
+  const tripScreenVisible = useScreenVisible();
   const chatQuery = useTripChatQuery(tripId, {
     enabled: !!tripId && !!trip?.driverId && CHAT_QUERY_STATUSES.includes(trip?.status ?? ""),
-    refetchInterval: CHAT_ACTIVE_STATUSES.includes(trip?.status ?? "") ? CHAT_POLL_MS : false,
+    refetchInterval:
+      tripScreenVisible && CHAT_ACTIVE_STATUSES.includes(trip?.status ?? "") ? CHAT_POLL_MS : false,
   });
   const chat = chatQuery.data;
   const showChat = chatEntryVisible({
