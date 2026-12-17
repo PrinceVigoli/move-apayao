@@ -34,7 +34,7 @@ export class DriverNotFound extends Error {}
  * in SQL inside the same snapshot as the rows, then again in JS (defence in
  * depth, as GET /admin/drivers/:id).
  */
-async function assertDriverInScope(trx: Transaction, driverId: string, scope: AdminScope): Promise<void> {
+export async function assertDriverInScope(trx: Transaction, driverId: string, scope: AdminScope): Promise<void> {
   const [driver] = await trx
     .select({ municipality: driverProfilesTable.municipality })
     .from(driverProfilesTable)

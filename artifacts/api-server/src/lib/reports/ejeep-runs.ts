@@ -42,7 +42,7 @@ export const EJEEP_RUNS_REPORT = { key: "ejeep-runs", title: "E-jeep runs and lo
 /** Places on one e-jeep (seated + standing). */
 export const RUN_CAPACITY = SEATED_CAPACITY + STANDING_CAPACITY;
 
-const DIRECTION_LABELS: Record<string, string> = { to_asc: "To ASC", to_pudtol: "To Pudtol" };
+export const DIRECTION_LABELS: Record<string, string> = { to_asc: "To ASC", to_pudtol: "To Pudtol" };
 
 // ---------------------------------------------------------------------------
 // Rows (pure)

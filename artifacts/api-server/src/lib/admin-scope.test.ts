@@ -187,6 +187,8 @@ const MUNICIPAL_ROUTES = [
   // Part 18: viewing their own town's driver's earnings / work summary.
   "GET /admin/drivers/:id/earnings",
   "GET /admin/drivers/:id/work-summary",
+  // Part 19: the same driver's trip history export, own town only.
+  "GET /admin/drivers/:id/trips/export",
   // Part 14 / Task 35: the five reports, filtered in SQL to their own town.
   "GET /admin/reports/:report",
 ];

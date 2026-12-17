@@ -90,6 +90,8 @@ import type {
   EnvironmentalFactorSetResponse,
   EnvironmentalImpactSummary,
   ErrorResponse,
+  ExportAdminDriverTripsParams,
+  ExportMyTripsParams,
   FarePolicyResponse,
   FeedbackResponse,
   FixedLoopAvailabilityResponse,
@@ -3529,6 +3531,214 @@ export function useGetAdminDriverWorkSummary<TData = Awaited<ReturnType<typeof g
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetAdminDriverWorkSummaryQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getExportMyTripsUrl = (params: ExportMyTripsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/drivers/me/trips/export?${stringifiedParams}` : `/api/drivers/me/trips/export`
+}
+
+/**
+ * The driver's own completed work in the period, as a PDF or an Excel
+ * file, for proof of income or their own records. Used by both driver
+ * apps; it never returns another driver's data. The driver's service
+ * class picks the layout:
+ *
+ * - Trike drivers (both trike classes): one row per completed trip (app
+ *   trips and walk-ups) with the date and time completed, pickup and
+ *   drop-off place, measured km, passengers, the cash fare, its parts
+ *   (base, distance, extra passengers, minimum top-up, and "other" for
+ *   rounding) and the passenger's rating of the trip. No passenger name,
+ *   phone or id; places are a terminal's name or a point rounded to
+ *   about 1 km, never the address the passenger typed.
+ * - E-Jeep drivers: one row per completed run with the date, loop name,
+ *   start and end time, measured km and passengers (completed
+ *   reservations). No fare.
+ *
+ * The file is headed "MOVE Apayao — Trip history" with the driver's full
+ * name, plate, period and generated-at time (Manila), and ends with the
+ * totals: trips or runs, km, passengers and, for trike, the fare total.
+ * A period with no work still returns a file that says "No trips in this
+ * period". Every PDF page says "Generated from MOVE Apayao records. Fares
+ * are recorded as collected in cash."; it is not an official receipt.
+ *
+ * Dates are Manila days, inclusive; at most 366 days; `from` must not be
+ * in the future (a `to` after today is cut back to today, and the file's
+ * period and name show the cut). Limited to 10 exports an hour per
+ * driver (429, body `{ error, code: EXPORT_RATE_LIMITED }`). Each export
+ * is audited as `driver.trips_exported` (metadata `from`, `to`,
+ * `format`).
+ * @summary Download the signed-in driver's trip history as a file (Part 19)
+ */
+export const exportMyTrips = async (params: ExportMyTripsParams, options?: RequestInit): Promise<Blob> => {
+
+  return customFetch<Blob>(getExportMyTripsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getExportMyTripsQueryKey = (params?: ExportMyTripsParams,) => {
+    return [
+    `/api/drivers/me/trips/export`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getExportMyTripsQueryOptions = <TData = Awaited<ReturnType<typeof exportMyTrips>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(params: ExportMyTripsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof exportMyTrips>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getExportMyTripsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof exportMyTrips>>> = ({ signal }) => exportMyTrips(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof exportMyTrips>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ExportMyTripsQueryResult = NonNullable<Awaited<ReturnType<typeof exportMyTrips>>>
+export type ExportMyTripsQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
+
+
+/**
+ * @summary Download the signed-in driver's trip history as a file (Part 19)
+ */
+
+export function useExportMyTrips<TData = Awaited<ReturnType<typeof exportMyTrips>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(
+ params: ExportMyTripsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof exportMyTrips>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getExportMyTripsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getExportAdminDriverTripsUrl = (id: string,
+    params: ExportAdminDriverTripsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/drivers/${id}/trips/export?${stringifiedParams}` : `/api/admin/drivers/${id}/trips/export`
+}
+
+/**
+ * The same file as `GET /drivers/me/trips/export`, for the driver in the
+ * path. A municipal admin gets only drivers of their own municipality;
+ * any other driver, or a user with no driver profile, is 404. Each export
+ * is audited as `admin.driver_trips_exported` (target user the driver;
+ * metadata `from`, `to`, `format`, `scope`). Limited to 10 a minute per
+ * admin, like the reports.
+ * @summary A driver's trip history as a file (admin or municipal admin)
+ */
+export const exportAdminDriverTrips = async (id: string,
+    params: ExportAdminDriverTripsParams, options?: RequestInit): Promise<Blob> => {
+
+  return customFetch<Blob>(getExportAdminDriverTripsUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getExportAdminDriverTripsQueryKey = (id: string,
+    params?: ExportAdminDriverTripsParams,) => {
+    return [
+    `/api/admin/drivers/${id}/trips/export`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getExportAdminDriverTripsQueryOptions = <TData = Awaited<ReturnType<typeof exportAdminDriverTrips>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(id: string,
+    params: ExportAdminDriverTripsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof exportAdminDriverTrips>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getExportAdminDriverTripsQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof exportAdminDriverTrips>>> = ({ signal }) => exportAdminDriverTrips(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof exportAdminDriverTrips>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ExportAdminDriverTripsQueryResult = NonNullable<Awaited<ReturnType<typeof exportAdminDriverTrips>>>
+export type ExportAdminDriverTripsQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
+
+
+/**
+ * @summary A driver's trip history as a file (admin or municipal admin)
+ */
+
+export function useExportAdminDriverTrips<TData = Awaited<ReturnType<typeof exportAdminDriverTrips>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(
+ id: string,
+    params: ExportAdminDriverTripsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof exportAdminDriverTrips>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getExportAdminDriverTripsQueryOptions(id,params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

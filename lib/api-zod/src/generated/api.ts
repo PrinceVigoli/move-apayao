@@ -1433,6 +1433,73 @@ export const GetAdminDriverWorkSummaryResponse = zod.object({
 
 
 /**
+ * The driver's own completed work in the period, as a PDF or an Excel
+ * file, for proof of income or their own records. Used by both driver
+ * apps; it never returns another driver's data. The driver's service
+ * class picks the layout:
+ *
+ * - Trike drivers (both trike classes): one row per completed trip (app
+ *   trips and walk-ups) with the date and time completed, pickup and
+ *   drop-off place, measured km, passengers, the cash fare, its parts
+ *   (base, distance, extra passengers, minimum top-up, and "other" for
+ *   rounding) and the passenger's rating of the trip. No passenger name,
+ *   phone or id; places are a terminal's name or a point rounded to
+ *   about 1 km, never the address the passenger typed.
+ * - E-Jeep drivers: one row per completed run with the date, loop name,
+ *   start and end time, measured km and passengers (completed
+ *   reservations). No fare.
+ *
+ * The file is headed "MOVE Apayao — Trip history" with the driver's full
+ * name, plate, period and generated-at time (Manila), and ends with the
+ * totals: trips or runs, km, passengers and, for trike, the fare total.
+ * A period with no work still returns a file that says "No trips in this
+ * period". Every PDF page says "Generated from MOVE Apayao records. Fares
+ * are recorded as collected in cash."; it is not an official receipt.
+ *
+ * Dates are Manila days, inclusive; at most 366 days; `from` must not be
+ * in the future (a `to` after today is cut back to today, and the file's
+ * period and name show the cut). Limited to 10 exports an hour per
+ * driver (429, body `{ error, code: EXPORT_RATE_LIMITED }`). Each export
+ * is audited as `driver.trips_exported` (metadata `from`, `to`,
+ * `format`).
+ * @summary Download the signed-in driver's trip history as a file (Part 19)
+ */
+export const ExportMyTripsQueryParams = zod.object({
+  "from": zod.date().describe('First Manila day, YYYY-MM-DD (inclusive); not in the future.'),
+  "to": zod.date().describe('Last Manila day, YYYY-MM-DD (inclusive); at most 366 days after `from`. A date after today is cut back to today.'),
+  "format": zod.enum(['pdf', 'xlsx'])
+})
+
+export const ExportMyTripsHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const ExportMyTripsResponse = zod.unknown()
+
+
+/**
+ * The same file as `GET /drivers/me/trips/export`, for the driver in the
+ * path. A municipal admin gets only drivers of their own municipality;
+ * any other driver, or a user with no driver profile, is 404. Each export
+ * is audited as `admin.driver_trips_exported` (target user the driver;
+ * metadata `from`, `to`, `format`, `scope`). Limited to 10 a minute per
+ * admin, like the reports.
+ * @summary A driver's trip history as a file (admin or municipal admin)
+ */
+export const ExportAdminDriverTripsParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const ExportAdminDriverTripsQueryParams = zod.object({
+  "from": zod.date().describe('First Manila day, YYYY-MM-DD (inclusive); not in the future.'),
+  "to": zod.date().describe('Last Manila day, YYYY-MM-DD (inclusive); at most 366 days after `from`. A date after today is cut back to today.'),
+  "format": zod.enum(['pdf', 'xlsx'])
+})
+
+export const ExportAdminDriverTripsResponse = zod.unknown()
+
+
+/**
  * A municipal admin gets only drivers of their own municipality; any other driver is 404. Each open by a municipal admin is audited as `municipal_admin.viewed_driver`.
  * @summary Driver detail with ratings and latest trips (admin or municipal admin)
  */

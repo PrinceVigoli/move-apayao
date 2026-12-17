@@ -4188,6 +4188,24 @@ export const EarningsPeriodParameter = {
 } as const;
 
 /**
+ * First Manila day, YYYY-MM-DD (inclusive); not in the future.
+ */
+export type TripExportFromParameter = string;
+
+/**
+ * Last Manila day, YYYY-MM-DD (inclusive); at most 366 days after `from`. A date after today is cut back to today.
+ */
+export type TripExportToParameter = string;
+
+export type TripExportFormatParameter = typeof TripExportFormatParameter[keyof typeof TripExportFormatParameter];
+
+
+export const TripExportFormatParameter = {
+  pdf: 'pdf',
+  xlsx: 'xlsx',
+} as const;
+
+/**
  * First Manila date of a custom period (YYYY-MM-DD).
  */
 export type EarningsFromParameter = string;
@@ -4383,6 +4401,30 @@ from?: EarningsFromParameter;
  * Last Manila date of a custom period (YYYY-MM-DD), inclusive, not after today; at most 92 days from `from`.
  */
 to?: EarningsToParameter;
+};
+
+export type ExportMyTripsParams = {
+/**
+ * First Manila day, YYYY-MM-DD (inclusive); not in the future.
+ */
+from: TripExportFromParameter;
+/**
+ * Last Manila day, YYYY-MM-DD (inclusive); at most 366 days after `from`. A date after today is cut back to today.
+ */
+to: TripExportToParameter;
+format: TripExportFormatParameter;
+};
+
+export type ExportAdminDriverTripsParams = {
+/**
+ * First Manila day, YYYY-MM-DD (inclusive); not in the future.
+ */
+from: TripExportFromParameter;
+/**
+ * Last Manila day, YYYY-MM-DD (inclusive); at most 366 days after `from`. A date after today is cut back to today.
+ */
+to: TripExportToParameter;
+format: TripExportFormatParameter;
 };
 
 export type ListDriverChargingStationsParams = {
