@@ -1,39 +1,25 @@
 import { Link } from "wouter"
-import {
-  getGetEnvironmentalImpactSummaryQueryKey,
-  getListEnvironmentalFactorSetsQueryKey,
-  useGetEnvironmentalImpactSummary,
-  useListEnvironmentalFactorSets,
-} from "@workspace/api-client-react"
+import { getGetEnvironmentalImpactSummaryQueryKey, useGetEnvironmentalImpactSummary } from "@workspace/api-client-react"
 import { Leaf } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { ESTIMATED_LABEL, factorGaps, factorLabel, impactRows, needsFactorPrompt, unmeasuredNote } from "@/lib/environment"
+import { ESTIMATED_LABEL, factorLabel, impactRows, needsFactorPrompt, noClassNote, unmeasuredNote } from "@/lib/environment"
 
 /**
  * "Environmental impact (estimated)" for the Analytics range. Every figure is
  * labelled estimated. The "Set the environmental factors" prompt shows
- * whenever the current factor set has a gap (or the server reports a missing
- * factor for the period), not only when there is measured km.
+ * whenever the server reports gaps in the applied factor sets (`factorGaps`),
+ * not only when there is measured km.
  */
 export function EnvironmentImpactCard({ startDate, endDate }: { startDate: string; endDate: string }) {
   const params = { from: startDate, to: endDate }
   const summaryQ = useGetEnvironmentalImpactSummary(params, {
     query: { queryKey: getGetEnvironmentalImpactSummaryQueryKey(params) },
   })
-  const factorsQ = useListEnvironmentalFactorSets({
-    query: { queryKey: getListEnvironmentalFactorSetsQueryKey() },
-  })
-
   const summary = summaryQ.data
-  const list = factorsQ.data
-  const current = list ? (list.sets.find((s) => s.id === list.currentId) ?? null) : undefined
-
-  // Gaps come from the current set (computed here: the server's missingFactors
-  // only covers the selected period), plus anything the server reports.
-  const currentGaps = current === undefined ? [] : factorGaps(current?.factors ?? null)
-  const prompt = needsFactorPrompt(current === undefined ? undefined : (current?.factors ?? null), summary?.missingFactors)
-  const gapNames = Array.from(new Set([...currentGaps, ...(summary?.missingFactors ?? [])]))
+  const prompt = needsFactorPrompt(summary)
+  const gapNames = Array.from(new Set([...(summary?.factorGaps ?? []), ...(summary?.missingFactors ?? [])]))
+  const noClass = summary ? noClassNote(summary.noClassCount) : null
   const note = summary ? unmeasuredNote(summary.total.unmeasuredCount) : null
 
   return (
@@ -82,6 +68,7 @@ export function EnvironmentImpactCard({ startDate, endDate }: { startDate: strin
         )}
 
         {note && <p className="text-sm text-muted-foreground">{note}</p>}
+        {noClass && <p className="text-sm text-muted-foreground">{noClass}</p>}
         <p className="text-xs text-muted-foreground">
           Km counts measured distance only, so it can be lower than the trip totals elsewhere on this page. Figures
           use the factor set in effect on each day.

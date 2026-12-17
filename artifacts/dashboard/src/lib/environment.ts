@@ -71,8 +71,8 @@ export function factorLabel(name: string): string {
  * Needed: every class value and the grid factor. The fuel emission factor is
  * needed only for a fuel some class actually uses as its baseline.
  */
-// The one place gaps are computed. The server summary is gaining a `factorGaps`
-// field; once codegen lands, switch this helper (and `needsFactorPrompt`) to it.
+// Client-side gaps for one set: used by the factors page (current set). The
+// impact card uses the server summary's `factorGaps` instead.
 export function factorGaps(factors: EnvironmentalFactors | null | undefined): string[] {
   if (!factors) return ["factorSet"]
   const gaps: string[] = []
@@ -95,14 +95,18 @@ export function factorGaps(factors: EnvironmentalFactors | null | undefined): st
 
 /**
  * Whether the impact card should show the "Set the environmental factors"
- * prompt: the current set has gaps, or the server says the period needs a
- * factor that is missing. Not based on whether km exists.
+ * prompt: the server reports gaps in the applied factor sets (independent of
+ * km) or a missing factor that nulled a figure. Not based on whether km exists.
  */
-export function needsFactorPrompt(
-  currentFactors: EnvironmentalFactors | null | undefined,
-  summaryMissing: readonly string[] | undefined,
-): boolean {
-  return factorGaps(currentFactors).length > 0 || (summaryMissing?.length ?? 0) > 0
+export function needsFactorPrompt(summary: { factorGaps?: readonly string[]; missingFactors?: readonly string[] } | null | undefined): boolean {
+  return (summary?.factorGaps?.length ?? 0) > 0 || (summary?.missingFactors?.length ?? 0) > 0
+}
+
+/** Caveat for legacy trike trips with no service class, or null when there are none. */
+export function noClassNote(noClassCount: number): string | null {
+  if (!Number.isFinite(noClassCount) || noClassCount <= 0) return null
+  const n = Math.floor(noClassCount)
+  return `${n.toLocaleString("en-US")} completed trike ${n === 1 ? "trip has" : "trips have"} no service class recorded and ${n === 1 ? "is" : "are"} not included in any figure.`
 }
 
 // ---------- Formatting ----------

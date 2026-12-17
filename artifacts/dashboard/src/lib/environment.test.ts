@@ -12,6 +12,7 @@ import {
   isPastEffectiveDate,
   isRealDate,
   needsFactorPrompt,
+  noClassNote,
   parseFactorNumber,
   saveErrorMessage,
   unmeasuredNote,
@@ -77,11 +78,16 @@ test("factorGaps: a used fuel needs its emission factor", () => {
 })
 
 test("needsFactorPrompt does not depend on whether km exists", () => {
-  assert.equal(needsFactorPrompt(SEED, []), true)
-  assert.equal(needsFactorPrompt(FULL, []), false)
-  assert.equal(needsFactorPrompt(FULL, ["gridEmissionKgPerKwh"]), true)
-  assert.equal(needsFactorPrompt(FULL, undefined), false)
-  assert.equal(needsFactorPrompt(null, []), true)
+  assert.equal(needsFactorPrompt({ factorGaps: ["gridEmissionKgPerKwh"], missingFactors: [] }), true)
+  assert.equal(needsFactorPrompt({ factorGaps: [], missingFactors: ["ejeep.kwhPerKm"] }), true)
+  assert.equal(needsFactorPrompt({ factorGaps: [], missingFactors: [] }), false)
+  assert.equal(needsFactorPrompt(undefined), false)
+})
+
+test("noClassNote", () => {
+  assert.equal(noClassNote(0), null)
+  assert.match(noClassNote(1)!, /^1 completed trike trip has no service class/)
+  assert.match(noClassNote(3)!, /^3 completed trike trips have no service class/)
 })
 
 test("factorLabel", () => {
