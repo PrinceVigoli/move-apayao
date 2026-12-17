@@ -109,6 +109,20 @@ export const privacy: LegalDocument = {
       ],
     },
     {
+      id: "driver-sos",
+      title: "Driver emergency (SOS)",
+      blocks: [
+        {
+          type: "p",
+          text: "A driver can send an SOS from the driver app in an emergency. While the SOS is open, the app keeps sending the phone’s location to MOVE Apayao, even if the driver is offline or off shift, until the driver cancels it or staff close it. MOVE Apayao administrators are alerted by push notification (the provincial administrators and the municipal administrators of the driver’s town) and can see the SOS and its location trail, to send help and review what happened.",
+        },
+        {
+          type: "p",
+          text: "An SOS and its location trail are kept as safety evidence with the driver’s other incident reports. If the driver’s account is deleted, an open SOS is closed and the SOS record is kept, with a documented retention reason and end date, as described under Retention and deletion.",
+        },
+      ],
+    },
+    {
       id: "wellness",
       title: "Driver wellness (optional, e-jeep drivers)",
       blocks: [
@@ -134,7 +148,7 @@ export const privacy: LegalDocument = {
       blocks: [
         {
           type: "p",
-          text: "The apps save some information on your phone so they work with a weak or missing signal: your sign-in, your profile, recent trips and tickets, queued actions waiting to be sent, and settings. Driver apps may also keep recent location points until they can be sent. This information stays on your phone until you sign out or uninstall the app. Sign out on a shared phone.",
+          text: "The apps save some information on your phone so they work with a weak or missing signal: your sign-in, your profile, recent trips and tickets, recent trip chat messages, queued actions waiting to be sent, and settings. Driver apps may also keep recent location points until they can be sent, and the trike driver app may keep a passenger’s profile photo from a current trip. This information stays on your phone until you sign out or uninstall the app. Sign out on a shared phone.",
         },
       ],
     },
@@ -182,7 +196,7 @@ export const privacy: LegalDocument = {
       blocks: [
         {
           type: "p",
-          text: "Profile photos are optional. You can upload, replace or remove your photo in Edit profile. Photos are resized before upload and stored with your account until replaced, removed or deleted with your account.",
+          text: "Profile photos are optional. You can upload, replace or remove your photo in Edit profile. Photos are resized before upload and stored with your account until replaced, removed or deleted with your account. On a trike ride, the driver who accepted your trip sees your photo from acceptance until the trip ends, to recognise you at pickup.",
         },
         {
           type: "p",

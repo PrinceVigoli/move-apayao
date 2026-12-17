@@ -117,6 +117,18 @@ describe("required content", () => {
     assert.match(sectionText(privacy, "wellness"), /audit log/);
   });
 
+  // Final review C-I1 and C-I2.
+  it("privacy describes driver SOS, the trike passenger photo and on-device chat", () => {
+    const sos = sectionText(privacy, "driver-sos");
+    assert.match(sos, /even if the driver is offline or off shift/);
+    assert.match(sos, /provincial administrators and the municipal administrators/);
+    assert.match(sos, /account is deleted.*SOS record is kept/s);
+    assert.match(sectionText(privacy, "security"), /driver who accepted your trip sees your photo/);
+    const device = sectionText(privacy, "device-data");
+    assert.match(device, /trip chat messages/);
+    assert.match(device, /passenger’s profile photo/);
+  });
+
   it("states the OpenStreetMap attribution and no third-party trails", () => {
     const text = sectionText(privacy, "location-trips");
     assert.match(text, /Map data © OpenStreetMap contributors/);

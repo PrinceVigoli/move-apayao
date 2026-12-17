@@ -57,7 +57,7 @@ import { getActiveFarePolicy } from "./fare-policy";
 import { estimateFare } from "../lib/fare";
 import { validatePilotEndpoints, validatePilotTripDistance } from "../lib/service-area";
 import { getAssignedVehicleId } from "../lib/vehicles";
-import { isTripContactVisible } from "../lib/trip-contact";
+import { isTripContactVisible, passengerPhotoVisible } from "../lib/trip-contact";
 import {
   clearPickupPinFailures,
   getPickupPinFailures,
@@ -75,7 +75,7 @@ async function safePublishTripUpdate(tripId: number, payload: object): Promise<v
   }
 }
 
-async function getTripParticipants(trip: Trip) {
+async function getTripParticipants(trip: Trip, viewer: "passenger" | "driver" | "admin") {
   const passengerPromise = db
     .select({
       id: usersTable.id,
@@ -109,7 +109,13 @@ async function getTripParticipants(trip: Trip) {
   // history must not become a permanent passenger/driver phone directory.
   const contactVisible = isTripContactVisible(trip.status);
   return {
-    passenger: passenger ? { ...passenger, phone: contactVisible ? passenger.phone : null } : null,
+    passenger: passenger
+      ? {
+          ...passenger,
+          phone: contactVisible ? passenger.phone : null,
+          avatarUrl: passengerPhotoVisible(viewer, trip.status) ? passenger.avatarUrl : null,
+        }
+      : null,
     driver: driver ? { ...driver, phone: contactVisible ? driver.phone : null } : null,
   };
 }
@@ -459,10 +465,9 @@ router.get("/trips/:id", requireAuth, async (req, res): Promise<void> => {
     .from(tripRatingsTable)
     .where(ratingWhere);
 
-  const participants = await getTripParticipants(trip);
-
   const viewer =
     trip.passengerId === authReq.user.id ? "passenger" : trip.driverId === authReq.user.id ? "driver" : "admin";
+  const participants = await getTripParticipants(trip, viewer);
   res.json({
     trip: {
       // The other party never sees free-text cancel details or blame (Part 23).
