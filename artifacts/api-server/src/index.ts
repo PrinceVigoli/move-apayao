@@ -7,6 +7,7 @@ import { purgeExpiredRefreshTokens } from "./lib/tokens";
 import { validateRuntimeEnvironment } from "./lib/env";
 import { startPushReceiptSweeper } from "./lib/push";
 import { startChatRetentionSweeper } from "./lib/chat-db";
+import { startWellnessRetentionSweeper } from "./lib/wellness-db";
 import { runExclusive } from "./lib/sweeper-lock";
 import { TRACCAR_SECRET_MIN_LENGTH, traccarSecretTooShort } from "./lib/traccar";
 
@@ -51,6 +52,9 @@ app.listen(port, (err) => {
   startQueueSweeper();
   // Part 26: deletes trip chats 90 days after the trip ended (daily, hourly check).
   startChatRetentionSweeper();
+  // Part 13: deletes wellness summaries after 30 days and expired watch
+  // pairings (daily, hourly check), whether the feature is on or off.
+  startWellnessRetentionSweeper();
 
   // Idempotent and cheap, so it runs at boot and hourly rather than on a
   // 24 h timer that every deploy restarts. One instance per pass.

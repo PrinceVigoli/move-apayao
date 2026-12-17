@@ -22,3 +22,4 @@ export * from "./trip-chat";
 export * from "./environmental-factors";
 export * from "./driver-shift-checks";
 export * from "./trip-share-links";
+export * from "./wellness";

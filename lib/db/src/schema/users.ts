@@ -33,6 +33,9 @@ export const usersTable = pgTable(
     privacyVersion: text("privacy_version"),
     privacyAcceptedAt: timestamp("privacy_accepted_at", { withTimezone: true }),
     ageConfirmedAt: timestamp("age_confirmed_at", { withTimezone: true }),
+    // Part 13: a superadmin grants this to an admin account to see driver
+    // wellness data. Superadmins can always view; no other role ever can.
+    canViewWellness: boolean("can_view_wellness").notNull().default(false),
     lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

@@ -89,6 +89,7 @@ export const RegisterUserResponse = zod.object({
   "privacyVersion": zod.string().nullish().describe('Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.'),
   "privacyAcceptedAt": zod.coerce.date().nullish(),
   "ageConfirmedAt": zod.coerce.date().nullish().describe('When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.'),
+  "canViewWellness": zod.boolean().optional().describe('Part 13: a superadmin granted this admin account wellness access. Superadmins can always view; it never applies to any other role. The dashboard shows \"Driver wellness\" when role is superadmin, or role is admin and this is true.'),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 }),
@@ -128,6 +129,7 @@ export const LoginResponse = zod.object({
   "privacyVersion": zod.string().nullish().describe('Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.'),
   "privacyAcceptedAt": zod.coerce.date().nullish(),
   "ageConfirmedAt": zod.coerce.date().nullish().describe('When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.'),
+  "canViewWellness": zod.boolean().optional().describe('Part 13: a superadmin granted this admin account wellness access. Superadmins can always view; it never applies to any other role. The dashboard shows \"Driver wellness\" when role is superadmin, or role is admin and this is true.'),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 }),
@@ -239,6 +241,7 @@ export const GetProfileResponse = zod.object({
   "privacyVersion": zod.string().nullish().describe('Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.'),
   "privacyAcceptedAt": zod.coerce.date().nullish(),
   "ageConfirmedAt": zod.coerce.date().nullish().describe('When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.'),
+  "canViewWellness": zod.boolean().optional().describe('Part 13: a superadmin granted this admin account wellness access. Superadmins can always view; it never applies to any other role. The dashboard shows \"Driver wellness\" when role is superadmin, or role is admin and this is true.'),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 }),
@@ -274,6 +277,7 @@ export const GetProfileResponse = zod.object({
   "isAvailable": zod.boolean(),
   "isOnShift": zod.boolean(),
   "shiftCheckDate": zod.coerce.date().nullish().describe('Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2).'),
+  "shiftStartedAt": zod.coerce.date().nullish().describe('Part 13: when the current shift started (the driver went online). Kept when the driver goes online again during the shift; null while offline.'),
   "currentLat": zod.number().nullish(),
   "currentLon": zod.number().nullish(),
   "rating": zod.number(),
@@ -312,6 +316,7 @@ export const UpdateProfileResponse = zod.object({
   "privacyVersion": zod.string().nullish().describe('Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.'),
   "privacyAcceptedAt": zod.coerce.date().nullish(),
   "ageConfirmedAt": zod.coerce.date().nullish().describe('When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.'),
+  "canViewWellness": zod.boolean().optional().describe('Part 13: a superadmin granted this admin account wellness access. Superadmins can always view; it never applies to any other role. The dashboard shows \"Driver wellness\" when role is superadmin, or role is admin and this is true.'),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 })
@@ -347,6 +352,7 @@ export const RecordConsentResponse = zod.object({
   "privacyVersion": zod.string().nullish().describe('Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.'),
   "privacyAcceptedAt": zod.coerce.date().nullish(),
   "ageConfirmedAt": zod.coerce.date().nullish().describe('When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.'),
+  "canViewWellness": zod.boolean().optional().describe('Part 13: a superadmin granted this admin account wellness access. Superadmins can always view; it never applies to any other role. The dashboard shows \"Driver wellness\" when role is superadmin, or role is admin and this is true.'),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 })
@@ -432,6 +438,7 @@ export const ListUsersResponse = zod.object({
   "privacyVersion": zod.string().nullish().describe('Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.'),
   "privacyAcceptedAt": zod.coerce.date().nullish(),
   "ageConfirmedAt": zod.coerce.date().nullish().describe('When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.'),
+  "canViewWellness": zod.boolean().optional().describe('Part 13: a superadmin granted this admin account wellness access. Superadmins can always view; it never applies to any other role. The dashboard shows \"Driver wellness\" when role is superadmin, or role is admin and this is true.'),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 })),
@@ -699,6 +706,7 @@ export const UpdateDriverAvailabilityResponse = zod.object({
   "isAvailable": zod.boolean(),
   "isOnShift": zod.boolean(),
   "shiftCheckDate": zod.coerce.date().nullish().describe('Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2).'),
+  "shiftStartedAt": zod.coerce.date().nullish().describe('Part 13: when the current shift started (the driver went online). Kept when the driver goes online again during the shift; null while offline.'),
   "currentLat": zod.number().nullish(),
   "currentLon": zod.number().nullish(),
   "rating": zod.number(),
@@ -1155,6 +1163,7 @@ export const GetMyDriverProfileResponse = zod.object({
   "isAvailable": zod.boolean(),
   "isOnShift": zod.boolean(),
   "shiftCheckDate": zod.coerce.date().nullish().describe('Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2).'),
+  "shiftStartedAt": zod.coerce.date().nullish().describe('Part 13: when the current shift started (the driver went online). Kept when the driver goes online again during the shift; null while offline.'),
   "currentLat": zod.number().nullish(),
   "currentLon": zod.number().nullish(),
   "rating": zod.number(),
@@ -1189,6 +1198,7 @@ export const SetMyMunicipalityResponse = zod.object({
   "isAvailable": zod.boolean(),
   "isOnShift": zod.boolean(),
   "shiftCheckDate": zod.coerce.date().nullish().describe('Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2).'),
+  "shiftStartedAt": zod.coerce.date().nullish().describe('Part 13: when the current shift started (the driver went online). Kept when the driver goes online again during the shift; null while offline.'),
   "currentLat": zod.number().nullish(),
   "currentLon": zod.number().nullish(),
   "rating": zod.number(),
@@ -1530,6 +1540,7 @@ export const UpdateDriverApprovalResponse = zod.object({
   "privacyVersion": zod.string().nullish().describe('Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.'),
   "privacyAcceptedAt": zod.coerce.date().nullish(),
   "ageConfirmedAt": zod.coerce.date().nullish().describe('When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.'),
+  "canViewWellness": zod.boolean().optional().describe('Part 13: a superadmin granted this admin account wellness access. Superadmins can always view; it never applies to any other role. The dashboard shows \"Driver wellness\" when role is superadmin, or role is admin and this is true.'),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 }),
@@ -1550,6 +1561,7 @@ export const UpdateDriverApprovalResponse = zod.object({
   "isAvailable": zod.boolean(),
   "isOnShift": zod.boolean(),
   "shiftCheckDate": zod.coerce.date().nullish().describe('Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2).'),
+  "shiftStartedAt": zod.coerce.date().nullish().describe('Part 13: when the current shift started (the driver went online). Kept when the driver goes online again during the shift; null while offline.'),
   "currentLat": zod.number().nullish(),
   "currentLon": zod.number().nullish(),
   "rating": zod.number(),
@@ -3869,6 +3881,366 @@ export const GetPublicTripShareResponse = zod.object({
   "ageSeconds": zod.number().nullable().describe('Seconds since the position was taken (server clock). Null when the fix has no stored time: treat it like an old fix and show the \"Location may be delayed\" warning.\n')
 }).nullable(),
   "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * Part 13. Role `driver`, e-jeep class only (403 `WELLNESS_EJEEP_ONLY`),
+ * and the E-Jeep Driver app (`X-Move-App: trike-driver` gets 403
+ * `WRONG_SERVICE_APP`). `enabled` is the global switch: while it is
+ * false the app hides the "Driver wellness" row and `summaries` is
+ * empty. `consentVersion` is the version the consent note must show
+ * and send back. `no-store`.
+ * @summary The driver's own wellness status and last 24 h (E-Jeep Driver app)
+ */
+export const GetMyWellnessHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const GetMyWellnessResponse = zod.object({
+  "enabled": zod.boolean().describe('The global switch. False → hide the \"Driver wellness\" row.'),
+  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-15\").'),
+  "consent": zod.object({
+  "consented": zod.boolean().describe('An active (not withdrawn) consent exists.'),
+  "consentedAt": zod.coerce.date().nullable(),
+  "version": zod.string().nullable().describe('The version the driver agreed to (null without an active consent).'),
+  "current": zod.boolean().describe('Active and of the current version or later; false means show the note again.')
+}),
+  "linked": zod.boolean().describe('A watch is linked (an active device exists).'),
+  "linkedAt": zod.coerce.date().nullable(),
+  "pairingPending": zod.boolean().describe('A code was accepted and the watch has not collected its token yet.'),
+  "summaries": zod.array(zod.object({
+  "windowStart": zod.coerce.date(),
+  "windowEnd": zod.coerce.date(),
+  "avgBpm": zod.number(),
+  "minBpm": zod.number(),
+  "maxBpm": zod.number(),
+  "sampleCount": zod.number(),
+  "receivedAt": zod.coerce.date()
+}).describe('One watch summary. Times are ISO 8601 (server-corrected for watch clock skew).')).describe('The last 24 h, oldest first. Empty while the switch is off or without consent.')
+})
+
+
+/**
+ * Withdraws consent: ingest stops at once, the watch is revoked (its
+ * token answers 401), pending pairings are dropped and every summary is
+ * deleted, in one transaction. Idempotent. Allowed even while the
+ * switch is off and whatever the driver's class, so a driver can always
+ * delete their own data. Audited `wellness.withdrawn`.
+ * @summary Turn off wellness sharing and delete my wellness data
+ */
+export const WithdrawWellnessHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const WithdrawWellnessResponse = zod.object({
+  "enabled": zod.boolean().describe('The global switch. False → hide the \"Driver wellness\" row.'),
+  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-15\").'),
+  "consent": zod.object({
+  "consented": zod.boolean().describe('An active (not withdrawn) consent exists.'),
+  "consentedAt": zod.coerce.date().nullable(),
+  "version": zod.string().nullable().describe('The version the driver agreed to (null without an active consent).'),
+  "current": zod.boolean().describe('Active and of the current version or later; false means show the note again.')
+}),
+  "linked": zod.boolean().describe('A watch is linked (an active device exists).'),
+  "linkedAt": zod.coerce.date().nullable(),
+  "pairingPending": zod.boolean().describe('A code was accepted and the watch has not collected its token yet.'),
+  "summaries": zod.array(zod.object({
+  "windowStart": zod.coerce.date(),
+  "windowEnd": zod.coerce.date(),
+  "avgBpm": zod.number(),
+  "minBpm": zod.number(),
+  "maxBpm": zod.number(),
+  "sampleCount": zod.number(),
+  "receivedAt": zod.coerce.date()
+}).describe('One watch summary. Times are ISO 8601 (server-corrected for watch clock skew).')).describe('The last 24 h, oldest first. Empty while the switch is off or without consent.')
+})
+
+
+/**
+ * `consentVersion` must equal the current version (`MyWellness.consentVersion`,
+ * today "2026-12-15"); otherwise 409 `WELLNESS_CONSENT_OUTDATED` with the
+ * current version. 409 `WELLNESS_DISABLED` while the switch is off.
+ * Idempotent; audited `wellness.consented` on a real change.
+ * @summary Turn on wellness sharing (explicit, versioned consent)
+ */
+export const GiveWellnessConsentHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const GiveWellnessConsentBody = zod.object({
+  "consentVersion": zod.string()
+})
+
+export const GiveWellnessConsentResponse = zod.object({
+  "enabled": zod.boolean().describe('The global switch. False → hide the \"Driver wellness\" row.'),
+  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-15\").'),
+  "consent": zod.object({
+  "consented": zod.boolean().describe('An active (not withdrawn) consent exists.'),
+  "consentedAt": zod.coerce.date().nullable(),
+  "version": zod.string().nullable().describe('The version the driver agreed to (null without an active consent).'),
+  "current": zod.boolean().describe('Active and of the current version or later; false means show the note again.')
+}),
+  "linked": zod.boolean().describe('A watch is linked (an active device exists).'),
+  "linkedAt": zod.coerce.date().nullable(),
+  "pairingPending": zod.boolean().describe('A code was accepted and the watch has not collected its token yet.'),
+  "summaries": zod.array(zod.object({
+  "windowStart": zod.coerce.date(),
+  "windowEnd": zod.coerce.date(),
+  "avgBpm": zod.number(),
+  "minBpm": zod.number(),
+  "maxBpm": zod.number(),
+  "sampleCount": zod.number(),
+  "receivedAt": zod.coerce.date()
+}).describe('One watch summary. Times are ISO 8601 (server-corrected for watch clock skew).')).describe('The last 24 h, oldest first. Empty while the switch is off or without consent.')
+})
+
+
+/**
+ * The driver types the 6-character code shown on the watch (letters and
+ * digits without 0/O/1/I/L; case, spaces and dashes are ignored). Needs
+ * current consent (409 `WELLNESS_CONSENT_REQUIRED`) and the switch on
+ * (409 `WELLNESS_DISABLED`). A malformed code is 400 and an unknown,
+ * expired or already-claimed code is 404, both `PAIRING_CODE_INVALID`.
+ * Repeating a code this driver already linked is 200. After 200 the
+ * status shows `pairingPending: true` until the watch collects its
+ * token (then `linked: true`). Rate limited to 10 tries per 15 min per
+ * driver (429 `WELLNESS_RATE_LIMITED`). Audited `wellness.watch_linked`.
+ * @summary Link the watch with the code it shows
+ */
+export const LinkWellnessWatchHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const linkWellnessWatchBodyCodeMax = 32;
+
+
+
+export const LinkWellnessWatchBody = zod.object({
+  "code": zod.string().max(linkWellnessWatchBodyCodeMax).describe('The 6-character code shown on the watch.')
+})
+
+export const LinkWellnessWatchResponse = zod.object({
+  "enabled": zod.boolean().describe('The global switch. False → hide the \"Driver wellness\" row.'),
+  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-15\").'),
+  "consent": zod.object({
+  "consented": zod.boolean().describe('An active (not withdrawn) consent exists.'),
+  "consentedAt": zod.coerce.date().nullable(),
+  "version": zod.string().nullable().describe('The version the driver agreed to (null without an active consent).'),
+  "current": zod.boolean().describe('Active and of the current version or later; false means show the note again.')
+}),
+  "linked": zod.boolean().describe('A watch is linked (an active device exists).'),
+  "linkedAt": zod.coerce.date().nullable(),
+  "pairingPending": zod.boolean().describe('A code was accepted and the watch has not collected its token yet.'),
+  "summaries": zod.array(zod.object({
+  "windowStart": zod.coerce.date(),
+  "windowEnd": zod.coerce.date(),
+  "avgBpm": zod.number(),
+  "minBpm": zod.number(),
+  "maxBpm": zod.number(),
+  "sampleCount": zod.number(),
+  "receivedAt": zod.coerce.date()
+}).describe('One watch summary. Times are ISO 8601 (server-corrected for watch clock skew).')).describe('The last 24 h, oldest first. Empty while the switch is off or without consent.')
+})
+
+
+/**
+ * No auth. The watch shows `code` and polls `GET /wellness/pairings/{pairingId}`
+ * every `pollIntervalSeconds` with header `x-poll-secret: <pollSecret>`
+ * until `expiresAt` (10 minutes). Only hashes of the code and the poll
+ * secret are stored. 409 `WELLNESS_DISABLED` while the switch is off.
+ * Rate limited to 20 per 10 min per IP (429 `WELLNESS_RATE_LIMITED`).
+ * @summary (Watch) Start pairing and get a code to show
+ */
+export const createWellnessPairingResponseCodeRegExp = new RegExp('^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$');
+
+
+export const CreateWellnessPairingResponse = zod.object({
+  "pairingId": zod.string().uuid(),
+  "code": zod.string().regex(createWellnessPairingResponseCodeRegExp),
+  "pollSecret": zod.string().describe('43-character base64url secret; send it as `x-poll-secret`.'),
+  "expiresAt": zod.coerce.date(),
+  "pollIntervalSeconds": zod.number()
+})
+
+
+/**
+ * Header `x-poll-secret` is required. `status`:
+ * - `pending`: not linked yet; keep polling until `expiresAt`.
+ * - `linked`: `deviceToken` is returned **exactly once**. Store it and
+ *   send it as `Authorization: Device <deviceToken>`.
+ * - `linked_elsewhere_or_used`: the token was already issued (for
+ *   example the previous response was lost). Start a new pairing.
+ * - `expired`: start a new pairing.
+ * 404 for an unknown id or a wrong secret. Rate limited to 120 a minute
+ * per IP.
+ * @summary (Watch) Poll a pairing for its device token
+ */
+export const PollWellnessPairingParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const PollWellnessPairingHeader = zod.object({
+  "x-poll-secret": zod.string()
+})
+
+export const PollWellnessPairingResponse = zod.object({
+  "status": zod.enum(['pending', 'linked', 'expired', 'linked_elsewhere_or_used']),
+  "expiresAt": zod.coerce.date().optional().describe('With `pending`.'),
+  "deviceToken": zod.string().optional().describe('With `linked`, exactly once. `movewell_` + 43 base64url characters.')
+})
+
+
+/**
+ * `Authorization: Device <deviceToken>`. A missing, unknown or revoked
+ * token is 401 (the watch shows "Not linked" and pairs again). A
+ * malformed body is 400. Otherwise 201 `{ stored: true }`, or 202
+ * `{ stored: false, reason }` when the switch is off (`disabled`), there
+ * is no current consent (`no_consent`), the driver is not an e-jeep
+ * driver (`not_eligible`), is offline or the window ended before the
+ * shift started (`offline`), the values are not plausible
+ * (`implausible`: 30–220 bpm, min ≤ avg ≤ max, window ≤ 10 min, not in
+ * the future, sampleCount ≥ 1), or this window was already stored
+ * (`duplicate`). Send `sentAt` (the watch clock at send): a skew over
+ * 60 s is corrected before the checks. Rate limited to 20 a minute per
+ * token. Missed summaries are not backed up.
+ * @summary (Watch) Send one heart-rate summary
+ */
+export const SubmitWellnessSummaryHeader = zod.object({
+  "Authorization": zod.string().describe('Device <deviceToken>')
+})
+
+export const SubmitWellnessSummaryBody = zod.object({
+  "windowStart": zod.coerce.date(),
+  "windowEnd": zod.coerce.date(),
+  "avgBpm": zod.number(),
+  "minBpm": zod.number(),
+  "maxBpm": zod.number(),
+  "sampleCount": zod.number(),
+  "sentAt": zod.coerce.date().optional().describe('The watch clock when it sent this body (C5 skew correction). Optional.')
+})
+
+export const SubmitWellnessSummaryResponse = zod.object({
+  "stored": zod.boolean(),
+  "reason": zod.enum(['disabled', 'no_consent', 'not_eligible', 'offline', 'implausible', 'duplicate']).optional()
+})
+
+
+/**
+ * Superadmins, and admins granted wellness access (`users.can_view_wellness`). Everyone else gets 403 (a municipal admin always). Off by default.
+ * @summary The driver wellness on/off switch
+ */
+export const GetWellnessSettingResponse = zod.object({
+  "enabled": zod.boolean(),
+  "updatedAt": zod.coerce.date().nullable(),
+  "updatedBy": zod.string().uuid().nullable()
+})
+
+
+/**
+ * Superadmin only. Audited `settings.wellness_toggled` when the value changes. Off hides everything and ignores new summaries; consents and watch links are kept and the 30-day deletion keeps running.
+ * @summary Turn driver wellness monitoring on or off (superadmin)
+ */
+export const SetWellnessSettingBody = zod.object({
+  "enabled": zod.boolean()
+})
+
+export const SetWellnessSettingResponse = zod.object({
+  "enabled": zod.boolean(),
+  "updatedAt": zod.coerce.date().nullable(),
+  "updatedBy": zod.string().uuid().nullable()
+})
+
+
+/**
+ * Superadmin only. Works on admin and superadmin accounts only (409 `WELLNESS_ACCESS_ADMINS_ONLY` otherwise). Superadmins can always view, whatever the flag. Audited `user.wellness_access_changed`.
+ * @summary Grant or remove wellness access for an admin account (superadmin)
+ */
+export const SetUserWellnessAccessParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const SetUserWellnessAccessBody = zod.object({
+  "canViewWellness": zod.boolean()
+})
+
+export const SetUserWellnessAccessResponse = zod.object({
+  "user": zod.object({
+  "id": zod.string().uuid(),
+  "role": zod.string(),
+  "canViewWellness": zod.boolean()
+})
+})
+
+
+/**
+ * Wellness access required (see `getWellnessSetting`). Every call is
+ * audited `wellness.viewed_list` (with the driver ids shown), so poll no
+ * more than once a minute. While the switch is off: `enabled: false`
+ * and no drivers (not audited). Grey a row when `minutesSinceLatest` is
+ * null or over `staleAfterMinutes`. Neutral numbers only. `no-store`.
+ * @summary Consented e-jeep drivers online now, with their wellness summaries
+ */
+export const ListWellnessDriversResponse = zod.object({
+  "enabled": zod.boolean(),
+  "generatedAt": zod.coerce.date(),
+  "staleAfterMinutes": zod.number().describe('Grey the \"<n> min ago\" cell when minutesSinceLatest is above this (15).'),
+  "drivers": zod.array(zod.object({
+  "driverId": zod.string().uuid(),
+  "name": zod.string().nullable(),
+  "shiftStartedAt": zod.coerce.date(),
+  "latest": zod.union([zod.object({
+  "windowStart": zod.coerce.date(),
+  "windowEnd": zod.coerce.date(),
+  "avgBpm": zod.number(),
+  "minBpm": zod.number(),
+  "maxBpm": zod.number(),
+  "sampleCount": zod.number(),
+  "receivedAt": zod.coerce.date()
+}).describe('One watch summary. Times are ISO 8601 (server-corrected for watch clock skew).'),zod.null()]),
+  "minutesSinceLatest": zod.number().nullable().describe('Minutes since the latest summary arrived (server time).'),
+  "shiftSummaries": zod.array(zod.object({
+  "windowStart": zod.coerce.date(),
+  "windowEnd": zod.coerce.date(),
+  "avgBpm": zod.number(),
+  "minBpm": zod.number(),
+  "maxBpm": zod.number(),
+  "sampleCount": zod.number(),
+  "receivedAt": zod.coerce.date()
+}).describe('One watch summary. Times are ISO 8601 (server-corrected for watch clock skew).')).describe('This shift\'s summaries, oldest first (for the small line chart).'),
+  "drivingTimes": zod.object({
+  "onShiftMinutes": zod.number().nullable().describe('Minutes since the driver went online.'),
+  "sinceLastBreakMinutes": zod.number().nullable().describe('Minutes since the last gap of 15 minutes or more with no run on route (back-to-back legs are continuous; 0 while in such a gap now).')
+})
+}))
+})
+
+
+/**
+ * Wellness access required. Audited `wellness.viewed_driver`. 404 when the driver is not a consented e-jeep driver. While the switch is off: `enabled: false`, `driver: null`, no summaries (not audited).
+ * @summary One driver's last 24 h of wellness summaries
+ */
+export const GetWellnessDriverHistoryParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const GetWellnessDriverHistoryResponse = zod.object({
+  "enabled": zod.boolean(),
+  "driver": zod.union([zod.object({
+  "driverId": zod.string().uuid(),
+  "name": zod.string().nullable(),
+  "onShift": zod.boolean(),
+  "shiftStartedAt": zod.coerce.date().nullable()
+}),zod.null()]),
+  "summaries": zod.array(zod.object({
+  "windowStart": zod.coerce.date(),
+  "windowEnd": zod.coerce.date(),
+  "avgBpm": zod.number(),
+  "minBpm": zod.number(),
+  "maxBpm": zod.number(),
+  "sampleCount": zod.number(),
+  "receivedAt": zod.coerce.date()
+}).describe('One watch summary. Times are ISO 8601 (server-corrected for watch clock skew).'))
 })
 
 

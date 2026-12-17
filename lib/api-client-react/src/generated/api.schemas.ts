@@ -216,6 +216,8 @@ export interface User {
   privacyAcceptedAt?: string | null;
   /** When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed. */
   ageConfirmedAt?: string | null;
+  /** Part 13: a superadmin granted this admin account wellness access. Superadmins can always view; it never applies to any other role. The dashboard shows "Driver wellness" when role is superadmin, or role is admin and this is true. */
+  canViewWellness?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -410,6 +412,8 @@ export interface DriverProfile {
   isOnShift: boolean;
   /** Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2). */
   shiftCheckDate?: string | null;
+  /** Part 13: when the current shift started (the driver went online). Kept when the driver goes online again during the shift; null while offline. */
+  shiftStartedAt?: string | null;
   currentLat?: number | null;
   currentLon?: number | null;
   rating: number;
@@ -3920,6 +3924,219 @@ export const UpdateSubscriptionBodyStatus = {
 
 export interface UpdateSubscriptionBody {
   status: UpdateSubscriptionBodyStatus;
+}
+
+export type WellnessErrorCode = typeof WellnessErrorCode[keyof typeof WellnessErrorCode];
+
+
+export const WellnessErrorCode = {
+  WELLNESS_DISABLED: 'WELLNESS_DISABLED',
+  WELLNESS_EJEEP_ONLY: 'WELLNESS_EJEEP_ONLY',
+  WELLNESS_CONSENT_REQUIRED: 'WELLNESS_CONSENT_REQUIRED',
+  WELLNESS_CONSENT_OUTDATED: 'WELLNESS_CONSENT_OUTDATED',
+  WELLNESS_ACCESS_REQUIRED: 'WELLNESS_ACCESS_REQUIRED',
+  WELLNESS_ACCESS_ADMINS_ONLY: 'WELLNESS_ACCESS_ADMINS_ONLY',
+  WELLNESS_RATE_LIMITED: 'WELLNESS_RATE_LIMITED',
+  PAIRING_CODE_INVALID: 'PAIRING_CODE_INVALID',
+  WRONG_SERVICE_APP: 'WRONG_SERVICE_APP',
+} as const;
+
+export interface WellnessError {
+  error: string;
+  code?: WellnessErrorCode;
+  /** The current consent version (with WELLNESS_CONSENT_OUTDATED). */
+  consentVersion?: string;
+  /** With WRONG_SERVICE_APP. */
+  app?: string;
+}
+
+/**
+ * One watch summary. Times are ISO 8601 (server-corrected for watch clock skew).
+ */
+export interface WellnessSummary {
+  windowStart: string;
+  windowEnd: string;
+  avgBpm: number;
+  minBpm: number;
+  maxBpm: number;
+  sampleCount: number;
+  receivedAt: string;
+}
+
+export interface MyWellnessConsent {
+  /** An active (not withdrawn) consent exists. */
+  consented: boolean;
+  /** @nullable */
+  consentedAt: string | null;
+  /**
+     * The version the driver agreed to (null without an active consent).
+     * @nullable
+     */
+  version: string | null;
+  /** Active and of the current version or later; false means show the note again. */
+  current: boolean;
+}
+
+export interface MyWellness {
+  /** The global switch. False → hide the "Driver wellness" row. */
+  enabled: boolean;
+  /** The current consent note version, to show and to send with consent ("2026-12-15"). */
+  consentVersion: string;
+  consent: MyWellnessConsent;
+  /** A watch is linked (an active device exists). */
+  linked: boolean;
+  /** @nullable */
+  linkedAt: string | null;
+  /** A code was accepted and the watch has not collected its token yet. */
+  pairingPending: boolean;
+  /** The last 24 h, oldest first. Empty while the switch is off or without consent. */
+  summaries: WellnessSummary[];
+}
+
+export interface WellnessConsentBody {
+  consentVersion: string;
+}
+
+export interface WellnessLinkBody {
+  /**
+     * The 6-character code shown on the watch.
+     * @maxLength 32
+     */
+  code: string;
+}
+
+export interface WellnessPairing {
+  pairingId: string;
+  /** @pattern ^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$ */
+  code: string;
+  /** 43-character base64url secret; send it as `x-poll-secret`. */
+  pollSecret: string;
+  expiresAt: string;
+  pollIntervalSeconds: number;
+}
+
+export type WellnessPairingPollStatus = typeof WellnessPairingPollStatus[keyof typeof WellnessPairingPollStatus];
+
+
+export const WellnessPairingPollStatus = {
+  pending: 'pending',
+  linked: 'linked',
+  expired: 'expired',
+  linked_elsewhere_or_used: 'linked_elsewhere_or_used',
+} as const;
+
+export interface WellnessPairingPoll {
+  status: WellnessPairingPollStatus;
+  /** With `pending`. */
+  expiresAt?: string;
+  /** With `linked`, exactly once. `movewell_` + 43 base64url characters. */
+  deviceToken?: string;
+}
+
+export interface WellnessSummaryBody {
+  windowStart: string;
+  windowEnd: string;
+  avgBpm: number;
+  minBpm: number;
+  maxBpm: number;
+  sampleCount: number;
+  /** The watch clock when it sent this body (C5 skew correction). Optional. */
+  sentAt?: string;
+}
+
+export type WellnessIngestResultReason = typeof WellnessIngestResultReason[keyof typeof WellnessIngestResultReason];
+
+
+export const WellnessIngestResultReason = {
+  disabled: 'disabled',
+  no_consent: 'no_consent',
+  not_eligible: 'not_eligible',
+  offline: 'offline',
+  implausible: 'implausible',
+  duplicate: 'duplicate',
+} as const;
+
+export interface WellnessIngestResult {
+  stored: boolean;
+  reason?: WellnessIngestResultReason;
+}
+
+export interface WellnessSetting {
+  enabled: boolean;
+  /** @nullable */
+  updatedAt: string | null;
+  /** @nullable */
+  updatedBy: string | null;
+}
+
+export interface WellnessSettingBody {
+  enabled: boolean;
+}
+
+export interface WellnessAccessBody {
+  canViewWellness: boolean;
+}
+
+export type WellnessAccessResponseUser = {
+  id: string;
+  role: string;
+  canViewWellness: boolean;
+};
+
+export interface WellnessAccessResponse {
+  user: WellnessAccessResponseUser;
+}
+
+export interface WellnessDrivingTimes {
+  /**
+     * Minutes since the driver went online.
+     * @nullable
+     */
+  onShiftMinutes: number | null;
+  /**
+     * Minutes since the last gap of 15 minutes or more with no run on route (back-to-back legs are continuous; 0 while in such a gap now).
+     * @nullable
+     */
+  sinceLastBreakMinutes: number | null;
+}
+
+export interface WellnessDriver {
+  driverId: string;
+  /** @nullable */
+  name: string | null;
+  shiftStartedAt: string;
+  latest: WellnessSummary | null;
+  /**
+     * Minutes since the latest summary arrived (server time).
+     * @nullable
+     */
+  minutesSinceLatest: number | null;
+  /** This shift's summaries, oldest first (for the small line chart). */
+  shiftSummaries: WellnessSummary[];
+  drivingTimes: WellnessDrivingTimes;
+}
+
+export interface WellnessDriverList {
+  enabled: boolean;
+  generatedAt: string;
+  /** Grey the "<n> min ago" cell when minutesSinceLatest is above this (15). */
+  staleAfterMinutes: number;
+  drivers: WellnessDriver[];
+}
+
+export interface WellnessHistoryDriver {
+  driverId: string;
+  /** @nullable */
+  name: string | null;
+  onShift: boolean;
+  /** @nullable */
+  shiftStartedAt: string | null;
+}
+
+export interface WellnessDriverHistory {
+  enabled: boolean;
+  driver: WellnessHistoryDriver | null;
+  summaries: WellnessSummary[];
 }
 
 /**

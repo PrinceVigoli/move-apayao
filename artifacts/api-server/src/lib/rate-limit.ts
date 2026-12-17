@@ -6,6 +6,7 @@ import type { AuthenticatedRequest } from "../middlewares/auth";
 import type { Request } from "express";
 import { isSosLimiterExempt } from "./sos";
 import { publicShareRateKey } from "./trip-share";
+import { readWellnessDeviceAuthorization, wellnessIngestRateKey } from "./wellness";
 
 // Only back the limiter with Redis if Redis is actually configured. Without
 // this check, getRedis() returns a no-op stub (see lib/redis.ts) whose calls
@@ -131,3 +132,38 @@ export const publicTripShareLimiter = makeLimiter(
 export const publicTripShareIpLimiter = makeLimiter("trip-share-public-ip", 60_000, 300, false, {
   error: "Too many requests. Try again shortly.",
 });
+
+// Part 13 wellness (watch endpoints have no account; drivers sit behind
+// carrier NAT, so the per-IP ceilings leave room for several watches).
+const WELLNESS_RATE_LIMITED_BODY = {
+  error: "Too many requests. Try again later.",
+  code: "WELLNESS_RATE_LIMITED",
+} as const;
+
+// A watch asks for a pairing code only when it is not linked: 20 per 10 min per IP.
+export const wellnessPairingCreateLimiter = makeLimiter(
+  "wellness-pairing-create",
+  10 * 60_000,
+  20,
+  false,
+  WELLNESS_RATE_LIMITED_BODY,
+);
+
+// The watch polls its pairing every 5 s while the code is on screen: 120 a minute per IP.
+export const wellnessPairingPollLimiter = makeLimiter("wellness-pairing-poll", 60_000, 120, false, WELLNESS_RATE_LIMITED_BODY);
+
+// Typing a watch code: 10 tries per 15 min per driver, so codes can't be walked.
+export const wellnessLinkLimiter = makeLimiter("wellness-link", 15 * 60_000, 10, true, WELLNESS_RATE_LIMITED_BODY);
+
+// One summary every 5 min per watch; 20 a minute per device token (keyed by a
+// hash, so the raw token never reaches Redis), IP when there is no token.
+export const wellnessIngestLimiter = makeLimiter(
+  "wellness-ingest",
+  60_000,
+  20,
+  (req) => {
+    const token = readWellnessDeviceAuthorization(req.headers.authorization);
+    return token ? wellnessIngestRateKey(token) : `ip:${req.ip ?? "unknown"}`;
+  },
+  WELLNESS_RATE_LIMITED_BODY,
+);

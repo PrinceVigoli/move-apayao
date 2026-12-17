@@ -786,6 +786,8 @@ router.get("/auth/users", requireAuth, requireRole("admin"), async (req, res): P
       municipality: usersTable.municipality,
       avatarUrl: usersTable.avatarUrl,
       isActive: usersTable.isActive,
+      // Part 13: the dashboard's "Wellness access" toggle (admin/superadmin rows).
+      canViewWellness: usersTable.canViewWellness,
       lastLoginAt: usersTable.lastLoginAt,
       createdAt: usersTable.createdAt,
       updatedAt: usersTable.updatedAt,

@@ -35,6 +35,7 @@ import shiftChecksRouter from "./shift-checks";
 import sosRouter from "./sos";
 import driverEarningsRouter from "./driver-earnings";
 import tripShareRouter from "./trip-share";
+import wellnessRouter from "./wellness";
 
 const router = Router();
 
@@ -74,6 +75,7 @@ router.use(shiftChecksRouter);
 router.use(sosRouter);
 router.use(driverEarningsRouter);
 router.use(tripShareRouter);
+router.use(wellnessRouter);
 
 
 export default router;

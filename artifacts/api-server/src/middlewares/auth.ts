@@ -12,6 +12,12 @@ export interface AuthenticatedRequest extends Request {
     fullName: string | null;
     /** Part 14: the town of a municipal_admin; null for every other role. */
     municipality: string | null;
+    /**
+     * Part 13: `users.can_view_wellness`, read fresh on every request, so a
+     * revoked grant takes effect at once. Only meaningful for an admin
+     * (lib/wellness.ts hasWellnessAccess).
+     */
+    canViewWellness?: boolean;
   };
 }
 
@@ -67,6 +73,7 @@ export async function requireAuth(
       role: user.role,
       fullName: user.fullName,
       municipality: user.municipality,
+      canViewWellness: user.canViewWellness,
     };
     next();
   } catch {

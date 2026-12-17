@@ -51,6 +51,14 @@ tags:
     description: Environmental conversion factors and estimated impact (Part 12)
   - name: trip-share
     description: Passenger trip share links and the public live trip view (Part 21)
+  - name: wellness
+    description: >-
+      Opt-in driver wellness monitoring for e-jeep drivers with a Garmin watch
+      (Part 13). Off by default; monitoring only, no alerts or verdicts.
+  - name: wellness-watch
+    description: >-
+      Endpoints called only by the MOVE Wellness Connect IQ watch app (no
+      account). Documented for the watch; the generated hooks are not used.
 
 paths:
   /healthz:
@@ -3000,6 +3008,474 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  # ── Driver wellness (Part 13) ──────────────────────────────────────────────
+
+  /drivers/me/wellness:
+    get:
+      operationId: getMyWellness
+      tags: [wellness]
+      summary: The driver's own wellness status and last 24 h (E-Jeep Driver app)
+      description: |
+        Part 13. Role `driver`, e-jeep class only (403 `WELLNESS_EJEEP_ONLY`),
+        and the E-Jeep Driver app (`X-Move-App: trike-driver` gets 403
+        `WRONG_SERVICE_APP`). `enabled` is the global switch: while it is
+        false the app hides the "Driver wellness" row and `summaries` is
+        empty. `consentVersion` is the version the consent note must show
+        and send back. `no-store`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MoveApp"
+      responses:
+        "200":
+          description: Wellness status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyWellness"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not an e-jeep driver, or the wrong app
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessError"
+    delete:
+      operationId: withdrawWellness
+      tags: [wellness]
+      summary: Turn off wellness sharing and delete my wellness data
+      description: |
+        Withdraws consent: ingest stops at once, the watch is revoked (its
+        token answers 401), pending pairings are dropped and every summary is
+        deleted, in one transaction. Idempotent. Allowed even while the
+        switch is off and whatever the driver's class, so a driver can always
+        delete their own data. Audited `wellness.withdrawn`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MoveApp"
+      responses:
+        "200":
+          description: The new status (consented false, linked false, no summaries)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyWellness"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WrongServiceApp"
+
+  /drivers/me/wellness/consent:
+    post:
+      operationId: giveWellnessConsent
+      tags: [wellness]
+      summary: Turn on wellness sharing (explicit, versioned consent)
+      description: |
+        `consentVersion` must equal the current version (`MyWellness.consentVersion`,
+        today "2026-12-15"); otherwise 409 `WELLNESS_CONSENT_OUTDATED` with the
+        current version. 409 `WELLNESS_DISABLED` while the switch is off.
+        Idempotent; audited `wellness.consented` on a real change.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MoveApp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WellnessConsentBody"
+      responses:
+        "200":
+          description: The new status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyWellness"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not an e-jeep driver, or the wrong app
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessError"
+        "409":
+          description: Switch off, or an outdated consent version
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessError"
+
+  /drivers/me/wellness/link:
+    post:
+      operationId: linkWellnessWatch
+      tags: [wellness]
+      summary: Link the watch with the code it shows
+      description: |
+        The driver types the 6-character code shown on the watch (letters and
+        digits without 0/O/1/I/L; case, spaces and dashes are ignored). Needs
+        current consent (409 `WELLNESS_CONSENT_REQUIRED`) and the switch on
+        (409 `WELLNESS_DISABLED`). A malformed code is 400 and an unknown,
+        expired or already-claimed code is 404, both `PAIRING_CODE_INVALID`.
+        Repeating a code this driver already linked is 200. After 200 the
+        status shows `pairingPending: true` until the watch collects its
+        token (then `linked: true`). Rate limited to 10 tries per 15 min per
+        driver (429 `WELLNESS_RATE_LIMITED`). Audited `wellness.watch_linked`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MoveApp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WellnessLinkBody"
+      responses:
+        "200":
+          description: Linked; the new status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyWellness"
+        "400":
+          description: Not a code
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not an e-jeep driver, or the wrong app
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessError"
+        "404":
+          description: Unknown, expired or used code
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessError"
+        "409":
+          description: No current consent, or the switch is off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessError"
+        "429":
+          description: Too many tries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessError"
+
+  /wellness/pairings:
+    post:
+      operationId: createWellnessPairing
+      tags: [wellness-watch]
+      summary: (Watch) Start pairing and get a code to show
+      description: |
+        No auth. The watch shows `code` and polls `GET /wellness/pairings/{pairingId}`
+        every `pollIntervalSeconds` with header `x-poll-secret: <pollSecret>`
+        until `expiresAt` (10 minutes). Only hashes of the code and the poll
+        secret are stored. 409 `WELLNESS_DISABLED` while the switch is off.
+        Rate limited to 20 per 10 min per IP (429 `WELLNESS_RATE_LIMITED`).
+      security: []
+      responses:
+        "201":
+          description: A new pairing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessPairing"
+        "409":
+          description: The switch is off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessError"
+        "429":
+          description: Too many pairings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessError"
+
+  /wellness/pairings/{id}:
+    get:
+      operationId: pollWellnessPairing
+      tags: [wellness-watch]
+      summary: (Watch) Poll a pairing for its device token
+      description: |
+        Header `x-poll-secret` is required. `status`:
+        - `pending`: not linked yet; keep polling until `expiresAt`.
+        - `linked`: `deviceToken` is returned **exactly once**. Store it and
+          send it as `Authorization: Device <deviceToken>`.
+        - `linked_elsewhere_or_used`: the token was already issued (for
+          example the previous response was lost). Start a new pairing.
+        - `expired`: start a new pairing.
+        404 for an unknown id or a wrong secret. Rate limited to 120 a minute
+        per IP.
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: x-poll-secret
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Pairing state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessPairingPoll"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          description: Too many polls
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessError"
+
+  /wellness/summaries:
+    post:
+      operationId: submitWellnessSummary
+      tags: [wellness-watch]
+      summary: (Watch) Send one heart-rate summary
+      description: |
+        `Authorization: Device <deviceToken>`. A missing, unknown or revoked
+        token is 401 (the watch shows "Not linked" and pairs again). A
+        malformed body is 400. Otherwise 201 `{ stored: true }`, or 202
+        `{ stored: false, reason }` when the switch is off (`disabled`), there
+        is no current consent (`no_consent`), the driver is not an e-jeep
+        driver (`not_eligible`), is offline or the window ended before the
+        shift started (`offline`), the values are not plausible
+        (`implausible`: 30–220 bpm, min ≤ avg ≤ max, window ≤ 10 min, not in
+        the future, sampleCount ≥ 1), or this window was already stored
+        (`duplicate`). Send `sentAt` (the watch clock at send): a skew over
+        60 s is corrected before the checks. Rate limited to 20 a minute per
+        token. Missed summaries are not backed up.
+      security: []
+      parameters:
+        - name: Authorization
+          in: header
+          required: true
+          schema:
+            type: string
+          description: "Device <deviceToken>"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WellnessSummaryBody"
+      responses:
+        "201":
+          description: Stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessIngestResult"
+        "202":
+          description: Accepted but not stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessIngestResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          description: Too many summaries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessError"
+
+  /admin/settings/wellness:
+    get:
+      operationId: getWellnessSetting
+      tags: [wellness]
+      summary: The driver wellness on/off switch
+      description: >-
+        Superadmins, and admins granted wellness access
+        (`users.can_view_wellness`). Everyone else gets 403 (a municipal
+        admin always). Off by default.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The switch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessSetting"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: No wellness access
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessError"
+    put:
+      operationId: setWellnessSetting
+      tags: [wellness]
+      summary: Turn driver wellness monitoring on or off (superadmin)
+      description: >-
+        Superadmin only. Audited `settings.wellness_toggled` when the value
+        changes. Off hides everything and ignores new summaries; consents and
+        watch links are kept and the 30-day deletion keeps running.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WellnessSettingBody"
+      responses:
+        "200":
+          description: The switch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessSetting"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not a superadmin
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /admin/users/{id}/wellness-access:
+    patch:
+      operationId: setUserWellnessAccess
+      tags: [wellness]
+      summary: Grant or remove wellness access for an admin account (superadmin)
+      description: >-
+        Superadmin only. Works on admin and superadmin accounts only (409
+        `WELLNESS_ACCESS_ADMINS_ONLY` otherwise). Superadmins can always
+        view, whatever the flag. Audited `user.wellness_access_changed`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WellnessAccessBody"
+      responses:
+        "200":
+          description: The account's access
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessAccessResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not a superadmin
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Not an admin or superadmin account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessError"
+
+  /admin/wellness/drivers:
+    get:
+      operationId: listWellnessDrivers
+      tags: [wellness]
+      summary: Consented e-jeep drivers online now, with their wellness summaries
+      description: |
+        Wellness access required (see `getWellnessSetting`). Every call is
+        audited `wellness.viewed_list` (with the driver ids shown), so poll no
+        more than once a minute. While the switch is off: `enabled: false`
+        and no drivers (not audited). Grey a row when `minutesSinceLatest` is
+        null or over `staleAfterMinutes`. Neutral numbers only. `no-store`.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Drivers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessDriverList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: No wellness access
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessError"
+
+  /admin/wellness/drivers/{id}/history:
+    get:
+      operationId: getWellnessDriverHistory
+      tags: [wellness]
+      summary: One driver's last 24 h of wellness summaries
+      description: >-
+        Wellness access required. Audited `wellness.viewed_driver`. 404 when
+        the driver is not a consented e-jeep driver. While the switch is off:
+        `enabled: false`, `driver: null`, no summaries (not audited).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: History
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessDriverHistory"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: No wellness access
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WellnessError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /trips/{id}/rate:
     post:
       operationId: rateTrip
@@ -5208,6 +5684,13 @@ components:
           format: date-time
           nullable: true
           description: When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.
+        canViewWellness:
+          type: boolean
+          description: >-
+            Part 13: a superadmin granted this admin account wellness access.
+            Superadmins can always view; it never applies to any other role.
+            The dashboard shows "Driver wellness" when role is superadmin, or
+            role is admin and this is true.
         createdAt:
           type: string
           format: date-time
@@ -5476,6 +5959,14 @@ components:
             Manila date of the pre-shift check the current shift went online
             with (new apps only; null for an old build). Dispatch stops
             offering work once it is no longer today (C2).
+        shiftStartedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: >-
+            Part 13: when the current shift started (the driver went online).
+            Kept when the driver goes online again during the shift; null
+            while offline.
         currentLat:
           type: number
           nullable: true
@@ -10020,3 +10511,316 @@ components:
           type: string
           enum: [active, expired, cancelled]
       required: [status]
+
+    # ── Driver wellness (Part 13) ────────────────────────────────────────────
+
+    WellnessError:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          enum:
+            - WELLNESS_DISABLED
+            - WELLNESS_EJEEP_ONLY
+            - WELLNESS_CONSENT_REQUIRED
+            - WELLNESS_CONSENT_OUTDATED
+            - WELLNESS_ACCESS_REQUIRED
+            - WELLNESS_ACCESS_ADMINS_ONLY
+            - WELLNESS_RATE_LIMITED
+            - PAIRING_CODE_INVALID
+            - WRONG_SERVICE_APP
+        consentVersion:
+          type: string
+          description: The current consent version (with WELLNESS_CONSENT_OUTDATED).
+        app:
+          type: string
+          description: With WRONG_SERVICE_APP.
+      required: [error]
+
+    WellnessSummary:
+      type: object
+      description: One watch summary. Times are ISO 8601 (server-corrected for watch clock skew).
+      properties:
+        windowStart:
+          type: string
+          format: date-time
+        windowEnd:
+          type: string
+          format: date-time
+        avgBpm:
+          type: number
+        minBpm:
+          type: number
+        maxBpm:
+          type: number
+        sampleCount:
+          type: integer
+        receivedAt:
+          type: string
+          format: date-time
+      required: [windowStart, windowEnd, avgBpm, minBpm, maxBpm, sampleCount, receivedAt]
+
+    MyWellnessConsent:
+      type: object
+      properties:
+        consented:
+          type: boolean
+          description: An active (not withdrawn) consent exists.
+        consentedAt:
+          type: ["string", "null"]
+          format: date-time
+        version:
+          type: ["string", "null"]
+          description: The version the driver agreed to (null without an active consent).
+        current:
+          type: boolean
+          description: Active and of the current version or later; false means show the note again.
+      required: [consented, consentedAt, version, current]
+
+    MyWellness:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+          description: The global switch. False → hide the "Driver wellness" row.
+        consentVersion:
+          type: string
+          description: The current consent note version, to show and to send with consent ("2026-12-15").
+        consent:
+          $ref: "#/components/schemas/MyWellnessConsent"
+        linked:
+          type: boolean
+          description: A watch is linked (an active device exists).
+        linkedAt:
+          type: ["string", "null"]
+          format: date-time
+        pairingPending:
+          type: boolean
+          description: A code was accepted and the watch has not collected its token yet.
+        summaries:
+          type: array
+          description: The last 24 h, oldest first. Empty while the switch is off or without consent.
+          items:
+            $ref: "#/components/schemas/WellnessSummary"
+      required: [enabled, consentVersion, consent, linked, linkedAt, pairingPending, summaries]
+
+    WellnessConsentBody:
+      type: object
+      properties:
+        consentVersion:
+          type: string
+          example: "2026-12-15"
+      required: [consentVersion]
+      additionalProperties: false
+
+    WellnessLinkBody:
+      type: object
+      properties:
+        code:
+          type: string
+          maxLength: 32
+          description: The 6-character code shown on the watch.
+      required: [code]
+      additionalProperties: false
+
+    WellnessPairing:
+      type: object
+      properties:
+        pairingId:
+          type: string
+          format: uuid
+        code:
+          type: string
+          pattern: "^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$"
+        pollSecret:
+          type: string
+          description: 43-character base64url secret; send it as `x-poll-secret`.
+        expiresAt:
+          type: string
+          format: date-time
+        pollIntervalSeconds:
+          type: integer
+      required: [pairingId, code, pollSecret, expiresAt, pollIntervalSeconds]
+
+    WellnessPairingPoll:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [pending, linked, expired, linked_elsewhere_or_used]
+        expiresAt:
+          type: string
+          format: date-time
+          description: With `pending`.
+        deviceToken:
+          type: string
+          description: With `linked`, exactly once. `movewell_` + 43 base64url characters.
+      required: [status]
+
+    WellnessSummaryBody:
+      type: object
+      properties:
+        windowStart:
+          type: string
+          format: date-time
+        windowEnd:
+          type: string
+          format: date-time
+        avgBpm:
+          type: number
+        minBpm:
+          type: number
+        maxBpm:
+          type: number
+        sampleCount:
+          type: integer
+        sentAt:
+          type: string
+          format: date-time
+          description: The watch clock when it sent this body (C5 skew correction). Optional.
+      required: [windowStart, windowEnd, avgBpm, minBpm, maxBpm, sampleCount]
+      additionalProperties: false
+
+    WellnessIngestResult:
+      type: object
+      properties:
+        stored:
+          type: boolean
+        reason:
+          type: string
+          enum: [disabled, no_consent, not_eligible, offline, implausible, duplicate]
+      required: [stored]
+
+    WellnessSetting:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        updatedAt:
+          type: ["string", "null"]
+          format: date-time
+        updatedBy:
+          type: ["string", "null"]
+          format: uuid
+      required: [enabled, updatedAt, updatedBy]
+
+    WellnessSettingBody:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+      required: [enabled]
+      additionalProperties: false
+
+    WellnessAccessBody:
+      type: object
+      properties:
+        canViewWellness:
+          type: boolean
+      required: [canViewWellness]
+      additionalProperties: false
+
+    WellnessAccessResponse:
+      type: object
+      properties:
+        user:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            role:
+              type: string
+            canViewWellness:
+              type: boolean
+          required: [id, role, canViewWellness]
+      required: [user]
+
+    WellnessDrivingTimes:
+      type: object
+      properties:
+        onShiftMinutes:
+          type: ["integer", "null"]
+          description: Minutes since the driver went online.
+        sinceLastBreakMinutes:
+          type: ["integer", "null"]
+          description: >-
+            Minutes since the last gap of 15 minutes or more with no run on
+            route (back-to-back legs are continuous; 0 while in such a gap now).
+      required: [onShiftMinutes, sinceLastBreakMinutes]
+
+    WellnessDriver:
+      type: object
+      properties:
+        driverId:
+          type: string
+          format: uuid
+        name:
+          type: ["string", "null"]
+        shiftStartedAt:
+          type: string
+          format: date-time
+        latest:
+          oneOf:
+            - $ref: "#/components/schemas/WellnessSummary"
+            - type: "null"
+        minutesSinceLatest:
+          type: ["integer", "null"]
+          description: Minutes since the latest summary arrived (server time).
+        shiftSummaries:
+          type: array
+          description: This shift's summaries, oldest first (for the small line chart).
+          items:
+            $ref: "#/components/schemas/WellnessSummary"
+        drivingTimes:
+          $ref: "#/components/schemas/WellnessDrivingTimes"
+      required: [driverId, name, shiftStartedAt, latest, minutesSinceLatest, shiftSummaries, drivingTimes]
+
+    WellnessDriverList:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        generatedAt:
+          type: string
+          format: date-time
+        staleAfterMinutes:
+          type: integer
+          description: Grey the "<n> min ago" cell when minutesSinceLatest is above this (15).
+        drivers:
+          type: array
+          items:
+            $ref: "#/components/schemas/WellnessDriver"
+      required: [enabled, generatedAt, staleAfterMinutes, drivers]
+
+    WellnessHistoryDriver:
+      type: object
+      properties:
+        driverId:
+          type: string
+          format: uuid
+        name:
+          type: ["string", "null"]
+        onShift:
+          type: boolean
+        shiftStartedAt:
+          type: ["string", "null"]
+          format: date-time
+      required: [driverId, name, onShift, shiftStartedAt]
+
+    WellnessDriverHistory:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        driver:
+          oneOf:
+            - $ref: "#/components/schemas/WellnessHistoryDriver"
+            - type: "null"
+        summaries:
+          type: array
+          items:
+            $ref: "#/components/schemas/WellnessSummary"
+      required: [enabled, driver, summaries]

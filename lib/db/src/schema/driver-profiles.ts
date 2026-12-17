@@ -63,6 +63,10 @@ export const driverProfilesTable = pgTable(
     // started by an old build (no X-Move-App), which is never cut off.
     // Written only by startDriverShift (rule 12).
     shiftCheckDate: date("shift_check_date", { mode: "string" }),
+    // Part 13 / C3: when the current shift started (the driver went online).
+    // Set once by startDriverShift (a restore or double tap keeps it) and
+    // cleared by endDriverShift; nothing else writes it (rule 12).
+    shiftStartedAt: timestamp("shift_started_at", { withTimezone: true }),
     currentLat: doublePrecision("current_lat"),
     currentLon: doublePrecision("current_lon"),
     lastLocationAt: timestamp("last_location_at", { withTimezone: true }),

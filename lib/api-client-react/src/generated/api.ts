@@ -170,6 +170,7 @@ import type {
   MessageResponse,
   MunicipalityBody,
   MySubscriptionResponse,
+  MyWellness,
   NavigationConflictResponse,
   NavigationRateLimitedResponse,
   NavigationRoute,
@@ -256,6 +257,19 @@ import type {
   WalkUpTripResponse,
   WalletResponse,
   WeatherResponse,
+  WellnessAccessBody,
+  WellnessAccessResponse,
+  WellnessConsentBody,
+  WellnessDriverHistory,
+  WellnessDriverList,
+  WellnessError,
+  WellnessIngestResult,
+  WellnessLinkBody,
+  WellnessPairing,
+  WellnessPairingPoll,
+  WellnessSetting,
+  WellnessSettingBody,
+  WellnessSummaryBody,
   WrongServiceAppResponse
 } from './api.schemas';
 
@@ -7470,6 +7484,941 @@ export function useGetPublicTripShare<TData = Awaited<ReturnType<typeof getPubli
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetPublicTripShareQueryOptions(token,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetMyWellnessUrl = () => {
+
+
+
+
+  return `/api/drivers/me/wellness`
+}
+
+/**
+ * Part 13. Role `driver`, e-jeep class only (403 `WELLNESS_EJEEP_ONLY`),
+ * and the E-Jeep Driver app (`X-Move-App: trike-driver` gets 403
+ * `WRONG_SERVICE_APP`). `enabled` is the global switch: while it is
+ * false the app hides the "Driver wellness" row and `summaries` is
+ * empty. `consentVersion` is the version the consent note must show
+ * and send back. `no-store`.
+ * @summary The driver's own wellness status and last 24 h (E-Jeep Driver app)
+ */
+export const getMyWellness = async ( options?: RequestInit): Promise<MyWellness> => {
+
+  return customFetch<MyWellness>(getGetMyWellnessUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyWellnessQueryKey = () => {
+    return [
+    `/api/drivers/me/wellness`
+    ] as const;
+    }
+
+
+export const getGetMyWellnessQueryOptions = <TData = Awaited<ReturnType<typeof getMyWellness>>, TError = ErrorType<UnauthorizedResponse | WellnessError>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyWellness>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyWellnessQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyWellness>>> = ({ signal }) => getMyWellness({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyWellness>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMyWellnessQueryResult = NonNullable<Awaited<ReturnType<typeof getMyWellness>>>
+export type GetMyWellnessQueryError = ErrorType<UnauthorizedResponse | WellnessError>
+
+
+/**
+ * @summary The driver's own wellness status and last 24 h (E-Jeep Driver app)
+ */
+
+export function useGetMyWellness<TData = Awaited<ReturnType<typeof getMyWellness>>, TError = ErrorType<UnauthorizedResponse | WellnessError>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyWellness>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMyWellnessQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getWithdrawWellnessUrl = () => {
+
+
+
+
+  return `/api/drivers/me/wellness`
+}
+
+/**
+ * Withdraws consent: ingest stops at once, the watch is revoked (its
+ * token answers 401), pending pairings are dropped and every summary is
+ * deleted, in one transaction. Idempotent. Allowed even while the
+ * switch is off and whatever the driver's class, so a driver can always
+ * delete their own data. Audited `wellness.withdrawn`.
+ * @summary Turn off wellness sharing and delete my wellness data
+ */
+export const withdrawWellness = async ( options?: RequestInit): Promise<MyWellness> => {
+
+  return customFetch<MyWellness>(getWithdrawWellnessUrl(),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+export const getWithdrawWellnessMutationOptions = <TError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof withdrawWellness>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof withdrawWellness>>, TError,void, TContext> => {
+
+const mutationKey = ['withdrawWellness'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof withdrawWellness>>, void> = () => {
+
+
+          return  withdrawWellness(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type WithdrawWellnessMutationResult = NonNullable<Awaited<ReturnType<typeof withdrawWellness>>>
+
+    export type WithdrawWellnessMutationError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>
+
+    /**
+ * @summary Turn off wellness sharing and delete my wellness data
+ */
+export const useWithdrawWellness = <TError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof withdrawWellness>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof withdrawWellness>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getWithdrawWellnessMutationOptions(options));
+    }
+
+export const getGiveWellnessConsentUrl = () => {
+
+
+
+
+  return `/api/drivers/me/wellness/consent`
+}
+
+/**
+ * `consentVersion` must equal the current version (`MyWellness.consentVersion`,
+ * today "2026-12-15"); otherwise 409 `WELLNESS_CONSENT_OUTDATED` with the
+ * current version. 409 `WELLNESS_DISABLED` while the switch is off.
+ * Idempotent; audited `wellness.consented` on a real change.
+ * @summary Turn on wellness sharing (explicit, versioned consent)
+ */
+export const giveWellnessConsent = async (wellnessConsentBody: WellnessConsentBody, options?: RequestInit): Promise<MyWellness> => {
+
+  return customFetch<MyWellness>(getGiveWellnessConsentUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(wellnessConsentBody)
+  }
+);}
+
+
+
+
+export const getGiveWellnessConsentMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WellnessError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof giveWellnessConsent>>, TError,{data: BodyType<WellnessConsentBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof giveWellnessConsent>>, TError,{data: BodyType<WellnessConsentBody>}, TContext> => {
+
+const mutationKey = ['giveWellnessConsent'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof giveWellnessConsent>>, {data: BodyType<WellnessConsentBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  giveWellnessConsent(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type GiveWellnessConsentMutationResult = NonNullable<Awaited<ReturnType<typeof giveWellnessConsent>>>
+    export type GiveWellnessConsentMutationBody = BodyType<WellnessConsentBody>
+    export type GiveWellnessConsentMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | WellnessError>
+
+    /**
+ * @summary Turn on wellness sharing (explicit, versioned consent)
+ */
+export const useGiveWellnessConsent = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WellnessError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof giveWellnessConsent>>, TError,{data: BodyType<WellnessConsentBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof giveWellnessConsent>>,
+        TError,
+        {data: BodyType<WellnessConsentBody>},
+        TContext
+      > => {
+      return useMutation(getGiveWellnessConsentMutationOptions(options));
+    }
+
+export const getLinkWellnessWatchUrl = () => {
+
+
+
+
+  return `/api/drivers/me/wellness/link`
+}
+
+/**
+ * The driver types the 6-character code shown on the watch (letters and
+ * digits without 0/O/1/I/L; case, spaces and dashes are ignored). Needs
+ * current consent (409 `WELLNESS_CONSENT_REQUIRED`) and the switch on
+ * (409 `WELLNESS_DISABLED`). A malformed code is 400 and an unknown,
+ * expired or already-claimed code is 404, both `PAIRING_CODE_INVALID`.
+ * Repeating a code this driver already linked is 200. After 200 the
+ * status shows `pairingPending: true` until the watch collects its
+ * token (then `linked: true`). Rate limited to 10 tries per 15 min per
+ * driver (429 `WELLNESS_RATE_LIMITED`). Audited `wellness.watch_linked`.
+ * @summary Link the watch with the code it shows
+ */
+export const linkWellnessWatch = async (wellnessLinkBody: WellnessLinkBody, options?: RequestInit): Promise<MyWellness> => {
+
+  return customFetch<MyWellness>(getLinkWellnessWatchUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(wellnessLinkBody)
+  }
+);}
+
+
+
+
+export const getLinkWellnessWatchMutationOptions = <TError = ErrorType<WellnessError | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof linkWellnessWatch>>, TError,{data: BodyType<WellnessLinkBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof linkWellnessWatch>>, TError,{data: BodyType<WellnessLinkBody>}, TContext> => {
+
+const mutationKey = ['linkWellnessWatch'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof linkWellnessWatch>>, {data: BodyType<WellnessLinkBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  linkWellnessWatch(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type LinkWellnessWatchMutationResult = NonNullable<Awaited<ReturnType<typeof linkWellnessWatch>>>
+    export type LinkWellnessWatchMutationBody = BodyType<WellnessLinkBody>
+    export type LinkWellnessWatchMutationError = ErrorType<WellnessError | UnauthorizedResponse>
+
+    /**
+ * @summary Link the watch with the code it shows
+ */
+export const useLinkWellnessWatch = <TError = ErrorType<WellnessError | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof linkWellnessWatch>>, TError,{data: BodyType<WellnessLinkBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof linkWellnessWatch>>,
+        TError,
+        {data: BodyType<WellnessLinkBody>},
+        TContext
+      > => {
+      return useMutation(getLinkWellnessWatchMutationOptions(options));
+    }
+
+export const getCreateWellnessPairingUrl = () => {
+
+
+
+
+  return `/api/wellness/pairings`
+}
+
+/**
+ * No auth. The watch shows `code` and polls `GET /wellness/pairings/{pairingId}`
+ * every `pollIntervalSeconds` with header `x-poll-secret: <pollSecret>`
+ * until `expiresAt` (10 minutes). Only hashes of the code and the poll
+ * secret are stored. 409 `WELLNESS_DISABLED` while the switch is off.
+ * Rate limited to 20 per 10 min per IP (429 `WELLNESS_RATE_LIMITED`).
+ * @summary (Watch) Start pairing and get a code to show
+ */
+export const createWellnessPairing = async ( options?: RequestInit): Promise<WellnessPairing> => {
+
+  return customFetch<WellnessPairing>(getCreateWellnessPairingUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getCreateWellnessPairingMutationOptions = <TError = ErrorType<WellnessError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createWellnessPairing>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createWellnessPairing>>, TError,void, TContext> => {
+
+const mutationKey = ['createWellnessPairing'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createWellnessPairing>>, void> = () => {
+
+
+          return  createWellnessPairing(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateWellnessPairingMutationResult = NonNullable<Awaited<ReturnType<typeof createWellnessPairing>>>
+
+    export type CreateWellnessPairingMutationError = ErrorType<WellnessError>
+
+    /**
+ * @summary (Watch) Start pairing and get a code to show
+ */
+export const useCreateWellnessPairing = <TError = ErrorType<WellnessError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createWellnessPairing>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createWellnessPairing>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getCreateWellnessPairingMutationOptions(options));
+    }
+
+export const getPollWellnessPairingUrl = (id: string,) => {
+
+
+
+
+  return `/api/wellness/pairings/${id}`
+}
+
+/**
+ * Header `x-poll-secret` is required. `status`:
+ * - `pending`: not linked yet; keep polling until `expiresAt`.
+ * - `linked`: `deviceToken` is returned **exactly once**. Store it and
+ *   send it as `Authorization: Device <deviceToken>`.
+ * - `linked_elsewhere_or_used`: the token was already issued (for
+ *   example the previous response was lost). Start a new pairing.
+ * - `expired`: start a new pairing.
+ * 404 for an unknown id or a wrong secret. Rate limited to 120 a minute
+ * per IP.
+ * @summary (Watch) Poll a pairing for its device token
+ */
+export const pollWellnessPairing = async (id: string, options?: RequestInit): Promise<WellnessPairingPoll> => {
+
+  return customFetch<WellnessPairingPoll>(getPollWellnessPairingUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getPollWellnessPairingQueryKey = (id: string,) => {
+    return [
+    `/api/wellness/pairings/${id}`
+    ] as const;
+    }
+
+
+export const getPollWellnessPairingQueryOptions = <TData = Awaited<ReturnType<typeof pollWellnessPairing>>, TError = ErrorType<NotFoundResponse | WellnessError>>(id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof pollWellnessPairing>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPollWellnessPairingQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof pollWellnessPairing>>> = ({ signal }) => pollWellnessPairing(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof pollWellnessPairing>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type PollWellnessPairingQueryResult = NonNullable<Awaited<ReturnType<typeof pollWellnessPairing>>>
+export type PollWellnessPairingQueryError = ErrorType<NotFoundResponse | WellnessError>
+
+
+/**
+ * @summary (Watch) Poll a pairing for its device token
+ */
+
+export function usePollWellnessPairing<TData = Awaited<ReturnType<typeof pollWellnessPairing>>, TError = ErrorType<NotFoundResponse | WellnessError>>(
+ id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof pollWellnessPairing>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getPollWellnessPairingQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSubmitWellnessSummaryUrl = () => {
+
+
+
+
+  return `/api/wellness/summaries`
+}
+
+/**
+ * `Authorization: Device <deviceToken>`. A missing, unknown or revoked
+ * token is 401 (the watch shows "Not linked" and pairs again). A
+ * malformed body is 400. Otherwise 201 `{ stored: true }`, or 202
+ * `{ stored: false, reason }` when the switch is off (`disabled`), there
+ * is no current consent (`no_consent`), the driver is not an e-jeep
+ * driver (`not_eligible`), is offline or the window ended before the
+ * shift started (`offline`), the values are not plausible
+ * (`implausible`: 30–220 bpm, min ≤ avg ≤ max, window ≤ 10 min, not in
+ * the future, sampleCount ≥ 1), or this window was already stored
+ * (`duplicate`). Send `sentAt` (the watch clock at send): a skew over
+ * 60 s is corrected before the checks. Rate limited to 20 a minute per
+ * token. Missed summaries are not backed up.
+ * @summary (Watch) Send one heart-rate summary
+ */
+export const submitWellnessSummary = async (wellnessSummaryBody: WellnessSummaryBody, options?: RequestInit): Promise<WellnessIngestResult> => {
+
+  return customFetch<WellnessIngestResult>(getSubmitWellnessSummaryUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(wellnessSummaryBody)
+  }
+);}
+
+
+
+
+export const getSubmitWellnessSummaryMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WellnessError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submitWellnessSummary>>, TError,{data: BodyType<WellnessSummaryBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof submitWellnessSummary>>, TError,{data: BodyType<WellnessSummaryBody>}, TContext> => {
+
+const mutationKey = ['submitWellnessSummary'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof submitWellnessSummary>>, {data: BodyType<WellnessSummaryBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  submitWellnessSummary(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SubmitWellnessSummaryMutationResult = NonNullable<Awaited<ReturnType<typeof submitWellnessSummary>>>
+    export type SubmitWellnessSummaryMutationBody = BodyType<WellnessSummaryBody>
+    export type SubmitWellnessSummaryMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | WellnessError>
+
+    /**
+ * @summary (Watch) Send one heart-rate summary
+ */
+export const useSubmitWellnessSummary = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WellnessError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submitWellnessSummary>>, TError,{data: BodyType<WellnessSummaryBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof submitWellnessSummary>>,
+        TError,
+        {data: BodyType<WellnessSummaryBody>},
+        TContext
+      > => {
+      return useMutation(getSubmitWellnessSummaryMutationOptions(options));
+    }
+
+export const getGetWellnessSettingUrl = () => {
+
+
+
+
+  return `/api/admin/settings/wellness`
+}
+
+/**
+ * Superadmins, and admins granted wellness access (`users.can_view_wellness`). Everyone else gets 403 (a municipal admin always). Off by default.
+ * @summary The driver wellness on/off switch
+ */
+export const getWellnessSetting = async ( options?: RequestInit): Promise<WellnessSetting> => {
+
+  return customFetch<WellnessSetting>(getGetWellnessSettingUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetWellnessSettingQueryKey = () => {
+    return [
+    `/api/admin/settings/wellness`
+    ] as const;
+    }
+
+
+export const getGetWellnessSettingQueryOptions = <TData = Awaited<ReturnType<typeof getWellnessSetting>>, TError = ErrorType<UnauthorizedResponse | WellnessError>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getWellnessSetting>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetWellnessSettingQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWellnessSetting>>> = ({ signal }) => getWellnessSetting({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWellnessSetting>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetWellnessSettingQueryResult = NonNullable<Awaited<ReturnType<typeof getWellnessSetting>>>
+export type GetWellnessSettingQueryError = ErrorType<UnauthorizedResponse | WellnessError>
+
+
+/**
+ * @summary The driver wellness on/off switch
+ */
+
+export function useGetWellnessSetting<TData = Awaited<ReturnType<typeof getWellnessSetting>>, TError = ErrorType<UnauthorizedResponse | WellnessError>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getWellnessSetting>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetWellnessSettingQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSetWellnessSettingUrl = () => {
+
+
+
+
+  return `/api/admin/settings/wellness`
+}
+
+/**
+ * Superadmin only. Audited `settings.wellness_toggled` when the value changes. Off hides everything and ignores new summaries; consents and watch links are kept and the 30-day deletion keeps running.
+ * @summary Turn driver wellness monitoring on or off (superadmin)
+ */
+export const setWellnessSetting = async (wellnessSettingBody: WellnessSettingBody, options?: RequestInit): Promise<WellnessSetting> => {
+
+  return customFetch<WellnessSetting>(getSetWellnessSettingUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(wellnessSettingBody)
+  }
+);}
+
+
+
+
+export const getSetWellnessSettingMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setWellnessSetting>>, TError,{data: BodyType<WellnessSettingBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setWellnessSetting>>, TError,{data: BodyType<WellnessSettingBody>}, TContext> => {
+
+const mutationKey = ['setWellnessSetting'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setWellnessSetting>>, {data: BodyType<WellnessSettingBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  setWellnessSetting(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetWellnessSettingMutationResult = NonNullable<Awaited<ReturnType<typeof setWellnessSetting>>>
+    export type SetWellnessSettingMutationBody = BodyType<WellnessSettingBody>
+    export type SetWellnessSettingMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse>
+
+    /**
+ * @summary Turn driver wellness monitoring on or off (superadmin)
+ */
+export const useSetWellnessSetting = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setWellnessSetting>>, TError,{data: BodyType<WellnessSettingBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof setWellnessSetting>>,
+        TError,
+        {data: BodyType<WellnessSettingBody>},
+        TContext
+      > => {
+      return useMutation(getSetWellnessSettingMutationOptions(options));
+    }
+
+export const getSetUserWellnessAccessUrl = (id: string,) => {
+
+
+
+
+  return `/api/admin/users/${id}/wellness-access`
+}
+
+/**
+ * Superadmin only. Works on admin and superadmin accounts only (409 `WELLNESS_ACCESS_ADMINS_ONLY` otherwise). Superadmins can always view, whatever the flag. Audited `user.wellness_access_changed`.
+ * @summary Grant or remove wellness access for an admin account (superadmin)
+ */
+export const setUserWellnessAccess = async (id: string,
+    wellnessAccessBody: WellnessAccessBody, options?: RequestInit): Promise<WellnessAccessResponse> => {
+
+  return customFetch<WellnessAccessResponse>(getSetUserWellnessAccessUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(wellnessAccessBody)
+  }
+);}
+
+
+
+
+export const getSetUserWellnessAccessMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | NotFoundResponse | WellnessError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setUserWellnessAccess>>, TError,{id: string;data: BodyType<WellnessAccessBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setUserWellnessAccess>>, TError,{id: string;data: BodyType<WellnessAccessBody>}, TContext> => {
+
+const mutationKey = ['setUserWellnessAccess'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setUserWellnessAccess>>, {id: string;data: BodyType<WellnessAccessBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  setUserWellnessAccess(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetUserWellnessAccessMutationResult = NonNullable<Awaited<ReturnType<typeof setUserWellnessAccess>>>
+    export type SetUserWellnessAccessMutationBody = BodyType<WellnessAccessBody>
+    export type SetUserWellnessAccessMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | NotFoundResponse | WellnessError>
+
+    /**
+ * @summary Grant or remove wellness access for an admin account (superadmin)
+ */
+export const useSetUserWellnessAccess = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | NotFoundResponse | WellnessError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setUserWellnessAccess>>, TError,{id: string;data: BodyType<WellnessAccessBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof setUserWellnessAccess>>,
+        TError,
+        {id: string;data: BodyType<WellnessAccessBody>},
+        TContext
+      > => {
+      return useMutation(getSetUserWellnessAccessMutationOptions(options));
+    }
+
+export const getListWellnessDriversUrl = () => {
+
+
+
+
+  return `/api/admin/wellness/drivers`
+}
+
+/**
+ * Wellness access required (see `getWellnessSetting`). Every call is
+ * audited `wellness.viewed_list` (with the driver ids shown), so poll no
+ * more than once a minute. While the switch is off: `enabled: false`
+ * and no drivers (not audited). Grey a row when `minutesSinceLatest` is
+ * null or over `staleAfterMinutes`. Neutral numbers only. `no-store`.
+ * @summary Consented e-jeep drivers online now, with their wellness summaries
+ */
+export const listWellnessDrivers = async ( options?: RequestInit): Promise<WellnessDriverList> => {
+
+  return customFetch<WellnessDriverList>(getListWellnessDriversUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListWellnessDriversQueryKey = () => {
+    return [
+    `/api/admin/wellness/drivers`
+    ] as const;
+    }
+
+
+export const getListWellnessDriversQueryOptions = <TData = Awaited<ReturnType<typeof listWellnessDrivers>>, TError = ErrorType<UnauthorizedResponse | WellnessError>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listWellnessDrivers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListWellnessDriversQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWellnessDrivers>>> = ({ signal }) => listWellnessDrivers({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWellnessDrivers>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListWellnessDriversQueryResult = NonNullable<Awaited<ReturnType<typeof listWellnessDrivers>>>
+export type ListWellnessDriversQueryError = ErrorType<UnauthorizedResponse | WellnessError>
+
+
+/**
+ * @summary Consented e-jeep drivers online now, with their wellness summaries
+ */
+
+export function useListWellnessDrivers<TData = Awaited<ReturnType<typeof listWellnessDrivers>>, TError = ErrorType<UnauthorizedResponse | WellnessError>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listWellnessDrivers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListWellnessDriversQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetWellnessDriverHistoryUrl = (id: string,) => {
+
+
+
+
+  return `/api/admin/wellness/drivers/${id}/history`
+}
+
+/**
+ * Wellness access required. Audited `wellness.viewed_driver`. 404 when the driver is not a consented e-jeep driver. While the switch is off: `enabled: false`, `driver: null`, no summaries (not audited).
+ * @summary One driver's last 24 h of wellness summaries
+ */
+export const getWellnessDriverHistory = async (id: string, options?: RequestInit): Promise<WellnessDriverHistory> => {
+
+  return customFetch<WellnessDriverHistory>(getGetWellnessDriverHistoryUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetWellnessDriverHistoryQueryKey = (id: string,) => {
+    return [
+    `/api/admin/wellness/drivers/${id}/history`
+    ] as const;
+    }
+
+
+export const getGetWellnessDriverHistoryQueryOptions = <TData = Awaited<ReturnType<typeof getWellnessDriverHistory>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WellnessError | NotFoundResponse>>(id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getWellnessDriverHistory>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetWellnessDriverHistoryQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWellnessDriverHistory>>> = ({ signal }) => getWellnessDriverHistory(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWellnessDriverHistory>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetWellnessDriverHistoryQueryResult = NonNullable<Awaited<ReturnType<typeof getWellnessDriverHistory>>>
+export type GetWellnessDriverHistoryQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | WellnessError | NotFoundResponse>
+
+
+/**
+ * @summary One driver's last 24 h of wellness summaries
+ */
+
+export function useGetWellnessDriverHistory<TData = Awaited<ReturnType<typeof getWellnessDriverHistory>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WellnessError | NotFoundResponse>>(
+ id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getWellnessDriverHistory>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetWellnessDriverHistoryQueryOptions(id,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

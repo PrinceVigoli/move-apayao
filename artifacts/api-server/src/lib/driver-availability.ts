@@ -128,7 +128,8 @@ export function shiftTransition(state: ShiftState, event: ShiftEvent): ShiftOutc
  * Puts the driver on shift inside `trx`. Dispatch availability needs the
  * committed row (eligibility is read outside the transaction), so the
  * caller runs `markDriverAvailable` after commit; `goOnline` does both.
- * Task 30 adds `shift_started_at = coalesce(shift_started_at, now())` here.
+ * `shift_started_at` (Part 13) is set once, `coalesce(shift_started_at,
+ * now())`, so a restore or double tap keeps the original start.
  *
  * `checkDate` (C2) is the Manila date of the pre-shift check a new app went
  * online with, or null for an old build; dispatch stops offering work once
@@ -142,7 +143,13 @@ export async function startDriverShift(
   await withDriverLock(trx, driverId);
   await trx
     .update(driverProfilesTable)
-    .set({ isOnShift: true, isAvailable: false, shiftCheckDate: checkDate, updatedAt: new Date() })
+    .set({
+      isOnShift: true,
+      isAvailable: false,
+      shiftCheckDate: checkDate,
+      shiftStartedAt: sql`coalesce(${driverProfilesTable.shiftStartedAt}, now())`,
+      updatedAt: new Date(),
+    })
     .where(eq(driverProfilesTable.userId, driverId));
 }
 
@@ -153,7 +160,8 @@ export interface EndShiftResult {
 
 /**
  * Ends the driver's shift inside `trx`: closes any open terminal queue entry
- * (reason `offline`) and clears `is_on_shift` and `is_available`. The caller
+ * (reason `offline`) and clears `is_on_shift`, `is_available` and
+ * `shift_started_at`. The caller
  * runs `afterDriverShiftEnded` after commit (geo removal, Redis mark).
  * Never touches an active trip, run or walk-up (rule 13).
  */
@@ -166,7 +174,7 @@ export async function endDriverShift(trx: Transaction, driverId: string): Promis
   );
   await trx
     .update(driverProfilesTable)
-    .set({ isOnShift: state.onShift, isAvailable: state.available, updatedAt: new Date() })
+    .set({ isOnShift: state.onShift, isAvailable: state.available, shiftStartedAt: null, updatedAt: new Date() })
     .where(eq(driverProfilesTable.userId, driverId));
   return { closedQueueDriverId: closed?.driverId ?? null };
 }
