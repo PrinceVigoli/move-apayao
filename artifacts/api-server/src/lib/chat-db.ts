@@ -660,16 +660,24 @@ const openIncidentOn = (tripColumn: SQL) =>
  * stay marked with no open incident; the daily run blanks them.
  */
 export async function eraseAccountChat(tx: Transaction, userId: string): Promise<void> {
+  // ONE statement (review round 2): the open-incident check is evaluated once
+  // per trip in a single snapshot, and each row is either blanked or marked.
+  // Two statements under READ COMMITTED could let a resolve commit between
+  // them and leave a row neither blanked nor marked.
   await tx.execute(sql`
     update trip_messages m
-       set kind = 'deleted', body = null, quick_reply_code = null, lat = null, lon = null,
-           sender_id = null, erase_pending_at = null
-     where m.sender_id = ${userId} and not ${openIncidentOn(sql`m.trip_id`)}`);
-  await tx.execute(sql`
-    update trip_messages m
-       set erase_pending_at = now()
-     where m.sender_id = ${userId} and m.kind <> 'deleted' and m.erase_pending_at is null
-       and ${openIncidentOn(sql`m.trip_id`)}`);
+       set kind = case when x.open then m.kind else 'deleted' end,
+           body = case when x.open then m.body end,
+           quick_reply_code = case when x.open then m.quick_reply_code end,
+           lat = case when x.open then m.lat end,
+           lon = case when x.open then m.lon end,
+           sender_id = case when x.open then m.sender_id end,
+           erase_pending_at = case when x.open then coalesce(m.erase_pending_at, now()) end
+      from (
+        select d.trip_id, ${openIncidentOn(sql`d.trip_id`)} as open
+          from (select distinct trip_id from trip_messages where sender_id = ${userId}) d
+      ) x
+     where m.trip_id = x.trip_id and m.sender_id = ${userId}`);
   await tx.execute(sql`delete from trip_chat_reads where user_id = ${userId}`);
 }
 

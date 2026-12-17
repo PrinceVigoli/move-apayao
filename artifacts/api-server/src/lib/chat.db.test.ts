@@ -484,6 +484,44 @@ test("account deletion keeps a reported chat as evidence until the trip's incide
   }
 });
 
+test("erasing a deleted account's chat racing an incident resolve: every row ends blanked or marked (round 2)", { skip }, async () => {
+  const t = await setup();
+  try {
+    const { eraseAccountChat, blankPendingChatMessages } = await import("./chat-db");
+    for (let round = 0; round < 12; round++) {
+      const driver = await t.createDriver();
+      const { id, passenger } = await t.trip("completed", driver.id);
+      await t.db.execute(t.sql`
+        insert into trip_messages (trip_id, driver_id, sender_id, sender_role, kind, body, client_message_id)
+        select ${id}, ${driver.id}, ${driver.id}, 'driver', 'text', 'evidence ' || g, gen_random_uuid()
+          from generate_series(1, 20) g`);
+      const { rows: [incident] } = await t.db.execute<{ id: number }>(t.sql`
+        insert into incident_reports (reporter_id, trip_id, type, severity, lat, lon, description)
+        values (${passenger.id}, ${id}, 'chat_report', 'medium', ${PICKUP.lat}, ${PICKUP.lon}, 'test') returning id`);
+      // The erase and a resolve (with its blank step, as the incident route
+      // does) run concurrently; the resolve's timing varies per round.
+      await Promise.all([
+        t.db.transaction((tx) => eraseAccountChat(tx, driver.id)),
+        (async () => {
+          await new Promise((resolve) => setTimeout(resolve, round % 4));
+          await t.db.transaction(async (tx) => {
+            await tx.execute(t.sql`update incident_reports set status = 'resolved', resolved_at = now() where id = ${incident!.id}`);
+            await blankPendingChatMessages(tx, id);
+          });
+        })(),
+      ]);
+      for (const row of await t.messages(id)) {
+        assert.ok(
+          row.kind === "deleted" ? row.body === null && row.sender_id === null && !row.erase_pending : row.erase_pending,
+          `round ${round}: row ${row.id} is neither blanked nor marked (${row.kind}, pending ${row.erase_pending})`,
+        );
+      }
+    }
+  } finally {
+    await t.cleanup();
+  }
+});
+
 test("the 300-message cap is per sender: one side using it up doesn't silence the other (m9)", { skip }, async () => {
   const t = await setup();
   try {
