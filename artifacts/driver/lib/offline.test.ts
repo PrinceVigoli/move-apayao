@@ -112,6 +112,28 @@ describe("shouldPersistQuery", () => {
     assert.equal(isDeniedPersistPath("/api/fixed-loop/runs/4/manifest"), false);
   });
 
+  it("persists the read-only earnings and work-summary reports (Part 18)", () => {
+    for (const key of [
+      ["/api/drivers/me/earnings", { period: "today", limit: 50 }],
+      ["/api/drivers/me/earnings", { period: "custom", from: "2026-12-01", to: "2026-12-10", offset: 50, limit: 50 }],
+      ["/api/drivers/me/work-summary", { period: "week" }],
+    ]) {
+      assert.equal(shouldPersistQuery(q(key)), true, JSON.stringify(key));
+    }
+    // Only those exact paths are carved out of the /drivers/me deny rule.
+    for (const path of [
+      "/api/drivers/me/earnings/export",
+      "/api/drivers/me/earningsx",
+      "/api/drivers/me/work-summary/1",
+      "/api/drivers/me",
+      "/api/drivers/me/queue",
+    ]) {
+      assert.equal(isDeniedPersistPath(path), true, path);
+    }
+    // The admin report stays unpersisted (admin data).
+    assert.equal(shouldPersistQuery(q(["/api/admin/drivers/abc/earnings"])), false);
+  });
+
   it("denies the trike walk-up and terminal list paths (rule 16)", () => {
     assert.equal(isDeniedPersistPath("/api/drivers/walk-up-trips/current"), true);
     assert.equal(isDeniedPersistPath("/api/drivers/walk-up-trips"), true);

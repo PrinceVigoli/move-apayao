@@ -24,7 +24,9 @@ const ALLOWED_PATHS: RegExp[] = [
   // broadcasting, so it must always be fetched fresh each app session.
   /^\/api\/trips(\/\d+)?$/, // trips and trip details
   /^\/api\/trips\/\d+\/messages$/, // trip chat (Part 26, Trike): readable offline
-  /^\/api\/analytics\/earnings$/, // the driver's own earnings
+  /^\/api\/analytics\/earnings$/, // the driver's own earnings (older screen)
+  /^\/api\/drivers\/me\/earnings$/, // Trike earnings breakdown (Part 18)
+  /^\/api\/drivers\/me\/work-summary$/, // E-Jeep "My work" summary (Part 18)
   /^\/api\/fixed-loop\/operator\/runs$/, // e-jeep run list
   /^\/api\/fixed-loop\/runs\/\d+\/manifest$/, // e-jeep run manifests
   /^\/api\/drivers\/charging-stations$/, // charging stations
@@ -36,9 +38,14 @@ const ALLOWED_PATHS: RegExp[] = [
  * the pre-shift check, walk-ups and trip offers. These drive actions, and a
  * copy restored from disk would offer actions on state that may be gone.
  * Listed ahead of the features that add them.
+ *
+ * Part 18 carve-out: the driver's own earnings and work-summary reports are
+ * read-only (no action is offered on them) and Part 7 allowlists earnings,
+ * so exactly those two paths are left out of the /drivers/me rule.
  */
 const DENIED_PATHS: RegExp[] = [
-  /^\/api\/drivers\/me(\/|$)/, // profile, queue, SOS, shift check, walk-ups, offers
+  // profile, queue, SOS, shift check, walk-ups, offers
+  /^\/api\/drivers\/me(?!\/(?:earnings|work-summary)$)(\/|$)/,
   /\/queues?(\/|$)/,
   /\/sos(\/|$)/,
   /\/shift-checks?(\/|$)/,
