@@ -1,5 +1,5 @@
 import type React from "react"
-import { useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { useGetAdminTripChat, getGetAdminTripChatQueryKey } from "@workspace/api-client-react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
@@ -180,9 +180,11 @@ export function TripChatDialog({
   returnFocusRef?: React.RefObject<HTMLElement | null>
 }) {
   // Keep the last id while the close animation runs, so the title never reads "Trip #null".
-  const lastId = useRef<number | null>(tripId)
-  if (tripId !== null) lastId.current = tripId
-  const shownId = lastId.current
+  const [lastId, setLastId] = useState<number | null>(tripId)
+  useEffect(() => {
+    if (tripId !== null) setLastId(tripId)
+  }, [tripId])
+  const shownId = tripId ?? lastId
   return (
     <Dialog open={open && tripId !== null} onOpenChange={onOpenChange}>
       <DialogContent
@@ -200,7 +202,8 @@ export function TripChatDialog({
           <DialogTitle>Trip #{shownId} chat transcript</DialogTitle>
           <DialogDescription>Read-only. Times are shown in Manila time.</DialogDescription>
         </DialogHeader>
-        {shownId !== null ? <TranscriptBody key={shownId} tripId={shownId} /> : null}
+        {/* Mounted only while open, so a reopen always starts at the click gate. */}
+        {open && shownId !== null ? <TranscriptBody key={shownId} tripId={shownId} /> : null}
       </DialogContent>
     </Dialog>
   )

@@ -100,9 +100,12 @@ export function describeMessage(m: ChatMessageLike): MessageContent {
     case "quick_reply":
     {
       // The stored body is what the sender actually sent; the label is only a cross-check.
-      const label = quickReplyLabel(m.senderRole, m.quickReplyCode, null)
-      const text = m.body ?? label
-      return { type: "quick_reply", text, label: label !== text ? label : null }
+      const list = m.senderRole === "driver" ? DRIVER_QUICK_REPLY_LABELS : PASSENGER_QUICK_REPLY_LABELS
+      const known = m.quickReplyCode != null && Object.hasOwn(list, m.quickReplyCode)
+      const label = known ? list[m.quickReplyCode!]! : null
+      // An empty body counts as missing.
+      const text = m.body || label || m.quickReplyCode || "Quick reply"
+      return { type: "quick_reply", text, label: label !== null && label !== text ? label : null }
     }
     case "location":
       if (m.lat == null || m.lon == null) return { type: "unavailable", text: "Shared location (no coordinates)" }

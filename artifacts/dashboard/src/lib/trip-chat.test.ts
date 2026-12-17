@@ -110,3 +110,14 @@ test("transcript query options keep one open to one audit row", () => {
   assert.equal(o.refetchOnMount, false)
   assert.equal(o.refetchInterval, false)
 })
+
+test("quick reply: the standard label shows only for a known code that differs; empty body is missing", () => {
+  const differs = describeMessage(
+    msg({ kind: "quick_reply", senderRole: "driver", quickReplyCode: "on_my_way", body: "Papunta na ako" }),
+  )
+  assert.deepEqual(differs, { type: "quick_reply", text: "Papunta na ako", label: "I'm on my way" })
+  const unknown = describeMessage(msg({ kind: "quick_reply", quickReplyCode: "zzz", body: "custom" }))
+  assert.deepEqual(unknown, { type: "quick_reply", text: "custom", label: null })
+  const empty = describeMessage(msg({ kind: "quick_reply", senderRole: "driver", quickReplyCode: "arrived", body: "" }))
+  assert.deepEqual(empty, { type: "quick_reply", text: "I've arrived at the pickup", label: null })
+})
