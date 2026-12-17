@@ -1137,6 +1137,147 @@ paths:
         "409":
           description: 'Already set to another municipality: `{ error: "Ask the MOVE Apayao office to change your municipality.", code: "MUNICIPALITY_LOCKED" }`'
 
+  /drivers/me/earnings:
+    get:
+      operationId: getMyEarnings
+      tags: [drivers]
+      summary: Trike driver's earnings breakdown for a period (Part 18)
+      description: >
+        Cash collected from completed app trips and walk-ups in the period
+        (Manila days). Cancelled trips are excluded; there is no cancellation
+        fee, commission or platform fee. Each app trip is broken down with its
+        own fare policy; walk-ups have no breakdown. Totals and `byDay` always
+        cover the whole period; `trips` is one page, newest first. `km` is
+        measured km only (route km is `routeKm`). For Trike drivers in both
+        trike classes; the E-Jeep app (`X-Move-App: ejeep-driver`) gets 403
+        `WRONG_SERVICE_APP`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MoveApp"
+        - $ref: "#/components/parameters/EarningsPeriod"
+        - $ref: "#/components/parameters/EarningsFrom"
+        - $ref: "#/components/parameters/EarningsTo"
+        - $ref: "#/components/parameters/EarningsOffset"
+        - $ref: "#/components/parameters/EarningsLimit"
+      responses:
+        "200":
+          description: Earnings for the period
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DriverEarningsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WrongServiceApp"
+
+  /drivers/me/work-summary:
+    get:
+      operationId: getMyWorkSummary
+      tags: [drivers]
+      summary: E-Jeep driver's work summary for a period (Part 18)
+      description: >
+        Completed fixed-loop runs ending in the period (Manila days): run
+        count, measured km, passengers (seats and standing places, once per
+        reservation) and active minutes. No pesos: e-jeep reservations store
+        no fare. The Trike app (`X-Move-App: trike-driver`) gets 403
+        `WRONG_SERVICE_APP`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MoveApp"
+        - $ref: "#/components/parameters/EarningsPeriod"
+        - $ref: "#/components/parameters/EarningsFrom"
+        - $ref: "#/components/parameters/EarningsTo"
+      responses:
+        "200":
+          description: Work summary for the period
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DriverWorkSummaryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WrongServiceApp"
+
+  /admin/drivers/{id}/earnings:
+    get:
+      operationId: getAdminDriverEarnings
+      tags: [drivers]
+      summary: A driver's earnings breakdown (admin or municipal admin)
+      description: >
+        The same response as `GET /drivers/me/earnings`. A municipal admin
+        gets only drivers of their own municipality; any other driver, or a
+        user with no driver profile, is 404. Each open by a municipal admin is
+        audited as `municipal_admin.viewed_driver`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/EarningsPeriod"
+        - $ref: "#/components/parameters/EarningsFrom"
+        - $ref: "#/components/parameters/EarningsTo"
+        - $ref: "#/components/parameters/EarningsOffset"
+        - $ref: "#/components/parameters/EarningsLimit"
+      responses:
+        "200":
+          description: Earnings for the period
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DriverEarningsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator or municipal admin role required
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/drivers/{id}/work-summary:
+    get:
+      operationId: getAdminDriverWorkSummary
+      tags: [drivers]
+      summary: A driver's e-jeep work summary (admin or municipal admin)
+      description: >
+        The same response as `GET /drivers/me/work-summary`, scoped like
+        `GET /admin/drivers/{id}/earnings` (out of scope is 404).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/EarningsPeriod"
+        - $ref: "#/components/parameters/EarningsFrom"
+        - $ref: "#/components/parameters/EarningsTo"
+      responses:
+        "200":
+          description: Work summary for the period
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DriverWorkSummaryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator or municipal admin role required
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /admin/drivers/{id}:
     get:
       operationId: getAdminDriver
@@ -4553,6 +4694,53 @@ components:
       schema:
         type: string
         enum: [ejeep-driver, trike-driver]
+    EarningsPeriod:
+      name: period
+      in: query
+      required: false
+      description: >
+        Manila days. `today`, `week` (Monday to Sunday) and `month` come from
+        the server clock; `custom` needs `from` and `to`. Defaults to `today`.
+      schema:
+        type: string
+        enum: [today, week, month, custom]
+    EarningsFrom:
+      name: from
+      in: query
+      required: false
+      description: First Manila date of a custom period (YYYY-MM-DD).
+      schema:
+        type: string
+        format: date
+    EarningsTo:
+      name: to
+      in: query
+      required: false
+      description: >
+        Last Manila date of a custom period (YYYY-MM-DD), inclusive, not after
+        today; at most 92 days from `from`.
+      schema:
+        type: string
+        format: date
+    EarningsOffset:
+      name: offset
+      in: query
+      required: false
+      description: Trips to skip (paging the trip list; totals always cover the whole period).
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    EarningsLimit:
+      name: limit
+      in: query
+      required: false
+      description: Trips per page, newest first.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 200
 
   responses:
     WrongServiceApp:
@@ -9308,6 +9496,150 @@ components:
           type: string
           description: How reports name the walk-up source ("C-Trike/E-Trike (walk-up)").
       required: [earnings, driverId, startDate, endDate]
+
+    # ── Earnings breakdown and work summary (Part 18) ─────────────────────────
+
+    EarningsPeriodRange:
+      type: object
+      description: The period's first and last Manila dates (inclusive).
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+      required: [from, to]
+
+    FareBreakdown:
+      type: object
+      description: >
+        Where a trip's fare came from, in pesos. The lines always add up to
+        `total` (the trip's fare). `rounding` is the whole-peso rounding of the
+        fare (hide when 0). `unexplained` is what the trip's own fare policy
+        can't explain (show as "Other" only when not 0); a trip with no policy
+        is all `unexplained`.
+      properties:
+        base: { type: number }
+        distance: { type: number, description: Route km x per-km fare. }
+        extraPassengers: { type: number }
+        rounding: { type: number }
+        minimumTopUp: { type: number }
+        unexplained: { type: number }
+        total: { type: number }
+      required: [base, distance, extraPassengers, rounding, minimumTopUp, unexplained, total]
+
+    EarningsTrip:
+      type: object
+      properties:
+        id: { type: integer, description: Trip id, or walk-up id when `source` is `walk_up`. }
+        source: { type: string, enum: [app, walk_up] }
+        completedAt: { type: string, format: date-time }
+        pickupLabel: { type: string, nullable: true }
+        dropoffLabel: { type: string, nullable: true }
+        routeKm:
+          type: number
+          nullable: true
+          description: Route km the fare was quoted on ("Route distance"); null for walk-ups.
+        km:
+          type: number
+          nullable: true
+          description: Measured km driven (GPS or road-matched); null when not measured.
+        kmMeasured: { type: boolean }
+        passengers: { type: integer }
+        fare: { type: number, description: Cash collected, in pesos. }
+        fareLabel:
+          type: string
+          description: '"Cash collected", or "Walk-up fare (entered by you)" for a walk-up.'
+        breakdown:
+          allOf:
+            - $ref: "#/components/schemas/FareBreakdown"
+          nullable: true
+          description: Null for walk-ups.
+      required: [id, source, completedAt, pickupLabel, dropoffLabel, routeKm, km, kmMeasured, passengers, fare, fareLabel, breakdown]
+
+    EarningsTotals:
+      type: object
+      description: >
+        The whole period. `base + distance + extraPassengers + rounding +
+        minimumTopUp + unexplained + walkUpFare = fare`.
+      properties:
+        trips: { type: integer, description: App trips plus walk-ups. }
+        walkUps: { type: integer }
+        fare: { type: number, description: All cash collected, in pesos. }
+        base: { type: number }
+        distance: { type: number }
+        extraPassengers: { type: number }
+        rounding: { type: number }
+        minimumTopUp: { type: number }
+        unexplained: { type: number }
+        walkUpFare: { type: number }
+        km: { type: number, description: Measured km only. }
+        unmeasuredTrips: { type: integer }
+        passengers: { type: integer }
+        onlineMinutes:
+          type: integer
+          nullable: true
+          description: Null while online time is not recorded (hide it).
+      required: [trips, walkUps, fare, base, distance, extraPassengers, rounding, minimumTopUp, unexplained, walkUpFare, km, unmeasuredTrips, passengers, onlineMinutes]
+
+    EarningsDay:
+      type: object
+      properties:
+        date: { type: string, format: date }
+        trips: { type: integer }
+        fare: { type: number }
+        km: { type: number }
+      required: [date, trips, fare, km]
+
+    DriverEarningsResponse:
+      type: object
+      properties:
+        period:
+          $ref: "#/components/schemas/EarningsPeriodRange"
+        totals:
+          $ref: "#/components/schemas/EarningsTotals"
+        byDay:
+          type: array
+          description: Days with at least one trip, newest first.
+          items:
+            $ref: "#/components/schemas/EarningsDay"
+        trips:
+          type: array
+          description: One page of trips, newest first.
+          items:
+            $ref: "#/components/schemas/EarningsTrip"
+        tripsTotal: { type: integer }
+        nextOffset:
+          type: integer
+          nullable: true
+          description: The `offset` of the next page, or null on the last page.
+      required: [period, totals, byDay, trips, tripsTotal, nextOffset]
+
+    WorkSummaryDay:
+      type: object
+      properties:
+        date: { type: string, format: date }
+        runs: { type: integer }
+        km: { type: number }
+        passengers: { type: integer }
+        activeMinutes: { type: integer }
+      required: [date, runs, km, passengers, activeMinutes]
+
+    DriverWorkSummaryResponse:
+      type: object
+      properties:
+        period:
+          $ref: "#/components/schemas/EarningsPeriodRange"
+        runs: { type: integer }
+        km: { type: number, description: Measured km only. }
+        unmeasuredRuns: { type: integer }
+        passengers:
+          type: integer
+          description: Seats and standing places of completed reservations, once each (walk-ins included).
+        activeMinutes: { type: integer, description: Start to end of each run. }
+        byDay:
+          type: array
+          description: Days with at least one run, newest first.
+          items:
+            $ref: "#/components/schemas/WorkSummaryDay"
+      required: [period, runs, km, unmeasuredRuns, passengers, activeMinutes, byDay]
 
     # ── Weather ──────────────────────────────────────────────────────────────
 

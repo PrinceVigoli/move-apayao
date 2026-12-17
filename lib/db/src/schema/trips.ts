@@ -117,6 +117,10 @@ export const tripsTable = pgTable(
     completedAtIdx: index("trips_completed_at_idx")
       .on(table.completedAt)
       .where(sql`${table.status} = 'completed'`),
+    // One driver's completed trips over a period (earnings, Part 18).
+    driverCompletedAtIdx: index("trips_driver_completed_at_idx")
+      .on(table.driverId, table.completedAt)
+      .where(sql`${table.status} = 'completed'`),
     clientRequestUniqueIdx: uniqueIndex("trips_client_request_id_unique_idx").on(
       table.passengerId,
       table.clientRequestId,

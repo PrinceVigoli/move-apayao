@@ -184,6 +184,9 @@ const MUNICIPAL_ROUTES = [
   "GET /admin/sos/:id",
   "GET /admin/sos/:id/trail",
   "POST /admin/sos/:id/acknowledge",
+  // Part 18: viewing their own town's driver's earnings / work summary.
+  "GET /admin/drivers/:id/earnings",
+  "GET /admin/drivers/:id/work-summary",
 ];
 
 type Layer = {

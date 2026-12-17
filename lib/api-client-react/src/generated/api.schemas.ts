@@ -3636,6 +3636,122 @@ export interface EarningsResponse {
   walkUpServiceLabel?: string;
 }
 
+/**
+ * The period's first and last Manila dates (inclusive).
+ */
+export interface EarningsPeriodRange {
+  from: string;
+  to: string;
+}
+
+/**
+ * Where a trip's fare came from, in pesos. The lines always add up to `total` (the trip's fare). `rounding` is the whole-peso rounding of the fare (hide when 0). `unexplained` is what the trip's own fare policy can't explain (show as "Other" only when not 0); a trip with no policy is all `unexplained`.
+ */
+export interface FareBreakdown {
+  base: number;
+  /** Route km x per-km fare. */
+  distance: number;
+  extraPassengers: number;
+  rounding: number;
+  minimumTopUp: number;
+  unexplained: number;
+  total: number;
+}
+
+export type EarningsTripSource = typeof EarningsTripSource[keyof typeof EarningsTripSource];
+
+
+export const EarningsTripSource = {
+  app: 'app',
+  walk_up: 'walk_up',
+} as const;
+
+export interface EarningsTrip {
+  /** Trip id */
+  id: number;
+  source: EarningsTripSource;
+  completedAt: string;
+  pickupLabel: string | null;
+  dropoffLabel: string | null;
+  /** Route km the fare was quoted on ("Route distance"); null for walk-ups. */
+  routeKm: number | null;
+  /** Measured km driven (GPS or road-matched); null when not measured. */
+  km: number | null;
+  kmMeasured: boolean;
+  passengers: number;
+  /** Cash collected */
+  fare: number;
+  /** "Cash collected", or "Walk-up fare (entered by you)" for a walk-up. */
+  fareLabel: string;
+  /** Null for walk-ups. */
+  breakdown: FareBreakdown | null;
+}
+
+/**
+ * The whole period. `base + distance + extraPassengers + rounding + minimumTopUp + unexplained + walkUpFare = fare`.
+ */
+export interface EarningsTotals {
+  /** App trips plus walk-ups. */
+  trips: number;
+  walkUps: number;
+  /** All cash collected */
+  fare: number;
+  base: number;
+  distance: number;
+  extraPassengers: number;
+  rounding: number;
+  minimumTopUp: number;
+  unexplained: number;
+  walkUpFare: number;
+  /** Measured km only. */
+  km: number;
+  unmeasuredTrips: number;
+  passengers: number;
+  /** Null while online time is not recorded (hide it). */
+  onlineMinutes: number | null;
+}
+
+export interface EarningsDay {
+  date: string;
+  trips: number;
+  fare: number;
+  km: number;
+}
+
+export interface DriverEarningsResponse {
+  period: EarningsPeriodRange;
+  totals: EarningsTotals;
+  /** Days with at least one trip, newest first. */
+  byDay: EarningsDay[];
+  /** One page of trips, newest first. */
+  trips: EarningsTrip[];
+  tripsTotal: number;
+  /** The `offset` of the next page, or null on the last page. */
+  nextOffset: number | null;
+}
+
+export interface WorkSummaryDay {
+  date: string;
+  runs: number;
+  km: number;
+  passengers: number;
+  activeMinutes: number;
+}
+
+export interface DriverWorkSummaryResponse {
+  period: EarningsPeriodRange;
+  runs: number;
+  /** Measured km only. */
+  km: number;
+  unmeasuredRuns: number;
+  /** Seats and standing places of completed reservations, once each (walk-ins included). */
+  passengers: number;
+  /** Start to end of each run. */
+  activeMinutes: number;
+  /** Days with at least one run, newest first. */
+  byDay: WorkSummaryDay[];
+}
+
 export type WeatherResponseLocation = {
   lat: number;
   lon: number;
@@ -3720,6 +3836,36 @@ export const MoveAppParameter = {
   'ejeep-driver': 'ejeep-driver',
   'trike-driver': 'trike-driver',
 } as const;
+
+export type EarningsPeriodParameter = typeof EarningsPeriodParameter[keyof typeof EarningsPeriodParameter];
+
+
+export const EarningsPeriodParameter = {
+  today: 'today',
+  week: 'week',
+  month: 'month',
+  custom: 'custom',
+} as const;
+
+/**
+ * First Manila date of a custom period (YYYY-MM-DD).
+ */
+export type EarningsFromParameter = string;
+
+/**
+ * Last Manila date of a custom period (YYYY-MM-DD), inclusive, not after today; at most 92 days from `from`.
+ */
+export type EarningsToParameter = string;
+
+/**
+ * Trips to skip (paging the trip list; totals always cover the whole period).
+ */
+export type EarningsOffsetParameter = number;
+
+/**
+ * Trips per page, newest first.
+ */
+export type EarningsLimitParameter = number;
 
 export type CreateAdminBodyRole = typeof CreateAdminBodyRole[keyof typeof CreateAdminBodyRole];
 
@@ -3815,6 +3961,88 @@ export type ListAdminShiftChecksParams = {
  * Manila date (YYYY-MM-DD). Defaults to today in Manila.
  */
 date?: string;
+};
+
+export type GetMyEarningsParams = {
+/**
+ * Manila days. `today`, `week` (Monday to Sunday) and `month` come from the server clock; `custom` needs `from` and `to`. Defaults to `today`.
+ */
+period?: EarningsPeriodParameter;
+/**
+ * First Manila date of a custom period (YYYY-MM-DD).
+ */
+from?: EarningsFromParameter;
+/**
+ * Last Manila date of a custom period (YYYY-MM-DD), inclusive, not after today; at most 92 days from `from`.
+ */
+to?: EarningsToParameter;
+/**
+ * Trips to skip (paging the trip list; totals always cover the whole period).
+ * @minimum 0
+ */
+offset?: EarningsOffsetParameter;
+/**
+ * Trips per page, newest first.
+ * @minimum 1
+ * @maximum 200
+ */
+limit?: EarningsLimitParameter;
+};
+
+export type GetMyWorkSummaryParams = {
+/**
+ * Manila days. `today`, `week` (Monday to Sunday) and `month` come from the server clock; `custom` needs `from` and `to`. Defaults to `today`.
+ */
+period?: EarningsPeriodParameter;
+/**
+ * First Manila date of a custom period (YYYY-MM-DD).
+ */
+from?: EarningsFromParameter;
+/**
+ * Last Manila date of a custom period (YYYY-MM-DD), inclusive, not after today; at most 92 days from `from`.
+ */
+to?: EarningsToParameter;
+};
+
+export type GetAdminDriverEarningsParams = {
+/**
+ * Manila days. `today`, `week` (Monday to Sunday) and `month` come from the server clock; `custom` needs `from` and `to`. Defaults to `today`.
+ */
+period?: EarningsPeriodParameter;
+/**
+ * First Manila date of a custom period (YYYY-MM-DD).
+ */
+from?: EarningsFromParameter;
+/**
+ * Last Manila date of a custom period (YYYY-MM-DD), inclusive, not after today; at most 92 days from `from`.
+ */
+to?: EarningsToParameter;
+/**
+ * Trips to skip (paging the trip list; totals always cover the whole period).
+ * @minimum 0
+ */
+offset?: EarningsOffsetParameter;
+/**
+ * Trips per page, newest first.
+ * @minimum 1
+ * @maximum 200
+ */
+limit?: EarningsLimitParameter;
+};
+
+export type GetAdminDriverWorkSummaryParams = {
+/**
+ * Manila days. `today`, `week` (Monday to Sunday) and `month` come from the server clock; `custom` needs `from` and `to`. Defaults to `today`.
+ */
+period?: EarningsPeriodParameter;
+/**
+ * First Manila date of a custom period (YYYY-MM-DD).
+ */
+from?: EarningsFromParameter;
+/**
+ * Last Manila date of a custom period (YYYY-MM-DD), inclusive, not after today; at most 92 days from `from`.
+ */
+to?: EarningsToParameter;
 };
 
 export type ListDriverChargingStationsParams = {

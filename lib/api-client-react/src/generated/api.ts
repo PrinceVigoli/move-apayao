@@ -72,6 +72,7 @@ import type {
   DriverApprovalBody,
   DriverApprovalResponse,
   DriverChargingStation,
+  DriverEarningsResponse,
   DriverLocationBatchBody,
   DriverLocationBatchResult,
   DriverMunicipalityResponse,
@@ -81,6 +82,7 @@ import type {
   DriverServiceClassResponse,
   DriverSosResponse,
   DriverTerminal,
+  DriverWorkSummaryResponse,
   DrivingRouteResponse,
   EarningsResponse,
   EnvironmentalFactorSetList,
@@ -104,6 +106,8 @@ import type {
   ForgotPasswordBody,
   GenerateGisCandidatesBody,
   GenerateGisCandidatesResponse,
+  GetAdminDriverEarningsParams,
+  GetAdminDriverWorkSummaryParams,
   GetAllTripsParams,
   GetCancellationStatsParams,
   GetDailyAnalyticsParams,
@@ -114,7 +118,9 @@ import type {
   GetIotFleet200,
   GetLoopRouteParams,
   GetLoopVehiclesParams,
+  GetMyEarningsParams,
   GetMyNavigationRouteParams,
+  GetMyWorkSummaryParams,
   GetNearbyDriversParams,
   GetRecentGisTracksParams,
   GetTerminalStatsParams,
@@ -3165,6 +3171,356 @@ export const useSetMyMunicipality = <TError = ErrorType<BadRequestResponse | Una
       > => {
       return useMutation(getSetMyMunicipalityMutationOptions(options));
     }
+
+export const getGetMyEarningsUrl = (params?: GetMyEarningsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/drivers/me/earnings?${stringifiedParams}` : `/api/drivers/me/earnings`
+}
+
+/**
+ * Cash collected from completed app trips and walk-ups in the period (Manila days). Cancelled trips are excluded; there is no cancellation fee, commission or platform fee. Each app trip is broken down with its own fare policy; walk-ups have no breakdown. Totals and `byDay` always cover the whole period; `trips` is one page, newest first. `km` is measured km only (route km is `routeKm`). For Trike drivers in both trike classes; the E-Jeep app (`X-Move-App: ejeep-driver`) gets 403 `WRONG_SERVICE_APP`.
+ * @summary Trike driver's earnings breakdown for a period (Part 18)
+ */
+export const getMyEarnings = async (params?: GetMyEarningsParams, options?: RequestInit): Promise<DriverEarningsResponse> => {
+
+  return customFetch<DriverEarningsResponse>(getGetMyEarningsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyEarningsQueryKey = (params?: GetMyEarningsParams,) => {
+    return [
+    `/api/drivers/me/earnings`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetMyEarningsQueryOptions = <TData = Awaited<ReturnType<typeof getMyEarnings>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse>>(params?: GetMyEarningsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyEarnings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyEarningsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyEarnings>>> = ({ signal }) => getMyEarnings(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyEarnings>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMyEarningsQueryResult = NonNullable<Awaited<ReturnType<typeof getMyEarnings>>>
+export type GetMyEarningsQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse>
+
+
+/**
+ * @summary Trike driver's earnings breakdown for a period (Part 18)
+ */
+
+export function useGetMyEarnings<TData = Awaited<ReturnType<typeof getMyEarnings>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse>>(
+ params?: GetMyEarningsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyEarnings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMyEarningsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetMyWorkSummaryUrl = (params?: GetMyWorkSummaryParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/drivers/me/work-summary?${stringifiedParams}` : `/api/drivers/me/work-summary`
+}
+
+/**
+ * Completed fixed-loop runs ending in the period (Manila days): run count, measured km, passengers (seats and standing places, once per reservation) and active minutes. No pesos: e-jeep reservations store no fare. The Trike app (`X-Move-App: trike-driver`) gets 403 `WRONG_SERVICE_APP`.
+ * @summary E-Jeep driver's work summary for a period (Part 18)
+ */
+export const getMyWorkSummary = async (params?: GetMyWorkSummaryParams, options?: RequestInit): Promise<DriverWorkSummaryResponse> => {
+
+  return customFetch<DriverWorkSummaryResponse>(getGetMyWorkSummaryUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyWorkSummaryQueryKey = (params?: GetMyWorkSummaryParams,) => {
+    return [
+    `/api/drivers/me/work-summary`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetMyWorkSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getMyWorkSummary>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse>>(params?: GetMyWorkSummaryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyWorkSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyWorkSummaryQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyWorkSummary>>> = ({ signal }) => getMyWorkSummary(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyWorkSummary>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMyWorkSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getMyWorkSummary>>>
+export type GetMyWorkSummaryQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse>
+
+
+/**
+ * @summary E-Jeep driver's work summary for a period (Part 18)
+ */
+
+export function useGetMyWorkSummary<TData = Awaited<ReturnType<typeof getMyWorkSummary>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse>>(
+ params?: GetMyWorkSummaryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyWorkSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMyWorkSummaryQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAdminDriverEarningsUrl = (id: string,
+    params?: GetAdminDriverEarningsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/drivers/${id}/earnings?${stringifiedParams}` : `/api/admin/drivers/${id}/earnings`
+}
+
+/**
+ * The same response as `GET /drivers/me/earnings`. A municipal admin gets only drivers of their own municipality; any other driver, or a user with no driver profile, is 404. Each open by a municipal admin is audited as `municipal_admin.viewed_driver`.
+ * @summary A driver's earnings breakdown (admin or municipal admin)
+ */
+export const getAdminDriverEarnings = async (id: string,
+    params?: GetAdminDriverEarningsParams, options?: RequestInit): Promise<DriverEarningsResponse> => {
+
+  return customFetch<DriverEarningsResponse>(getGetAdminDriverEarningsUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminDriverEarningsQueryKey = (id: string,
+    params?: GetAdminDriverEarningsParams,) => {
+    return [
+    `/api/admin/drivers/${id}/earnings`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetAdminDriverEarningsQueryOptions = <TData = Awaited<ReturnType<typeof getAdminDriverEarnings>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(id: string,
+    params?: GetAdminDriverEarningsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminDriverEarnings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminDriverEarningsQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminDriverEarnings>>> = ({ signal }) => getAdminDriverEarnings(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminDriverEarnings>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAdminDriverEarningsQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminDriverEarnings>>>
+export type GetAdminDriverEarningsQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
+
+
+/**
+ * @summary A driver's earnings breakdown (admin or municipal admin)
+ */
+
+export function useGetAdminDriverEarnings<TData = Awaited<ReturnType<typeof getAdminDriverEarnings>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(
+ id: string,
+    params?: GetAdminDriverEarningsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminDriverEarnings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAdminDriverEarningsQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAdminDriverWorkSummaryUrl = (id: string,
+    params?: GetAdminDriverWorkSummaryParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/drivers/${id}/work-summary?${stringifiedParams}` : `/api/admin/drivers/${id}/work-summary`
+}
+
+/**
+ * The same response as `GET /drivers/me/work-summary`, scoped like `GET /admin/drivers/{id}/earnings` (out of scope is 404).
+ * @summary A driver's e-jeep work summary (admin or municipal admin)
+ */
+export const getAdminDriverWorkSummary = async (id: string,
+    params?: GetAdminDriverWorkSummaryParams, options?: RequestInit): Promise<DriverWorkSummaryResponse> => {
+
+  return customFetch<DriverWorkSummaryResponse>(getGetAdminDriverWorkSummaryUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminDriverWorkSummaryQueryKey = (id: string,
+    params?: GetAdminDriverWorkSummaryParams,) => {
+    return [
+    `/api/admin/drivers/${id}/work-summary`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetAdminDriverWorkSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getAdminDriverWorkSummary>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(id: string,
+    params?: GetAdminDriverWorkSummaryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminDriverWorkSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminDriverWorkSummaryQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminDriverWorkSummary>>> = ({ signal }) => getAdminDriverWorkSummary(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminDriverWorkSummary>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAdminDriverWorkSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminDriverWorkSummary>>>
+export type GetAdminDriverWorkSummaryQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
+
+
+/**
+ * @summary A driver's e-jeep work summary (admin or municipal admin)
+ */
+
+export function useGetAdminDriverWorkSummary<TData = Awaited<ReturnType<typeof getAdminDriverWorkSummary>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(
+ id: string,
+    params?: GetAdminDriverWorkSummaryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminDriverWorkSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAdminDriverWorkSummaryQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetAdminDriverUrl = (id: string,) => {
 

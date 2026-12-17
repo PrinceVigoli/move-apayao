@@ -53,6 +53,8 @@ import { computeDrivingRoute } from "../lib/google-routes";
 import { randomInt } from "node:crypto";
 import { sensitiveActionLimiter } from "../lib/rate-limit";
 import { getActiveFarePolicy } from "./fare-policy";
+// C7: the single fare function, shared with the earnings breakdown.
+import { estimateFare } from "../lib/fare";
 import { validatePilotEndpoints, validatePilotTripDistance } from "../lib/service-area";
 import { getAssignedVehicleId } from "../lib/vehicles";
 import { isTripContactVisible } from "../lib/trip-contact";
@@ -64,27 +66,6 @@ import {
 } from "../lib/trip-safety";
 
 const router: IRouter = Router();
-
-// Group booking surcharge: the base fare covers hiring the vehicle itself
-// for a point-to-point trip (not a per-seat shared-route fare), but a bigger
-// party means more fuel/wear/time loading, so each seat beyond the first
-// adds a modest flat fee. Adjust this if your actual fare policy differs —
-// it's a simple default, not something derived from real pricing data.
-function estimateFare(
-  distanceKm: number,
-  passengerCount: number,
-  policy: Awaited<ReturnType<typeof getActiveFarePolicy>>,
-): number {
-  const extraPassengers = Math.max(0, passengerCount - 1);
-  return Math.max(
-    policy.minimumFare,
-    Math.round(
-      policy.baseFare +
-        distanceKm * policy.perKmFare +
-        extraPassengers * policy.extraPassengerFare,
-    ),
-  );
-}
 
 async function safePublishTripUpdate(tripId: number, payload: object): Promise<void> {
   try {

@@ -148,6 +148,13 @@
       "when": 1797483478927,
       "tag": "0020_driver_sos",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797486198118,
+      "tag": "0021_driver_earnings_indexes",
+      "breakpoints": true
     }
   ]
 }

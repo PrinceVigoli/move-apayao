@@ -1198,6 +1198,230 @@ export const SetMyMunicipalityResponse = zod.object({
 
 
 /**
+ * Cash collected from completed app trips and walk-ups in the period (Manila days). Cancelled trips are excluded; there is no cancellation fee, commission or platform fee. Each app trip is broken down with its own fare policy; walk-ups have no breakdown. Totals and `byDay` always cover the whole period; `trips` is one page, newest first. `km` is measured km only (route km is `routeKm`). For Trike drivers in both trike classes; the E-Jeep app (`X-Move-App: ejeep-driver`) gets 403 `WRONG_SERVICE_APP`.
+ * @summary Trike driver's earnings breakdown for a period (Part 18)
+ */
+export const getMyEarningsQueryOffsetDefault = 0;
+export const getMyEarningsQueryOffsetMin = 0;
+
+export const getMyEarningsQueryLimitDefault = 200;
+export const getMyEarningsQueryLimitMax = 200;
+
+
+
+export const GetMyEarningsQueryParams = zod.object({
+  "period": zod.enum(['today', 'week', 'month', 'custom']).optional().describe('Manila days. `today`, `week` (Monday to Sunday) and `month` come from the server clock; `custom` needs `from` and `to`. Defaults to `today`.\n'),
+  "from": zod.date().optional().describe('First Manila date of a custom period (YYYY-MM-DD).'),
+  "to": zod.date().optional().describe('Last Manila date of a custom period (YYYY-MM-DD), inclusive, not after today; at most 92 days from `from`.\n'),
+  "offset": zod.coerce.number().min(getMyEarningsQueryOffsetMin).default(getMyEarningsQueryOffsetDefault).describe('Trips to skip (paging the trip list; totals always cover the whole period).'),
+  "limit": zod.coerce.number().min(1).max(getMyEarningsQueryLimitMax).default(getMyEarningsQueryLimitDefault).describe('Trips per page, newest first.')
+})
+
+export const GetMyEarningsHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const GetMyEarningsResponse = zod.object({
+  "period": zod.object({
+  "from": zod.coerce.date(),
+  "to": zod.coerce.date()
+}).describe('The period\'s first and last Manila dates (inclusive).'),
+  "totals": zod.object({
+  "trips": zod.number().describe('App trips plus walk-ups.'),
+  "walkUps": zod.number(),
+  "fare": zod.number().describe('All cash collected'),
+  "base": zod.number(),
+  "distance": zod.number(),
+  "extraPassengers": zod.number(),
+  "rounding": zod.number(),
+  "minimumTopUp": zod.number(),
+  "unexplained": zod.number(),
+  "walkUpFare": zod.number(),
+  "km": zod.number().describe('Measured km only.'),
+  "unmeasuredTrips": zod.number(),
+  "passengers": zod.number(),
+  "onlineMinutes": zod.number().nullable().describe('Null while online time is not recorded (hide it).')
+}).describe('The whole period. `base + distance + extraPassengers + rounding + minimumTopUp + unexplained + walkUpFare = fare`.\n'),
+  "byDay": zod.array(zod.object({
+  "date": zod.coerce.date(),
+  "trips": zod.number(),
+  "fare": zod.number(),
+  "km": zod.number()
+})).describe('Days with at least one trip, newest first.'),
+  "trips": zod.array(zod.object({
+  "id": zod.number().describe('Trip id'),
+  "source": zod.enum(['app', 'walk_up']),
+  "completedAt": zod.coerce.date(),
+  "pickupLabel": zod.string().nullable(),
+  "dropoffLabel": zod.string().nullable(),
+  "routeKm": zod.number().nullable().describe('Route km the fare was quoted on (\"Route distance\"); null for walk-ups.'),
+  "km": zod.number().nullable().describe('Measured km driven (GPS or road-matched); null when not measured.'),
+  "kmMeasured": zod.boolean(),
+  "passengers": zod.number(),
+  "fare": zod.number().describe('Cash collected'),
+  "fareLabel": zod.string().describe('\"Cash collected\", or \"Walk-up fare (entered by you)\" for a walk-up.'),
+  "breakdown": zod.object({
+  "base": zod.number(),
+  "distance": zod.number().describe('Route km x per-km fare.'),
+  "extraPassengers": zod.number(),
+  "rounding": zod.number(),
+  "minimumTopUp": zod.number(),
+  "unexplained": zod.number(),
+  "total": zod.number()
+}).describe('Where a trip\'s fare came from, in pesos. The lines always add up to `total` (the trip\'s fare). `rounding` is the whole-peso rounding of the fare (hide when 0). `unexplained` is what the trip\'s own fare policy can\'t explain (show as \"Other\" only when not 0); a trip with no policy is all `unexplained`.\n').nullable().describe('Null for walk-ups.')
+})).describe('One page of trips, newest first.'),
+  "tripsTotal": zod.number(),
+  "nextOffset": zod.number().nullable().describe('The `offset` of the next page, or null on the last page.')
+})
+
+
+/**
+ * Completed fixed-loop runs ending in the period (Manila days): run count, measured km, passengers (seats and standing places, once per reservation) and active minutes. No pesos: e-jeep reservations store no fare. The Trike app (`X-Move-App: trike-driver`) gets 403 `WRONG_SERVICE_APP`.
+ * @summary E-Jeep driver's work summary for a period (Part 18)
+ */
+export const GetMyWorkSummaryQueryParams = zod.object({
+  "period": zod.enum(['today', 'week', 'month', 'custom']).optional().describe('Manila days. `today`, `week` (Monday to Sunday) and `month` come from the server clock; `custom` needs `from` and `to`. Defaults to `today`.\n'),
+  "from": zod.date().optional().describe('First Manila date of a custom period (YYYY-MM-DD).'),
+  "to": zod.date().optional().describe('Last Manila date of a custom period (YYYY-MM-DD), inclusive, not after today; at most 92 days from `from`.\n')
+})
+
+export const GetMyWorkSummaryHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const GetMyWorkSummaryResponse = zod.object({
+  "period": zod.object({
+  "from": zod.coerce.date(),
+  "to": zod.coerce.date()
+}).describe('The period\'s first and last Manila dates (inclusive).'),
+  "runs": zod.number(),
+  "km": zod.number().describe('Measured km only.'),
+  "unmeasuredRuns": zod.number(),
+  "passengers": zod.number().describe('Seats and standing places of completed reservations, once each (walk-ins included).'),
+  "activeMinutes": zod.number().describe('Start to end of each run.'),
+  "byDay": zod.array(zod.object({
+  "date": zod.coerce.date(),
+  "runs": zod.number(),
+  "km": zod.number(),
+  "passengers": zod.number(),
+  "activeMinutes": zod.number()
+})).describe('Days with at least one run, newest first.')
+})
+
+
+/**
+ * The same response as `GET /drivers/me/earnings`. A municipal admin gets only drivers of their own municipality; any other driver, or a user with no driver profile, is 404. Each open by a municipal admin is audited as `municipal_admin.viewed_driver`.
+ * @summary A driver's earnings breakdown (admin or municipal admin)
+ */
+export const GetAdminDriverEarningsParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const getAdminDriverEarningsQueryOffsetDefault = 0;
+export const getAdminDriverEarningsQueryOffsetMin = 0;
+
+export const getAdminDriverEarningsQueryLimitDefault = 200;
+export const getAdminDriverEarningsQueryLimitMax = 200;
+
+
+
+export const GetAdminDriverEarningsQueryParams = zod.object({
+  "period": zod.enum(['today', 'week', 'month', 'custom']).optional().describe('Manila days. `today`, `week` (Monday to Sunday) and `month` come from the server clock; `custom` needs `from` and `to`. Defaults to `today`.\n'),
+  "from": zod.date().optional().describe('First Manila date of a custom period (YYYY-MM-DD).'),
+  "to": zod.date().optional().describe('Last Manila date of a custom period (YYYY-MM-DD), inclusive, not after today; at most 92 days from `from`.\n'),
+  "offset": zod.coerce.number().min(getAdminDriverEarningsQueryOffsetMin).default(getAdminDriverEarningsQueryOffsetDefault).describe('Trips to skip (paging the trip list; totals always cover the whole period).'),
+  "limit": zod.coerce.number().min(1).max(getAdminDriverEarningsQueryLimitMax).default(getAdminDriverEarningsQueryLimitDefault).describe('Trips per page, newest first.')
+})
+
+export const GetAdminDriverEarningsResponse = zod.object({
+  "period": zod.object({
+  "from": zod.coerce.date(),
+  "to": zod.coerce.date()
+}).describe('The period\'s first and last Manila dates (inclusive).'),
+  "totals": zod.object({
+  "trips": zod.number().describe('App trips plus walk-ups.'),
+  "walkUps": zod.number(),
+  "fare": zod.number().describe('All cash collected'),
+  "base": zod.number(),
+  "distance": zod.number(),
+  "extraPassengers": zod.number(),
+  "rounding": zod.number(),
+  "minimumTopUp": zod.number(),
+  "unexplained": zod.number(),
+  "walkUpFare": zod.number(),
+  "km": zod.number().describe('Measured km only.'),
+  "unmeasuredTrips": zod.number(),
+  "passengers": zod.number(),
+  "onlineMinutes": zod.number().nullable().describe('Null while online time is not recorded (hide it).')
+}).describe('The whole period. `base + distance + extraPassengers + rounding + minimumTopUp + unexplained + walkUpFare = fare`.\n'),
+  "byDay": zod.array(zod.object({
+  "date": zod.coerce.date(),
+  "trips": zod.number(),
+  "fare": zod.number(),
+  "km": zod.number()
+})).describe('Days with at least one trip, newest first.'),
+  "trips": zod.array(zod.object({
+  "id": zod.number().describe('Trip id'),
+  "source": zod.enum(['app', 'walk_up']),
+  "completedAt": zod.coerce.date(),
+  "pickupLabel": zod.string().nullable(),
+  "dropoffLabel": zod.string().nullable(),
+  "routeKm": zod.number().nullable().describe('Route km the fare was quoted on (\"Route distance\"); null for walk-ups.'),
+  "km": zod.number().nullable().describe('Measured km driven (GPS or road-matched); null when not measured.'),
+  "kmMeasured": zod.boolean(),
+  "passengers": zod.number(),
+  "fare": zod.number().describe('Cash collected'),
+  "fareLabel": zod.string().describe('\"Cash collected\", or \"Walk-up fare (entered by you)\" for a walk-up.'),
+  "breakdown": zod.object({
+  "base": zod.number(),
+  "distance": zod.number().describe('Route km x per-km fare.'),
+  "extraPassengers": zod.number(),
+  "rounding": zod.number(),
+  "minimumTopUp": zod.number(),
+  "unexplained": zod.number(),
+  "total": zod.number()
+}).describe('Where a trip\'s fare came from, in pesos. The lines always add up to `total` (the trip\'s fare). `rounding` is the whole-peso rounding of the fare (hide when 0). `unexplained` is what the trip\'s own fare policy can\'t explain (show as \"Other\" only when not 0); a trip with no policy is all `unexplained`.\n').nullable().describe('Null for walk-ups.')
+})).describe('One page of trips, newest first.'),
+  "tripsTotal": zod.number(),
+  "nextOffset": zod.number().nullable().describe('The `offset` of the next page, or null on the last page.')
+})
+
+
+/**
+ * The same response as `GET /drivers/me/work-summary`, scoped like `GET /admin/drivers/{id}/earnings` (out of scope is 404).
+ * @summary A driver's e-jeep work summary (admin or municipal admin)
+ */
+export const GetAdminDriverWorkSummaryParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const GetAdminDriverWorkSummaryQueryParams = zod.object({
+  "period": zod.enum(['today', 'week', 'month', 'custom']).optional().describe('Manila days. `today`, `week` (Monday to Sunday) and `month` come from the server clock; `custom` needs `from` and `to`. Defaults to `today`.\n'),
+  "from": zod.date().optional().describe('First Manila date of a custom period (YYYY-MM-DD).'),
+  "to": zod.date().optional().describe('Last Manila date of a custom period (YYYY-MM-DD), inclusive, not after today; at most 92 days from `from`.\n')
+})
+
+export const GetAdminDriverWorkSummaryResponse = zod.object({
+  "period": zod.object({
+  "from": zod.coerce.date(),
+  "to": zod.coerce.date()
+}).describe('The period\'s first and last Manila dates (inclusive).'),
+  "runs": zod.number(),
+  "km": zod.number().describe('Measured km only.'),
+  "unmeasuredRuns": zod.number(),
+  "passengers": zod.number().describe('Seats and standing places of completed reservations, once each (walk-ins included).'),
+  "activeMinutes": zod.number().describe('Start to end of each run.'),
+  "byDay": zod.array(zod.object({
+  "date": zod.coerce.date(),
+  "runs": zod.number(),
+  "km": zod.number(),
+  "passengers": zod.number(),
+  "activeMinutes": zod.number()
+})).describe('Days with at least one run, newest first.')
+})
+
+
+/**
  * A municipal admin gets only drivers of their own municipality; any other driver is 404. Each open by a municipal admin is audited as `municipal_admin.viewed_driver`.
  * @summary Driver detail with ratings and latest trips (admin or municipal admin)
  */

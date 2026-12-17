@@ -33,6 +33,7 @@ import tripChatRouter from "./trip-chat";
 import environmentRouter from "./environment";
 import shiftChecksRouter from "./shift-checks";
 import sosRouter from "./sos";
+import driverEarningsRouter from "./driver-earnings";
 
 const router = Router();
 
@@ -70,6 +71,7 @@ router.use(tripChatRouter);
 router.use(environmentRouter);
 router.use(shiftChecksRouter);
 router.use(sosRouter);
+router.use(driverEarningsRouter);
 
 
 export default router;

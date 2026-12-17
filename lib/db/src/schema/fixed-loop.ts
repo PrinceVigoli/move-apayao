@@ -45,6 +45,8 @@ export const fixedLoopRunsTable = pgTable("fixed_loop_runs", {
   index("fixed_loop_runs_date_idx").on(table.serviceId, table.serviceDate),
   // Range scans over completed runs by end time (reports, Part 12).
   index("fixed_loop_runs_completed_ended_idx").on(table.endedAt).where(sql`${table.status} = 'completed'`),
+  // One driver's completed runs over a period (work summary, Part 18).
+  index("fixed_loop_runs_driver_completed_ended_idx").on(table.driverId, table.endedAt).where(sql`${table.status} = 'completed'`),
   check("fixed_loop_run_direction_check", sql`${table.direction} in ('to_asc', 'to_pudtol')`),
   check("fixed_loop_run_distance_source_check", sql`${table.distanceSource} is null or ${table.distanceSource} in ('gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial')`),
   check("fixed_loop_run_status_check", sql`${table.status} in ('scheduled', 'boarding', 'on_route', 'completed', 'cancelled')`),
@@ -71,6 +73,8 @@ export const fixedLoopReservationsTable = pgTable("fixed_loop_reservations", {
   uniqueIndex("fixed_loop_reservation_request_idx").on(table.bookedById, table.requestId),
   uniqueIndex("fixed_loop_passenger_active_run_idx").on(table.runId, table.passengerId).where(sql`${table.status} in ('confirmed', 'boarded')`),
   index("fixed_loop_reservation_passenger_idx").on(table.passengerId, table.createdAt),
+  // Completed reservations of a set of runs (work summary passengers, Part 18).
+  index("fixed_loop_reservation_run_status_idx").on(table.runId, table.status),
   check("fixed_loop_reservation_stops_check", sql`${table.pickupIndex} >= 0 and ${table.dropoffIndex} > ${table.pickupIndex}`),
   check("fixed_loop_reservation_source_check", sql`(${table.source} = 'app' and ${table.passengerId} is not null) or (${table.source} = 'walk_in' and ${table.passengerId} is null)`),
   check("fixed_loop_reservation_status_check", sql`${table.status} in ('confirmed', 'boarded', 'completed', 'cancelled', 'no_show')`),
