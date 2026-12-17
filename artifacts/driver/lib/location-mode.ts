@@ -64,6 +64,19 @@ export function preciseLocationWanted(state: {
   return state.work.trip || state.work.run || state.work.walkUp;
 }
 
+/** Why the background location task is running (rule 15, review B6). */
+export type LocationReason = "shift" | "activeWork" | "sos";
+
+/**
+ * The background location task runs while ANY reason holds: an online shift,
+ * active work, or an open SOS (ref-counted). A feature only drops its own
+ * reason; the task stops when none is left, so going offline or a gate never
+ * cuts an SOS trail.
+ */
+export function locationTaskShouldRun(reasons: { shift: boolean; activeWork: boolean; sos: boolean }): boolean {
+  return reasons.shift || reasons.activeWork || reasons.sos;
+}
+
 /**
  * Whether a mode change must restart the location updates. Never starts them
  * (only startBackgroundLocation does), and a task already in the desired

@@ -9,12 +9,14 @@ import {
   useListTrips,
 } from "@workspace/api-client-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { useSos } from "@/contexts/SosContext";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useWrongApp } from "@/hooks/useWrongApp";
 import { APP_VARIANT } from "@/lib/app-variant";
 import {
   deriveActiveWork,
   resolveDriverGate,
+  withSosWork,
   type DriverActiveWork,
   type DriverGateDecision,
 } from "@/lib/driver-gates";
@@ -142,7 +144,13 @@ export function DriverGateProvider({ children }: { children: React.ReactNode }) 
   // Part 14 / Task 36: re-checked from this session's profile on every app
   // start and sign-in; gone for good once the server has a town.
   const municipality = isAuthenticated && needsMunicipalityChoice(profileData);
-  const activeWork = useDriverActiveWork(isAuthenticated && !!user && !wrongApp, user?.role === "driver");
+  // Task 44: an open SOS (from this device's SOS record) is active work, so
+  // every gate but wrong_app defers to a banner and location keeps going.
+  const sosOpen = useSos().active;
+  const activeWork = withSosWork(
+    useDriverActiveWork(isAuthenticated && !!user && !wrongApp, user?.role === "driver"),
+    isAuthenticated && sosOpen,
+  );
   // A stable key, so the context value changes only when the answer does.
   const workKey = activeWork === "unknown" ? "unknown" : JSON.stringify(activeWork);
   const needsAge = !!user && needsAgeConfirmation(user);

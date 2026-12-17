@@ -35,6 +35,7 @@ import { useSessionData } from "@/hooks/useSessionData";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/Button";
 import { LocationSettingsChip } from "@/components/LocationSettingsChip";
+import { SosButton } from "@/components/SosButton";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { useIsOffline } from "@/lib/network";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
@@ -948,6 +949,9 @@ export default function NavigateScreen() {
             {etaClock ? `Arrive ${etaClock} at the ${placeName}` : `To the ${placeName}`}
           </Text>
         </View>
+        {/* Task 44: hold-to-send SOS, in the bottom bar (clear of the
+            maneuver card, the recenter button and the settings chip). */}
+        <SosButton />
         {NAV_VOICE_ENGINE_AVAILABLE && (
           <Pressable
             onPress={() => voice.setMuted(!voice.muted)}

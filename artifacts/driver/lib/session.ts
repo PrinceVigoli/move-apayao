@@ -5,6 +5,7 @@ import { API_BASE_URL } from "@/lib/api-config";
 import { appHeaders } from "@/lib/app-variant";
 import { SESSION_ENDED_KEY, jwtSubject } from "@/lib/location-queue-core";
 import { PENDING_OFFLINE_KEY } from "@/lib/pending-offline-core";
+import { SOS_STATE_KEY } from "@/lib/sos-core";
 import { WRONG_SERVICE_APP_CODE, WrongServiceAppError } from "@/lib/wrong-app";
 
 /**
@@ -153,8 +154,11 @@ export async function clearSession(reason: SessionEndReason = "signed-out"): Pro
     const { clearLocationQueue } = await import("@/lib/location-queue");
     await clearLocationQueue();
     // A go-offline still waiting to be sent belongs to this account too; the
-    // server's logout takes the driver out of the pool anyway.
-    await AsyncStorage.multiRemove([PENDING_OFFLINE_KEY, SESSION_ENDED_KEY]);
+    // server's logout takes the driver out of the pool anyway. The SOS
+    // outbox too (Task 44): a deliberate sign-out leaves it to the office.
+    // An involuntary sign-out ("expired") keeps it (rule 18), and its owner
+    // tag keeps another account from ever sending it.
+    await AsyncStorage.multiRemove([PENDING_OFFLINE_KEY, SESSION_ENDED_KEY, SOS_STATE_KEY]);
   } else {
     // Keep what was queued (rule 18), but queue nothing captured from now
     // on: keeping data is not a licence to record without a session. The

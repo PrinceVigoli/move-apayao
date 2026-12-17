@@ -19,6 +19,8 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { RouteMap } from "@/components/RouteMap";
 import { LocationSettingsChip } from "@/components/LocationSettingsChip";
+import { SosButton } from "@/components/SosButton";
+import { useSos } from "@/contexts/SosContext";
 import { Feather } from "@expo/vector-icons";
 import {
   useGetTrip,
@@ -80,6 +82,8 @@ export default function DriverTripScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const colors = useColors();
+  // Task 44: "Emergency" opens the SOS flow (Part 17).
+  const sos = useSos();
   const queryClient = useQueryClient();
   const { location, applyServerOffline } = useDriverStatus();
 
@@ -535,6 +539,11 @@ export default function DriverTripScreen() {
         <Feather name="arrow-left" size={22} color={colors.foreground} />
       </Pressable>
 
+      {/* Task 44: the hold-to-send SOS, on the map beside the back button
+          (the recenter button is on the right; the top banners take no
+          touches), so it never covers the sheet's actions. */}
+      <SosButton style={{ position: "absolute", left: 16 + 44 + 12, top: insets.top + 8 }} />
+
       <ScrollView
         style={[styles.sheet, { backgroundColor: colors.card }]}
         contentContainerStyle={{
@@ -893,16 +902,10 @@ export default function DriverTripScreen() {
             <Button
               title="Emergency"
               variant="destructive"
-              onPress={() =>
-                Alert.alert(
-                  "Emergency assistance",
-                  "Call the national emergency hotline now?",
-                  [
-                    { text: "Cancel", style: "cancel" },
-                    { text: "Call 911", style: "destructive", onPress: () => Linking.openURL("tel:911") },
-                  ],
-                )
-              }
+              // Part 17: the same SOS flow (hold to alert the office, or
+              // Call 911); with an SOS open, its screen.
+              onPress={sos.open}
+              accessibilityHint="Opens the SOS screen: hold to alert the MOVE office, or call 911"
               icon={<Feather name="alert-triangle" size={17} color="#fff" />}
               style={{ marginTop: 9 }}
             />

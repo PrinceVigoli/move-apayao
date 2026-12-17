@@ -27,6 +27,7 @@ import {
   type ShiftCheck,
 } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/Button";
+import { SosButton } from "@/components/SosButton";
 import { useColors } from "@/hooks/useColors";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
@@ -485,6 +486,8 @@ export default function ShiftCheckScreen() {
   return (
     <View style={[styles.page, { backgroundColor: colors.background, paddingTop: insets.top + 8 }]}>
       <View style={styles.header}>
+        {/* Task 44: SOS stays reachable on the pre-shift check (Part 17). */}
+        <SosButton />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={SHIFT_CHECK_CLOSE}
@@ -515,7 +518,7 @@ export default function ShiftCheckScreen() {
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
-  header: { flexDirection: "row", justifyContent: "flex-end", paddingHorizontal: 12 },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 12 },
   closeButton: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   title: { fontFamily: "Inter_700Bold", fontSize: 26 },
   groupLabel: { fontFamily: "Inter_600SemiBold", fontSize: 13, letterSpacing: 0.4, textTransform: "uppercase" },

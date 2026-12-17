@@ -1,0 +1,307 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { AccessibilityInfo, AppState } from "react-native";
+import * as Location from "expo-location";
+import * as Haptics from "expo-haptics";
+import { useQuery } from "@tanstack/react-query";
+import {
+  getGetMyActiveSosQueryKey,
+  getGetProfileQueryKey,
+  getMyActiveSos,
+  useGetProfile,
+} from "@workspace/api-client-react";
+import { useAuth } from "@/contexts/AuthContext";
+import { useIsOffline } from "@/lib/network";
+import { isWrongAppError } from "@/lib/wrong-app";
+import { setSosLocationReason } from "@/lib/location-task";
+import { uuidV4 } from "@/lib/trike-home";
+import {
+  applyPoll,
+  drainSos,
+  forgetSos,
+  readSos,
+  requestCancel,
+  storeNewSos,
+  subscribeSos,
+} from "@/lib/sos-outbox";
+import {
+  SOS_ACTIVE_POLL_MS,
+  SOS_SENT_BODY,
+  SOS_SENT_TITLE,
+  SOS_TICK_MS,
+  sosIsActive,
+  supportPhoneFrom,
+  type SosFix,
+  type SosLocalState,
+} from "@/lib/sos-core";
+
+/** The office number from the build env (Part 17); null hides its buttons. */
+export const SUPPORT_PHONE = supportPhoneFrom(process.env.EXPO_PUBLIC_SUPPORT_PHONE);
+
+const FRESH_FIX_TIMEOUT_MS = 10_000;
+
+interface SosValue {
+  /** The stored SOS of the signed-in driver, or null. */
+  sos: SosLocalState | null;
+  /** An SOS is sending or open (defers gates, keeps location on). */
+  active: boolean;
+  /** The full-screen SOS layer is showing. */
+  visible: boolean;
+  /** The SOS was raised or confirmed by the server this app session (rule 16). */
+  confirmedThisSession: boolean;
+  deviceOffline: boolean;
+  driverName: string | null;
+  plate: string | null;
+  /** Shows the SOS layer: the open SOS, or the hold button (trip "Emergency"). */
+  open: () => void;
+  /** Hides the layer; an open SOS keeps running (rule 13: never strand work). */
+  hide: () => void;
+  /** The 3 s hold completed. Single flight: one hold, one SOS. */
+  trigger: () => Promise<void>;
+  /** "I'm safe" was confirmed. Stored, then sent (retried) by the outbox. */
+  cancel: () => Promise<void>;
+  /** Forgets a refused SOS (403) after the driver read the message. */
+  dismissRefused: () => Promise<void>;
+}
+
+const SosContext = createContext<SosValue | undefined>(undefined);
+
+async function foregroundAllowed(): Promise<boolean> {
+  const perm = await Location.getForegroundPermissionsAsync().catch(() => null);
+  return perm?.status === "granted";
+}
+
+function toFix(pos: Location.LocationObject | null): SosFix | null {
+  if (!pos) return null;
+  const { latitude, longitude, accuracy } = pos.coords;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  return {
+    lat: latitude,
+    lon: longitude,
+    accuracyM: typeof accuracy === "number" && Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null,
+    capturedAt: pos.timestamp,
+  };
+}
+
+/** A fix without waiting: the last known one, at most a minute old. */
+async function quickFix(): Promise<SosFix | null> {
+  if (!(await foregroundAllowed())) return null;
+  return toFix(await Location.getLastKnownPositionAsync({ maxAge: 60_000 }).catch(() => null));
+}
+
+/**
+ * A fresh fix for a due send. One-off reads, never a watch, so no second
+ * watcher runs beside the shift's (the background task covers the rest).
+ * Location off sends nothing: the raise then goes without a position.
+ */
+async function freshFix(): Promise<SosFix | null> {
+  if (!(await foregroundAllowed())) return null;
+  const recent = await Location.getLastKnownPositionAsync({ maxAge: 20_000 }).catch(() => null);
+  if (recent) return toFix(recent);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), FRESH_FIX_TIMEOUT_MS);
+  });
+  const pos = await Promise.race([
+    Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }).catch(() => null),
+    timeout,
+  ]);
+  clearTimeout(timer);
+  return toFix(pos);
+}
+
+/**
+ * Owns the driver SOS (Part 17) for the whole app: the stored record, the
+ * outbox timer, the active-SOS poll, the background-location reason and the
+ * full-screen layer's visibility. Mount inside AuthProvider, above
+ * DriverGateProvider (gates read `active`). No gate, shift or app check
+ * applies to it (C16).
+ */
+export function SosProvider({ children }: { children: React.ReactNode }) {
+  const { user, isAuthenticated } = useAuth();
+  const ownerId = isAuthenticated ? (user?.id ?? null) : null;
+  const deviceOffline = useIsOffline();
+  const [sos, setSos] = useState<SosLocalState | null>(null);
+  const [visible, setVisible] = useState(false);
+  const [confirmedThisSession, setConfirmed] = useState(false);
+  const triggering = useRef(false);
+  const ownerRef = useRef(ownerId);
+  ownerRef.current = ownerId;
+
+  // The stored SOS of this driver, at app start and at every sign-in.
+  // Reopening the app with an SOS stored returns to the SOS screen.
+  useEffect(() => {
+    setSos(null);
+    setConfirmed(false);
+    setVisible(false);
+    if (!ownerId) return;
+    let live = true;
+    void readSos().then((stored) => {
+      if (!live || ownerRef.current !== ownerId) return;
+      setSos(stored);
+      if (stored) setVisible(true);
+      // Restored from storage: send what is due at once (B6, app start).
+      if (stored) void drainSos(freshFix);
+    });
+    return () => {
+      live = false;
+    };
+  }, [ownerId]);
+
+  // Every change the outbox makes in this runtime.
+  useEffect(
+    () =>
+      subscribeSos((state, event) => {
+        if (state && state.ownerId !== ownerRef.current) return;
+        setSos(state);
+        if (event === "accepted") {
+          setConfirmed(true);
+          setVisible(true);
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+          AccessibilityInfo.announceForAccessibility(`${SOS_SENT_TITLE}. ${SOS_SENT_BODY}`);
+        } else if (event === "updated") {
+          setConfirmed(true);
+        } else if (event === "closed") {
+          setVisible(false);
+          AccessibilityInfo.announceForAccessibility("Your SOS is closed.");
+        }
+      }),
+    [],
+  );
+
+  const active = sosIsActive(sos);
+
+  // Rule 15: the background task runs while the SOS is open, on shift or not.
+  useEffect(() => {
+    setSosLocationReason(active).catch((e: unknown) =>
+      console.warn("[sos] background location:", e instanceof Error ? e.message : e),
+    );
+  }, [active]);
+  useEffect(() => () => void setSosLocationReason(false).catch(() => undefined), []);
+
+  // The outbox timer while the app runs: raise every 15 s until accepted,
+  // a location every 30 s, the cancel. Each send decides its own cadence,
+  // shared with the background task through the stored record.
+  useEffect(() => {
+    if (!active || !ownerId) return;
+    void drainSos(freshFix);
+    const timer = setInterval(() => void drainSos(freshFix), SOS_TICK_MS);
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "active") void drainSos(freshFix);
+    });
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [active, ownerId]);
+  // Signal is back: send now instead of at the next tick.
+  useEffect(() => {
+    if (active && !deviceOffline) void drainSos(freshFix);
+  }, [active, deviceOffline]);
+
+  // GET /drivers/me/sos/active: once per session (restores an SOS this phone
+  // lost), then every 30 s while one is open, to learn the office resolved
+  // it. Never persisted (rule 16). `requestedAt` orders it against the raise.
+  const poll = useQuery({
+    queryKey: [...getGetMyActiveSosQueryKey(), ownerId],
+    queryFn: async ({ signal }) => {
+      const requestedAt = Date.now();
+      const res = await getMyActiveSos({ signal });
+      return { sos: res.sos, requestedAt };
+    },
+    enabled: !!ownerId,
+    refetchInterval: active ? SOS_ACTIVE_POLL_MS : false,
+    staleTime: 0,
+    retry: false,
+  });
+  const pollData = poll.data;
+  useEffect(() => {
+    if (!pollData || !ownerId) return;
+    void applyPoll(ownerId, pollData, Date.now()).then((applied) => {
+      // The server confirmed this SOS open during this session.
+      if (applied.state?.phase === "open" && pollData.sos && applied.state.sosId === pollData.sos.id) {
+        if (ownerRef.current === ownerId) setConfirmed(true);
+      }
+    });
+  }, [pollData, ownerId]);
+
+  // The driver's name and plate for the SMS text (display only).
+  // Same options as the gate's profile query, so a wrong-app 403 is not retried.
+  const profile = useGetProfile({
+    query: {
+      queryKey: getGetProfileQueryKey(),
+      enabled: isAuthenticated,
+      retry: (count, err) => !isWrongAppError(err) && count < 3,
+    },
+  });
+  const driverName = profile.data?.user.fullName ?? user?.fullName ?? null;
+  const plate = profile.data?.driverProfile?.plateNumber ?? null;
+
+  const trigger = useCallback(async () => {
+    const owner = ownerRef.current;
+    if (!owner || triggering.current) return;
+    triggering.current = true;
+    try {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => undefined);
+      setVisible(true);
+      // A fresh request id per deliberate trigger (A8); a stored SOS is kept.
+      const fix = await quickFix().catch(() => null);
+      const stored = await storeNewSos({ ownerId: owner, requestId: uuidV4(), fix, now: Date.now() });
+      setSos(stored);
+      setConfirmed(true);
+      AccessibilityInfo.announceForAccessibility("Sending SOS.");
+      void drainSos(freshFix);
+    } finally {
+      triggering.current = false;
+    }
+  }, []);
+
+  const cancelling = useRef(false);
+  const cancel = useCallback(async () => {
+    const owner = ownerRef.current;
+    if (!owner || cancelling.current) return;
+    cancelling.current = true;
+    try {
+      const next = await requestCancel(owner, Date.now());
+      setSos(next);
+      void drainSos();
+    } finally {
+      cancelling.current = false;
+    }
+  }, []);
+
+  const dismissRefused = useCallback(async () => {
+    const owner = ownerRef.current;
+    if (!owner) return;
+    await forgetSos(owner);
+    setVisible(false);
+  }, []);
+
+  const open = useCallback(() => setVisible(true), []);
+  const hide = useCallback(() => setVisible(false), []);
+
+  const value = useMemo<SosValue>(
+    () => ({
+      sos,
+      active,
+      visible: visible && !!ownerId,
+      confirmedThisSession,
+      deviceOffline,
+      driverName,
+      plate,
+      open,
+      hide,
+      trigger,
+      cancel,
+      dismissRefused,
+    }),
+    [sos, active, visible, ownerId, confirmedThisSession, deviceOffline, driverName, plate, open, hide, trigger, cancel, dismissRefused],
+  );
+
+  return <SosContext.Provider value={value}>{children}</SosContext.Provider>;
+}
+
+export function useSos(): SosValue {
+  const ctx = useContext(SosContext);
+  if (!ctx) throw new Error("useSos must be used within SosProvider");
+  return ctx;
+}

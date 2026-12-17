@@ -102,6 +102,17 @@ export function deriveActiveWork(input: {
   return activeWorkFrom({ runs: lists.flatMap((l) => l ?? []) });
 }
 
+/**
+ * Adds an open SOS (Task 44) to the active work. The SOS comes from the
+ * device's own SOS record, so it is known even while the trip and run lists
+ * are not: an open SOS is active work for certain, and every gate but
+ * wrong_app defers to a banner (B1). Trip and run stay false until fetched.
+ */
+export function withSosWork(work: DriverActiveWork | "unknown", sosOpen: boolean): DriverActiveWork | "unknown" {
+  if (!sosOpen) return work;
+  return work === "unknown" ? { ...NO_ACTIVE_WORK, sos: true } : { ...work, sos: true };
+}
+
 export function hasActiveWork(work: DriverActiveWork | "unknown"): boolean {
   if (work === "unknown") return false;
   return work.trip || work.run || work.walkUp || work.sos;

@@ -22,6 +22,7 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { useDriverGate } from "@/contexts/DriverGateContext";
 import {
+  SHIFT_ONLINE_KEY,
   lastBackgroundFixAtMs,
   setPreciseLocation,
   startBackgroundLocation,
@@ -80,7 +81,6 @@ interface DriverStatusValue {
 const DriverStatusContext = createContext<DriverStatusValue | undefined>(
   undefined,
 );
-const SHIFT_ONLINE_KEY = "moveapayao.driverShiftOnline";
 
 /**
  * Owns the driver's online/offline state and, while online, continuously

@@ -22,6 +22,9 @@ import { MunicipalityGate } from "@/components/MunicipalityGate";
 import { NO_CONSENT, type ConsentChoices } from "@/components/ConsentBlock";
 import { DeferredGateBanner } from "@/components/DeferredGateBanner";
 import { LocationGate } from "@/components/LocationGate";
+import { SosButton } from "@/components/SosButton";
+import { SosScreen } from "@/components/SosScreen";
+import { SosProvider } from "@/contexts/SosContext";
 import { deferredBannerGate } from "@/lib/location-gate";
 import { DriverGateProvider, useDriverGate } from "@/contexts/DriverGateContext";
 import { API_BASE_URL } from "@/lib/api-config";
@@ -161,31 +164,49 @@ function RootLayoutNav() {
 
   // One gate at a time, in the order fixed by lib/driver-gates.ts. A gate
   // deferred by active work shows as a banner over the normal screens.
+  // Task 44 (C16): every gate carries the SOS button, and the SOS layer sits
+  // above gates and screens alike.
   if (isAuthenticated && gate.gate && !gate.deferred) {
+    const sos = <SosButton style={{ alignSelf: "center", marginBottom: 16 }} />;
+    let gateScreen: React.ReactNode = null;
     switch (gate.gate) {
       case "wrong_app":
-        return <WrongAppGate onSignOut={() => void signOut()} />;
+        gateScreen = <WrongAppGate onSignOut={() => void signOut()} sos={sos} />;
+        break;
       case "reconsent":
-        return (
+        gateScreen = (
           <ReconsentGate
             showAge={gate.reconsentNeedsAge}
             consent={consent}
             onConsentChange={setConsent}
             onSignOut={() => void signOut()}
+            sos={sos}
           />
         );
+        break;
       case "municipality":
-        return <MunicipalityGate onSignOut={() => void signOut()} />;
+        gateScreen = <MunicipalityGate onSignOut={() => void signOut()} sos={sos} />;
+        break;
       case "location":
-        return (
+        gateScreen = (
           <LocationGate
             state={gate.locationState ?? "no_permission"}
             onTryAgain={() => gate.recheckLocation({ ask: true })}
             onSignOut={signOut}
+            sos={sos}
           />
         );
+        break;
       default:
         break;
+    }
+    if (gateScreen) {
+      return (
+        <View style={{ flex: 1 }}>
+          {gateScreen}
+          <SosScreen />
+        </View>
+      );
     }
   }
   const bannerGate = deferredBannerGate({
@@ -217,6 +238,7 @@ function RootLayoutNav() {
         belowOfflineBanner={showBanner}
       />
     )}
+    {isAuthenticated && <SosScreen />}
     </View>
     </FixedLoopLiveProvider>
   );
@@ -257,11 +279,13 @@ export default function RootLayout() {
           <GestureHandlerRootView style={{ flex: 1 }}>
             <KeyboardProvider>
               <AuthProvider>
-                <DriverGateProvider>
-                  <DriverStatusProvider>
-                    <RootLayoutNav />
-                  </DriverStatusProvider>
-                </DriverGateProvider>
+                <SosProvider>
+                  <DriverGateProvider>
+                    <DriverStatusProvider>
+                      <RootLayoutNav />
+                    </DriverStatusProvider>
+                  </DriverGateProvider>
+                </SosProvider>
               </AuthProvider>
             </KeyboardProvider>
           </GestureHandlerRootView>

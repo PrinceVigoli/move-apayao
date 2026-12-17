@@ -52,6 +52,7 @@ import { openShiftCheck } from "@/lib/shift-check-nav";
 import { reservationCancelNote } from "@/lib/cancel-reasons";
 import { FixedLoopPlacePicker } from "./FixedLoopPlacePicker";
 import { PassengerPickupMap } from "./PassengerPickupMap";
+import { SosButton } from "./SosButton";
 
 /** Runs opened the pre-shift check for this user and Manila day (once per app session). */
 let runsCheckPromptedKey: string | null = null;
@@ -352,6 +353,8 @@ export default function FixedLoopOperatorPanel({
         >
           MOVE <Text style={{ fontFamily: "Inter_400Regular" }}>Driver</Text>
         </Text>
+        {/* Task 44: hold-to-send SOS on the Runs screen (Part 17). */}
+        <SosButton style={{ marginLeft: "auto" }} />
         <View
           style={{
             width: 44,

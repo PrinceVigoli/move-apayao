@@ -12,6 +12,7 @@ import {
   Platform,
 } from "react-native";
 import { LocationSettingsChip } from "@/components/LocationSettingsChip";
+import { SosButton } from "@/components/SosButton";
 import { driverTabBarHeight } from "@/lib/tab-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -68,11 +69,12 @@ function DriveContent() {
   // Only the E-Jeep build ever calls the operator endpoints.
   const assignment = useListFixedLoopOperatorRuns({ date: getManilaDate() }, { query: { queryKey: getListFixedLoopOperatorRunsQueryKey({ date: getManilaDate() }), enabled: isEjeep && profile.data?.user.role === "driver", refetchInterval: useFixedLoopPoll(15_000) } });
   if (!isEjeep) return <OnDemandDriveScreen />;
-  if (profile.isLoading || assignment.isLoading) return <View style={{ flex: 1, justifyContent: "center", backgroundColor: colors.background }}><ActivityIndicator color={colors.primary} /></View>;
-  if (profile.isError || assignment.isError) return <View style={{ flex: 1, justifyContent: "center", padding: 24, gap: 16, backgroundColor: colors.background }}><Text style={{ color: colors.foreground }}>Could not load your service assignment.</Text><Button title="Retry" onPress={() => { profile.refetch(); assignment.refetch(); }} /></View>;
+  // Task 44: the SOS button stays reachable in every Runs state (Part 17).
+  if (profile.isLoading || assignment.isLoading) return <View style={{ flex: 1, justifyContent: "center", gap: 24, backgroundColor: colors.background }}><SosButton style={{ alignSelf: "center" }} /><ActivityIndicator color={colors.primary} /></View>;
+  if (profile.isError || assignment.isError) return <View style={{ flex: 1, justifyContent: "center", padding: 24, gap: 16, backgroundColor: colors.background }}><SosButton style={{ alignSelf: "center" }} /><Text style={{ color: colors.foreground }}>Could not load your service assignment.</Text><Button title="Retry" onPress={() => { profile.refetch(); assignment.refetch(); }} /></View>;
   const service = assignment.data?.service;
   // Always the operator view; the panel needs a service, so an unassigned driver gets a notice.
-  if (!service) return <View style={{ flex: 1, justifyContent: "center", padding: 24, gap: 12, backgroundColor: colors.background }}><Text style={{ color: colors.foreground, fontFamily: "Inter_700Bold", fontSize: 18, textAlign: "center" }}>No service assigned yet</Text><Text style={{ color: colors.mutedForeground, textAlign: "center" }}>An administrator has not assigned you to an e-jeep service. Pull to refresh or check back soon.</Text><Button title="Refresh" variant="outline" onPress={() => { assignment.refetch(); }} /></View>;
+  if (!service) return <View style={{ flex: 1, justifyContent: "center", padding: 24, gap: 12, backgroundColor: colors.background }}><SosButton style={{ alignSelf: "center", marginBottom: 12 }} /><Text style={{ color: colors.foreground, fontFamily: "Inter_700Bold", fontSize: 18, textAlign: "center" }}>No service assigned yet</Text><Text style={{ color: colors.mutedForeground, textAlign: "center" }}>An administrator has not assigned you to an e-jeep service. Pull to refresh or check back soon.</Text><Button title="Refresh" variant="outline" onPress={() => { assignment.refetch(); }} /></View>;
   return <FixedLoopOperatorPanel service={service} />;
 }
 
@@ -186,9 +188,13 @@ function OnDemandDriveScreen() {
               </View>
             </View>
           </View>
-          <Pressable style={[styles.bell, { backgroundColor: colors.card }]}>
-            <Feather name="bell" size={20} color={colors.foreground} />
-          </Pressable>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            {/* Task 44: hold-to-send SOS (Part 17). */}
+            <SosButton />
+            <Pressable style={[styles.bell, { backgroundColor: colors.card }]}>
+              <Feather name="bell" size={20} color={colors.foreground} />
+            </Pressable>
+          </View>
         </View>
         <View style={styles.metrics}>
           <View

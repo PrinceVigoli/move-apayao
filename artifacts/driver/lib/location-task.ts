@@ -8,12 +8,32 @@ import { toQueuePoint, type QueuedPoint } from "@/lib/location-queue-core";
 import {
   locationModeFor,
   locationOptionsFor,
+  locationTaskShouldRun,
   needsLocationRestart,
   type LocationCadence,
   type LocationMode,
+  type LocationReason,
 } from "@/lib/location-mode";
 import { navigationNotice, noticeRestartWanted, type NavLeg } from "@/lib/navigation";
+import { drainSos, readSos } from "@/lib/sos-outbox";
+import { sosIsActive, type SosFix } from "@/lib/sos-core";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState } from "react-native";
+
+/** "1" while the driver's shift is on (owned by DriverStatusContext). */
+export const SHIFT_ONLINE_KEY = "moveapayao.driverShiftOnline";
+
+function sosFixFrom(loc: Location.LocationObject | undefined): SosFix | null {
+  if (!loc) return null;
+  const { latitude, longitude, accuracy } = loc.coords;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  return {
+    lat: latitude,
+    lon: longitude,
+    accuracyM: typeof accuracy === "number" && Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null,
+    capturedAt: Number.isFinite(loc.timestamp) ? loc.timestamp : Date.now(),
+  };
+}
 
 /**
  * Background location task for the driver app.
@@ -76,9 +96,22 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
     // means no recording: stop the updates instead of queueing. Checked from
     // storage only, so it works with no signal.
     if (!(await loadSessionIfStored())) {
-      await stopBackgroundLocation();
+      await stopAllBackgroundLocation();
       return;
     }
+
+    // Task 44 (B6): an open SOS is served first on every tick: the raise is
+    // retried with its request id, and a location goes to the SOS endpoint
+    // every 30 s (the outbox decides what is due). Works in the headless
+    // runtime too, after the OS killed the app.
+    const sosOpen = sosIsActive(await readSos().catch(() => null));
+    if (sosOpen) {
+      const fix = sosFixFrom(locations[locations.length - 1]);
+      await drainSos(async () => fix);
+    }
+    // Running only for the SOS (driver offline): no dispatch pings and no
+    // trip points (C16: SOS location goes to the SOS endpoint only).
+    if (sosOpen && (await AsyncStorage.getItem(SHIFT_ONLINE_KEY).catch(() => null)) !== "1") return;
 
     // Queue EVERY fix before any network call, so a failed send (no signal)
     // loses nothing. Invalid fixes are skipped: one bad point would make the
@@ -98,7 +131,7 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
       // The refresh was refused (401): the session is gone, so stop
       // recording. Points already queued stay (rule 18), and the queue drops
       // anything captured after the sign-out. Offline: keep going.
-      if (!hasSession()) await stopBackgroundLocation();
+      if (!hasSession()) await stopAllBackgroundLocation();
       return;
     }
 
@@ -235,10 +268,20 @@ function listenForForeground(): void {
 }
 listenForForeground();
 
-/**
- * Starts background location updates. Safe to call when already started.
- */
-export function startBackgroundLocation(): Promise<void> {
+// Rule 15 (review B6): why the task runs in this JS runtime. It stops only
+// when no reason is left, so going offline (or a gate) never cuts an open
+// SOS trail, and closing the SOS never ends an online shift.
+const reasons = new Set<LocationReason>();
+
+function shouldRun(): boolean {
+  return locationTaskShouldRun({
+    shift: reasons.has("shift"),
+    activeWork: reasons.has("activeWork"),
+    sos: reasons.has("sos"),
+  });
+}
+
+function startIfStopped(): Promise<void> {
   return serialised(async () => {
     const alreadyRunning = await Location.hasStartedLocationUpdatesAsync(
       BACKGROUND_LOCATION_TASK,
@@ -248,16 +291,61 @@ export function startBackgroundLocation(): Promise<void> {
   });
 }
 
+function stopUnlessNeeded(): Promise<void> {
+  return serialised(async () => {
+    if (shouldRun()) return;
+    const running = await Location.hasStartedLocationUpdatesAsync(
+      BACKGROUND_LOCATION_TASK,
+    ).catch(() => false);
+    if (running) {
+      await Location.stopLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
+    }
+    startedMode = null;
+  });
+}
+
+/**
+ * Starts background location updates for the driver's shift (the "shift"
+ * reason). Safe to call when already started.
+ */
+export function startBackgroundLocation(): Promise<void> {
+  reasons.add("shift");
+  return startIfStopped();
+}
+
+/**
+ * Task 44: keeps the task running while an SOS is open, even off shift, so
+ * the SOS trail continues in the background. Needs the "Always" location
+ * permission; without it the SOS screen's own timer sends while the app is
+ * open. Never stops a task another reason needs.
+ */
+export async function setSosLocationReason(on: boolean): Promise<void> {
+  if (!on) {
+    if (!reasons.delete("sos")) return;
+    return stopUnlessNeeded();
+  }
+  if (reasons.has("sos")) return;
+  reasons.add("sos");
+  const bg = await Location.getBackgroundPermissionsAsync().catch(() => null);
+  if (bg?.status !== "granted") return;
+  await startIfStopped();
+}
+
 async function startUpdates(): Promise<void> {
   const mode = locationModeFor({ cadence, precise });
   const options = locationOptionsFor(mode);
   const leg = navigationLeg;
   const notice = leg
     ? navigationNotice(leg)
-    : {
-        title: "MOVE Apayao Driver — Online",
-        body: "Sharing your location so passengers can find you.",
-      };
+    : reasons.has("sos") && !reasons.has("shift")
+      ? {
+          title: "MOVE SOS active",
+          body: "Sharing your location with the MOVE Apayao office.",
+        }
+      : {
+          title: "MOVE Apayao Driver — Online",
+          body: "Sharing your location so passengers can find you.",
+        };
   await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK, {
     accuracy:
       options.accuracy === "bestForNavigation"
@@ -286,9 +374,20 @@ async function startUpdates(): Promise<void> {
 }
 
 /**
- * Stops background location updates. Safe to call when not running.
+ * Drops the shift reason: stops background location updates unless an open
+ * SOS still needs them (rule 15). Safe to call when not running.
  */
 export function stopBackgroundLocation(): Promise<void> {
+  reasons.delete("shift");
+  return stopUnlessNeeded();
+}
+
+/**
+ * Stops the updates whatever the reasons: the session is gone, so nothing
+ * can be sent (the headless task with no stored session).
+ */
+export function stopAllBackgroundLocation(): Promise<void> {
+  reasons.clear();
   return serialised(async () => {
     const running = await Location.hasStartedLocationUpdatesAsync(
       BACKGROUND_LOCATION_TASK,
