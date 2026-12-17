@@ -6,7 +6,9 @@
  * four admin routes (`GET /admin/drivers/applications`, `GET
  * /admin/drivers/live` with null positions, `GET /admin/drivers/:id` and
  * `PATCH /admin/drivers/:id/approval`) plus, since Task 38, `GET
- * /admin/shift-checks`; every other admin route returns 403. So the municipal
+ * /admin/shift-checks` and, since Task 46, `GET /admin/drivers/:id/earnings`
+ * and `/work-summary` (the driver detail's Earnings tab, no new page, so no
+ * matrix change); every other admin route returns 403. So the municipal
  * admin sees only the Drivers page, the driver detail page and the Shift
  * checks page, which those routes back. The Fleet Map is hidden because positions
  * are null for that role.

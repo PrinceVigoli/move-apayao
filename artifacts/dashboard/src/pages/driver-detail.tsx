@@ -19,6 +19,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { DriverEarningsTab } from "@/components/driver-earnings-tab"
 import { DriverApprovalDialog, type ApprovalRequest } from "@/components/driver-approval-dialog"
 import { DriverMunicipalityDialog, type MunicipalityTarget } from "@/components/driver-municipality-dialog"
 import { useAuth } from "@/lib/auth-context"
@@ -207,6 +209,15 @@ export default function DriverDetail() {
         </div>
       </div>
 
+      <Tabs defaultValue="overview" className="space-y-6">
+        <TabsList aria-label="Driver sections">
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="earnings">{driver.serviceClass === "ejeep" ? "Work summary" : "Earnings"}</TabsTrigger>
+        </TabsList>
+        <TabsContent value="earnings" className="mt-0">
+          <DriverEarningsTab driverId={driver.userId} serviceClass={driver.serviceClass} />
+        </TabsContent>
+        <TabsContent value="overview" className="mt-0 space-y-6">
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader className="border-b py-4">
@@ -309,6 +320,8 @@ export default function DriverDetail() {
           )}
         </CardContent>
       </Card>
+        </TabsContent>
+      </Tabs>
 
       <DriverApprovalDialog request={approval} onClose={closeApproval} returnFocusRef={returnFocusRef} />
       {provincial && (
