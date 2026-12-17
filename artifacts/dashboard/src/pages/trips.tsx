@@ -23,13 +23,16 @@ import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { MapPin, Search } from "lucide-react"
+import { MapPin, MessageSquare, Search } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { TripChatDialog } from "@/components/trip-chat-panel"
 import { Input } from "@/components/ui/input"
 import type { Trip } from "@workspace/api-client-react"
 
 export default function Trips() {
   const [statusFilter, setStatusFilter] = useState<string>("all")
-  
+  const [chatTripId, setChatTripId] = useState<number | null>(null)
+
   const [cancelledBy, setCancelledBy] = useState<string>("all")
   const [reasonFilter, setReasonFilter] = useState<string>("all")
 
@@ -168,6 +171,7 @@ export default function Trips() {
                 <TableHead>Fare / Dist</TableHead>
                 <TableHead>{serverFiltered ? "Cancellation" : "Rating / Cancellation"}</TableHead>
                 <TableHead>Time</TableHead>
+                <TableHead>Chat</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -184,13 +188,13 @@ export default function Trips() {
                 ))
               ) : isError ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="h-32 text-center text-destructive">
+                  <TableCell colSpan={7} className="h-32 text-center text-destructive">
                     Trips could not be loaded. Check the API connection and try again.
                   </TableCell>
                 </TableRow>
               ) : filteredTrips.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="h-32 text-center text-muted-foreground">
+                  <TableCell colSpan={7} className="h-32 text-center text-muted-foreground">
                     No trips found matching your filters.
                   </TableCell>
                 </TableRow>
@@ -264,6 +268,17 @@ export default function Trips() {
                     <TableCell className="text-sm whitespace-nowrap text-muted-foreground">
                       {formatDate(trip.createdAt)}
                     </TableCell>
+                    <TableCell>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setChatTripId(trip.id)}
+                        aria-label={`Open chat transcript for trip ${trip.id}`}
+                      >
+                        <MessageSquare className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                        Chat
+                      </Button>
+                    </TableCell>
                   </TableRow>
                 ))
               )}
@@ -271,6 +286,11 @@ export default function Trips() {
           </Table>
         </CardContent>
       </Card>
+      <TripChatDialog
+        tripId={chatTripId}
+        open={chatTripId !== null}
+        onOpenChange={(open) => { if (!open) setChatTripId(null) }}
+      />
     </div>
   )
 }

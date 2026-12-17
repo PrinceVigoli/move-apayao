@@ -1,0 +1,193 @@
+import { useState } from "react"
+import { useGetAdminTripChat, getGetAdminTripChatQueryKey } from "@workspace/api-client-react"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import { Skeleton } from "@/components/ui/skeleton"
+import { AlertTriangle, MapPin, MessageSquare, RefreshCw } from "lucide-react"
+import {
+  CHAT_ERROR_TEXT,
+  ERASE_PENDING_NOTE,
+  ROLE_LABEL,
+  buildTranscriptItems,
+  chatErrorKind,
+  describeMessage,
+  formatChatTime,
+  messageAriaLabel,
+} from "@/lib/trip-chat"
+
+/**
+ * Read-only transcript of one trip's chat. Every fetch writes an audit row
+ * (`trip_chat.viewed`) on the server, so nothing here fetches until the admin
+ * clicks "View chat transcript", and the query is never refetched on focus,
+ * mount, reconnect or a timer. Only the Refresh button fetches again.
+ */
+function TranscriptBody({ tripId }: { tripId: number }) {
+  const [requested, setRequested] = useState(false)
+  const { data, error, isLoading, isFetching, refetch } = useGetAdminTripChat(tripId, {
+    query: {
+      queryKey: getGetAdminTripChatQueryKey(tripId),
+      enabled: requested,
+      staleTime: Infinity,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      refetchOnMount: false,
+      refetchInterval: false,
+      retry: false,
+    },
+  })
+
+  if (!requested && !data) {
+    return (
+      <div className="space-y-3 rounded-md border bg-muted/30 p-4">
+        <p className="text-sm text-muted-foreground">
+          Opening the transcript is logged. MOVE Apayao records that you viewed this trip's chat (who and when, not the
+          messages). You cannot send messages from here.
+        </p>
+        <Button onClick={() => setRequested(true)}>
+          <MessageSquare className="mr-2 h-4 w-4" aria-hidden="true" />
+          View chat transcript
+        </Button>
+      </div>
+    )
+  }
+
+  if (isLoading) {
+    return (
+      <div className="space-y-3" role="status" aria-live="polite" aria-label="Loading chat transcript">
+        <Skeleton className="h-10 w-2/3" />
+        <Skeleton className="h-10 w-1/2 ml-auto" />
+        <Skeleton className="h-10 w-3/5" />
+      </div>
+    )
+  }
+
+  if (error && !data) {
+    const kind = chatErrorKind(error)
+    return (
+      <div role="alert" className="space-y-3 rounded-md border border-destructive/40 bg-destructive/5 p-4">
+        <p className="text-sm text-destructive">{CHAT_ERROR_TEXT[kind]}</p>
+        {kind === "error" ? (
+          <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching}>
+            <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />
+            Try again
+          </Button>
+        ) : null}
+      </div>
+    )
+  }
+
+  if (!data) return null
+
+  const items = buildTranscriptItems(data.messages)
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-muted-foreground">
+          This view is logged. Refreshing logs another view.
+        </p>
+        <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching}>
+          <RefreshCw className={`mr-2 h-4 w-4 ${isFetching ? "animate-spin" : ""}`} aria-hidden="true" />
+          Refresh transcript
+        </Button>
+      </div>
+      {error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {CHAT_ERROR_TEXT[chatErrorKind(error)]} Showing the last loaded transcript.
+        </p>
+      ) : null}
+      {items.length === 0 ? (
+        <p className="rounded-md border p-4 text-sm text-muted-foreground">No chat messages on this trip.</p>
+      ) : (
+        <ol aria-label={`Chat transcript for trip ${tripId}`} className="max-h-[55vh] space-y-2 overflow-y-auto pr-1">
+          {items.map((item) => {
+            if (item.type === "divider") {
+              return (
+                <li
+                  key={item.key}
+                  className="flex items-center gap-2 py-1 text-xs font-medium text-muted-foreground"
+                >
+                  <span className="h-px flex-1 bg-border" aria-hidden="true" />
+                  <span>{item.label}</span>
+                  <span className="h-px flex-1 bg-border" aria-hidden="true" />
+                </li>
+              )
+            }
+            const m = item.message
+            const content = describeMessage(m)
+            const reported = m.reportIncidentIds.length > 0
+            return (
+              <li
+                key={item.key}
+                aria-label={messageAriaLabel(m, content)}
+                className={`rounded-md border p-3 text-sm ${
+                  reported ? "border-destructive bg-destructive/5" : m.senderRole === "driver" ? "bg-muted/40" : ""
+                }`}
+              >
+                <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <span className="font-semibold text-foreground">{ROLE_LABEL[m.senderRole]}</span>
+                  <time dateTime={m.createdAt}>{formatChatTime(m.createdAt)}</time>
+                  {reported ? (
+                    <Badge variant="destructive" className="gap-1">
+                      <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                      Reported (incident {m.reportIncidentIds.map((id) => `#${id}`).join(", ")})
+                    </Badge>
+                  ) : null}
+                </div>
+                {content.type === "text" ? (
+                  <p className="whitespace-pre-wrap break-words">{content.text}</p>
+                ) : content.type === "quick_reply" ? (
+                  <p>
+                    <Badge variant="outline" className="mr-2">Quick reply</Badge>
+                    {content.label}
+                  </p>
+                ) : content.type === "location" ? (
+                  <p className="flex items-center gap-1.5">
+                    <MapPin className="h-4 w-4" aria-hidden="true" />
+                    <span className="font-mono">{content.coordinates}</span>
+                    <a
+                      href={content.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary underline underline-offset-2"
+                    >
+                      Open map<span className="sr-only"> (opens in a new tab)</span>
+                    </a>
+                  </p>
+                ) : (
+                  <p className="italic text-muted-foreground">{content.text}</p>
+                )}
+                {m.erasePending ? (
+                  <p className="mt-1.5 text-xs font-medium text-amber-700">{ERASE_PENDING_NOTE}</p>
+                ) : null}
+              </li>
+            )
+          })}
+        </ol>
+      )}
+    </div>
+  )
+}
+
+export function TripChatDialog({
+  tripId,
+  open,
+  onOpenChange,
+}: {
+  tripId: number | null
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  return (
+    <Dialog open={open && tripId !== null} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Trip #{tripId} chat transcript</DialogTitle>
+          <DialogDescription>Read-only. Times are shown in Manila time.</DialogDescription>
+        </DialogHeader>
+        {tripId !== null ? <TranscriptBody key={tripId} tripId={tripId} /> : null}
+      </DialogContent>
+    </Dialog>
+  )
+}
