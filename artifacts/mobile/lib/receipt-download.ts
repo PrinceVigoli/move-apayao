@@ -39,9 +39,10 @@ async function remove(uri: string): Promise<void> {
  *
  * The legacy `downloadAsync` is used on purpose: it reports the HTTP status
  * instead of throwing on a non-2xx answer, which the 429 and 409 messages
- * need. Anything left from an earlier share is removed first; a failed
- * download leaves nothing behind; the shared file is removed a couple of
- * minutes after the share sheet closes. Throws ReceiptShareError with the
+ * need. Each share gets its own folder; at the start only folders older than
+ * the delay are swept, a failed download removes just its own folder, and
+ * the shared file's folder is removed a couple of minutes after the share
+ * sheet closes. Throws ReceiptShareError with the
  * message to show; resolves when the share sheet was opened.
  */
 export async function downloadAndShareReceiptPdf(
