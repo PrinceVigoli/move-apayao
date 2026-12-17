@@ -9,6 +9,7 @@ import {
   pickDriverIdentity,
   receiptAccess,
   receiptFilename,
+  receiptSnapshotFields,
   receiptSummary,
   reservationReceiptNumber,
   shortDriverName,
@@ -212,6 +213,17 @@ test("driver identity: the snapshot wins over the current profile; null snapshot
   assert.deepEqual(pickDriverIdentity({ name: null, plate: null }, current), { name: "Renamed Driver", plate: "NEW 999" });
   assert.deepEqual(pickDriverIdentity({ name: "  ", plate: "ABC 123" }, current), { name: "Renamed Driver", plate: "ABC 123" });
   assert.deepEqual(pickDriverIdentity({ name: null }, null), { name: null, plate: null });
+});
+
+test("the snapshot writer stores the short name, never the full one, and the receipt shows it unchanged", () => {
+  assert.deepEqual(receiptSnapshotFields("Juan Dela Cruz", " ABC 123 "), { driverNameSnapshot: "Juan C.", plateSnapshot: "ABC 123" });
+  assert.deepEqual(receiptSnapshotFields("Juan", ""), { driverNameSnapshot: "Juan", plateSnapshot: null });
+  assert.deepEqual(receiptSnapshotFields(null, null), { driverNameSnapshot: null, plateSnapshot: null });
+  const stored = receiptSnapshotFields("Juan Dela Cruz", "ABC 123");
+  assert.equal(shortDriverName(stored.driverNameSnapshot), "Juan C.");
+  // An erased driver (null snapshot and null profile name) still gives a receipt with a blank driver.
+  const erased = pickDriverIdentity({ name: null, plate: null }, { name: null, plate: null });
+  assert.deepEqual(buildTripReceipt(trip({ driverName: erased.name, plate: erased.plate })).driver, { name: null, plate: null, vehicleClass: "E-Trike" });
 });
 
 test("maskEmail keeps the first two letters and the domain", () => {

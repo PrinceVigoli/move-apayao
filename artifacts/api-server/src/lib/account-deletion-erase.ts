@@ -38,3 +38,14 @@ export async function coarsenDeletedPassengerTrips(tx: Tx, userId: string): Prom
     dropoff_lon=round(dropoff_lon::numeric, ${d}::int)::double precision
     where passenger_id=${userId}`);
 }
+
+/**
+ * Part 20: a deleted driver's name and plate, kept on trips and reservations
+ * so receipts do not change, go with the account. Receipts then show them
+ * blank, as they do when the profile name is null. Runs in the deletion
+ * transaction.
+ */
+export async function eraseDriverReceiptSnapshots(tx: Tx, userId: string): Promise<void> {
+  await tx.execute(sql`update trips set driver_name_snapshot=null,plate_snapshot=null where driver_id=${userId}`);
+  await tx.execute(sql`update fixed_loop_reservations set driver_name_snapshot=null where run_id in (select id from fixed_loop_runs where driver_id=${userId})`);
+}

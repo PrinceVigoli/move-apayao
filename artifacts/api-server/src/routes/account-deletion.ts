@@ -7,7 +7,7 @@ import { parsePagination } from "../lib/http";
 import { afterDriverShiftEnded, endDriverShift, type EndShiftResult } from "../lib/driver-availability";
 import { withDriverLock } from "../lib/driver-lock";
 import { eraseAccountChat } from "../lib/chat-db";
-import { coarsenDeletedPassengerTrips, eraseReservationRatingText } from "../lib/account-deletion-erase";
+import { coarsenDeletedPassengerTrips, eraseDriverReceiptSnapshots, eraseReservationRatingText } from "../lib/account-deletion-erase";
 import { closeSosForDeletedAccount } from "../lib/sos-db";
 import { deleteShareLinksForAccount } from "../lib/trip-share-db";
 import { deleteWellnessDataForAccount, lockWellnessConsentForDeletion } from "../lib/wellness-db";
@@ -132,6 +132,8 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
     // (fare, km, times) but the places are coarsened: address text and the
     // planned route cleared, coordinates rounded to 2 decimals.
     await coarsenDeletedPassengerTrips(tx,uid);
+    // Part 20: the driver's name and plate stored for receipts go too.
+    await eraseDriverReceiptSnapshots(tx,uid);
     // Part 23: the user's own cancel free text goes like rating comments; the
     // reason codes and cancelled_by_role stay for the cancellation counts.
     await tx.execute(sql`update trips set cancel_details=null,cancel_reason=cancel_reason_code where cancelled_by=${uid}`);

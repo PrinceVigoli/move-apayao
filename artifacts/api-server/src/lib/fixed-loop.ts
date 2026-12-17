@@ -2,6 +2,7 @@ import { and, asc, eq, gte, inArray, isNull, lt } from "drizzle-orm";
 import { db, auditLogsTable, driverProfilesTable, fixedLoopPlacesTable as places, fixedLoopReservationsTable as reservations, fixedLoopRunsTable as runs, fixedLoopServicesTable as services, loopVehiclesTable, usersTable } from "@workspace/db";
 import { BOOKING_DAYS, dailyDepartures, FIXED_LOOP_KEY, SEATED_CAPACITY, STANDING_CAPACITY, validBookingDate } from "./fixed-loop-schedule";
 import { getBestDriverLocations } from "./vehicles";
+import { receiptSnapshotFields } from "./receipt";
 
 export type FixedRun = typeof runs.$inferSelect;
 export type Reservation = typeof reservations.$inferSelect;
@@ -157,7 +158,7 @@ export async function releaseReservation(tx: Transaction, id: number, status: "c
       .innerJoin(runs, eq(runs.id, reservations.runId))
       .leftJoin(usersTable, eq(usersTable.id, runs.driverId))
       .where(eq(reservations.id, id));
-    snapshot = { driverNameSnapshot: driver?.name ?? null };
+    snapshot = { driverNameSnapshot: receiptSnapshotFields(driver?.name, null).driverNameSnapshot };
   }
   await tx.update(reservations).set({ status, ...snapshot }).where(eq(reservations.id, id));
   await tx.update(places).set({ releasedAt: new Date() }).where(and(eq(places.reservationId, id), isNull(places.releasedAt)));

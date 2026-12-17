@@ -67,6 +67,52 @@ test("coarsenDeletedPassengerTrips keeps the trip, rounds the points and clears 
   });
 });
 
+test("eraseDriverReceiptSnapshots nulls the driver's name and plate on trips and reservations, and only theirs", { skip }, async () => {
+  const { eraseDriverReceiptSnapshots } = await import("./account-deletion-erase");
+  await inRolledBackTx(async (tx, sql) => {
+    const passenger = await user(tx, sql, "passenger");
+    const driver = await user(tx, sql, "driver");
+    const otherDriver = await user(tx, sql, "driver");
+    const trip = async (driverId: string) => {
+      const { rows: [t] } = await tx.execute(sql`
+        insert into trips (passenger_id, driver_id, pickup_lat, pickup_lon, dropoff_lat, dropoff_lon, status, completed_at,
+                           driver_name_snapshot, plate_snapshot)
+        values (${passenger}, ${driverId}, 18.1, 121.1, 18.2, 121.2, 'completed', now(), 'Juan C.', 'ABC 123') returning id`);
+      return t.id as number;
+    };
+    const mine = await trip(driver);
+    const theirs = await trip(otherDriver);
+
+    // Runs and reservations: foreign keys to the service tables are skipped inside this rolled-back transaction.
+    await tx.execute(sql`set local session_replication_role = replica`);
+    const run = async (driverId: string, departure: string) => {
+      const { rows: [r] } = await tx.execute(sql`
+        insert into fixed_loop_runs (service_id, vehicle_id, unit_label, service_date, direction, departure_at, arrival_at, stops, status, driver_id)
+        values (1, 1, 'EJ-01', '2033-08-01', 'to_asc', ${departure}::timestamptz, ${departure}::timestamptz + interval '1 hour',
+                '[{"key":"a","name":"A"},{"key":"b","name":"B"}]'::jsonb, 'completed', ${driverId}) returning id`);
+      const { rows: [res] } = await tx.execute(sql`
+        insert into fixed_loop_reservations (run_id, passenger_id, booked_by_id, request_id, pickup_index, dropoff_index, status, driver_name_snapshot)
+        values (${r.id}, ${passenger}, ${passenger}, ${`erase-${randomUUID()}`}, 0, 1, 'completed', 'Carla D.') returning id`);
+      return res.id as number;
+    };
+    const myRes = await run(driver, "2033-08-01T00:00:00Z");
+    const theirRes = await run(otherDriver, "2033-08-01T03:00:00Z");
+
+    await eraseDriverReceiptSnapshots(tx, driver);
+
+    const { rows: [a] } = await tx.execute(sql`select driver_name_snapshot, plate_snapshot from trips where id=${mine}`);
+    assert.equal(a.driver_name_snapshot, null);
+    assert.equal(a.plate_snapshot, null);
+    const { rows: [b] } = await tx.execute(sql`select driver_name_snapshot, plate_snapshot from trips where id=${theirs}`);
+    assert.equal(b.driver_name_snapshot, "Juan C.");
+    assert.equal(b.plate_snapshot, "ABC 123");
+    const { rows: [c] } = await tx.execute(sql`select driver_name_snapshot from fixed_loop_reservations where id=${myRes}`);
+    assert.equal(c.driver_name_snapshot, null);
+    const { rows: [d] } = await tx.execute(sql`select driver_name_snapshot from fixed_loop_reservations where id=${theirRes}`);
+    assert.equal(d.driver_name_snapshot, "Carla D.");
+  });
+});
+
 test("eraseReservationRatingText blanks comments by and about the account; the guard blocks a late insert", { skip }, async () => {
   const { eraseReservationRatingText } = await import("./account-deletion-erase");
   await inRolledBackTx(async (tx, sql) => {

@@ -32,6 +32,14 @@ test("account deletion coarsens the deleted passenger's trips and keeps them", (
   assert.match(helpers, /where passenger_id=\$\{userId\}`\)/);
 });
 
+// Part 20 (fix round 2): the driver's name and plate kept for receipts are erased with the account.
+test("account deletion erases the driver's receipt snapshots in the same transaction", () => {
+  assert.match(route, /await eraseDriverReceiptSnapshots\(tx,uid\)/);
+  assert.match(helpers, /update trips set driver_name_snapshot=null,plate_snapshot=null where driver_id=\$\{userId\}/);
+  assert.match(helpers, /update fixed_loop_reservations set driver_name_snapshot=null where run_id in \(select id from fixed_loop_runs where driver_id=\$\{userId\}\)/);
+  assert.ok(route.indexOf("eraseDriverReceiptSnapshots(tx,uid)") < route.indexOf("email:`deleted-${uid}@deleted.invalid`"));
+});
+
 test("the coarsening runs before the users row is anonymised", () => {
   const coarsen = route.indexOf("coarsenDeletedPassengerTrips(tx,uid)");
   const anonymise = route.indexOf("email:`deleted-${uid}@deleted.invalid`");

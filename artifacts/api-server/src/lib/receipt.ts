@@ -48,6 +48,18 @@ export function maskEmail(email: string): string {
 }
 
 /**
+ * What is stored at completion: the short name the receipt shows ("Juan C.",
+ * never the full name) and the plate. Short names are idempotent through
+ * `shortDriverName`, so the receipt renders them unchanged.
+ */
+export function receiptSnapshotFields(
+  fullName: string | null | undefined,
+  plate: string | null | undefined,
+): { driverNameSnapshot: string | null; plateSnapshot: string | null } {
+  return { driverNameSnapshot: shortDriverName(fullName), plateSnapshot: plate?.trim() || null };
+}
+
+/**
  * The driver identity a receipt shows: what was stored at completion wins; a
  * trip or reservation completed before snapshots existed (null) falls back to
  * the driver's current profile.
