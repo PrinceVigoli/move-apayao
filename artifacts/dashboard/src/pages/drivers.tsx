@@ -44,6 +44,7 @@ import { DriverMunicipalityDialog, type MunicipalityTarget } from "@/components/
 import { formatChatTime as formatManilaTime } from "@/lib/trip-chat"
 import { useAuth } from "@/lib/auth-context"
 import {
+  canOpenPath,
   countApplications,
   driverDetailPath,
   isProvincialAdmin,
@@ -180,7 +181,9 @@ export default function Drivers() {
   const [applicationFilter, setApplicationFilter] = useState<ApplicationFilter>("pending")
   const { user } = useAuth()
   // Provincial admins get the province-wide tools (class, municipality,
-  // cancellations, fleet map). A municipal admin's list is already scoped to
+  // cancellations). The fleet map link follows canOpenPath: since the owner's
+  // 2026-12-17 ruling a municipal admin may open it for their own town. A
+  // municipal admin's list is already scoped to
   // their town by the server, and those routes would return 403 for them.
   const provincial = isProvincialAdmin(user?.role)
   const [municipalityFilter, setMunicipalityFilter] = useState<MunicipalityFilter>("all")
@@ -376,7 +379,7 @@ export default function Drivers() {
                 <p className="font-semibold">Approved driver fleet</p>
                 <p className="text-xs text-muted-foreground">
                   Only approved accounts are shown here.{" "}
-                  {provincial && (
+                  {canOpenPath(user?.role, "/fleet") && (
                     <Link href="/fleet" className="text-primary underline-offset-2 hover:underline">
                       View on map
                     </Link>

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import test from "node:test"
 import {
   GIS_PATH,
+  MUNICIPAL_PATHS,
   PROVINCIAL_PATHS,
   WELLNESS_PATH,
   canManageWellness,
@@ -38,9 +40,54 @@ test("a deep link survives sign-in; only same-dashboard paths are followed", () 
 
 const ALL_PATHS = [...PROVINCIAL_PATHS, GIS_PATH]
 
-test("municipal admin nav is Drivers, Shift checks, SOS and Reports (Task 35): no fleet map", () => {
-  assert.deepEqual(navPathsFor("municipal_admin"), ["/drivers", "/shift-checks", "/sos", "/reports"])
-  assert.ok(!navPathsFor("municipal_admin").includes("/fleet"))
+test("municipal admin nav is Drivers, Shift checks, Fleet Map, SOS and Reports (owner ruling 2026-12-17: fleet map allowed)", () => {
+  // Was "no fleet map"; the owner now allows their own town's map positions.
+  assert.deepEqual(navPathsFor("municipal_admin"), ["/drivers", "/shift-checks", "/fleet", "/sos", "/reports"])
+  assert.ok(navPathsFor("municipal_admin").includes("/fleet"))
+  // Same order as the provincial nav.
+  const provincial = navPathsFor("admin")
+  const municipal = navPathsFor("municipal_admin")
+  assert.deepEqual([...municipal].sort((a, b) => provincial.indexOf(a) - provincial.indexOf(b)), municipal)
+})
+
+test("route gating: App.tsx mounts the Fleet Map in the municipal admin's Switch; the page loads no provincial-only feed", () => {
+  const here = new URL(".", import.meta.url)
+  const app = readFileSync(new URL("../App.tsx", here), "utf8")
+  const start = app.indexOf("if (user?.role === 'municipal_admin')")
+  assert.ok(start > 0, "municipal branch found")
+  const municipalSwitch = app.slice(start, app.indexOf("</Switch>", start))
+  // Every municipal nav path has its Route (the rest fall to NotAvailable).
+  for (const path of MUNICIPAL_PATHS) {
+    assert.ok(municipalSwitch.includes(`<Route path="${path}" `), `municipal Route for ${path}`)
+  }
+  assert.ok(municipalSwitch.includes('<Route path="/fleet" component={FleetMap} />'))
+  for (const provincialOnly of ["/trackers", "/loops", "/trips", "/terminals"]) {
+    assert.ok(!municipalSwitch.includes(`<Route path="${provincialOnly}"`), provincialOnly)
+  }
+  // The fleet page reads only the scoped live feed (no trackers, loops or trips hooks).
+  const page = readFileSync(new URL("../pages/fleet-map.tsx", here), "utf8")
+  assert.match(page, /useLiveDrivers\(/)
+  for (const hook of [/useListTrackers/, /useListTrackerAlerts/, /useListFleetVehicles/, /useListLoops/, /useListTrips/, /\/api\/loops/, /\/api\/admin\/trackers/]) {
+    assert.doesNotMatch(page, hook)
+  }
+})
+
+test("allow matrix: the fleet map route per role", () => {
+  for (const role of ["admin", "superadmin", "municipal_admin"]) {
+    assert.equal(canOpenPath(role, "/fleet"), true, role)
+    assert.equal(canOpenPath(role, "/fleet/"), true, role)
+    assert.equal(canOpenPath(role, "/fleet?status=available"), true, role)
+  }
+  for (const role of ["developer", "driver", "passenger", "driver_applicant", null, undefined]) {
+    assert.equal(canOpenPath(role, "/fleet"), false, String(role))
+    assert.ok(!navPathsFor(role).includes("/fleet"), String(role))
+  }
+  // Sub-paths are not pages: "Not available" for a municipal admin.
+  assert.equal(canOpenPath("municipal_admin", "/fleet/abc"), false)
+  // The provincial-only map data pages stay closed to them.
+  for (const path of ["/trackers", "/loops", "/trips", "/terminals", "/charging-stations"]) {
+    assert.equal(canOpenPath("municipal_admin", path), false, path)
+  }
 })
 
 test("SOS sits right after Incidents in the provincial nav; never for a developer", () => {
@@ -75,11 +122,11 @@ test("shift checks sits right after Drivers in the provincial nav", () => {
   assert.ok(!navPathsFor("developer").includes("/shift-checks"))
 })
 
-test("allow matrix: municipal admin may open only Drivers, Shift checks, SOS, Reports and their details", () => {
+test("allow matrix: municipal admin may open only Drivers, Shift checks, Fleet Map, SOS, Reports and their details", () => {
   for (const path of ALL_PATHS) {
     assert.equal(
       canOpenPath("municipal_admin", path),
-      path === "/drivers" || path === "/shift-checks" || path === "/sos" || path === "/reports",
+      path === "/drivers" || path === "/shift-checks" || path === "/fleet" || path === "/sos" || path === "/reports",
       path,
     )
   }
@@ -172,7 +219,7 @@ test("nav: Driver wellness appears right after Shift checks only with access", (
   for (const role of ["municipal_admin", "developer"]) {
     assert.ok(!navPathsFor(role, { canViewWellness: true }).includes(WELLNESS_PATH), role)
   }
-  assert.deepEqual(navPathsFor("municipal_admin", { canViewWellness: true }), ["/drivers", "/shift-checks", "/sos", "/reports"])
+  assert.deepEqual(navPathsFor("municipal_admin", { canViewWellness: true }), ["/drivers", "/shift-checks", "/fleet", "/sos", "/reports"])
   assert.deepEqual(navPathsFor("developer", { canViewWellness: true }), [GIS_PATH])
   // Every nav entry is also openable with the same options.
   for (const [role, canViewWellness] of [["admin", true], ["admin", false], ["superadmin", false]] as const) {

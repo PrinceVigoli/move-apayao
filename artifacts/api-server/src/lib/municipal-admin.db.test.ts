@@ -138,7 +138,9 @@ test("a municipal admin can't see or approve another municipality's driver", { s
       assert.equal(revokeOther.status, 404);
       assert.equal((await t.profile(approvedOther.id)).approval_status, "approved");
 
-      // I1: a real password hash and a live position must never reach a municipal admin.
+      // I1: a real password hash must never reach a municipal admin. Since the
+      // owner's 2026-12-17 ruling ("Allow map positions") the in-scope
+      // driver's live position does (it used to be nulled).
       await t.db.execute(t.sql`update users set password_hash = 'scrypt$secret-hash' where id = ${ownDriver.id}`);
       await t.db.execute(t.sql`
         update driver_profiles set current_lat = 18.1, current_lon = 121.2, last_location_at = now() where user_id = ${ownDriver.id}`);
@@ -147,7 +149,7 @@ test("a municipal admin can't see or approve another municipality's driver", { s
       assert.equal("passwordHash" in approve.json.user, false, "no password hash in the approval response");
       assert.equal(JSON.stringify(approve.json).includes("secret-hash"), false);
       assert.equal(approve.json.user.role, "driver");
-      assert.deepEqual([approve.json.profile.currentLat, approve.json.profile.currentLon], [null, null]);
+      assert.deepEqual([approve.json.profile.currentLat, approve.json.profile.currentLon], [18.1, 121.2]);
       assert.equal("lastLocationAt" in approve.json.profile, false);
       assert.equal(approve.json.profile.municipality, "Luna");
       const after = await t.profile(ownDriver.id);
@@ -166,12 +168,30 @@ test("a municipal admin can't see or approve another municipality's driver", { s
       assert.equal(revokeAudit?.metadata.scope, "province");
       assert.equal((await call("PATCH", `/admin/drivers/${ownDriver.id}/approval`, luna.token, { status: "approved" })).status, 200);
 
-      // Live list: only Luna, and without positions.
+      // Live list (the fleet map): only Luna, now WITH positions (owner
+      // ruling 2026-12-17); other towns and no-town drivers never appear.
+      await t.db.execute(t.sql`
+        update driver_profiles set current_lat = 18.4, current_lon = 121.5, last_location_at = now() where user_id = ${approvedOther.id}`);
+      const approvedNoTown = await t.createDriver(null, "approved");
+      await t.db.execute(t.sql`
+        update driver_profiles set current_lat = 18.5, current_lon = 121.6, last_location_at = now() where user_id = ${approvedNoTown.id}`);
       const live = await call("GET", "/admin/drivers/live", luna.token);
       assert.equal(live.status, 200);
-      assert.ok(live.json.drivers.every((d: any) => d.municipality === "Luna" && d.lat === null && d.lon === null));
-      assert.ok(live.json.drivers.some((d: any) => d.userId === ownDriver.id));
-      assert.ok(!live.json.drivers.some((d: any) => d.userId === approvedOther.id));
+      assert.ok(live.json.drivers.every((d: any) => d.municipality === "Luna"));
+      const ownLive = live.json.drivers.find((d: any) => d.userId === ownDriver.id);
+      assert.deepEqual([ownLive?.lat, ownLive?.lon], [18.1, 121.2]);
+      assert.ok(!live.json.drivers.some((d: any) => d.userId === approvedOther.id || d.userId === approvedNoTown.id));
+      assert.ok(live.json.drivers.every((d: any) => d.activeTrip == null || d.activeTrip.dropoffAddress === null));
+      // Query parameters can't widen the scope.
+      const widened = await call("GET", "/admin/drivers/live?municipality=Pudtol&scope=province", luna.token);
+      assert.equal(widened.status, 200);
+      assert.ok(widened.json.drivers.every((d: any) => d.municipality === "Luna"));
+      assert.ok(!widened.json.drivers.some((d: any) => d.userId === approvedOther.id || d.userId === approvedNoTown.id));
+      // Province is unchanged: every driver with positions.
+      const provinceLive = await call("GET", "/admin/drivers/live", province.token);
+      const otherLive = provinceLive.json.drivers.find((d: any) => d.userId === approvedOther.id);
+      assert.deepEqual([otherLive?.lat, otherLive?.lon], [18.4, 121.5]);
+      assert.ok(provinceLive.json.drivers.some((d: any) => d.userId === approvedNoTown.id));
 
       // Views are audited; the polled list at most once per 10 minutes.
       await call("GET", "/admin/drivers/applications", luna.token);
@@ -186,6 +206,10 @@ test("a municipal admin can't see or approve another municipality's driver", { s
       // Everything else stays provincial.
       assert.equal((await call("GET", "/auth/users", luna.token)).status, 403);
       assert.equal((await call("GET", "/admin/trackers", luna.token)).status, 403);
+      // Other fleet-map position sources stay provincial (q16 report).
+      assert.equal((await call("GET", "/admin/fleet-vehicles", luna.token)).status, 403);
+      assert.equal((await call("GET", "/admin/tracker-alerts", luna.token)).status, 403);
+      assert.equal((await call("GET", "/iot/fleet", luna.token)).status, 403);
       assert.equal((await call("GET", "/drivers/nearby?lat=18.1&lon=121.2", luna.token)).status, 403);
       assert.equal((await call("GET", "/drivers/nearby?lat=18.1&lon=121.2", province.token)).status, 403);
       assert.equal((await call("GET", "/admin/trips/1/chat", luna.token)).status, 403);

@@ -23,8 +23,10 @@ import {
   municipalitySetOutcome,
   requireAdminScope,
   scopeForAudit,
+  type AdminScope,
   type ScopedRequest,
 } from "../lib/admin-scope";
+import { liveDriversHandler, type LiveDriverRow } from "../lib/fleet-live";
 import { WALK_UP_OPEN } from "../lib/walk-up";
 import {
   updateDriverGeo,
@@ -739,7 +741,8 @@ export async function auditMunicipalView(
 /**
  * The approval response, column by column (OpenAPI `User` and
  * `DriverProfile`). Never the password hash; the caller may be a municipal
- * admin. `currentLat`/`currentLon` are nulled for that scope in the handler.
+ * admin, whose target is always in their own town, so its position is kept
+ * (owner ruling 2026-12-17, "Allow map positions").
  */
 export const APPROVAL_USER_COLUMNS = {
   id: usersTable.id,
@@ -1087,9 +1090,13 @@ router.patch(
       parsed.data.status,
       parsed.data.reason,
     ).catch((err) => logger.warn({ err, userId }, "Driver decision email failed"));
-    // The fleet map stays provincial: no live position for a municipal scope.
-    const profile =
-      scope.kind === "province" ? result.profile : { ...result.profile, currentLat: null, currentLon: null };
+    // The target is in scope here (out of scope was 404 above), so a municipal
+    // admin may see its position too: the owner's 2026-12-17 ruling ("Allow
+    // map positions") lets them see their own town's drivers on the map. The
+    // re-check is defence in depth: never a position outside the scope.
+    const profile = canActOnDriver(scope, result.profile.municipality)
+      ? result.profile
+      : { ...result.profile, currentLat: null, currentLon: null };
     res.json({ user: result.user, profile });
   },
 );
@@ -1219,18 +1226,13 @@ router.patch(
  * distinguish idle-available / busy-on-trip / offline at a glance.
  *
  * Part 14: this is also the Drivers page list. A municipal admin gets only
- * their own town's drivers, and without positions: the fleet map stays
- * provincial, so lat/lon and an active trip's drop-off are null for that
- * scope (status and last-seen times are kept).
+ * their own town's drivers. Since the owner's 2026-12-17 ruling ("Allow map
+ * positions") that includes their live positions, so the Fleet Map works for
+ * that scope; an active trip's drop-off (the passenger's position) stays
+ * null for it. Shaping and the scope checks live in lib/fleet-live.ts.
  */
-router.get(
-  "/admin/drivers/live",
-  requireAuth,
-  requireAdminScope(),
-  async (req, res): Promise<void> => {
-    const scopedReq = req as ScopedRequest;
-    const withPositions = scopedReq.adminScope.kind === "province";
-    const rows = await db
+async function loadLiveDriverRows(scope: AdminScope): Promise<LiveDriverRow[]> {
+  return db
       .select({
         userId: driverProfilesTable.userId,
         fullName: usersTable.fullName,
@@ -1279,72 +1281,19 @@ router.get(
         and(
           eq(driverProfilesTable.approvalStatus, "approved"),
           eq(usersTable.role, "driver"),
-          driverScopeCondition(scopedReq.adminScope, driverProfilesTable.municipality),
+          driverScopeCondition(scope, driverProfilesTable.municipality),
         ),
       );
+}
 
-    const now = Date.now();
-    const drivers = rows.map((r) => {
-      // Dispatch availability deliberately uses only the smartphone heartbeat.
-      // An installed vehicle tracker must never make a driver look bookable.
-      const smartphoneLastSeenMs = r.lastLocationAt
-        ? now - new Date(r.lastLocationAt).getTime()
-        : null;
-      // Status precedence: on a trip > available > offline. "Offline" also
-      // covers available-flagged drivers whose GPS has gone silent for over
-      // 3 minutes — the app may have died mid-shift, and an operator should
-      // see that as a stale/offline marker, not a healthy green one.
-      const stale = smartphoneLastSeenMs == null || smartphoneLastSeenMs > 3 * 60 * 1000;
-      const status: "on_trip" | "available" | "offline" = r.activeTripId
-        ? "on_trip"
-        : r.isOnShift && r.isAvailable && !stale
-          ? "available"
-          : "offline";
-      const hasIotPosition = r.vehicleLat != null && r.vehicleLon != null;
-      const displayedAt = hasIotPosition ? r.vehicleLastLocationAt : r.lastLocationAt;
-      const displayedLastSeenMs = displayedAt
-        ? now - new Date(displayedAt).getTime()
-        : null;
-      return {
-        userId: r.userId,
-        fullName: r.fullName,
-        phone: r.phone,
-        vehicleType: r.vehicleType,
-        capacity: r.capacity,
-        plateNumber: r.plateNumber,
-        serviceClass: r.serviceClass,
-        municipality: r.municipality,
-        rating: r.rating,
-        totalTrips: r.totalTrips,
-        vehicleId: r.vehicleId,
-        lat: !withPositions ? null : hasIotPosition ? r.vehicleLat : r.currentLat,
-        lon: !withPositions ? null : hasIotPosition ? r.vehicleLon : r.currentLon,
-        lastLocationAt: displayedAt,
-        lastSeenSecondsAgo:
-          displayedLastSeenMs != null ? Math.round(displayedLastSeenMs / 1000) : null,
-        locationSource: hasIotPosition
-          ? "iot_gps" as const
-          : r.currentLat != null && r.currentLon != null
-            ? "smartphone_gps" as const
-            : null,
-        smartphoneLastLocationAt: r.lastLocationAt,
-        smartphoneLastSeenSecondsAgo:
-          smartphoneLastSeenMs != null ? Math.round(smartphoneLastSeenMs / 1000) : null,
-        status,
-        activeTrip: r.activeTripId
-          ? {
-              id: r.activeTripId,
-              status: r.activeTripStatus,
-              // A passenger's destination is a position too.
-              dropoffAddress: withPositions ? r.activeTripDropoff : null,
-            }
-          : null,
-      };
-    });
-
-    await auditMunicipalView(scopedReq, { kind: "list", list: "live" });
-    res.json({ drivers, generatedAt: new Date().toISOString() });
-  },
+router.get(
+  "/admin/drivers/live",
+  requireAuth,
+  requireAdminScope(),
+  liveDriversHandler({
+    load: loadLiveDriverRows,
+    audit: (req) => auditMunicipalView(req, { kind: "list", list: "live" }),
+  }),
 );
 
 /**

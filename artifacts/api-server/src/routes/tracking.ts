@@ -7,7 +7,7 @@ import { usersTable } from "@workspace/db";
 import { getRedisSub } from "../lib/redis";
 import { parseIdParam } from "../lib/http";
 import { logger } from "../lib/logger";
-import { hasProvincialAdminAccess } from "../middlewares/auth";
+import { canWatchTripStream } from "../lib/fleet-live";
 import { requireAuth, type AuthenticatedRequest } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -117,12 +117,13 @@ router.post("/trips/:id/track/ticket", requireAuth, async (req, res): Promise<vo
     res.status(404).json({ error: "Trip not found" });
     return;
   }
-  const involved = trip.passengerId === authReq.user.id || trip.driverId === authReq.user.id;
-  if (!involved && !hasProvincialAdminAccess(authReq.user.role)) {
+  // A municipal admin is refused even for their own town's driver: the
+  // stream follows a passenger's ride (lib/fleet-live.ts).
+  if (!canWatchTripStream(authReq.user, trip)) {
     res.status(403).json({ error: "Forbidden" });
     return;
   }
-  res.json({ ticket: await signTrackingTicket(authReq.user.id, tripId), expiresIn: 120 });
+  res.json({ ticket:await signTrackingTicket(authReq.user.id, tripId), expiresIn: 120 });
 });
 
 /**
@@ -200,8 +201,7 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Trip not found" });
     return;
   }
-  const involved = trip.passengerId === userId || trip.driverId === userId;
-  if (!involved && !hasProvincialAdminAccess(role)) {
+  if (!canWatchTripStream({ id: userId, role }, trip)) {
     res.status(403).json({ error: "Forbidden" });
     return;
   }

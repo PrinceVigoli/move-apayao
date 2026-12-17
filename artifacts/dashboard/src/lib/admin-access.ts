@@ -4,14 +4,18 @@
  *
  * The server is the source of truth: a municipal admin can reach exactly
  * four admin routes (`GET /admin/drivers/applications`, `GET
- * /admin/drivers/live` with null positions, `GET /admin/drivers/:id` and
+ * /admin/drivers/live` (own town only), `GET /admin/drivers/:id` and
  * `PATCH /admin/drivers/:id/approval`) plus, since Task 38, `GET
  * /admin/shift-checks` and, since Task 46, `GET /admin/drivers/:id/earnings`
  * and `/work-summary` (the driver detail's Earnings tab, no new page, so no
  * matrix change); every other admin route returns 403. So the municipal
  * admin sees only the Drivers page, the driver detail page and the Shift
- * checks page, which those routes back. The Fleet Map is hidden because positions
- * are null for that role.
+ * checks page, which those routes back.
+ *
+ * Fleet Map: since the owner's 2026-12-17 ruling ("Allow map positions"),
+ * `GET /admin/drivers/live` returns a municipal admin's own town's drivers
+ * WITH positions (never another town's, never a passenger's drop-off), so
+ * `/fleet` is in MUNICIPAL_PATHS. The page loads only that feed.
  *
  * Reports: since Task 35, `GET /admin/reports/:report` also admits a
  * municipal admin and filters every report on the server to their own
@@ -109,10 +113,11 @@ export interface NavOptions {
  * `GET /admin/shift-checks`, scoped to the admin's town). SOS alerts and one
  * SOS (`/sos/<id>`): Task 43 lets a municipal admin read and acknowledge their
  * own town's SOS, positions included, but not resolve them. Reports (Task 35),
- * scoped to their town by the server.
+ * scoped to their town by the server. Fleet Map (owner ruling 2026-12-17):
+ * their own town's drivers' live positions, in the provincial nav's order.
  * A path added here also needs its `Route` in App.tsx's municipal `Switch`.
  */
-export const MUNICIPAL_PATHS = ["/drivers", "/shift-checks", "/sos", "/reports"] as const
+export const MUNICIPAL_PATHS = ["/drivers", "/shift-checks", "/fleet", "/sos", "/reports"] as const
 
 /** Strip the query, hash and trailing slash so "/drivers/" and "/drivers?x" match "/drivers". */
 export function normalisePath(path: string): string {

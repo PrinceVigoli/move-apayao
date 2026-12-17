@@ -3915,7 +3915,7 @@ export const getUpdateDriverApprovalUrl = (id: string,) => {
 }
 
 /**
- * A municipal admin acts only on drivers of their own municipality; any other driver (including one with no municipality) is 404. Revoking is refused (409) while the driver has an active trip (`activeTripId`), an open walk-up (`activeWalkUpId`) or an e-jeep run in progress (`activeRunId`). The response never includes the password hash, and for a municipal admin `currentLat`/`currentLon` are null.
+ * A municipal admin acts only on drivers of their own municipality; any other driver (including one with no municipality) is 404. Revoking is refused (409) while the driver has an active trip (`activeTripId`), an open walk-up (`activeWalkUpId`) or an e-jeep run in progress (`activeRunId`). The response never includes the password hash. The driver is always in the caller's scope, so `currentLat`/`currentLon` are returned to a municipal admin too (their own town's driver).
  * @summary Approve, reject, revoke or reinstate a driver (admin or municipal admin)
  */
 export const updateDriverApproval = async (id: string,
