@@ -20,7 +20,6 @@ import { LoadProblem, MoneyRows, SavedDataNote, StatGrid, serverErrorText } from
 import { APP_VARIANT } from "@/lib/app-variant";
 import { useIsOffline } from "@/lib/network";
 import {
-  EARNINGS_FOOTNOTE,
   type PeriodSelection,
   breakdownLines,
   classifyEarningsError,
@@ -151,8 +150,6 @@ function TrikeEarnings() {
                 ) : null}
               </>
             )}
-
-            <Text style={[styles.footnote, { color: colors.mutedForeground }]}>{EARNINGS_FOOTNOTE}</Text>
           </>
         ) : isPending && fetchStatus === "paused" ? (
           <LoadProblem kind="offline_waiting" onRetry={refresh} onResetPeriod={() => setSelection({ period: "today" })} />
@@ -310,5 +307,4 @@ const styles = StyleSheet.create({
   empty: { alignItems: "center", paddingVertical: 36, gap: 6 },
   emptyText: { fontSize: 17, fontFamily: "Inter_600SemiBold" },
   emptySub: { fontSize: 14, fontFamily: "Inter_400Regular" },
-  footnote: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 24, textAlign: "center" },
 });

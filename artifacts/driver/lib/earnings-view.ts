@@ -10,13 +10,6 @@
  */
 import { isOfflineFailure } from "./offline-errors";
 
-/**
- * Part 18 footnote. The "does not take a cut" wording is pending the
- * project's confirmation: change it here only.
- */
-export const EARNINGS_FOOTNOTE =
-  "Fares are paid in cash to you. MOVE Apayao does not take a cut.";
-
 /** The server's label for a walk-up trip's fare (Task 46, C9). */
 export const WALK_UP_FARE_LABEL = "Walk-up fare (entered by you)";
 

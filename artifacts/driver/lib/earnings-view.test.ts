@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   CUSTOM_MAX_DAYS,
-  EARNINGS_FOOTNOTE,
   PERIOD_CHIPS,
   WALK_UP_FARE_LABEL,
   addDays,
@@ -50,10 +49,6 @@ describe("copy (Part 18)", () => {
         ["month", "This month"],
         ["custom", "Custom"],
       ],
-    );
-    assert.equal(
-      EARNINGS_FOOTNOTE,
-      "Fares are paid in cash to you. MOVE Apayao does not take a cut.",
     );
     assert.equal(WALK_UP_FARE_LABEL, "Walk-up fare (entered by you)");
     assert.equal(CUSTOM_MAX_DAYS, 92);
