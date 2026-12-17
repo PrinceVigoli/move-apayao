@@ -121,8 +121,9 @@ test("a missing baseline fuel, litres or fuel emission factor is listed by name"
   assert.deepEqual(emissionOut.missing, ["fuelEmissionKgPerLitre.diesel"]);
 });
 
-test("missing factors are never treated as 0: the seed set gives null estimates and lists every gap", () => {
-  const summary = calculateImpact([day("2027-01-05", "ejeep", 12.5)], [set(1, "2020-01-01", SEED_FACTORS)]);
+test("missing factors are never treated as 0: an empty set gives null estimates and lists every gap", () => {
+  const empty = { ...emptyFactors(), fuelEmissionKgPerLitre: { gasoline: 2.31, diesel: 2.68 } };
+  const summary = calculateImpact([day("2027-01-05", "ejeep", 12.5)], [set(1, "2020-01-01", empty)]);
   assert.equal(summary.byClass.ejeep.km, 12.5);
   assert.equal(summary.byClass.ejeep.energyKwh, null);
   assert.equal(summary.byClass.ejeep.fuelAvoidedL, null);
@@ -277,7 +278,8 @@ test("factorSetGaps lists every class's gaps even with no km", () => {
   partial.classes.ctrike.kwhPerKm = null;
   partial.classes.etrike.baselineFuel = null;
   assert.deepEqual(factorSetGaps(partial), ["ctrike.kwhPerKm", "etrike.baselineFuel"]);
-  assert.deepEqual(factorSetGaps(SEED_FACTORS), [
+  const fuelOnly = { ...emptyFactors(), fuelEmissionKgPerLitre: { gasoline: 2.31, diesel: 2.68 } };
+  assert.deepEqual(factorSetGaps(fuelOnly), [
     "ctrike.baselineFuel", "ctrike.baselineLitresPerKm", "ctrike.kwhPerKm",
     "ejeep.baselineFuel", "ejeep.baselineLitresPerKm", "ejeep.kwhPerKm",
     "etrike.baselineFuel", "etrike.baselineLitresPerKm", "etrike.kwhPerKm",
@@ -307,7 +309,7 @@ test("factorGapsForPeriod unions the applied sets and flags days before the firs
 
 test("no km at all: zero figures, no missingFactors, but factorGaps still says what to enter", async () => {
   const { buildImpactSummary } = await import("./environment-db");
-  const seed = { ...set(1, "2020-01-01", SEED_FACTORS) };
+  const seed = { ...set(1, "2020-01-01", emptyFactors()) };
   const summary = buildImpactSummary(
     { startDate: "2027-01-01", endDate: "2027-01-31" },
     { sets: [seed], days: [day("2027-01-05", "ctrike", 0, 0, 4)], noClassCount: 2 },
@@ -413,18 +415,61 @@ test("the summary response is labelled estimated and lists the sets applied to t
   ]);
 });
 
-test("migration 0016 seeds exactly SEED_FACTORS and SEED_SOURCE_NOTE", () => {
-  const file = readFileSync(new URL("../../../../lib/db/drizzle/0016_environmental_factor_sets.sql", import.meta.url), "utf8");
-  const insert = file.split("\n").find((line) => line.startsWith('INSERT INTO "environmental_factor_sets"'))!;
-  const [, note, json] = insert.match(/VALUES \('2020-01-01', '([^']+)', NULL, '([^']+)'::jsonb\)/)!;
+/** The jsonb literals of the 0016 seed and the 0027 update, plus 0027's source note (unescaped). */
+function migrationLiterals() {
+  const seedFile = readFileSync(new URL("../../../../lib/db/drizzle/0016_environmental_factor_sets.sql", import.meta.url), "utf8");
+  const insert = seedFile.split("\n").find((line) => line.startsWith('INSERT INTO "environmental_factor_sets"'))!;
+  const [, , seedJson] = insert.match(/VALUES \('2020-01-01', '([^']+)', NULL, '([^']+)'::jsonb\)/)!;
+  const file = readFileSync(new URL("../../../../lib/db/drizzle/0027_environmental_factor_defaults.sql", import.meta.url), "utf8");
+  const [, newJson] = file.match(/"factors" = '([^']+)'::jsonb/)!;
+  const [, noteLiteral] = file.match(/"source_note" = '((?:[^']|'')*)'\n/)!;
+  const [, guardJson] = file.match(/AND "factors" = '([^']+)'::jsonb/)!;
+  return { file, seedJson: seedJson!, newJson: newJson!, guardJson: guardJson!, note: noteLiteral!.replace(/''/g, "'") };
+}
+
+test("migration 0027 sets exactly SEED_FACTORS and SEED_SOURCE_NOTE", () => {
+  const { newJson, note } = migrationLiterals();
+  assert.deepEqual(JSON.parse(newJson), SEED_FACTORS);
   assert.equal(note, SEED_SOURCE_NOTE);
-  assert.deepEqual(JSON.parse(json!), SEED_FACTORS);
 });
 
-test("the seed factors are the IPCC-based fuel values and nothing else", () => {
+test("migration 0027 only touches the untouched 0016 seed row", () => {
+  const { file, seedJson, guardJson } = migrationLiterals();
+  // The guard compares against the exact original 0016 jsonb.
+  assert.deepEqual(JSON.parse(guardJson), JSON.parse(seedJson));
+  assert.match(file, /WHERE "effective_from" = '2020-01-01'\s+AND "created_by" IS NULL\s+AND "factors" = /);
+  assert.equal((file.match(/UPDATE /g) ?? []).length, 1);
+  assert.doesNotMatch(file, /INSERT|DELETE|DROP|ALTER/i);
+});
+
+test("SEED_FACTORS has no gaps", () => {
+  assert.deepEqual(factorSetGaps(SEED_FACTORS), []);
+});
+
+test("the seed factors are the published defaults", () => {
   assert.deepEqual(SEED_FACTORS.fuelEmissionKgPerLitre, { gasoline: 2.31, diesel: 2.68 });
-  assert.equal(SEED_FACTORS.gridEmissionKgPerKwh, null);
-  for (const cls of ["ejeep", "ctrike", "etrike"] as const) {
-    assert.deepEqual(SEED_FACTORS.classes[cls], { kwhPerKm: null, baselineFuel: null, baselineLitresPerKm: null });
-  }
+  assert.equal(SEED_FACTORS.gridEmissionKgPerKwh, 0.8173);
+  assert.deepEqual(SEED_FACTORS.classes.ejeep, { kwhPerKm: 0.296, baselineFuel: "diesel", baselineLitresPerKm: 0.1282 });
+  assert.deepEqual(SEED_FACTORS.classes.etrike, { kwhPerKm: 0.0875, baselineFuel: "gasoline", baselineLitresPerKm: 0.0427 });
+  assert.deepEqual(SEED_FACTORS.classes.ctrike, { kwhPerKm: 0.0875, baselineFuel: "gasoline", baselineLitresPerKm: 0.0427 });
+});
+
+test("SEED_FACTORS give a positive CO2 avoided per km for the e-jeep and the e-trike", () => {
+  const perKm = (cls: "ejeep" | "etrike" | "ctrike") => {
+    const out = classImpact(1, cls, SEED_FACTORS);
+    assert.deepEqual(out.missing, []);
+    return out.co2AvoidedKg!;
+  };
+  const ejeep = perKm("ejeep");
+  assert.ok(Math.abs(ejeep - (0.1282 * 2.68 - 0.296 * 0.8173)) < 1e-12);
+  assert.ok(ejeep > 0);
+  const etrike = perKm("etrike");
+  assert.ok(Math.abs(etrike - (0.0427 * 2.31 - 0.0875 * 0.8173)) < 1e-12);
+  assert.ok(etrike > 0);
+  assert.ok(perKm("ctrike") > 0);
+});
+
+test("SEED_SOURCE_NOTE is 1-2000 characters, as the table check requires", () => {
+  assert.ok(SEED_SOURCE_NOTE.trim().length >= 1);
+  assert.ok(SEED_SOURCE_NOTE.length <= 2000);
 });

@@ -190,6 +190,13 @@
       "when": 1797509256973,
       "tag": "0026_rare_purple_man",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797511255969,
+      "tag": "0027_environmental_factor_defaults",
+      "breakpoints": true
     }
   ]
 }

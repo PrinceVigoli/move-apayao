@@ -70,6 +70,67 @@ test("createFactorSet audits, rejects a duplicate date and lists newest first", 
   }
 });
 
+test("migration 0027 upgrades the untouched 0016 seed row and never an edited or admin-entered set", { skip }, async () => {
+  process.env.DATABASE_URL = TEST_DATABASE_URL;
+  const { readFileSync } = await import("node:fs");
+  const { sql } = await import("drizzle-orm");
+  const { db } = await import("@workspace/db");
+  const { SEED_FACTORS, SEED_SOURCE_NOTE, emptyFactors } = await import("./environment");
+
+  const migration = readFileSync(new URL("../../../../lib/db/drizzle/0027_environmental_factor_defaults.sql", import.meta.url), "utf8");
+  const apply = () => db.execute(sql.raw(migration));
+  const oldSeed = { ...emptyFactors(), fuelEmissionKgPerLitre: { gasoline: 2.31, diesel: 2.68 } };
+  const oldNote = "Seed defaults (0016)";
+  const readSeed = async () => {
+    const { rows } = await db.execute<{ factors: unknown; source_note: string }>(
+      sql`select factors, source_note from environmental_factor_sets where effective_from = '2020-01-01' and created_by is null`,
+    );
+    return rows[0]!;
+  };
+  const setSeed = (factors: unknown, note: string) =>
+    db.execute(sql`update environmental_factor_sets set factors = ${JSON.stringify(factors)}::jsonb, source_note = ${note}
+                   where effective_from = '2020-01-01' and created_by is null`);
+
+  const original = await readSeed();
+  const run = randomUUID().slice(0, 8);
+  const { rows: [admin] } = await db.execute<{ id: string }>(
+    sql`insert into users (email, role, full_name) values (${`env27-${run}@example.test`}, 'admin', 'Env Admin') returning id`,
+  );
+  try {
+    // 1. The untouched 0016 seed is upgraded, and running it again changes nothing.
+    await setSeed(oldSeed, oldNote);
+    await apply();
+    const upgraded = await readSeed();
+    assert.deepEqual(upgraded.factors, SEED_FACTORS);
+    assert.equal(upgraded.source_note, SEED_SOURCE_NOTE);
+    await apply();
+    assert.deepEqual(await readSeed(), upgraded);
+
+    // 2. A seed row someone edited in place (any factor differs) is left alone.
+    const edited = { ...oldSeed, gridEmissionKgPerKwh: 0.5 };
+    await setSeed(edited, "Edited note");
+    await apply();
+    const kept = await readSeed();
+    assert.deepEqual(kept.factors, edited);
+    assert.equal(kept.source_note, "Edited note");
+
+    // 3. An admin-entered set is never touched, even one holding the old seed's factors.
+    await db.execute(sql`insert into environmental_factor_sets (effective_from, source_note, created_by, factors)
+                         values ('2034-05-01', 'DOST memo', ${admin!.id}, ${JSON.stringify(oldSeed)}::jsonb)`);
+    await setSeed(oldSeed, oldNote);
+    await apply();
+    const { rows: [adminSet] } = await db.execute<{ factors: unknown; source_note: string }>(
+      sql`select factors, source_note from environmental_factor_sets where created_by = ${admin!.id}`,
+    );
+    assert.deepEqual(adminSet!.factors, oldSeed);
+    assert.equal(adminSet!.source_note, "DOST memo");
+  } finally {
+    await db.execute(sql`delete from environmental_factor_sets where created_by = ${admin!.id}`);
+    await setSeed(original.factors, original.source_note);
+    await db.execute(sql`delete from users where id = ${admin!.id}`);
+  }
+});
+
 test("loadImpactDays: measured km per class and Manila day from trips, runs and walk-ups", { skip }, async () => {
   process.env.DATABASE_URL = TEST_DATABASE_URL;
   const { sql } = await import("drizzle-orm");

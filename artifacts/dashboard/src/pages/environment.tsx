@@ -377,7 +377,7 @@ function AddFactorSet({ today, current }: { today: string; current: Environmenta
               <NumberField
                 name="gridEmissionKgPerKwh"
                 label="Grid (kg CO₂ per kWh)"
-                help="There is no default; enter the figure the project adopts."
+                help="Published default 0.8173 (DOE 2019-2021 grid); enter the figure the project adopts."
                 value={form.grid}
                 max={FACTOR_MAX.gridEmissionKgPerKwh}
                 error={errors.gridEmissionKgPerKwh}

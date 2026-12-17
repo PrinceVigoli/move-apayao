@@ -72,16 +72,24 @@ export function emptyFactors(): EnvironmentalFactors {
 }
 
 /**
- * The seed set (migration 0016): standard IPCC-based fuel emission factors,
- * for DOST to confirm. Everything else is unset; there is no default grid factor.
+ * The seed set: published default factors, so the estimate shows numbers
+ * before DOST or the LGU supply their own. Migration 0016 seeded only the fuel
+ * emission factors; migration 0027 upgrades that row, if still untouched, to
+ * exactly these values and SEED_SOURCE_NOTE. Keep them in step (a test checks).
  */
 export const SEED_FACTORS: EnvironmentalFactors = {
-  ...emptyFactors(),
+  classes: {
+    ejeep: { kwhPerKm: 0.296, baselineFuel: "diesel", baselineLitresPerKm: 0.1282 },
+    ctrike: { kwhPerKm: 0.0875, baselineFuel: "gasoline", baselineLitresPerKm: 0.0427 },
+    etrike: { kwhPerKm: 0.0875, baselineFuel: "gasoline", baselineLitresPerKm: 0.0427 },
+  },
   fuelEmissionKgPerLitre: { gasoline: 2.31, diesel: 2.68 },
+  gridEmissionKgPerKwh: 0.8173,
 };
 
+/** At most 2000 characters (the table's source_note check). */
 export const SEED_SOURCE_NOTE =
-  "Seed defaults: fuel emission factors 2.31 kg CO2/L (gasoline) and 2.68 kg CO2/L (diesel) are standard IPCC-based values, for DOST to confirm. All other factors are not set.";
+  "Published defaults, not measured for this project; replace with DOST, LGU or supplier figures when available. Grid 0.8173 kg CO2/kWh: DOE 2019-2021 national grid combined margin (Philippine Energy Plan 2023-2050); DOE's newer 2022-2024 value of 0.7582 is to be confirmed. E-trike and C-trike (converted) 0.0875 kWh/km: ADB e-trike project (7 kWh per 80 km); C-trike uses the E-trike figure, as no published figure exists for converted trikes. Trike baseline: gasoline tricycle at 23.4 km/L = 0.0427 L/km (Tuguegarao City two-stroke tricycle study). E-jeep 0.296 kWh/km (Mercado and Quiros 2018). E-jeep baseline: diesel jeepney at 7.8 km/L = 0.1282 L/km (Clean Air Asia jeepney cost-benefit study, long routes; conservative). Fuel 2.31 kg CO2/L gasoline and 2.68 kg CO2/L diesel (IPCC-based).";
 
 function finiteOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
