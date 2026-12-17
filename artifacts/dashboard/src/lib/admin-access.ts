@@ -13,10 +13,10 @@
  * checks page, which those routes back. The Fleet Map is hidden because positions
  * are null for that role.
  *
- * Reports: Part 14 also puts "Reports" in the municipal admin's nav. The
- * Reports page (Task 20) and scoped reports (Task 35) are deferred until the
- * report packages are approved, so there is no Reports entry here yet. Add
- * `/reports` to MUNICIPAL_PATHS when that page lands.
+ * Reports: the Reports page (Task 20) is in the provincial nav only, because
+ * `GET /admin/reports/:report` is admin and superadmin only. Part 14 also
+ * puts "Reports" in the municipal admin's nav; scoped reports (Task 35) are
+ * not built yet, so add `/reports` to MUNICIPAL_PATHS when they are.
  *
  * SOS (Part 17, Task 45): `/sos` and `/sos/<id>` are open to every role that
  * can see SOS (admin, superadmin, municipal admin), never to a developer.
@@ -50,6 +50,7 @@ export const PROVINCIAL_PATHS = [
   "/feedback",
   "/account-deletion",
   "/analytics",
+  "/reports",
   "/environment",
   "/subscriptions",
   "/loops",

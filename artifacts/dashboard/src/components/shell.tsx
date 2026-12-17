@@ -23,6 +23,7 @@ import {
   Leaf,
   Siren,
   HeartPulse,
+  FileDown,
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
@@ -52,7 +53,7 @@ const navItems: Array<{
   { href: "/feedback", label: "App feedback", icon: MessageSquare },
   { href: "/account-deletion", label: "Account deletion", icon: ShieldCheck },
   { href: "/analytics", label: "Analytics", icon: BarChart3 },
-  // Task 20: move this item after "Reports" when the Reports page lands (Tasks 18-20 are deferred).
+  { href: "/reports", label: "Reports", icon: FileDown },
   { href: "/environment", label: "Environmental factors", icon: Leaf },
   { href: "/subscriptions", label: "Subscriptions", icon: CreditCard },
   { href: "/loops", label: "Loop Routes", icon: MapIcon },

@@ -22,6 +22,7 @@ const SosDetail = lazy(() => import('@/pages/sos-detail'));
 const Feedback = lazy(() => import('@/pages/feedback'));
 const AccountDeletion = lazy(() => import('@/pages/account-deletion'));
 const Analytics = lazy(() => import('@/pages/analytics'));
+const Reports = lazy(() => import('@/pages/reports'));
 const Environment = lazy(() => import('@/pages/environment'));
 const Subscriptions = lazy(() => import('@/pages/subscriptions'));
 const Loops = lazy(() => import('@/pages/loops'));
@@ -128,6 +129,7 @@ function ProtectedApp() {
         <Route path="/feedback" component={Feedback} />
         <Route path="/account-deletion" component={AccountDeletion} />
         <Route path="/analytics" component={Analytics} />
+        <Route path="/reports" component={Reports} />
         <Route path="/environment" component={Environment} />
         <Route path="/subscriptions" component={Subscriptions} />
         <Route path="/loops" component={Loops} />
