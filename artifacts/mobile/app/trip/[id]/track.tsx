@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   View,
   Text,
@@ -16,6 +16,7 @@ import { RouteMap } from "@/components/RouteMap";
 import { useGetTrip, getGetTripQueryKey } from "@workspace/api-client-react";
 import { useTripTracking } from "@/hooks/useTripTracking";
 import { TripShareControl } from "@/components/TripShareControl";
+import { nextTripConfirmed, tripStatusConfirmed } from "@/lib/trip-share";
 
 export default function TrackDriverScreen() {
   const { id } = useLocalSearchParams();
@@ -25,9 +26,14 @@ export default function TrackDriverScreen() {
   const colors = useColors();
   // Keeps the map's recenter button above the bottom sheet.
   const [sheetHeight, setSheetHeight] = useState(0);
-  const { data, isLoading, isFetchedAfterMount } = useGetTrip(tripId, {
+  const tripQuery = useGetTrip(tripId, {
     query: { queryKey: getGetTripQueryKey(tripId), enabled: !!tripId },
   });
+  const { data, isLoading } = tripQuery;
+  // Rule 16: latched once the trip was fetched successfully this session.
+  // Idempotent for the same inputs, so updating the ref in render is safe.
+  const tripLatched = useRef(false);
+  tripLatched.current = nextTripConfirmed(tripLatched.current, tripQuery, !!tripId);
   const trip = data?.trip;
   const enabled =
     !!trip?.driverId &&
@@ -261,7 +267,7 @@ export default function TrackDriverScreen() {
           passengerId={trip.passengerId}
           status={status}
           vehicleClass={trip.vehicleClass}
-          tripFresh={isFetchedAfterMount || tripStatus != null}
+          tripFresh={tripStatusConfirmed(tripLatched.current, tripStatus)}
         />
         <View style={styles.connection}>
           <View

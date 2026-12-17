@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, Share, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Platform, Pressable, Share, StyleSheet, Text, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
@@ -18,6 +18,7 @@ import {
   SHARE_FIRST_USE_NOTE,
   SHARE_STOP_LABEL,
   canShare,
+  createSingleFlight,
   firstUseNoteKey,
   isTrikeClass,
   isTripEnded,
@@ -25,6 +26,7 @@ import {
   shareExpiryLabel,
   shareMessage,
   shareUiState,
+  type ShareQueryState,
 } from "@/lib/trip-share";
 
 type Choice = "continue" | "privacy" | "cancel";
@@ -59,7 +61,7 @@ interface Props {
   passengerId: string;
   status: string;
   vehicleClass: string | null | undefined;
-  /** The trip status was fetched or streamed this app session (rule 16). */
+  /** The trip status was confirmed this app session (`tripStatusConfirmed`, rule 16). */
   tripFresh: boolean;
 }
 
@@ -67,71 +69,70 @@ interface Props {
  * "Share trip" for trike trips (Part 21). Single-flight (rule 7, A10): one
  * request at a time across Share and Stop, and the buttons are disabled while
  * one runs. The share URL is handed to the OS share sheet and never stored.
+ *
+ * Not on web: react-native-web's Alert can't show the confirmations, and the
+ * passenger app ships as a native app.
  */
-export function TripShareControl({ tripId, passengerId, status, vehicleClass, tripFresh }: Props) {
+export function TripShareControl(props: Props) {
+  if (Platform.OS === "web") return null;
+  return <TripShareControlNative {...props} />;
+}
+
+function TripShareControlNative({ tripId, passengerId, status, vehicleClass, tripFresh }: Props) {
   const colors = useColors();
   const router = useRouter();
   const queryClient = useQueryClient();
   const statusKey = getGetTripShareStatusQueryKey(tripId);
   const trike = isTrikeClass(vehicleClass);
   const ended = isTripEnded(status);
+  const queryEnabled = !!tripId && trike && (canShare(status, vehicleClass) || ended);
   const shareQuery = useGetTripShareStatus(tripId, {
-    query: {
-      queryKey: statusKey,
-      enabled: !!tripId && trike && (canShare(status, vehicleClass) || ended),
-      retry: 1,
-    },
+    query: { queryKey: statusKey, enabled: queryEnabled, retry: 1 },
   });
   // gcTime 0: the result (which holds the URL) is dropped as soon as it is used.
   const create = useCreateTripShareLink({ mutation: { gcTime: 0 } });
   const revoke = useRevokeTripShareLink({ mutation: { gcTime: 0 } });
 
-  const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const flight = useRef(createSingleFlight(setBusy)).current;
+  // The latest status, read again after the dialogs close (M-5).
+  const shareableRef = useRef(false);
+  shareableRef.current = canShare(status, vehicleClass) && tripFresh;
 
   const { refetch } = shareQuery;
   // The server recomputes the expiry when the trip ends (30 minutes after).
+  // The first run is skipped: the query fetches on mount by itself (M-3).
+  const lastStatus = useRef(status);
   useEffect(() => {
-    if (trike && (canShare(status, vehicleClass) || ended)) void refetch();
-  }, [status, trike, ended, vehicleClass, refetch]);
+    if (lastStatus.current === status) return;
+    lastStatus.current = status;
+    if (queryEnabled) void refetch();
+  }, [status, queryEnabled, refetch]);
 
+  // When the link should have expired, ask the server again. The device clock
+  // only schedules the refetch; the server's `active` decides (rule 9).
   const expiresAt = shareQuery.data?.active ? shareQuery.data.expiresAt : null;
-  // Re-render when the link expires, then ask the server.
   useEffect(() => {
     if (!expiresAt) return;
     const wait = Date.parse(expiresAt) - Date.now();
     if (Number.isNaN(wait)) return;
-    const timer = setTimeout(
-      () => {
-        setNowMs(Date.now());
-        void refetch();
-      },
-      Math.max(0, Math.min(wait + 1000, 2_147_000_000)),
-    );
+    const timer = setTimeout(() => void refetch(), Math.max(5_000, Math.min(wait + 1000, 2_147_000_000)));
     return () => clearTimeout(timer);
   }, [expiresAt, refetch]);
 
-  const runExclusive = useCallback(async (work: () => Promise<void>) => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
-    try {
-      await work();
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
-  }, []);
-
+  // Stop any in-flight status fetch first so its older answer can't overwrite
+  // the result of a create or revoke (M-2).
   const setStatus = useCallback(
-    (next: TripShareStatus) => queryClient.setQueryData(statusKey, next),
+    async (next: TripShareStatus) => {
+      await queryClient.cancelQueries({ queryKey: statusKey });
+      queryClient.setQueryData(statusKey, next);
+    },
     [queryClient, statusKey],
   );
 
   const onShare = useCallback(
     (again: boolean) =>
-      runExclusive(async () => {
+      flight.run(async () => {
         const noteKey = firstUseNoteKey(passengerId);
         let seen = false;
         try {
@@ -152,6 +153,8 @@ export function TripShareControl({ tripId, passengerId, status, vehicleClass, tr
           const choice = await ask("Share a new link?", SHARE_AGAIN_WARNING, "Share new link");
           if (choice !== "continue") return;
         }
+        // The trip may have ended while a dialog was open.
+        if (!shareableRef.current) return;
         let link: { url: string; expiresAt: string };
         try {
           link = await create.mutateAsync({ id: tripId });
@@ -160,24 +163,30 @@ export function TripShareControl({ tripId, passengerId, status, vehicleClass, tr
           Alert.alert("Couldn't share your trip", shareErrorMessage(error));
           return;
         }
-        setStatus({ active: true, expiresAt: link.expiresAt });
+        await setStatus({ active: true, expiresAt: link.expiresAt });
         try {
-          await Share.share({ message: shareMessage(link.url) });
+          const result = await Share.share({ message: shareMessage(link.url) });
+          if (result.action === Share.dismissedAction) {
+            Alert.alert(
+              "Link not sent",
+              "Your trip link is on, but you didn't send it. Tap Share again to send a new one, or Stop sharing.",
+            );
+          }
         } catch {
           Alert.alert(
             "Couldn't open sharing",
-            "Your link was made but the share menu didn't open. Tap Share again to send a new link.",
+            "Your trip link is on, but the share menu didn't open. Tap Share again to send a new one, or Stop sharing.",
           );
         } finally {
           create.reset();
         }
       }),
-    [runExclusive, passengerId, router, create, tripId, refetch, setStatus],
+    [flight, passengerId, router, create, tripId, refetch, setStatus],
   );
 
   const onStop = useCallback(
     () =>
-      runExclusive(async () => {
+      flight.run(async () => {
         const choice = await ask(
           "Stop sharing?",
           "The link will stop working right away.",
@@ -187,7 +196,7 @@ export function TripShareControl({ tripId, passengerId, status, vehicleClass, tr
         if (choice !== "continue") return;
         try {
           await revoke.mutateAsync({ id: tripId });
-          setStatus({ active: false, expiresAt: null });
+          await setStatus({ active: false, expiresAt: null });
         } catch (error) {
           void refetch();
           Alert.alert("Couldn't stop sharing", shareErrorMessage(error));
@@ -195,16 +204,20 @@ export function TripShareControl({ tripId, passengerId, status, vehicleClass, tr
           revoke.reset();
         }
       }),
-    [runExclusive, revoke, tripId, setStatus, refetch],
+    [flight, revoke, tripId, setStatus, refetch],
   );
+
+  const shareQueryState: ShareQueryState =
+    shareQuery.fetchStatus === "paused" && shareQuery.data === undefined
+      ? "paused"
+      : shareQuery.status;
 
   const ui = shareUiState({
     status,
     vehicleClass,
     tripFresh,
     share: shareQuery.data,
-    shareSettled: shareQuery.isFetched,
-    nowMs,
+    shareQuery: shareQueryState,
   });
 
   if (ui.kind === "hidden") return null;
@@ -212,18 +225,10 @@ export function TripShareControl({ tripId, passengerId, status, vehicleClass, tr
   if (ui.kind === "active") {
     const expiry = shareExpiryLabel(ui.expiresAt, status);
     return (
-      <View
-        style={[styles.card, { backgroundColor: colors.secondary }]}
-        accessible={false}
-      >
+      <View style={[styles.card, { backgroundColor: colors.secondary }]}>
         <View style={styles.activeRow}>
           <Feather name="share-2" size={16} color={colors.primary} />
-          <Text
-            style={[styles.activeText, { color: colors.foreground }]}
-            accessibilityRole="text"
-          >
-            {SHARE_ACTIVE_LABEL} ·{" "}
-          </Text>
+          <Text style={[styles.activeText, { color: colors.foreground }]}>{SHARE_ACTIVE_LABEL} · </Text>
           <Pressable
             onPress={() => void onStop()}
             disabled={busy}
@@ -238,11 +243,11 @@ export function TripShareControl({ tripId, passengerId, status, vehicleClass, tr
               {SHARE_STOP_LABEL}
             </Text>
           </Pressable>
-          {busy && <ActivityIndicator size="small" color={colors.primary} />}
+          {busy && (
+            <ActivityIndicator size="small" color={colors.primary} accessibilityLabel="Updating trip sharing" />
+          )}
         </View>
-        {expiry && (
-          <Text style={[styles.hint, { color: colors.mutedForeground }]}>{expiry}</Text>
-        )}
+        {expiry && <Text style={[styles.hint, { color: colors.mutedForeground }]}>{expiry}</Text>}
         {ui.canShareAgain && (
           <Pressable
             onPress={() => void onShare(true)}
@@ -263,6 +268,47 @@ export function TripShareControl({ tripId, passengerId, status, vehicleClass, tr
     );
   }
 
+  if (ui.kind === "unknown") {
+    return (
+      <View style={[styles.card, { backgroundColor: colors.secondary }]}>
+        <View style={styles.activeRow}>
+          <Feather name="alert-circle" size={16} color={colors.mutedForeground} />
+          <Text style={[styles.activeText, { color: colors.foreground }]}>Couldn't check trip sharing · </Text>
+          <Pressable
+            onPress={() => void refetch()}
+            disabled={busy || shareQuery.isFetching}
+            accessibilityRole="button"
+            accessibilityLabel="Retry checking trip sharing"
+            accessibilityState={{ disabled: busy || shareQuery.isFetching, busy: shareQuery.isFetching }}
+            hitSlop={8}
+            style={styles.linkButton}
+          >
+            <Text style={[styles.linkText, { color: colors.primary }]}>Retry</Text>
+          </Pressable>
+          {(busy || shareQuery.isFetching) && (
+            <ActivityIndicator size="small" color={colors.primary} accessibilityLabel="Checking trip sharing" />
+          )}
+        </View>
+        {ui.canShareAgain && (
+          <Pressable
+            onPress={() => void onShare(true)}
+            disabled={busy}
+            accessibilityRole="button"
+            accessibilityLabel="Share trip"
+            accessibilityHint="Makes a new link. If you already sent one, it stops working."
+            accessibilityState={{ disabled: busy, busy }}
+            hitSlop={8}
+            style={styles.linkButton}
+          >
+            <Text style={[styles.linkText, { color: busy ? colors.mutedForeground : colors.primary }]}>
+              Share trip
+            </Text>
+          </Pressable>
+        )}
+      </View>
+    );
+  }
+
   const disabled = busy || ui.kind !== "ready";
   const caption =
     ui.kind === "reconnect" ? "Reconnect to share your trip." : ui.kind === "checking" ? "Checking trip sharing…" : null;
@@ -273,22 +319,25 @@ export function TripShareControl({ tripId, passengerId, status, vehicleClass, tr
         disabled={disabled}
         accessibilityRole="button"
         accessibilityLabel="Share trip"
-        accessibilityHint="Sends family or friends a link to follow this ride live"
+        accessibilityHint={caption ?? "Sends family or friends a link to follow this ride live"}
         accessibilityState={{ disabled, busy }}
-        style={[
-          styles.shareButton,
-          { borderColor: colors.primary, opacity: disabled ? 0.55 : 1 },
-        ]}
+        style={[styles.shareButton, { borderColor: colors.primary, opacity: disabled ? 0.55 : 1 }]}
       >
         {busy ? (
-          <ActivityIndicator size="small" color={colors.primary} />
+          <ActivityIndicator size="small" color={colors.primary} accessibilityLabel="Sharing trip" />
         ) : (
           <Feather name="share-2" size={17} color={colors.primary} />
         )}
         <Text style={[styles.shareText, { color: colors.primary }]}>Share trip</Text>
       </Pressable>
       {caption && (
-        <Text style={[styles.hint, styles.center, { color: colors.mutedForeground }]}>{caption}</Text>
+        <Text
+          style={[styles.hint, styles.center, { color: colors.mutedForeground }]}
+          importantForAccessibility="no"
+          accessibilityElementsHidden
+        >
+          {caption}
+        </Text>
       )}
     </View>
   );
@@ -313,6 +362,6 @@ const styles = StyleSheet.create({
   activeText: { fontFamily: "Inter_600SemiBold", fontSize: 13, flexShrink: 1 },
   linkButton: { minHeight: 32, justifyContent: "center", alignSelf: "flex-start" },
   linkText: { fontFamily: "Inter_700Bold", fontSize: 13, textDecorationLine: "underline" },
-  hint: { fontFamily: "Inter_400Regular", fontSize: 11 },
+  hint: { fontFamily: "Inter_400Regular", fontSize: 12 },
   center: { textAlign: "center", marginTop: 4 },
 });

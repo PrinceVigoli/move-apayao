@@ -68,55 +68,118 @@ export interface ShareStatusLike {
   expiresAt: string | null;
 }
 
+/** The subset of a TanStack query result the trip-status check reads. */
+export interface TripQuerySnapshot {
+  isFetchedAfterMount: boolean;
+  isSuccess: boolean;
+}
+
+/**
+ * Rule 16: the trip status may be acted on only once it was confirmed this
+ * app session: a fetch that succeeded after mount, latched (a later failed
+ * refetch keeps it), or a status from the live SSE stream. `isFetchedAfterMount`
+ * alone is not enough: in TanStack v5 a failed fetch also sets it, while
+ * `data` is still the copy restored from disk. Same rule as `session-latch.ts`.
+ */
+export function nextTripConfirmed(
+  latched: boolean,
+  query: TripQuerySnapshot,
+  enabled: boolean,
+): boolean {
+  if (!enabled) return false;
+  return latched || (query.isFetchedAfterMount && query.isSuccess);
+}
+
+export function tripStatusConfirmed(latched: boolean, liveStatus: string | null | undefined): boolean {
+  return latched || (typeof liveStatus === "string" && liveStatus.length > 0);
+}
+
+/**
+ * Where the share-status query stands. `paused` = offline before any answer.
+ * The query is never persisted, so any data it holds came from this session.
+ */
+export type ShareQueryState = "pending" | "paused" | "success" | "error";
+
 export interface ShareUiInput {
   /** The trip status to act on (live SSE status first, then the trip query). */
   status: string | null | undefined;
   /** `trip.vehicleClass`: the class of the assigned driver. */
   vehicleClass: string | null | undefined;
-  /** The trip status was fetched or streamed this app session (rule 16). */
+  /** The trip status was confirmed this app session (`tripStatusConfirmed`). */
   tripFresh: boolean;
-  /** Share status from `GET /trips/:id/share`, if it has loaded. */
+  /** Share status from `GET /trips/:id/share`, if this session has one. */
   share: ShareStatusLike | null | undefined;
-  /** The share status request has finished this session (success or error). */
-  shareSettled: boolean;
-  nowMs: number;
+  shareQuery: ShareQueryState;
 }
 
 export type ShareUiState =
   /** Not a trike trip, or nothing to offer (not shareable and no live link). */
   | { kind: "hidden" }
-  /** Only saved data: reconnect before sharing (rule 16). */
+  /** Only saved data, or offline: reconnect before sharing (rule 16). */
   | { kind: "reconnect" }
   /** Waiting for the share status, so a tap can't rotate a link unknowingly. */
   | { kind: "checking" }
+  /**
+   * The share status couldn't be fetched: a link may be live. Offer Retry, and
+   * Share only through the "Share again" warning (M-1).
+   */
+  | { kind: "unknown"; canShareAgain: boolean }
   /** "Share trip". */
   | { kind: "ready" }
   /** "Sharing with a link · Stop sharing", plus "Share again" while still shareable. */
   | { kind: "active"; expiresAt: string | null; canShareAgain: boolean };
 
-function linkIsLive(share: ShareStatusLike | null | undefined, nowMs: number): boolean {
-  if (!share?.active) return false;
-  if (share.expiresAt == null) return true;
-  const end = Date.parse(share.expiresAt);
-  return Number.isNaN(end) || end > nowMs;
-}
-
-/** What the share control shows. */
+/**
+ * What the share control shows. The server's `active` decides whether a link
+ * is live (rule 9); `expiresAt` is for display and for scheduling a refetch,
+ * never compared with the device clock here.
+ */
 export function shareUiState(input: ShareUiInput): ShareUiState {
-  const { status, vehicleClass, tripFresh, share, shareSettled, nowMs } = input;
+  const { status, vehicleClass, tripFresh, share, shareQuery } = input;
   if (!isTrikeClass(vehicleClass)) return { kind: "hidden" };
   const shareable = canShare(status, vehicleClass);
-  if (linkIsLive(share, nowMs)) {
+  if (share?.active) {
     return {
       kind: "active",
-      expiresAt: share?.expiresAt ?? null,
+      expiresAt: share.expiresAt ?? null,
       canShareAgain: shareable && tripFresh,
     };
   }
-  if (!shareable) return { kind: "hidden" };
+  if (!shareable) {
+    // A finished trip may still have a live link: offer Retry so Stop can appear.
+    if (isTripEnded(status) && !share && shareQuery === "error") {
+      return { kind: "unknown", canShareAgain: false };
+    }
+    return { kind: "hidden" };
+  }
   if (!tripFresh) return { kind: "reconnect" };
-  if (!shareSettled) return { kind: "checking" };
-  return { kind: "ready" };
+  if (share) return { kind: "ready" }; // the server said no live link
+  if (shareQuery === "paused") return { kind: "reconnect" };
+  if (shareQuery === "error") return { kind: "unknown", canShareAgain: true };
+  return { kind: "checking" };
+}
+
+/**
+ * Single-flight (rule 7, B10): while one action runs, further calls are
+ * dropped. One instance per control covers Share and Stop together.
+ */
+export function createSingleFlight(onBusyChange?: (busy: boolean) => void) {
+  let running = false;
+  return {
+    isBusy: () => running,
+    async run(work: () => Promise<void>): Promise<boolean> {
+      if (running) return false;
+      running = true;
+      onBusyChange?.(true);
+      try {
+        await work();
+      } finally {
+        running = false;
+        onBusyChange?.(false);
+      }
+      return true;
+    },
+  };
 }
 
 const MANILA_OFFSET_MS = 8 * 60 * 60 * 1000; // Asia/Manila is UTC+8 with no DST.
