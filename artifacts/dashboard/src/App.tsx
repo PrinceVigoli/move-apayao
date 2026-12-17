@@ -11,6 +11,7 @@ import { canOpenPath, homePathFor, normalisePath } from '@/lib/admin-access';
 const Overview = lazy(() => import('@/pages/index'));
 const Trips = lazy(() => import('@/pages/trips'));
 const Drivers = lazy(() => import('@/pages/drivers'));
+const ShiftChecks = lazy(() => import('@/pages/shift-checks'));
 const FleetMap = lazy(() => import('@/pages/fleet-map'));
 const Trackers = lazy(() => import('@/pages/trackers'));
 const Incidents = lazy(() => import('@/pages/incidents'));
@@ -86,6 +87,7 @@ function ProtectedApp() {
           <Switch>
             <Route path="/drivers" component={Drivers} />
             <Route path="/drivers/:id" component={DriverDetail} />
+            <Route path="/shift-checks" component={ShiftChecks} />
             <Route component={NotAvailable} />
           </Switch>
         ) : (
@@ -102,6 +104,7 @@ function ProtectedApp() {
         <Route path="/trips" component={Trips} />
         <Route path="/drivers" component={Drivers} />
         <Route path="/drivers/:id" component={DriverDetail} />
+        <Route path="/shift-checks" component={ShiftChecks} />
         <Route path="/fleet" component={FleetMap} />
         <Route path="/trackers" component={Trackers} />
         <Route path="/incidents" component={Incidents} />

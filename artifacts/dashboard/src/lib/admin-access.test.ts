@@ -20,15 +20,26 @@ import {
 
 const ALL_PATHS = [...PROVINCIAL_PATHS, GIS_PATH]
 
-test("municipal admin nav is Drivers only: no fleet map, no reports yet", () => {
-  assert.deepEqual(navPathsFor("municipal_admin"), ["/drivers"])
+test("municipal admin nav is Drivers and Shift checks: no fleet map, no reports yet", () => {
+  assert.deepEqual(navPathsFor("municipal_admin"), ["/drivers", "/shift-checks"])
   assert.ok(!navPathsFor("municipal_admin").includes("/fleet"))
 })
 
-test("allow matrix: municipal admin may open only Drivers and driver detail", () => {
+test("shift checks sits right after Drivers in the provincial nav", () => {
+  const nav = navPathsFor("admin")
+  assert.equal(nav[nav.indexOf("/drivers") + 1], "/shift-checks")
+  assert.ok(navPathsFor("superadmin").includes("/shift-checks"))
+  assert.ok(!navPathsFor("developer").includes("/shift-checks"))
+})
+
+test("allow matrix: municipal admin may open only Drivers, Shift checks and driver detail", () => {
   for (const path of ALL_PATHS) {
-    assert.equal(canOpenPath("municipal_admin", path), path === "/drivers", path)
+    assert.equal(canOpenPath("municipal_admin", path), path === "/drivers" || path === "/shift-checks", path)
   }
+  assert.equal(canOpenPath("municipal_admin", "/shift-checks/"), true)
+  assert.equal(canOpenPath("municipal_admin", "/shift-checks/x"), false)
+  assert.equal(canOpenPath("developer", "/shift-checks"), false)
+  assert.equal(canOpenPath("driver", "/shift-checks"), false)
   assert.equal(canOpenPath("municipal_admin", "/drivers/abc-123"), true)
   assert.equal(canOpenPath("municipal_admin", "/drivers/"), true)
   assert.equal(canOpenPath("municipal_admin", "/drivers?tab=applications"), true)

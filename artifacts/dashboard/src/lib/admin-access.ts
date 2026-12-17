@@ -5,9 +5,10 @@
  * The server is the source of truth: a municipal admin can reach exactly
  * four admin routes (`GET /admin/drivers/applications`, `GET
  * /admin/drivers/live` with null positions, `GET /admin/drivers/:id` and
- * `PATCH /admin/drivers/:id/approval`); every other admin route returns 403.
- * So the municipal admin sees only the Drivers page and the driver detail
- * page, which those routes back. The Fleet Map is hidden because positions
+ * `PATCH /admin/drivers/:id/approval`) plus, since Task 38, `GET
+ * /admin/shift-checks`; every other admin route returns 403. So the municipal
+ * admin sees only the Drivers page, the driver detail page and the Shift
+ * checks page, which those routes back. The Fleet Map is hidden because positions
  * are null for that role.
  *
  * Reports: Part 14 also puts "Reports" in the municipal admin's nav. The
@@ -34,6 +35,7 @@ export const PROVINCIAL_PATHS = [
   "/",
   "/trips",
   "/drivers",
+  "/shift-checks",
   "/fleet",
   "/trackers",
   "/incidents",
@@ -53,10 +55,12 @@ export const PROVINCIAL_PATHS = [
 export const GIS_PATH = "/gis-intelligence"
 
 /**
- * The only pages a municipal admin may open. Reports are deferred (see above).
+ * The only pages a municipal admin may open. Shift checks (Task 38 added
+ * `GET /admin/shift-checks`, scoped to the admin's town). Reports are deferred
+ * (see above).
  * A path added here also needs its `Route` in App.tsx's municipal `Switch`.
  */
-export const MUNICIPAL_PATHS = ["/drivers"] as const
+export const MUNICIPAL_PATHS = ["/drivers", "/shift-checks"] as const
 
 /** Strip the query, hash and trailing slash so "/drivers/" and "/drivers?x" match "/drivers". */
 export function normalisePath(path: string): string {
