@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
-import { and, eq, isNull, lt } from "drizzle-orm";
+import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { db, refreshTokensTable } from "@workspace/db";
 import { logger } from "./logger";
 
@@ -349,18 +349,34 @@ export async function rotateRefreshToken(
   return { accessToken, refreshToken: result.newRaw, expiresIn: ACCESS_TOKEN_TTL_SECONDS };
 }
 
+/** Rotations followed from a signed-out token; a real chain is far shorter. */
+export const LOGOUT_FAMILY_MAX_HOPS = 1000;
+
+/**
+ * Signs out the session this token belongs to: the token itself and every
+ * token rotated from it (its family, followed through `replaced_by`), so a
+ * refresh that rotated the cookie while sign-out was in flight is revoked too
+ * (final review D-I1). Other sessions of the user (other devices) are kept.
+ * Returns the user id when anything was revoked, else null.
+ */
 export async function revokeRefreshToken(rawToken: string): Promise<string | null> {
-  const [revoked] = await db
-    .update(refreshTokensTable)
-    .set({ revokedAt: new Date() })
-    .where(
-      and(
-        eq(refreshTokensTable.tokenHash, hashToken(rawToken)),
-        isNull(refreshTokensTable.revokedAt),
-      ),
+  const { rows } = await db.execute<{ user_id: string }>(sql`
+    with recursive family as (
+      select id, user_id, replaced_by, 0 as hops
+        from refresh_tokens
+       where token_hash = ${hashToken(rawToken)}
+      union all
+      select r.id, r.user_id, r.replaced_by, f.hops + 1
+        from refresh_tokens r
+        join family f on r.token_hash = f.replaced_by and r.user_id = f.user_id
+       where f.hops < ${LOGOUT_FAMILY_MAX_HOPS}
     )
-    .returning({ userId: refreshTokensTable.userId });
-  return revoked?.userId ?? null;
+    update refresh_tokens t
+       set revoked_at = now()
+      from family f
+     where t.id = f.id and t.revoked_at is null
+    returning t.user_id`);
+  return rows[0]?.user_id ?? null;
 }
 
 export async function revokeAllUserSessions(userId: string): Promise<void> {

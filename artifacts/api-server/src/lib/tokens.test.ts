@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { REFRESH_GRACE_MS, classifyRefresh } from "./tokens";
+
+// Final review D-I1 (the DB behaviour is in tokens.db.test.ts): logout
+// follows the rotation chain so a token rotated mid-sign-out is revoked too,
+// scoped to the same user.
+test("revokeRefreshToken revokes the token's rotation family", () => {
+  const src = readFileSync(new URL("./tokens.ts", import.meta.url), "utf8");
+  const fn = src.slice(src.indexOf("export async function revokeRefreshToken"), src.indexOf("export async function revokeAllUserSessions"));
+  assert.match(fn, /with recursive family/);
+  assert.match(fn, /r\.token_hash = f\.replaced_by and r\.user_id = f\.user_id/);
+  assert.match(fn, /t\.revoked_at is null/);
+});
 
 const now = new Date("2026-12-15T08:00:00.000Z");
 const ago = (ms: number) => new Date(now.getTime() - ms);

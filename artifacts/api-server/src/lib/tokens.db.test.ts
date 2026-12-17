@@ -88,6 +88,36 @@ test("a retry after the grace window is a replay and revokes every session", { s
   }
 });
 
+// Final review D-I1: a refresh that rotated the cookie while sign-out was in
+// flight must not leave the rotated token live.
+test("logout with a rotated-away token revokes its live successor, not other sessions", { skip }, async () => {
+  const t = await setup();
+  try {
+    const signedOut = await t.tokens.issueSession(t.user);
+    await t.tokens.issueSession(t.user); // another device
+    const rotated = await t.tokens.rotateRefreshToken(signedOut.refreshToken, t.lookupUser);
+    await t.tokens.rotateRefreshToken(rotated.refreshToken, t.lookupUser);
+    assert.equal(await t.liveCount(), 2);
+    assert.equal(await t.tokens.revokeRefreshToken(signedOut.refreshToken), t.user.id);
+    assert.equal(await t.liveCount(), 1, "only the other device's session is live");
+    assert.equal(await t.tokens.revokeRefreshToken(signedOut.refreshToken), null, "nothing left to revoke");
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("logout with the current token revokes just that token", { skip }, async () => {
+  const t = await setup();
+  try {
+    const mine = await t.tokens.issueSession(t.user);
+    await t.tokens.issueSession(t.user);
+    assert.equal(await t.tokens.revokeRefreshToken(mine.refreshToken), t.user.id);
+    assert.equal(await t.liveCount(), 1);
+  } finally {
+    await t.cleanup();
+  }
+});
+
 test("an old token presented after its successor was used is a replay, even within the window", { skip }, async () => {
   const t = await setup();
   try {
