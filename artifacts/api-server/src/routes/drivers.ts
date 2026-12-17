@@ -40,6 +40,8 @@ import {
   goOnline,
 } from "../lib/driver-availability";
 import { withDriverLock } from "../lib/driver-lock";
+import { appFromRequest } from "../lib/app-variant";
+import { shiftCheckRequiredBody } from "../lib/shift-check";
 import {
   applyQueueRadiusPing,
   clearQueueOutMarks,
@@ -522,9 +524,15 @@ router.put(
       return;
     }
 
-    // Going offline also closes any terminal queue entry (reason `offline`).
+    // Going offline also closes any terminal queue entry (reason `offline`),
+    // and is never blocked. Going online from a new app (X-Move-App) needs
+    // today's passed pre-shift check (Part 15); old builds are unaffected.
     if (parsed.data.isAvailable) {
-      await goOnline(authReq.user.id);
+      const result = await goOnline(authReq.user.id, { app: appFromRequest(req) });
+      if (!result.ok) {
+        res.status(409).json(shiftCheckRequiredBody());
+        return;
+      }
     } else {
       await goOffline(authReq.user.id);
     }
@@ -683,11 +691,11 @@ router.patch(
  * Part 14 audit of a municipal admin's driver views. Provincial admins are not
  * audited here (unchanged behaviour). The list is polled by the dashboard, so
  * a list view is written at most once per 10 minutes per admin and list;
- * every detail open is written.
+ * every detail open is written. Also used by the shift-check list (Part 15).
  */
-async function auditMunicipalView(
+export async function auditMunicipalView(
   req: ScopedRequest,
-  view: { kind: "list"; list: "applications" | "live" } | { kind: "detail"; driverId: string },
+  view: { kind: "list"; list: "applications" | "live" | "shift_checks" } | { kind: "detail"; driverId: string },
 ): Promise<void> {
   const scope = req.adminScope;
   if (scope.kind !== "municipality") return;

@@ -408,6 +408,8 @@ export interface DriverProfile {
   reviewedAt?: string | null;
   isAvailable: boolean;
   isOnShift: boolean;
+  /** Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2). */
+  shiftCheckDate?: string | null;
   currentLat?: number | null;
   currentLon?: number | null;
   rating: number;
@@ -439,6 +441,166 @@ export interface ListUsersResponse {
   users: User[];
   limit: number;
   offset: number;
+}
+
+export type ShiftCheckItemId = typeof ShiftCheckItemId[keyof typeof ShiftCheckItemId];
+
+
+export const ShiftCheckItemId = {
+  rested: 'rested',
+  well: 'well',
+  no_alcohol: 'no_alcohol',
+  licence: 'licence',
+  brakes_lights: 'brakes_lights',
+  tyres: 'tyres',
+  battery: 'battery',
+  no_warnings: 'no_warnings',
+} as const;
+
+export type ShiftCheckItemGroup = typeof ShiftCheckItemGroup[keyof typeof ShiftCheckItemGroup];
+
+
+export const ShiftCheckItemGroup = {
+  fitness: 'fitness',
+  vehicle: 'vehicle',
+} as const;
+
+export interface ShiftCheckItem {
+  id: ShiftCheckItemId;
+  group: ShiftCheckItemGroup;
+  label: string;
+}
+
+export type ShiftCheckGroupId = typeof ShiftCheckGroupId[keyof typeof ShiftCheckGroupId];
+
+
+export const ShiftCheckGroupId = {
+  fitness: 'fitness',
+  vehicle: 'vehicle',
+} as const;
+
+export interface ShiftCheckGroup {
+  id: ShiftCheckGroupId;
+  label: string;
+}
+
+export interface ShiftCheckToday {
+  passed: boolean;
+  checkedAt: string;
+  failedItems: string[];
+}
+
+export interface ShiftCheckStatusResponse {
+  items: ShiftCheckItem[];
+  groups: ShiftCheckGroup[];
+  today: ShiftCheckToday | null;
+}
+
+/**
+ * Every item id of the checklist, answered true (Yes) or false (No). No other keys.
+ */
+export type ShiftCheckBodyAnswers = {[key: string]: boolean};
+
+export interface ShiftCheckBody {
+  /** Every item id of the checklist, answered true (Yes) or false (No). No other keys. */
+  answers: ShiftCheckBodyAnswers;
+  /** @maxLength 300 */
+  note?: string | null;
+  /**
+     * Made when the driver taps Submit and kept until success (idempotency key).
+     * @minLength 8
+     * @maxLength 120
+     */
+  clientRequestId: string;
+}
+
+export type ShiftCheckAnswers = {[key: string]: boolean};
+
+export interface ShiftCheck {
+  id: number;
+  manilaDate: string;
+  checkedAt: string;
+  answers: ShiftCheckAnswers;
+  passed: boolean;
+  failedItems: string[];
+  note: string | null;
+  /** The X-Move-App value of the submitting request. */
+  app: string | null;
+}
+
+export interface ShiftCheckResponse {
+  check: ShiftCheck;
+  idempotentReplay?: boolean;
+}
+
+export interface ShiftCheckErrorResponse {
+  error: string;
+  missingItems?: string[];
+  unknownItems?: string[];
+}
+
+export type ShiftCheckRequiredResponseCode = typeof ShiftCheckRequiredResponseCode[keyof typeof ShiftCheckRequiredResponseCode];
+
+
+export const ShiftCheckRequiredResponseCode = {
+  SHIFT_CHECK_REQUIRED: 'SHIFT_CHECK_REQUIRED',
+} as const;
+
+export interface ShiftCheckRequiredResponse {
+  /** Complete today's pre-shift check before going online. */
+  error: string;
+  code: ShiftCheckRequiredResponseCode;
+}
+
+export type ShiftCheckDayStatus = typeof ShiftCheckDayStatus[keyof typeof ShiftCheckDayStatus];
+
+
+export const ShiftCheckDayStatus = {
+  passed: 'passed',
+  failed: 'failed',
+  failed_then_passed: 'failed_then_passed',
+  not_done: 'not_done',
+} as const;
+
+export interface AdminShiftCheckAttempt {
+  id: number;
+  checkedAt: string;
+  passed: boolean;
+  failedItems: string[];
+  note: string | null;
+  app: string | null;
+}
+
+export type AdminShiftCheckDriverApprovalStatus = typeof AdminShiftCheckDriverApprovalStatus[keyof typeof AdminShiftCheckDriverApprovalStatus];
+
+
+export const AdminShiftCheckDriverApprovalStatus = {
+  pending: 'pending',
+  approved: 'approved',
+  rejected: 'rejected',
+  revoked: 'revoked',
+} as const;
+
+export interface AdminShiftCheckDriver {
+  driverId: string;
+  fullName: string | null;
+  serviceClass: DriverServiceClass;
+  municipality: string | null;
+  approvalStatus: AdminShiftCheckDriverApprovalStatus;
+  status: ShiftCheckDayStatus;
+  lastCheckedAt: string | null;
+  /** Every item failed in any attempt that day, in checklist order. */
+  failedItems: string[];
+  /** The latest non-empty note that day. */
+  note: string | null;
+  attempts: AdminShiftCheckAttempt[];
+}
+
+export interface AdminShiftChecksResponse {
+  date: string;
+  items: ShiftCheckItem[];
+  groups: ShiftCheckGroup[];
+  drivers: AdminShiftCheckDriver[];
 }
 
 export interface DriverProfileResponse {
@@ -3384,6 +3546,13 @@ export const GetNearbyDriversVehicleClass = {
   etrike: 'etrike',
   ctrike: 'ctrike',
 } as const;
+
+export type ListAdminShiftChecksParams = {
+/**
+ * Manila date (YYYY-MM-DD). Defaults to today in Manila.
+ */
+date?: string;
+};
 
 export type ListDriverChargingStationsParams = {
 lat?: number;

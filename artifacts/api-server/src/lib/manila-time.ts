@@ -114,3 +114,6 @@ export const MANILA_ZONE_SQL = sql.raw(`'${MANILA_TIME_ZONE}'`);
 export function manilaDaySql(column: SQLWrapper): SQL<string> {
   return sql<string>`(${column} at time zone ${MANILA_ZONE_SQL})::date`;
 }
+
+/** `(now() AT TIME ZONE 'Asia/Manila')::date` — today in Manila by the DB clock. */
+export const MANILA_TODAY_SQL: SQL<string> = sql<string>`(now() at time zone ${MANILA_ZONE_SQL})::date`;

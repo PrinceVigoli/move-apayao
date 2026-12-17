@@ -98,6 +98,7 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
        (select count(*) from walk_up_trips where driver_id=${uid})+
        (select count(*) from pending_top_ups where user_id=${uid})+
        (select count(*) from incident_reports where reporter_id=${uid})+
+       (select count(*) from driver_shift_checks where driver_id=${uid})+
        (select count(*) from vehicle_driver_assignments where driver_id=${uid}))::int as history`);
     if (checks!.active || checks!.balance) throw new DeletionError(409,"Resolve active trips/reservations, pending top-ups and any wallet balance before completing deletion. The request remains open.");
     if (checks!.assigned) throw new DeletionError(409,"Reassign or disable the driver's fixed-loop service before completing deletion.");
@@ -122,6 +123,11 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
     // reason codes and cancelled_by_role stay for the cancellation counts.
     await tx.execute(sql`update trips set cancel_details=null,cancel_reason=cancel_reason_code where cancelled_by=${uid}`);
     await tx.execute(sql`update fixed_loop_reservations set cancel_details=null where passenger_id=${uid} or booked_by_id=${uid}`);
+    // Part 15: pre-shift checks are safety records and stay (the FK is no
+    // action, never CASCADE; C17), so they count as retained history above.
+    // The driver's free-text note goes like rating comments; the answers and
+    // results stay. The 0019 insert guard blocks an in-flight submit.
+    await tx.execute(sql`update driver_shift_checks set note=null where driver_id=${uid}`);
     // Part 26: the user's own chat messages become 'deleted' (text, code and
     // position gone, sender unlinked); the other party's messages stay. Their
     // read cursors go. driver_id stays: it scopes the conversation, not content.

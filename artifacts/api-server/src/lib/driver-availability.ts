@@ -5,6 +5,9 @@ import { logger } from "./logger";
 import { getEligibleDriverProfile } from "./driver-eligibility";
 import { withDriverLock, type Transaction } from "./driver-lock";
 import { clearQueueOutMarks, closeOpenQueueEntry } from "./terminal-queue-db";
+import type { DriverApp } from "./app-variant";
+import { SHIFT_CHECK_REQUIRED_CODE, goOnlineDecision } from "./shift-check";
+import { passedCheckToday } from "./shift-check-db";
 
 /**
  * Single place that keeps `driver_profiles.is_available` and the Redis geo
@@ -115,12 +118,20 @@ export function shiftTransition(state: ShiftState, event: ShiftEvent): ShiftOutc
  * committed row (eligibility is read outside the transaction), so the
  * caller runs `markDriverAvailable` after commit; `goOnline` does both.
  * Task 30 adds `shift_started_at = coalesce(shift_started_at, now())` here.
+ *
+ * `checkDate` (C2) is the Manila date of the pre-shift check a new app went
+ * online with, or null for an old build; dispatch stops offering work once
+ * it is no longer today.
  */
-export async function startDriverShift(trx: Transaction, driverId: string): Promise<void> {
+export async function startDriverShift(
+  trx: Transaction,
+  driverId: string,
+  { checkDate }: { checkDate: string | null },
+): Promise<void> {
   await withDriverLock(trx, driverId);
   await trx
     .update(driverProfilesTable)
-    .set({ isOnShift: true, isAvailable: false, updatedAt: new Date() })
+    .set({ isOnShift: true, isAvailable: false, shiftCheckDate: checkDate, updatedAt: new Date() })
     .where(eq(driverProfilesTable.userId, driverId));
 }
 
@@ -159,10 +170,31 @@ export async function afterDriverShiftEnded(driverId: string, result: EndShiftRe
   }
 }
 
-/** "Go online" from the driver app: start the shift, then join dispatch if eligible. */
-export async function goOnline(driverId: string): Promise<void> {
-  await db.transaction((trx) => startDriverShift(trx, driverId));
-  await markDriverAvailable(driverId);
+export type GoOnlineResult = { ok: true } | { ok: false; code: typeof SHIFT_CHECK_REQUIRED_CODE };
+
+/**
+ * "Go online" from the driver app: start the shift, then join dispatch if
+ * eligible. A new app (`app` set from X-Move-App) needs a passed pre-shift
+ * check for today's Manila date (Part 15), read under the driver lock in the
+ * same transaction that starts the shift (A11); without one nothing changes.
+ * An old build (`app` null) behaves as before.
+ */
+export async function goOnline(driverId: string, { app }: { app: DriverApp | null }): Promise<GoOnlineResult> {
+  const result = await db.transaction(async (trx): Promise<GoOnlineResult> => {
+    await withDriverLock(trx, driverId);
+    let checkDate: string | null = null;
+    if (app !== null) {
+      const { today, passed } = await passedCheckToday(trx, driverId);
+      if (goOnlineDecision({ app, goingOnline: true, passedToday: passed }) === "shift_check_required") {
+        return { ok: false, code: SHIFT_CHECK_REQUIRED_CODE };
+      }
+      checkDate = today;
+    }
+    await startDriverShift(trx, driverId, { checkDate });
+    return { ok: true };
+  });
+  if (result.ok) await markDriverAvailable(driverId);
+  return result;
 }
 
 /** Ends the shift in its own transaction, then runs the post-commit cleanup. */

@@ -659,7 +659,14 @@ paths:
       operationId: updateDriverAvailability
       tags: [drivers]
       summary: Toggle driver availability (driver only)
+      description: >-
+        Part 15: going online from a new driver app (X-Move-App present) needs
+        a passed pre-shift check for today's Manila date; otherwise 409
+        `SHIFT_CHECK_REQUIRED` and nothing changes. Requests without the
+        header behave as before. Going offline is never blocked.
       security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MoveApp"
       requestBody:
         required: true
         content:
@@ -673,6 +680,108 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DriverProfileResponse"
+        "409":
+          description: No passed pre-shift check today (new apps only)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShiftCheckRequiredResponse"
+
+  /drivers/me/shift-check:
+    get:
+      operationId: getMyShiftCheck
+      tags: [drivers]
+      summary: The pre-shift checklist and today's result (driver only)
+      description: >-
+        `today` is the latest passed attempt of today's Manila date if there
+        is one (a pass stands for the day), otherwise the latest attempt, or
+        null when nothing was submitted today.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Checklist and today's result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShiftCheckStatusResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Driver role required
+    post:
+      operationId: submitMyShiftCheck
+      tags: [drivers]
+      summary: Submit a pre-shift check (driver only)
+      description: >-
+        Every item must be answered true (Yes) or false (No). Every attempt
+        is stored; it passes only when every answer is Yes. The same
+        clientRequestId again (a double tap or retry) stores nothing and
+        returns the stored attempt with 200 and `idempotentReplay: true`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MoveApp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShiftCheckBody"
+      responses:
+        "201":
+          description: Attempt stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShiftCheckResponse"
+        "200":
+          description: Replay of an attempt already stored for this clientRequestId
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShiftCheckResponse"
+        "400":
+          description: An item is missing or unknown, the note is too long, or clientRequestId is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShiftCheckErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Driver role required
+
+  /admin/shift-checks:
+    get:
+      operationId: listAdminShiftChecks
+      tags: [drivers]
+      summary: Pre-shift checks for one Manila day (admin or municipal admin)
+      description: >-
+        Every approved driver (status not_done when they have no attempt),
+        plus any driver with an attempt that day. A municipal admin gets only
+        drivers of their own municipality, and the view is audited as
+        `municipal_admin.viewed_drivers` with list `shift_checks`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: date
+          in: query
+          required: false
+          description: Manila date (YYYY-MM-DD). Defaults to today in Manila.
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: The day's checks per driver
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminShiftChecksResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator or municipal admin role required
 
   /drivers/me:
     get:
@@ -1223,7 +1332,10 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: Already queued, active trip, offline, or the terminal is closed
+          description: >-
+            Already queued, active trip, offline, or the terminal is closed.
+            `code: SHIFT_CHECK_REQUIRED` when the shift's pre-shift check is
+            from an earlier Manila day (C2).
           content:
             application/json:
               schema:
@@ -3091,7 +3203,11 @@ paths:
         '403':
           description: Access denied
         '409':
-          description: Availability or run state changed
+          description: >-
+            Availability or run state changed. From a new driver app
+            (X-Move-App), `boarding` and `start` without a passed pre-shift
+            check today return `{ error, code: "SHIFT_CHECK_REQUIRED" }` (C19);
+            `next_stop` and `cancel` are never blocked.
 
   /feedback:
     post:
@@ -4668,6 +4784,14 @@ components:
           type: boolean
         isOnShift:
           type: boolean
+        shiftCheckDate:
+          type: string
+          format: date
+          nullable: true
+          description: >-
+            Manila date of the pre-shift check the current shift went online
+            with (new apps only; null for an old build). Dispatch stops
+            offering work once it is no longer today (C2).
         currentLat:
           type: number
           nullable: true
@@ -4679,6 +4803,228 @@ components:
         totalTrips:
           type: integer
       required: [id, userId, vehicleType, capacity, approvalStatus, isOnShift, isAvailable, rating, totalTrips]
+
+    ShiftCheckItem:
+      type: object
+      properties:
+        id:
+          type: string
+          enum: [rested, well, no_alcohol, licence, brakes_lights, tyres, battery, no_warnings]
+        group:
+          type: string
+          enum: [fitness, vehicle]
+        label:
+          type: string
+      required: [id, group, label]
+
+    ShiftCheckGroup:
+      type: object
+      properties:
+        id:
+          type: string
+          enum: [fitness, vehicle]
+        label:
+          type: string
+      required: [id, label]
+
+    ShiftCheckToday:
+      type: object
+      properties:
+        passed:
+          type: boolean
+        checkedAt:
+          type: string
+          format: date-time
+        failedItems:
+          type: array
+          items:
+            type: string
+      required: [passed, checkedAt, failedItems]
+
+    ShiftCheckStatusResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShiftCheckItem"
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShiftCheckGroup"
+        today:
+          allOf:
+            - $ref: "#/components/schemas/ShiftCheckToday"
+          nullable: true
+      required: [items, groups, today]
+
+    ShiftCheckBody:
+      type: object
+      properties:
+        answers:
+          type: object
+          description: Every item id of the checklist, answered true (Yes) or false (No). No other keys.
+          additionalProperties:
+            type: boolean
+        note:
+          type: string
+          maxLength: 300
+          nullable: true
+        clientRequestId:
+          type: string
+          minLength: 8
+          maxLength: 120
+          description: Made when the driver taps Submit and kept until success (idempotency key).
+      required: [answers, clientRequestId]
+
+    ShiftCheck:
+      type: object
+      properties:
+        id:
+          type: integer
+        manilaDate:
+          type: string
+          format: date
+        checkedAt:
+          type: string
+          format: date-time
+        answers:
+          type: object
+          additionalProperties:
+            type: boolean
+        passed:
+          type: boolean
+        failedItems:
+          type: array
+          items:
+            type: string
+        note:
+          type: string
+          nullable: true
+        app:
+          type: string
+          nullable: true
+          description: The X-Move-App value of the submitting request.
+      required: [id, manilaDate, checkedAt, answers, passed, failedItems, note, app]
+
+    ShiftCheckResponse:
+      type: object
+      properties:
+        check:
+          $ref: "#/components/schemas/ShiftCheck"
+        idempotentReplay:
+          type: boolean
+      required: [check]
+
+    ShiftCheckErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        missingItems:
+          type: array
+          items:
+            type: string
+        unknownItems:
+          type: array
+          items:
+            type: string
+      required: [error]
+
+    ShiftCheckRequiredResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          description: "Complete today's pre-shift check before going online."
+        code:
+          type: string
+          enum: [SHIFT_CHECK_REQUIRED]
+      required: [error, code]
+
+    ShiftCheckDayStatus:
+      type: string
+      enum: [passed, failed, failed_then_passed, not_done]
+
+    AdminShiftCheckAttempt:
+      type: object
+      properties:
+        id:
+          type: integer
+        checkedAt:
+          type: string
+          format: date-time
+        passed:
+          type: boolean
+        failedItems:
+          type: array
+          items:
+            type: string
+        note:
+          type: string
+          nullable: true
+        app:
+          type: string
+          nullable: true
+      required: [id, checkedAt, passed, failedItems, note, app]
+
+    AdminShiftCheckDriver:
+      type: object
+      properties:
+        driverId:
+          type: string
+          format: uuid
+        fullName:
+          type: string
+          nullable: true
+        serviceClass:
+          $ref: "#/components/schemas/DriverServiceClass"
+        municipality:
+          type: string
+          nullable: true
+        approvalStatus:
+          type: string
+          enum: [pending, approved, rejected, revoked]
+        status:
+          $ref: "#/components/schemas/ShiftCheckDayStatus"
+        lastCheckedAt:
+          type: string
+          format: date-time
+          nullable: true
+        failedItems:
+          type: array
+          description: Every item failed in any attempt that day, in checklist order.
+          items:
+            type: string
+        note:
+          type: string
+          nullable: true
+          description: The latest non-empty note that day.
+        attempts:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminShiftCheckAttempt"
+      required: [driverId, fullName, serviceClass, municipality, approvalStatus, status, lastCheckedAt, failedItems, note, attempts]
+
+    AdminShiftChecksResponse:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShiftCheckItem"
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShiftCheckGroup"
+        drivers:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminShiftCheckDriver"
+      required: [date, items, groups, drivers]
 
     DriverProfileResponse:
       type: object

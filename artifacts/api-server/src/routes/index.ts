@@ -31,6 +31,7 @@ import walkUpTripsRouter from "./walk-up-trips";
 import navigationRouter from "./navigation";
 import tripChatRouter from "./trip-chat";
 import environmentRouter from "./environment";
+import shiftChecksRouter from "./shift-checks";
 
 const router = Router();
 
@@ -66,6 +67,7 @@ router.use(walkUpTripsRouter);
 router.use(navigationRouter);
 router.use(tripChatRouter);
 router.use(environmentRouter);
+router.use(shiftChecksRouter);
 
 
 export default router;

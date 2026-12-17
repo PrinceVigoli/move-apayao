@@ -20,3 +20,4 @@ export * from "./trike-terminals";
 export * from "./walk-up-trips";
 export * from "./trip-chat";
 export * from "./environmental-factors";
+export * from "./driver-shift-checks";

@@ -134,6 +134,13 @@
       "when": 1797477783687,
       "tag": "0018_municipal_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797480388585,
+      "tag": "0019_driver_shift_checks",
+      "breakpoints": true
     }
   ]
 }

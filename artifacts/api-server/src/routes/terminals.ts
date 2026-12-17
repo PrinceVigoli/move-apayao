@@ -25,6 +25,7 @@ import { OUTSIDE_APAYAO_MESSAGE, isInsideApayao } from "../lib/charging-stations
 import { DRIVER_BUSY_TRIP_STATUSES, getEligibleDriverProfiles } from "../lib/driver-eligibility";
 import { withDriverLock } from "../lib/driver-lock";
 import { QUEUE_JOIN_LOCATION_FRESH_MS } from "../lib/freshness";
+import { shiftCheckRequiredBody, shiftValidFor } from "../lib/shift-check";
 import { isInsideTerminal, sortTerminalsByDistance } from "../lib/terminal-queue";
 import {
   TERMINAL_STATS_DEFAULT_DAYS,
@@ -414,6 +415,7 @@ type JoinOutcome =
   | { kind: "closed" }
   | { kind: "not_trike" }
   | { kind: "offline" }
+  | { kind: "shift_check_required" }
   | { kind: "active_trip" }
   | { kind: "ineligible" }
   | { kind: "already_queued" }
@@ -448,6 +450,7 @@ router.post(
           .select({
             serviceClass: driverProfilesTable.serviceClass,
             isOnShift: driverProfilesTable.isOnShift,
+            shiftCheckDate: driverProfilesTable.shiftCheckDate,
             currentLat: driverProfilesTable.currentLat,
             currentLon: driverProfilesTable.currentLon,
             lastLocationAt: driverProfilesTable.lastLocationAt,
@@ -455,6 +458,9 @@ router.post(
           .from(driverProfilesTable)
           .where(eq(driverProfilesTable.userId, driverId));
         if (!profile || !isQueueClass(profile.serviceClass)) return { kind: "not_trike" };
+        // C2: a shift whose pre-shift check is from an earlier Manila day gets
+        // no offers, so it can't take a queue place until the driver checks again.
+        if (profile.isOnShift && !shiftValidFor(profile.shiftCheckDate)) return { kind: "shift_check_required" };
 
         const [terminal] = await trx
           .select(terminalColumns)
@@ -540,6 +546,9 @@ router.post(
         return;
       case "offline":
         res.status(409).json({ error: "Go online before joining a terminal queue." });
+        return;
+      case "shift_check_required":
+        res.status(409).json(shiftCheckRequiredBody());
         return;
       case "active_trip":
         res.status(409).json({ error: "Finish your active trip before joining a terminal queue." });

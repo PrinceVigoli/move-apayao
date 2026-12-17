@@ -176,6 +176,8 @@ const MUNICIPAL_ROUTES = [
   "GET /admin/drivers/live",
   "GET /admin/drivers/:id",
   "PATCH /admin/drivers/:id/approval",
+  // Part 15: a municipal admin sees their own town's shift checks.
+  "GET /admin/shift-checks",
 ];
 
 type Layer = {

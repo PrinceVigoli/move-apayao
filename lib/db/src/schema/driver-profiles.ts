@@ -8,6 +8,7 @@ import {
   timestamp,
   integer,
   check,
+  date,
   index,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
@@ -56,6 +57,12 @@ export const driverProfilesTable = pgTable(
     // ride is assigned and returns to true only if the shift is still active.
     isOnShift: boolean("is_on_shift").notNull().default(false),
     isAvailable: boolean("is_available").notNull().default(false),
+    // Part 15 / C2: the Manila date of the pre-shift check a new driver app
+    // went online with. Dispatch only offers work while it is today, so a
+    // shift left on since yesterday needs a new check. Null for a shift
+    // started by an old build (no X-Move-App), which is never cut off.
+    // Written only by startDriverShift (rule 12).
+    shiftCheckDate: date("shift_check_date", { mode: "string" }),
     currentLat: doublePrecision("current_lat"),
     currentLon: doublePrecision("current_lon"),
     lastLocationAt: timestamp("last_location_at", { withTimezone: true }),

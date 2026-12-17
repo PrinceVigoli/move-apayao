@@ -273,6 +273,7 @@ export const GetProfileResponse = zod.object({
   "reviewedAt": zod.coerce.date().nullish(),
   "isAvailable": zod.boolean(),
   "isOnShift": zod.boolean(),
+  "shiftCheckDate": zod.coerce.date().nullish().describe('Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2).'),
   "currentLat": zod.number().nullish(),
   "currentLon": zod.number().nullish(),
   "rating": zod.number(),
@@ -669,8 +670,13 @@ export const GetNearbyDriversResponse = zod.object({
 
 
 /**
+ * Part 15: going online from a new driver app (X-Move-App present) needs a passed pre-shift check for today's Manila date; otherwise 409 `SHIFT_CHECK_REQUIRED` and nothing changes. Requests without the header behave as before. Going offline is never blocked.
  * @summary Toggle driver availability (driver only)
  */
+export const UpdateDriverAvailabilityHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
 export const UpdateDriverAvailabilityBody = zod.object({
   "isAvailable": zod.boolean()
 })
@@ -692,11 +698,111 @@ export const UpdateDriverAvailabilityResponse = zod.object({
   "reviewedAt": zod.coerce.date().nullish(),
   "isAvailable": zod.boolean(),
   "isOnShift": zod.boolean(),
+  "shiftCheckDate": zod.coerce.date().nullish().describe('Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2).'),
   "currentLat": zod.number().nullish(),
   "currentLon": zod.number().nullish(),
   "rating": zod.number(),
   "totalTrips": zod.number()
 })
+})
+
+
+/**
+ * `today` is the latest passed attempt of today's Manila date if there is one (a pass stands for the day), otherwise the latest attempt, or null when nothing was submitted today.
+ * @summary The pre-shift checklist and today's result (driver only)
+ */
+export const GetMyShiftCheckResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.enum(['rested', 'well', 'no_alcohol', 'licence', 'brakes_lights', 'tyres', 'battery', 'no_warnings']),
+  "group": zod.enum(['fitness', 'vehicle']),
+  "label": zod.string()
+})),
+  "groups": zod.array(zod.object({
+  "id": zod.enum(['fitness', 'vehicle']),
+  "label": zod.string()
+})),
+  "today": zod.object({
+  "passed": zod.boolean(),
+  "checkedAt": zod.coerce.date(),
+  "failedItems": zod.array(zod.string())
+}).nullable()
+})
+
+
+/**
+ * Every item must be answered true (Yes) or false (No). Every attempt is stored; it passes only when every answer is Yes. The same clientRequestId again (a double tap or retry) stores nothing and returns the stored attempt with 200 and `idempotentReplay: true`.
+ * @summary Submit a pre-shift check (driver only)
+ */
+export const SubmitMyShiftCheckHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const submitMyShiftCheckBodyNoteMax = 300;
+
+export const submitMyShiftCheckBodyClientRequestIdMin = 8;
+export const submitMyShiftCheckBodyClientRequestIdMax = 120;
+
+
+
+export const SubmitMyShiftCheckBody = zod.object({
+  "answers": zod.record(zod.string(), zod.boolean()).describe('Every item id of the checklist, answered true (Yes) or false (No). No other keys.'),
+  "note": zod.string().max(submitMyShiftCheckBodyNoteMax).nullish(),
+  "clientRequestId": zod.string().min(submitMyShiftCheckBodyClientRequestIdMin).max(submitMyShiftCheckBodyClientRequestIdMax).describe('Made when the driver taps Submit and kept until success (idempotency key).')
+})
+
+export const SubmitMyShiftCheckResponse = zod.object({
+  "check": zod.object({
+  "id": zod.number(),
+  "manilaDate": zod.coerce.date(),
+  "checkedAt": zod.coerce.date(),
+  "answers": zod.record(zod.string(), zod.boolean()),
+  "passed": zod.boolean(),
+  "failedItems": zod.array(zod.string()),
+  "note": zod.string().nullable(),
+  "app": zod.string().nullable().describe('The X-Move-App value of the submitting request.')
+}),
+  "idempotentReplay": zod.boolean().optional()
+})
+
+
+/**
+ * Every approved driver (status not_done when they have no attempt), plus any driver with an attempt that day. A municipal admin gets only drivers of their own municipality, and the view is audited as `municipal_admin.viewed_drivers` with list `shift_checks`.
+ * @summary Pre-shift checks for one Manila day (admin or municipal admin)
+ */
+export const ListAdminShiftChecksQueryParams = zod.object({
+  "date": zod.date().optional().describe('Manila date (YYYY-MM-DD). Defaults to today in Manila.')
+})
+
+export const ListAdminShiftChecksResponse = zod.object({
+  "date": zod.coerce.date(),
+  "items": zod.array(zod.object({
+  "id": zod.enum(['rested', 'well', 'no_alcohol', 'licence', 'brakes_lights', 'tyres', 'battery', 'no_warnings']),
+  "group": zod.enum(['fitness', 'vehicle']),
+  "label": zod.string()
+})),
+  "groups": zod.array(zod.object({
+  "id": zod.enum(['fitness', 'vehicle']),
+  "label": zod.string()
+})),
+  "drivers": zod.array(zod.object({
+  "driverId": zod.string().uuid(),
+  "fullName": zod.string().nullable(),
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']),
+  "municipality": zod.string().nullable(),
+  "approvalStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']),
+  "status": zod.enum(['passed', 'failed', 'failed_then_passed', 'not_done']),
+  "lastCheckedAt": zod.coerce.date().nullable(),
+  "failedItems": zod.array(zod.string()).describe('Every item failed in any attempt that day, in checklist order.'),
+  "note": zod.string().nullable().describe('The latest non-empty note that day.'),
+  "attempts": zod.array(zod.object({
+  "id": zod.number(),
+  "checkedAt": zod.coerce.date(),
+  "passed": zod.boolean(),
+  "failedItems": zod.array(zod.string()),
+  "note": zod.string().nullable(),
+  "app": zod.string().nullable()
+}))
+}))
 })
 
 
@@ -720,6 +826,7 @@ export const GetMyDriverProfileResponse = zod.object({
   "reviewedAt": zod.coerce.date().nullish(),
   "isAvailable": zod.boolean(),
   "isOnShift": zod.boolean(),
+  "shiftCheckDate": zod.coerce.date().nullish().describe('Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2).'),
   "currentLat": zod.number().nullish(),
   "currentLon": zod.number().nullish(),
   "rating": zod.number(),
@@ -753,6 +860,7 @@ export const SetMyMunicipalityResponse = zod.object({
   "reviewedAt": zod.coerce.date().nullish(),
   "isAvailable": zod.boolean(),
   "isOnShift": zod.boolean(),
+  "shiftCheckDate": zod.coerce.date().nullish().describe('Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2).'),
   "currentLat": zod.number().nullish(),
   "currentLon": zod.number().nullish(),
   "rating": zod.number(),
@@ -889,6 +997,7 @@ export const UpdateDriverApprovalResponse = zod.object({
   "reviewedAt": zod.coerce.date().nullish(),
   "isAvailable": zod.boolean(),
   "isOnShift": zod.boolean(),
+  "shiftCheckDate": zod.coerce.date().nullish().describe('Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2).'),
   "currentLat": zod.number().nullish(),
   "currentLon": zod.number().nullish(),
   "rating": zod.number(),

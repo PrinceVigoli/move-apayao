@@ -11,6 +11,7 @@ import { logger } from "./logger";
 import { runExclusive } from "./sweeper-lock";
 import { LIVE_POSITION_MAX_AGE_MS, QUEUE_STALE_DROP_MS } from "./freshness";
 import type { Transaction } from "./driver-lock";
+import { MANILA_TODAY_SQL } from "./manila-time";
 import {
   QUEUE_OUT_KEY_TTL_S,
   QUEUE_SWEEP_INTERVAL_MS,
@@ -315,12 +316,15 @@ export async function sweepTerminalQueues(nowMs: number = Date.now()): Promise<Q
       and (p.last_location_at is null or p.last_location_at < now() - ${staleInterval})
     returning q.id, q.driver_id`);
 
-  // 3. Safety nets: shift ended or terminal closed by a path that missed the entry.
+  // 3. Safety nets: shift ended or terminal closed by a path that missed the
+  // entry. A shift whose pre-shift check is from an earlier Manila day counts
+  // as offline (C2): it gets no offers, so it must not hold a place.
   const offShift = await db.execute<ClosedRow>(sql`
     update trike_terminal_queue q
     set left_at = now(), leave_reason = 'offline'
     from driver_profiles p
-    where p.user_id = q.driver_id and q.left_at is null and not p.is_on_shift
+    where p.user_id = q.driver_id and q.left_at is null
+      and (not p.is_on_shift or (p.shift_check_date is not null and p.shift_check_date <> ${MANILA_TODAY_SQL}))
     returning q.id, q.driver_id`);
   const terminalClosed = await db.execute<ClosedRow>(sql`
     update trike_terminal_queue q

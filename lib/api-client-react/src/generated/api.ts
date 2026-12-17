@@ -23,6 +23,7 @@ import type {
   AccountDeletionListResponse,
   AccountDeletionResponse,
   AdminDriverDetailResponse,
+  AdminShiftChecksResponse,
   AdminTerminal,
   AdminTripChatTranscript,
   AnalyticsSummaryResponse,
@@ -122,6 +123,7 @@ import type {
   LeaveTerminalQueueResponse,
   ListAccountDeletionRequestsParams,
   ListAdminFixedLoopRunsParams,
+  ListAdminShiftChecksParams,
   ListDriverChargingStationsParams,
   ListDriverTerminalsParams,
   ListFeedbackParams,
@@ -185,6 +187,11 @@ import type {
   SendTripChatMessageBody,
   SessionResponse,
   SessionTokens,
+  ShiftCheckBody,
+  ShiftCheckErrorResponse,
+  ShiftCheckRequiredResponse,
+  ShiftCheckResponse,
+  ShiftCheckStatusResponse,
   StartFixedLoopPickupSharing201,
   StartTripBody,
   StartWalkUpTripBody,
@@ -2105,6 +2112,7 @@ export const getUpdateDriverAvailabilityUrl = () => {
 }
 
 /**
+ * Part 15: going online from a new driver app (X-Move-App present) needs a passed pre-shift check for today's Manila date; otherwise 409 `SHIFT_CHECK_REQUIRED` and nothing changes. Requests without the header behave as before. Going offline is never blocked.
  * @summary Toggle driver availability (driver only)
  */
 export const updateDriverAvailability = async (availabilityBody: AvailabilityBody, options?: RequestInit): Promise<DriverProfileResponse> => {
@@ -2121,7 +2129,7 @@ export const updateDriverAvailability = async (availabilityBody: AvailabilityBod
 
 
 
-export const getUpdateDriverAvailabilityMutationOptions = <TError = ErrorType<unknown>,
+export const getUpdateDriverAvailabilityMutationOptions = <TError = ErrorType<ShiftCheckRequiredResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDriverAvailability>>, TError,{data: BodyType<AvailabilityBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof updateDriverAvailability>>, TError,{data: BodyType<AvailabilityBody>}, TContext> => {
 
@@ -2150,12 +2158,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type UpdateDriverAvailabilityMutationResult = NonNullable<Awaited<ReturnType<typeof updateDriverAvailability>>>
     export type UpdateDriverAvailabilityMutationBody = BodyType<AvailabilityBody>
-    export type UpdateDriverAvailabilityMutationError = ErrorType<unknown>
+    export type UpdateDriverAvailabilityMutationError = ErrorType<ShiftCheckRequiredResponse>
 
     /**
  * @summary Toggle driver availability (driver only)
  */
-export const useUpdateDriverAvailability = <TError = ErrorType<unknown>,
+export const useUpdateDriverAvailability = <TError = ErrorType<ShiftCheckRequiredResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDriverAvailability>>, TError,{data: BodyType<AvailabilityBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof updateDriverAvailability>>,
@@ -2165,6 +2173,240 @@ export const useUpdateDriverAvailability = <TError = ErrorType<unknown>,
       > => {
       return useMutation(getUpdateDriverAvailabilityMutationOptions(options));
     }
+
+export const getGetMyShiftCheckUrl = () => {
+
+
+
+
+  return `/api/drivers/me/shift-check`
+}
+
+/**
+ * `today` is the latest passed attempt of today's Manila date if there is one (a pass stands for the day), otherwise the latest attempt, or null when nothing was submitted today.
+ * @summary The pre-shift checklist and today's result (driver only)
+ */
+export const getMyShiftCheck = async ( options?: RequestInit): Promise<ShiftCheckStatusResponse> => {
+
+  return customFetch<ShiftCheckStatusResponse>(getGetMyShiftCheckUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyShiftCheckQueryKey = () => {
+    return [
+    `/api/drivers/me/shift-check`
+    ] as const;
+    }
+
+
+export const getGetMyShiftCheckQueryOptions = <TData = Awaited<ReturnType<typeof getMyShiftCheck>>, TError = ErrorType<UnauthorizedResponse | void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyShiftCheck>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyShiftCheckQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyShiftCheck>>> = ({ signal }) => getMyShiftCheck({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyShiftCheck>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMyShiftCheckQueryResult = NonNullable<Awaited<ReturnType<typeof getMyShiftCheck>>>
+export type GetMyShiftCheckQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary The pre-shift checklist and today's result (driver only)
+ */
+
+export function useGetMyShiftCheck<TData = Awaited<ReturnType<typeof getMyShiftCheck>>, TError = ErrorType<UnauthorizedResponse | void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyShiftCheck>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMyShiftCheckQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSubmitMyShiftCheckUrl = () => {
+
+
+
+
+  return `/api/drivers/me/shift-check`
+}
+
+/**
+ * Every item must be answered true (Yes) or false (No). Every attempt is stored; it passes only when every answer is Yes. The same clientRequestId again (a double tap or retry) stores nothing and returns the stored attempt with 200 and `idempotentReplay: true`.
+ * @summary Submit a pre-shift check (driver only)
+ */
+export const submitMyShiftCheck = async (shiftCheckBody: ShiftCheckBody, options?: RequestInit): Promise<ShiftCheckResponse> => {
+
+  return customFetch<ShiftCheckResponse>(getSubmitMyShiftCheckUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(shiftCheckBody)
+  }
+);}
+
+
+
+
+export const getSubmitMyShiftCheckMutationOptions = <TError = ErrorType<ShiftCheckErrorResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submitMyShiftCheck>>, TError,{data: BodyType<ShiftCheckBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof submitMyShiftCheck>>, TError,{data: BodyType<ShiftCheckBody>}, TContext> => {
+
+const mutationKey = ['submitMyShiftCheck'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof submitMyShiftCheck>>, {data: BodyType<ShiftCheckBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  submitMyShiftCheck(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SubmitMyShiftCheckMutationResult = NonNullable<Awaited<ReturnType<typeof submitMyShiftCheck>>>
+    export type SubmitMyShiftCheckMutationBody = BodyType<ShiftCheckBody>
+    export type SubmitMyShiftCheckMutationError = ErrorType<ShiftCheckErrorResponse | UnauthorizedResponse | void>
+
+    /**
+ * @summary Submit a pre-shift check (driver only)
+ */
+export const useSubmitMyShiftCheck = <TError = ErrorType<ShiftCheckErrorResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submitMyShiftCheck>>, TError,{data: BodyType<ShiftCheckBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof submitMyShiftCheck>>,
+        TError,
+        {data: BodyType<ShiftCheckBody>},
+        TContext
+      > => {
+      return useMutation(getSubmitMyShiftCheckMutationOptions(options));
+    }
+
+export const getListAdminShiftChecksUrl = (params?: ListAdminShiftChecksParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/shift-checks?${stringifiedParams}` : `/api/admin/shift-checks`
+}
+
+/**
+ * Every approved driver (status not_done when they have no attempt), plus any driver with an attempt that day. A municipal admin gets only drivers of their own municipality, and the view is audited as `municipal_admin.viewed_drivers` with list `shift_checks`.
+ * @summary Pre-shift checks for one Manila day (admin or municipal admin)
+ */
+export const listAdminShiftChecks = async (params?: ListAdminShiftChecksParams, options?: RequestInit): Promise<AdminShiftChecksResponse> => {
+
+  return customFetch<AdminShiftChecksResponse>(getListAdminShiftChecksUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAdminShiftChecksQueryKey = (params?: ListAdminShiftChecksParams,) => {
+    return [
+    `/api/admin/shift-checks`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListAdminShiftChecksQueryOptions = <TData = Awaited<ReturnType<typeof listAdminShiftChecks>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>>(params?: ListAdminShiftChecksParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminShiftChecks>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAdminShiftChecksQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminShiftChecks>>> = ({ signal }) => listAdminShiftChecks(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAdminShiftChecks>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListAdminShiftChecksQueryResult = NonNullable<Awaited<ReturnType<typeof listAdminShiftChecks>>>
+export type ListAdminShiftChecksQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>
+
+
+/**
+ * @summary Pre-shift checks for one Manila day (admin or municipal admin)
+ */
+
+export function useListAdminShiftChecks<TData = Awaited<ReturnType<typeof listAdminShiftChecks>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>>(
+ params?: ListAdminShiftChecksParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminShiftChecks>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListAdminShiftChecksQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetMyDriverProfileUrl = () => {
 
