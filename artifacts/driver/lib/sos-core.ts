@@ -347,12 +347,22 @@ export function applyRaiseResult(state: SosLocalState, result: SosHttpResult, no
   if (result.kind === "ok") {
     const sos = serverSos(result.body);
     if (!sos) return retryRaise(state, now);
-    // A replay of a request id whose SOS has since been resolved: done.
-    if (!isOpenStatus(sos.status)) return { state: null, event: "closed" };
-    return { state: adoptOpen(state, sos, now), event: "accepted" };
+    // On a replay of an older key the server names the driver's open SOS
+    // when it is a different one (`currentOpen`): that is the one to follow,
+    // whatever became of the replayed one.
+    const current = serverSos({ sos: (result.body as { currentOpen?: unknown } | null)?.currentOpen });
+    if (current && isOpenStatus(current.status)) return { state: adoptOpen(state, current, now), event: "accepted" };
+    if (isOpenStatus(sos.status)) return { state: adoptOpen(state, sos, now), event: "accepted" };
+    // This trigger's SOS was resolved and nothing is open: done.
+    return { state: null, event: "closed" };
   }
   if (result.kind === "http") {
-    if (result.status === 403 && result.code === "SOS_DRIVER_PROFILE_REQUIRED") {
+    // 403: no driver profile. 401 after a fresh token: the account is
+    // inactive or deleted. Neither changes on a retry.
+    if (
+      (result.status === 403 && result.code === "SOS_DRIVER_PROFILE_REQUIRED") ||
+      result.status === 401
+    ) {
       return { state: { ...state, phase: "refused", raiseFailing: false }, event: "refused" };
     }
     // Half a position or a bad fix: never let a bad point block the alert.
@@ -374,17 +384,13 @@ export function applyLocationResult(state: SosLocalState, result: SosHttpResult,
     return { state: { ...next, nextLocationAt: now + SOS_LOCATION_INTERVAL_MS }, event: "updated" };
   }
   if (result.kind === "http") {
-    if (result.status === 409 && result.code === "SOS_CLOSED") {
-      // The server also answers SOS_CLOSED for a point captured before the
-      // SOS was raised; its `sos` then is still open. Only a closed SOS
-      // stops the sends; a refused point waits for a fresher one.
-      const sos = serverSos(result.body);
-      if (sos && isOpenStatus(sos.status)) {
-        return { state: { ...state, fix: null, nextLocationAt: now + SOS_LOCATION_RETRY_MS }, event: "retry" };
-      }
-      return { state: null, event: "closed" };
-    }
-    if (result.status === 404 && result.code === "SOS_NOT_FOUND") {
+    // 409 SOS_CLOSED: this id is closed, stop sending for it. 404: the id is
+    // unknown. (A point too old for its SOS is a 200 `stored: false`.) If
+    // another SOS is open, the active poll adopts it.
+    if (
+      (result.status === 409 && result.code === "SOS_CLOSED") ||
+      (result.status === 404 && result.code === "SOS_NOT_FOUND")
+    ) {
       return { state: null, event: "closed" };
     }
     if (result.status === 429) {
@@ -400,12 +406,17 @@ export function applyLocationResult(state: SosLocalState, result: SosHttpResult,
 
 /** The answer to POST /drivers/me/sos/:id/cancel. */
 export function applyCancelResult(state: SosLocalState, result: SosHttpResult, now: number): SosApplied {
-  if (result.kind === "ok") return { state: null, event: "closed" };
-  if (result.kind === "http") {
-    // 409 SOS_CLOSED: the office resolved it first; 404: nothing to cancel.
-    if (result.status === 409 || result.status === 404) return { state: null, event: "closed" };
+  const retry: SosApplied = { state: { ...state, nextCancelAt: now + SOS_CANCEL_RETRY_MS }, event: "retry" };
+  // 200 (also an idempotent replay) or 409 SOS_CLOSED (the office closed it
+  // first): done, but only for the SOS this phone holds. The cancel never
+  // redirects, so another id means something is off: keep it, ask again.
+  if (result.kind === "ok" || (result.kind === "http" && result.status === 409 && result.code === "SOS_CLOSED")) {
+    const sos = serverSos(result.body);
+    return sos && sos.id === state.sosId ? { state: null, event: "closed" } : retry;
   }
-  return { state: { ...state, nextCancelAt: now + SOS_CANCEL_RETRY_MS }, event: "retry" };
+  // 404: this id is unknown to the server; there is nothing to cancel.
+  if (result.kind === "http" && result.status === 404) return { state: null, event: "closed" };
+  return retry;
 }
 
 /** "I'm safe" confirmed: the outbox sends the cancel (after the raise, if needed). */

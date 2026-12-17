@@ -121,7 +121,7 @@ test("raise: every retry resends the same sosRequestId, 15 s apart", () => {
     const now = T0 + i * SOS_RAISE_RETRY_MS;
     assert.equal(sosOutboxNext(s, now).kind, "raise", `attempt ${i} is due`);
     ids.push(raiseBody(s, now).sosRequestId);
-    const failure = [NET, http(503), http(429), http(401)][i];
+    const failure = [NET, http(503), http(429), http(408)][i];
     const r = applyRaiseResult(s, failure, now);
     assert.equal(r.event, "retry");
     assert.ok(r.state);
@@ -231,12 +231,44 @@ test("location: stop on 409 SOS_CLOSED (closed) and 404 SOS_NOT_FOUND", () => {
   assert.deepEqual(sosOutboxNext(null, T0), { kind: "none" });
 });
 
-test("location: 409 SOS_CLOSED for a refused point of a still-open SOS keeps it", () => {
+test("location: any 409 SOS_CLOSED stops sending for that id", () => {
   const s = opened();
-  const r = applyLocationResult(s, http(409, "SOS_CLOSED", { sos: { id: 41, status: "open" } }), T0);
+  assert.deepEqual(applyLocationResult(s, http(409, "SOS_CLOSED", { sos: { id: 41, status: "open" } }), T0), {
+    state: null,
+    event: "closed",
+  });
+  // A point too old for its SOS is a 200 stored:false: keep going.
+  const r = applyLocationResult(s, ok(OPEN, { stored: false }), T0);
   assert.equal(r.state?.phase, "open");
-  assert.equal(r.state?.fix, null, "the refused point is dropped, never resent");
-  assert.equal(r.state?.nextLocationAt, T0 + SOS_LOCATION_RETRY_MS);
+  assert.equal(r.state?.nextLocationAt, T0 + SOS_LOCATION_INTERVAL_MS);
+});
+
+test("sentAt is regenerated on every send, including retries", () => {
+  let s = fresh();
+  const first = raiseBody(s, T0).sentAt;
+  s = applyRaiseResult(s, NET, T0).state!;
+  const retry = raiseBody(s, T0 + SOS_RAISE_RETRY_MS).sentAt;
+  assert.notEqual(first, retry);
+  assert.equal(retry, new Date(T0 + SOS_RAISE_RETRY_MS).toISOString());
+  const o = opened(T0);
+  assert.equal(locationBody(o, T0 + 31_000)?.sentAt, new Date(T0 + 31_000).toISOString());
+});
+
+test("raise: a replay names a different open SOS in currentOpen -> adopt it", () => {
+  const resolvedReplay = ok({ id: 41, status: "resolved" }, { outcome: "replay", currentOpen: { id: 55, status: "open" } });
+  const r = applyRaiseResult(fresh(), resolvedReplay, T0);
+  assert.equal(r.event, "accepted");
+  assert.equal(r.state?.sosId, 55);
+  const openReplay = ok(OPEN, { outcome: "replay", currentOpen: { id: 56, status: "reviewing", acknowledged: true } });
+  assert.equal(applyRaiseResult(fresh(), openReplay, T0).state?.sosId, 56);
+  // currentOpen null on a created raise: follow sos.
+  assert.equal(applyRaiseResult(fresh(), ok(OPEN, { outcome: "created", currentOpen: null }), T0).state?.sosId, 41);
+});
+
+test("raise: 401 (account inactive or deleted) is not retried", () => {
+  const r = applyRaiseResult(fresh(), http(401), T0);
+  assert.equal(r.state?.phase, "refused");
+  assert.deepEqual(sosOutboxNext(r.state, T0 + 60_000), { kind: "none" });
 });
 
 test("location: 429 backs off a minute; no answer retries in 15 s; 400 drops the point", () => {
@@ -263,7 +295,19 @@ test("cancel: waits for the raise, stops location sends, clears on 200/409/404",
   const s = requestSosCancel(opened(), T0)!;
   assert.equal(sosOutboxNext(s, T0 + 10 * SOS_LOCATION_INTERVAL_MS).kind, "cancel");
   assert.deepEqual(applyCancelResult(s, ok({ ...OPEN, status: "resolved" }), T0), { state: null, event: "closed" });
-  assert.deepEqual(applyCancelResult(s, http(409, "SOS_CLOSED"), T0), { state: null, event: "closed" });
+  assert.deepEqual(
+    applyCancelResult(s, ok({ ...OPEN, status: "resolved" }, { idempotentReplay: true }), T0),
+    { state: null, event: "closed" },
+  );
+  assert.deepEqual(applyCancelResult(s, http(409, "SOS_CLOSED", { sos: { id: 41, status: "resolved" } }), T0), {
+    state: null,
+    event: "closed",
+  });
+  // Clear only for the id this phone holds.
+  const other = applyCancelResult(s, ok({ id: 99, status: "resolved" }), T0);
+  assert.equal(other.event, "retry");
+  assert.equal(other.state?.sosId, 41);
+  assert.equal(applyCancelResult(s, http(409, "SOS_CLOSED", null), T0).event, "retry");
   assert.deepEqual(applyCancelResult(s, http(404, "SOS_NOT_FOUND"), T0), { state: null, event: "closed" });
   const retry = applyCancelResult(s, NET, T0);
   assert.equal(retry.state?.nextCancelAt, T0 + SOS_CANCEL_RETRY_MS);
