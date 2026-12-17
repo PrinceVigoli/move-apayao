@@ -8,7 +8,7 @@ import { hasProvincialAdminAccess } from "../middlewares/auth";
  * driver. Pure helpers and constants; the database side is wellness-db.ts.
  */
 
-/** The consent note's version (a draft for project and DOST review). */
+/** The consent note's version (a draft; the project team approves the final wording). */
 export const WELLNESS_CONSENT_VERSION = "2026-12-15";
 /** system_settings key of the global switch. No row means off (the default). */
 export const WELLNESS_SETTING_KEY = "wellness_monitoring_enabled";
