@@ -320,8 +320,18 @@ test("passenger_no_show is refused (409 NO_SHOW_LOCATION_MOCKED) and audited whe
     );
     assert.deepEqual(rows, [{ action: "trip.no_show_refused_mock_location", metadata: { tripId: waiting.id } }]);
 
-    // A mocked fix older than the freshness window no longer blocks.
-    await t.db.execute(t.sql`update driver_location_points set captured_at = now() - interval '3 minutes' where driver_id = ${driver.id}`);
+    // A phone clock set back: the mocked fix claims 10 minutes old but just arrived. Still refused.
+    await t.db.execute(t.sql`update driver_location_points set captured_at = now() - interval '10 minutes' where driver_id = ${driver.id}`);
+    await withApi(async (call) => {
+      const skewed = await call("POST", `/trips/${waiting.id}/cancel`, driver.token, { reason: "passenger_no_show", clientRequestId: cid() });
+      assert.equal(skewed.status, 409);
+      assert.equal(skewed.json.code, "NO_SHOW_LOCATION_MOCKED");
+    });
+
+    // A mocked fix captured and received before the freshness window no longer blocks.
+    await t.db.execute(t.sql`
+      update driver_location_points set captured_at = now() - interval '3 minutes', received_at = now() - interval '3 minutes'
+      where driver_id = ${driver.id}`);
     await withApi(async (call) => {
       const ok = await call("POST", `/trips/${waiting.id}/cancel`, driver.token, { reason: "passenger_no_show", clientRequestId: cid() });
       assert.equal(ok.status, 200);

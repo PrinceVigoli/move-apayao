@@ -1,4 +1,4 @@
-import { and, eq, gte, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import {
   auditLogsTable,
   db,
@@ -55,26 +55,33 @@ function actorFor(trip: Trip, user: { id: string; role: string }): Exclude<Cance
   return null;
 }
 
-/** The same actor cancelled it already (rule 1 / C18): a replay, 200. */
 /**
  * True when the driver's phone sent any fix flagged as mocked (a fake-GPS
  * app) in the no-show freshness window before `now`. The live position
  * carries no flag, so this reads the location history, which keeps the
- * phone's `isMocked` on every point. Runs outside the cancel transaction so a
- * failure cannot abort it; if the history can't be read, the check stays
- * open as before and logs a warning.
+ * phone's `isMocked` on every point (the live route stores every mocked
+ * point, unthrottled). A point counts when either its phone time or its
+ * server arrival time is in the window, so a phone clock set back cannot
+ * hide it. Runs outside the cancel transaction so a failure cannot abort it;
+ * if the history can't be read, the check stays open and logs a warning.
  */
 async function hasRecentMockedFix(driverId: string, now: Date): Promise<boolean> {
   try {
     const since = new Date(now.getTime() - NO_SHOW_LOCATION_FRESH_MS);
+    // History is kept for points under 24 h old; the bound keeps the index scan short.
+    const oldest = new Date(now.getTime() - 24 * 60 * 60_000);
     const [row] = await db
       .select({ id: driverLocationPointsTable.id })
       .from(driverLocationPointsTable)
       .where(
         and(
           eq(driverLocationPointsTable.driverId, driverId),
-          gte(driverLocationPointsTable.capturedAt, since),
+          gte(driverLocationPointsTable.capturedAt, oldest),
           eq(driverLocationPointsTable.isMocked, true),
+          or(
+            gte(driverLocationPointsTable.capturedAt, since),
+            gte(driverLocationPointsTable.receivedAt, since),
+          ),
         ),
       )
       .limit(1);
@@ -85,6 +92,7 @@ async function hasRecentMockedFix(driverId: string, now: Date): Promise<boolean>
   }
 }
 
+/** The same actor cancelled it already (rule 1 / C18): a replay, 200. */
 function isReplay(trip: Trip, userId: string): boolean {
   return trip.status === "cancelled" && trip.cancelledBy === userId;
 }

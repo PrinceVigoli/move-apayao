@@ -308,9 +308,12 @@ export default function DriverTripScreen() {
           if (failure.kind === "changed") {
             invalidate();
             if (failure.code?.startsWith("NO_SHOW_")) {
-              // The server's no-show check refused: wait, location or distance.
+              // The server's no-show check refused: wait, location, fake GPS or distance.
               setNoShowVisible(false);
-              Alert.alert("Not yet", failure.message ?? "Try again in a moment.");
+              Alert.alert(
+                failure.code === "NO_SHOW_LOCATION_MOCKED" ? "Fake location detected" : "Not yet",
+                failure.message ?? "Try again in a moment.",
+              );
               return;
             }
             setCancelVisible(false);

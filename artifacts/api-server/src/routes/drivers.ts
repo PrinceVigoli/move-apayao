@@ -158,8 +158,9 @@ async function safeStoreGisPoint(
   try {
     // Live tracking can update every few seconds, but route intelligence does
     // not need every sample. Keep durable history to at most one point per
-    // driver every 15 seconds while Redis is available.
-    if (process.env.REDIS_URL) {
+    // driver every 15 seconds while Redis is available. A mocked (fake-GPS)
+    // point is always stored: the no-show check reads it from here.
+    if (process.env.REDIS_URL && !point.isMocked) {
       try {
         const accepted = await getRedis().set(`gis:sample:${driverId}`, "1", "EX", 15, "NX");
         if (accepted !== "OK") return;
