@@ -6,6 +6,7 @@ import { sensitiveActionLimiter } from "../lib/rate-limit";
 import { parsePagination } from "../lib/http";
 import { afterDriverShiftEnded, endDriverShift, type EndShiftResult } from "../lib/driver-availability";
 import { withDriverLock } from "../lib/driver-lock";
+import { eraseAccountChat } from "../lib/chat-db";
 import { z } from "zod";
 
 const router: IRouter = Router();
@@ -124,9 +125,10 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
     // Part 26: the user's own chat messages become 'deleted' (text, code and
     // position gone, sender unlinked); the other party's messages stay. Their
     // read cursors go. driver_id stays: it scopes the conversation, not content.
+    // On a trip with an open incident the messages are kept as evidence and
+    // blanked when it closes (review m12; see eraseAccountChat).
     // The 0014 insert guards stop an in-flight send or read from adding rows.
-    await tx.execute(sql`update trip_messages set kind='deleted',body=null,quick_reply_code=null,lat=null,lon=null,sender_id=null where sender_id=${uid}`);
-    await tx.execute(sql`delete from trip_chat_reads where user_id=${uid}`);
+    await eraseAccountChat(tx,uid);
     await tx.execute(sql`delete from subscriptions where user_id=${uid}`);
     // Ends the shift and closes any terminal queue place (C3). The queue rows
     // are where and when the driver waited, so they are erased like the

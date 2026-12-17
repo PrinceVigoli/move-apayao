@@ -50,6 +50,8 @@ const router: IRouter = Router();
 
 const TICKET_TTL_S = 120;
 const STREAM_PAGE = 100;
+/** `retry` sent before `closed`: 24 h, so a client that ignores `closed` stays away. */
+const CLOSED_RETRY_MS = 24 * 60 * 60 * 1000;
 
 const noStore = (_req: Request, res: Response, next: NextFunction) => {
   res.setHeader("Cache-Control", "no-store");
@@ -243,7 +245,9 @@ router.post("/trips/:id/chat/ticket", noStore, requireAuth, async (req, res): Pr
  * SUBSCRIBES FIRST, then replays from the DB past `Last-Event-ID` (or
  * `?after`); every later notification only triggers another read past the
  * last id sent, so each message goes out once, in id order. Without either
- * cursor the stream is live-only from the newest message.
+ * cursor the stream starts after the newest message that existed before it
+ * subscribed (review m3), so nothing committed while it opens is skipped.
+ * Clients should still pass `?after=<newest id from GET>` on first open.
  *
  * Events:
  *   event: message  id: <message id>  data: <message>
@@ -251,7 +255,13 @@ router.post("/trips/:id/chat/ticket", noStore, requireAuth, async (req, res): Pr
  *   event: closed   data: { reason, closesAt }     (read-only now; the stream ends)
  *   event: ping     data: {}                        (every 25 s; refreshes presence)
  *
+ * After `closed` the client must call EventSource.close(); the server also
+ * sends a 24 h `retry` first, and a chat that is already closed when the
+ * stream opens answers 204, which stops EventSource reconnecting (review m4).
+ *
  * Without Redis the stream polls the DB every 3 s instead of subscribing.
+ * Each 25 s ping also drains from the cursor, so a lost publish is recovered
+ * on the Redis path too (review m2).
  */
 router.get("/trips/:id/chat/stream", async (req, res): Promise<void> => {
   const tripId = tripIdOf(req, res);
@@ -263,54 +273,17 @@ router.get("/trips/:id/chat/stream", async (req, res): Promise<void> => {
     return;
   }
 
-  let user: { id: string; role: string };
-  try {
-    const claims = await verifyChatTicket(ticket);
-    if (claims.tripId !== tripId) throw new Error("Ticket is for another trip");
-    const [row] = await db
-      .select({ id: usersTable.id, role: usersTable.role, isActive: usersTable.isActive })
-      .from(usersTable)
-      .where(eq(usersTable.id, claims.userId));
-    if (!row || !row.isActive) {
-      res.status(401).json({ error: "User not found or inactive" });
-      return;
-    }
-    user = { id: row.id, role: row.role };
-  } catch {
-    res.status(401).json({ error: "Unauthorized" });
-    return;
-  }
-
-  const loaded = await loadChatTrip(db, tripId);
-  if (!loaded) {
-    res.status(404).json({ error: "Trip not found" });
-    return;
-  }
-  const access: ChatAccess = accessFor(loaded.trip, user);
-  if (access.kind !== "passenger" && access.kind !== "driver") {
-    res.status(access.kind === "not_found" ? 404 : 403).json({ error: "Forbidden", code: "CHAT_FORBIDDEN" });
-    return;
-  }
-
-  res.writeHead(200, {
-    "Content-Type": "text/event-stream",
-    "Cache-Control": "no-store, no-transform",
-    Connection: "keep-alive",
-    "X-Accel-Buffering": "no",
-  });
-  res.write("retry: 3000\n: connected\n\n");
-
+  // Stream state, and the close handler, exist before the first await
+  // (review I1): a client that leaves while we are still checking the ticket
+  // or the trip must never leave a stream (presence, timers, a Redis
+  // connection) running behind it.
   const streamId = randomUUID();
   let ended = false;
+  let presenceUserId: string | null = null;
   let lastOtherRead = -1;
   const timers: NodeJS.Timeout[] = [];
   let redisSub: ReturnType<typeof getRedisSub> | null = null;
   const channels = [chatChannel(tripId), tripUpdatesChannel(tripId)];
-
-  const write = (event: string, data: unknown, id?: number) => {
-    if (ended) return;
-    res.write(`${id != null ? `id: ${id}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-  };
 
   const cleanup = () => {
     if (ended) return;
@@ -325,12 +298,77 @@ router.get("/trips/:id/chat/stream", async (req, res): Promise<void> => {
         .catch(() => {})
         .finally(() => sub.disconnect());
     }
-    void clearChatPresence(tripId, user.id, streamId);
+    if (presenceUserId) void clearChatPresence(tripId, presenceUserId, streamId);
   };
   // The response closes when the client goes away (or we end it).
   res.on("close", cleanup);
+  /** True once the client is gone; runs the cleanup if `close` slipped past. */
+  const gone = (): boolean => {
+    if (!ended && (res.destroyed || req.socket.destroyed)) cleanup();
+    return ended;
+  };
+
+  let user: { id: string; role: string };
+  try {
+    const claims = await verifyChatTicket(ticket);
+    if (claims.tripId !== tripId) throw new Error("Ticket is for another trip");
+    const [row] = await db
+      .select({ id: usersTable.id, role: usersTable.role, isActive: usersTable.isActive })
+      .from(usersTable)
+      .where(eq(usersTable.id, claims.userId));
+    if (gone()) return;
+    if (!row || !row.isActive) {
+      res.status(401).json({ error: "User not found or inactive" });
+      return;
+    }
+    user = { id: row.id, role: row.role };
+  } catch {
+    if (gone()) return;
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+
+  const loaded = await loadChatTrip(db, tripId);
+  if (gone()) return;
+  if (!loaded) {
+    res.status(404).json({ error: "Trip not found" });
+    return;
+  }
+  const access: ChatAccess = accessFor(loaded.trip, user);
+  if (access.kind !== "passenger" && access.kind !== "driver") {
+    res.status(access.kind === "not_found" ? 404 : 403).json({ error: "Forbidden", code: "CHAT_FORBIDDEN" });
+    return;
+  }
+  if (!chatWindow(loaded.trip, loaded.now).open) {
+    // Read-only already: nothing will stream. 204 stops EventSource for good.
+    res.status(204).end();
+    return;
+  }
+  // The trip as last seen; recheck refreshes it (the read pointer follows a rematch, m6).
+  let currentTrip = loaded.trip;
+
+  // Live-only start (no cursor): fix it BEFORE subscribing, so a message
+  // committed while the subscription opens is still replayed (review m3).
+  const requested = resolveStreamCursor(req.header("last-event-id"), req.query.after);
+  const cursor = requested ?? (await newestVisibleId(db, tripId, access, user.id)) ?? 0;
+  if (gone()) return;
+
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-store, no-transform",
+    Connection: "keep-alive",
+    "X-Accel-Buffering": "no",
+  });
+  res.write("retry: 3000\n: connected\n\n");
+
+  const write = (event: string, data: unknown, id?: number) => {
+    if (ended) return;
+    res.write(`${id != null ? `id: ${id}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
 
   const finish = (reason: string, closesAt: string | null) => {
+    // A long retry first: a client that ignores `closed` won't hammer us.
+    if (!ended) res.write(`retry: ${CLOSED_RETRY_MS}\n\n`);
     write("closed", { reason, closesAt });
     cleanup();
     res.end();
@@ -342,7 +380,7 @@ router.get("/trips/:id/chat/stream", async (req, res): Promise<void> => {
   let readCheck: (known?: number) => Promise<void> = async () => {};
   const logged = (what: string) => (error: unknown) => logger.warn({ err: error, tripId }, `Chat stream ${what} failed`);
 
-  if (process.env.REDIS_URL) {
+  if (process.env.REDIS_URL && !gone()) {
     try {
       redisSub = getRedisSub().duplicate();
       redisSub.on("message", (channel: string, raw: string) => {
@@ -364,13 +402,10 @@ router.get("/trips/:id/chat/stream", async (req, res): Promise<void> => {
       redisSub = null;
     }
   }
-  if (ended) return;
+  // cleanup() disconnects a subscription opened by now, if the client left.
+  if (gone()) return;
 
   // --- Then replay ------------------------------------------------------------
-  const cursor =
-    resolveStreamCursor(req.header("last-event-id"), req.query.after) ??
-    (await newestVisibleId(db, tripId, access, user.id)) ??
-    0;
   const drainer = createChatDrainer({
     cursor,
     pageSize: STREAM_PAGE,
@@ -380,7 +415,7 @@ router.get("/trips/:id/chat/stream", async (req, res): Promise<void> => {
   drain = () => drainer.drain();
 
   readCheck = async (known?: number) => {
-    const value = known ?? (await otherReadPointer(loaded.trip, access));
+    const value = known ?? (await otherReadPointer(currentTrip, access));
     if (value > lastOtherRead) {
       lastOtherRead = value;
       write("read", { lastReadId: value });
@@ -398,6 +433,7 @@ router.get("/trips/:id/chat/stream", async (req, res): Promise<void> => {
         finish("reassigned", null);
         return;
       }
+      currentTrip = current.trip;
       const window = chatWindow(current.trip, now);
       if (!window.open) {
         // Flush anything committed before the close, then end.
@@ -426,21 +462,28 @@ router.get("/trips/:id/chat/stream", async (req, res): Promise<void> => {
   } catch (error) {
     logged("replay")(error);
   }
-  if (ended) return;
+  if (gone()) return;
   await recheck().catch(logged("recheck"));
-  if (ended) return;
+  if (gone()) return;
 
+  // From here cleanup() clears the presence key; set it before the write so
+  // a close during the write is covered too.
+  presenceUserId = user.id;
   await markChatPresent(tripId, user.id, streamId);
-  if (ended) {
-    // The client left while presence was being written.
+  if (gone()) {
+    // The client left while presence was being written: cleanup() may have
+    // run its delete before the SET landed, so delete again.
     void clearChatPresence(tripId, user.id, streamId);
     return;
   }
   timers.push(
     setInterval(() => {
+      if (gone()) return;
       write("ping", {});
       void markChatPresent(tripId, user.id, streamId);
-      // A safety net for a missed trip-update publish (cancel, rematch).
+      // Safety nets: a lost chat publish (m2) and a missed trip-update
+      // publish (cancel, rematch).
+      void drain().catch(logged("drain"));
       void recheck().catch(logged("recheck"));
     }, CHAT_PING_INTERVAL_MS),
   );

@@ -14,7 +14,11 @@ export const CHAT_BODY_MAX_CHARS = 500;
 export const CHAT_AFTER_COMPLETION_MS = 30 * 60_000;
 export const CHAT_RATE_PER_MINUTE = 20;
 export const CHAT_RATE_WINDOW_MS = 60_000;
-export const CHAT_MAX_PER_TRIP = 300;
+/**
+ * Messages one sender may send on one trip (ruling on review m9: per sender,
+ * not shared, so one side can't use up the other's allowance).
+ */
+export const CHAT_MAX_PER_SENDER_PER_TRIP = 300;
 /** Redis presence key TTL; the stream refreshes it on every ping. */
 export const CHAT_PRESENCE_TTL_S = 40;
 export const CHAT_PING_INTERVAL_MS = 25_000;
@@ -246,12 +250,13 @@ export type RateDecision =
   | { ok: false; code: "CHAT_TRIP_LIMIT"; retryAfter: null };
 
 /**
- * 20 messages a minute per user per trip, and 300 per trip in total.
- * `recentSendTimes` are this sender's sends on this trip (DB time), any order.
+ * 20 messages a minute per user per trip, and 300 per user per trip.
+ * `recentSendTimes` are this sender's sends on this trip (DB time), any order;
+ * `sentInTrip` is how many this sender has sent on this trip.
  * retryAfter is the whole seconds until enough of them leave the window.
  */
-export function chatRateDecision(input: { recentSendTimes: Date[]; totalInTrip: number; now: Date }): RateDecision {
-  if (input.totalInTrip >= CHAT_MAX_PER_TRIP) return { ok: false, code: "CHAT_TRIP_LIMIT", retryAfter: null };
+export function chatRateDecision(input: { recentSendTimes: Date[]; sentInTrip: number; now: Date }): RateDecision {
+  if (input.sentInTrip >= CHAT_MAX_PER_SENDER_PER_TRIP) return { ok: false, code: "CHAT_TRIP_LIMIT", retryAfter: null };
   const nowMs = input.now.getTime();
   const inWindow = input.recentSendTimes
     .map((d) => d.getTime())

@@ -5,6 +5,7 @@ import { auditLogsTable, incidentReportsTable, tripsTable } from "@workspace/db"
 import { hasProvincialAdminAccess, requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
 import { parseIdParam, parsePagination } from "../lib/http";
 import { insertIncidentReport, notifyStaffOfIncident } from "../lib/incidents";
+import { blankPendingChatMessages } from "../lib/chat-db";
 import { z } from "zod";
 
 const router: IRouter = Router();
@@ -164,6 +165,11 @@ router.patch(
           newStatus: parsed.data.status,
         },
       });
+      // Part 26 (review m12): a deleted account's chat kept as evidence for
+      // this trip is blanked once its last open incident is resolved.
+      if (parsed.data.status === "resolved" && existing.tripId != null) {
+        await blankPendingChatMessages(trx, existing.tripId);
+      }
       return updated!;
     });
 

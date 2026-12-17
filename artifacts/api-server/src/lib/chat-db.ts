@@ -146,19 +146,22 @@ export type ChatMessageView = {
 };
 
 /** A message as one viewer sees it. The other side's clientMessageId is not theirs to know. */
-export function toChatMessageView(row: TripMessage, viewerId: string): ChatMessageView {
+export function toChatMessageView(row: TripMessage, viewerId: string, opts: { staff?: boolean } = {}): ChatMessageView {
   const mine = row.senderId != null && row.senderId === viewerId;
+  // A deleted account's message kept as incident evidence (erase pending):
+  // participants see it as deleted already; only staff see the content.
+  const hidden = row.erasePendingAt != null && !opts.staff;
   return {
     id: row.id,
     tripId: row.tripId,
     driverId: row.driverId,
     senderRole: row.senderRole as ChatSenderRole,
     mine,
-    kind: row.kind,
-    body: row.body,
-    quickReplyCode: row.quickReplyCode,
-    lat: row.lat,
-    lon: row.lon,
+    kind: hidden ? "deleted" : row.kind,
+    body: hidden ? null : row.body,
+    quickReplyCode: hidden ? null : row.quickReplyCode,
+    lat: hidden ? null : row.lat,
+    lon: hidden ? null : row.lon,
     clientMessageId: mine ? row.clientMessageId : null,
     createdAt: row.createdAt.toISOString(),
   };
@@ -188,13 +191,19 @@ export type SendChatResult =
 
 /**
  * Sends one message. In one transaction (rules 1 and 2):
+ * 0. the sender's users row FOR SHARE, first (review m1). The insert's
+ *    deleted-account guard takes that lock anyway; taking it before the
+ *    trip lock gives the same users → trips order as account deletion
+ *    (users FOR UPDATE, then its trips update), so the two can't deadlock.
+ *    A send waiting behind a deletion then gets the guard's 403;
  * 1. a per-trip advisory lock serialises sends on the trip, so ids commit in
  *    ascending order (gap-free streams) and the rate counts are exact;
  * 2. `SELECT … FOR SHARE` on the trip, so a cancel, completion or rematch
  *    can't commit between the checks below and this insert;
  * 3. the participant check against the driver assigned right now;
  * 4. an idempotent replay of the same clientMessageId (200, even once closed);
- * 5. the send window (409 CHAT_CLOSED) and the rate limits (429);
+ * 5. the send window (409 CHAT_CLOSED) and the rate limits (429; both per
+ *    sender per trip);
  * 6. the insert, stamped with the current driver.
  */
 export async function sendChatMessage(tripId: number, user: ChatUser, rawBody: unknown): Promise<SendChatResult> {
@@ -210,6 +219,7 @@ export async function sendChatMessage(tripId: number, user: ChatUser, rawBody: u
   const prepared: PreparedChatMessage = checked.message;
 
   const outcome = await db.transaction(async (trx) => {
+    await trx.execute(sql`select 1 from users where id = ${user.id} for share`);
     await trx.execute(sql`select pg_advisory_xact_lock(${CHAT_LOCK_NAMESPACE}::int4, ${tripId}::int4)`);
     const loaded = await loadChatTrip(trx, tripId, "share");
     if (!loaded) return NOT_FOUND;
@@ -240,7 +250,9 @@ export async function sendChatMessage(tripId: number, user: ChatUser, rawBody: u
     const [{ total }] = (await trx
       .select({ total: sql<number>`count(*)::int` })
       .from(tripMessagesTable)
-      .where(eq(tripMessagesTable.tripId, tripId))) as [{ total: number }];
+      .where(and(eq(tripMessagesTable.tripId, tripId), eq(tripMessagesTable.senderId, user.id)))) as [
+      { total: number },
+    ];
     const recent = await trx
       .select({ createdAt: tripMessagesTable.createdAt })
       .from(tripMessagesTable)
@@ -253,7 +265,7 @@ export async function sendChatMessage(tripId: number, user: ChatUser, rawBody: u
       )
       .orderBy(desc(tripMessagesTable.createdAt))
       .limit(CHAT_RATE_PER_MINUTE * 2);
-    const rate = chatRateDecision({ recentSendTimes: recent.map((r) => r.createdAt), totalInTrip: Number(total), now });
+    const rate = chatRateDecision({ recentSendTimes: recent.map((r) => r.createdAt), sentInTrip: Number(total), now });
     if (!rate.ok) {
       return err(
         429,
@@ -306,6 +318,10 @@ async function afterChatMessageSent(
     if (!recipientId) return;
     const present = await isChatPresent(message.tripId, recipientId);
     if (pushDecision({ chatOpen, recipientPresent: present }) !== "push") return;
+    // The trip may have been cancelled (or its window run out) since the
+    // send committed: no push once the chat is closed (review m5).
+    const latest = await loadChatTrip(db, message.tripId);
+    if (!latest || !chatWindow(latest.trip, latest.now).open) return;
     if (!(await claimChatPushSlot(message.tripId, recipientId))) return;
     const content = chatPushContent(senderRole, message);
     await sendPushToUser(recipientId, {
@@ -538,14 +554,18 @@ export type AdminTranscriptResult =
         driverId: string | null;
         status: string;
         messages: Array<
-          Omit<ChatMessageView, "mine" | "clientMessageId"> & { senderId: string | null; reportIncidentIds: number[] }
+          Omit<ChatMessageView, "mine" | "clientMessageId"> & {
+            senderId: string | null;
+            reportIncidentIds: number[];
+            erasePending: boolean;
+          }
         >;
         reads: Array<{ userId: string; lastReadId: number }>;
       };
     }
   | ChatError;
 
-/** The cap of a trip's transcript (300 sends per trip, so this is the whole chat). */
+/** The cap of a trip's transcript (300 sends per sender per trip, so this is the whole chat). */
 const TRANSCRIPT_MAX = 1_000;
 
 /**
@@ -605,17 +625,69 @@ export async function adminChatTranscript(tripId: number, admin: ChatUser): Prom
         driverId: trip.driverId,
         status: trip.status,
         messages: rows.map((row) => {
-          const { mine: _mine, clientMessageId: _cid, ...view } = toChatMessageView(row, admin.id);
+          const { mine: _mine, clientMessageId: _cid, ...view } = toChatMessageView(row, admin.id, { staff: true });
           return {
             ...view,
             senderId: row.senderId,
             reportIncidentIds: reports.filter((r) => r.messageId === row.id).map((r) => r.id),
+            erasePending: row.erasePendingAt != null,
           };
         }),
         reads,
       },
     };
   });
+}
+
+// --- Account deletion (C17) and incident evidence (review m12) ---------------
+
+/** A trip has an open incident: any incident_reports row on it not yet resolved. */
+const openIncidentOn = (tripColumn: SQL) =>
+  sql`exists (select 1 from incident_reports i where i.trip_id = ${tripColumn} and i.status <> 'resolved')`;
+
+/**
+ * Erases a deleted account's chat, inside the account-deletion transaction.
+ * Messages on trips with no open incident are blanked now (`kind='deleted'`,
+ * content and sender gone). Messages on a trip with an open incident are kept
+ * as evidence and marked `erase_pending_at`: participants see them as deleted
+ * at once, staff still see them, and they are blanked when the trip's last
+ * open incident is resolved (`blankPendingChatMessages` from the incident
+ * route) or by the daily retention run, whichever comes first.
+ * The user's read cursors go either way.
+ *
+ * No incident row is locked here (that would invert the incident route's
+ * incident → users order). If a resolve commits while this runs, the rows can
+ * stay marked with no open incident; the daily run blanks them.
+ */
+export async function eraseAccountChat(tx: Transaction, userId: string): Promise<void> {
+  await tx.execute(sql`
+    update trip_messages m
+       set kind = 'deleted', body = null, quick_reply_code = null, lat = null, lon = null,
+           sender_id = null, erase_pending_at = null
+     where m.sender_id = ${userId} and not ${openIncidentOn(sql`m.trip_id`)}`);
+  await tx.execute(sql`
+    update trip_messages m
+       set erase_pending_at = now()
+     where m.sender_id = ${userId} and m.kind <> 'deleted' and m.erase_pending_at is null
+       and ${openIncidentOn(sql`m.trip_id`)}`);
+  await tx.execute(sql`delete from trip_chat_reads where user_id = ${userId}`);
+}
+
+/**
+ * Blanks erase-pending messages whose trip has no open incident left. Pass a
+ * trip id (an incident on it was just resolved) or nothing (daily catch-up).
+ * Returns how many were blanked.
+ */
+export async function blankPendingChatMessages(executor: Executor, tripId?: number | null): Promise<number> {
+  const result = await executor.execute<{ id: number }>(sql`
+    update trip_messages m
+       set kind = 'deleted', body = null, quick_reply_code = null, lat = null, lon = null,
+           sender_id = null, erase_pending_at = null
+     where m.erase_pending_at is not null
+       ${tripId != null ? sql`and m.trip_id = ${tripId}` : sql``}
+       and not ${openIncidentOn(sql`m.trip_id`)}
+     returning m.id`);
+  return result.rows.length;
 }
 
 // --- Retention ----------------------------------------------------------------
@@ -674,7 +746,12 @@ const RETENTION_JOB = "trip-chat-retention";
  * advisory lock lets one run at a time, and the `sweeper_runs` row (Manila
  * date, DB time) makes it do the work once per day.
  */
-export async function runChatRetention(): Promise<{ trips: number; messages: number; reads: number } | null> {
+export async function runChatRetention(): Promise<{
+  trips: number;
+  messages: number;
+  reads: number;
+  blanked: number;
+} | null> {
   const outcome = await runExclusive(RETENTION_JOB, async () => {
     const clock = await db.execute<{ today: string }>(
       sql`select to_char((now() at time zone 'Asia/Manila')::date, 'YYYY-MM-DD') as today`,
@@ -682,7 +759,9 @@ export async function runChatRetention(): Promise<{ trips: number; messages: num
     const today = clock.rows[0]!.today;
     const [last] = await db.select().from(sweeperRunsTable).where(eq(sweeperRunsTable.name, RETENTION_JOB));
     if (last && last.lastRunOn >= today) return null;
-    const totals = await purgeExpiredTripChats();
+    // Deleted accounts' evidence whose incidents have all closed (m12).
+    const blanked = await blankPendingChatMessages(db);
+    const totals = { ...(await purgeExpiredTripChats()), blanked };
     await db
       .insert(sweeperRunsTable)
       .values({ name: RETENTION_JOB, lastRunOn: today })
@@ -699,7 +778,7 @@ export function startChatRetentionSweeper(): void {
   const run = () =>
     runChatRetention()
       .then((totals) => {
-        if (totals && totals.trips > 0) logger.info(totals, "Trip chat retention removed expired chats");
+        if (totals && (totals.trips > 0 || totals.blanked > 0)) logger.info(totals, "Trip chat retention removed expired chats");
       })
       .catch((error) => logger.error({ err: error }, "Trip chat retention failed"));
   void run();

@@ -2008,7 +2008,8 @@ export const ListTripMessagesResponse = zod.object({
  * English text in `body`. `location` (the passenger's share_location)
  * needs a position inside Apayao. Rate limits: 20 messages a minute
  * per user per trip (`CHAT_RATE_LIMITED`, `retryAfter` seconds) and
- * 300 per trip (`CHAT_TRIP_LIMIT`).
+ * 300 per user per trip (`CHAT_TRIP_LIMIT`, `retryAfter: null`; each
+ * side has its own allowance).
  * @summary Send a chat message
  */
 export const SendTripMessageParams = zod.object({
@@ -2098,10 +2099,17 @@ export const ReportTripMessageResponse = zod.object({
  * trip and to chat: a tracking ticket can't open the chat. The stream
  * subscribes first, then replays messages past `Last-Event-ID` (or
  * `?after=<id>`); each `message` event's `id:` is the message id.
+ * On first open pass `?after=<newest id from GET /messages>`; without
+ * a cursor the stream starts after the newest message that existed
+ * when it opened.
  * Events: `message` (a TripChatMessage), `read` ({ lastReadId }, the
- * other side's cursor), `closed` ({ reason, closesAt }; the chat became
- * read-only and the stream ends), `ping` (every 25 s). While a stream
- * is open its user gets no chat pushes for the trip.
+ * other side's cursor), `closed` ({ reason, closesAt }; reason is a
+ * TripChatClosedReason or `reassigned`; the chat became read-only and
+ * the stream ends), `ping` (every 25 s). After `closed` the client must
+ * call `EventSource.close()` (the server also sends a 24 h `retry`).
+ * A chat already closed when the stream opens answers 204, which stops
+ * EventSource. While a stream is open its user gets no chat pushes for
+ * the trip.
  * @summary Create a short-lived ticket for the trip chat stream
  */
 export const CreateTripChatTicketParams = zod.object({
@@ -2141,7 +2149,8 @@ export const GetAdminTripChatResponse = zod.object({
   "lat": zod.number().nullable(),
   "lon": zod.number().nullable(),
   "createdAt": zod.coerce.date(),
-  "reportIncidentIds": zod.array(zod.number()).describe('chat_report incidents filed on this message.')
+  "reportIncidentIds": zod.array(zod.number()).describe('chat_report incidents filed on this message.'),
+  "erasePending": zod.boolean().describe('The sender\'s account was deleted while the trip had an open\nincident. The content is kept as evidence (participants already\nsee the message as deleted) and is blanked when the trip\'s last\nopen incident is resolved, or by the daily retention run.\n')
 })),
   "reads": zod.array(zod.object({
   "userId": zod.string(),

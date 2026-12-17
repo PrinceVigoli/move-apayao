@@ -65,7 +65,9 @@ async function setup() {
       sender_id: string | null;
       sender_role: string;
       driver_id: string;
-    }>(sql`select id::int as id, kind, body, lat, sender_id, sender_role, driver_id from trip_messages where trip_id = ${tripId} order by id`);
+      erase_pending: boolean;
+    }>(sql`select id::int as id, kind, body, lat, sender_id, sender_role, driver_id, erase_pending_at is not null as erase_pending
+           from trip_messages where trip_id = ${tripId} order by id`);
     return rows;
   };
 
@@ -395,6 +397,114 @@ test("account deletion blanks the user's own messages and drops their read point
   }
 });
 
+test("account deletion keeps a reported chat as evidence until the trip's incidents close (m12)", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver();
+    const admin = await t.createUser("admin");
+    const { id, passenger } = await t.trip("in_progress", driver.id);
+    // An earlier trip of the same driver (just completed, so the chat is
+    // still open) with no incident: blanked at once.
+    const other = await t.trip("completed", driver.id);
+    await withApi(async (call) => {
+      const rude = (await call("POST", `/trips/${id}/messages`, driver.token, text("rude words"))).json.message.id;
+      assert.equal((await call("POST", `/trips/${id}/messages`, passenger.token, text("please stop"))).status, 201);
+      assert.equal((await call("POST", `/trips/${other.id}/messages`, driver.token, text("hello"))).status, 201);
+      const report = await call("POST", `/trips/${id}/messages/${rude}/report`, passenger.token);
+      assert.equal(report.status, 201);
+
+      await t.db.execute(t.sql`update trips set status = 'completed', completed_at = now() - interval '2 hours' where id in (${id}, ${other.id})`);
+      const { rows: [request] } = await t.db.execute<{ id: string }>(
+        t.sql`insert into account_deletion_requests (user_id) values (${driver.id}) returning id`,
+      );
+      const done = await call("PATCH", `/account-deletion/requests/${request!.id}`, admin.token, {
+        action: "complete",
+        confirmDeletion: true,
+        retentionReason: "Trip records are kept for fare and safety audits.",
+        retentionUntil: new Date(Date.now() + 86_400_000 * 365).toISOString(),
+      });
+      assert.equal(done.status, 200, JSON.stringify(done.json));
+
+      // The reported trip: kept, marked, and still linked to the sender.
+      const kept = (await t.messages(id)).find((r) => r.sender_role === "driver")!;
+      assert.equal(kept.kind, "text");
+      assert.equal(kept.body, "rude words");
+      assert.equal(kept.sender_id, driver.id);
+      assert.equal(kept.erase_pending, true);
+      // The other trip: blanked now.
+      const blanked = (await t.messages(other.id))[0]!;
+      assert.equal(blanked.kind, "deleted");
+      assert.equal(blanked.body, null);
+      assert.equal(blanked.erase_pending, false);
+
+      // The passenger already sees it as deleted; staff still see the content.
+      const seen = await call("GET", `/trips/${id}/messages`, passenger.token);
+      const shown = seen.json.messages.find((m: { id: number }) => m.id === rude);
+      assert.equal(shown.kind, "deleted");
+      assert.equal(shown.body, null);
+      const transcript = await call("GET", `/admin/trips/${id}/chat`, admin.token);
+      const evidence = transcript.json.messages.find((m: { id: number }) => m.id === rude);
+      assert.equal(evidence.body, "rude words");
+      assert.equal(evidence.erasePending, true);
+
+      // Moving the report to reviewing keeps it; resolving it blanks it.
+      const incidentId = report.json.report.id;
+      assert.equal((await call("PATCH", `/incidents/${incidentId}`, admin.token, { status: "reviewing" })).status, 200);
+      assert.equal((await t.messages(id)).find((r) => r.id === rude)!.erase_pending, true);
+      assert.equal((await call("PATCH", `/incidents/${incidentId}`, admin.token, { status: "resolved" })).status, 200);
+    });
+    const after = (await t.messages(id)).find((r) => r.sender_role === "driver")!;
+    assert.deepEqual(
+      { kind: after.kind, body: after.body, sender: after.sender_id, pending: after.erase_pending },
+      { kind: "deleted", body: null, sender: null, pending: false },
+    );
+    assert.equal((await t.messages(id)).find((r) => r.sender_role === "passenger")!.body, "please stop");
+
+    // The daily catch-up blanks a mark left with no open incident (a resolve
+    // that raced the deletion), and leaves one with an open incident alone.
+    const { blankPendingChatMessages } = await import("./chat-db");
+    const late = await t.trip("completed", null);
+    const lateDriver = await t.createDriver();
+    await t.db.execute(t.sql`update trips set driver_id = ${lateDriver.id} where id = ${late.id}`);
+    const insert = (tripId: number, body: string) => t.db.execute(t.sql`
+      insert into trip_messages (trip_id, driver_id, sender_id, sender_role, kind, body, client_message_id, erase_pending_at)
+      values (${tripId}, ${lateDriver.id}, ${lateDriver.id}, 'driver', 'text', ${body}, gen_random_uuid(), now())`);
+    await insert(late.id, "left marked");
+    const open = await t.trip("completed", null);
+    await t.db.execute(t.sql`update trips set driver_id = ${lateDriver.id} where id = ${open.id}`);
+    await insert(open.id, "still evidence");
+    await t.db.execute(t.sql`
+      insert into incident_reports (reporter_id, trip_id, type, severity, lat, lon, description)
+      values (${open.passenger.id}, ${open.id}, 'chat_report', 'medium', ${PICKUP.lat}, ${PICKUP.lon}, 'test')`);
+    assert.ok((await blankPendingChatMessages(t.db)) >= 1);
+    assert.equal((await t.messages(late.id))[0]!.kind, "deleted");
+    assert.equal((await t.messages(open.id))[0]!.body, "still evidence");
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("the 300-message cap is per sender: one side using it up doesn't silence the other (m9)", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver();
+    const { id, passenger } = await t.trip("in_progress", driver.id);
+    await t.db.execute(t.sql`
+      insert into trip_messages (trip_id, driver_id, sender_id, sender_role, kind, body, client_message_id, created_at)
+      select ${id}, ${driver.id}, ${passenger.id}, 'passenger', 'text', 'x', gen_random_uuid(), now() - interval '5 minutes'
+        from generate_series(1, 300)`);
+    await withApi(async (call) => {
+      const capped = await call("POST", `/trips/${id}/messages`, passenger.token, text("one more"));
+      assert.equal(capped.status, 429);
+      assert.equal(capped.json.code, "CHAT_TRIP_LIMIT");
+      assert.equal(capped.json.retryAfter, null);
+      assert.equal((await call("POST", `/trips/${id}/messages`, driver.token, text("I found your bag"))).status, 201);
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
 test("reporting a received message creates one chat_report per message; admins read it audited, read-only", { skip }, async () => {
   const t = await setup();
   try {
@@ -531,6 +641,47 @@ test("the stream replays past Last-Event-ID, delivers live messages, marks prese
       assert.equal(closing.filter((e) => e.event === "message").length, 0, "nothing is sent twice");
     } finally {
       controller.abort();
+      server.close();
+    }
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("a client that leaves while the stream is opening leaves no presence behind (I1); a closed chat answers 204 (m4)", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver();
+    const { id, passenger } = await t.trip("accepted", driver.id);
+    const { default: app } = await import("../app");
+    const { signChatTicket } = await import("./tokens");
+    const { isChatPresent, resetChatMemoryState } = await import("./chat-realtime");
+    resetChatMemoryState();
+    const server = app.listen(0);
+    const { port } = server.address() as AddressInfo;
+    const url = async () => `http://127.0.0.1:${port}/api/trips/${id}/chat/stream?ticket=${await signChatTicket(passenger.id, id)}`;
+    try {
+      // Abort at several points of the opening (ticket check, trip load,
+      // subscribe, replay); none may leave the passenger marked present.
+      for (const delayMs of [0, 1, 3, 6, 10, 20, 40]) {
+        const controller = new AbortController();
+        const opening = fetch(await url(), { signal: controller.signal }).then(
+          (res) => res.body?.cancel(),
+          () => undefined,
+        );
+        setTimeout(() => controller.abort(), delayMs);
+        await opening;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      assert.equal(await isChatPresent(id, passenger.id), false, "no zombie stream holds presence");
+
+      // Once the chat is closed the stream answers 204, which stops EventSource.
+      await t.db.execute(
+        t.sql`update trips set status = 'cancelled', cancelled_at = now(), cancelled_by_role = 'passenger' where id = ${id}`,
+      );
+      const closed = await fetch(await url());
+      assert.equal(closed.status, 204);
+    } finally {
       server.close();
     }
   } finally {

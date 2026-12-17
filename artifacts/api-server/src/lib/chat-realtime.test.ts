@@ -49,6 +49,8 @@ test("channel events are parsed strictly and carry no message content", async ()
 test("account deletion handles both chat tables (C17, rule 23)", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../routes/account-deletion.ts", import.meta.url), "utf8");
-  assert.match(src, /update trip_messages set kind='deleted',body=null,quick_reply_code=null,lat=null,lon=null,sender_id=null where sender_id=\$\{uid\}/);
-  assert.match(src, /delete from trip_chat_reads where user_id=\$\{uid\}/);
+  assert.match(src, /await eraseAccountChat\(tx,uid\);/);
+  const helper = readFileSync(new URL("./chat-db.ts", import.meta.url), "utf8");
+  assert.match(helper, /delete from trip_chat_reads where user_id = \$\{userId\}/);
+  assert.match(helper, /set kind = 'deleted', body = null, quick_reply_code = null, lat = null, lon = null,\s+sender_id = null/);
 });

@@ -32,6 +32,12 @@ import { tripsTable } from "./trips";
  * code and position nulled, sender_id null) and keeps the other party's. The
  * retention sweeper deletes a trip's rows 90 days after the trip ended,
  * unless the trip has an open incident.
+ *
+ * While the trip has an open incident (a chat_report, say) the deleted user's
+ * rows are kept as evidence instead and only marked: `erase_pending_at` is the
+ * deletion time. Participants see them as deleted at once; staff still see the
+ * content. They are blanked when the trip's last open incident is resolved,
+ * or by the daily retention run once none is open, whichever comes first.
  */
 export const tripMessagesTable = pgTable(
   "trip_messages",
@@ -52,6 +58,8 @@ export const tripMessagesTable = pgTable(
     lon: doublePrecision("lon"),
     clientMessageId: uuid("client_message_id").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Sender's account deleted while the trip had an open incident: blank later. */
+    erasePendingAt: timestamp("erase_pending_at", { withTimezone: true }),
   },
   (table) => ({
     clientMessageUnique: uniqueIndex("trip_messages_client_message_idx").on(
@@ -62,6 +70,13 @@ export const tripMessagesTable = pgTable(
     tripIdIdx: index("trip_messages_trip_id_idx").on(table.tripId, table.id),
     createdIdx: index("trip_messages_created_at_idx").on(table.createdAt),
     senderIdx: index("trip_messages_sender_id_idx").on(table.senderId),
+    erasePendingIdx: index("trip_messages_erase_pending_idx")
+      .on(table.tripId)
+      .where(sql`${table.erasePendingAt} is not null`),
+    erasePendingCheck: check(
+      "trip_messages_erase_pending_check",
+      sql`${table.erasePendingAt} is null or ${table.kind} <> 'deleted'`,
+    ),
     senderRoleCheck: check("trip_messages_sender_role_check", sql`${table.senderRole} in ('passenger', 'driver')`),
     kindCheck: check(
       "trip_messages_kind_check",

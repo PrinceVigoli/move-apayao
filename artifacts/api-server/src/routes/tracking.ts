@@ -139,6 +139,17 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
     return;
   }
 
+  // The close handler exists before the first await: a client that leaves
+  // while the ticket or trip is being checked must not leave the heartbeat,
+  // the DB poll or a Redis connection running (Task 66 review I1).
+  let clientGone = false;
+  let teardown: () => void = () => {};
+  res.on("close", () => {
+    clientGone = true;
+    teardown();
+  });
+  const gone = () => clientGone || res.destroyed || req.socket.destroyed;
+
   // --- Authenticate ---------------------------------------------------------
   let userId: string;
   let role: string;
@@ -149,6 +160,7 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
       .select()
       .from(usersTable)
       .where(eq(usersTable.id, claims.userId));
+    if (gone()) return;
     if (!user || !user.isActive) {
       res.status(401).json({ error: "User not found or inactive" });
       return;
@@ -156,12 +168,14 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
     userId = user.id;
     role = user.role;
   } catch {
+    if (gone()) return;
     res.status(401).json({ error: "Unauthorized" });
     return;
   }
 
   // --- Authorize against this trip -----------------------------------------
   const [trip] = await db.select().from(tripsTable).where(eq(tripsTable.id, tripId));
+  if (gone()) return;
   if (!trip) {
     res.status(404).json({ error: "Trip not found" });
     return;
@@ -206,6 +220,7 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
       send("location", location);
     }
   }
+  if (gone()) return;
 
   // --- Heartbeat ------------------------------------------------------------
   const heartbeat = setInterval(() => {
@@ -301,7 +316,13 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
     }
   }
 
+  teardown = cleanup;
   await switchRedisSources(currentDriverId, currentVehicleId);
+  if (gone()) {
+    // Left during the subscribe: drop the heartbeat and the subscriber.
+    cleanup();
+    return;
+  }
 
   // Always poll assignment and status. A stream may be opened while a trip is
   // still requested, and an offered driver may decline or time out later.

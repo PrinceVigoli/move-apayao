@@ -2738,6 +2738,13 @@ export interface AdminTripChatMessage {
   createdAt: string;
   /** chat_report incidents filed on this message. */
   reportIncidentIds: number[];
+  /**
+     * The sender's account was deleted while the trip had an open
+     * incident. The content is kept as evidence (participants already
+     * see the message as deleted) and is blanked when the trip's last
+     * open incident is resolved, or by the daily retention run.
+     */
+  erasePending: boolean;
 }
 
 export type AdminTripChatTranscriptReadsItem = {

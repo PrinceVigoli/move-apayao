@@ -5,7 +5,7 @@ import {
   APAYAO_BBOX,
   CHAT_AFTER_COMPLETION_MS,
   CHAT_BODY_MAX_CHARS,
-  CHAT_MAX_PER_TRIP,
+  CHAT_MAX_PER_SENDER_PER_TRIP,
   CHAT_PUSH_COALESCE_MS,
   CHAT_RATE_PER_MINUTE,
   DRIVER_QUICK_REPLIES,
@@ -315,10 +315,10 @@ const secondsAgo = (s: number) => new Date(now.getTime() - s * 1000);
 test("20 messages a minute per user per trip, then 429 with retryAfter", () => {
   assert.equal(CHAT_RATE_PER_MINUTE, 20);
   const nineteen = Array.from({ length: 19 }, (_, i) => secondsAgo(50 - i));
-  assert.deepEqual(chatRateDecision({ recentSendTimes: nineteen, totalInTrip: 19, now }), { ok: true });
+  assert.deepEqual(chatRateDecision({ recentSendTimes: nineteen, sentInTrip: 19, now }), { ok: true });
   const twenty = Array.from({ length: 20 }, (_, i) => secondsAgo(50 - i));
   // The oldest of the 20 was 50 s ago, so it leaves the window in 10 s.
-  assert.deepEqual(chatRateDecision({ recentSendTimes: twenty, totalInTrip: 20, now }), {
+  assert.deepEqual(chatRateDecision({ recentSendTimes: twenty, sentInTrip: 20, now }), {
     ok: false,
     code: "CHAT_RATE_LIMITED",
     retryAfter: 10,
@@ -327,32 +327,32 @@ test("20 messages a minute per user per trip, then 429 with retryAfter", () => {
 
 test("sends older than a minute don't count, and retryAfter is at least 1 s and rounded up", () => {
   const old = Array.from({ length: 30 }, () => secondsAgo(61));
-  assert.deepEqual(chatRateDecision({ recentSendTimes: old, totalInTrip: 30, now }), { ok: true });
+  assert.deepEqual(chatRateDecision({ recentSendTimes: old, sentInTrip: 30, now }), { ok: true });
   const edge = [new Date(now.getTime() - 59_999), ...Array.from({ length: 19 }, () => secondsAgo(1))];
-  assert.deepEqual(chatRateDecision({ recentSendTimes: edge, totalInTrip: 20, now }), {
+  assert.deepEqual(chatRateDecision({ recentSendTimes: edge, sentInTrip: 20, now }), {
     ok: false,
     code: "CHAT_RATE_LIMITED",
     retryAfter: 1,
   });
   const fractional = [new Date(now.getTime() - 50_500), ...Array.from({ length: 19 }, () => secondsAgo(1))];
-  assert.equal((chatRateDecision({ recentSendTimes: fractional, totalInTrip: 20, now }) as { retryAfter: number }).retryAfter, 10);
+  assert.equal((chatRateDecision({ recentSendTimes: fractional, sentInTrip: 20, now }) as { retryAfter: number }).retryAfter, 10);
 });
 
 test("the order of send times does not matter", () => {
   const times = Array.from({ length: 20 }, (_, i) => secondsAgo(30 + i)).reverse();
   const shuffled = [...times.slice(10), ...times.slice(0, 10)];
   // Oldest is 49 s ago -> 11 s.
-  assert.deepEqual(chatRateDecision({ recentSendTimes: shuffled, totalInTrip: 20, now }), {
+  assert.deepEqual(chatRateDecision({ recentSendTimes: shuffled, sentInTrip: 20, now }), {
     ok: false,
     code: "CHAT_RATE_LIMITED",
     retryAfter: 11,
   });
 });
 
-test("300 messages per trip in total, then 429 with no retry", () => {
-  assert.equal(CHAT_MAX_PER_TRIP, 300);
-  assert.deepEqual(chatRateDecision({ recentSendTimes: [], totalInTrip: 299, now }), { ok: true });
-  assert.deepEqual(chatRateDecision({ recentSendTimes: [], totalInTrip: 300, now }), {
+test("300 messages per sender per trip, then 429 with no retry", () => {
+  assert.equal(CHAT_MAX_PER_SENDER_PER_TRIP, 300);
+  assert.deepEqual(chatRateDecision({ recentSendTimes: [], sentInTrip: 299, now }), { ok: true });
+  assert.deepEqual(chatRateDecision({ recentSendTimes: [], sentInTrip: 300, now }), {
     ok: false,
     code: "CHAT_TRIP_LIMIT",
     retryAfter: null,
