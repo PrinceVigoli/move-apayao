@@ -60,7 +60,8 @@ const isNumeric = (type: CellType): boolean => type !== "text" && type !== "date
 function topColumns(columns: ReportColumn[]): PdfTableColumn[] {
   return columns.map((c) => ({
     header: c.header,
-    weight: c.type === "text" ? 3 : 1,
+    // Text gets the most room; money and datetimes need enough to stay on one line.
+    weight: c.type === "text" ? 3 : c.type === "money" || c.type === "datetime" ? 1.8 : 1,
     align: isNumeric(c.type) ? "right" : "left",
   }));
 }
@@ -78,7 +79,7 @@ export async function writeReportPdf(doc: ReportDocument, meta: RenderMeta, out:
   for (const table of doc.kpiTables) {
     drawHeading(pdf, table.title ?? "Key figures");
     const columns: PdfTableColumn[] = [
-      { header: "Figure", weight: 2.4 },
+      { header: "Figure", weight: 1.6 },
       ...table.columns.map((header): PdfTableColumn => ({ header, weight: 1, align: "right" })),
     ];
     drawTable(

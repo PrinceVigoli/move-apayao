@@ -146,7 +146,14 @@ export interface PdfTableColumn {
 
 const CELL_PAD_X = 4;
 const CELL_PAD_Y = 3;
-const TABLE_FONT_SIZE = 8.5;
+/** Exposed so tests can compute the row pitch. */
+export const CELL_PAD_Y_FOR_TESTS = CELL_PAD_Y;
+export const TABLE_FONT_SIZE = 8.5;
+/** Tables with many columns use smaller text so money and dates stay on one line. */
+const WIDE_TABLE_FONT_SIZE = 7.5;
+const WIDE_TABLE_COLUMNS = 5;
+/** Space after a table, below its closing rule. */
+export const TABLE_GAP = 10;
 
 /**
  * A simple table: bold header row on a grey band, zebra rows, wrapped cells.
@@ -155,12 +162,13 @@ const TABLE_FONT_SIZE = 8.5;
 export function drawTable(doc: PdfDoc, columns: PdfTableColumn[], rows: string[][]): void {
   if (columns.length === 0) return;
   const left = doc.page.margins.left;
+  const fontSize = columns.length > WIDE_TABLE_COLUMNS ? WIDE_TABLE_FONT_SIZE : TABLE_FONT_SIZE;
   const totalWeight = columns.reduce((sum, c) => sum + (c.weight ?? 1), 0);
   const widths = columns.map((c) => (contentWidth(doc) * (c.weight ?? 1)) / totalWeight);
   const textWidths = widths.map((w) => Math.max(10, w - CELL_PAD_X * 2));
 
   const rowHeight = (cells: string[], font: string): number => {
-    doc.font(font).fontSize(TABLE_FONT_SIZE);
+    doc.font(font).fontSize(fontSize);
     let tallest = 0;
     cells.forEach((cell, i) => {
       tallest = Math.max(tallest, doc.heightOfString(cell, { width: textWidths[i]! }));
@@ -170,7 +178,7 @@ export function drawTable(doc: PdfDoc, columns: PdfTableColumn[], rows: string[]
 
   const drawRow = (cells: string[], y: number, height: number, font: string, fill: string | null): void => {
     if (fill) doc.save().rect(left, y, contentWidth(doc), height).fill(fill).restore();
-    doc.font(font).fontSize(TABLE_FONT_SIZE).fillColor(COLOR_TEXT);
+    doc.font(font).fontSize(fontSize).fillColor(COLOR_TEXT);
     let x = left;
     cells.forEach((cell, i) => {
       doc.text(cell, x + CELL_PAD_X, y + CELL_PAD_Y, {
@@ -180,13 +188,14 @@ export function drawTable(doc: PdfDoc, columns: PdfTableColumn[], rows: string[]
       });
       x += widths[i]!;
     });
+    // doc.text moved y by the wrapped text; the row pitch is exactly its height.
+    doc.y = y + height;
   };
 
   const headerCells = columns.map((c) => pdfSafeText(c.header));
   const drawHeader = (): void => {
     const h = rowHeight(headerCells, FONT_BOLD);
     drawRow(headerCells, doc.y, h, FONT_BOLD, COLOR_HEADER_BG);
-    doc.y += h;
   };
 
   ensureSpace(doc, rowHeight(headerCells, FONT_BOLD) + 24);
@@ -199,11 +208,10 @@ export function drawTable(doc: PdfDoc, columns: PdfTableColumn[], rows: string[]
       drawHeader();
     }
     drawRow(cells, doc.y, h, FONT, index % 2 === 1 ? COLOR_STRIPE : null);
-    doc.y += h;
   });
   doc.moveTo(left, doc.y).lineTo(left + contentWidth(doc), doc.y).lineWidth(0.5).strokeColor(COLOR_RULE).stroke();
   doc.x = left;
-  doc.y += 10;
+  doc.y += TABLE_GAP;
   doc.fillColor(COLOR_TEXT);
 }
 
