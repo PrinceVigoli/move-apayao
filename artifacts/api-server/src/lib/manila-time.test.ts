@@ -11,6 +11,7 @@ import {
   manilaDaySql,
   manilaMonthRange,
   manilaWeekRange,
+  parseManilaRange,
 } from "./manila-time";
 
 const iso = (d: Date) => d.toISOString();
@@ -81,6 +82,37 @@ test("invalid dates are rejected rather than silently shifted", () => {
   assert.throws(() => manilaWeekRange("2026-13-01"));
   assert.throws(() => manilaMonthRange("not a date"));
   assert.throws(() => manilaDateRange("2026-12-15", "2026/12/16"));
+});
+
+test("parseManilaRange accepts inclusive Manila days up to today", () => {
+  // 23:30 Manila on 2027-03-10.
+  const now = new Date("2027-03-10T15:30:00Z");
+  const ok = parseManilaRange("2027-03-01", "2027-03-10", { now });
+  assert.equal(ok.ok, true);
+  if (ok.ok) {
+    assert.equal(ok.range.startDate, "2027-03-01");
+    assert.equal(ok.range.endDate, "2027-03-10");
+    assert.equal(iso(ok.range.start), "2027-02-28T16:00:00.000Z");
+    assert.equal(iso(ok.range.endExclusive), "2027-03-10T16:00:00.000Z");
+  }
+  assert.equal(parseManilaRange("2027-03-10", "2027-03-10", { now }).ok, true);
+});
+
+test("parseManilaRange rejects a missing, malformed, reversed, future or too-long range", () => {
+  const now = new Date("2027-03-10T15:30:00Z");
+  assert.equal(parseManilaRange(undefined, "2027-03-10", { now }).ok, false);
+  assert.equal(parseManilaRange("2027-02-30", "2027-03-10", { now }).ok, false);
+  assert.equal(parseManilaRange(["2027-03-01"], "2027-03-10", { now }).ok, false);
+  assert.equal(parseManilaRange("2027-03-05", "2027-03-04", { now }).ok, false);
+  // 16:00Z on 03-10 is already 03-11 in Manila, so 03-11 becomes allowed.
+  assert.equal(parseManilaRange("2027-03-01", "2027-03-11", { now }).ok, false);
+  assert.equal(parseManilaRange("2027-03-01", "2027-03-11", { now: new Date("2027-03-10T16:00:00Z") }).ok, true);
+  assert.equal(parseManilaRange("2027-03-01", "2027-03-11", { now, allowFuture: true }).ok, true);
+  // 366 days is the most: 2028 is a leap year with exactly 366.
+  const late = new Date("2029-06-01T00:00:00Z");
+  assert.equal(parseManilaRange("2028-01-01", "2028-12-31", { now: late }).ok, true);
+  assert.equal(parseManilaRange("2027-12-31", "2028-12-31", { now: late }).ok, false);
+  assert.equal(parseManilaRange("2028-01-01", "2028-01-10", { now: late, maxDays: 9 }).ok, false);
 });
 
 test("the SQL Manila day is a literal, so SELECT and GROUP BY render identically", () => {

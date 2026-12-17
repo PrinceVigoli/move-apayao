@@ -47,6 +47,8 @@ tags:
     description: Trike terminals and their per-class driver queues
   - name: trip-chat
     description: Driver–passenger chat for a trike trip (Part 26)
+  - name: environment
+    description: Environmental conversion factors and estimated impact (Part 12)
 
 paths:
   /healthz:
@@ -1544,6 +1546,97 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/FarePolicyResponse"
+
+  /admin/environment/factors:
+    get:
+      operationId: listEnvironmentalFactorSets
+      tags: [environment]
+      summary: Environmental factor sets, newest effective date first (admin only)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Every set, plus today (Manila) and the set in effect today
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnvironmentalFactorSetList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator role required
+    post:
+      operationId: createEnvironmentalFactorSet
+      tags: [environment]
+      summary: Add a new environmental factor set (admin only)
+      description: |
+        Sets are never edited; a new one is added. `effectiveFrom` must be today
+        (Asia/Manila) or later. An earlier date rewrites past periods and is
+        accepted only with `correction: true`. Writes the audit action
+        `environment_factors.created` with `{ factorSetId, effectiveFrom, correction }`.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEnvironmentalFactorSetBody"
+      responses:
+        "201":
+          description: The new set
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnvironmentalFactorSetResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator role required
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/environment/summary:
+    get:
+      operationId: getEnvironmentalImpactSummary
+      tags: [environment]
+      summary: Estimated environmental impact for a period (admin only)
+      description: |
+        Km driven by completed trike trips (measured `travelled_km`), completed
+        e-jeep runs and completed walk-ups, per service class, converted with the
+        factor set in effect on each Manila day. All figures are estimates. An
+        output is null when a factor it needs is missing (listed in
+        `missingFactors`); missing factors are never treated as 0. CO2 avoided
+        can be negative.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: First Manila day, YYYY-MM-DD (inclusive).
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          description: Last Manila day, YYYY-MM-DD (inclusive), not after today; at most 366 days after from.
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Estimated figures per class and in total
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnvironmentalImpactSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator role required
 
   /trips/{id}:
     get:
@@ -7529,6 +7622,216 @@ components:
         policy:
           $ref: "#/components/schemas/FarePolicy"
       required: [policy]
+
+    EnvironmentalClassFactors:
+      type: object
+      description: Per-class factors. Null means not entered yet.
+      properties:
+        kwhPerKm:
+          type: number
+          minimum: 0
+          maximum: 100
+          nullable: true
+        baselineFuel:
+          type: string
+          enum: [gasoline, diesel]
+          nullable: true
+          description: The fuel the vehicle this class replaces would burn.
+        baselineLitresPerKm:
+          type: number
+          minimum: 0
+          maximum: 100
+          nullable: true
+      required: [kwhPerKm, baselineFuel, baselineLitresPerKm]
+
+    EnvironmentalFactors:
+      type: object
+      properties:
+        classes:
+          type: object
+          properties:
+            ejeep:
+              $ref: "#/components/schemas/EnvironmentalClassFactors"
+            ctrike:
+              $ref: "#/components/schemas/EnvironmentalClassFactors"
+            etrike:
+              $ref: "#/components/schemas/EnvironmentalClassFactors"
+          required: [ejeep, ctrike, etrike]
+        fuelEmissionKgPerLitre:
+          type: object
+          properties:
+            gasoline:
+              type: number
+              minimum: 0
+              maximum: 100
+              nullable: true
+            diesel:
+              type: number
+              minimum: 0
+              maximum: 100
+              nullable: true
+          required: [gasoline, diesel]
+        gridEmissionKgPerKwh:
+          type: number
+          minimum: 0
+          maximum: 100
+          nullable: true
+      required: [classes, fuelEmissionKgPerLitre, gridEmissionKgPerKwh]
+
+    EnvironmentalFactorSet:
+      type: object
+      properties:
+        id:
+          type: integer
+        effectiveFrom:
+          type: string
+          format: date
+          description: Manila date the set takes effect. A day uses the latest set on or before it.
+        sourceNote:
+          type: string
+        factors:
+          $ref: "#/components/schemas/EnvironmentalFactors"
+        createdBy:
+          type: string
+          nullable: true
+          description: Null only for the migration's seed set.
+        createdByName:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, effectiveFrom, sourceNote, factors, createdBy, createdByName, createdAt]
+
+    EnvironmentalFactorSetList:
+      type: object
+      properties:
+        today:
+          type: string
+          format: date
+          description: Today in Manila (server clock).
+        currentId:
+          type: integer
+          nullable: true
+          description: The set in effect today, if any.
+        sets:
+          type: array
+          description: Newest effective date first.
+          items:
+            $ref: "#/components/schemas/EnvironmentalFactorSet"
+      required: [today, currentId, sets]
+
+    EnvironmentalFactorSetResponse:
+      type: object
+      properties:
+        set:
+          $ref: "#/components/schemas/EnvironmentalFactorSet"
+      required: [set]
+
+    CreateEnvironmentalFactorSetBody:
+      type: object
+      additionalProperties: false
+      properties:
+        effectiveFrom:
+          type: string
+          format: date
+        sourceNote:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: Required, e.g. "DOST memo …".
+        correction:
+          type: boolean
+          default: false
+          description: Required to set an effectiveFrom before today (Manila). Audited.
+        factors:
+          $ref: "#/components/schemas/EnvironmentalFactors"
+      required: [effectiveFrom, sourceNote, factors]
+
+    EnvironmentalImpactFigures:
+      type: object
+      description: Estimated figures. An output is null when a factor it needs is missing.
+      properties:
+        km:
+          type: number
+          description: Measured km only.
+        energyKwh:
+          type: number
+          nullable: true
+        fuelAvoidedL:
+          type: number
+          nullable: true
+        co2AvoidedKg:
+          type: number
+          nullable: true
+          description: Can be negative when the grid factor is high.
+        unmeasuredCount:
+          type: integer
+          description: Completed trips, runs and walk-ups with no measured distance; they add no km.
+      required: [km, energyKwh, fuelAvoidedL, co2AvoidedKg, unmeasuredCount]
+
+    EnvironmentalAppliedFactorSet:
+      type: object
+      properties:
+        id:
+          type: integer
+        effectiveFrom:
+          type: string
+          format: date
+        sourceNote:
+          type: string
+        factors:
+          $ref: "#/components/schemas/EnvironmentalFactors"
+        appliedFrom:
+          type: string
+          format: date
+          description: First day of the period this set covers.
+        appliedTo:
+          type: string
+          format: date
+          description: Last day of the period this set covers.
+      required: [id, effectiveFrom, sourceNote, factors, appliedFrom, appliedTo]
+
+    EnvironmentalImpactSummary:
+      type: object
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        estimated:
+          type: boolean
+          enum: [true]
+        label:
+          type: string
+          description: Always "Estimated — based on the factors listed".
+        byClass:
+          type: object
+          properties:
+            ejeep:
+              $ref: "#/components/schemas/EnvironmentalImpactFigures"
+            ctrike:
+              $ref: "#/components/schemas/EnvironmentalImpactFigures"
+            etrike:
+              $ref: "#/components/schemas/EnvironmentalImpactFigures"
+          required: [ejeep, ctrike, etrike]
+        total:
+          $ref: "#/components/schemas/EnvironmentalImpactFigures"
+        missingFactors:
+          type: array
+          description: |
+            Factors needed but not set, e.g. "ejeep.kwhPerKm", "gridEmissionKgPerKwh",
+            "fuelEmissionKgPerLitre.diesel"; "factorSet" when a day falls before the first set.
+          items:
+            type: string
+        factorSets:
+          type: array
+          description: Every set in effect on some day of the period, oldest first.
+          items:
+            $ref: "#/components/schemas/EnvironmentalAppliedFactorSet"
+      required: [from, to, estimated, label, byClass, total, missingFactors, factorSets]
 
     UpdateFarePolicyBody:
       type: object

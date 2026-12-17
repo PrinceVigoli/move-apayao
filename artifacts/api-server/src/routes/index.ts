@@ -30,6 +30,7 @@ import terminalsRouter from "./terminals";
 import walkUpTripsRouter from "./walk-up-trips";
 import navigationRouter from "./navigation";
 import tripChatRouter from "./trip-chat";
+import environmentRouter from "./environment";
 
 const router = Router();
 
@@ -64,6 +65,7 @@ router.use(terminalsRouter);
 router.use(walkUpTripsRouter);
 router.use(navigationRouter);
 router.use(tripChatRouter);
+router.use(environmentRouter);
 
 
 export default router;

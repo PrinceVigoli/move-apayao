@@ -148,6 +148,8 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
     // accounts are rejected above. A former staff member's acknowledgement is
     // retained as an operational record pointing at the anonymised user, like
     // audit_logs.actor_user_id (the FK is SET NULL, never CASCADE; C17).
+    // environmental_factor_sets.created_by (Part 12): likewise staff only; the
+    // sets hold no personal data and stay (the FK is no action, never CASCADE).
     await tx.update(usersTable).set({email:`deleted-${uid}@deleted.invalid`,fullName:null,phone:null,avatarUrl:null,passwordHash:null,emailVerifiedAt:null,termsAcceptedAt:null,termsVersion:null,privacyVersion:null,privacyAcceptedAt:null,ageConfirmedAt:null,lastLoginAt:null,isActive:false,deletedAt:new Date(),updatedAt:new Date()}).where(eq(usersTable.id,uid));
     const [saved] = await tx.update(requests).set({status:"completed",completedAt:new Date(),reviewedBy:actor.id,retentionReason:retaining?body.data.retentionReason!:null,retentionUntil:retaining?until:null}).where(eq(requests.id,request.id)).returning();
     await tx.insert(auditLogsTable).values({actorUserId:actor.id,targetUserId:uid,action:"account_deletion.completed",metadata:{requestId:request.id,operationalRecordsRetained:retaining}});

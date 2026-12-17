@@ -47,6 +47,7 @@ import type {
   CreateAccountDeletionBody,
   CreateAdmin201,
   CreateAdminBody,
+  CreateEnvironmentalFactorSetBody,
   CreateFeedbackBody,
   CreateFixedLoopReservationBody,
   CreateIncidentBody,
@@ -73,6 +74,9 @@ import type {
   DriverTerminal,
   DrivingRouteResponse,
   EarningsResponse,
+  EnvironmentalFactorSetList,
+  EnvironmentalFactorSetResponse,
+  EnvironmentalImpactSummary,
   ErrorResponse,
   FarePolicyResponse,
   FeedbackResponse,
@@ -95,6 +99,7 @@ import type {
   GetCancellationStatsParams,
   GetDailyAnalyticsParams,
   GetEarningsParams,
+  GetEnvironmentalImpactSummaryParams,
   GetFixedLoopAvailabilityParams,
   GetFixedLoopPickupAvatar200,
   GetIotFleet200,
@@ -4408,6 +4413,247 @@ export const useUpdateFarePolicy = <TError = ErrorType<unknown>,
       > => {
       return useMutation(getUpdateFarePolicyMutationOptions(options));
     }
+
+export const getListEnvironmentalFactorSetsUrl = () => {
+
+
+
+
+  return `/api/admin/environment/factors`
+}
+
+/**
+ * @summary Environmental factor sets, newest effective date first (admin only)
+ */
+export const listEnvironmentalFactorSets = async ( options?: RequestInit): Promise<EnvironmentalFactorSetList> => {
+
+  return customFetch<EnvironmentalFactorSetList>(getListEnvironmentalFactorSetsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListEnvironmentalFactorSetsQueryKey = () => {
+    return [
+    `/api/admin/environment/factors`
+    ] as const;
+    }
+
+
+export const getListEnvironmentalFactorSetsQueryOptions = <TData = Awaited<ReturnType<typeof listEnvironmentalFactorSets>>, TError = ErrorType<UnauthorizedResponse | void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listEnvironmentalFactorSets>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListEnvironmentalFactorSetsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listEnvironmentalFactorSets>>> = ({ signal }) => listEnvironmentalFactorSets({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listEnvironmentalFactorSets>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListEnvironmentalFactorSetsQueryResult = NonNullable<Awaited<ReturnType<typeof listEnvironmentalFactorSets>>>
+export type ListEnvironmentalFactorSetsQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary Environmental factor sets, newest effective date first (admin only)
+ */
+
+export function useListEnvironmentalFactorSets<TData = Awaited<ReturnType<typeof listEnvironmentalFactorSets>>, TError = ErrorType<UnauthorizedResponse | void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listEnvironmentalFactorSets>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListEnvironmentalFactorSetsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateEnvironmentalFactorSetUrl = () => {
+
+
+
+
+  return `/api/admin/environment/factors`
+}
+
+/**
+ * Sets are never edited; a new one is added. `effectiveFrom` must be today
+ * (Asia/Manila) or later. An earlier date rewrites past periods and is
+ * accepted only with `correction: true`. Writes the audit action
+ * `environment_factors.created` with `{ factorSetId, effectiveFrom, correction }`.
+ * @summary Add a new environmental factor set (admin only)
+ */
+export const createEnvironmentalFactorSet = async (createEnvironmentalFactorSetBody: CreateEnvironmentalFactorSetBody, options?: RequestInit): Promise<EnvironmentalFactorSetResponse> => {
+
+  return customFetch<EnvironmentalFactorSetResponse>(getCreateEnvironmentalFactorSetUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(createEnvironmentalFactorSetBody)
+  }
+);}
+
+
+
+
+export const getCreateEnvironmentalFactorSetMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createEnvironmentalFactorSet>>, TError,{data: BodyType<CreateEnvironmentalFactorSetBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createEnvironmentalFactorSet>>, TError,{data: BodyType<CreateEnvironmentalFactorSetBody>}, TContext> => {
+
+const mutationKey = ['createEnvironmentalFactorSet'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createEnvironmentalFactorSet>>, {data: BodyType<CreateEnvironmentalFactorSetBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createEnvironmentalFactorSet(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateEnvironmentalFactorSetMutationResult = NonNullable<Awaited<ReturnType<typeof createEnvironmentalFactorSet>>>
+    export type CreateEnvironmentalFactorSetMutationBody = BodyType<CreateEnvironmentalFactorSetBody>
+    export type CreateEnvironmentalFactorSetMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | ConflictResponse>
+
+    /**
+ * @summary Add a new environmental factor set (admin only)
+ */
+export const useCreateEnvironmentalFactorSet = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createEnvironmentalFactorSet>>, TError,{data: BodyType<CreateEnvironmentalFactorSetBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createEnvironmentalFactorSet>>,
+        TError,
+        {data: BodyType<CreateEnvironmentalFactorSetBody>},
+        TContext
+      > => {
+      return useMutation(getCreateEnvironmentalFactorSetMutationOptions(options));
+    }
+
+export const getGetEnvironmentalImpactSummaryUrl = (params: GetEnvironmentalImpactSummaryParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/environment/summary?${stringifiedParams}` : `/api/admin/environment/summary`
+}
+
+/**
+ * Km driven by completed trike trips (measured `travelled_km`), completed
+ * e-jeep runs and completed walk-ups, per service class, converted with the
+ * factor set in effect on each Manila day. All figures are estimates. An
+ * output is null when a factor it needs is missing (listed in
+ * `missingFactors`); missing factors are never treated as 0. CO2 avoided
+ * can be negative.
+ * @summary Estimated environmental impact for a period (admin only)
+ */
+export const getEnvironmentalImpactSummary = async (params: GetEnvironmentalImpactSummaryParams, options?: RequestInit): Promise<EnvironmentalImpactSummary> => {
+
+  return customFetch<EnvironmentalImpactSummary>(getGetEnvironmentalImpactSummaryUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetEnvironmentalImpactSummaryQueryKey = (params?: GetEnvironmentalImpactSummaryParams,) => {
+    return [
+    `/api/admin/environment/summary`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetEnvironmentalImpactSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getEnvironmentalImpactSummary>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>>(params: GetEnvironmentalImpactSummaryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getEnvironmentalImpactSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetEnvironmentalImpactSummaryQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getEnvironmentalImpactSummary>>> = ({ signal }) => getEnvironmentalImpactSummary(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getEnvironmentalImpactSummary>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetEnvironmentalImpactSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getEnvironmentalImpactSummary>>>
+export type GetEnvironmentalImpactSummaryQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>
+
+
+/**
+ * @summary Estimated environmental impact for a period (admin only)
+ */
+
+export function useGetEnvironmentalImpactSummary<TData = Awaited<ReturnType<typeof getEnvironmentalImpactSummary>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>>(
+ params: GetEnvironmentalImpactSummaryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getEnvironmentalImpactSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetEnvironmentalImpactSummaryQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetTripUrl = (id: number,) => {
 

@@ -1,0 +1,242 @@
+import { and, asc, desc, eq, gte, inArray, lt, sql, type SQL } from "drizzle-orm";
+import {
+  auditLogsTable,
+  db,
+  environmentalFactorSetsTable,
+  fixedLoopRunsTable,
+  tripsTable,
+  usersTable,
+  walkUpTripsTable,
+} from "@workspace/db";
+import type { Transaction } from "./driver-lock";
+import {
+  ESTIMATED_LABEL,
+  MEASURED_DISTANCE_SOURCES,
+  calculateImpact,
+  factorSetFor,
+  factorSetsApplied,
+  normalizeFactors,
+  type AppliedFactorSet,
+  type EnvironmentalFactors,
+  type FactorSet,
+  type ImpactDay,
+  type ImpactFigures,
+} from "./environment";
+import { manilaDate, manilaDaySql, type ManilaRange } from "./manila-time";
+import { isUniqueViolation } from "./pg-errors";
+import type { ServiceClass } from "./service-class";
+
+type Reader = Transaction | typeof db;
+
+/** All factor sets, oldest first (the table is small: one row per change). */
+export async function loadFactorSets(reader: Reader): Promise<FactorSet[]> {
+  const rows = await reader
+    .select({
+      id: environmentalFactorSetsTable.id,
+      effectiveFrom: environmentalFactorSetsTable.effectiveFrom,
+      sourceNote: environmentalFactorSetsTable.sourceNote,
+      factors: environmentalFactorSetsTable.factors,
+    })
+    .from(environmentalFactorSetsTable)
+    .orderBy(asc(environmentalFactorSetsTable.effectiveFrom));
+  return rows.map((r) => ({ ...r, factors: normalizeFactors(r.factors) }));
+}
+
+/** A Manila day as `YYYY-MM-DD` text, whatever the driver's date parsing. GROUP BY keeps the bare expression. */
+const asText = (day: SQL<string>) => sql<string>`(${day})::text`;
+
+const MEASURED_SQL = sql.join(
+  MEASURED_DISTANCE_SOURCES.map((s) => sql`${s}`),
+  sql`, `,
+);
+
+/**
+ * Km driven per (class, Manila day) in the range, from completed trike trips
+ * (`travelled_km`, C8 — never the route `distance_km`), completed e-jeep runs
+ * (`distance_km`, measured) and completed walk-ups (`distance_m`). Each item
+ * is dated by when it finished. An item counts as measured when its stored
+ * distance is present and its source is one of MEASURED_DISTANCE_SOURCES;
+ * otherwise it is counted as unmeasured and adds no km.
+ */
+export async function loadImpactDays(reader: Reader, range: Pick<ManilaRange, "start" | "endExclusive">): Promise<ImpactDay[]> {
+  const tripDay = manilaDaySql(tripsTable.completedAt);
+  const tripMeasured = sql`${tripsTable.travelledKm} is not null and ${tripsTable.travelledKmSource} in (${MEASURED_SQL})`;
+  const tripRows = await reader
+    .select({
+      date: asText(tripDay),
+      serviceClass: tripsTable.vehicleClass,
+      km: sql<number>`coalesce(sum(${tripsTable.travelledKm}) filter (where ${tripMeasured}), 0)::float8`.mapWith(Number),
+      measured: sql<number>`count(*) filter (where ${tripMeasured})::int`,
+      total: sql<number>`count(*)::int`,
+    })
+    .from(tripsTable)
+    .where(
+      and(
+        eq(tripsTable.status, "completed"),
+        inArray(tripsTable.vehicleClass, ["ctrike", "etrike"]),
+        gte(tripsTable.completedAt, range.start),
+        lt(tripsTable.completedAt, range.endExclusive),
+      ),
+    )
+    .groupBy(tripDay, tripsTable.vehicleClass);
+
+  const runDay = manilaDaySql(fixedLoopRunsTable.endedAt);
+  const runMeasured = sql`${fixedLoopRunsTable.distanceKm} is not null and ${fixedLoopRunsTable.distanceSource} in (${MEASURED_SQL})`;
+  const runRows = await reader
+    .select({
+      date: asText(runDay),
+      km: sql<number>`coalesce(sum(${fixedLoopRunsTable.distanceKm}) filter (where ${runMeasured}), 0)::float8`.mapWith(Number),
+      measured: sql<number>`count(*) filter (where ${runMeasured})::int`,
+      total: sql<number>`count(*)::int`,
+    })
+    .from(fixedLoopRunsTable)
+    .where(
+      and(
+        eq(fixedLoopRunsTable.status, "completed"),
+        gte(fixedLoopRunsTable.endedAt, range.start),
+        lt(fixedLoopRunsTable.endedAt, range.endExclusive),
+      ),
+    )
+    .groupBy(runDay);
+
+  const walkUpDay = manilaDaySql(walkUpTripsTable.endedAt);
+  const walkUpMeasured = sql`${walkUpTripsTable.distanceM} is not null and ${walkUpTripsTable.distanceSource} in (${MEASURED_SQL})`;
+  const walkUpRows = await reader
+    .select({
+      date: asText(walkUpDay),
+      serviceClass: walkUpTripsTable.serviceClass,
+      km: sql<number>`coalesce(sum(${walkUpTripsTable.distanceM}) filter (where ${walkUpMeasured}), 0)::float8 / 1000`.mapWith(Number),
+      measured: sql<number>`count(*) filter (where ${walkUpMeasured})::int`,
+      total: sql<number>`count(*)::int`,
+    })
+    .from(walkUpTripsTable)
+    .where(
+      and(
+        eq(walkUpTripsTable.status, "completed"),
+        gte(walkUpTripsTable.endedAt, range.start),
+        lt(walkUpTripsTable.endedAt, range.endExclusive),
+      ),
+    )
+    .groupBy(walkUpDay, walkUpTripsTable.serviceClass);
+
+  const days: ImpactDay[] = [];
+  const push = (date: string, serviceClass: ServiceClass, r: { km: number; measured: number; total: number }) =>
+    days.push({ date: String(date), serviceClass, km: r.km, measuredCount: r.measured, unmeasuredCount: r.total - r.measured });
+  for (const r of tripRows) push(r.date, r.serviceClass as ServiceClass, r);
+  for (const r of runRows) push(r.date, "ejeep", r);
+  for (const r of walkUpRows) push(r.date, r.serviceClass as ServiceClass, r);
+  return days;
+}
+
+export interface ImpactSummary {
+  from: string;
+  to: string;
+  estimated: true;
+  label: typeof ESTIMATED_LABEL;
+  byClass: Record<ServiceClass, ImpactFigures>;
+  total: ImpactFigures;
+  missingFactors: string[];
+  factorSets: AppliedFactorSet[];
+}
+
+/** Pure assembly of the summary response from the loaded rows. */
+export function buildImpactSummary(range: Pick<ManilaRange, "startDate" | "endDate">, sets: FactorSet[], days: ImpactDay[]): ImpactSummary {
+  const result = calculateImpact(days, sets);
+  return {
+    from: range.startDate,
+    to: range.endDate,
+    estimated: true,
+    label: ESTIMATED_LABEL,
+    byClass: result.byClass,
+    total: result.total,
+    missingFactors: result.missingFactors,
+    factorSets: factorSetsApplied(sets, range.startDate, range.endDate),
+  };
+}
+
+/** The dashboard impact card's data, read in one repeatable-read, read-only transaction (rule 19). */
+export async function loadImpactSummary(range: ManilaRange): Promise<ImpactSummary> {
+  const { sets, days } = await db.transaction(
+    async (trx) => ({ sets: await loadFactorSets(trx), days: await loadImpactDays(trx, range) }),
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
+  return buildImpactSummary(range, sets, days);
+}
+
+export interface FactorSetView {
+  id: number;
+  effectiveFrom: string;
+  sourceNote: string;
+  factors: EnvironmentalFactors;
+  createdBy: string | null;
+  createdByName: string | null;
+  createdAt: string;
+}
+
+/** Every set, newest effective date first, plus the one in effect today (Manila). */
+export async function listFactorSets(now = new Date()): Promise<{ today: string; currentId: number | null; sets: FactorSetView[] }> {
+  const rows = await db
+    .select({
+      id: environmentalFactorSetsTable.id,
+      effectiveFrom: environmentalFactorSetsTable.effectiveFrom,
+      sourceNote: environmentalFactorSetsTable.sourceNote,
+      factors: environmentalFactorSetsTable.factors,
+      createdBy: environmentalFactorSetsTable.createdBy,
+      createdByName: usersTable.fullName,
+      createdAt: environmentalFactorSetsTable.createdAt,
+    })
+    .from(environmentalFactorSetsTable)
+    .leftJoin(usersTable, eq(usersTable.id, environmentalFactorSetsTable.createdBy))
+    .orderBy(desc(environmentalFactorSetsTable.effectiveFrom));
+  const sets = rows.map((r) => ({ ...r, factors: normalizeFactors(r.factors), createdAt: r.createdAt.toISOString() }));
+  const today = manilaDate(now);
+  return { today, currentId: factorSetFor(sets, today)?.id ?? null, sets };
+}
+
+export type CreateFactorSetResult = { status: "created"; set: FactorSetView } | { status: "conflict" };
+
+/**
+ * Inserts a new set and its `environment_factors.created` audit row in one
+ * transaction. The caller has already validated the date rule (C14). A
+ * concurrent create for the same `effectiveFrom` loses on the unique key
+ * and gets `conflict` (409).
+ */
+export async function createFactorSet(
+  input: { effectiveFrom: string; sourceNote: string; correction: boolean; factors: EnvironmentalFactors },
+  actor: { id: string; fullName: string | null },
+): Promise<CreateFactorSetResult> {
+  try {
+    const created = await db.transaction(async (trx) => {
+      const [row] = await trx
+        .insert(environmentalFactorSetsTable)
+        .values({
+          effectiveFrom: input.effectiveFrom,
+          sourceNote: input.sourceNote,
+          factors: input.factors,
+          createdBy: actor.id,
+        })
+        .returning();
+      await trx.insert(auditLogsTable).values({
+        actorUserId: actor.id,
+        action: "environment_factors.created",
+        metadata: { factorSetId: row!.id, effectiveFrom: input.effectiveFrom, correction: input.correction },
+      });
+      return row!;
+    });
+    return {
+      status: "created",
+      set: {
+        id: created.id,
+        effectiveFrom: created.effectiveFrom,
+        sourceNote: created.sourceNote,
+        factors: normalizeFactors(created.factors),
+        createdBy: created.createdBy,
+        createdByName: actor.fullName,
+        createdAt: created.createdAt.toISOString(),
+      },
+    };
+  } catch (err) {
+    if (isUniqueViolation(err)) return { status: "conflict" };
+    throw err;
+  }
+}

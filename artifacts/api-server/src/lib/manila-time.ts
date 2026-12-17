@@ -80,6 +80,29 @@ export function manilaMonthRange(date: string): ManilaRange {
   return manilaDateRange(`${date.slice(0, 7)}-01`, lastDay);
 }
 
+export type ParsedManilaRange = { ok: true; range: ManilaRange } | { ok: false; error: string };
+
+/**
+ * Strict `from`/`to` query parsing for reports (Part 9 range rules): both are
+ * real `YYYY-MM-DD` Manila dates, inclusive, `to` on or after `from`, at most
+ * `maxDays` days, and `to` not after today in Manila unless `allowFuture`.
+ * Nothing is clamped or defaulted: anything else is an error for a 400.
+ */
+export function parseManilaRange(
+  from: unknown,
+  to: unknown,
+  { maxDays = 366, allowFuture = false, now = new Date() }: { maxDays?: number; allowFuture?: boolean; now?: Date } = {},
+): ParsedManilaRange {
+  if (typeof from !== "string" || typeof to !== "string" || !isIsoDate(from) || !isIsoDate(to)) {
+    return { ok: false, error: "from and to must be dates written as YYYY-MM-DD" };
+  }
+  if (to < from) return { ok: false, error: "to must be on or after from" };
+  const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS + 1;
+  if (days > maxDays) return { ok: false, error: `The range can be at most ${maxDays} days` };
+  if (!allowFuture && to > manilaDate(now)) return { ok: false, error: "to can't be after today (Asia/Manila)" };
+  return { ok: true, range: manilaDateRange(from, to) };
+}
+
 /**
  * The zone as an inline SQL literal. It must not be a bound parameter:
  * Postgres compares GROUP BY and SELECT expressions textually, and two

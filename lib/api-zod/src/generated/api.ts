@@ -1854,6 +1854,323 @@ export const UpdateFarePolicyResponse = zod.object({
 
 
 /**
+ * @summary Environmental factor sets, newest effective date first (admin only)
+ */
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEjeepKwhPerKmMin = 0;
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEjeepKwhPerKmMax = 100;
+
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEjeepBaselineLitresPerKmMin = 0;
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEjeepBaselineLitresPerKmMax = 100;
+
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesCtrikeKwhPerKmMin = 0;
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesCtrikeKwhPerKmMax = 100;
+
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesCtrikeBaselineLitresPerKmMin = 0;
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesCtrikeBaselineLitresPerKmMax = 100;
+
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEtrikeKwhPerKmMin = 0;
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEtrikeKwhPerKmMax = 100;
+
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEtrikeBaselineLitresPerKmMin = 0;
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEtrikeBaselineLitresPerKmMax = 100;
+
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsFuelEmissionKgPerLitreGasolineMin = 0;
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsFuelEmissionKgPerLitreGasolineMax = 100;
+
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsFuelEmissionKgPerLitreDieselMin = 0;
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsFuelEmissionKgPerLitreDieselMax = 100;
+
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsGridEmissionKgPerKwhMin = 0;
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsGridEmissionKgPerKwhMax = 100;
+
+
+
+export const ListEnvironmentalFactorSetsResponse = zod.object({
+  "today": zod.coerce.date().describe('Today in Manila (server clock).'),
+  "currentId": zod.number().nullable().describe('The set in effect today, if any.'),
+  "sets": zod.array(zod.object({
+  "id": zod.number(),
+  "effectiveFrom": zod.coerce.date().describe('Manila date the set takes effect. A day uses the latest set on or before it.'),
+  "sourceNote": zod.string(),
+  "factors": zod.object({
+  "classes": zod.object({
+  "ejeep": zod.object({
+  "kwhPerKm": zod.number().min(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEjeepKwhPerKmMin).max(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEjeepKwhPerKmMax).nullable(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
+  "baselineLitresPerKm": zod.number().min(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEjeepBaselineLitresPerKmMin).max(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEjeepBaselineLitresPerKmMax).nullable()
+}).describe('Per-class factors. Null means not entered yet.'),
+  "ctrike": zod.object({
+  "kwhPerKm": zod.number().min(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesCtrikeKwhPerKmMin).max(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesCtrikeKwhPerKmMax).nullable(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
+  "baselineLitresPerKm": zod.number().min(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesCtrikeBaselineLitresPerKmMin).max(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesCtrikeBaselineLitresPerKmMax).nullable()
+}).describe('Per-class factors. Null means not entered yet.'),
+  "etrike": zod.object({
+  "kwhPerKm": zod.number().min(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEtrikeKwhPerKmMin).max(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEtrikeKwhPerKmMax).nullable(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
+  "baselineLitresPerKm": zod.number().min(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEtrikeBaselineLitresPerKmMin).max(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEtrikeBaselineLitresPerKmMax).nullable()
+}).describe('Per-class factors. Null means not entered yet.')
+}),
+  "fuelEmissionKgPerLitre": zod.object({
+  "gasoline": zod.number().min(listEnvironmentalFactorSetsResponseSetsItemFactorsFuelEmissionKgPerLitreGasolineMin).max(listEnvironmentalFactorSetsResponseSetsItemFactorsFuelEmissionKgPerLitreGasolineMax).nullable(),
+  "diesel": zod.number().min(listEnvironmentalFactorSetsResponseSetsItemFactorsFuelEmissionKgPerLitreDieselMin).max(listEnvironmentalFactorSetsResponseSetsItemFactorsFuelEmissionKgPerLitreDieselMax).nullable()
+}),
+  "gridEmissionKgPerKwh": zod.number().min(listEnvironmentalFactorSetsResponseSetsItemFactorsGridEmissionKgPerKwhMin).max(listEnvironmentalFactorSetsResponseSetsItemFactorsGridEmissionKgPerKwhMax).nullable()
+}),
+  "createdBy": zod.string().nullable().describe('Null only for the migration\'s seed set.'),
+  "createdByName": zod.string().nullable(),
+  "createdAt": zod.coerce.date()
+})).describe('Newest effective date first.')
+})
+
+
+/**
+ * Sets are never edited; a new one is added. `effectiveFrom` must be today
+ * (Asia/Manila) or later. An earlier date rewrites past periods and is
+ * accepted only with `correction: true`. Writes the audit action
+ * `environment_factors.created` with `{ factorSetId, effectiveFrom, correction }`.
+ * @summary Add a new environmental factor set (admin only)
+ */
+export const createEnvironmentalFactorSetBodySourceNoteMax = 2000;
+
+export const createEnvironmentalFactorSetBodyCorrectionDefault = false;
+export const createEnvironmentalFactorSetBodyFactorsClassesEjeepKwhPerKmMin = 0;
+export const createEnvironmentalFactorSetBodyFactorsClassesEjeepKwhPerKmMax = 100;
+
+export const createEnvironmentalFactorSetBodyFactorsClassesEjeepBaselineLitresPerKmMin = 0;
+export const createEnvironmentalFactorSetBodyFactorsClassesEjeepBaselineLitresPerKmMax = 100;
+
+export const createEnvironmentalFactorSetBodyFactorsClassesCtrikeKwhPerKmMin = 0;
+export const createEnvironmentalFactorSetBodyFactorsClassesCtrikeKwhPerKmMax = 100;
+
+export const createEnvironmentalFactorSetBodyFactorsClassesCtrikeBaselineLitresPerKmMin = 0;
+export const createEnvironmentalFactorSetBodyFactorsClassesCtrikeBaselineLitresPerKmMax = 100;
+
+export const createEnvironmentalFactorSetBodyFactorsClassesEtrikeKwhPerKmMin = 0;
+export const createEnvironmentalFactorSetBodyFactorsClassesEtrikeKwhPerKmMax = 100;
+
+export const createEnvironmentalFactorSetBodyFactorsClassesEtrikeBaselineLitresPerKmMin = 0;
+export const createEnvironmentalFactorSetBodyFactorsClassesEtrikeBaselineLitresPerKmMax = 100;
+
+export const createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreGasolineMin = 0;
+export const createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreGasolineMax = 100;
+
+export const createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreDieselMin = 0;
+export const createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreDieselMax = 100;
+
+export const createEnvironmentalFactorSetBodyFactorsGridEmissionKgPerKwhMin = 0;
+export const createEnvironmentalFactorSetBodyFactorsGridEmissionKgPerKwhMax = 100;
+
+
+
+export const CreateEnvironmentalFactorSetBody = zod.object({
+  "effectiveFrom": zod.coerce.date(),
+  "sourceNote": zod.string().min(1).max(createEnvironmentalFactorSetBodySourceNoteMax).describe('Required, e.g. \"DOST memo …\".'),
+  "correction": zod.boolean().default(createEnvironmentalFactorSetBodyCorrectionDefault).describe('Required to set an effectiveFrom before today (Manila). Audited.'),
+  "factors": zod.object({
+  "classes": zod.object({
+  "ejeep": zod.object({
+  "kwhPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesEjeepKwhPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesEjeepKwhPerKmMax).nullable(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
+  "baselineLitresPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesEjeepBaselineLitresPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesEjeepBaselineLitresPerKmMax).nullable()
+}).describe('Per-class factors. Null means not entered yet.'),
+  "ctrike": zod.object({
+  "kwhPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesCtrikeKwhPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesCtrikeKwhPerKmMax).nullable(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
+  "baselineLitresPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesCtrikeBaselineLitresPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesCtrikeBaselineLitresPerKmMax).nullable()
+}).describe('Per-class factors. Null means not entered yet.'),
+  "etrike": zod.object({
+  "kwhPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesEtrikeKwhPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesEtrikeKwhPerKmMax).nullable(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
+  "baselineLitresPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesEtrikeBaselineLitresPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesEtrikeBaselineLitresPerKmMax).nullable()
+}).describe('Per-class factors. Null means not entered yet.')
+}),
+  "fuelEmissionKgPerLitre": zod.object({
+  "gasoline": zod.number().min(createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreGasolineMin).max(createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreGasolineMax).nullable(),
+  "diesel": zod.number().min(createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreDieselMin).max(createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreDieselMax).nullable()
+}),
+  "gridEmissionKgPerKwh": zod.number().min(createEnvironmentalFactorSetBodyFactorsGridEmissionKgPerKwhMin).max(createEnvironmentalFactorSetBodyFactorsGridEmissionKgPerKwhMax).nullable()
+})
+})
+
+export const createEnvironmentalFactorSetResponseSetFactorsClassesEjeepKwhPerKmMin = 0;
+export const createEnvironmentalFactorSetResponseSetFactorsClassesEjeepKwhPerKmMax = 100;
+
+export const createEnvironmentalFactorSetResponseSetFactorsClassesEjeepBaselineLitresPerKmMin = 0;
+export const createEnvironmentalFactorSetResponseSetFactorsClassesEjeepBaselineLitresPerKmMax = 100;
+
+export const createEnvironmentalFactorSetResponseSetFactorsClassesCtrikeKwhPerKmMin = 0;
+export const createEnvironmentalFactorSetResponseSetFactorsClassesCtrikeKwhPerKmMax = 100;
+
+export const createEnvironmentalFactorSetResponseSetFactorsClassesCtrikeBaselineLitresPerKmMin = 0;
+export const createEnvironmentalFactorSetResponseSetFactorsClassesCtrikeBaselineLitresPerKmMax = 100;
+
+export const createEnvironmentalFactorSetResponseSetFactorsClassesEtrikeKwhPerKmMin = 0;
+export const createEnvironmentalFactorSetResponseSetFactorsClassesEtrikeKwhPerKmMax = 100;
+
+export const createEnvironmentalFactorSetResponseSetFactorsClassesEtrikeBaselineLitresPerKmMin = 0;
+export const createEnvironmentalFactorSetResponseSetFactorsClassesEtrikeBaselineLitresPerKmMax = 100;
+
+export const createEnvironmentalFactorSetResponseSetFactorsFuelEmissionKgPerLitreGasolineMin = 0;
+export const createEnvironmentalFactorSetResponseSetFactorsFuelEmissionKgPerLitreGasolineMax = 100;
+
+export const createEnvironmentalFactorSetResponseSetFactorsFuelEmissionKgPerLitreDieselMin = 0;
+export const createEnvironmentalFactorSetResponseSetFactorsFuelEmissionKgPerLitreDieselMax = 100;
+
+export const createEnvironmentalFactorSetResponseSetFactorsGridEmissionKgPerKwhMin = 0;
+export const createEnvironmentalFactorSetResponseSetFactorsGridEmissionKgPerKwhMax = 100;
+
+
+
+export const CreateEnvironmentalFactorSetResponse = zod.object({
+  "set": zod.object({
+  "id": zod.number(),
+  "effectiveFrom": zod.coerce.date().describe('Manila date the set takes effect. A day uses the latest set on or before it.'),
+  "sourceNote": zod.string(),
+  "factors": zod.object({
+  "classes": zod.object({
+  "ejeep": zod.object({
+  "kwhPerKm": zod.number().min(createEnvironmentalFactorSetResponseSetFactorsClassesEjeepKwhPerKmMin).max(createEnvironmentalFactorSetResponseSetFactorsClassesEjeepKwhPerKmMax).nullable(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
+  "baselineLitresPerKm": zod.number().min(createEnvironmentalFactorSetResponseSetFactorsClassesEjeepBaselineLitresPerKmMin).max(createEnvironmentalFactorSetResponseSetFactorsClassesEjeepBaselineLitresPerKmMax).nullable()
+}).describe('Per-class factors. Null means not entered yet.'),
+  "ctrike": zod.object({
+  "kwhPerKm": zod.number().min(createEnvironmentalFactorSetResponseSetFactorsClassesCtrikeKwhPerKmMin).max(createEnvironmentalFactorSetResponseSetFactorsClassesCtrikeKwhPerKmMax).nullable(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
+  "baselineLitresPerKm": zod.number().min(createEnvironmentalFactorSetResponseSetFactorsClassesCtrikeBaselineLitresPerKmMin).max(createEnvironmentalFactorSetResponseSetFactorsClassesCtrikeBaselineLitresPerKmMax).nullable()
+}).describe('Per-class factors. Null means not entered yet.'),
+  "etrike": zod.object({
+  "kwhPerKm": zod.number().min(createEnvironmentalFactorSetResponseSetFactorsClassesEtrikeKwhPerKmMin).max(createEnvironmentalFactorSetResponseSetFactorsClassesEtrikeKwhPerKmMax).nullable(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
+  "baselineLitresPerKm": zod.number().min(createEnvironmentalFactorSetResponseSetFactorsClassesEtrikeBaselineLitresPerKmMin).max(createEnvironmentalFactorSetResponseSetFactorsClassesEtrikeBaselineLitresPerKmMax).nullable()
+}).describe('Per-class factors. Null means not entered yet.')
+}),
+  "fuelEmissionKgPerLitre": zod.object({
+  "gasoline": zod.number().min(createEnvironmentalFactorSetResponseSetFactorsFuelEmissionKgPerLitreGasolineMin).max(createEnvironmentalFactorSetResponseSetFactorsFuelEmissionKgPerLitreGasolineMax).nullable(),
+  "diesel": zod.number().min(createEnvironmentalFactorSetResponseSetFactorsFuelEmissionKgPerLitreDieselMin).max(createEnvironmentalFactorSetResponseSetFactorsFuelEmissionKgPerLitreDieselMax).nullable()
+}),
+  "gridEmissionKgPerKwh": zod.number().min(createEnvironmentalFactorSetResponseSetFactorsGridEmissionKgPerKwhMin).max(createEnvironmentalFactorSetResponseSetFactorsGridEmissionKgPerKwhMax).nullable()
+}),
+  "createdBy": zod.string().nullable().describe('Null only for the migration\'s seed set.'),
+  "createdByName": zod.string().nullable(),
+  "createdAt": zod.coerce.date()
+})
+})
+
+
+/**
+ * Km driven by completed trike trips (measured `travelled_km`), completed
+ * e-jeep runs and completed walk-ups, per service class, converted with the
+ * factor set in effect on each Manila day. All figures are estimates. An
+ * output is null when a factor it needs is missing (listed in
+ * `missingFactors`); missing factors are never treated as 0. CO2 avoided
+ * can be negative.
+ * @summary Estimated environmental impact for a period (admin only)
+ */
+export const GetEnvironmentalImpactSummaryQueryParams = zod.object({
+  "from": zod.date().describe('First Manila day, YYYY-MM-DD (inclusive).'),
+  "to": zod.date().describe('Last Manila day, YYYY-MM-DD (inclusive), not after today; at most 366 days after from.')
+})
+
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEjeepKwhPerKmMin = 0;
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEjeepKwhPerKmMax = 100;
+
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEjeepBaselineLitresPerKmMin = 0;
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEjeepBaselineLitresPerKmMax = 100;
+
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesCtrikeKwhPerKmMin = 0;
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesCtrikeKwhPerKmMax = 100;
+
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesCtrikeBaselineLitresPerKmMin = 0;
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesCtrikeBaselineLitresPerKmMax = 100;
+
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEtrikeKwhPerKmMin = 0;
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEtrikeKwhPerKmMax = 100;
+
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEtrikeBaselineLitresPerKmMin = 0;
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEtrikeBaselineLitresPerKmMax = 100;
+
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsFuelEmissionKgPerLitreGasolineMin = 0;
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsFuelEmissionKgPerLitreGasolineMax = 100;
+
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsFuelEmissionKgPerLitreDieselMin = 0;
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsFuelEmissionKgPerLitreDieselMax = 100;
+
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsGridEmissionKgPerKwhMin = 0;
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsGridEmissionKgPerKwhMax = 100;
+
+
+
+export const GetEnvironmentalImpactSummaryResponse = zod.object({
+  "from": zod.coerce.date(),
+  "to": zod.coerce.date(),
+  "estimated": zod.literal(true),
+  "label": zod.string().describe('Always \"Estimated — based on the factors listed\".'),
+  "byClass": zod.object({
+  "ejeep": zod.object({
+  "km": zod.number().describe('Measured km only.'),
+  "energyKwh": zod.number().nullable(),
+  "fuelAvoidedL": zod.number().nullable(),
+  "co2AvoidedKg": zod.number().nullable().describe('Can be negative when the grid factor is high.'),
+  "unmeasuredCount": zod.number().describe('Completed trips, runs and walk-ups with no measured distance; they add no km.')
+}).describe('Estimated figures. An output is null when a factor it needs is missing.'),
+  "ctrike": zod.object({
+  "km": zod.number().describe('Measured km only.'),
+  "energyKwh": zod.number().nullable(),
+  "fuelAvoidedL": zod.number().nullable(),
+  "co2AvoidedKg": zod.number().nullable().describe('Can be negative when the grid factor is high.'),
+  "unmeasuredCount": zod.number().describe('Completed trips, runs and walk-ups with no measured distance; they add no km.')
+}).describe('Estimated figures. An output is null when a factor it needs is missing.'),
+  "etrike": zod.object({
+  "km": zod.number().describe('Measured km only.'),
+  "energyKwh": zod.number().nullable(),
+  "fuelAvoidedL": zod.number().nullable(),
+  "co2AvoidedKg": zod.number().nullable().describe('Can be negative when the grid factor is high.'),
+  "unmeasuredCount": zod.number().describe('Completed trips, runs and walk-ups with no measured distance; they add no km.')
+}).describe('Estimated figures. An output is null when a factor it needs is missing.')
+}),
+  "total": zod.object({
+  "km": zod.number().describe('Measured km only.'),
+  "energyKwh": zod.number().nullable(),
+  "fuelAvoidedL": zod.number().nullable(),
+  "co2AvoidedKg": zod.number().nullable().describe('Can be negative when the grid factor is high.'),
+  "unmeasuredCount": zod.number().describe('Completed trips, runs and walk-ups with no measured distance; they add no km.')
+}).describe('Estimated figures. An output is null when a factor it needs is missing.'),
+  "missingFactors": zod.array(zod.string()).describe('Factors needed but not set, e.g. \"ejeep.kwhPerKm\", \"gridEmissionKgPerKwh\",\n\"fuelEmissionKgPerLitre.diesel\"; \"factorSet\" when a day falls before the first set.\n'),
+  "factorSets": zod.array(zod.object({
+  "id": zod.number(),
+  "effectiveFrom": zod.coerce.date(),
+  "sourceNote": zod.string(),
+  "factors": zod.object({
+  "classes": zod.object({
+  "ejeep": zod.object({
+  "kwhPerKm": zod.number().min(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEjeepKwhPerKmMin).max(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEjeepKwhPerKmMax).nullable(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
+  "baselineLitresPerKm": zod.number().min(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEjeepBaselineLitresPerKmMin).max(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEjeepBaselineLitresPerKmMax).nullable()
+}).describe('Per-class factors. Null means not entered yet.'),
+  "ctrike": zod.object({
+  "kwhPerKm": zod.number().min(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesCtrikeKwhPerKmMin).max(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesCtrikeKwhPerKmMax).nullable(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
+  "baselineLitresPerKm": zod.number().min(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesCtrikeBaselineLitresPerKmMin).max(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesCtrikeBaselineLitresPerKmMax).nullable()
+}).describe('Per-class factors. Null means not entered yet.'),
+  "etrike": zod.object({
+  "kwhPerKm": zod.number().min(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEtrikeKwhPerKmMin).max(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEtrikeKwhPerKmMax).nullable(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
+  "baselineLitresPerKm": zod.number().min(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEtrikeBaselineLitresPerKmMin).max(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEtrikeBaselineLitresPerKmMax).nullable()
+}).describe('Per-class factors. Null means not entered yet.')
+}),
+  "fuelEmissionKgPerLitre": zod.object({
+  "gasoline": zod.number().min(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsFuelEmissionKgPerLitreGasolineMin).max(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsFuelEmissionKgPerLitreGasolineMax).nullable(),
+  "diesel": zod.number().min(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsFuelEmissionKgPerLitreDieselMin).max(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsFuelEmissionKgPerLitreDieselMax).nullable()
+}),
+  "gridEmissionKgPerKwh": zod.number().min(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsGridEmissionKgPerKwhMin).max(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsGridEmissionKgPerKwhMax).nullable()
+}),
+  "appliedFrom": zod.coerce.date().describe('First day of the period this set covers.'),
+  "appliedTo": zod.coerce.date().describe('Last day of the period this set covers.')
+})).describe('Every set in effect on some day of the period, oldest first.')
+})
+
+
+/**
  * @summary Get trip details
  */
 export const GetTripParams = zod.object({

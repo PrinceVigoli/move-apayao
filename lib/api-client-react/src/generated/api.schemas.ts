@@ -2777,6 +2777,150 @@ export interface FarePolicyResponse {
   policy: FarePolicy;
 }
 
+/**
+ * The fuel the vehicle this class replaces would burn.
+ */
+export type EnvironmentalClassFactorsBaselineFuel = typeof EnvironmentalClassFactorsBaselineFuel[keyof typeof EnvironmentalClassFactorsBaselineFuel] | null;
+
+
+export const EnvironmentalClassFactorsBaselineFuel = {
+  gasoline: 'gasoline',
+  diesel: 'diesel',
+} as const;
+
+/**
+ * Per-class factors. Null means not entered yet.
+ */
+export interface EnvironmentalClassFactors {
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  kwhPerKm: number | null;
+  /** The fuel the vehicle this class replaces would burn. */
+  baselineFuel: EnvironmentalClassFactorsBaselineFuel;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  baselineLitresPerKm: number | null;
+}
+
+export type EnvironmentalFactorsClasses = {
+  ejeep: EnvironmentalClassFactors;
+  ctrike: EnvironmentalClassFactors;
+  etrike: EnvironmentalClassFactors;
+};
+
+export type EnvironmentalFactorsFuelEmissionKgPerLitre = {
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  gasoline: number | null;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  diesel: number | null;
+};
+
+export interface EnvironmentalFactors {
+  classes: EnvironmentalFactorsClasses;
+  fuelEmissionKgPerLitre: EnvironmentalFactorsFuelEmissionKgPerLitre;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  gridEmissionKgPerKwh: number | null;
+}
+
+export interface EnvironmentalFactorSet {
+  id: number;
+  /** Manila date the set takes effect. A day uses the latest set on or before it. */
+  effectiveFrom: string;
+  sourceNote: string;
+  factors: EnvironmentalFactors;
+  /** Null only for the migration's seed set. */
+  createdBy: string | null;
+  createdByName: string | null;
+  createdAt: string;
+}
+
+export interface EnvironmentalFactorSetList {
+  /** Today in Manila (server clock). */
+  today: string;
+  /** The set in effect today, if any. */
+  currentId: number | null;
+  /** Newest effective date first. */
+  sets: EnvironmentalFactorSet[];
+}
+
+export interface EnvironmentalFactorSetResponse {
+  set: EnvironmentalFactorSet;
+}
+
+export interface CreateEnvironmentalFactorSetBody {
+  effectiveFrom: string;
+  /**
+     * Required, e.g. "DOST memo …".
+     * @minLength 1
+     * @maxLength 2000
+     */
+  sourceNote: string;
+  /** Required to set an effectiveFrom before today (Manila). Audited. */
+  correction?: boolean;
+  factors: EnvironmentalFactors;
+}
+
+/**
+ * Estimated figures. An output is null when a factor it needs is missing.
+ */
+export interface EnvironmentalImpactFigures {
+  /** Measured km only. */
+  km: number;
+  energyKwh: number | null;
+  fuelAvoidedL: number | null;
+  /** Can be negative when the grid factor is high. */
+  co2AvoidedKg: number | null;
+  /** Completed trips, runs and walk-ups with no measured distance; they add no km. */
+  unmeasuredCount: number;
+}
+
+export interface EnvironmentalAppliedFactorSet {
+  id: number;
+  effectiveFrom: string;
+  sourceNote: string;
+  factors: EnvironmentalFactors;
+  /** First day of the period this set covers. */
+  appliedFrom: string;
+  /** Last day of the period this set covers. */
+  appliedTo: string;
+}
+
+export type EnvironmentalImpactSummaryByClass = {
+  ejeep: EnvironmentalImpactFigures;
+  ctrike: EnvironmentalImpactFigures;
+  etrike: EnvironmentalImpactFigures;
+};
+
+export interface EnvironmentalImpactSummary {
+  from: string;
+  to: string;
+  estimated: true;
+  /** Always "Estimated — based on the factors listed". */
+  label: string;
+  byClass: EnvironmentalImpactSummaryByClass;
+  total: EnvironmentalImpactFigures;
+  /**
+     * Factors needed but not set, e.g. "ejeep.kwhPerKm", "gridEmissionKgPerKwh",
+     * "fuelEmissionKgPerLitre.diesel"; "factorSet" when a day falls before the first set.
+     */
+  missingFactors: string[];
+  /** Every set in effect on some day of the period, oldest first. */
+  factorSets: EnvironmentalAppliedFactorSet[];
+}
+
 export interface UpdateFarePolicyBody {
   /**
      * @minLength 2
@@ -3084,6 +3228,17 @@ fromLon?: number;
 export type ListTripsParams = {
 limit?: number;
 offset?: number;
+};
+
+export type GetEnvironmentalImpactSummaryParams = {
+/**
+ * First Manila day, YYYY-MM-DD (inclusive).
+ */
+from: string;
+/**
+ * Last Manila day, YYYY-MM-DD (inclusive), not after today; at most 366 days after from.
+ */
+to: string;
 };
 
 export type ListTripMessagesParams = {
