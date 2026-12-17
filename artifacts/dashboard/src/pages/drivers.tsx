@@ -51,6 +51,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { useToast } from "@/hooks/use-toast"
+import { CancellationsDialog } from "@/components/cancellation-card"
 import { formatDate } from "@/lib/utils"
 import { useLiveDrivers, formatLastSeen, type FleetDriverStatus } from "@/lib/fleet"
 import {
@@ -188,6 +189,7 @@ export default function Drivers() {
     current: DriverServiceClass
   } | null>(null)
   const [classChoice, setClassChoice] = useState<DriverServiceClass>("etrike")
+  const [cancelView, setCancelView] = useState<{ userId: string; name: string } | null>(null)
 
   const {
     data: fleetData,
@@ -456,7 +458,16 @@ export default function Drivers() {
                               </div>
                             </TableCell>
                             <TableCell>
-                              <div className="flex justify-end">
+                              <div className="flex justify-end gap-2">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() =>
+                                    setCancelView({ userId: driver.userId, name: driver.fullName ?? "Driver" })
+                                  }
+                                >
+                                  Cancellations
+                                </Button>
                                 <Button
                                   size="sm"
                                   variant="outline"
@@ -732,6 +743,15 @@ export default function Drivers() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <CancellationsDialog
+        open={cancelView !== null}
+        onOpenChange={(open) => {
+          if (!open) setCancelView(null)
+        }}
+        title={cancelView ? `${cancelView.name}: cancellations` : "Cancellations"}
+        subject={cancelView ? { driverId: cancelView.userId } : null}
+      />
 
       <AlertDialog
         open={reviewAction !== null}

@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { AlertTriangle, MapPin, Search, Wrench, Waves, Eye } from "lucide-react"
+import { AlertTriangle, MapPin, Search, Wrench, Waves, Eye, ShieldAlert } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import type { IncidentReport } from "@workspace/api-client-react"
@@ -35,6 +35,7 @@ export default function Incidents() {
     switch (type) {
       case "accident": return <AlertTriangle className="h-4 w-4 text-destructive" />
       case "flood": return <Waves className="h-4 w-4 text-blue-500" />
+      case "safety_report": return <ShieldAlert className="h-4 w-4 text-destructive" />
       case "fleet_issue": return <Wrench className="h-4 w-4 text-amber-500" />
       default: return <AlertTriangle className="h-4 w-4" />
     }
@@ -137,6 +138,9 @@ export default function Incidents() {
                           {getTypeIcon(incident.type)}
                           {incident.type.replace('_', ' ')}
                         </div>
+                        {incident.tripId != null && (
+                          <span className="font-mono text-xs text-muted-foreground">Trip #{incident.tripId}</span>
+                        )}
                         {getSeverityBadge(incident.severity)}
                       </div>
                     </TableCell>

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { formatDate } from "@/lib/utils"
+import { CancellationsDialog } from "@/components/cancellation-card"
 import { 
   Table, 
   TableBody, 
@@ -34,6 +35,7 @@ export default function Users() {
   const [createError, setCreateError] = useState("")
   const [roleFilter, setRoleFilter] = useState<string>("all")
   const [search, setSearch] = useState("")
+  const [cancelView, setCancelView] = useState<{ id: string; name: string } | null>(null)
 
   const { data, isLoading, isError, refetch } = useListUsers(
     { limit: 100, offset: 0 },
@@ -174,6 +176,7 @@ export default function Users() {
                 <TableHead>Status</TableHead>
                 <TableHead>Joined</TableHead>
                 <TableHead className="text-right">ID</TableHead>
+                <TableHead className="text-right">Cancellations</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -185,11 +188,12 @@ export default function Users() {
                     <TableCell><Skeleton className="h-6 w-16" /></TableCell>
                     <TableCell><Skeleton className="h-5 w-24" /></TableCell>
                     <TableCell className="text-right"><Skeleton className="h-5 w-20 ml-auto" /></TableCell>
+                    <TableCell className="text-right"><Skeleton className="h-8 w-24 ml-auto" /></TableCell>
                   </TableRow>
                 ))
               ) : filtered.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="h-32 text-center text-muted-foreground">
+                  <TableCell colSpan={6} className="h-32 text-center text-muted-foreground">
                     No users found.
                   </TableCell>
                 </TableRow>
@@ -230,6 +234,19 @@ export default function Users() {
                         {user.id.substring(0, 8)}...
                       </span>
                     </TableCell>
+                    <TableCell className="text-right">
+                      {user.role === "passenger" ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setCancelView({ id: user.id, name: user.fullName || "Passenger" })}
+                        >
+                          View
+                        </Button>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">-</span>
+                      )}
+                    </TableCell>
                   </TableRow>
                 ))
               )}
@@ -237,6 +254,15 @@ export default function Users() {
           </Table>
         </CardContent>
       </Card>
+
+      <CancellationsDialog
+        open={cancelView !== null}
+        onOpenChange={(open) => {
+          if (!open) setCancelView(null)
+        }}
+        title={cancelView ? `${cancelView.name}: cancellations` : "Cancellations"}
+        subject={cancelView ? { passengerId: cancelView.id } : null}
+      />
     </div>
   )
 }

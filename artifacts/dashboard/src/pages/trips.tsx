@@ -1,5 +1,13 @@
 import React, { useState } from "react"
-import { useListTrips } from "@workspace/api-client-react"
+import { useGetAllTrips, useListTrips } from "@workspace/api-client-react"
+import {
+  CANCEL_ACTOR_LABEL,
+  REASON_FILTER_GROUPS,
+  buildTripFilterParams,
+  cancelActorLabel,
+  cancelReasonLabel,
+  tripFilterKey,
+} from "@/lib/cancellation"
 import { formatPHP, formatDate } from "@/lib/utils"
 import { 
   Table, 
@@ -20,14 +28,52 @@ import type { Trip } from "@workspace/api-client-react"
 export default function Trips() {
   const [statusFilter, setStatusFilter] = useState<string>("all")
   
-  const { data, isLoading } = useListTrips(
+  const [cancelledBy, setCancelledBy] = useState<string>("all")
+  const [reasonFilter, setReasonFilter] = useState<string>("all")
+
+  const filterParams = buildTripFilterParams(
+    { status: statusFilter, cancelledBy, reason: reasonFilter },
     { limit: 50, offset: 0 },
-    { query: { queryKey: ["list-trips", 50, 0] } }
   )
+  // A cancel filter is applied by the server. Cancelled trips are never
+  // rated, so that list does not need the rating join; the plain list keeps it.
+  const cancelFilterActive = Boolean(filterParams.cancelledByRole || filterParams.cancelReasonCode)
+
+  const plain = useListTrips(
+    { limit: 50, offset: 0 },
+    { query: { queryKey: ["list-trips", 50, 0], enabled: !cancelFilterActive } }
+  )
+  const filtered = useGetAllTrips(filterParams, {
+    query: { queryKey: ["list-trips-cancel-filter", ...tripFilterKey(filterParams)], enabled: cancelFilterActive },
+  })
+  const { data, isLoading, isError } = cancelFilterActive ? filtered : plain
 
   const trips: Trip[] = data?.trips ?? []
 
-  const filteredTrips = statusFilter === "all" ? trips : trips.filter(t => t.status === statusFilter)
+  const filteredTrips = cancelFilterActive || statusFilter === "all" ? trips : trips.filter(t => t.status === statusFilter)
+
+  const seenReasons = new Set<string>()
+  const reasonOptions = REASON_FILTER_GROUPS
+    .filter((g) => cancelledBy === "all" || g.actor === cancelledBy)
+    .flatMap((g) => g.reasons)
+    .filter((r) => !seenReasons.has(r) && Boolean(seenReasons.add(r)))
+
+  const changeStatus = (value: string) => {
+    setStatusFilter(value)
+    if (value !== "cancelled") {
+      setCancelledBy("all")
+      setReasonFilter("all")
+    }
+  }
+  const changeCancelledBy = (value: string) => {
+    setCancelledBy(value)
+    setReasonFilter("all")
+    if (value !== "all") setStatusFilter("cancelled")
+  }
+  const changeReason = (value: string) => {
+    setReasonFilter(value)
+    if (value !== "all") setStatusFilter("cancelled")
+  }
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -61,8 +107,9 @@ export default function Trips() {
                 className="w-full pl-9 bg-muted/50 border-transparent focus-visible:bg-background focus-visible:border-primary"
               />
             </div>
-            <div className="w-full sm:w-[200px]">
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+            <div className="w-full sm:w-[160px]">
+              <Select value={statusFilter} onValueChange={changeStatus}>
                 <SelectTrigger>
                   <SelectValue placeholder="Filter by status" />
                 </SelectTrigger>
@@ -75,6 +122,37 @@ export default function Trips() {
                 </SelectContent>
               </Select>
             </div>
+            <div className="w-full sm:w-[190px]">
+              <Select value={cancelledBy} onValueChange={changeCancelledBy}>
+                <SelectTrigger aria-label="Cancelled by">
+                  <SelectValue placeholder="Cancelled by" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Anyone cancelled</SelectItem>
+                  {Object.entries(CANCEL_ACTOR_LABEL).map(([role, label]) => (
+                    <SelectItem key={role} value={role}>
+                      Cancelled by {label.toLowerCase()}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="w-full sm:w-[220px]">
+              <Select value={reasonFilter} onValueChange={changeReason}>
+                <SelectTrigger aria-label="Cancel reason">
+                  <SelectValue placeholder="Cancel reason" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Any reason</SelectItem>
+                  {reasonOptions.map((code) => (
+                    <SelectItem key={code} value={code}>
+                      {cancelReasonLabel(code)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            </div>
           </div>
         </CardHeader>
         <CardContent className="p-0">
@@ -85,7 +163,7 @@ export default function Trips() {
                 <TableHead>Status</TableHead>
                 <TableHead className="min-w-[200px]">Route</TableHead>
                 <TableHead>Fare / Dist</TableHead>
-                <TableHead>Rating</TableHead>
+                <TableHead>Rating / Cancellation</TableHead>
                 <TableHead>Time</TableHead>
               </TableRow>
             </TableHeader>
@@ -101,6 +179,12 @@ export default function Trips() {
                     <TableCell><Skeleton className="h-5 w-24" /></TableCell>
                   </TableRow>
                 ))
+              ) : isError ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="h-32 text-center text-destructive">
+                    Trips could not be loaded. Check the API connection and try again.
+                  </TableCell>
+                </TableRow>
               ) : filteredTrips.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className="h-32 text-center text-muted-foreground">
@@ -137,7 +221,23 @@ export default function Trips() {
                       <div className="text-xs text-muted-foreground">{trip.distanceKm ? `${trip.distanceKm.toFixed(1)} km` : "-"}</div>
                     </TableCell>
                     <TableCell className="max-w-[220px]">
-                      {trip.driverRating != null ? (
+                      {trip.status === "cancelled" ? (
+                        <div className="flex flex-col gap-0.5 text-sm">
+                          <span className="font-medium">
+                            {cancelActorLabel(trip.cancelledByRole)}: {cancelReasonLabel(trip.cancelReasonCode)}
+                          </span>
+                          {trip.cancelStage ? (
+                            <span className="text-xs text-muted-foreground">
+                              Cancelled while {trip.cancelStage.replace("_", " ")}
+                            </span>
+                          ) : null}
+                          {trip.cancelDetails ? (
+                            <span className="truncate text-xs italic text-muted-foreground" title={trip.cancelDetails}>
+                              “{trip.cancelDetails}”
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : trip.driverRating != null ? (
                         <div className="flex flex-col gap-0.5">
                           <span className="inline-flex items-center gap-1 text-sm font-medium text-amber-600">
                             {"★".repeat(trip.driverRating)}
