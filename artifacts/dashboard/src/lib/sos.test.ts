@@ -283,6 +283,16 @@ test("feed health: an errored or old feed never reads as 'no SOS'", () => {
   assert.match(errored.message!, /last checked 1:30\s?am \(Manila\)/i)
 
   assert.deepEqual(feedHealth(false, 0, checked), { ok: true, message: null }, "first load still running")
+  assert.equal(feedHealth(false, 0, checked + 30_000, checked).ok, true, "first load, 30 s after mount")
+  assert.deepEqual(
+    feedHealth(false, 0, checked + 30_001, checked),
+    { ok: false, message: "SOS feed not updating, no successful check yet" },
+    "a first load that hangs past 30 s warns",
+  )
+  // Offline: React Query pauses the fetch, so there is no error to see.
+  assert.equal(feedHealth(false, checked, checked + 1_000, checked, true).ok, false, "paused with fresh data")
+  assert.match(feedHealth(false, checked, checked + 1_000, checked, true).message!, /last checked 1:30\s?am/i)
+  assert.equal(feedHealth(false, 0, checked, checked, true).ok, false, "paused before any success")
   assert.deepEqual(feedHealth(true, 0, checked), {
     ok: false,
     message: "SOS feed not updating, no successful check yet",

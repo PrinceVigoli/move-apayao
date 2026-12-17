@@ -12,7 +12,9 @@
 import { useSyncExternalStore } from "react"
 
 const TICK_MS = 1_000
-const WORKER_SOURCE = `setInterval(function () { postMessage(0) }, ${TICK_MS})`
+/** Fall back to a page timer if the worker hasn't ticked by then. */
+const WATCHDOG_MS = 3_000
+const WORKER_SOURCE =`setInterval(function () { postMessage(0) }, ${TICK_MS})`
 
 type Listener = () => void
 
@@ -37,23 +39,38 @@ function startClock(): () => void {
   let url: string | null = null
   let worker: Worker | null = null
   let fallback: (() => void) | null = null
+  let watchdog: number | null = null
+  const clearWatchdog = () => {
+    if (watchdog !== null) window.clearTimeout(watchdog)
+    watchdog = null
+  }
   const cleanupWorker = () => {
+    clearWatchdog()
     worker?.terminate()
     worker = null
     if (url) URL.revokeObjectURL(url)
     url = null
   }
+  const switchToFallback = () => {
+    cleanupWorker()
+    if (!fallback) fallback = startIntervalClock()
+  }
   try {
     url = URL.createObjectURL(new Blob([WORKER_SOURCE], { type: "text/javascript" }))
     worker = new Worker(url)
-    worker.onmessage = tick
-    worker.onerror = () => {
-      cleanupWorker()
-      if (!fallback) fallback = startIntervalClock()
+    worker.onmessage = () => {
+      clearWatchdog()
+      tick()
     }
+    worker.onerror = switchToFallback
+    // A worker that starts but never ticks (blocked silently, e.g. by a CSP
+    // that reports no error event) must not leave the SOS feed without a clock.
+    watchdog = window.setTimeout(() => {
+      watchdog = null
+      switchToFallback()
+    }, WATCHDOG_MS)
   } catch {
-    cleanupWorker()
-    fallback = startIntervalClock()
+    switchToFallback()
   }
   return () => {
     cleanupWorker()
@@ -63,6 +80,8 @@ function startClock(): () => void {
 }
 
 function subscribe(listener: Listener): () => void {
+  // The value may be from a clock stopped long ago; never start from it.
+  now = Date.now()
   listeners.add(listener)
   if (!stopClock) stopClock = startClock()
   return () => {

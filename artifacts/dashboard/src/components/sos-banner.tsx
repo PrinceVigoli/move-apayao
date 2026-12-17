@@ -127,7 +127,17 @@ export function SosBanner() {
 
   // Read on every render (the SOS clock re-renders each second), never cached:
   // the context may have been suspended since the last gesture.
-  const soundBlocked = !muted && openCount > 0 && !sound.isUnlocked()
+  const audioRunning = sound.isUnlocked()
+  const soundBlocked = !muted && openCount > 0 && !audioRunning
+
+  // Audio can start running without our gesture handler (the mount-time
+  // unlock resolving late, or the browser resuming a suspended context): play
+  // an alert that was waiting for it, once.
+  useEffect(() => {
+    if (!audioRunning || !pendingSound.current) return
+    pendingSound.current = false
+    if (!latest.current.muted && latest.current.openCount > 0) sound.play()
+  }, [audioRunning, sound])
 
   // --- tab title flash, on the SOS clock's 1 s tick -----------------------------
   const baseTitle = useRef<string | null>(null)

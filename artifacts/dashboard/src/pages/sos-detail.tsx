@@ -71,7 +71,10 @@ export default function SosDetail() {
   const live = id !== null && sos !== undefined && !closed
   const now = usePollOnSosClock(sosQuery, live)
   usePollOnSosClock(trailQuery, live)
-  const health = live ? feedHealth(sosQuery.isError, sosQuery.dataUpdatedAt, now) : { ok: true, message: null }
+  const [mountedAt] = useState(() => Date.now())
+  const health = live
+    ? feedHealth(sosQuery.isError, sosQuery.dataUpdatedAt, now, mountedAt, sosQuery.fetchStatus === "paused")
+    : { ok: true, message: null }
 
   const back = (
     <Button asChild variant="ghost" size="sm" className="gap-1.5">
@@ -165,7 +168,8 @@ export default function SosDetail() {
             <CardTitle className="text-base">Location</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <SosMap latest={latest} path={path} accuracyM={accuracy} />
+            {/* Keyed: another SOS gets a fresh map and a fresh first framing. */}
+            <SosMap key={sos.id} latest={latest} path={path} accuracyM={accuracy} />
             <dl>
               <Row label="Latest position">
                 <span className="font-mono">{formatSosPosition(latest?.lat, latest?.lon)}</span>

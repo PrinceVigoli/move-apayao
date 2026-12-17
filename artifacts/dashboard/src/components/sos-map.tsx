@@ -27,13 +27,17 @@ function FitAndAccuracy({
   const map = useMap()
   const mapsLibrary = useMapsLibrary("maps")
   const framed = useRef(false)
+  // The trail loads after the SOS itself, so the first framing is often of
+  // the latest point alone; frame once more when the trail first arrives.
+  const framedWithTrail = useRef(false)
   const pathKey = `${path.length}:${latest?.lat},${latest?.lng}`
 
   useEffect(() => {
     if (!map) return
-    // After the first framing, leave an admin's pan and zoom alone; only
-    // follow the driver when the latest position leaves the visible area.
-    if (framed.current) {
+    // After that, leave an admin's pan and zoom alone; only follow the
+    // driver when the latest position leaves the visible area.
+    const trailArrived = !framedWithTrail.current && path.length >= 2
+    if (framed.current && !trailArrived) {
       const bounds = map.getBounds()
       if (latest && bounds && !bounds.contains(latest)) map.panTo(latest)
       return
@@ -49,6 +53,7 @@ function FitAndAccuracy({
       map.setZoom(view.zoom)
     }
     framed.current = true
+    if (path.length >= 2) framedWithTrail.current = true
     // Re-run only when the trail grows or the latest point moves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, pathKey])

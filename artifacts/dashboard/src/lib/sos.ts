@@ -36,13 +36,21 @@ export interface FeedHealth {
 /**
  * Whether the SOS feed can be trusted. A failed poll keeps the last data in
  * React Query, so an errored or old feed must never read as "no SOS".
- * `dataUpdatedAt` is 0 before the first success; while that first request is
- * still running without an error, the feed is just loading.
+ * `dataUpdatedAt` is 0 before the first success; the first load counts as
+ * just loading for 30 s from `startedAt` (when the feed was mounted), then it
+ * warns too. A `paused` query (React Query's `fetchStatus === "paused"`:
+ * the browser is offline) always warns, since nothing is being fetched.
  */
-export function feedHealth(isError: boolean, dataUpdatedAt: number, now: number): FeedHealth {
+export function feedHealth(
+  isError: boolean,
+  dataUpdatedAt: number,
+  now: number,
+  startedAt: number = now,
+  paused = false,
+): FeedHealth {
   const never = !(dataUpdatedAt > 0)
-  if (!isError && never) return { ok: true, message: null }
-  if (!isError && now - dataUpdatedAt <= SOS_FEED_STALE_MS) return { ok: true, message: null }
+  const fresh = never ? now - startedAt <= SOS_FEED_STALE_MS : now - dataUpdatedAt <= SOS_FEED_STALE_MS
+  if (!isError && !paused && fresh) return { ok: true, message: null }
   return {
     ok: false,
     message: never
