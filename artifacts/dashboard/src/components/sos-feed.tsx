@@ -33,7 +33,12 @@ export function useSosFeed({ drive }: { drive: boolean }) {
       retry: 1,
     },
   })
-  const now = usePollOnSosClock(query, drive)
+  // A fetch paused while offline is still in flight (final review D minor
+  // 3): refetching it each tick only cancels and restarts it.
+  const now = usePollOnSosClock(
+    { ...query, isFetching: query.isFetching || query.fetchStatus === "paused" },
+    drive,
+  )
   // When this view started waiting: a first load that hangs past 30 s warns.
   const [mountedAt] = useState(() => Date.now())
   const health = feedHealth(query.isError, query.dataUpdatedAt, now, mountedAt, query.fetchStatus === "paused")

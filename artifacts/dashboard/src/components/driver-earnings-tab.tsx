@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from "react"
+import { Fragment, useMemo, useState } from "react"
 import {
   getGetAdminDriverEarningsQueryKey,
   getGetAdminDriverWorkSummaryQueryKey,
@@ -25,6 +25,7 @@ import {
 import { cn } from "@/lib/utils"
 import { manilaToday } from "@/lib/shift-checks"
 import {
+  AUDITED_READ_QUERY_OPTIONS,
   EARNINGS_PERIODS,
   TRIPS_PAGE_SIZE,
   breakdownLines,
@@ -65,8 +66,21 @@ export function DriverEarningsTab({ driverId, serviceClass }: Props) {
   const built = useMemo(() => buildPeriodParams({ period, from, to }), [period, from, to])
   const params = built.ok ? built.params : undefined
 
-  // A new period starts again from the newest trips.
-  useEffect(() => setOffset(0), [period, from, to])
+  // A new period starts again from the newest trips. Reset in the same
+  // update as the period (final review D-I2), not in an effect after render,
+  // which fetched (and audited) the new period once with the old offset.
+  const choosePeriod = (next: EarningsPeriod) => {
+    setPeriod(next)
+    setOffset(0)
+  }
+  const chooseFrom = (next: string) => {
+    setFrom(next)
+    setOffset(0)
+  }
+  const chooseTo = (next: string) => {
+    setTo(next)
+    setOffset(0)
+  }
 
   const heading = view === "work" ? "Work summary" : "Earnings"
   return (
@@ -88,7 +102,7 @@ export function DriverEarningsTab({ driverId, serviceClass }: Props) {
                 size="sm"
                 variant={period === p.value ? "default" : "outline"}
                 aria-pressed={period === p.value}
-                onClick={() => setPeriod(p.value)}
+                onClick={() => choosePeriod(p.value)}
               >
                 {p.label}
               </Button>
@@ -104,7 +118,7 @@ export function DriverEarningsTab({ driverId, serviceClass }: Props) {
                   value={from}
                   min={to && to <= today ? earliestCustomFrom(to) : undefined}
                   max={to && to <= today ? to : today}
-                  onChange={(e) => setFrom(e.target.value)}
+                  onChange={(e) => chooseFrom(e.target.value)}
                 />
               </div>
               <div className="space-y-1">
@@ -114,7 +128,7 @@ export function DriverEarningsTab({ driverId, serviceClass }: Props) {
                   type="date"
                   value={to}
                   max={today}
-                  onChange={(e) => setTo(e.target.value)}
+                  onChange={(e) => chooseTo(e.target.value)}
                 />
               </div>
               <p className="pb-2 text-xs text-muted-foreground">At most 92 days.</p>
@@ -202,7 +216,7 @@ function Earnings({
 }) {
   const query = { ...params, offset, limit: TRIPS_PAGE_SIZE }
   const { data, isLoading, isError, error, refetch, isFetching } = useGetAdminDriverEarnings(driverId, query, {
-    query: { queryKey: getGetAdminDriverEarningsQueryKey(driverId, query), retry: false },
+    query: { queryKey: getGetAdminDriverEarningsQueryKey(driverId, query), ...AUDITED_READ_QUERY_OPTIONS },
   })
   if (isLoading) return <LoadingBlock />
   if (isError || !data) return <LoadError error={error} onRetry={() => refetch()} />
@@ -454,7 +468,7 @@ function manilaDay(date: Date): string {
 
 function WorkSummary({ driverId, params }: { driverId: string; params: Params }) {
   const { data, isLoading, isError, error, refetch } = useGetAdminDriverWorkSummary(driverId, params, {
-    query: { queryKey: getGetAdminDriverWorkSummaryQueryKey(driverId, params), retry: false },
+    query: { queryKey: getGetAdminDriverWorkSummaryQueryKey(driverId, params), ...AUDITED_READ_QUERY_OPTIONS },
   })
   if (isLoading) return <LoadingBlock />
   if (isError || !data) return <LoadError error={error} onRetry={() => refetch()} />

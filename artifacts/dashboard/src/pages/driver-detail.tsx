@@ -28,6 +28,7 @@ import { isProvincialAdmin } from "@/lib/admin-access"
 import { formatChatTime } from "@/lib/trip-chat"
 import { formatPHP } from "@/lib/utils"
 import type { ApprovalStatus } from "@/lib/driver-approval"
+import { AUDITED_READ_QUERY_OPTIONS } from "@/lib/driver-earnings"
 
 const SERVICE_CLASS_LABEL: Record<string, string> = { ejeep: "E-jeep", ctrike: "C-trike", etrike: "E-trike" }
 
@@ -87,7 +88,8 @@ export default function DriverDetail() {
   const { user } = useAuth()
   const provincial = isProvincialAdmin(user?.role)
   const { data, isLoading, isError, error, refetch } = useGetAdminDriver(id, {
-    query: { queryKey: getGetAdminDriverQueryKey(id), enabled: id !== "", retry: false },
+    // Audited for a municipal admin: no focus or remount refetch (D-I2).
+    query: { queryKey: getGetAdminDriverQueryKey(id), enabled: id !== "", ...AUDITED_READ_QUERY_OPTIONS },
   })
 
   const [approval, setApproval] = useState<ApprovalRequest | null>(null)

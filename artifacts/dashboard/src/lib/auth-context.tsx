@@ -2,7 +2,9 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { useQueryClient } from "@tanstack/react-query"
 import { getProfile, setAuthTokenGetter, setBaseUrl } from "@workspace/api-client-react"
 import { isDashboardRole, profileErrorEndsSession, shouldClearQueryCache } from "./admin-access"
+import { runSignOut } from "./sign-out"
 import {
+  blockRefreshForSignOut,
   getAccessToken,
   getStoredUser,
   hasSession,
@@ -110,10 +112,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function signOut() {
-    await apiSignOut()
-    if (shouldClearQueryCache(user, null)) queryClient.clear()
-    setUser(null)
-    setIsAuthenticated(false)
+    // Final review D-I1: block refresh, stop every poll and clear the cache
+    // BEFORE the logout request, so nothing re-mints a session or refills
+    // the cache of a signed-out tab (order in lib/sign-out.ts). Dropping the
+    // user unmounts the Shell, which stops the SOS feed's polling.
+    await runSignOut({
+      blockRefresh: blockRefreshForSignOut,
+      cancelQueries: () => queryClient.cancelQueries(),
+      clearCache: () => queryClient.clear(),
+      dropUser: () => {
+        setUser(null)
+        setIsAuthenticated(false)
+      },
+      logout: apiSignOut,
+    })
   }
 
   return (

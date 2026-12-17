@@ -8,6 +8,23 @@ import { isValidDateParam, manilaToday } from "./shift-checks"
 
 export type EarningsPeriod = "today" | "week" | "month" | "custom"
 
+/**
+ * Query options for reads the server audits for a municipal admin (driver
+ * earnings, work summary, driver detail; final review D-I2). A refetch is a
+ * new audit row, so only a deliberate view fetches: never on window focus,
+ * reconnect, or a remount (Radix unmounts the inactive tab), and a minute's
+ * data is reused. The cache is kept (default gcTime) so switching tabs does
+ * not refetch; sign-out clears it. "Retry" in the UI still refetches.
+ */
+export const AUDITED_READ_QUERY_OPTIONS = {
+  staleTime: 60_000,
+  gcTime: 5 * 60_000,
+  retry: false,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+  refetchOnMount: false,
+} as const
+
 export const EARNINGS_PERIODS: readonly { value: EarningsPeriod; label: string }[] = [
   { value: "today", label: "Today" },
   { value: "week", label: "This week" },

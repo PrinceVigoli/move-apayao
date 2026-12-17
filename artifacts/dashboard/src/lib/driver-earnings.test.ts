@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { readFileSync } from "node:fs"
 import {
+  AUDITED_READ_QUERY_OPTIONS,
   breakdownLines,
   buildPeriodParams,
   earliestCustomFrom,
@@ -13,6 +15,27 @@ import {
   tripKey,
   unmeasuredNote,
 } from "./driver-earnings"
+
+// Final review D-I2: an audited read must not be re-run by focus, reconnect
+// or a remount, and a period change must not fetch once with the old offset.
+test("audited reads never refetch on focus, reconnect or remount", () => {
+  assert.equal(AUDITED_READ_QUERY_OPTIONS.refetchOnWindowFocus, false)
+  assert.equal(AUDITED_READ_QUERY_OPTIONS.refetchOnReconnect, false)
+  assert.equal(AUDITED_READ_QUERY_OPTIONS.refetchOnMount, false)
+  assert.ok(AUDITED_READ_QUERY_OPTIONS.staleTime >= 60_000)
+  assert.ok(AUDITED_READ_QUERY_OPTIONS.gcTime >= AUDITED_READ_QUERY_OPTIONS.staleTime)
+})
+
+test("wiring: the earnings, work-summary and driver-detail queries use the audited options", () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8")
+  const tab = read("../components/driver-earnings-tab.tsx")
+  assert.equal(tab.match(/\.\.\.AUDITED_READ_QUERY_OPTIONS/g)?.length, 2)
+  assert.doesNotMatch(tab, /useEffect\(\(\) => setOffset\(0\)/)
+  for (const setter of ["setPeriod", "setFrom", "setTo"]) {
+    assert.match(tab, new RegExp(`${setter}\\(next\\)\\s*setOffset\\(0\\)`), setter)
+  }
+  assert.match(read("../pages/driver-detail.tsx"), /getGetAdminDriverQueryKey\(id\), enabled: id !== "", \.\.\.AUDITED_READ_QUERY_OPTIONS/)
+})
 
 // 2026-12-15 01:00 in Manila (still 2026-12-14 in UTC).
 const NOW = new Date("2026-12-14T17:00:00Z")
