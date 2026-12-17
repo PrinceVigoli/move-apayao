@@ -54,6 +54,12 @@ export const SHAREABLE = ["accepted", "arrived", "in_progress"] as const satisfi
 /** The driver's live position is visible to the passenger / share page. */
 export const POSITION_VISIBLE = ["accepted", "arrived", "in_progress"] as const satisfies readonly TripStatus[];
 
+/**
+ * Part 25: in-app navigation has a destination: the pickup while `accepted`,
+ * the drop-off while `in_progress`. Other statuses get 409.
+ */
+export const NAVIGABLE = ["accepted", "in_progress"] as const satisfies readonly TripStatus[];
+
 /** Location points captured while the driver works the trip (the GPS km window). */
 export const CAPTURE = ["accepted", "arrived", "in_progress", "completed"] as const satisfies readonly TripStatus[];
 

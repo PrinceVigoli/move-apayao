@@ -681,6 +681,85 @@ export interface LeaveTerminalQueueResponse {
   left: boolean;
 }
 
+export type NavigationLeg = typeof NavigationLeg[keyof typeof NavigationLeg];
+
+
+export const NavigationLeg = {
+  to_pickup: 'to_pickup',
+  to_dropoff: 'to_dropoff',
+} as const;
+
+export interface NavigationPoint {
+  lat: number;
+  lon: number;
+}
+
+export interface NavigationDestination {
+  lat: number;
+  lon: number;
+  address: string | null;
+}
+
+export interface NavigationManeuver {
+  /** OSRM maneuver type: depart, turn, new name, continue, merge, on ramp, off ramp, fork, end of road, use lane, roundabout, rotary, roundabout turn, exit roundabout, exit rotary, notification, arrive. */
+  type: string;
+  /** uturn, sharp right, right, slight right, straight, slight left, left, sharp left. */
+  modifier: string | null;
+  location: NavigationPoint;
+  bearingAfter: number | null;
+  /** Roundabout exit number. */
+  exit: number | null;
+}
+
+export interface NavigationStep {
+  maneuver: NavigationManeuver;
+  /** Distance driven after this maneuver, up to the next one. */
+  distanceM: number;
+  durationS: number;
+  /** Road name; empty when OSM has none. */
+  name: string;
+  ref: string | null;
+  /** English, built on the server, e.g. "Turn left onto Rizal St.", "Keep right", "At the roundabout, take the 2nd exit", "Continue for 1.2 km", "You have arrived at the pickup". */
+  instruction: string;
+}
+
+export interface NavigationRoute {
+  leg: NavigationLeg;
+  destination: NavigationDestination;
+  distanceM: number;
+  durationS: number;
+  /** The whole route, encoded polyline with precision 6 (polyline6). */
+  polyline: string;
+  steps: NavigationStep[];
+}
+
+export type NavigationConflictResponseCode = typeof NavigationConflictResponseCode[keyof typeof NavigationConflictResponseCode];
+
+
+export const NavigationConflictResponseCode = {
+  TRIP_NOT_NAVIGABLE: 'TRIP_NOT_NAVIGABLE',
+  DRIVER_LOCATION_REQUIRED: 'DRIVER_LOCATION_REQUIRED',
+} as const;
+
+export interface NavigationConflictResponse {
+  error: string;
+  code: NavigationConflictResponseCode;
+  /** The trip's status (TRIP_NOT_NAVIGABLE only). */
+  status?: string;
+}
+
+export type NavigationUnavailableResponseCode = typeof NavigationUnavailableResponseCode[keyof typeof NavigationUnavailableResponseCode];
+
+
+export const NavigationUnavailableResponseCode = {
+  NAV_UNAVAILABLE: 'NAV_UNAVAILABLE',
+} as const;
+
+export interface NavigationUnavailableResponse {
+  error: string;
+  code: NavigationUnavailableResponseCode;
+}
+
 export type WalkUpTripStatus = typeof WalkUpTripStatus[keyof typeof WalkUpTripStatus];
 
 
@@ -2785,6 +2864,21 @@ days?: number;
 export type ListDriverTerminalsParams = {
 lat?: number;
 lon?: number;
+};
+
+export type GetMyNavigationRouteParams = {
+/**
+ * @minimum 1
+ */
+tripId: number;
+/**
+ * The driver's current latitude; send with fromLon. Must be inside Apayao.
+ */
+fromLat?: number;
+/**
+ * The driver's current longitude; send with fromLat. Must be inside Apayao.
+ */
+fromLon?: number;
 };
 
 export type ListTripsParams = {

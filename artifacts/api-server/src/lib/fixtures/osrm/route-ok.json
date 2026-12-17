@@ -1,0 +1,97 @@
+{
+  "code": "Ok",
+  "waypoints": [
+    { "hint": "AAAA", "distance": 3.1, "name": "", "location": [121.372, 18.283] },
+    { "hint": "BBBB", "distance": 1.4, "name": "Rizal St.", "location": [121.3771, 18.2902] }
+  ],
+  "routes": [
+    {
+      "geometry": "o~{za@_u}nfFwcAoKoKooBwgDg^w|Aw|AgiBwcA",
+      "distance": 1012.6,
+      "duration": 141.3,
+      "weight_name": "routability",
+      "weight": 141.3,
+      "legs": [
+        {
+          "summary": "Rizal St.",
+          "distance": 1012.6,
+          "duration": 141.3,
+          "weight": 141.3,
+          "annotation": {
+            "distance": [123.1, 190.4, 302.2, 228.6, 168.3],
+            "duration": [18.1, 26.4, 41.0, 32.1, 23.7]
+          },
+          "steps": [
+            {
+              "geometry": "o~{za@_u}nfFwcAoK",
+              "maneuver": { "bearing_after": 9, "bearing_before": 0, "location": [121.372, 18.283], "type": "depart" },
+              "mode": "driving",
+              "driving_side": "right",
+              "name": "",
+              "intersections": [],
+              "weight": 18.1,
+              "duration": 18.1,
+              "distance": 123.1
+            },
+            {
+              "geometry": "wbb{a@ka~nfFoKooB",
+              "maneuver": { "bearing_after": 84, "bearing_before": 9, "location": [121.3722, 18.2841], "modifier": "right", "type": "turn" },
+              "mode": "driving",
+              "driving_side": "right",
+              "name": "",
+              "intersections": [],
+              "weight": 26.4,
+              "duration": 26.4,
+              "distance": 190.4
+            },
+            {
+              "geometry": "gnb{a@{p`ofFwgDg^",
+              "maneuver": { "bearing_after": 10, "bearing_before": 84, "location": [121.374, 18.2843], "modifier": "left", "type": "turn" },
+              "mode": "driving",
+              "driving_side": "right",
+              "name": "Rizal St.",
+              "ref": "",
+              "intersections": [],
+              "weight": 41.0,
+              "duration": 41.0,
+              "distance": 302.2
+            },
+            {
+              "geometry": "_wg{a@c{`ofFw|Aw|A",
+              "maneuver": { "bearing_after": 44, "bearing_before": 10, "location": [121.3745, 18.287], "modifier": "right", "type": "roundabout", "exit": 2 },
+              "mode": "driving",
+              "driving_side": "right",
+              "name": "Rizal St.",
+              "intersections": [],
+              "weight": 32.1,
+              "duration": 32.1,
+              "distance": 228.6
+            },
+            {
+              "geometry": "wtj{a@{xcofFgiBwcA",
+              "maneuver": { "bearing_after": 33, "bearing_before": 44, "location": [121.376, 18.2885], "modifier": "slight right", "type": "fork" },
+              "mode": "driving",
+              "driving_side": "right",
+              "name": "Rizal St.",
+              "intersections": [],
+              "weight": 23.7,
+              "duration": 23.7,
+              "distance": 168.3
+            },
+            {
+              "geometry": "_~m{a@s|eofF??",
+              "maneuver": { "bearing_after": 0, "bearing_before": 33, "location": [121.3771, 18.2902], "type": "arrive" },
+              "mode": "driving",
+              "driving_side": "right",
+              "name": "Rizal St.",
+              "intersections": [],
+              "weight": 0,
+              "duration": 0,
+              "distance": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

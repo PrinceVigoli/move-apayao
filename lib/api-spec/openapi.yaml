@@ -1121,6 +1121,90 @@ paths:
         "403":
           $ref: "#/components/responses/WrongServiceApp"
 
+  /drivers/me/navigation/route:
+    get:
+      operationId: getMyNavigationRoute
+      tags: [drivers]
+      summary: Turn-by-turn route for the current leg of the driver's own trip (Part 25)
+      description: >
+        For the trip's own driver only. The destination comes from the trip,
+        never from the client: the pickup while `accepted` (leg `to_pickup`),
+        the drop-off while `in_progress` (leg `to_dropoff`). The route starts
+        at `fromLat`/`fromLon` when sent; otherwise at the driver's last
+        stored position if it is under 2 minutes old. Routed by the
+        self-hosted OSRM; each step carries an English `instruction`. When
+        OSRM is not configured, fails or takes over 5 s the answer is 503
+        `NAV_UNAVAILABLE` and the app offers Google Maps instead. Limited to
+        30 requests a minute per driver. `Cache-Control: no-store`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MoveApp"
+        - name: tripId
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: fromLat
+          in: query
+          required: false
+          description: The driver's current latitude; send with fromLon. Must be inside Apayao.
+          schema:
+            type: number
+        - name: fromLon
+          in: query
+          required: false
+          description: The driver's current longitude; send with fromLat. Must be inside Apayao.
+          schema:
+            type: number
+      responses:
+        "200":
+          description: The route for the current leg
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NavigationRoute"
+        "400":
+          description: Missing tripId, only one of fromLat/fromLon, or a position outside Apayao
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not a driver, or the request came from the E-Jeep Driver app
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ErrorResponse"
+                  - $ref: "#/components/schemas/WrongServiceAppResponse"
+        "404":
+          description: No such trip for this driver
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >
+            `TRIP_NOT_NAVIGABLE` when the trip is not `accepted` or
+            `in_progress` (its `status` is included);
+            `DRIVER_LOCATION_REQUIRED` when no position was sent and the
+            stored one is missing, stale or outside Apayao.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NavigationConflictResponse"
+        "429":
+          description: More than 30 route requests in a minute
+        "503":
+          description: OSRM not configured, failed or timed out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NavigationUnavailableResponse"
+
   /drivers/walk-up-trips:
     post:
       operationId: startWalkUpTrip
@@ -4472,6 +4556,123 @@ components:
         left:
           type: boolean
       required: [left]
+
+    NavigationLeg:
+      type: string
+      enum: [to_pickup, to_dropoff]
+
+    NavigationPoint:
+      type: object
+      properties:
+        lat:
+          type: number
+        lon:
+          type: number
+      required: [lat, lon]
+
+    NavigationDestination:
+      type: object
+      properties:
+        lat:
+          type: number
+        lon:
+          type: number
+        address:
+          type: string
+          nullable: true
+      required: [lat, lon, address]
+
+    NavigationManeuver:
+      type: object
+      properties:
+        type:
+          type: string
+          description: >
+            OSRM maneuver type: depart, turn, new name, continue, merge,
+            on ramp, off ramp, fork, end of road, use lane, roundabout,
+            rotary, roundabout turn, exit roundabout, exit rotary,
+            notification, arrive.
+        modifier:
+          type: string
+          nullable: true
+          description: uturn, sharp right, right, slight right, straight, slight left, left, sharp left.
+        location:
+          $ref: "#/components/schemas/NavigationPoint"
+        bearingAfter:
+          type: number
+          nullable: true
+        exit:
+          type: integer
+          nullable: true
+          description: Roundabout exit number.
+      required: [type, modifier, location, bearingAfter, exit]
+
+    NavigationStep:
+      type: object
+      properties:
+        maneuver:
+          $ref: "#/components/schemas/NavigationManeuver"
+        distanceM:
+          type: number
+          description: Distance driven after this maneuver, up to the next one.
+        durationS:
+          type: number
+        name:
+          type: string
+          description: Road name; empty when OSM has none.
+        ref:
+          type: string
+          nullable: true
+        instruction:
+          type: string
+          description: >
+            English, built on the server, e.g. "Turn left onto Rizal St.",
+            "Keep right", "At the roundabout, take the 2nd exit",
+            "Continue for 1.2 km", "You have arrived at the pickup".
+      required: [maneuver, distanceM, durationS, name, ref, instruction]
+
+    NavigationRoute:
+      type: object
+      properties:
+        leg:
+          $ref: "#/components/schemas/NavigationLeg"
+        destination:
+          $ref: "#/components/schemas/NavigationDestination"
+        distanceM:
+          type: number
+        durationS:
+          type: number
+        polyline:
+          type: string
+          description: The whole route, encoded polyline with precision 6 (polyline6).
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/NavigationStep"
+      required: [leg, destination, distanceM, durationS, polyline, steps]
+
+    NavigationConflictResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          enum: [TRIP_NOT_NAVIGABLE, DRIVER_LOCATION_REQUIRED]
+        status:
+          type: string
+          description: The trip's status (TRIP_NOT_NAVIGABLE only).
+      required: [error, code]
+
+    NavigationUnavailableResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          enum: [NAV_UNAVAILABLE]
+      required: [error, code]
 
     WalkUpTripStatus:
       type: string

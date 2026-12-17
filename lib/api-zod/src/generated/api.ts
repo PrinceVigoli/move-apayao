@@ -1193,6 +1193,53 @@ export const LeaveTerminalQueueResponse = zod.object({
 
 
 /**
+ * For the trip's own driver only. The destination comes from the trip, never from the client: the pickup while `accepted` (leg `to_pickup`), the drop-off while `in_progress` (leg `to_dropoff`). The route starts at `fromLat`/`fromLon` when sent; otherwise at the driver's last stored position if it is under 2 minutes old. Routed by the self-hosted OSRM; each step carries an English `instruction`. When OSRM is not configured, fails or takes over 5 s the answer is 503 `NAV_UNAVAILABLE` and the app offers Google Maps instead. Limited to 30 requests a minute per driver. `Cache-Control: no-store`.
+ * @summary Turn-by-turn route for the current leg of the driver's own trip (Part 25)
+ */
+
+
+
+export const GetMyNavigationRouteQueryParams = zod.object({
+  "tripId": zod.coerce.number().min(1),
+  "fromLat": zod.coerce.number().optional().describe('The driver\'s current latitude; send with fromLon. Must be inside Apayao.'),
+  "fromLon": zod.coerce.number().optional().describe('The driver\'s current longitude; send with fromLat. Must be inside Apayao.')
+})
+
+export const GetMyNavigationRouteHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const GetMyNavigationRouteResponse = zod.object({
+  "leg": zod.enum(['to_pickup', 'to_dropoff']),
+  "destination": zod.object({
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "address": zod.string().nullable()
+}),
+  "distanceM": zod.number(),
+  "durationS": zod.number(),
+  "polyline": zod.string().describe('The whole route, encoded polyline with precision 6 (polyline6).'),
+  "steps": zod.array(zod.object({
+  "maneuver": zod.object({
+  "type": zod.string().describe('OSRM maneuver type: depart, turn, new name, continue, merge, on ramp, off ramp, fork, end of road, use lane, roundabout, rotary, roundabout turn, exit roundabout, exit rotary, notification, arrive.\n'),
+  "modifier": zod.string().nullable().describe('uturn, sharp right, right, slight right, straight, slight left, left, sharp left.'),
+  "location": zod.object({
+  "lat": zod.number(),
+  "lon": zod.number()
+}),
+  "bearingAfter": zod.number().nullable(),
+  "exit": zod.number().nullable().describe('Roundabout exit number.')
+}),
+  "distanceM": zod.number().describe('Distance driven after this maneuver, up to the next one.'),
+  "durationS": zod.number(),
+  "name": zod.string().describe('Road name; empty when OSM has none.'),
+  "ref": zod.string().nullable(),
+  "instruction": zod.string().describe('English, built on the server, e.g. \"Turn left onto Rizal St.\", \"Keep right\", \"At the roundabout, take the 2nd exit\", \"Continue for 1.2 km\", \"You have arrived at the pickup\".\n')
+}))
+})
+
+
+/**
  * A passenger without the app boards the trike. The driver must be on shift with no accepted ride and no open walk-up. A ride offer still waiting is released to the next driver; an open queue entry closes with `walk_up`. The driver is out of dispatch until the walk-up ends. Idempotent on `clientRequestId`: a retry returns the stored walk-up with 200.
  * @summary Start a walk-up trip (trike drivers)
  */

@@ -99,6 +99,7 @@ import type {
   GetIotFleet200,
   GetLoopRouteParams,
   GetLoopVehiclesParams,
+  GetMyNavigationRouteParams,
   GetNearbyDriversParams,
   GetRecentGisTracksParams,
   GetTerminalStatsParams,
@@ -143,6 +144,9 @@ import type {
   LoopVehiclesResponse,
   MessageResponse,
   MySubscriptionResponse,
+  NavigationConflictResponse,
+  NavigationRoute,
+  NavigationUnavailableResponse,
   NearbyDriversResponse,
   NotFoundResponse,
   OkResponse,
@@ -3349,6 +3353,91 @@ export const useLeaveTerminalQueue = <TError = ErrorType<UnauthorizedResponse | 
       > => {
       return useMutation(getLeaveTerminalQueueMutationOptions(options));
     }
+
+export const getGetMyNavigationRouteUrl = (params: GetMyNavigationRouteParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/drivers/me/navigation/route?${stringifiedParams}` : `/api/drivers/me/navigation/route`
+}
+
+/**
+ * For the trip's own driver only. The destination comes from the trip, never from the client: the pickup while `accepted` (leg `to_pickup`), the drop-off while `in_progress` (leg `to_dropoff`). The route starts at `fromLat`/`fromLon` when sent; otherwise at the driver's last stored position if it is under 2 minutes old. Routed by the self-hosted OSRM; each step carries an English `instruction`. When OSRM is not configured, fails or takes over 5 s the answer is 503 `NAV_UNAVAILABLE` and the app offers Google Maps instead. Limited to 30 requests a minute per driver. `Cache-Control: no-store`.
+ * @summary Turn-by-turn route for the current leg of the driver's own trip (Part 25)
+ */
+export const getMyNavigationRoute = async (params: GetMyNavigationRouteParams, options?: RequestInit): Promise<NavigationRoute> => {
+
+  return customFetch<NavigationRoute>(getGetMyNavigationRouteUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyNavigationRouteQueryKey = (params?: GetMyNavigationRouteParams,) => {
+    return [
+    `/api/drivers/me/navigation/route`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetMyNavigationRouteQueryOptions = <TData = Awaited<ReturnType<typeof getMyNavigationRoute>>, TError = ErrorType<ErrorResponse | UnauthorizedResponse | WrongServiceAppResponse | NavigationConflictResponse | void | NavigationUnavailableResponse>>(params: GetMyNavigationRouteParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyNavigationRoute>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyNavigationRouteQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyNavigationRoute>>> = ({ signal }) => getMyNavigationRoute(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyNavigationRoute>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMyNavigationRouteQueryResult = NonNullable<Awaited<ReturnType<typeof getMyNavigationRoute>>>
+export type GetMyNavigationRouteQueryError = ErrorType<ErrorResponse | UnauthorizedResponse | WrongServiceAppResponse | NavigationConflictResponse | void | NavigationUnavailableResponse>
+
+
+/**
+ * @summary Turn-by-turn route for the current leg of the driver's own trip (Part 25)
+ */
+
+export function useGetMyNavigationRoute<TData = Awaited<ReturnType<typeof getMyNavigationRoute>>, TError = ErrorType<ErrorResponse | UnauthorizedResponse | WrongServiceAppResponse | NavigationConflictResponse | void | NavigationUnavailableResponse>>(
+ params: GetMyNavigationRouteParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyNavigationRoute>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMyNavigationRouteQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getStartWalkUpTripUrl = () => {
 

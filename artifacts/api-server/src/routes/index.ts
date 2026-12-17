@@ -28,6 +28,7 @@ import chargingStationsRouter from "./charging-stations";
 import passengerRatingsRouter from "./passenger-ratings";
 import terminalsRouter from "./terminals";
 import walkUpTripsRouter from "./walk-up-trips";
+import navigationRouter from "./navigation";
 
 const router = Router();
 
@@ -60,6 +61,7 @@ router.use(chargingStationsRouter);
 router.use(passengerRatingsRouter);
 router.use(terminalsRouter);
 router.use(walkUpTripsRouter);
+router.use(navigationRouter);
 
 
 export default router;

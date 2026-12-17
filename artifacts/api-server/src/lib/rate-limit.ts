@@ -66,3 +66,8 @@ export const readIntensiveLimiter = makeLimiter("read-intensive", 60_000, 60, tr
 // (brute force, card draining, load generation) and deserve a much lower
 // ceiling than general read traffic.
 export const sensitiveActionLimiter = makeLimiter("sensitive", 60_000, 10, true);
+
+// Part 25: in-app navigation routes, 30 a minute per driver. A leg is
+// fetched once plus reroutes (at most one every 15 s), so this only stops
+// a client stuck in a loop from hammering OSRM.
+export const navigationRouteLimiter = makeLimiter("navigation-route", 60_000, 30, true);

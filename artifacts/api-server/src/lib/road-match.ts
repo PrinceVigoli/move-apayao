@@ -1,4 +1,5 @@
 import { logger } from "./logger";
+import { OSRM_TIMEOUT_MS, OsrmError, fetchOsrmJson, osrmBaseUrl } from "./osrm-client";
 import {
   MAX_GAP_MS,
   computeTrailDistance,
@@ -42,7 +43,7 @@ export interface MatchOptions {
  * but 100 keeps each GET URL near 4 KB, well under common URL limits.
  */
 export const MAX_MATCH_POINTS = 100;
-export const OSRM_TIMEOUT_MS = 5_000;
+export { OSRM_TIMEOUT_MS };
 /** All chunks of one trail together. */
 export const OSRM_TRAIL_BUDGET_MS = 12_000;
 /** Below this confidence-weighted coverage the GPS method is trusted instead. */
@@ -105,8 +106,6 @@ interface ParsedMatch {
   tracepoints: (Tracepoint | null)[];
 }
 
-class OsrmError extends Error {}
-
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
 /** `NoMatch` is an empty match; any other non-Ok code or a malformed body is an error. */
@@ -144,16 +143,10 @@ function parseMatch(body: unknown, sent: number): ParsedMatch {
 }
 
 async function requestMatch(url: string, sent: number, fetchImpl: typeof fetch, timeoutMs: number) {
-  const response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    throw new OsrmError(`HTTP ${response.status}, body is not JSON`);
-  }
+  const { status, ok, body } = await fetchOsrmJson(url, fetchImpl, timeoutMs);
   // OSRM answers NoMatch with HTTP 400; parseMatch tells it apart from real errors.
-  if (!response.ok && (body as { code?: unknown } | null)?.code !== "NoMatch") {
-    throw new OsrmError(`HTTP ${response.status}`);
+  if (!ok && (body as { code?: unknown } | null)?.code !== "NoMatch") {
+    throw new OsrmError(`HTTP ${status}`);
   }
   return parseMatch(body, sent);
 }
@@ -268,7 +261,7 @@ export async function matchTrail(
 ): Promise<RoadMatch> {
   const gps = computeTrailDistance(points, windowStart, windowEnd);
   const fallback: RoadMatch = { ...gps, confidence: null, matchedPolyline: null };
-  const baseUrl = (options.osrmUrl === undefined ? process.env.OSRM_URL : options.osrmUrl)?.trim();
+  const baseUrl = osrmBaseUrl(options.osrmUrl);
   if (!baseUrl || gps.source === "no_gps") return fallback;
 
   try {
