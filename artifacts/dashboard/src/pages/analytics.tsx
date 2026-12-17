@@ -7,6 +7,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer,
   AreaChart, Area, Legend, PieChart, Pie, Cell
 } from "recharts"
+import { EnvironmentImpactCard } from "@/components/environment-impact-card"
 import { Calendar, FileDown } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -185,6 +186,8 @@ export default function Analytics() {
           </CardContent>
         </Card>
       </div>
+
+      <EnvironmentImpactCard startDate={startDate} endDate={endDate} />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-2">
