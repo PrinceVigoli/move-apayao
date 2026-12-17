@@ -1,36 +1,51 @@
 import { useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Speech from "expo-speech";
 import type { NavVoiceLanguage } from "@/lib/navigation-phrases";
+import { pickFilipinoVoice, speechOptionsFor, type DeviceVoice } from "@/lib/nav-voice-core";
 
 /**
- * Voice guidance for in-app navigation (Part 25).
- *
- * VISUAL-ONLY FOR NOW (Task 65 ruling): `expo-speech` is not installed and
- * was not available offline from the pnpm store, so this build cannot speak.
- * Everything else is wired: the screen decides what to say through the pure
- * `voicePrompt` / `spokenPrompt`, and calls `speakNavigation`. To turn voice
- * on:
- *   1. `npx expo install expo-speech` in artifacts/driver;
- *   2. set NAV_VOICE_ENGINE_AVAILABLE to true;
- *   3. implement the three functions below with `Speech.speak(text,
- *      { language: lang === "fil" ? "fil-PH" : "en-US" })`, `Speech.stop()`
- *      and `Speech.getAvailableVoicesAsync()` (a voice whose language
- *      starts with "fil" or "tl").
- * The mute toggle and the Profile language setting appear once it is true.
+ * Voice guidance for in-app navigation (Part 25), spoken with expo-speech
+ * (the phone's own text-to-speech; works offline once the phone has the
+ * voice). The screen decides what to say through the pure `voicePrompt` /
+ * `spokenPrompt` and calls `speakNavigation`. Filipino is offered only when
+ * the phone has a Filipino (fil / tl) voice; otherwise prompts are English.
  */
-export const NAV_VOICE_ENGINE_AVAILABLE: boolean = false;
+export const NAV_VOICE_ENGINE_AVAILABLE: boolean = true;
 
-export function speakNavigation(_text: string, _lang: NavVoiceLanguage): void {
-  // No speech engine in this build (see above).
+// The phone's Filipino voice, looked up once (undefined = not looked up yet).
+let filipinoVoice: DeviceVoice | null | undefined;
+let filipinoLookup: Promise<DeviceVoice | null> | null = null;
+
+function lookUpFilipinoVoice(): Promise<DeviceVoice | null> {
+  if (filipinoVoice !== undefined) return Promise.resolve(filipinoVoice);
+  filipinoLookup ??= Speech.getAvailableVoicesAsync()
+    .then((voices) => pickFilipinoVoice(voices))
+    .catch(() => null)
+    .then((voice) => {
+      filipinoVoice = voice;
+      return voice;
+    });
+  return filipinoLookup;
+}
+
+export function speakNavigation(text: string, lang: NavVoiceLanguage): void {
+  if (!text) return;
+  try {
+    // Before the lookup finishes, a Filipino prompt is spoken in English.
+    Speech.speak(text, speechOptionsFor(lang, filipinoVoice ?? null));
+  } catch (e) {
+    console.warn("[nav-voice] speak failed:", e instanceof Error ? e.message : e);
+  }
 }
 
 export function stopNavigationSpeech(): void {
-  // No speech engine in this build (see above).
+  void Speech.stop().catch(() => undefined);
 }
 
 /** Whether the device has a Filipino voice. Filipino is offered only then. */
 export async function hasFilipinoVoice(): Promise<boolean> {
-  return false;
+  return (await lookUpFilipinoVoice()) !== null;
 }
 
 // ── Settings (stored on the device) ──────────────────────────────────────────

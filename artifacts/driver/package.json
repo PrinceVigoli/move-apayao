@@ -64,6 +64,7 @@
     "@tanstack/react-query-persist-client": "5.101.0",
     "@workspace/legal-content": "workspace:*",
     "expo-notifications": "~0.32.17",
-    "expo-secure-store": "~15.0.8"
+    "expo-secure-store": "~15.0.8",
+    "expo-speech": "~14.0.8"
   }
 }
