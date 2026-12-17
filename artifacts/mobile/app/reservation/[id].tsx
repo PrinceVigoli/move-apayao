@@ -71,9 +71,10 @@ export default function ReservationScreen() {
     if (inFlight.current || cancel.isPending) return;
     inFlight.current = true;
     const trimmed = details.trim();
-    // Part 23: the reason is optional; details go only with a reason.
+    // Part 23: the reason is optional. Details are typed only under
+    // "Other", so they go only with "Other" (review M2).
     const data = reason
-      ? { reason, ...(trimmed ? { details: trimmed } : {}) }
+      ? { reason, ...(reason === "other" && trimmed ? { details: trimmed } : {}) }
       : {};
     cancel.mutate(
       { id, data },
@@ -257,17 +258,22 @@ export default function ReservationScreen() {
           style={{ flex: 1 }}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
-          <Pressable
+          <View
             style={{
               flex: 1,
               backgroundColor: "rgba(0,0,0,0.45)",
               justifyContent: "flex-end",
             }}
-            onPress={closeCancel}
-            accessibilityLabel="Close"
-            accessibilityRole="button"
           >
+            {/* Backdrop behind the sheet, hidden from screen readers; "Keep
+                reservation" closes it (review M3). */}
             <Pressable
+              style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
+              onPress={closeCancel}
+              importantForAccessibility="no"
+              accessibilityElementsHidden
+            />
+            <View
               accessibilityViewIsModal
               style={{
                 backgroundColor: colors.card,
@@ -378,8 +384,8 @@ export default function ReservationScreen() {
                   onPress={closeCancel}
                 />
               </ScrollView>
-            </Pressable>
-          </Pressable>
+            </View>
+          </View>
         </KeyboardAvoidingView>
       </Modal>
     </View>

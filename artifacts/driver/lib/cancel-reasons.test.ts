@@ -8,6 +8,7 @@ import {
   NO_SHOW_WAIT_MS,
   RESERVATION_REASON_LABELS,
   cancelKeyAfter,
+  cancelTakesDriverOffline,
   cancelledTripNotice,
   classifyCancelError,
   distanceMeters,
@@ -194,6 +195,63 @@ describe("driverCancelReady", () => {
       details: "Road closed by police",
       clientRequestId: "k",
     });
+  });
+});
+
+describe("cancelTakesDriverOffline (review I1)", () => {
+  const cancelled = (role: string | null, code: string | null) => ({
+    status: "cancelled",
+    cancelledByRole: role,
+    cancelReasonCode: code,
+  });
+
+  it("agrees with the server's cancelSideEffects goOffline for every actor and reason", () => {
+    const actors = ["passenger", "driver", "admin", "system"] as const;
+    const allCodes = [
+      ...server.PASSENGER_CANCEL_REASONS,
+      ...server.DRIVER_CANCEL_REASONS,
+      ...server.ADMIN_CANCEL_REASONS,
+      ...server.SYSTEM_CANCEL_REASONS,
+    ];
+    for (const actor of actors) {
+      for (const code of allCodes) {
+        for (const stage of ["accepted", "arrived"]) {
+          assert.equal(
+            cancelTakesDriverOffline(cancelled(actor, code)),
+            server.cancelSideEffects(actor, code, stage).goOffline,
+            `${actor}/${code}/${stage}`,
+          );
+        }
+      }
+    }
+  });
+
+  it("is false for a trip that isn't cancelled, or with the code hidden", () => {
+    assert.equal(cancelTakesDriverOffline({ ...cancelled("driver", "vehicle_problem"), status: "arrived" }), false);
+    assert.equal(cancelTakesDriverOffline(cancelled("driver", null)), false);
+    assert.equal(cancelTakesDriverOffline(cancelled(null, "driver_emergency")), false);
+  });
+});
+
+describe("noShowDisplay with a slow device clock (review M1)", () => {
+  it("opens no later than 5 minutes after this session first saw arrived", () => {
+    // The device clock is 2 minutes slow: by its time, arrivedAt is 2 minutes
+    // in the future when first seen.
+    const seenAt = arrivedMs - 2 * 60_000;
+    const d = noShowDisplay(arrivedTrip, seenAt + NO_SHOW_WAIT_MS, null, seenAt);
+    assert.equal(d.kind, "ready");
+    // Without the bound it would still be waiting.
+    assert.equal(noShowDisplay(arrivedTrip, seenAt + NO_SHOW_WAIT_MS).kind, "waiting");
+  });
+
+  it("a late first sight never delays it past the server-time bound", () => {
+    const seenAt = arrivedMs + 4 * 60_000;
+    assert.equal(noShowDisplay(arrivedTrip, arrivedMs + NO_SHOW_WAIT_MS, null, seenAt).kind, "ready");
+  });
+
+  it("the server's remainingSeconds still wins", () => {
+    const now = arrivedMs + 10 * 60_000;
+    assert.equal(noShowDisplay(arrivedTrip, now, now + 20_000, arrivedMs).kind, "waiting");
   });
 });
 

@@ -214,12 +214,23 @@ export function DriverStatusProvider({
   // state follows; nothing is queued for the server, which already knows.
   // The cancel ended the only active trip, so no other reason keeps the
   // location task running.
-  const applyServerOffline = useCallback(async () => {
-    setError(null);
-    stopBroadcasting();
-    setIsOnline(false);
-    await AsyncStorage.removeItem(SHIFT_ONLINE_KEY).catch(() => undefined);
-    void flushLocationQueue();
+  //
+  // Idempotent: every step is safe to repeat, and concurrent calls (a 200
+  // and a refetch that both show the offline cancel) share one run.
+  const serverOfflineRun = useRef<Promise<void> | null>(null);
+  const applyServerOffline = useCallback(() => {
+    if (serverOfflineRun.current) return serverOfflineRun.current;
+    const run = (async () => {
+      setError(null);
+      stopBroadcasting();
+      setIsOnline(false);
+      await AsyncStorage.removeItem(SHIFT_ONLINE_KEY).catch(() => undefined);
+      void flushLocationQueue();
+    })().finally(() => {
+      serverOfflineRun.current = null;
+    });
+    serverOfflineRun.current = run;
+    return run;
   }, [stopBroadcasting]);
 
   // Restore an intentionally active shift after an app restart. This is

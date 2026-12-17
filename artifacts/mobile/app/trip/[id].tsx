@@ -618,13 +618,17 @@ export default function TripDetailScreen() {
           style={{ flex: 1 }}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
-          <Pressable
-            style={styles.modalOverlay}
-            onPress={closeCancel}
-            accessibilityLabel="Close"
-            accessibilityRole="button"
-          >
+          <View style={styles.modalOverlay}>
+            {/* The backdrop is a sibling behind the sheet, hidden from screen
+                readers ("Keep my ride" closes it), so the sheet's own
+                controls stay reachable (review M3). */}
             <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={closeCancel}
+              importantForAccessibility="no"
+              accessibilityElementsHidden
+            />
+            <View
               style={[styles.cancelSheet, { backgroundColor: colors.card }]}
               accessibilityViewIsModal
             >
@@ -639,8 +643,9 @@ export default function TripDetailScreen() {
                   Cancel this ride?
                 </Text>
                 <Text style={[styles.ratingSub, { color: colors.mutedForeground }]}>
-                  Choose a reason so service problems can be reviewed. Your
-                  driver sees only a short, neutral note.
+                  {sessionTrip?.driverId
+                    ? "Choose a reason so service problems can be reviewed. Your driver sees only a short, neutral note."
+                    : "Choose a reason so service problems can be reviewed."}
                 </Text>
                 {!cancelReasons ? (
                   <Text style={[styles.reasonText, { color: colors.foreground }]}>
@@ -736,8 +741,8 @@ export default function TripDetailScreen() {
                   style={{ marginTop: 8 }}
                 />
               </ScrollView>
-            </Pressable>
-          </Pressable>
+            </View>
+          </View>
         </KeyboardAvoidingView>
       </Modal>
 

@@ -31,7 +31,7 @@ export const DRIVER_CANCEL_REASONS = [
   { code: "passenger_asked_to_cancel", label: "Passenger asked me to cancel" },
   { code: "cannot_reach_pickup", label: "Can't reach the pickup (road, flood or unsafe)" },
   { code: "vehicle_problem", label: "Vehicle problem", hint: "You'll go offline." },
-  { code: "unsafe_passenger", label: "Passenger is unsafe", hint: "The MOVE office will review this." },
+  { code: "unsafe_passenger", label: "Safety concern about the passenger", hint: "The MOVE office will review this." },
   { code: "wrong_pickup_location", label: "Wrong pickup location" },
   { code: "driver_emergency", label: "Personal emergency", hint: "You'll go offline." },
   { code: "other", label: "Other reason" },
@@ -119,6 +119,7 @@ export function noShowDisplay(
   trip: { status: string; arrivedAt?: string | null },
   nowMs: number,
   serverAvailableAtMs: number | null = null,
+  arrivedSeenAtMs: number | null = null,
 ): NoShowDisplay {
   const arrived = trip.arrivedAt ? Date.parse(trip.arrivedAt) : NaN;
   if (trip.status !== "arrived" || !Number.isFinite(arrived)) {
@@ -127,7 +128,16 @@ export function noShowDisplay(
       hint: "Available after you arrive and wait 5 minutes at the pickup.",
     };
   }
-  const availableAt = serverAvailableAtMs ?? arrived + NO_SHOW_WAIT_MS;
+  // `arrivedSeenAtMs` is the local time this session first saw the trip
+  // arrived. A slow device clock would otherwise keep the option shut past
+  // the real 5:00 with no request able to correct it (review M1); the
+  // earlier of the two bounds that delay. The server still decides.
+  const fromServerTime = arrived + NO_SHOW_WAIT_MS;
+  const availableAt =
+    serverAvailableAtMs ??
+    (arrivedSeenAtMs != null
+      ? Math.min(fromServerTime, arrivedSeenAtMs + NO_SHOW_WAIT_MS)
+      : fromServerTime);
   const remainingSeconds = Math.ceil((availableAt - nowMs) / 1000);
   if (remainingSeconds > 0) {
     const countdown = formatCountdown(remainingSeconds);
@@ -189,6 +199,29 @@ export function cancelledTripNotice(trip: {
 }): string | null {
   if (trip.status !== "cancelled") return null;
   return trip.cancelReasonLabel?.trim() || "This trip was cancelled.";
+}
+
+/** Driver reasons whose cancel also ends the driver's shift on the server. */
+export const OFFLINE_CANCEL_REASONS = ["vehicle_problem", "driver_emergency"] as const;
+
+/**
+ * Whether this cancelled trip took its driver offline: the driver cancelled
+ * it for `vehicle_problem` or `driver_emergency`. The driver is the
+ * canceller, so the server shows them the full role and code. Used when the
+ * response doesn't say so: a replay, or a lost outcome read back by refetch
+ * (review I1).
+ */
+export function cancelTakesDriverOffline(trip: {
+  status: string;
+  cancelledByRole?: string | null;
+  cancelReasonCode?: string | null;
+}): boolean {
+  return (
+    trip.status === "cancelled" &&
+    trip.cancelledByRole === "driver" &&
+    trip.cancelReasonCode != null &&
+    (OFFLINE_CANCEL_REASONS as readonly string[]).includes(trip.cancelReasonCode)
+  );
 }
 
 /** The e-jeep manifest's label for a passenger's optional reservation reason. */

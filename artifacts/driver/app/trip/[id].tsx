@@ -45,6 +45,7 @@ import {
   CANCEL_DETAILS_MAX,
   DRIVER_CANCEL_REASONS,
   cancelKeyAfter,
+  cancelTakesDriverOffline,
   cancelledTripNotice,
   classifyCancelError,
   driverCanCancel,
@@ -130,14 +131,28 @@ export default function DriverTripScreen() {
   const [serverNoShowAt, setServerNoShowAt] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const sessionStatus = sessionTrip?.status;
+  // Local time this session first saw the trip arrived: bounds a slow
+  // device clock's delay of the no-show countdown (review M1).
+  const [arrivedSeenAt, setArrivedSeenAt] = useState<number | null>(null);
   useEffect(() => {
     if (sessionStatus !== "arrived") return;
+    setArrivedSeenAt((seen) => seen ?? Date.now());
     const timer = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [sessionStatus]);
   // Rule 16: the cancel follows the trip as fetched this session.
   const canCancel = driverCanCancel(sessionStatus);
-  const noShow = noShowDisplay(sessionTrip ?? { status: "" }, nowMs, serverNoShowAt);
+  const noShow = noShowDisplay(
+    sessionTrip ?? { status: "" },
+    nowMs,
+    serverNoShowAt,
+    arrivedSeenAt,
+  );
+  // Review I1: a vehicle_problem / driver_emergency cancel whose answer was
+  // lost (unknown outcome) is read back from the refetched trip. One-shot
+  // per screen, so the offline step and its alert run once.
+  const cancelOutcomeUnknown = useRef(false);
+  const offlineReflected = useRef(false);
   const noShowFarHint = trip
     ? noShowDistanceHint(location, { lat: trip.pickupLat, lon: trip.pickupLon })
     : null;
@@ -162,16 +177,34 @@ export default function DriverTripScreen() {
     setNoShowVisible(false);
   };
 
+  // vehicle_problem / driver_emergency: the server ended the shift and
+  // closed any queue entry; reflect it here, once.
+  const reflectServerOffline = async (notice?: string) => {
+    if (offlineReflected.current) return;
+    offlineReflected.current = true;
+    cancelOutcomeUnknown.current = false;
+    await applyServerOffline();
+    queryClient.invalidateQueries({ queryKey: getGetMyTerminalQueueQueryKey() });
+    Alert.alert("You're offline", notice ?? OFFLINE_NOTICE);
+  };
+
+  useEffect(() => {
+    if (cancelOutcomeUnknown.current && sessionTrip && cancelTakesDriverOffline(sessionTrip)) {
+      void reflectServerOffline();
+    }
+    // reflectServerOffline is recreated each render; the refs make it one-shot.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionTrip]);
+
   const onCancelled = async (res: CancelTripResponse) => {
     setCancelVisible(false);
     setNoShowVisible(false);
     invalidate();
-    if (res.driverOffline) {
-      // vehicle_problem / driver_emergency: the server ended the shift and
-      // closed any queue entry; reflect it here.
-      await applyServerOffline();
-      queryClient.invalidateQueries({ queryKey: getGetMyTerminalQueueQueryKey() });
-      Alert.alert("You're offline", res.notice ?? OFFLINE_NOTICE);
+    cancelOutcomeUnknown.current = false;
+    // A replay carries no driverOffline (the server's replay body is just
+    // the trip), so read it from the trip the replay returns (review I1).
+    if (res.driverOffline || (res.idempotentReplay && cancelTakesDriverOffline(res.trip))) {
+      await reflectServerOffline(res.notice);
     } else if (res.idempotentReplay) {
       // Already cancelled (Task 57 m12): the server answers with the reason
       // it first recorded, which may differ from this pick.
@@ -216,6 +249,11 @@ export default function DriverTripScreen() {
               failure.message ?? "Refresh to see the latest status.",
             );
             return;
+          }
+          if (failure.kind === "unknown") {
+            // The cancel may have landed: the next fetch of the trip tells.
+            cancelOutcomeUnknown.current = true;
+            invalidate();
           }
           if (failure.kind === "invalid") invalidate();
           Alert.alert("Could not cancel", offlineAwareErrorMessage(e, "Try again."));
