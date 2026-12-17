@@ -359,7 +359,7 @@ export default function Loops() {
                   {runList.map((run) => (
                     <TableRow key={run.id}>
                       <TableCell>{run.unitLabel}</TableCell>
-                      <TableCell>{new Date(run.departureAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</TableCell>
+                      <TableCell>{new Date(run.departureAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Manila" })}</TableCell>
                       <TableCell>{run.direction === "to_asc" ? "To ASC" : "To Pudtol"}</TableCell>
                       <TableCell className="capitalize">{run.status.replace("_", " ")}</TableCell>
                       <TableCell className="text-right">

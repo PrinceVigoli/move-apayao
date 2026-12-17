@@ -41,7 +41,9 @@ export default function Analytics() {
   const dailyData = useMemo(() => {
     const rows = dailyAnalytics?.dailyTrips ?? []
     return rows.map((r) => ({
-      date: new Date(r.date).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+      // A Manila day held as UTC midnight: label it in Manila, never the
+      // browser's zone (final review D minor 1).
+      date: new Date(r.date).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "Asia/Manila" }),
       rawDate: r.date,
       trips: r.tripCount,
       completed: r.completedCount,
@@ -57,7 +59,9 @@ export default function Analytics() {
   const distanceData = useMemo(() => {
     const rows = dailyAnalytics?.dailyDistance ?? []
     return rows.map((r) => ({
-      date: new Date(r.date).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+      // A Manila day held as UTC midnight: label it in Manila, never the
+      // browser's zone (final review D minor 1).
+      date: new Date(r.date).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "Asia/Manila" }),
       rawDate: r.date,
       ejeepKm: Math.round(r.ejeepKm * 10) / 10,
       etrikeKm: Math.round(r.etrikeKm * 10) / 10,
