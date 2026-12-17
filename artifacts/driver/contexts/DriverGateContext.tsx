@@ -19,6 +19,7 @@ import {
   type DriverGateDecision,
 } from "@/lib/driver-gates";
 import { needsAgeConfirmation, needsReconsent } from "@/lib/legal";
+import { activeTripArrived } from "@/lib/location-mode";
 import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
 import { isWrongAppError } from "@/lib/wrong-app";
 
@@ -35,6 +36,11 @@ interface DriverGateValue extends DriverGateDecision {
    * trip-time precise location mode (Part 24).
    */
   activeWork: DriverActiveWork | "unknown";
+  /**
+   * The active trip is in `arrived` (same session data): the location task
+   * drops the 10 m distance interval while waiting at the pickup.
+   */
+  tripArrived: boolean;
   /** The re-consent screen must ask for an age confirmation. */
   reconsentNeedsAge: boolean;
 }
@@ -51,7 +57,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * E-jeep reads today's and yesterday's runs: a run that started before Manila
  * midnight is still active after it.
  */
-function useDriverActiveWork(enabled: boolean, isDriver: boolean): DriverActiveWork | "unknown" {
+function useDriverActiveWork(
+  enabled: boolean,
+  isDriver: boolean,
+): { work: DriverActiveWork | "unknown"; tripArrived: boolean } {
   const isTrike = APP_VARIANT === "trike";
   const today = getManilaDate();
   const yesterday = getManilaDate(new Date(Date.now() - DAY_MS));
@@ -90,13 +99,16 @@ function useDriverActiveWork(enabled: boolean, isDriver: boolean): DriverActiveW
   const tripData = useSessionData(trips, tripsOn);
   const todayData = useSessionData(runsToday, runsOn);
   const yesterdayData = useSessionData(runsYesterday, runsOn);
-  if (!enabled) return "unknown";
-  return deriveActiveWork({
-    isDriver,
-    variant: isTrike ? "trike" : "ejeep",
-    trips: tripData?.trips,
-    runLists: [todayData?.runs, yesterdayData?.runs],
-  });
+  if (!enabled) return { work: "unknown", tripArrived: false };
+  return {
+    work: deriveActiveWork({
+      isDriver,
+      variant: isTrike ? "trike" : "ejeep",
+      trips: tripData?.trips,
+      runLists: [todayData?.runs, yesterdayData?.runs],
+    }),
+    tripArrived: isDriver && tripsOn && activeTripArrived(tripData?.trips),
+  };
 }
 
 /**
@@ -118,7 +130,10 @@ export function DriverGateProvider({ children }: { children: React.ReactNode }) 
   // last good profile if a refetch fails.
   const user = useSessionData(profile, isAuthenticated)?.user;
   const reconsent = isAuthenticated && !!user && needsReconsent(user);
-  const activeWork = useDriverActiveWork(isAuthenticated && !!user && !wrongApp, user?.role === "driver");
+  const { work: activeWork, tripArrived } = useDriverActiveWork(
+    isAuthenticated && !!user && !wrongApp,
+    user?.role === "driver",
+  );
   // A stable key, so the context value changes only when the answer does.
   const workKey = activeWork === "unknown" ? "unknown" : JSON.stringify(activeWork);
   const needsAge = !!user && needsAgeConfirmation(user);
@@ -132,9 +147,10 @@ export function DriverGateProvider({ children }: { children: React.ReactNode }) 
       decided: wrongAppDecided && !(decision.deferred && work === "unknown"),
       workUnknown: work === "unknown",
       activeWork: work,
+      tripArrived,
       reconsentNeedsAge: needsAge,
     };
-  }, [wrongApp, wrongAppDecided, reconsent, workKey, needsAge]);
+  }, [wrongApp, wrongAppDecided, reconsent, workKey, tripArrived, needsAge]);
 
   return <DriverGateContext.Provider value={value}>{children}</DriverGateContext.Provider>;
 }

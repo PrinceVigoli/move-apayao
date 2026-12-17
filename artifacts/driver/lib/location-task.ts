@@ -11,6 +11,7 @@ import {
   needsLocationRestart,
   type LocationCadence,
   type LocationMode,
+  type LocationPrecision,
 } from "@/lib/location-mode";
 
 /**
@@ -110,7 +111,7 @@ export type { LocationCadence } from "@/lib/location-mode";
 // driver has no run boarding or on the road. During active work the precise
 // mode applies on top (Part 24, lib/location-mode.ts).
 let cadence: LocationCadence = "run";
-let precise = false;
+let precision: LocationPrecision = "off";
 let startedMode: LocationMode | null = null;
 // When this JS runtime last received a fix from the task (for the
 // stationary keepalive in DriverStatusContext).
@@ -136,7 +137,7 @@ export function lastBackgroundFixAtMs(): number | null {
 function applyMode(): Promise<void> {
   return serialised(async () => {
     const running = await Location.hasStartedLocationUpdatesAsync(BACKGROUND_LOCATION_TASK).catch(() => false);
-    const desired = locationModeFor({ cadence, precise });
+    const desired = locationModeFor({ cadence, precision });
     if (!needsLocationRestart({ running, startedMode, desired })) return;
     await Location.stopLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
     startedMode = null;
@@ -161,12 +162,13 @@ export function setLocationCadence(next: LocationCadence): Promise<void> {
 }
 
 /**
- * Turns the trip-time precise mode (BestForNavigation, 10 m plus 5 s) on or
- * off. Owned by DriverStatusContext, which derives it from active work; it
- * never starts or stops the task (rule 15), it only restarts a running one.
+ * Sets the trip-time precise mode: `moving` (BestForNavigation, 10 m plus
+ * 5 s), `arrived` (BestForNavigation, 5 s, no distance interval) or `off`.
+ * Owned by DriverStatusContext, which derives it from active work; it never
+ * starts or stops the task (rule 15), it only restarts a running one.
  */
-export function setPreciseLocation(next: boolean): Promise<void> {
-  precise = next;
+export function setLocationPrecision(next: LocationPrecision): Promise<void> {
+  precision = next;
   return applyMode();
 }
 
@@ -184,7 +186,7 @@ export function startBackgroundLocation(): Promise<void> {
 }
 
 async function startUpdates(): Promise<void> {
-  const mode = locationModeFor({ cadence, precise });
+  const mode = locationModeFor({ cadence, precision });
   const options = locationOptionsFor(mode);
   await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK, {
     accuracy:

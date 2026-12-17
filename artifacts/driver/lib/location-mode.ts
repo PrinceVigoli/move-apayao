@@ -14,11 +14,16 @@ import { type DriverActiveWork } from "./driver-gates";
 export type LocationCadence = "run" | "idle";
 
 /**
- * `precise`: during a trip (accepted, arrived, in_progress), an open walk-up
- * or a run (boarding, on_route), so the measured distance gets points on
- * curves. Otherwise the cadence, for battery.
+ * `precise`: while moving with work (trip accepted or in_progress, an open
+ * walk-up, a run boarding or on_route), so the measured distance gets points
+ * on curves. `precise_arrived`: a trip in `arrived`, where the vehicle waits
+ * at the pickup and freshness matters more than distance. Otherwise the
+ * cadence, for battery.
  */
-export type LocationMode = LocationCadence | "precise";
+export type LocationMode = LocationCadence | "precise" | "precise_arrived";
+
+/** Which precise mode, if any, the driver's work calls for. */
+export type LocationPrecision = "off" | "moving" | "arrived";
 
 export interface LocationOptions {
   accuracy: "high" | "bestForNavigation";
@@ -35,28 +40,48 @@ export function locationOptionsFor(mode: LocationMode): LocationOptions {
     // time cadence (Part 24).
     return { accuracy: "bestForNavigation", timeInterval: CADENCE_MS.run, distanceInterval: 10 };
   }
+  if (mode === "precise_arrived") {
+    // Waiting at the pickup: no distance interval, so the 5 s timer keeps
+    // the position fresh for the arrival and no-show checks while the
+    // vehicle stands still (a 10 m interval would stop updates).
+    return { accuracy: "bestForNavigation", timeInterval: CADENCE_MS.run, distanceInterval: 0 };
+  }
   // On a timer, not on movement: a parked e-jeep (e.g. waiting at ASC for its
   // departure) must keep reporting, or the server treats its position as
   // stale after 3 minutes and passengers stop seeing it.
   return { accuracy: "high", timeInterval: CADENCE_MS[mode], distanceInterval: 0 };
 }
 
-export function locationModeFor(state: { cadence: LocationCadence; precise: boolean }): LocationMode {
-  return state.precise ? "precise" : state.cadence;
+export function locationModeFor(state: {
+  cadence: LocationCadence;
+  precision: LocationPrecision;
+}): LocationMode {
+  if (state.precision === "moving") return "precise";
+  if (state.precision === "arrived") return "precise_arrived";
+  return state.cadence;
 }
 
 /**
- * Whether the precise mode applies: signed in, online, and active work known
- * from data fetched this session (rule 16). An open SOS alone keeps the
- * normal cadence; it has no distance to measure.
+ * Which precise mode applies: signed in, online, and active work known from
+ * data fetched this session (rule 16). A trip in `arrived` is stationary
+ * (`arrived`); any other trip, run or walk-up is `moving`. An open SOS alone
+ * keeps the normal cadence; it has no distance to measure.
  */
-export function preciseLocationWanted(state: {
+export function locationPrecisionFor(state: {
   signedIn: boolean;
   online: boolean;
   work: DriverActiveWork | "unknown";
-}): boolean {
-  if (!state.signedIn || !state.online || state.work === "unknown") return false;
-  return state.work.trip || state.work.run || state.work.walkUp;
+  /** The active trip is in `arrived` (from the same session data). */
+  tripArrived: boolean;
+}): LocationPrecision {
+  if (!state.signedIn || !state.online || state.work === "unknown") return "off";
+  if (state.work.trip && state.tripArrived) return "arrived";
+  return state.work.trip || state.work.run || state.work.walkUp ? "moving" : "off";
+}
+
+/** Whether the driver's trip list (fetched this session) has a trip in `arrived`. */
+export function activeTripArrived(trips: readonly { status: string }[] | undefined): boolean {
+  return (trips ?? []).some((t) => t.status === "arrived");
 }
 
 /**

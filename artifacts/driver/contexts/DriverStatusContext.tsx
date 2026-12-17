@@ -18,12 +18,12 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useDriverGate } from "@/contexts/DriverGateContext";
 import {
   lastBackgroundFixAtMs,
-  setPreciseLocation,
+  setLocationPrecision,
   startBackgroundLocation,
   stopBackgroundLocation,
 } from "@/lib/location-task";
 import {
-  preciseLocationWanted,
+  locationPrecisionFor,
   stationaryKeepaliveDue,
 } from "@/lib/location-mode";
 import { flushLocationQueue } from "@/lib/location-queue";
@@ -297,37 +297,41 @@ export function DriverStatusProvider({
 
   useEffect(() => stopBroadcasting, [stopBroadcasting]);
 
-  // Part 24: during a trip (accepted, arrived, in_progress) or a run
-  // (boarding, on_route) the location task uses BestForNavigation with a
-  // 10 m distance interval plus the 5 s cadence. It reverts when the work
-  // ends, the driver goes offline or signs out. This only restarts a running
-  // task through the one start/stop/restart path in location-task.ts; it
-  // never starts or stops broadcasting (rule 15).
-  const precise = preciseLocationWanted({
+  // Part 24: while moving with work (trip accepted or in_progress, a run
+  // boarding or on_route) the location task uses BestForNavigation with a
+  // 10 m distance interval plus the 5 s cadence; while a trip is `arrived`
+  // (waiting at the pickup) it keeps BestForNavigation on the 5 s timer with
+  // no distance interval, so the position stays fresh. It reverts when the
+  // work ends, the driver goes offline or signs out. This only restarts a
+  // running task through the one start/stop/restart path in
+  // location-task.ts; it never starts or stops broadcasting (rule 15).
+  const precision = locationPrecisionFor({
     signedIn: isAuthenticated,
     online: isOnline,
     work: gate.activeWork,
+    tripArrived: gate.tripArrived,
   });
+  const precise = precision !== "off";
   useEffect(() => {
-    setPreciseLocation(precise).catch((e: unknown) =>
+    setLocationPrecision(precision).catch((e: unknown) =>
       console.warn(
         "[bg-location] precision change failed:",
         e instanceof Error ? e.message : e,
       ),
     );
-  }, [precise]);
+  }, [precision]);
   // Unmount: back to the normal cadence.
   useEffect(
     () => () => {
-      setPreciseLocation(false).catch(() => undefined);
+      setLocationPrecision("off").catch(() => undefined);
     },
     [],
   );
 
-  // The 10 m distance interval stops updates while the vehicle stands still,
-  // but a driver waiting at the pickup must keep a fresh position for the
-  // arrival and no-show checks. While precise, send a one-off fix when none
-  // was sent for 45 s. Runs while the app's JS is alive.
+  // Backstop: the 10 m distance interval stops updates while the vehicle
+  // stands still (e.g. stopped before tapping Arrived). While precise, send a
+  // one-off fix when none was sent for 45 s. Runs while the app's JS is
+  // alive.
   const updateLocationRef = useRef(updateLocation.mutate);
   updateLocationRef.current = updateLocation.mutate;
   useEffect(() => {

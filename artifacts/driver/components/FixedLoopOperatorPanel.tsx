@@ -5,6 +5,7 @@ import {
   getGetFixedLoopAvailabilityQueryKey,
 } from "@workspace/api-client-react";
 import React, { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { setLocationCadence } from "@/lib/location-task";
 import {
   ActivityIndicator,
@@ -102,6 +103,7 @@ export default function FixedLoopOperatorPanel({
       },
     },
   );
+  const queryClient = useQueryClient();
   const control = useControlFixedLoopRun(),
     checkIn = useCheckInFixedLoopReservation(),
     walkIn = useRecordFixedLoopWalkIn();
@@ -149,7 +151,19 @@ export default function FixedLoopOperatorPanel({
             ...(action === "cancel" ? { confirmAlighted: true } : {}),
           },
         },
-        { onSuccess: refresh, onError: failed },
+        {
+          onSuccess: () => {
+            refresh();
+            // Every operator-runs list (any date), including the gate
+            // context's active-work queries: a run starting or ending
+            // switches the precise location mode now, not at the next
+            // 30 s poll (Part 24).
+            void queryClient.invalidateQueries({
+              queryKey: getListFixedLoopOperatorRunsQueryKey(),
+            });
+          },
+          onError: failed,
+        },
       );
     if (action === "next_stop")
       Alert.alert(
