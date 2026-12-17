@@ -50,6 +50,11 @@ database, Redis, JWT, and GIS token. Do not reuse an Android/browser Maps key
 on the server. Ensure `DATABASE_URL` and `REDIS_URL` contain URL-encoded forms
 of their passwords.
 
+Road-snapped travelled distance uses the self-hosted OSRM in `infra/osrm/` (its
+own compose project on the private network). Once it is running, add
+`OSRM_URL=http://osrm:5000` to `deploy/.env.production`; compose passes it to the
+API. Leave it unset and the API measures travelled km from GPS points only.
+
 ## 5. Build and start private dependencies
 
 ```bash

@@ -225,6 +225,7 @@ See §5 of [`SETUP_GUIDE.md`](./SETUP_GUIDE.md) for the full reference. The esse
 | `GOOGLE_MAPS_SERVER_API_KEY` | api-server | Google Routes road distance and route geometry |
 | `GIS_SERVICE_URL` | api-server | Private GIS origin; locally `http://127.0.0.1:5100` |
 | `GIS_SERVICE_TOKEN` | api-server, gis-service | Shared random internal token, at least 32 characters |
+| `OSRM_URL` | api-server | Optional self-hosted OSRM (`infra/osrm/`), production `http://osrm:5000`; unset = travelled km from GPS points only |
 | `GIS_SERVICE_PORT` | gis-service | Private local port; defaults to `5100` |
 | `VITE_GOOGLE_MAPS_BROWSER_API_KEY` | dashboard, landing | Google Maps JavaScript basemap; use a referrer-restricted browser key |
 | `VITE_API_URL` | dashboard, landing | Public API origin when a static site and API are deployed separately |

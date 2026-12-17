@@ -77,6 +77,10 @@ services:
       NODE_ENV: production
       PORT: 5000
       GIS_SERVICE_URL: http://gis:5100
+      # Self-hosted OSRM (infra/osrm: its own compose project on the private
+      # network, alias `osrm`). Set OSRM_URL=http://osrm:5000 in the --env-file
+      # once it runs; empty means travelled km comes from GPS points only.
+      OSRM_URL: ${OSRM_URL:-}
       TRUST_PROXY_HOPS: 1
     depends_on:
       db:

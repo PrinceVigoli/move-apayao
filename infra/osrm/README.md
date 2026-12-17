@@ -19,7 +19,17 @@ docker compose -f compose.yml up -d --force-recreate
 ```
 
 Then set `OSRM_URL=http://osrm:5000` for the API service and restart it (needed only
-once the API code that uses OSRM is deployed).
+once the API code that uses OSRM is deployed). Put the line in
+`deploy/.env.production`, the `--env-file` the main stack is run with;
+`compose.production.yml` passes it to the `api` service as `OSRM_URL: ${OSRM_URL:-}`.
+
+```sh
+docker compose --env-file deploy/.env.production -f compose.production.yml up -d api
+```
+
+With `OSRM_URL` unset or empty, or OSRM down or slower than 5 s, the API silently
+falls back to measuring travelled km from the GPS points alone (source `gps` /
+`gps_partial`). Trip completion never waits for OSRM: matching runs after commit.
 
 ## Check it
 
