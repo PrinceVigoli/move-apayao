@@ -1254,6 +1254,8 @@ export interface DriverLocationBatchBody {
      * @maxItems 200
      */
   points: DriverLocationBatchPoint[];
+  /** Device time at send, for clock-skew correction of every capturedAt. Optional; older app builds omit it. */
+  sentAt?: string;
 }
 
 export interface DriverLocationBatchResult {

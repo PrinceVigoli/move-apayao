@@ -4,6 +4,7 @@ import { appHeaders } from "@/lib/app-variant";
 import { getAccessToken, getSessionUserId } from "@/lib/session";
 import {
   FLUSH_CHUNK_SIZE,
+  batchBody,
   createQueueStore,
   jwtSubject,
   outcomeForStatus,
@@ -72,7 +73,8 @@ async function doFlush(): Promise<void> {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ points: chunk }),
+        // sentAt is taken per request, just before it goes out (C5 skew).
+        body: JSON.stringify(batchBody(chunk)),
       });
       status = resp.status;
     } catch {

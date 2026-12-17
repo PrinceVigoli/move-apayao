@@ -1,4 +1,17 @@
+import { correctCapture } from "./clock-skew";
+
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Race review C5 (final review B-I4): a batch that carries `sentAt` has every
+ * `capturedAt` corrected for the device's clock skew before it is classified
+ * or stored, as SOS and wellness do. Without `sentAt` (older app builds) the
+ * device time is used as before. An unparsable `sentAt` is ignored.
+ */
+export function batchCaptureTime(capturedAt: string, sentAt: string | undefined, now: Date): Date {
+  const sent = sentAt ? new Date(sentAt) : null;
+  return correctCapture(new Date(capturedAt), sent && !Number.isNaN(sent.getTime()) ? sent : null, now).capturedAt;
+}
 const MAX_FUTURE_MS = 5 * 60 * 1000;
 
 /** A queued point older than 24 h, or more than 5 min ahead of the server clock, is dropped. */

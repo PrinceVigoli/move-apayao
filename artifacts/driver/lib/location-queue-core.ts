@@ -220,6 +220,16 @@ export function appendCapped(
   return merged.length > max ? merged.slice(merged.length - max) : merged;
 }
 
+/**
+ * The POST /drivers/locations/batch body. `sentAt` is the device clock at send
+ * (race review C5): the server measures the phone's clock skew from it and
+ * corrects every `capturedAt`, so a phone set minutes fast no longer has its
+ * points discarded as "in the future" (and then deleted here after the 200).
+ */
+export function batchBody(points: QueuedPoint[], now: Date = new Date()): { points: QueuedPoint[]; sentAt: string } {
+  return { points, sentAt: now.toISOString() };
+}
+
 /** What a flush does with the chunk it just tried to send. */
 export type ChunkOutcome = "sent" | "drop" | "keep-stop";
 

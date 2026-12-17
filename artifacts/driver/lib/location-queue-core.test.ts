@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   appendCapped,
+  batchBody,
   capturedBefore,
   outcomeForStatus,
   QUEUE_KEY,
@@ -187,6 +189,14 @@ test("store: after an involuntary sign-out, queued points stay but later fixes a
   st.m.delete(SESSION_ENDED_KEY);
   await store.enqueue([pt(6)]);
   assert.deepEqual(ids((await store.peek(10))!.chunk), ids([pt(0), pt(6)]));
+});
+
+// Race review C5 / final review B-I4.
+test("batchBody sends the device clock at send as sentAt", () => {
+  const now = new Date("2026-12-17T03:00:00.000Z");
+  assert.deepEqual(batchBody([pt(0)], now), { points: [pt(0)], sentAt: "2026-12-17T03:00:00.000Z" });
+  const src = readFileSync(new URL("./location-queue.ts", import.meta.url), "utf8");
+  assert.match(src, /body: JSON\.stringify\(batchBody\(chunk\)\)/);
 });
 
 test("removePoints keeps points added after the chunk was read", () => {

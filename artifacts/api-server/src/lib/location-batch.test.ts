@@ -1,10 +1,35 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classifyPoint, runsForCaptures, tripForCapture, type CaptureTrip } from "./location-batch";
+import { readFileSync } from "node:fs";
+import { batchCaptureTime, classifyPoint, runsForCaptures, tripForCapture, type CaptureTrip } from "./location-batch";
 
 const NOW = new Date("2026-12-15T12:00:00.000Z");
 const at = (iso: string) => new Date(iso);
 const HOUR = 60 * 60 * 1000;
+
+// Race review C5 / final review B-I4: batch clock-skew correction.
+test("batchCaptureTime corrects a phone clock 10 minutes fast so its points are kept", () => {
+  const fast = 10 * 60_000;
+  const capturedDevice = new Date(NOW.getTime() - 60_000 + fast).toISOString(); // 1 min ago, device clock
+  const sentDevice = new Date(NOW.getTime() + fast).toISOString();
+  // Without sentAt (old build) the point looks 9 minutes in the future and is dropped.
+  assert.equal(classifyPoint(batchCaptureTime(capturedDevice, undefined, NOW), NOW), "discard");
+  const corrected = batchCaptureTime(capturedDevice, sentDevice, NOW);
+  assert.equal(corrected.toISOString(), new Date(NOW.getTime() - 60_000).toISOString());
+  assert.equal(classifyPoint(corrected, NOW), "ok");
+});
+
+test("batchCaptureTime leaves times alone within the skew tolerance or with a bad sentAt", () => {
+  const captured = new Date(NOW.getTime() - 5_000).toISOString();
+  assert.equal(batchCaptureTime(captured, new Date(NOW.getTime() + 30_000).toISOString(), NOW).toISOString(), captured);
+  assert.equal(batchCaptureTime(captured, "not a date", NOW).toISOString(), captured);
+});
+
+test("the batch route accepts an optional sentAt and corrects with it", () => {
+  const src = readFileSync(new URL("../routes/drivers.ts", import.meta.url), "utf8");
+  assert.match(src, /sentAt: z\.string\(\)\.datetime\(\)\.optional\(\)/);
+  assert.match(src, /batchCaptureTime\(point\.capturedAt, parsed\.data\.sentAt, now\)/);
+});
 
 test("classifyPoint keeps points up to 24 h old and discards older ones", () => {
   assert.equal(classifyPoint(new Date(NOW.getTime() - 24 * HOUR), NOW), "ok");

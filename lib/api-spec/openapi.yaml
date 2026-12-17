@@ -1182,6 +1182,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/WrongServiceApp"
+        "429":
+          description: Too many reads (read-intensive limiter)
 
   /drivers/me/work-summary:
     get:
@@ -1213,6 +1215,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/WrongServiceApp"
+        "429":
+          description: Too many reads (read-intensive limiter)
 
   /admin/drivers/{id}/earnings:
     get:
@@ -2427,6 +2431,8 @@ paths:
                 $ref: "#/components/schemas/TripChatMessagesResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           description: Not the passenger or the currently assigned driver (`CHAT_FORBIDDEN`, `CHAT_READ_ONLY` for admins)
           content:
@@ -7154,6 +7160,10 @@ components:
           maxItems: 200
           items:
             $ref: "#/components/schemas/DriverLocationBatchPoint"
+        sentAt:
+          type: string
+          format: date-time
+          description: Device time at send, for clock-skew correction of every capturedAt. Optional; older app builds omit it.
       required: [points]
 
     DriverLocationBatchResult:

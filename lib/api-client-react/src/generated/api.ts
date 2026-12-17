@@ -3231,7 +3231,7 @@ export const getGetMyEarningsQueryKey = (params?: GetMyEarningsParams,) => {
     }
 
 
-export const getGetMyEarningsQueryOptions = <TData = Awaited<ReturnType<typeof getMyEarnings>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse>>(params?: GetMyEarningsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyEarnings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetMyEarningsQueryOptions = <TData = Awaited<ReturnType<typeof getMyEarnings>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | void>>(params?: GetMyEarningsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyEarnings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -3250,14 +3250,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetMyEarningsQueryResult = NonNullable<Awaited<ReturnType<typeof getMyEarnings>>>
-export type GetMyEarningsQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse>
+export type GetMyEarningsQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | void>
 
 
 /**
  * @summary Trike driver's earnings breakdown for a period (Part 18)
  */
 
-export function useGetMyEarnings<TData = Awaited<ReturnType<typeof getMyEarnings>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse>>(
+export function useGetMyEarnings<TData = Awaited<ReturnType<typeof getMyEarnings>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | void>>(
  params?: GetMyEarningsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyEarnings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
@@ -3316,7 +3316,7 @@ export const getGetMyWorkSummaryQueryKey = (params?: GetMyWorkSummaryParams,) =>
     }
 
 
-export const getGetMyWorkSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getMyWorkSummary>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse>>(params?: GetMyWorkSummaryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyWorkSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetMyWorkSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getMyWorkSummary>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | void>>(params?: GetMyWorkSummaryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyWorkSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -3335,14 +3335,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetMyWorkSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getMyWorkSummary>>>
-export type GetMyWorkSummaryQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse>
+export type GetMyWorkSummaryQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | void>
 
 
 /**
  * @summary E-Jeep driver's work summary for a period (Part 18)
  */
 
-export function useGetMyWorkSummary<TData = Awaited<ReturnType<typeof getMyWorkSummary>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse>>(
+export function useGetMyWorkSummary<TData = Awaited<ReturnType<typeof getMyWorkSummary>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | void>>(
  params?: GetMyWorkSummaryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyWorkSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
@@ -6305,7 +6305,7 @@ export const getListTripMessagesQueryKey = (id: number,
     }
 
 
-export const getListTripMessagesQueryOptions = <TData = Awaited<ReturnType<typeof listTripMessages>>, TError = ErrorType<BadRequestResponse | TripChatError | NotFoundResponse>>(id: number,
+export const getListTripMessagesQueryOptions = <TData = Awaited<ReturnType<typeof listTripMessages>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | TripChatError | NotFoundResponse>>(id: number,
     params?: ListTripMessagesParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTripMessages>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
@@ -6325,14 +6325,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListTripMessagesQueryResult = NonNullable<Awaited<ReturnType<typeof listTripMessages>>>
-export type ListTripMessagesQueryError = ErrorType<BadRequestResponse | TripChatError | NotFoundResponse>
+export type ListTripMessagesQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | TripChatError | NotFoundResponse>
 
 
 /**
  * @summary Read a trip's chat (passenger or the assigned driver)
  */
 
-export function useListTripMessages<TData = Awaited<ReturnType<typeof listTripMessages>>, TError = ErrorType<BadRequestResponse | TripChatError | NotFoundResponse>>(
+export function useListTripMessages<TData = Awaited<ReturnType<typeof listTripMessages>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | TripChatError | NotFoundResponse>>(
  id: number,
     params?: ListTripMessagesParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTripMessages>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 

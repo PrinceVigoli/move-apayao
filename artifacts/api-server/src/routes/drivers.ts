@@ -54,6 +54,7 @@ import { CAPTURE as TRIP_CAPTURE, DRIVER_ACTIVE } from "../lib/trip-status";
 import { REQUESTED_CLASSES, SERVICE_CLASSES, allowedClassesFor, type ServiceClass } from "../lib/service-class";
 import { logger } from "../lib/logger";
 import {
+  batchCaptureTime,
   classifyPoint,
   runsForCaptures,
   tripForCapture,
@@ -278,6 +279,8 @@ const BatchLocationPoint = UpdateLocationBody.extend({
 });
 const BatchLocationsBody = z.object({
   points: z.array(BatchLocationPoint).min(1).max(200),
+  // The device clock at send (race review C5). Optional: older builds omit it.
+  sentAt: z.string().datetime().optional(),
 });
 
 /**
@@ -302,7 +305,9 @@ router.post(
     const accepted: { point: (typeof parsed.data.points)[number]; capturedAt: Date }[] = [];
     let discarded = 0;
     for (const point of parsed.data.points) {
-      const capturedAt = new Date(point.capturedAt);
+      // A phone whose clock is minutes off would otherwise have every point
+      // discarded (in the future) and then deleted by the client.
+      const capturedAt = batchCaptureTime(point.capturedAt, parsed.data.sentAt, now);
       if (classifyPoint(capturedAt, now) === "ok") accepted.push({ point, capturedAt });
       else discarded += 1;
     }

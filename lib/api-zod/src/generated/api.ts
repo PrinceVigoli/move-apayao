@@ -485,7 +485,8 @@ export const UploadDriverLocationBatchBody = zod.object({
   "isMocked": zod.boolean().optional()
 }).and(zod.object({
 
-}).passthrough())).min(1).max(uploadDriverLocationBatchBodyPointsMax)
+}).passthrough())).min(1).max(uploadDriverLocationBatchBodyPointsMax),
+  "sentAt": zod.coerce.date().optional().describe('Device time at send, for clock-skew correction of every capturedAt. Optional; older app builds omit it.')
 })
 
 export const UploadDriverLocationBatchResponse = zod.object({
