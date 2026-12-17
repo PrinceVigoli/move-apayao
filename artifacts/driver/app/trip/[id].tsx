@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
   Platform,
   TextInput,
   Modal,
+  KeyboardAvoidingView,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -26,8 +27,12 @@ import {
   useArriveTrip,
   useStartTrip,
   useRateTrip,
+  useCancelTrip,
   getGetTripQueryKey,
   getListTripsQueryKey,
+  getGetMyTerminalQueueQueryKey,
+  type CancelTripResponse,
+  type DriverCancelReason,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
@@ -35,6 +40,21 @@ import * as Haptics from "expo-haptics";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
+import { uuidV4 } from "@/lib/trike-home";
+import {
+  CANCEL_DETAILS_MAX,
+  DRIVER_CANCEL_REASONS,
+  cancelKeyAfter,
+  cancelledTripNotice,
+  classifyCancelError,
+  driverCanCancel,
+  driverCancelBody,
+  driverCancelReady,
+  noShowDisplay,
+  noShowDistanceHint,
+} from "@/lib/cancel-reasons";
+
+const OFFLINE_NOTICE = "You're offline. Go online when you're ready.";
 
 function navigateTo(lat: number, lon: number, label: string) {
   const q = encodeURIComponent(label);
@@ -59,7 +79,7 @@ export default function DriverTripScreen() {
   const insets = useSafeAreaInsets();
   const colors = useColors();
   const queryClient = useQueryClient();
-  const { location } = useDriverStatus();
+  const { location, applyServerOffline } = useDriverStatus();
 
   const tripQuery = useGetTrip(tripId, {
     query: {
@@ -96,9 +116,120 @@ export default function DriverTripScreen() {
   // nearest offer (the server picks the TTL per offer mode).
   const offerSeconds = useOfferSecondsLeft(trip);
 
+  // Part 23 driver cancel (accepted or arrived) and the no-show flow.
+  const cancelTrip = useCancelTrip();
+  const [cancelVisible, setCancelVisible] = useState(false);
+  const [noShowVisible, setNoShowVisible] = useState(false);
+  const [cancelReason, setCancelReason] = useState<DriverCancelReason | null>(null);
+  const [cancelDetails, setCancelDetails] = useState("");
+  // Rule 6: made when the driver confirms, kept until the cancel succeeds.
+  const cancelKey = useRef<string | null>(null);
+  // Rule 7: one cancel in flight.
+  const cancelInFlight = useRef(false);
+  // Local time the server last said the no-show opens (a 409 NO_SHOW_WAIT).
+  const [serverNoShowAt, setServerNoShowAt] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const sessionStatus = sessionTrip?.status;
+  useEffect(() => {
+    if (sessionStatus !== "arrived") return;
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [sessionStatus]);
+  // Rule 16: the cancel follows the trip as fetched this session.
+  const canCancel = driverCanCancel(sessionStatus);
+  const noShow = noShowDisplay(sessionTrip ?? { status: "" }, nowMs, serverNoShowAt);
+  const noShowFarHint = trip
+    ? noShowDistanceHint(location, { lat: trip.pickupLat, lon: trip.pickupLon })
+    : null;
+  const cancelReady = driverCancelReady(sessionStatus, cancelReason, cancelDetails, noShow);
+  const cancelPending = cancelTrip.isPending;
+
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
     queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
+  };
+
+  const openCancel = () => {
+    if (!canCancel) return;
+    setCancelReason(null);
+    setCancelDetails("");
+    setCancelVisible(true);
+  };
+
+  const closeSheets = () => {
+    if (cancelInFlight.current) return;
+    setCancelVisible(false);
+    setNoShowVisible(false);
+  };
+
+  const onCancelled = async (res: CancelTripResponse) => {
+    setCancelVisible(false);
+    setNoShowVisible(false);
+    invalidate();
+    if (res.driverOffline) {
+      // vehicle_problem / driver_emergency: the server ended the shift and
+      // closed any queue entry; reflect it here.
+      await applyServerOffline();
+      queryClient.invalidateQueries({ queryKey: getGetMyTerminalQueueQueryKey() });
+      Alert.alert("You're offline", res.notice ?? OFFLINE_NOTICE);
+    } else if (res.idempotentReplay) {
+      // Already cancelled (Task 57 m12): the server answers with the reason
+      // it first recorded, which may differ from this pick.
+      Alert.alert(
+        "Trip already cancelled",
+        cancelledTripNotice(res.trip) ?? "This trip was cancelled.",
+      );
+    }
+    router.back();
+  };
+
+  const sendCancel = (reason: DriverCancelReason, details: string) => {
+    if (cancelInFlight.current || cancelPending) return;
+    cancelInFlight.current = true;
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    const key = (cancelKey.current ??= uuidV4());
+    cancelTrip.mutate(
+      { id: tripId, data: driverCancelBody(reason, details, key) },
+      {
+        onSuccess: (res) => {
+          cancelKey.current = cancelKeyAfter(key, "success");
+          void onCancelled(res);
+        },
+        onError: (e: unknown) => {
+          const failure = classifyCancelError(e);
+          cancelKey.current = cancelKeyAfter(key, failure.kind);
+          if (failure.code === "NO_SHOW_WAIT" && failure.remainingSeconds != null) {
+            setServerNoShowAt(Date.now() + failure.remainingSeconds * 1000);
+          }
+          if (failure.kind === "changed") {
+            invalidate();
+            if (failure.code?.startsWith("NO_SHOW_")) {
+              // The server's no-show check refused: wait, location or distance.
+              setNoShowVisible(false);
+              Alert.alert("Not yet", failure.message ?? "Try again in a moment.");
+              return;
+            }
+            setCancelVisible(false);
+            setNoShowVisible(false);
+            Alert.alert(
+              "This trip already changed",
+              failure.message ?? "Refresh to see the latest status.",
+            );
+            return;
+          }
+          if (failure.kind === "invalid") invalidate();
+          Alert.alert("Could not cancel", offlineAwareErrorMessage(e, "Try again."));
+        },
+        onSettled: () => {
+          cancelInFlight.current = false;
+        },
+      },
+    );
+  };
+
+  const submitCancel = () => {
+    if (!cancelReady.ok || !cancelReason) return;
+    sendCancel(cancelReason, cancelDetails);
   };
 
   const onAccept = () => {
@@ -242,6 +373,8 @@ export default function DriverTripScreen() {
   const isAccepted = trip.status === "accepted";
   const isArrived = trip.status === "arrived";
   const isActive = trip.status === "in_progress";
+  const isCancelled = trip.status === "cancelled";
+  const passengerPhone = data?.passenger?.phone ?? null;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -283,7 +416,9 @@ export default function DriverTripScreen() {
                   ? "Passenger pickup"
                   : isActive
                     ? "Active trip"
-                    : "Trip"}
+                    : isCancelled
+                      ? "Trip cancelled"
+                      : "Trip"}
           </Text>
           {isMatched ? (
             <View
@@ -313,6 +448,17 @@ export default function DriverTripScreen() {
             </View>
           )}
         </View>
+
+        {isCancelled && (
+          // Only the server's neutral label: never the passenger's reason
+          // code or details (Part 23).
+          <Card style={styles.noticeCard}>
+            <Feather name="x-circle" size={20} color={colors.mutedForeground} />
+            <Text style={[styles.noticeText, { color: colors.foreground }]}>
+              {cancelledTripNotice(trip)}
+            </Text>
+          </Card>
+        )}
 
         <Card style={styles.detailsCard}>
           <View style={styles.locRow}>
@@ -511,12 +657,48 @@ export default function DriverTripScreen() {
                 <Button title="Verify & start trip" onPress={onStart} loading={startTrip.isPending} />
               </Card>
             )}
+            {isArrived && (
+              <View style={{ marginTop: 14, gap: 6 }}>
+                <Button
+                  title="Passenger not here?"
+                  variant="outline"
+                  wrap
+                  // Display only: the server checks the wait, a fresh fix
+                  // and the 150 m radius, and answers 409 otherwise.
+                  disabled={noShow.kind !== "ready" || cancelPending}
+                  accessibilityHint={noShow.hint}
+                  onPress={() => setNoShowVisible(true)}
+                />
+                <Text style={[styles.hintText, { color: colors.mutedForeground }]}>
+                  {noShow.kind === "waiting"
+                    ? `Available in ${noShow.countdown}. Wait at the pickup for 5 minutes.`
+                    : noShow.hint}
+                </Text>
+                {!!noShowFarHint && (
+                  <Text style={[styles.hintText, { color: colors.destructive }]}>
+                    {noShowFarHint}
+                  </Text>
+                )}
+              </View>
+            )}
             {isActive && (
               <Button
                 title="Complete trip"
                 onPress={onComplete}
                 loading={completeTrip.isPending}
                 style={{ marginTop: 14 }}
+              />
+            )}
+            {(isAccepted || isArrived) && (
+              <Button
+                title="Cancel trip"
+                variant="ghost"
+                onPress={openCancel}
+                loading={cancelPending}
+                // Rule 16: only a trip fetched this session.
+                disabled={!canCancel}
+                accessibilityHint="Opens the list of reasons to cancel this trip"
+                style={{ marginTop: 9 }}
               />
             )}
             <Button
@@ -538,6 +720,169 @@ export default function DriverTripScreen() {
           </>
         )}
       </ScrollView>
+      <Modal
+        visible={noShowVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={closeSheets}
+      >
+        <View style={styles.modalOverlay}>
+          <View
+            accessibilityViewIsModal
+            style={[styles.ratingSheet, { backgroundColor: colors.card, paddingBottom: insets.bottom + 24 }]}
+          >
+            <ScrollView contentContainerStyle={{ gap: 12 }}>
+              <Text accessibilityRole="header" style={[styles.ratingTitle, { color: colors.foreground }]}>
+                Passenger not here?
+              </Text>
+              <Text style={[styles.sheetBody, { color: colors.mutedForeground }]}>
+                {passengerPhone
+                  ? "Try calling the passenger first. If they still don't come, you can cancel. They'll be told you waited 5 minutes at the pickup."
+                  : "If the passenger still doesn't come, you can cancel. They'll be told you waited 5 minutes at the pickup."}
+              </Text>
+              {!!noShowFarHint && (
+                <Text style={[styles.sheetBody, { color: colors.destructive }]}>{noShowFarHint}</Text>
+              )}
+              {!!passengerPhone && (
+                <Button
+                  title="Call passenger"
+                  variant="outline"
+                  wrap
+                  icon={<Feather name="phone" size={17} color={colors.primaryStrong} />}
+                  onPress={() => Linking.openURL(`tel:${passengerPhone}`)}
+                />
+              )}
+              <Button
+                title="Cancel — passenger didn't show"
+                variant="destructive"
+                wrap
+                loading={cancelPending}
+                disabled={noShow.kind !== "ready"}
+                accessibilityHint={noShow.kind === "ready" ? undefined : noShow.hint}
+                onPress={() => sendCancel("passenger_no_show", "")}
+              />
+              <Button title="Keep waiting" variant="ghost" disabled={cancelPending} onPress={closeSheets} />
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+      <Modal
+        visible={cancelVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={closeSheets}
+      >
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          <View style={styles.modalOverlay}>
+            <View
+              accessibilityViewIsModal
+              style={[
+                styles.ratingSheet,
+                { backgroundColor: colors.card, paddingBottom: insets.bottom + 24, maxHeight: "90%" },
+              ]}
+            >
+              <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 10 }}>
+                <Text accessibilityRole="header" style={[styles.ratingTitle, { color: colors.foreground }]}>
+                  Cancel this trip?
+                </Text>
+                <Text style={[styles.sheetBody, { color: colors.mutedForeground }]}>
+                  Choose a reason. The passenger sees only a short, neutral note.
+                </Text>
+                {!canCancel ? (
+                  <Text style={[styles.sheetBody, { color: colors.foreground }]}>
+                    This trip can no longer be cancelled in the app.
+                  </Text>
+                ) : (
+                  <View accessibilityRole="radiogroup">
+                    {DRIVER_CANCEL_REASONS.map((option) => {
+                      const selected = cancelReason === option.code;
+                      const blocked =
+                        option.code === "passenger_no_show" && noShow.kind !== "ready";
+                      const hint = blocked
+                        ? noShow.hint
+                        : "hint" in option
+                          ? option.hint
+                          : undefined;
+                      const disabled = blocked || cancelPending;
+                      return (
+                        <Pressable
+                          key={option.code}
+                          onPress={() => setCancelReason(option.code)}
+                          disabled={disabled}
+                          accessibilityRole="radio"
+                          accessibilityLabel={option.label}
+                          accessibilityHint={hint}
+                          accessibilityState={{ selected, disabled }}
+                          style={[
+                            styles.reasonRow,
+                            {
+                              borderColor: colors.border,
+                              backgroundColor: selected ? colors.secondary : "transparent",
+                              opacity: blocked ? 0.55 : 1,
+                            },
+                          ]}
+                        >
+                          <View style={{ flex: 1, gap: 2 }}>
+                            <Text style={[styles.reasonText, { color: colors.foreground }]}>
+                              {option.label}
+                            </Text>
+                            {!!hint && (
+                              <Text style={[styles.hintText, { color: colors.mutedForeground }]}>
+                                {hint}
+                              </Text>
+                            )}
+                          </View>
+                          <Feather
+                            name={selected ? "check-circle" : "circle"}
+                            size={20}
+                            color={selected ? colors.accent : colors.mutedForeground}
+                          />
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                )}
+                {cancelReason === "other" && canCancel && (
+                  <TextInput
+                    value={cancelDetails}
+                    onChangeText={setCancelDetails}
+                    placeholder="What happened? (at least 5 characters)"
+                    placeholderTextColor={colors.mutedForeground}
+                    multiline
+                    maxLength={CANCEL_DETAILS_MAX}
+                    editable={!cancelPending}
+                    accessibilityLabel="Details for other reason, required"
+                    style={[
+                      styles.detailsInput,
+                      { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.background },
+                    ]}
+                  />
+                )}
+                {!cancelReady.ok && !!cancelReady.message && !!cancelReason && (
+                  <Text
+                    accessibilityLiveRegion="polite"
+                    style={[styles.hintText, { color: colors.destructive }]}
+                  >
+                    {cancelReady.message}
+                  </Text>
+                )}
+                <Button
+                  title="Cancel trip"
+                  variant="destructive"
+                  onPress={submitCancel}
+                  loading={cancelPending}
+                  disabled={!cancelReady.ok}
+                  accessibilityHint={cancelReady.ok ? undefined : "Choose a reason first"}
+                />
+                <Button title="Keep trip" variant="ghost" disabled={cancelPending} onPress={closeSheets} />
+              </ScrollView>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
       <Modal visible={rateVisible} transparent animationType="slide" onRequestClose={() => setRateVisible(false)}>
         <View style={styles.modalOverlay}>
           <View style={[styles.ratingSheet, { backgroundColor: colors.card, paddingBottom: insets.bottom + 24 }]}>
@@ -672,6 +1017,29 @@ const styles = StyleSheet.create({
   starsRow: { flexDirection: "row", justifyContent: "center", gap: 8, marginVertical: 8 },
   tagWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   tag: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 },
+  noticeCard: { flexDirection: "row", alignItems: "center", gap: 10, padding: 14, marginBottom: 14 },
+  noticeText: { flex: 1, fontFamily: "Inter_600SemiBold", fontSize: 15, lineHeight: 21 },
+  hintText: { fontFamily: "Inter_400Regular", fontSize: 13, lineHeight: 18 },
+  sheetBody: { fontFamily: "Inter_400Regular", fontSize: 15, lineHeight: 21 },
+  reasonRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    minHeight: 52,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    borderTopWidth: 1,
+    borderRadius: 8,
+  },
+  reasonText: { fontFamily: "Inter_600SemiBold", fontSize: 15 },
+  detailsInput: {
+    minHeight: 80,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    fontSize: 15,
+    textAlignVertical: "top",
+  },
   statsRow: { flexDirection: "row", gap: 8, marginTop: 14 },
   stat: {
     flex: 1,

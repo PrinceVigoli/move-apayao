@@ -40,6 +40,12 @@ interface DriverStatusValue {
   error: string | null;
   goOnline: () => Promise<void>;
   goOffline: () => Promise<void>;
+  /**
+   * The server already ended the shift (a trip cancel for vehicle_problem or
+   * driver_emergency, Part 23): show the driver offline here too, without
+   * another go-offline request.
+   */
+  applyServerOffline: () => Promise<void>;
 }
 
 const DriverStatusContext = createContext<DriverStatusValue | undefined>(
@@ -204,6 +210,18 @@ export function DriverStatusProvider({
     void flushLocationQueue();
   }, [stopBroadcasting]);
 
+  // The server ended the shift itself (endDriverShift in the cancel). Local
+  // state follows; nothing is queued for the server, which already knows.
+  // The cancel ended the only active trip, so no other reason keeps the
+  // location task running.
+  const applyServerOffline = useCallback(async () => {
+    setError(null);
+    stopBroadcasting();
+    setIsOnline(false);
+    await AsyncStorage.removeItem(SHIFT_ONLINE_KEY).catch(() => undefined);
+    void flushLocationQueue();
+  }, [stopBroadcasting]);
+
   // Restore an intentionally active shift after an app restart. This is
   // separate from `isAvailable`: a matched/on-trip driver is still online and
   // must keep broadcasting even though matching correctly marks them busy.
@@ -282,7 +300,7 @@ export function DriverStatusProvider({
 
   return (
     <DriverStatusContext.Provider
-      value={{ isOnline, location, toggling, error, goOnline, goOffline }}
+      value={{ isOnline, location, toggling, error, goOnline, goOffline, applyServerOffline }}
     >
       {children}
     </DriverStatusContext.Provider>

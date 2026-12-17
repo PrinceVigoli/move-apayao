@@ -1,12 +1,16 @@
 import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
 import { getGetFixedLoopReservationQueryKey } from "@workspace/api-client-react";
-import React from "react";
+import React, { useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
   Pressable,
   ScrollView,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -25,6 +29,12 @@ import { useColors } from "@/hooks/useColors";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { Button } from "@/components/ui/Button";
 import { PassengerLocationSharing } from "@/components/PassengerLocationSharing";
+import { useSessionData } from "@/hooks/useSessionData";
+import {
+  CANCEL_DETAILS_MAX,
+  RESERVATION_CANCEL_REASONS,
+} from "@/lib/cancel-reasons";
+import type { ReservationCancelReason } from "@workspace/api-client-react";
 export default function ReservationScreen() {
   const colors = useColors(),
     insets = useSafeAreaInsets(),
@@ -42,38 +52,59 @@ export default function ReservationScreen() {
   });
   const cancel = useCancelFixedLoopReservation();
   const ticket = query.data?.reservation;
-  const confirmCancel = () =>
-    Alert.alert(
-      "Cancel reservation?",
-      "Your selected places will be released for other passengers.",
-      [
-        { text: "Keep reservation", style: "cancel" },
-        {
-          text: "Cancel reservation",
-          style: "destructive",
-          onPress: () =>
-            cancel.mutate(
-              { id },
-              {
-                onSuccess: () => {
-                  query.refetch();
-                  client.invalidateQueries({
-                    queryKey: getListMyFixedLoopReservationsQueryKey(),
-                  });
-                },
-                onError: (error) =>
-                  Alert.alert(
-                    "Could not cancel",
-                    offlineAwareErrorMessage(
-                      error,
-                      "Check your connection and try again.",
-                    ),
-                  ),
-              },
-            ),
+  // Rule 16: cancel only a ticket fetched this session, never a restored copy.
+  const sessionTicket = useSessionData(query, valid)?.reservation;
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [reason, setReason] = useState<ReservationCancelReason | null>(null);
+  const [details, setDetails] = useState("");
+  // Rule 7: one cancel in flight.
+  const inFlight = useRef(false);
+  const openCancel = () => {
+    setReason(null);
+    setDetails("");
+    setCancelOpen(true);
+  };
+  const closeCancel = () => {
+    if (!inFlight.current) setCancelOpen(false);
+  };
+  const submitCancel = () => {
+    if (inFlight.current || cancel.isPending) return;
+    inFlight.current = true;
+    const trimmed = details.trim();
+    // Part 23: the reason is optional; details go only with a reason.
+    const data = reason
+      ? { reason, ...(trimmed ? { details: trimmed } : {}) }
+      : {};
+    cancel.mutate(
+      { id, data },
+      {
+        onSuccess: () => {
+          setCancelOpen(false);
+          query.refetch();
+          client.invalidateQueries({
+            queryKey: getListMyFixedLoopReservationsQueryKey(),
+          });
         },
-      ],
+        onError: (error) => {
+          const status = (error as { status?: unknown } | null)?.status;
+          if (status === 409) {
+            setCancelOpen(false);
+            query.refetch();
+          }
+          Alert.alert(
+            "Could not cancel",
+            offlineAwareErrorMessage(
+              error,
+              "Check your connection and try again.",
+            ),
+          );
+        },
+        onSettled: () => {
+          inFlight.current = false;
+        },
+      },
     );
+  };
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <View
@@ -191,7 +222,13 @@ export default function ReservationScreen() {
                 title="Cancel reservation"
                 variant="outline"
                 loading={cancel.isPending}
-                onPress={confirmCancel}
+                disabled={
+                  !(
+                    sessionTicket?.status === "confirmed" &&
+                    sessionTicket.run.bookingOpen
+                  )
+                }
+                onPress={openCancel}
               />
             )}
             {ticket.status === "confirmed" &&
@@ -210,6 +247,141 @@ export default function ReservationScreen() {
           </>
         )}
       </ScrollView>
+      <Modal
+        visible={cancelOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={closeCancel}
+      >
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          <Pressable
+            style={{
+              flex: 1,
+              backgroundColor: "rgba(0,0,0,0.45)",
+              justifyContent: "flex-end",
+            }}
+            onPress={closeCancel}
+            accessibilityLabel="Close"
+            accessibilityRole="button"
+          >
+            <Pressable
+              accessibilityViewIsModal
+              style={{
+                backgroundColor: colors.card,
+                borderTopLeftRadius: 24,
+                borderTopRightRadius: 24,
+                paddingHorizontal: 22,
+                paddingTop: 24,
+                maxHeight: "90%",
+              }}
+            >
+              <ScrollView
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{ paddingBottom: insets.bottom + 12, gap: 6 }}
+              >
+                <Text
+                  accessibilityRole="header"
+                  style={{
+                    color: colors.foreground,
+                    fontFamily: "Inter_700Bold",
+                    fontSize: 22,
+                  }}
+                >
+                  Cancel reservation?
+                </Text>
+                <Text style={{ color: colors.mutedForeground, lineHeight: 21, marginBottom: 10 }}>
+                  Your selected places will be released for other passengers.
+                  A reason is optional.
+                </Text>
+                <View accessibilityRole="radiogroup">
+                  {RESERVATION_CANCEL_REASONS.map(({ code, label }) => {
+                    const selected = reason === code;
+                    return (
+                      <Pressable
+                        key={code}
+                        onPress={() => setReason(selected ? null : code)}
+                        disabled={cancel.isPending}
+                        accessibilityRole="radio"
+                        accessibilityLabel={label}
+                        accessibilityHint={selected ? "Tap again to clear" : undefined}
+                        accessibilityState={{ selected, disabled: cancel.isPending }}
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 12,
+                          minHeight: 52,
+                          paddingVertical: 12,
+                          paddingHorizontal: 8,
+                          borderTopWidth: 1,
+                          borderColor: colors.border,
+                          borderRadius: 8,
+                          backgroundColor: selected ? colors.secondary : "transparent",
+                        }}
+                      >
+                        <Text
+                          style={{
+                            flex: 1,
+                            color: colors.foreground,
+                            fontFamily: "Inter_500Medium",
+                            fontSize: 15,
+                          }}
+                        >
+                          {label}
+                        </Text>
+                        <Feather
+                          name={selected ? "check-circle" : "circle"}
+                          size={20}
+                          color={selected ? colors.primary : colors.mutedForeground}
+                        />
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                {reason === "other" && (
+                  <TextInput
+                    value={details}
+                    onChangeText={setDetails}
+                    placeholder="Anything to add? (optional)"
+                    placeholderTextColor={colors.mutedForeground}
+                    multiline
+                    maxLength={CANCEL_DETAILS_MAX}
+                    editable={!cancel.isPending}
+                    accessibilityLabel="Details, optional"
+                    style={{
+                      minHeight: 80,
+                      borderWidth: 1,
+                      borderRadius: 12,
+                      padding: 12,
+                      marginTop: 8,
+                      fontSize: 15,
+                      textAlignVertical: "top",
+                      color: colors.foreground,
+                      borderColor: colors.border,
+                      backgroundColor: colors.background,
+                    }}
+                  />
+                )}
+                <Button
+                  title="Cancel reservation"
+                  variant="destructive"
+                  loading={cancel.isPending}
+                  onPress={submitCancel}
+                  style={{ marginTop: 14 }}
+                />
+                <Button
+                  title="Keep reservation"
+                  variant="ghost"
+                  disabled={cancel.isPending}
+                  onPress={closeCancel}
+                />
+              </ScrollView>
+            </Pressable>
+          </Pressable>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }

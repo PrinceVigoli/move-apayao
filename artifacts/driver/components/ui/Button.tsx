@@ -20,6 +20,8 @@ interface ButtonProps {
   icon?: React.ReactNode;
   style?: any;
   accessibilityHint?: string;
+  /** Let a long label wrap instead of truncating (large font sizes). */
+  wrap?: boolean;
 }
 
 /**
@@ -45,6 +47,7 @@ export function Button({
   icon,
   style,
   accessibilityHint,
+  wrap = false,
 }: ButtonProps) {
   const colors = useColors();
   const scale = useRef(new Animated.Value(1)).current;
@@ -123,7 +126,7 @@ export function Button({
             {icon && <View style={styles.iconContainer}>{icon}</View>}
             <Text
               style={[styles.text, { color: textColor, fontSize }]}
-              numberOfLines={1}
+              numberOfLines={wrap ? undefined : 1}
             >
               {title}
             </Text>

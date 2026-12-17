@@ -38,6 +38,7 @@ import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { Feather } from "@expo/vector-icons";
 import { Button } from "@/components/ui/Button";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { reservationCancelNote } from "@/lib/cancel-reasons";
 import { FixedLoopPlacePicker } from "./FixedLoopPlacePicker";
 import { PassengerPickupMap } from "./PassengerPickupMap";
 
@@ -752,6 +753,13 @@ export default function FixedLoopOperatorPanel({
                   Seats {ticket.seats.join(", ") || "—"} · Standing{" "}
                   {ticket.standing.map((n) => `S${n}`).join(", ") || "—"}
                 </Text>
+                {!!reservationCancelNote(ticket) && (
+                  // Part 23: the passenger's optional reason, for information
+                  // only; the driver doesn't act on it.
+                  <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>
+                    {reservationCancelNote(ticket)}
+                  </Text>
+                )}
                 {ticket.status === "confirmed" &&
                   active &&
                   ticket.pickupIndex === run.currentStopIndex && (
