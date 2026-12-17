@@ -261,6 +261,16 @@ test("no-show with a stale or missing location is refused", () => {
   assert.equal(!missing.ok && missing.code, "NO_SHOW_LOCATION_REQUIRED");
 });
 
+test("no-show from a fake-GPS (mocked) phone position is refused, even at the pickup", () => {
+  const mocked = canCancelAsNoShow(arrivedTrip(6 * 60_000), { ...fix(20), mocked: true }, NOW);
+  assert.equal(mocked.ok, false);
+  assert.equal(!mocked.ok && mocked.code, "NO_SHOW_LOCATION_MOCKED");
+  const real = canCancelAsNoShow(arrivedTrip(6 * 60_000), { ...fix(20), mocked: false }, NOW);
+  assert.equal(real.ok, true);
+  const early = canCancelAsNoShow(arrivedTrip(60_000), { ...fix(20), mocked: true }, NOW);
+  assert.equal(!early.ok && early.code, "NO_SHOW_WAIT", "the countdown still comes first");
+});
+
 test("no-show needs the trip arrived; the wait is reported before the location problem", () => {
   const accepted = canCancelAsNoShow({ ...arrivedTrip(10 * 60_000), status: "accepted" }, fix(20), NOW);
   assert.equal(!accepted.ok && accepted.code, "NO_SHOW_NOT_ARRIVED");

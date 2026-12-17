@@ -299,6 +299,38 @@ test("passenger_no_show: 409 with the remaining wait before 5:00, 409 when far, 
   }
 });
 
+test("passenger_no_show is refused (409 NO_SHOW_LOCATION_MOCKED) and audited when the phone sent a fake-GPS fix", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver(20);
+    const waiting = await t.trip("arrived", driver.id, 6 * 60);
+    // A mocked fix 30 s ago, at the pickup: the live position looks perfect.
+    await t.db.execute(t.sql`
+      insert into driver_location_points (driver_id, captured_at, position, is_mocked)
+      values (${driver.id}, now() - interval '30 seconds',
+              ST_SetSRID(ST_MakePoint(${PICKUP.lon}, ${PICKUP.lat}), 4326), true)`);
+    await withApi(async (call) => {
+      const refused = await call("POST", `/trips/${waiting.id}/cancel`, driver.token, { reason: "passenger_no_show", clientRequestId: cid() });
+      assert.equal(refused.status, 409);
+      assert.equal(refused.json.code, "NO_SHOW_LOCATION_MOCKED");
+    });
+    assert.equal((await t.tripRow(waiting.id)).status, "arrived");
+    const { rows } = await t.db.execute<{ action: string; metadata: { tripId: number } }>(
+      t.sql`select action, metadata from audit_logs where actor_user_id = ${driver.id}`,
+    );
+    assert.deepEqual(rows, [{ action: "trip.no_show_refused_mock_location", metadata: { tripId: waiting.id } }]);
+
+    // A mocked fix older than the freshness window no longer blocks.
+    await t.db.execute(t.sql`update driver_location_points set captured_at = now() - interval '3 minutes' where driver_id = ${driver.id}`);
+    await withApi(async (call) => {
+      const ok = await call("POST", `/trips/${waiting.id}/cancel`, driver.token, { reason: "passenger_no_show", clientRequestId: cid() });
+      assert.equal(ok.status, 200);
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
 test("the sweeper cancels as system: no_driver_found, or offer_timeouts_exhausted after offers", { skip }, async () => {
   const t = await setup();
   try {

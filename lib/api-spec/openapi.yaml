@@ -2852,6 +2852,8 @@ paths:
             stage (`CANCEL_NOT_ALLOWED`), or a no-show is not yet allowed
             (`NO_SHOW_WAIT` with `remainingSeconds`, `NO_SHOW_TOO_FAR`,
             `NO_SHOW_LOCATION_STALE`, `NO_SHOW_LOCATION_REQUIRED`,
+            `NO_SHOW_LOCATION_MOCKED` when the phone sent a fake-GPS fix in
+            the last 2 minutes,
             `NO_SHOW_NOT_ARRIVED`).
           content:
             application/json:

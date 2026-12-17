@@ -213,7 +213,13 @@ export type NoShowCheck =
   | { ok: true; distanceM: number }
   | {
       ok: false;
-      code: "NO_SHOW_NOT_ARRIVED" | "NO_SHOW_WAIT" | "NO_SHOW_LOCATION_REQUIRED" | "NO_SHOW_LOCATION_STALE" | "NO_SHOW_TOO_FAR";
+      code:
+        | "NO_SHOW_NOT_ARRIVED"
+        | "NO_SHOW_WAIT"
+        | "NO_SHOW_LOCATION_REQUIRED"
+        | "NO_SHOW_LOCATION_STALE"
+        | "NO_SHOW_LOCATION_MOCKED"
+        | "NO_SHOW_TOO_FAR";
       error: string;
       remainingSeconds?: number;
       distanceM?: number;
@@ -222,12 +228,13 @@ export type NoShowCheck =
 /**
  * `passenger_no_show` is allowed only when the trip is `arrived`, at least
  * NO_SHOW_WAIT_MS passed since `arrived_at` by server time `now`, and the
- * driver's fresh position is within NO_SHOW_RADIUS_M of the pickup. The
+ * driver's fresh position is within NO_SHOW_RADIUS_M of the pickup. A
+ * position the phone reported as mocked (a fake-GPS app) never counts. The
  * wait is reported first, so the app can show its countdown.
  */
 export function canCancelAsNoShow(
   trip: { status: string; arrivedAt: Date | null; pickupLat: number; pickupLon: number },
-  driverPos: { lat: number; lon: number; capturedAt: Date } | null,
+  driverPos: { lat: number; lon: number; capturedAt: Date; mocked?: boolean } | null,
   now: Date,
 ): NoShowCheck {
   if (trip.status !== "arrived" || !trip.arrivedAt) {
@@ -248,6 +255,13 @@ export function canCancelAsNoShow(
   }
   if (now.getTime() - driverPos.capturedAt.getTime() > NO_SHOW_LOCATION_FRESH_MS) {
     return { ok: false, code: "NO_SHOW_LOCATION_STALE", error: "Your GPS position is out of date. Wait for a location update and try again." };
+  }
+  if (driverPos.mocked) {
+    return {
+      ok: false,
+      code: "NO_SHOW_LOCATION_MOCKED",
+      error: "Your phone is reporting a fake (mock) location. Turn off any fake-GPS app, wait for a real location and try again.",
+    };
   }
   const distanceM = haversineMeters(driverPos, { lat: trip.pickupLat, lon: trip.pickupLon });
   if (distanceM > NO_SHOW_RADIUS_M) {

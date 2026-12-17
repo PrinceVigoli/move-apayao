@@ -1,5 +1,12 @@
-import { and, eq, isNull, lte, sql } from "drizzle-orm";
-import { auditLogsTable, db, tripsTable, type IncidentReport, type Trip } from "@workspace/db";
+import { and, eq, gte, isNull, lte, sql } from "drizzle-orm";
+import {
+  auditLogsTable,
+  db,
+  driverLocationPointsTable,
+  tripsTable,
+  type IncidentReport,
+  type Trip,
+} from "@workspace/db";
 import { hasProvincialAdminAccess } from "../middlewares/auth";
 import {
   NO_SHOW_WAIT_MS,
@@ -18,6 +25,7 @@ import { insertIncidentReport, notifyStaffOfIncident } from "./incidents";
 import { logger } from "./logger";
 import { sendPushToUser } from "./push";
 import { publishTripUpdate } from "./redis";
+import { NO_SHOW_LOCATION_FRESH_MS } from "./freshness";
 import { getBestDriverLocations } from "./vehicles";
 
 export type CancelViewer = "passenger" | "driver" | "admin";
@@ -48,6 +56,35 @@ function actorFor(trip: Trip, user: { id: string; role: string }): Exclude<Cance
 }
 
 /** The same actor cancelled it already (rule 1 / C18): a replay, 200. */
+/**
+ * True when the driver's phone sent any fix flagged as mocked (a fake-GPS
+ * app) in the no-show freshness window before `now`. The live position
+ * carries no flag, so this reads the location history, which keeps the
+ * phone's `isMocked` on every point. Runs outside the cancel transaction so a
+ * failure cannot abort it; if the history can't be read, the check stays
+ * open as before and logs a warning.
+ */
+async function hasRecentMockedFix(driverId: string, now: Date): Promise<boolean> {
+  try {
+    const since = new Date(now.getTime() - NO_SHOW_LOCATION_FRESH_MS);
+    const [row] = await db
+      .select({ id: driverLocationPointsTable.id })
+      .from(driverLocationPointsTable)
+      .where(
+        and(
+          eq(driverLocationPointsTable.driverId, driverId),
+          gte(driverLocationPointsTable.capturedAt, since),
+          eq(driverLocationPointsTable.isMocked, true),
+        ),
+      )
+      .limit(1);
+    return row !== undefined;
+  } catch (err) {
+    logger.warn({ err, driverId }, "No-show mock-location check unavailable; allowing");
+    return false;
+  }
+}
+
 function isReplay(trip: Trip, userId: string): boolean {
   return trip.status === "cancelled" && trip.cancelledBy === userId;
 }
@@ -109,8 +146,20 @@ export async function cancelTripAs(input: {
     if (noShow) {
       const { rows } = await trx.execute<{ now: Date | string }>(sql`select now() as now`);
       const now = new Date(rows[0]!.now);
-      const position = (await getBestDriverLocations([user.id])).get(user.id) ?? null;
+      const best = (await getBestDriverLocations([user.id])).get(user.id) ?? null;
+      // Only the phone can fake its GPS; a vehicle tracker's fix is trusted.
+      const mocked = best?.source === "smartphone_gps" ? await hasRecentMockedFix(user.id, now) : false;
+      const position = best ? { ...best, mocked } : null;
       const check = canCancelAsNoShow(trip, position, now);
+      if (!check.ok && check.code === "NO_SHOW_LOCATION_MOCKED") {
+        // Kept for the MOVE office: the audit log shows who tried it, on which trip.
+        await trx.insert(auditLogsTable).values({
+          actorUserId: user.id,
+          action: "trip.no_show_refused_mock_location",
+          targetUserId: trip.passengerId,
+          metadata: { tripId },
+        });
+      }
       if (!check.ok) {
         return {
           kind: "refused" as const,
