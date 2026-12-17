@@ -34,7 +34,8 @@ export const tripsTable = pgTable(
     pickupLon: doublePrecision("pickup_lon").notNull(),
     pickupAddress: text("pickup_address"),
     // Part 24: how precise the passenger's pickup was when booking. gps = the
-    // best device fix; pin_adjusted = the passenger dragged the map pin.
+    // best device fix; pin_adjusted = the passenger dragged the map pin;
+    // terminal = the app defaulted the pickup to the nearest trike terminal (0025).
     pickupAccuracyM: doublePrecision("pickup_accuracy_m"),
     pickupSource: text("pickup_source"),
     dropoffLat: doublePrecision("dropoff_lat").notNull(),
