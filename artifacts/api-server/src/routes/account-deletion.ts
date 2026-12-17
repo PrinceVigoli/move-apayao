@@ -121,6 +121,12 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
     // reason codes and cancelled_by_role stay for the cancellation counts.
     await tx.execute(sql`update trips set cancel_details=null,cancel_reason=cancel_reason_code where cancelled_by=${uid}`);
     await tx.execute(sql`update fixed_loop_reservations set cancel_details=null where passenger_id=${uid} or booked_by_id=${uid}`);
+    // Part 26: the user's own chat messages become 'deleted' (text, code and
+    // position gone, sender unlinked); the other party's messages stay. Their
+    // read cursors go. driver_id stays: it scopes the conversation, not content.
+    // The 0014 insert guards stop an in-flight send or read from adding rows.
+    await tx.execute(sql`update trip_messages set kind='deleted',body=null,quick_reply_code=null,lat=null,lon=null,sender_id=null where sender_id=${uid}`);
+    await tx.execute(sql`delete from trip_chat_reads where user_id=${uid}`);
     await tx.execute(sql`delete from subscriptions where user_id=${uid}`);
     // Ends the shift and closes any terminal queue place (C3). The queue rows
     // are where and when the driver waited, so they are erased like the

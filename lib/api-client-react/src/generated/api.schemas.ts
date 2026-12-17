@@ -2573,6 +2573,187 @@ export interface TrackingTicketResponse {
   expiresIn: number;
 }
 
+/**
+ * `deleted`: the sender's account was deleted; body and position are gone.
+ */
+export type TripChatMessageKind = typeof TripChatMessageKind[keyof typeof TripChatMessageKind];
+
+
+export const TripChatMessageKind = {
+  text: 'text',
+  quick_reply: 'quick_reply',
+  location: 'location',
+  deleted: 'deleted',
+} as const;
+
+/**
+ * Driver: on_my_way, arrived, running_late, wait_at_road, cant_find_you.
+ * Passenger: coming_out, at_pickup, wait_2_min, where_are_you. (The
+ * passenger's share_location sends a `location` message instead.)
+ */
+export type TripChatQuickReplyCode = typeof TripChatQuickReplyCode[keyof typeof TripChatQuickReplyCode];
+
+
+export const TripChatQuickReplyCode = {
+  on_my_way: 'on_my_way',
+  arrived: 'arrived',
+  running_late: 'running_late',
+  wait_at_road: 'wait_at_road',
+  cant_find_you: 'cant_find_you',
+  coming_out: 'coming_out',
+  at_pickup: 'at_pickup',
+  wait_2_min: 'wait_2_min',
+  where_are_you: 'where_are_you',
+} as const;
+
+export type TripChatClosedReason = typeof TripChatClosedReason[keyof typeof TripChatClosedReason];
+
+
+export const TripChatClosedReason = {
+  not_started: 'not_started',
+  cancelled: 'cancelled',
+  expired: 'expired',
+} as const;
+
+export type TripChatMessageSenderRole = typeof TripChatMessageSenderRole[keyof typeof TripChatMessageSenderRole];
+
+
+export const TripChatMessageSenderRole = {
+  passenger: 'passenger',
+  driver: 'driver',
+} as const;
+
+export interface TripChatMessage {
+  /** Ordering key; also the SSE event id. */
+  id: number;
+  tripId: number;
+  /** The trip's driver when the message was sent. A change between messages is a rematch ("New driver assigned"). */
+  driverId: string;
+  senderRole: TripChatMessageSenderRole;
+  mine: boolean;
+  kind: TripChatMessageKind;
+  body: string | null;
+  quickReplyCode: string | null;
+  lat: number | null;
+  lon: number | null;
+  /** The sender's idempotency key; only on the caller's own messages. */
+  clientMessageId: string | null;
+  createdAt: string;
+}
+
+export interface TripChatMessagesResponse {
+  messages: TripChatMessage[];
+  myLastReadId: number;
+  /** The other participant's read cursor ("Seen"). */
+  otherLastReadId: number;
+  chatOpen: boolean;
+  /** For a completed trip, when sending stops (30 minutes after completion). */
+  closesAt: string | null;
+  closedReason: TripChatClosedReason | null;
+}
+
+export type SendTripChatMessageBodyKind = typeof SendTripChatMessageBodyKind[keyof typeof SendTripChatMessageBodyKind];
+
+
+export const SendTripChatMessageBodyKind = {
+  text: 'text',
+  quick_reply: 'quick_reply',
+  location: 'location',
+} as const;
+
+export interface SendTripChatMessageBody {
+  /** Made when the user acts; kept by the outbox until the send succeeds. */
+  clientMessageId: string;
+  kind: SendTripChatMessageBodyKind;
+  /** Required for `text` (1–500 characters after normalization). */
+  body?: string | null;
+  quickReplyCode?: TripChatQuickReplyCode | null;
+  lat?: number | null;
+  lon?: number | null;
+}
+
+export interface TripChatMessageResponse {
+  message: TripChatMessage;
+  idempotentReplay: boolean;
+}
+
+export interface TripChatError {
+  error: string;
+  code?: string;
+  reason?: TripChatClosedReason;
+  /** Seconds until a send is allowed again (`CHAT_RATE_LIMITED`); null for `CHAT_TRIP_LIMIT`. */
+  retryAfter?: number | null;
+}
+
+export interface MarkTripChatReadBody {
+  /** @minimum 0 */
+  lastReadId: number;
+}
+
+export interface TripChatReadResponse {
+  lastReadId: number;
+}
+
+export type TripChatReportType = typeof TripChatReportType[keyof typeof TripChatReportType];
+
+
+export const TripChatReportType = {
+  chat_report: 'chat_report',
+} as const;
+
+export interface TripChatReport {
+  id: number;
+  type: TripChatReportType;
+  severity: string;
+  status: string;
+  tripId: number | null;
+  tripMessageId: number | null;
+  createdAt: string;
+}
+
+export interface TripChatReportResponse {
+  report: TripChatReport;
+  idempotentReplay: boolean;
+}
+
+export type AdminTripChatMessageSenderRole = typeof AdminTripChatMessageSenderRole[keyof typeof AdminTripChatMessageSenderRole];
+
+
+export const AdminTripChatMessageSenderRole = {
+  passenger: 'passenger',
+  driver: 'driver',
+} as const;
+
+export interface AdminTripChatMessage {
+  id: number;
+  tripId: number;
+  driverId: string;
+  senderId: string | null;
+  senderRole: AdminTripChatMessageSenderRole;
+  kind: TripChatMessageKind;
+  body: string | null;
+  quickReplyCode: string | null;
+  lat: number | null;
+  lon: number | null;
+  createdAt: string;
+  /** chat_report incidents filed on this message. */
+  reportIncidentIds: number[];
+}
+
+export type AdminTripChatTranscriptReadsItem = {
+  userId: string;
+  lastReadId: number;
+};
+
+export interface AdminTripChatTranscript {
+  tripId: number;
+  passengerId: string;
+  driverId: string | null;
+  status: string;
+  messages: AdminTripChatMessage[];
+  reads: AdminTripChatTranscriptReadsItem[];
+}
+
 export interface FarePolicy {
   id: number | null;
   name: string;
@@ -2896,6 +3077,22 @@ fromLon?: number;
 export type ListTripsParams = {
 limit?: number;
 offset?: number;
+};
+
+export type ListTripMessagesParams = {
+/**
+ * @minimum 0
+ */
+after?: number;
+/**
+ * @minimum 1
+ */
+before?: number;
+/**
+ * @minimum 1
+ * @maximum 100
+ */
+limit?: number;
 };
 
 export type UnregisterNotificationDeviceBody = {

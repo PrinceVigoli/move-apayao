@@ -6,6 +6,7 @@ import { startQueueSweeper } from "./lib/terminal-queue-db";
 import { purgeExpiredRefreshTokens } from "./lib/tokens";
 import { validateRuntimeEnvironment } from "./lib/env";
 import { startPushReceiptSweeper } from "./lib/push";
+import { startChatRetentionSweeper } from "./lib/chat-db";
 import { runExclusive } from "./lib/sweeper-lock";
 import { TRACCAR_SECRET_MIN_LENGTH, traccarSecretTooShort } from "./lib/traccar";
 
@@ -48,6 +49,8 @@ app.listen(port, (err) => {
   startTrackerSweeper();
   // Closes terminal queue entries that went out of radius or silent (30 s).
   startQueueSweeper();
+  // Part 26: deletes trip chats 90 days after the trip ended (daily, hourly check).
+  startChatRetentionSweeper();
 
   // Idempotent and cheap, so it runs at boot and hourly rather than on a
   // 24 h timer that every deploy restarts. One instance per pass.

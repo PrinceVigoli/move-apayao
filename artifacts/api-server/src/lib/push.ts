@@ -7,6 +7,8 @@ type PushMessage = {
   title: string;
   body: string;
   data?: Record<string, string | number | boolean | null>;
+  /** Android notification channel; both apps create the high-importance "rides" channel. */
+  channelId?: string;
 };
 
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
@@ -73,6 +75,7 @@ export async function sendPushToUser(userId: string, message: PushMessage): Prom
           title: message.title,
           body: message.body,
           data: message.data ?? {},
+          ...(message.channelId ? { channelId: message.channelId } : {}),
         })),
     );
     if (!response.ok) {

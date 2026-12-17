@@ -97,6 +97,38 @@ export async function verifyTrackingTicket(
   return { userId: payload.sub, tripId: payload.tripId };
 }
 
+/**
+ * Two-minute ticket for one trip's chat stream (Part 26). Its own audience,
+ * type and scope claim, so a tracking ticket can never open a chat and a chat
+ * ticket can never open tracking.
+ */
+export async function signChatTicket(userId: string, tripId: number): Promise<string> {
+  return new SignJWT({ type: "chat", scope: "chat", tripId })
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject(userId)
+    .setIssuer(ISSUER)
+    .setAudience("trip-chat")
+    .setIssuedAt()
+    .setExpirationTime("2m")
+    .sign(getSecret());
+}
+
+export async function verifyChatTicket(token: string): Promise<{ userId: string; tripId: number }> {
+  const { payload } = await jwtVerify(token, getSecret(), {
+    issuer: ISSUER,
+    audience: "trip-chat",
+  });
+  if (
+    payload.type !== "chat" ||
+    payload.scope !== "chat" ||
+    typeof payload.sub !== "string" ||
+    typeof payload.tripId !== "number"
+  ) {
+    throw new Error("Malformed chat ticket");
+  }
+  return { userId: payload.sub, tripId: payload.tripId };
+}
+
 /** Two-minute ticket for the e-jeep live stream (EventSource can't send headers). */
 export async function signFixedLoopTicket(userId: string): Promise<string> {
   return new SignJWT({ type: "fixed-loop-live" })

@@ -29,6 +29,7 @@ import passengerRatingsRouter from "./passenger-ratings";
 import terminalsRouter from "./terminals";
 import walkUpTripsRouter from "./walk-up-trips";
 import navigationRouter from "./navigation";
+import tripChatRouter from "./trip-chat";
 
 const router = Router();
 
@@ -62,6 +63,7 @@ router.use(passengerRatingsRouter);
 router.use(terminalsRouter);
 router.use(walkUpTripsRouter);
 router.use(navigationRouter);
+router.use(tripChatRouter);
 
 
 export default router;

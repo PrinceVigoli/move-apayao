@@ -60,6 +60,12 @@ export const POSITION_VISIBLE = ["accepted", "arrived", "in_progress"] as const 
  */
 export const NAVIGABLE = ["accepted", "in_progress"] as const satisfies readonly TripStatus[];
 
+/**
+ * Part 26: the passenger and the assigned driver may send chat messages.
+ * A completed trip also stays open for 30 minutes (lib/chat.ts chatWindow).
+ */
+export const CHAT_OPEN = ["accepted", "arrived", "in_progress"] as const satisfies readonly TripStatus[];
+
 /** Location points captured while the driver works the trip (the GPS km window). */
 export const CAPTURE = ["accepted", "arrived", "in_progress", "completed"] as const satisfies readonly TripStatus[];
 

@@ -1949,6 +1949,208 @@ export const CreateTripTrackingTicketResponse = zod.object({
 
 
 /**
+ * Part 26. Ascending by id. `after` returns messages newer than the id
+ * (the client polls this every 15 s while the chat is open), `before`
+ * pages back ("Load earlier"), neither returns the latest page. A
+ * driver sees only the messages of their own assignment; a driver the
+ * trip was rematched away from gets 403. Admins use
+ * `GET /admin/trips/{id}/chat`.
+ * @summary Read a trip's chat (passenger or the assigned driver)
+ */
+export const ListTripMessagesParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const listTripMessagesQueryAfterMin = 0;
+
+
+export const listTripMessagesQueryLimitDefault = 50;
+export const listTripMessagesQueryLimitMax = 100;
+
+
+
+export const ListTripMessagesQueryParams = zod.object({
+  "after": zod.coerce.number().min(listTripMessagesQueryAfterMin).optional(),
+  "before": zod.coerce.number().min(1).optional(),
+  "limit": zod.coerce.number().min(1).max(listTripMessagesQueryLimitMax).default(listTripMessagesQueryLimitDefault)
+})
+
+export const ListTripMessagesResponse = zod.object({
+  "messages": zod.array(zod.object({
+  "id": zod.number().describe('Ordering key; also the SSE event id.'),
+  "tripId": zod.number(),
+  "driverId": zod.string().describe('The trip\'s driver when the message was sent. A change between messages is a rematch (\"New driver assigned\").'),
+  "senderRole": zod.enum(['passenger', 'driver']),
+  "mine": zod.boolean(),
+  "kind": zod.enum(['text', 'quick_reply', 'location', 'deleted']).describe('`deleted`: the sender\'s account was deleted; body and position are gone.'),
+  "body": zod.string().nullable(),
+  "quickReplyCode": zod.string().nullable(),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "clientMessageId": zod.string().nullable().describe('The sender\'s idempotency key; only on the caller\'s own messages.'),
+  "createdAt": zod.coerce.date()
+})),
+  "myLastReadId": zod.number(),
+  "otherLastReadId": zod.number().describe('The other participant\'s read cursor (\"Seen\").'),
+  "chatOpen": zod.boolean(),
+  "closesAt": zod.coerce.date().nullable().describe('For a completed trip, when sending stops (30 minutes after completion).'),
+  "closedReason": zod.enum(['not_started', 'cancelled', 'expired']).nullable()
+})
+
+
+/**
+ * Part 26. Allowed while the trip is accepted, arrived or in_progress,
+ * and for 30 minutes after completion; otherwise 409 `CHAT_CLOSED`.
+ * Idempotent by `clientMessageId`: a replay returns the original
+ * message with 200 (even once the chat closed). Text is normalized
+ * (NFC, control characters stripped, newline runs collapsed, trimmed)
+ * and must be 1–500 characters. A quick reply stores the rendered
+ * English text in `body`. `location` (the passenger's share_location)
+ * needs a position inside Apayao. Rate limits: 20 messages a minute
+ * per user per trip (`CHAT_RATE_LIMITED`, `retryAfter` seconds) and
+ * 300 per trip (`CHAT_TRIP_LIMIT`).
+ * @summary Send a chat message
+ */
+export const SendTripMessageParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const SendTripMessageBody = zod.object({
+  "clientMessageId": zod.string().uuid().describe('Made when the user acts; kept by the outbox until the send succeeds.'),
+  "kind": zod.enum(['text', 'quick_reply', 'location']),
+  "body": zod.string().nullish().describe('Required for `text` (1–500 characters after normalization).'),
+  "quickReplyCode": zod.enum(['on_my_way', 'arrived', 'running_late', 'wait_at_road', 'cant_find_you', 'coming_out', 'at_pickup', 'wait_2_min', 'where_are_you']).describe('Driver: on_my_way, arrived, running_late, wait_at_road, cant_find_you.\nPassenger: coming_out, at_pickup, wait_2_min, where_are_you. (The\npassenger\'s share_location sends a `location` message instead.)\n').nullish(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})
+
+export const SendTripMessageResponse = zod.object({
+  "message": zod.object({
+  "id": zod.number().describe('Ordering key; also the SSE event id.'),
+  "tripId": zod.number(),
+  "driverId": zod.string().describe('The trip\'s driver when the message was sent. A change between messages is a rematch (\"New driver assigned\").'),
+  "senderRole": zod.enum(['passenger', 'driver']),
+  "mine": zod.boolean(),
+  "kind": zod.enum(['text', 'quick_reply', 'location', 'deleted']).describe('`deleted`: the sender\'s account was deleted; body and position are gone.'),
+  "body": zod.string().nullable(),
+  "quickReplyCode": zod.string().nullable(),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "clientMessageId": zod.string().nullable().describe('The sender\'s idempotency key; only on the caller\'s own messages.'),
+  "createdAt": zod.coerce.date()
+}),
+  "idempotentReplay": zod.boolean()
+})
+
+
+/**
+ * Monotonic: the stored cursor is the greater of the current and the
+ * new value. An id past the newest message the caller can see is
+ * clamped to it. Allowed after the chat closed.
+ * @summary Move the caller's read cursor forward
+ */
+export const MarkTripMessagesReadParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const markTripMessagesReadBodyLastReadIdMin = 0;
+
+
+
+export const MarkTripMessagesReadBody = zod.object({
+  "lastReadId": zod.number().min(markTripMessagesReadBodyLastReadIdMin)
+})
+
+export const MarkTripMessagesReadResponse = zod.object({
+  "lastReadId": zod.number()
+})
+
+
+/**
+ * Creates a `chat_report` incident (severity medium) linked to the
+ * trip and the message. One per reporter per message: a repeat returns
+ * the existing report with 200. While the report is open the trip's
+ * chat is kept past the 90-day retention.
+ * @summary Report a received chat message
+ */
+export const ReportTripMessageParams = zod.object({
+  "id": zod.coerce.number(),
+  "messageId": zod.coerce.number()
+})
+
+export const ReportTripMessageResponse = zod.object({
+  "report": zod.object({
+  "id": zod.number(),
+  "type": zod.enum(['chat_report']),
+  "severity": zod.string(),
+  "status": zod.string(),
+  "tripId": zod.number().nullable(),
+  "tripMessageId": zod.number().nullable(),
+  "createdAt": zod.coerce.date()
+}),
+  "idempotentReplay": zod.boolean()
+})
+
+
+/**
+ * For `GET /trips/{id}/chat/stream?ticket=<ticket>` (Server-Sent
+ * Events; EventSource can't send headers). The ticket is scoped to this
+ * trip and to chat: a tracking ticket can't open the chat. The stream
+ * subscribes first, then replays messages past `Last-Event-ID` (or
+ * `?after=<id>`); each `message` event's `id:` is the message id.
+ * Events: `message` (a TripChatMessage), `read` ({ lastReadId }, the
+ * other side's cursor), `closed` ({ reason, closesAt }; the chat became
+ * read-only and the stream ends), `ping` (every 25 s). While a stream
+ * is open its user gets no chat pushes for the trip.
+ * @summary Create a short-lived ticket for the trip chat stream
+ */
+export const CreateTripChatTicketParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const CreateTripChatTicketResponse = zod.object({
+  "ticket": zod.string(),
+  "expiresIn": zod.number().describe('Ticket lifetime in seconds')
+})
+
+
+/**
+ * Every call writes an audit row `trip_chat.viewed` with the trip id
+ * (that a view happened, not the content). There is no way to send
+ * from here.
+ * @summary Read-only chat transcript for admins (audited)
+ */
+export const GetAdminTripChatParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const GetAdminTripChatResponse = zod.object({
+  "tripId": zod.number(),
+  "passengerId": zod.string(),
+  "driverId": zod.string().nullable(),
+  "status": zod.string(),
+  "messages": zod.array(zod.object({
+  "id": zod.number(),
+  "tripId": zod.number(),
+  "driverId": zod.string(),
+  "senderId": zod.string().nullable(),
+  "senderRole": zod.enum(['passenger', 'driver']),
+  "kind": zod.enum(['text', 'quick_reply', 'location', 'deleted']).describe('`deleted`: the sender\'s account was deleted; body and position are gone.'),
+  "body": zod.string().nullable(),
+  "quickReplyCode": zod.string().nullable(),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "createdAt": zod.coerce.date(),
+  "reportIncidentIds": zod.array(zod.number()).describe('chat_report incidents filed on this message.')
+})),
+  "reads": zod.array(zod.object({
+  "userId": zod.string(),
+  "lastReadId": zod.number()
+}))
+})
+
+
+/**
  * @summary Driver accepts a trip
  */
 export const AcceptTripParams = zod.object({

@@ -45,6 +45,8 @@ tags:
     description: Verified deletion requests and administrator processing
   - name: terminals
     description: Trike terminals and their per-class driver queues
+  - name: trip-chat
+    description: Driver–passenger chat for a trike trip (Part 26)
 
 paths:
   /healthz:
@@ -1584,6 +1586,291 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TrackingTicketResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /trips/{id}/messages:
+    get:
+      operationId: listTripMessages
+      tags: [trip-chat]
+      summary: Read a trip's chat (passenger or the assigned driver)
+      description: |
+        Part 26. Ascending by id. `after` returns messages newer than the id
+        (the client polls this every 15 s while the chat is open), `before`
+        pages back ("Load earlier"), neither returns the latest page. A
+        driver sees only the messages of their own assignment; a driver the
+        trip was rematched away from gets 403. Admins use
+        `GET /admin/trips/{id}/chat`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: after
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+        - name: before
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Messages and read cursors
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatMessagesResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          description: Not the passenger or the currently assigned driver (`CHAT_FORBIDDEN`, `CHAT_READ_ONLY` for admins)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: sendTripMessage
+      tags: [trip-chat]
+      summary: Send a chat message
+      description: |
+        Part 26. Allowed while the trip is accepted, arrived or in_progress,
+        and for 30 minutes after completion; otherwise 409 `CHAT_CLOSED`.
+        Idempotent by `clientMessageId`: a replay returns the original
+        message with 200 (even once the chat closed). Text is normalized
+        (NFC, control characters stripped, newline runs collapsed, trimmed)
+        and must be 1–500 characters. A quick reply stores the rendered
+        English text in `body`. `location` (the passenger's share_location)
+        needs a position inside Apayao. Rate limits: 20 messages a minute
+        per user per trip (`CHAT_RATE_LIMITED`, `retryAfter` seconds) and
+        300 per trip (`CHAT_TRIP_LIMIT`).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendTripChatMessageBody"
+      responses:
+        "200":
+          description: Replay of an earlier send with the same clientMessageId
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatMessageResponse"
+        "201":
+          description: Message sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatMessageResponse"
+        "400":
+          description: |
+            Invalid body (`INVALID_MESSAGE`, `EMPTY_MESSAGE`,
+            `MESSAGE_TOO_LONG`, `INVALID_QUICK_REPLY`, `LOCATION_OUT_OF_AREA`,
+            `LOCATION_NOT_ALLOWED`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+        "403":
+          description: Not the passenger or the currently assigned driver; admins are read-only
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The chat is read-only (`CHAT_CLOSED` with `reason`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+        "429":
+          description: Too many messages (`CHAT_RATE_LIMITED` with `retryAfter`, or `CHAT_TRIP_LIMIT`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+
+  /trips/{id}/messages/read:
+    post:
+      operationId: markTripMessagesRead
+      tags: [trip-chat]
+      summary: Move the caller's read cursor forward
+      description: |
+        Monotonic: the stored cursor is the greater of the current and the
+        new value. An id past the newest message the caller can see is
+        clamped to it. Allowed after the chat closed.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarkTripChatReadBody"
+      responses:
+        "200":
+          description: The caller's cursor after the update
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatReadResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          description: Not the passenger or the currently assigned driver
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /trips/{id}/messages/{messageId}/report:
+    post:
+      operationId: reportTripMessage
+      tags: [trip-chat]
+      summary: Report a received chat message
+      description: |
+        Creates a `chat_report` incident (severity medium) linked to the
+        trip and the message. One per reporter per message: a repeat returns
+        the existing report with 200. While the report is open the trip's
+        chat is kept past the 90-day retention.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: messageId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Already reported by this user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatReportResponse"
+        "201":
+          description: Reported
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatReportResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          description: Not the passenger or the currently assigned driver
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The caller's own message (`CHAT_REPORT_OWN_MESSAGE`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+
+  /trips/{id}/chat/ticket:
+    post:
+      operationId: createTripChatTicket
+      tags: [trip-chat]
+      summary: Create a short-lived ticket for the trip chat stream
+      description: |
+        For `GET /trips/{id}/chat/stream?ticket=<ticket>` (Server-Sent
+        Events; EventSource can't send headers). The ticket is scoped to this
+        trip and to chat: a tracking ticket can't open the chat. The stream
+        subscribes first, then replays messages past `Last-Event-ID` (or
+        `?after=<id>`); each `message` event's `id:` is the message id.
+        Events: `message` (a TripChatMessage), `read` ({ lastReadId }, the
+        other side's cursor), `closed` ({ reason, closesAt }; the chat became
+        read-only and the stream ends), `ping` (every 25 s). While a stream
+        is open its user gets no chat pushes for the trip.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Short-lived chat ticket
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrackingTicketResponse"
+        "403":
+          description: Not the passenger or the currently assigned driver
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/trips/{id}/chat:
+    get:
+      operationId: getAdminTripChat
+      tags: [trip-chat]
+      summary: Read-only chat transcript for admins (audited)
+      description: |
+        Every call writes an audit row `trip_chat.viewed` with the trip id
+        (that a view happened, not the content). There is no way to send
+        from here.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: The trip's full transcript
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminTripChatTranscript"
+        "403":
+          description: Not an admin
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -6946,6 +7233,252 @@ components:
           type: integer
           description: Ticket lifetime in seconds
       required: [ticket, expiresIn]
+
+    TripChatMessageKind:
+      type: string
+      enum: [text, quick_reply, location, deleted]
+      description: "`deleted`: the sender's account was deleted; body and position are gone."
+
+    TripChatQuickReplyCode:
+      type: string
+      description: |
+        Driver: on_my_way, arrived, running_late, wait_at_road, cant_find_you.
+        Passenger: coming_out, at_pickup, wait_2_min, where_are_you. (The
+        passenger's share_location sends a `location` message instead.)
+      enum:
+        [on_my_way, arrived, running_late, wait_at_road, cant_find_you, coming_out, at_pickup, wait_2_min, where_are_you]
+
+    TripChatClosedReason:
+      type: string
+      enum: [not_started, cancelled, expired]
+
+    TripChatMessage:
+      type: object
+      properties:
+        id:
+          type: integer
+          description: Ordering key; also the SSE event id.
+        tripId:
+          type: integer
+        driverId:
+          type: string
+          description: The trip's driver when the message was sent. A change between messages is a rematch ("New driver assigned").
+        senderRole:
+          type: string
+          enum: [passenger, driver]
+        mine:
+          type: boolean
+        kind:
+          $ref: "#/components/schemas/TripChatMessageKind"
+        body:
+          type: string
+          nullable: true
+        quickReplyCode:
+          type: string
+          nullable: true
+        lat:
+          type: number
+          nullable: true
+        lon:
+          type: number
+          nullable: true
+        clientMessageId:
+          type: string
+          nullable: true
+          description: The sender's idempotency key; only on the caller's own messages.
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, tripId, driverId, senderRole, mine, kind, body, quickReplyCode, lat, lon, clientMessageId, createdAt]
+
+    TripChatMessagesResponse:
+      type: object
+      properties:
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/TripChatMessage"
+        myLastReadId:
+          type: integer
+        otherLastReadId:
+          type: integer
+          description: The other participant's read cursor ("Seen").
+        chatOpen:
+          type: boolean
+        closesAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: For a completed trip, when sending stops (30 minutes after completion).
+        closedReason:
+          allOf:
+            - $ref: "#/components/schemas/TripChatClosedReason"
+          nullable: true
+      required: [messages, myLastReadId, otherLastReadId, chatOpen, closesAt, closedReason]
+
+    SendTripChatMessageBody:
+      type: object
+      properties:
+        clientMessageId:
+          type: string
+          format: uuid
+          description: Made when the user acts; kept by the outbox until the send succeeds.
+        kind:
+          type: string
+          enum: [text, quick_reply, location]
+        body:
+          type: string
+          nullable: true
+          description: Required for `text` (1–500 characters after normalization).
+        quickReplyCode:
+          allOf:
+            - $ref: "#/components/schemas/TripChatQuickReplyCode"
+          nullable: true
+        lat:
+          type: number
+          nullable: true
+        lon:
+          type: number
+          nullable: true
+      required: [clientMessageId, kind]
+
+    TripChatMessageResponse:
+      type: object
+      properties:
+        message:
+          $ref: "#/components/schemas/TripChatMessage"
+        idempotentReplay:
+          type: boolean
+      required: [message, idempotentReplay]
+
+    TripChatError:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+        reason:
+          $ref: "#/components/schemas/TripChatClosedReason"
+        retryAfter:
+          type: integer
+          nullable: true
+          description: Seconds until a send is allowed again (`CHAT_RATE_LIMITED`); null for `CHAT_TRIP_LIMIT`.
+      required: [error]
+
+    MarkTripChatReadBody:
+      type: object
+      properties:
+        lastReadId:
+          type: integer
+          minimum: 0
+      required: [lastReadId]
+
+    TripChatReadResponse:
+      type: object
+      properties:
+        lastReadId:
+          type: integer
+      required: [lastReadId]
+
+    TripChatReport:
+      type: object
+      properties:
+        id:
+          type: integer
+        type:
+          type: string
+          enum: [chat_report]
+        severity:
+          type: string
+        status:
+          type: string
+        tripId:
+          type: integer
+          nullable: true
+        tripMessageId:
+          type: integer
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, type, severity, status, tripId, tripMessageId, createdAt]
+
+    TripChatReportResponse:
+      type: object
+      properties:
+        report:
+          $ref: "#/components/schemas/TripChatReport"
+        idempotentReplay:
+          type: boolean
+      required: [report, idempotentReplay]
+
+    AdminTripChatMessage:
+      type: object
+      properties:
+        id:
+          type: integer
+        tripId:
+          type: integer
+        driverId:
+          type: string
+        senderId:
+          type: string
+          nullable: true
+        senderRole:
+          type: string
+          enum: [passenger, driver]
+        kind:
+          $ref: "#/components/schemas/TripChatMessageKind"
+        body:
+          type: string
+          nullable: true
+        quickReplyCode:
+          type: string
+          nullable: true
+        lat:
+          type: number
+          nullable: true
+        lon:
+          type: number
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        reportIncidentIds:
+          type: array
+          items:
+            type: integer
+          description: chat_report incidents filed on this message.
+      required: [id, tripId, driverId, senderId, senderRole, kind, body, quickReplyCode, lat, lon, createdAt, reportIncidentIds]
+
+    AdminTripChatTranscript:
+      type: object
+      properties:
+        tripId:
+          type: integer
+        passengerId:
+          type: string
+        driverId:
+          type: string
+          nullable: true
+        status:
+          type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminTripChatMessage"
+        reads:
+          type: array
+          items:
+            type: object
+            properties:
+              userId:
+                type: string
+              lastReadId:
+                type: integer
+            required: [userId, lastReadId]
+      required: [tripId, passengerId, driverId, status, messages, reads]
 
     FarePolicy:
       type: object

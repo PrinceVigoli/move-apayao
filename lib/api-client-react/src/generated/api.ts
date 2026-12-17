@@ -23,6 +23,7 @@ import type {
   AccountDeletionListResponse,
   AccountDeletionResponse,
   AdminTerminal,
+  AdminTripChatTranscript,
   AnalyticsSummaryResponse,
   AssignIotVehicle201,
   AssignIotVehicleBody,
@@ -131,6 +132,7 @@ import type {
   ListTrackerAlertsParams,
   ListTransactionsParams,
   ListTransactionsResponse,
+  ListTripMessagesParams,
   ListTripsParams,
   ListTripsResponse,
   ListUsersParams,
@@ -142,6 +144,7 @@ import type {
   LoopRouteDetailResponse,
   LoopVehicleResponse,
   LoopVehiclesResponse,
+  MarkTripChatReadBody,
   MessageResponse,
   MySubscriptionResponse,
   NavigationConflictResponse,
@@ -171,6 +174,7 @@ import type {
   ReviewGisCandidate200,
   ReviewGisCandidateBody,
   RevokeGpsDevice200,
+  SendTripChatMessageBody,
   SessionResponse,
   SessionTokens,
   StartFixedLoopPickupSharing201,
@@ -190,6 +194,11 @@ import type {
   TrackerAlertResponse,
   TrackerListResponse,
   TrackingTicketResponse,
+  TripChatError,
+  TripChatMessageResponse,
+  TripChatMessagesResponse,
+  TripChatReadResponse,
+  TripChatReportResponse,
   TripFarePreviewResponse,
   TripRatingResponse,
   TripResponse,
@@ -4546,6 +4555,491 @@ export const useCreateTripTrackingTicket = <TError = ErrorType<NotFoundResponse>
       > => {
       return useMutation(getCreateTripTrackingTicketMutationOptions(options));
     }
+
+export const getListTripMessagesUrl = (id: number,
+    params?: ListTripMessagesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/trips/${id}/messages?${stringifiedParams}` : `/api/trips/${id}/messages`
+}
+
+/**
+ * Part 26. Ascending by id. `after` returns messages newer than the id
+ * (the client polls this every 15 s while the chat is open), `before`
+ * pages back ("Load earlier"), neither returns the latest page. A
+ * driver sees only the messages of their own assignment; a driver the
+ * trip was rematched away from gets 403. Admins use
+ * `GET /admin/trips/{id}/chat`.
+ * @summary Read a trip's chat (passenger or the assigned driver)
+ */
+export const listTripMessages = async (id: number,
+    params?: ListTripMessagesParams, options?: RequestInit): Promise<TripChatMessagesResponse> => {
+
+  return customFetch<TripChatMessagesResponse>(getListTripMessagesUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListTripMessagesQueryKey = (id: number,
+    params?: ListTripMessagesParams,) => {
+    return [
+    `/api/trips/${id}/messages`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListTripMessagesQueryOptions = <TData = Awaited<ReturnType<typeof listTripMessages>>, TError = ErrorType<BadRequestResponse | TripChatError | NotFoundResponse>>(id: number,
+    params?: ListTripMessagesParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTripMessages>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListTripMessagesQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listTripMessages>>> = ({ signal }) => listTripMessages(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listTripMessages>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListTripMessagesQueryResult = NonNullable<Awaited<ReturnType<typeof listTripMessages>>>
+export type ListTripMessagesQueryError = ErrorType<BadRequestResponse | TripChatError | NotFoundResponse>
+
+
+/**
+ * @summary Read a trip's chat (passenger or the assigned driver)
+ */
+
+export function useListTripMessages<TData = Awaited<ReturnType<typeof listTripMessages>>, TError = ErrorType<BadRequestResponse | TripChatError | NotFoundResponse>>(
+ id: number,
+    params?: ListTripMessagesParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTripMessages>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListTripMessagesQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSendTripMessageUrl = (id: number,) => {
+
+
+
+
+  return `/api/trips/${id}/messages`
+}
+
+/**
+ * Part 26. Allowed while the trip is accepted, arrived or in_progress,
+ * and for 30 minutes after completion; otherwise 409 `CHAT_CLOSED`.
+ * Idempotent by `clientMessageId`: a replay returns the original
+ * message with 200 (even once the chat closed). Text is normalized
+ * (NFC, control characters stripped, newline runs collapsed, trimmed)
+ * and must be 1–500 characters. A quick reply stores the rendered
+ * English text in `body`. `location` (the passenger's share_location)
+ * needs a position inside Apayao. Rate limits: 20 messages a minute
+ * per user per trip (`CHAT_RATE_LIMITED`, `retryAfter` seconds) and
+ * 300 per trip (`CHAT_TRIP_LIMIT`).
+ * @summary Send a chat message
+ */
+export const sendTripMessage = async (id: number,
+    sendTripChatMessageBody: SendTripChatMessageBody, options?: RequestInit): Promise<TripChatMessageResponse> => {
+
+  return customFetch<TripChatMessageResponse>(getSendTripMessageUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(sendTripChatMessageBody)
+  }
+);}
+
+
+
+
+export const getSendTripMessageMutationOptions = <TError = ErrorType<TripChatError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendTripMessage>>, TError,{id: number;data: BodyType<SendTripChatMessageBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendTripMessage>>, TError,{id: number;data: BodyType<SendTripChatMessageBody>}, TContext> => {
+
+const mutationKey = ['sendTripMessage'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendTripMessage>>, {id: number;data: BodyType<SendTripChatMessageBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  sendTripMessage(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendTripMessageMutationResult = NonNullable<Awaited<ReturnType<typeof sendTripMessage>>>
+    export type SendTripMessageMutationBody = BodyType<SendTripChatMessageBody>
+    export type SendTripMessageMutationError = ErrorType<TripChatError | NotFoundResponse>
+
+    /**
+ * @summary Send a chat message
+ */
+export const useSendTripMessage = <TError = ErrorType<TripChatError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendTripMessage>>, TError,{id: number;data: BodyType<SendTripChatMessageBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof sendTripMessage>>,
+        TError,
+        {id: number;data: BodyType<SendTripChatMessageBody>},
+        TContext
+      > => {
+      return useMutation(getSendTripMessageMutationOptions(options));
+    }
+
+export const getMarkTripMessagesReadUrl = (id: number,) => {
+
+
+
+
+  return `/api/trips/${id}/messages/read`
+}
+
+/**
+ * Monotonic: the stored cursor is the greater of the current and the
+ * new value. An id past the newest message the caller can see is
+ * clamped to it. Allowed after the chat closed.
+ * @summary Move the caller's read cursor forward
+ */
+export const markTripMessagesRead = async (id: number,
+    markTripChatReadBody: MarkTripChatReadBody, options?: RequestInit): Promise<TripChatReadResponse> => {
+
+  return customFetch<TripChatReadResponse>(getMarkTripMessagesReadUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(markTripChatReadBody)
+  }
+);}
+
+
+
+
+export const getMarkTripMessagesReadMutationOptions = <TError = ErrorType<BadRequestResponse | TripChatError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof markTripMessagesRead>>, TError,{id: number;data: BodyType<MarkTripChatReadBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof markTripMessagesRead>>, TError,{id: number;data: BodyType<MarkTripChatReadBody>}, TContext> => {
+
+const mutationKey = ['markTripMessagesRead'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof markTripMessagesRead>>, {id: number;data: BodyType<MarkTripChatReadBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  markTripMessagesRead(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type MarkTripMessagesReadMutationResult = NonNullable<Awaited<ReturnType<typeof markTripMessagesRead>>>
+    export type MarkTripMessagesReadMutationBody = BodyType<MarkTripChatReadBody>
+    export type MarkTripMessagesReadMutationError = ErrorType<BadRequestResponse | TripChatError | NotFoundResponse>
+
+    /**
+ * @summary Move the caller's read cursor forward
+ */
+export const useMarkTripMessagesRead = <TError = ErrorType<BadRequestResponse | TripChatError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof markTripMessagesRead>>, TError,{id: number;data: BodyType<MarkTripChatReadBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof markTripMessagesRead>>,
+        TError,
+        {id: number;data: BodyType<MarkTripChatReadBody>},
+        TContext
+      > => {
+      return useMutation(getMarkTripMessagesReadMutationOptions(options));
+    }
+
+export const getReportTripMessageUrl = (id: number,
+    messageId: number,) => {
+
+
+
+
+  return `/api/trips/${id}/messages/${messageId}/report`
+}
+
+/**
+ * Creates a `chat_report` incident (severity medium) linked to the
+ * trip and the message. One per reporter per message: a repeat returns
+ * the existing report with 200. While the report is open the trip's
+ * chat is kept past the 90-day retention.
+ * @summary Report a received chat message
+ */
+export const reportTripMessage = async (id: number,
+    messageId: number, options?: RequestInit): Promise<TripChatReportResponse> => {
+
+  return customFetch<TripChatReportResponse>(getReportTripMessageUrl(id,messageId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getReportTripMessageMutationOptions = <TError = ErrorType<BadRequestResponse | TripChatError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reportTripMessage>>, TError,{id: number;messageId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof reportTripMessage>>, TError,{id: number;messageId: number}, TContext> => {
+
+const mutationKey = ['reportTripMessage'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reportTripMessage>>, {id: number;messageId: number}> = (props) => {
+          const {id,messageId} = props ?? {};
+
+          return  reportTripMessage(id,messageId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReportTripMessageMutationResult = NonNullable<Awaited<ReturnType<typeof reportTripMessage>>>
+
+    export type ReportTripMessageMutationError = ErrorType<BadRequestResponse | TripChatError | NotFoundResponse>
+
+    /**
+ * @summary Report a received chat message
+ */
+export const useReportTripMessage = <TError = ErrorType<BadRequestResponse | TripChatError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reportTripMessage>>, TError,{id: number;messageId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof reportTripMessage>>,
+        TError,
+        {id: number;messageId: number},
+        TContext
+      > => {
+      return useMutation(getReportTripMessageMutationOptions(options));
+    }
+
+export const getCreateTripChatTicketUrl = (id: number,) => {
+
+
+
+
+  return `/api/trips/${id}/chat/ticket`
+}
+
+/**
+ * For `GET /trips/{id}/chat/stream?ticket=<ticket>` (Server-Sent
+ * Events; EventSource can't send headers). The ticket is scoped to this
+ * trip and to chat: a tracking ticket can't open the chat. The stream
+ * subscribes first, then replays messages past `Last-Event-ID` (or
+ * `?after=<id>`); each `message` event's `id:` is the message id.
+ * Events: `message` (a TripChatMessage), `read` ({ lastReadId }, the
+ * other side's cursor), `closed` ({ reason, closesAt }; the chat became
+ * read-only and the stream ends), `ping` (every 25 s). While a stream
+ * is open its user gets no chat pushes for the trip.
+ * @summary Create a short-lived ticket for the trip chat stream
+ */
+export const createTripChatTicket = async (id: number, options?: RequestInit): Promise<TrackingTicketResponse> => {
+
+  return customFetch<TrackingTicketResponse>(getCreateTripChatTicketUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getCreateTripChatTicketMutationOptions = <TError = ErrorType<TripChatError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTripChatTicket>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createTripChatTicket>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['createTripChatTicket'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createTripChatTicket>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  createTripChatTicket(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateTripChatTicketMutationResult = NonNullable<Awaited<ReturnType<typeof createTripChatTicket>>>
+
+    export type CreateTripChatTicketMutationError = ErrorType<TripChatError | NotFoundResponse>
+
+    /**
+ * @summary Create a short-lived ticket for the trip chat stream
+ */
+export const useCreateTripChatTicket = <TError = ErrorType<TripChatError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTripChatTicket>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createTripChatTicket>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getCreateTripChatTicketMutationOptions(options));
+    }
+
+export const getGetAdminTripChatUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/trips/${id}/chat`
+}
+
+/**
+ * Every call writes an audit row `trip_chat.viewed` with the trip id
+ * (that a view happened, not the content). There is no way to send
+ * from here.
+ * @summary Read-only chat transcript for admins (audited)
+ */
+export const getAdminTripChat = async (id: number, options?: RequestInit): Promise<AdminTripChatTranscript> => {
+
+  return customFetch<AdminTripChatTranscript>(getGetAdminTripChatUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminTripChatQueryKey = (id: number,) => {
+    return [
+    `/api/admin/trips/${id}/chat`
+    ] as const;
+    }
+
+
+export const getGetAdminTripChatQueryOptions = <TData = Awaited<ReturnType<typeof getAdminTripChat>>, TError = ErrorType<void | NotFoundResponse>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminTripChat>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminTripChatQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminTripChat>>> = ({ signal }) => getAdminTripChat(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminTripChat>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAdminTripChatQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminTripChat>>>
+export type GetAdminTripChatQueryError = ErrorType<void | NotFoundResponse>
+
+
+/**
+ * @summary Read-only chat transcript for admins (audited)
+ */
+
+export function useGetAdminTripChat<TData = Awaited<ReturnType<typeof getAdminTripChat>>, TError = ErrorType<void | NotFoundResponse>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminTripChat>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAdminTripChatQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getAcceptTripUrl = (id: number,) => {
 
