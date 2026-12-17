@@ -1,4 +1,4 @@
-import React, { useState } from "react"
+import React, { useRef, useState } from "react"
 import { useGetAllTrips, useListTrips } from "@workspace/api-client-react"
 import {
   CANCEL_ACTOR_LABEL,
@@ -32,6 +32,7 @@ import type { Trip } from "@workspace/api-client-react"
 export default function Trips() {
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [chatTripId, setChatTripId] = useState<number | null>(null)
+  const chatOpenerRef = useRef<HTMLElement | null>(null)
 
   const [cancelledBy, setCancelledBy] = useState<string>("all")
   const [reasonFilter, setReasonFilter] = useState<string>("all")
@@ -272,7 +273,10 @@ export default function Trips() {
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => setChatTripId(trip.id)}
+                        onClick={(e) => {
+                          chatOpenerRef.current = e.currentTarget
+                          setChatTripId(trip.id)
+                        }}
                         aria-label={`Open chat transcript for trip ${trip.id}`}
                       >
                         <MessageSquare className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
@@ -289,6 +293,7 @@ export default function Trips() {
       <TripChatDialog
         tripId={chatTripId}
         open={chatTripId !== null}
+        returnFocusRef={chatOpenerRef}
         onOpenChange={(open) => { if (!open) setChatTripId(null) }}
       />
     </div>

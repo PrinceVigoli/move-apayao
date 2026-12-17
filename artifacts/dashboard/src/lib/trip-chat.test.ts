@@ -7,7 +7,7 @@ import {
   describeMessage,
   formatChatTime,
   mapLink,
-  messageAriaLabel,
+  transcriptQueryOptions,
   quickReplyLabel,
   type ChatMessageLike,
 } from "./trip-chat"
@@ -50,7 +50,7 @@ test("each message kind is described", () => {
   assert.deepEqual(describeMessage(msg({})), { type: "text", text: "hello" })
   assert.deepEqual(
     describeMessage(msg({ kind: "quick_reply", senderRole: "driver", quickReplyCode: "arrived", body: "x" })),
-    { type: "quick_reply", label: "I've arrived at the pickup" },
+    { type: "quick_reply", text: "x", label: "I've arrived at the pickup" },
   )
   const loc = describeMessage(msg({ kind: "location", body: null, lat: 18.0123456, lon: 121.1 }))
   assert.deepEqual(loc, {
@@ -87,13 +87,26 @@ test("fetch errors map to the forbidden, not found and generic states", () => {
   assert.equal(chatErrorKind(null), "error")
 })
 
-test("aria label carries sender, time, content and flags", () => {
-  const m = msg({ senderRole: "driver", reportIncidentIds: [7], erasePending: true })
-  const label = messageAriaLabel(m, describeMessage(m))
-  assert.match(label, /^Driver, /)
-  assert.match(label, /hello/)
-  assert.match(label, /reported/)
-  assert.match(label, /retained as evidence/)
+test("a quick reply shows the stored body first, with the label only when it differs", () => {
+  const same = describeMessage(
+    msg({ kind: "quick_reply", senderRole: "driver", quickReplyCode: "on_my_way", body: "I'm on my way" }),
+  )
+  assert.deepEqual(same, { type: "quick_reply", text: "I'm on my way", label: null })
+  const noBody = describeMessage(msg({ kind: "quick_reply", senderRole: "passenger", quickReplyCode: "coming_out", body: null }))
+  assert.deepEqual(noBody, { type: "quick_reply", text: "I'm coming out now", label: null })
   assert.equal(mapLink(1, 2), "https://www.google.com/maps?q=1,2")
   assert.match(ERASE_PENDING_NOTE, /retained as evidence until the report is closed/)
+})
+
+test("transcript query options keep one open to one audit row", () => {
+  assert.equal(transcriptQueryOptions(false).enabled, false)
+  assert.equal(transcriptQueryOptions(true).enabled, true)
+  const o = transcriptQueryOptions(true)
+  assert.equal(o.gcTime, 0)
+  assert.equal(o.retry, false)
+  assert.equal(o.staleTime, Infinity)
+  assert.equal(o.refetchOnWindowFocus, false)
+  assert.equal(o.refetchOnReconnect, false)
+  assert.equal(o.refetchOnMount, false)
+  assert.equal(o.refetchInterval, false)
 })

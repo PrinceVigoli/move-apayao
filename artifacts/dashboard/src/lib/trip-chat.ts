@@ -82,7 +82,7 @@ export type ChatMessageLike = {
 
 export type MessageContent =
   | { type: "text"; text: string }
-  | { type: "quick_reply"; label: string }
+  | { type: "quick_reply"; text: string; label: string | null }
   | { type: "location"; coordinates: string; href: string }
   | { type: "deleted"; text: string }
   | { type: "unavailable"; text: string }
@@ -98,7 +98,12 @@ export function describeMessage(m: ChatMessageLike): MessageContent {
     case "text":
       return { type: "text", text: m.body ?? "" }
     case "quick_reply":
-      return { type: "quick_reply", label: quickReplyLabel(m.senderRole, m.quickReplyCode, m.body) }
+    {
+      // The stored body is what the sender actually sent; the label is only a cross-check.
+      const label = quickReplyLabel(m.senderRole, m.quickReplyCode, null)
+      const text = m.body ?? label
+      return { type: "quick_reply", text, label: label !== text ? label : null }
+    }
     case "location":
       if (m.lat == null || m.lon == null) return { type: "unavailable", text: "Shared location (no coordinates)" }
       return { type: "location", coordinates: formatCoordinates(m.lat, m.lon), href: mapLink(m.lat, m.lon) }
@@ -148,16 +153,20 @@ export const CHAT_ERROR_TEXT: Record<ChatErrorKind, string> = {
   error: "The chat transcript could not be loaded. Try again.",
 }
 
-/** A one-line description for assistive tech and the message list. */
-export function messageAriaLabel(m: ChatMessageLike, content: MessageContent): string {
-  const text =
-    content.type === "text" ? content.text
-    : content.type === "quick_reply" ? `quick reply, ${content.label}`
-    : content.type === "location" ? `shared location ${content.coordinates}`
-    : content.text
-  const flags = [
-    m.reportIncidentIds.length > 0 ? "reported" : null,
-    m.erasePending ? "account deleted, retained as evidence" : null,
-  ].filter(Boolean)
-  return `${ROLE_LABEL[m.senderRole]}, ${formatChatTime(m.createdAt)}: ${text}${flags.length ? ` (${flags.join("; ")})` : ""}`
+/**
+ * Query options that keep one dialog open to one audit row: nothing fetches
+ * until the admin clicks, the cache is dropped on close, and no focus, mount,
+ * reconnect, interval or retry refetch can run. Only Refresh fetches again.
+ */
+export function transcriptQueryOptions(clicked: boolean) {
+  return {
+    enabled: clicked,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchOnMount: false,
+    refetchInterval: false,
+  } as const
 }

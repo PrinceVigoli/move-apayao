@@ -1,4 +1,5 @@
-import { useState } from "react"
+import type React from "react"
+import { useRef, useState } from "react"
 import { useGetAdminTripChat, getGetAdminTripChatQueryKey } from "@workspace/api-client-react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
@@ -13,7 +14,7 @@ import {
   chatErrorKind,
   describeMessage,
   formatChatTime,
-  messageAriaLabel,
+  transcriptQueryOptions,
 } from "@/lib/trip-chat"
 
 /**
@@ -27,15 +28,7 @@ function TranscriptBody({ tripId }: { tripId: number }) {
   const { data, error, isLoading, isFetching, refetch } = useGetAdminTripChat(tripId, {
     query: {
       queryKey: getGetAdminTripChatQueryKey(tripId),
-      enabled: requested,
-      staleTime: Infinity,
-      // Drop the cached transcript when the dialog closes, so each open fetches (and audits) once.
-      gcTime: 0,
-      refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
-      refetchOnMount: false,
-      refetchInterval: false,
-      retry: false,
+      ...transcriptQueryOptions(requested),
     },
   })
 
@@ -102,7 +95,7 @@ function TranscriptBody({ tripId }: { tripId: number }) {
       {items.length === 0 ? (
         <p className="rounded-md border p-4 text-sm text-muted-foreground">No chat messages on this trip.</p>
       ) : (
-        <ol aria-label={`Chat transcript for trip ${tripId}`} className="max-h-[55vh] space-y-2 overflow-y-auto pr-1">
+        <ol tabIndex={0} aria-label={`Chat transcript for trip ${tripId}`} className="max-h-[55vh] space-y-2 overflow-y-auto pr-1">
           {items.map((item) => {
             if (item.type === "divider") {
               return (
@@ -122,7 +115,6 @@ function TranscriptBody({ tripId }: { tripId: number }) {
             return (
               <li
                 key={item.key}
-                aria-label={messageAriaLabel(m, content)}
                 className={`rounded-md border p-3 text-sm ${
                   reported ? "border-destructive bg-destructive/5" : m.senderRole === "driver" ? "bg-muted/40" : ""
                 }`}
@@ -142,7 +134,10 @@ function TranscriptBody({ tripId }: { tripId: number }) {
                 ) : content.type === "quick_reply" ? (
                   <p>
                     <Badge variant="outline" className="mr-2">Quick reply</Badge>
-                    {content.label}
+                    {content.text}
+                    {content.label ? (
+                      <span className="ml-2 text-xs text-muted-foreground">(standard: {content.label})</span>
+                    ) : null}
                   </p>
                 ) : content.type === "location" ? (
                   <p className="flex items-center gap-1.5">
@@ -176,19 +171,36 @@ export function TripChatDialog({
   tripId,
   open,
   onOpenChange,
+  returnFocusRef,
 }: {
   tripId: number | null
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** The Chat button that opened the dialog; focused again on close. */
+  returnFocusRef?: React.RefObject<HTMLElement | null>
 }) {
+  // Keep the last id while the close animation runs, so the title never reads "Trip #null".
+  const lastId = useRef<number | null>(tripId)
+  if (tripId !== null) lastId.current = tripId
+  const shownId = lastId.current
   return (
     <Dialog open={open && tripId !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent
+        className="max-w-2xl"
+        onCloseAutoFocus={(event) => {
+          // There is no DialogTrigger, so Radix has nowhere to return focus.
+          const target = returnFocusRef?.current
+          if (target) {
+            event.preventDefault()
+            target.focus()
+          }
+        }}
+      >
         <DialogHeader>
-          <DialogTitle>Trip #{tripId} chat transcript</DialogTitle>
+          <DialogTitle>Trip #{shownId} chat transcript</DialogTitle>
           <DialogDescription>Read-only. Times are shown in Manila time.</DialogDescription>
         </DialogHeader>
-        {tripId !== null ? <TranscriptBody key={tripId} tripId={tripId} /> : null}
+        {shownId !== null ? <TranscriptBody key={shownId} tripId={shownId} /> : null}
       </DialogContent>
     </Dialog>
   )
