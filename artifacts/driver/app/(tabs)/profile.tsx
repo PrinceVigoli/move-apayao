@@ -19,6 +19,8 @@ import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { useRouter } from "expo-router";
 import { openSupportEmail } from "@/lib/legal";
 import { OfflineMapSetupSheet, useOfflineMapPrompt } from "@/components/OfflineMapSetupSheet";
+import { APP_VARIANT } from "@/lib/app-variant";
+import { NAV_VOICE_ENGINE_AVAILABLE, useNavVoiceSettings } from "@/lib/nav-voice";
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
@@ -27,6 +29,10 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { isOnline, goOffline } = useDriverStatus();
   const offlineMap = useOfflineMapPrompt({ autoShow: false });
+  const navVoice = useNavVoiceSettings();
+  // Part 25: "Navigation voice: English / Filipino". Shown once the build has
+  // a speech engine (see lib/nav-voice.ts); Filipino only with a device voice.
+  const showNavVoice = APP_VARIANT === "trike" && NAV_VOICE_ENGINE_AVAILABLE;
 
   const { data, isLoading } = useGetProfile({
     query: { queryKey: ["profile"] },
@@ -177,6 +183,46 @@ export default function ProfileScreen() {
           />
         </Card>
 
+        {showNavVoice && (
+          <>
+            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
+              Navigation voice
+            </Text>
+            <View accessibilityRole="radiogroup" style={styles.voiceRow}>
+              {(
+                [
+                  { code: "en", label: "English", enabled: true },
+                  { code: "fil", label: "Filipino", enabled: navVoice.filipinoAvailable },
+                ] as const
+              ).map((o) => {
+                const selected = navVoice.language === o.code;
+                return (
+                  <Pressable
+                    key={o.code}
+                    onPress={() => navVoice.setLanguage(o.code)}
+                    disabled={!o.enabled}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected, disabled: !o.enabled }}
+                    accessibilityLabel={`Navigation voice: ${o.label}`}
+                    accessibilityHint={o.enabled ? undefined : "This phone has no Filipino voice installed"}
+                    style={[
+                      styles.voiceOption,
+                      {
+                        borderColor: selected ? colors.accent : colors.border,
+                        opacity: o.enabled ? 1 : 0.5,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.manageText, { color: colors.foreground }]}>
+                      {o.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </>
+        )}
+
         <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
           Legal & support
         </Text>
@@ -320,6 +366,16 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   manageText: { flex: 1, fontSize: 14, fontFamily: "Inter_600SemiBold" },
+  voiceRow: { flexDirection: "row", gap: 10, marginBottom: 20 },
+  voiceOption: {
+    flex: 1,
+    minHeight: 48,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   legalCard: { padding: 0, marginBottom: 20 },
   legalRow: {
     minHeight: 52,

@@ -28,6 +28,7 @@ import { FixedLoopLiveProvider } from "@/hooks/useFixedLoopLive";
 import { DriverStatusProvider } from "@/contexts/DriverStatusContext";
 import { useColors } from "@/hooks/useColors";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
+import { useResumeNavigation } from "@/hooks/useResumeNavigation";
 // Registering the background location task must happen at module load, before
 // any call to start location updates. Importing for side effects only.
 import "@/lib/location-task";
@@ -80,7 +81,7 @@ function useAuthGuard() {
 }
 
 function RootLayoutNav() {
-  const { isLoading, isAuthenticated, signOut } = useAuth();
+  const { isLoading, isAuthenticated, signOut, user } = useAuth();
   const colors = useColors();
   const segments = useSegments();
   const inAuthGroup = segments[0] === "(auth)";
@@ -93,6 +94,12 @@ function RootLayoutNav() {
   }, [isAuthenticated]);
   useAuthGuard();
   usePushNotifications(isAuthenticated);
+  // Trike: back to the navigation screen after a cold start (Part 25), once
+  // the normal screens are showing (no full-screen gate).
+  useResumeNavigation(
+    !isLoading && isAuthenticated && gate.decided && !(gate.gate && !gate.deferred),
+    user?.id,
+  );
   const bannerStatus = useOfflineBannerStatus();
   // Only on normal app screens: a full-screen gate returns before this is
   // rendered (the re-consent gate shows its own), and the auth screens show
@@ -148,6 +155,7 @@ function RootLayoutNav() {
       <Stack.Screen name="(auth)" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="trip/[id]" options={{ headerShown: false }} />
+      <Stack.Screen name="trip/[id]/navigate" options={{ headerShown: false, gestureEnabled: false }} />
       <Stack.Screen name="legal/[doc]" options={{ headerShown: false, presentation: "card" }} />
       <Stack.Screen name="account" options={{ headerShown: false }} />
     </Stack>

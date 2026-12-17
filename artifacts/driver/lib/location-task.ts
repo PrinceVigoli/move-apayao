@@ -12,6 +12,7 @@ import {
   type LocationCadence,
   type LocationMode,
 } from "@/lib/location-mode";
+import { navigationNotice, type NavLeg } from "@/lib/navigation";
 
 /**
  * Background location task for the driver app.
@@ -112,6 +113,10 @@ export type { LocationCadence } from "@/lib/location-mode";
 let cadence: LocationCadence = "run";
 let precise = false;
 let startedMode: LocationMode | null = null;
+// Part 25: while the navigation screen is open, the foreground-service
+// notification reads "MOVE: Navigating to pickup — tap to return".
+let navigationLeg: NavLeg | null = null;
+let startedNavigationLeg: NavLeg | null = null;
 // When this JS runtime last received a fix from the task (for the
 // stationary keepalive in DriverStatusContext).
 let lastTaskFixAtMs: number | null = null;
@@ -137,7 +142,8 @@ function applyMode(): Promise<void> {
   return serialised(async () => {
     const running = await Location.hasStartedLocationUpdatesAsync(BACKGROUND_LOCATION_TASK).catch(() => false);
     const desired = locationModeFor({ cadence, precise });
-    if (!needsLocationRestart({ running, startedMode, desired })) return;
+    const noticeChanged = running && startedNavigationLeg !== navigationLeg;
+    if (!needsLocationRestart({ running, startedMode, desired }) && !noticeChanged) return;
     await Location.stopLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
     startedMode = null;
     try {
@@ -172,6 +178,16 @@ export function setPreciseLocation(next: boolean): Promise<void> {
 }
 
 /**
+ * Sets the leg the navigation screen is guiding (null when it closes), so
+ * the foreground-service notification says "Navigating to …". Restarts
+ * updates only if they are already running; never starts them (rule 15).
+ */
+export function setNavigationNotice(leg: NavLeg | null): Promise<void> {
+  navigationLeg = leg;
+  return applyMode();
+}
+
+/**
  * Starts background location updates. Safe to call when already started.
  */
 export function startBackgroundLocation(): Promise<void> {
@@ -187,6 +203,13 @@ export function startBackgroundLocation(): Promise<void> {
 async function startUpdates(): Promise<void> {
   const mode = locationModeFor({ cadence, precise });
   const options = locationOptionsFor(mode);
+  const leg = navigationLeg;
+  const notice = leg
+    ? navigationNotice(leg)
+    : {
+        title: "MOVE Apayao Driver — Online",
+        body: "Sharing your location so passengers can find you.",
+      };
   await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK, {
     accuracy:
       options.accuracy === "bestForNavigation"
@@ -199,9 +222,11 @@ async function startUpdates(): Promise<void> {
     distanceInterval: options.distanceInterval,
     pausesUpdatesAutomatically: false,
     // Android: a persistent notification is REQUIRED for background location.
+    // Tapping it opens the app (navigation-resume.ts returns to the
+    // navigation screen after a cold start).
     foregroundService: {
-      notificationTitle: "MOVE Apayao Driver — Online",
-      notificationBody: "Sharing your location so passengers can find you.",
+      notificationTitle: notice.title,
+      notificationBody: notice.body,
       notificationColor: "#2563eb",
     },
     // iOS: show the blue bar so the driver knows location is active.
@@ -209,6 +234,7 @@ async function startUpdates(): Promise<void> {
     activityType: Location.ActivityType.AutomotiveNavigation,
   });
   startedMode = mode;
+  startedNavigationLeg = leg;
 }
 
 /**

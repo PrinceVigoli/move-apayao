@@ -41,6 +41,8 @@ import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
 import { uuidV4 } from "@/lib/trike-home";
+import { APP_VARIANT } from "@/lib/app-variant";
+import { openExternalNavigation } from "@/lib/external-maps";
 import {
   CANCEL_DETAILS_MAX,
   DRIVER_CANCEL_REASONS,
@@ -57,19 +59,9 @@ import {
 
 const OFFLINE_NOTICE = "You're offline. Go online when you're ready.";
 
-function navigateTo(lat: number, lon: number, label: string) {
-  const q = encodeURIComponent(label);
-  const url = Platform.select({
-    ios: `maps://?daddr=${lat},${lon}&q=${q}`,
-    android: `google.navigation:q=${lat},${lon}`,
-    default: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`,
-  });
-  Linking.openURL(url as string).catch(() =>
-    Linking.openURL(
-      `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`,
-    ),
-  );
-}
+// The Trike app navigates in-app (Part 25); Google Maps stays only as the
+// navigation screen's fallback. The E-Jeep build keeps the hand-off.
+const IN_APP_NAVIGATION = APP_VARIANT === "trike";
 
 const PASSENGER_RATING_TAGS = ["Ready at pickup", "Polite", "Clear directions", "Late pickup", "Unsafe behavior"];
 
@@ -163,6 +155,31 @@ export default function DriverTripScreen() {
     queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
     queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
   };
+
+  // One navigation screen per tap (rule 7): a double tap must not push two.
+  const navOpenedAt = useRef(0);
+  const openNavigation = () => {
+    const now = Date.now();
+    if (now - navOpenedAt.current < 1500) return;
+    navOpenedAt.current = now;
+    router.push(`/trip/${tripId}/navigate` as never);
+  };
+
+  // A trip completed from the navigation screen's drop-off nudge comes back
+  // here: ask for the passenger rating as the Complete button below does.
+  const prevSessionStatus = useRef<string | undefined>(undefined);
+  const ratePrompted = useRef(false);
+  useEffect(() => {
+    if (
+      prevSessionStatus.current === "in_progress" &&
+      sessionStatus === "completed" &&
+      !ratePrompted.current
+    ) {
+      ratePrompted.current = true;
+      setRateVisible(true);
+    }
+    prevSessionStatus.current = sessionStatus;
+  }, [sessionStatus]);
 
   const openCancel = () => {
     if (!canCancel) return;
@@ -362,6 +379,7 @@ export default function DriverTripScreen() {
               {
                 onSuccess: () => {
                   invalidate();
+                  ratePrompted.current = true;
                   Alert.alert(
                     "Trip completed",
                     "The expected cash fare was recorded. Follow the pilot cash-handling procedure.",
@@ -515,17 +533,21 @@ export default function DriverTripScreen() {
                 {trip.pickupAddress || "Pickup point"}
               </Text>
             </View>
-            <Pressable
-              onPress={() =>
-                navigateTo(trip.pickupLat, trip.pickupLon, "Pickup")
-              }
-              style={[
-                styles.navBtn,
-                { backgroundColor: colors.primary + "18" },
-              ]}
-            >
-              <Feather name="navigation-2" size={16} color={colors.primary} />
-            </Pressable>
+            {!IN_APP_NAVIGATION && (
+              <Pressable
+                onPress={() =>
+                  openExternalNavigation(trip.pickupLat, trip.pickupLon, "Pickup")
+                }
+                accessibilityRole="button"
+                accessibilityLabel="Directions to the pickup in Google Maps"
+                style={[
+                  styles.navBtn,
+                  { backgroundColor: colors.primary + "18" },
+                ]}
+              >
+                <Feather name="navigation-2" size={16} color={colors.primary} />
+              </Pressable>
+            )}
           </View>
 
           <View style={[styles.divider, { backgroundColor: colors.border }]} />
@@ -542,21 +564,25 @@ export default function DriverTripScreen() {
                 {trip.dropoffAddress || "Destination"}
               </Text>
             </View>
-            <Pressable
-              onPress={() =>
-                navigateTo(trip.dropoffLat, trip.dropoffLon, "Dropoff")
-              }
-              style={[
-                styles.navBtn,
-                { backgroundColor: colors.destructive + "18" },
-              ]}
-            >
-              <Feather
-                name="navigation-2"
-                size={16}
-                color={colors.destructive}
-              />
-            </Pressable>
+            {!IN_APP_NAVIGATION && (
+              <Pressable
+                onPress={() =>
+                  openExternalNavigation(trip.dropoffLat, trip.dropoffLon, "Dropoff")
+                }
+                accessibilityRole="button"
+                accessibilityLabel="Directions to the drop-off in Google Maps"
+                style={[
+                  styles.navBtn,
+                  { backgroundColor: colors.destructive + "18" },
+                ]}
+              >
+                <Feather
+                  name="navigation-2"
+                  size={16}
+                  color={colors.destructive}
+                />
+              </Pressable>
+            )}
           </View>
         </Card>
 
@@ -675,6 +701,16 @@ export default function DriverTripScreen() {
                   </Pressable>
                 )}
             </View>
+            {IN_APP_NAVIGATION &&
+              (sessionStatus === "accepted" || sessionStatus === "in_progress") && (
+                <Button
+                  title={sessionStatus === "accepted" ? "Navigate to pickup" : "Navigate to drop-off"}
+                  onPress={openNavigation}
+                  icon={<Feather name="navigation" size={17} color={colors.accentForeground} />}
+                  accessibilityHint="Opens turn-by-turn directions in MOVE"
+                  style={{ marginTop: 14 }}
+                />
+              )}
             {isAccepted && (
               <Button
                 title="I've arrived at pickup"
