@@ -10,10 +10,12 @@ import { showWellnessProfileRow, wellnessRowStatus } from "@/lib/wellness-view";
 
 /**
  * Profile → "Driver wellness" (Part 13, Task 31). E-Jeep build only, for an
- * e-jeep driver, and only while the superadmin's switch is on. The status
- * is fetched each app session and never saved to disk (rule 16; denied in
- * lib/query-persist-rules.ts), so a hidden or stale row is never shown from
- * a restored cache.
+ * e-jeep driver, shown while the superadmin's switch is on, and also while
+ * it is off if the driver has consent, a linked watch or a pending code
+ * (controller ruling, review I1), with the status "Paused", so "Turn off and
+ * delete" stays reachable. The status is fetched each app session and never
+ * saved to disk (rule 16; denied in lib/query-persist-rules.ts), so the row
+ * is never decided from a restored cache.
  */
 export function WellnessProfileRow({ serviceClass }: { serviceClass: string | null | undefined }) {
   // APP_VARIANT is fixed per build, so this never changes hook order.

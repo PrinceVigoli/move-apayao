@@ -183,7 +183,7 @@ export default function ProfileScreen() {
             color={colors.mutedForeground}
           />
         </Pressable>
-        {/* Part 13: E-Jeep build, e-jeep driver, switch on (renders nothing otherwise). */}
+        {/* Part 13: E-Jeep build, e-jeep driver; switch on, or off with the driver's data ("Paused"). Renders nothing otherwise. */}
         <WellnessProfileRow
           serviceClass={user?.role === "driver" ? dp?.serviceClass : undefined}
         />

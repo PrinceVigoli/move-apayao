@@ -108,25 +108,71 @@ export function wellnessScreenState(w: MyWellnessLike, bundledVersion = WELLNESS
 
 /** Poll every 5 s while the watch is collecting its token (contract: pollIntervalSeconds 5). */
 export const WELLNESS_PENDING_POLL_MS = 5_000;
+/** Consecutive failed attempts after which polling stops until the driver taps "Try again" (M1). */
+export const WELLNESS_POLL_MAX_FAILURES = 3;
 
-export function wellnessRefetchInterval(w: MyWellnessLike | undefined): number | false {
+/**
+ * The status query's refetch interval. Polls only while a code waits for the
+ * watch, and stops once the last fetch failed (its retries included) or
+ * after WELLNESS_POLL_MAX_FAILURES failures in a row: a failed refetch keeps
+ * the old `pairingPending: true`, which would otherwise poll forever.
+ */
+export function wellnessRefetchInterval(
+  w: MyWellnessLike | undefined,
+  fetchState: { status?: string; failureCount?: number } = {},
+): number | false {
   if (!w || !w.enabled) return false;
+  if (fetchState.status === "error") return false;
+  if ((fetchState.failureCount ?? 0) >= WELLNESS_POLL_MAX_FAILURES) return false;
   return w.pairingPending ? WELLNESS_PENDING_POLL_MS : false;
 }
 
-/** The Profile row: E-Jeep build, an e-jeep driver, and the switch on (Part 13). */
+/** The driver has something stored: consent, a linked watch or a pending code. */
+export function hasWellnessData(w: MyWellnessLike): boolean {
+  return w.consent.consented || w.linked || w.pairingPending;
+}
+
+/**
+ * The Profile row (Part 13 + controller ruling I1): E-Jeep build, an e-jeep
+ * driver, status fetched this session, and either the switch is on or the
+ * driver has data, so "Turn off and delete" stays reachable while the
+ * switch is off.
+ */
 export function showWellnessProfileRow(input: {
   appVariant: string;
   serviceClass: string | null | undefined;
-  wellness: { enabled: boolean } | undefined;
+  wellness: MyWellnessLike | undefined;
 }): boolean {
-  return input.appVariant === "ejeep" && input.serviceClass === "ejeep" && input.wellness?.enabled === true;
+  const w = input.wellness;
+  if (input.appVariant !== "ejeep" || input.serviceClass !== "ejeep" || !w) return false;
+  return w.enabled || hasWellnessData(w);
 }
 
-/** The Profile row's status text. */
+/** What happened to a code that was waiting for the watch (M2). */
+export type PairingOutcome = "linked" | "expired" | null;
+
+/**
+ * Compares the previous status with the new one: a pending code that is
+ * gone either linked a watch (a new `linkedAt`) or expired (codes last 10
+ * minutes; the server drops `pairingPending` at expiry).
+ */
+export function pairingOutcome(
+  prev: { pairingPending: boolean; linkedAt: string | null } | null,
+  next: { pairingPending: boolean; linked: boolean; linkedAt: string | null },
+): PairingOutcome {
+  if (!prev || !prev.pairingPending || next.pairingPending) return null;
+  if (next.linked && next.linkedAt !== prev.linkedAt) return "linked";
+  return "expired";
+}
+
+export const PAIRING_EXPIRED_MESSAGE = "The code expired. Get a new code on your watch.";
+
+/** The Profile row's status text. "Paused": the switch is off (the driver's data is kept). */
 export function wellnessRowStatus(w: MyWellnessLike): string {
   const s = wellnessScreenState(w);
   switch (s.kind) {
+    case "off":
+      return "Paused";
     case "linked":
       return "Sharing";
     case "waiting":
@@ -191,9 +237,17 @@ export interface WellnessErrorView {
   refetch: boolean;
 }
 
-/** Shown when the switch is off (409 WELLNESS_DISABLED and `enabled: false`). */
+/** Shown when the switch is off (409 WELLNESS_DISABLED and `enabled: false`) to a driver with consent or a watch. */
 export const WELLNESS_OFF_MESSAGE =
   "MOVE Apayao has paused driver wellness for everyone. Nothing is being collected. Your choice and your watch link are kept, so sharing picks up again if it is turned back on.";
+
+/** The same, for a driver who never turned sharing on (M4). */
+export const WELLNESS_OFF_MESSAGE_NO_DATA =
+  "MOVE Apayao has paused driver wellness for everyone. Nothing is being collected. You can turn sharing on once it is available again.";
+
+export function wellnessOffMessage(hasData: boolean): string {
+  return hasData ? WELLNESS_OFF_MESSAGE : WELLNESS_OFF_MESSAGE_NO_DATA;
+}
 
 function errorStatus(error: unknown): number | undefined {
   const s = (error as { status?: unknown } | null)?.status;
@@ -223,7 +277,9 @@ export function wellnessErrorView(error: unknown, action: WellnessAction): Welln
   const status = errorStatus(error);
   switch (code) {
     case "WELLNESS_DISABLED":
-      return { title: "Driver wellness is paused", message: WELLNESS_OFF_MESSAGE, refetch: true };
+      // Consent is refused only to drivers without a current consent; link
+      // needs one, so a link attempt means the driver has data.
+      return { title: "Driver wellness is paused", message: wellnessOffMessage(action !== "consent"), refetch: true };
     case "WELLNESS_CONSENT_OUTDATED":
       return {
         title: "The wellness note has changed",
@@ -262,11 +318,6 @@ export const WELLNESS_DELETED_ITEMS: readonly string[] = [
   "Your agreement to share",
 ];
 
-/** True when the withdraw answer confirms nothing is left (the server's view after DELETE). */
-export function withdrawConfirmed(w: MyWellnessLike): boolean {
-  return !w.consent.consented && !w.linked && !w.pairingPending && w.summaries.length === 0;
-}
-
 // --- Last 24 hours ----------------------------------------------------------------
 
 const MANILA_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -291,17 +342,36 @@ export interface WellnessHourRow {
   a11yLabel: string;
 }
 
+const DAY_MS = 24 * HOUR_MS;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** Manila day number (days since epoch) of an instant. */
+function manilaDay(ms: number): number {
+  return Math.floor((ms + MANILA_OFFSET_MS) / DAY_MS);
+}
+
+/** "" for today, "Yesterday ", or "Dec 14 " for older hours (M5: a 24 h list covers the current hour twice). */
+function dayPrefix(hourStartMs: number, nowMs: number): string {
+  const diff = manilaDay(nowMs) - manilaDay(hourStartMs);
+  if (diff <= 0) return "";
+  if (diff === 1) return "Yesterday ";
+  const d = new Date(hourStartMs + MANILA_OFFSET_MS);
+  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()} `;
+}
+
 /**
- * The last 24 h grouped by Manila clock hour of each window's end, newest
- * hour first: at most 24 rows instead of ~288 five-minute summaries. The
- * hour's average is weighted by each summary's readings.
+ * The last 24 h grouped by Manila clock hour, newest hour first: at most 25
+ * rows instead of ~288 five-minute summaries. A summary belongs to the hour
+ * of its last reading (`windowEnd - 1 ms`), so a 09:55–10:00 window is in
+ * "9 AM – 10 AM" (M6). Hours before today (Manila) carry "Yesterday" or the
+ * date (M5). The hour's average is weighted by each summary's readings.
  */
-export function wellnessHourRows(summaries: readonly WellnessSummaryLike[]): WellnessHourRow[] {
+export function wellnessHourRows(summaries: readonly WellnessSummaryLike[], nowMs: number = Date.now()): WellnessHourRow[] {
   const groups = new Map<number, WellnessSummaryLike[]>();
   for (const s of summaries) {
     const end = Date.parse(s.windowEnd);
     if (!Number.isFinite(end)) continue;
-    const local = end + MANILA_OFFSET_MS;
+    const local = end - 1 + MANILA_OFFSET_MS;
     const key = local - (((local % HOUR_MS) + HOUR_MS) % HOUR_MS) - MANILA_OFFSET_MS;
     const list = groups.get(key);
     if (list) list.push(s);
@@ -316,7 +386,7 @@ export function wellnessHourRows(summaries: readonly WellnessSummaryLike[]): Wel
       const maxBpm = Math.round(Math.max(...list.map((s) => s.maxBpm)));
       const avgBpm = Math.round(avg);
       const startHour = new Date(key + MANILA_OFFSET_MS).getUTCHours();
-      const label = `${hourLabel(startHour)} – ${hourLabel(startHour + 1)}`;
+      const label = `${dayPrefix(key, nowMs)}${hourLabel(startHour)} – ${hourLabel(startHour + 1)}`;
       const n = list.length;
       return {
         key,

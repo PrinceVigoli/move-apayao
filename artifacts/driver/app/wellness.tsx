@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -32,16 +32,18 @@ import { APP_VARIANT } from "@/lib/app-variant";
 import { isWrongAppError } from "@/lib/wrong-app";
 import {
   PAIRING_CODE_LENGTH,
+  PAIRING_EXPIRED_MESSAGE,
   WELLNESS_CONSENT_NOTE,
   WELLNESS_DELETED_ITEMS,
-  WELLNESS_OFF_MESSAGE,
   formatPairingCode,
   isCompletePairingCode,
   lastSummaryAgo,
   normalisePairingCodeInput,
   pairingCodeA11yLabel,
   pairingCodeProblem,
+  pairingOutcome,
   wellnessErrorView,
+  wellnessOffMessage,
   wellnessHourRows,
   wellnessRefetchInterval,
   wellnessScreenState,
@@ -107,26 +109,52 @@ function WellnessBody({ bottomInset }: { bottomInset: number }) {
       queryKey,
       enabled: isAuthenticated,
       retry: (count, err) => !isWrongAppError(err) && count < 2,
-      refetchInterval: (q) => wellnessRefetchInterval(q.state.data as MyWellness | undefined),
+      // M1: stops after a failed fetch (3 attempts with the retries);
+      // "Try again" below resumes it.
+      refetchInterval: (q) =>
+        wellnessRefetchInterval(q.state.data as MyWellness | undefined, {
+          status: q.state.status,
+          failureCount: q.state.fetchFailureCount,
+        }),
     },
   });
   const wellness = useSessionData(query, isAuthenticated);
 
-  const consent = useGiveWellnessConsent();
-  const link = useLinkWellnessWatch();
-  const withdraw = useWithdrawWellness();
+  // M3: cache update and invalidation at the hook level (mutation options
+  // live on the mutation), so they still run if this screen closes before
+  // the answer arrives, and the Profile row (same query key) follows.
+  const sync = {
+    onSuccess: (next: MyWellness) => {
+      queryClient.setQueryData(queryKey, next);
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey }),
+  };
+  const consent = useGiveWellnessConsent({ mutation: sync });
+  const link = useLinkWellnessWatch({ mutation: sync });
+  const withdraw = useWithdrawWellness({ mutation: sync });
 
   const [code, setCode] = useState("");
   const [codeError, setCodeError] = useState<string | null>(null);
   const [deleted, setDeleted] = useState(false);
+  // I2: the code form in the linked state ("Link a different watch").
+  const [relinking, setRelinking] = useState(false);
+  // M2: a code that was waiting for the watch and then disappeared.
+  const [expired, setExpired] = useState(false);
+  const lastPairing = useRef<{ pairingPending: boolean; linkedAt: string | null } | null>(null);
+  useEffect(() => {
+    if (!wellness) return;
+    // A withdrawal also clears the pending code: that is not an expiry.
+    const outcome = wellness.consent.consented ? pairingOutcome(lastPairing.current, wellness) : null;
+    if (outcome === "expired") setExpired(true);
+    if (outcome === "linked") setExpired(false);
+    lastPairing.current = { pairingPending: wellness.pairingPending, linkedAt: wellness.linkedAt };
+  }, [wellness]);
+  // M10: one confirm dialog at a time.
+  const confirmOpen = useRef(false);
   // Rule 7: one request per action key, even if two taps land before the
   // button re-renders as busy.
   const inFlight = useRef<WellnessAction | null>(null);
   const busy = consent.isPending || link.isPending || withdraw.isPending;
-
-  const accept = (next: MyWellness) => {
-    queryClient.setQueryData(queryKey, next);
-  };
 
   const fail = (error: unknown, action: WellnessAction) => {
     if (isWrongAppError(error)) {
@@ -155,7 +183,7 @@ function WellnessBody({ bottomInset }: { bottomInset: number }) {
     run("consent", (done) =>
       consent.mutate(
         { data: { consentVersion } },
-        { onSuccess: accept, onError: (e) => fail(e, "consent"), onSettled: done },
+        { onError: (e) => fail(e, "consent"), onSettled: done },
       ),
     );
   };
@@ -167,13 +195,14 @@ function WellnessBody({ bottomInset }: { bottomInset: number }) {
       return;
     }
     setCodeError(null);
+    setExpired(false);
     run("link", (done) =>
       link.mutate(
         { data: { code } },
         {
-          onSuccess: (next) => {
+          onSuccess: () => {
             setCode("");
-            accept(next);
+            setRelinking(false);
           },
           onError: (e) => fail(e, "link"),
           onSettled: done,
@@ -183,32 +212,152 @@ function WellnessBody({ bottomInset }: { bottomInset: number }) {
   };
 
   const confirmWithdraw = () => {
-    if (busy || inFlight.current) return;
+    if (busy || inFlight.current || confirmOpen.current) return;
+    confirmOpen.current = true;
     Alert.alert(
       "Turn off and delete?",
       "Sharing stops now. Your heart-rate summaries are deleted, your watch is disconnected and your agreement is withdrawn. This can't be undone.",
       [
-        { text: "Keep sharing", style: "cancel" },
+        {
+          text: "Keep sharing",
+          style: "cancel",
+          onPress: () => {
+            confirmOpen.current = false;
+          },
+        },
         {
           text: "Turn off and delete",
           style: "destructive",
-          onPress: () =>
+          onPress: () => {
+            confirmOpen.current = false;
             run("withdraw", (done) =>
               withdraw.mutate(undefined, {
-                onSuccess: (next) => {
+                onSuccess: () => {
                   setCode("");
                   setCodeError(null);
-                  accept(next);
+                  setRelinking(false);
+                  setExpired(false);
                   setDeleted(true);
                 },
                 onError: (e) => fail(e, "withdraw"),
                 onSettled: done,
               }),
-            ),
+            );
+          },
         },
       ],
+      {
+        cancelable: true,
+        onDismiss: () => {
+          confirmOpen.current = false;
+        },
+      },
     );
   };
+
+  // The steps, code input and "Link watch" (link state, and I2 re-link).
+  const codeForm = (relink: boolean) => {
+    const complete = isCompletePairingCode(code);
+    return (
+      <>
+        {[
+          "Install MOVE Wellness on your watch.",
+          "Open MOVE Wellness on the watch. It shows a 6-character code.",
+          "Type the code shown on the watch here.",
+        ].map((step, i) => (
+          <View key={step} style={styles.step} accessible accessibilityLabel={`Step ${i + 1}: ${step}`}>
+            <Text style={[styles.stepNum, { color: colors.primaryStrong }]}>{i + 1}.</Text>
+            <Text style={[styles.p, styles.stepText, { color: colors.foreground }]}>{step}</Text>
+          </View>
+        ))}
+        {expired && (
+          <Text style={[styles.p, { color: colors.foreground }]} accessibilityLiveRegion="polite">
+            {PAIRING_EXPIRED_MESSAGE}
+          </Text>
+        )}
+        <Text style={[styles.inputLabel, { color: colors.foreground }]} nativeID="wellness-code-label">
+          Code from your watch
+        </Text>
+        <TextInput
+          value={code}
+          onChangeText={(t) => {
+            setCode(normalisePairingCodeInput(t));
+            if (codeError) setCodeError(null);
+          }}
+          autoCapitalize="characters"
+          autoCorrect={false}
+          autoComplete="off"
+          spellCheck={false}
+          importantForAutofill="no"
+          keyboardType="default"
+          returnKeyType="done"
+          onSubmitEditing={submitCode}
+          maxLength={PAIRING_CODE_LENGTH + 4}
+          placeholder="ABC 234"
+          placeholderTextColor={colors.mutedForeground}
+          editable={!link.isPending}
+          accessibilityLabel="Code from your watch"
+          accessibilityLabelledBy="wellness-code-label"
+          accessibilityHint={`Type the ${PAIRING_CODE_LENGTH} letters and numbers shown on your watch`}
+          style={[
+            styles.input,
+            {
+              color: colors.foreground,
+              borderColor: codeError ? colors.destructive : colors.input,
+              backgroundColor: colors.card,
+            },
+          ]}
+        />
+        {code.length > 0 && (
+          <Text
+            style={[styles.small, { color: colors.mutedForeground }]}
+            accessibilityLabel={`You typed ${pairingCodeA11yLabel(code)}`}
+          >
+            {formatPairingCode(code)} ({code.length} of {PAIRING_CODE_LENGTH})
+          </Text>
+        )}
+        {codeError && (
+          <Text
+            style={[styles.error, { color: colors.destructive }]}
+            accessibilityLiveRegion="assertive"
+            accessibilityRole="alert"
+          >
+            {codeError}
+          </Text>
+        )}
+        <Button
+          title={relink ? "Link this watch instead" : "Link watch"}
+          onPress={submitCode}
+          loading={link.isPending}
+          disabled={!complete || (busy && !link.isPending)}
+          accessibilityHint={
+            complete
+              ? relink
+                ? "Your current watch stops sharing once this one is linked"
+                : undefined
+              : `Type all ${PAIRING_CODE_LENGTH} characters first`
+          }
+          wrap
+        />
+      </>
+    );
+  };
+
+  // M1: polling stopped after failed checks; the driver resumes it.
+  const pollProblem =
+    wellness && query.isError && wellness.pairingPending ? (
+      <Card style={styles.card}>
+        <Text style={[styles.p, { color: colors.foreground }]} accessibilityLiveRegion="polite">
+          {wellnessErrorView(query.error, "load").message} We stopped checking whether your watch is linked.
+        </Text>
+        <Button
+          title="Try again"
+          variant="outline"
+          onPress={() => void query.refetch()}
+          loading={query.isFetching}
+        />
+      </Card>
+    ) : null;
 
   const deleteSection = (
     <View style={styles.deleteBlock}>
@@ -291,7 +440,7 @@ function WellnessBody({ bottomInset }: { bottomInset: number }) {
             <Text style={[styles.h2, { color: colors.foreground }]} accessibilityRole="header">
               Driver wellness is paused
             </Text>
-            <Text style={[styles.p, { color: colors.mutedForeground }]}>{WELLNESS_OFF_MESSAGE}</Text>
+            <Text style={[styles.p, { color: colors.mutedForeground }]}>{wellnessOffMessage(state.canDelete)}</Text>
           </Card>
           {state.canDelete && deleteSection}
         </>,
@@ -353,91 +502,23 @@ function WellnessBody({ bottomInset }: { bottomInset: number }) {
         </>,
       );
 
-    case "link": {
-      const complete = isCompletePairingCode(code);
+    case "link":
       return scroll(
         <>
           <Card style={styles.card}>
             <Text style={[styles.h2, { color: colors.foreground }]} accessibilityRole="header">
               Link your Garmin watch
             </Text>
-            {[
-              "Install MOVE Wellness on your watch.",
-              "Open MOVE Wellness on the watch. It shows a 6-character code.",
-              "Type the code shown on the watch here.",
-            ].map((step, i) => (
-              <View key={step} style={styles.step} accessible accessibilityLabel={`Step ${i + 1}: ${step}`}>
-                <Text style={[styles.stepNum, { color: colors.primaryStrong }]}>{i + 1}.</Text>
-                <Text style={[styles.p, styles.stepText, { color: colors.foreground }]}>{step}</Text>
-              </View>
-            ))}
-            <Text style={[styles.inputLabel, { color: colors.foreground }]} nativeID="wellness-code-label">
-              Code from your watch
-            </Text>
-            <TextInput
-              value={code}
-              onChangeText={(t) => {
-                setCode(normalisePairingCodeInput(t));
-                if (codeError) setCodeError(null);
-              }}
-              autoCapitalize="characters"
-              autoCorrect={false}
-              autoComplete="off"
-              spellCheck={false}
-              importantForAutofill="no"
-              keyboardType="default"
-              returnKeyType="done"
-              onSubmitEditing={submitCode}
-              maxLength={PAIRING_CODE_LENGTH + 4}
-              placeholder="ABC 234"
-              placeholderTextColor={colors.mutedForeground}
-              editable={!link.isPending}
-              accessibilityLabel="Code from your watch"
-              accessibilityLabelledBy="wellness-code-label"
-              accessibilityHint={`Type the ${PAIRING_CODE_LENGTH} letters and numbers shown on your watch`}
-              style={[
-                styles.input,
-                {
-                  color: colors.foreground,
-                  borderColor: codeError ? colors.destructive : colors.input,
-                  backgroundColor: colors.card,
-                },
-              ]}
-            />
-            {code.length > 0 && (
-              <Text
-                style={[styles.small, { color: colors.mutedForeground }]}
-                accessibilityLabel={`You typed ${pairingCodeA11yLabel(code)}`}
-              >
-                {formatPairingCode(code)} ({code.length} of {PAIRING_CODE_LENGTH})
-              </Text>
-            )}
-            {codeError && (
-              <Text
-                style={[styles.error, { color: colors.destructive }]}
-                accessibilityLiveRegion="assertive"
-                accessibilityRole="alert"
-              >
-                {codeError}
-              </Text>
-            )}
-            <Button
-              title="Link watch"
-              onPress={submitCode}
-              loading={link.isPending}
-              disabled={!complete || (busy && !link.isPending)}
-              accessibilityHint={complete ? undefined : `Type all ${PAIRING_CODE_LENGTH} characters first`}
-              wrap
-            />
+            {codeForm(false)}
           </Card>
           {deleteSection}
         </>,
       );
-    }
 
     case "waiting":
       return scroll(
         <>
+          {pollProblem}
           <Card style={styles.card}>
             <View style={styles.iconLine} accessible accessibilityLiveRegion="polite">
               <ActivityIndicator color={colors.primaryStrong} />
@@ -452,10 +533,12 @@ function WellnessBody({ bottomInset }: { bottomInset: number }) {
       );
 
     case "linked": {
-      const rows = wellnessHourRows(wellness.summaries);
-      const ago = lastSummaryAgo(wellness.summaries, Date.now());
+      const now = Date.now();
+      const rows = wellnessHourRows(wellness.summaries, now);
+      const ago = lastSummaryAgo(wellness.summaries, now);
       return scroll(
         <>
+          {pollProblem}
           <Card style={styles.card}>
             <View style={styles.iconLine}>
               <Feather name="watch" size={20} color={colors.primaryStrong} />
@@ -473,7 +556,50 @@ function WellnessBody({ bottomInset }: { bottomInset: number }) {
                 <Text style={[styles.p, { color: colors.foreground }]}>Waiting for your new watch…</Text>
               </View>
             )}
+            {expired && !relinking && (
+              <Text style={[styles.p, { color: colors.foreground }]} accessibilityLiveRegion="polite">
+                {PAIRING_EXPIRED_MESSAGE} Your current watch is still sharing.
+              </Text>
+            )}
           </Card>
+
+          {/* I2: replace the watch without deleting data or consent. */}
+          {relinking ? (
+            <Card style={styles.card}>
+              <Text style={[styles.h2, { color: colors.foreground }]} accessibilityRole="header">
+                Link a different watch
+              </Text>
+              <Text style={[styles.p, { color: colors.foreground }]}>
+                Your current watch will stop sharing once the new one is linked.
+              </Text>
+              {codeForm(true)}
+              <Button
+                title="Cancel"
+                variant="ghost"
+                onPress={() => {
+                  setRelinking(false);
+                  setCode("");
+                  setCodeError(null);
+                }}
+                disabled={link.isPending}
+              />
+            </Card>
+          ) : (
+            <View style={styles.deleteBlock}>
+              <Button
+                title="Link a different watch"
+                variant="outline"
+                onPress={() => {
+                  setCode("");
+                  setCodeError(null);
+                  setRelinking(true);
+                }}
+                disabled={busy || state.newWatchPending}
+                accessibilityHint="Your current watch will stop sharing once the new one is linked"
+                wrap
+              />
+            </View>
+          )}
 
           <Text style={[styles.section, { color: colors.foreground }]} accessibilityRole="header">
             Last 24 hours
