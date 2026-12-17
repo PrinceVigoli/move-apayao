@@ -77,9 +77,17 @@ export function tripExportReportDocument(doc: TripExportDocument): ReportDocumen
   };
 }
 
-export async function writeTripExportXlsx(doc: TripExportDocument, out: Writable): Promise<void> {
-  // "Generated <Manila time> (Asia/Manila) by <driver>": the driver's own file.
-  await writeReportXlsx(tripExportReportDocument(doc), { generatedAt: doc.generatedAt, generatedBy: doc.driver.name }, out);
+/**
+ * `generatedBy` is who asked for the file: the driver's own name on their own
+ * export (the default), the signed-in admin's name on the admin route.
+ */
+export async function writeTripExportXlsx(
+  doc: TripExportDocument,
+  out: Writable,
+  generatedBy: string = doc.driver.name,
+): Promise<void> {
+  // "Generated <Manila time> (Asia/Manila) by <who asked for it>".
+  await writeReportXlsx(tripExportReportDocument(doc), { generatedAt: doc.generatedAt, generatedBy }, out);
 }
 
 /** A4 landscape: the trike table has 13 columns. */
@@ -129,6 +137,12 @@ export async function writeTripExportPdf(doc: TripExportDocument, out: Writable)
   await finishPdf(pdf, out);
 }
 
-export function writeTripExport(format: ReportFormat, doc: TripExportDocument, out: Writable): Promise<void> {
-  return format === "pdf" ? writeTripExportPdf(doc, out) : writeTripExportXlsx(doc, out);
+/** The PDF header has no "by" line, so only the Excel file uses `generatedBy`. */
+export function writeTripExport(
+  format: ReportFormat,
+  doc: TripExportDocument,
+  out: Writable,
+  generatedBy?: string,
+): Promise<void> {
+  return format === "pdf" ? writeTripExportPdf(doc, out) : writeTripExportXlsx(doc, out, generatedBy);
 }

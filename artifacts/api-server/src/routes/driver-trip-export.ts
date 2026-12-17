@@ -44,13 +44,14 @@ export type TripExportAudit = {
 export interface TripExportDeps {
   load(driverId: string, range: ManilaRange, now: Date, scope?: AdminScope): Promise<TripExportDocument>;
   audit(values: TripExportAudit): Promise<unknown>;
-  render(format: ReportFormat, doc: TripExportDocument, out: Writable): Promise<void>;
+  /** `generatedBy`: the admin's name on the admin route; omitted on the driver's own export. */
+  render(format: ReportFormat, doc: TripExportDocument, out: Writable, generatedBy?: string): Promise<void>;
 }
 
 const appDeps: TripExportDeps = {
   load: (driverId, range, now, scope) => loadTripExport(driverId, range, now, scope),
   audit: (values) => db.insert(auditLogsTable).values(values),
-  render: (format, doc, out) => writeTripExport(format, doc, out),
+  render: (format, doc, out, generatedBy) => writeTripExport(format, doc, out, generatedBy),
 };
 
 /** The driver's own export: the audit row names the period and format. */
@@ -79,6 +80,7 @@ async function sendExport(
   doc: TripExportDocument,
   format: ReportFormat,
   range: ManilaRange,
+  generatedBy?: string,
 ): Promise<void> {
   res.status(200);
   res.setHeader("Content-Type", REPORT_CONTENT_TYPES[format]);
@@ -87,7 +89,7 @@ async function sendExport(
   res.setHeader("Access-Control-Expose-Headers", "Content-Disposition");
   res.setHeader("Cache-Control", "no-store");
   try {
-    await deps.render(format, doc, res);
+    await deps.render(format, doc, res, generatedBy);
   } catch (err) {
     // Once bytes are out the error handler can't answer; cut the download.
     if (!res.headersSent) throw err;
@@ -146,7 +148,9 @@ export function adminTripExportHandler(deps: TripExportDeps = appDeps) {
       return;
     }
     await deps.audit(adminAudit(scopedReq.user.id, driverId, request.range, request.format, scope));
-    await sendExport(req, res, deps, doc, request.format, request.range);
+    // The file names the admin who asked for it, like the audit row does.
+    const generatedBy = scopedReq.user.fullName?.trim() || scopedReq.user.email;
+    await sendExport(req, res, deps, doc, request.format, request.range, generatedBy);
   };
 }
 

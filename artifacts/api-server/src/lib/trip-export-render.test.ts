@@ -69,6 +69,21 @@ test("the Excel file has the header, driver, period, totals and one row per trip
   assert.ok(!header.some((h) => /passenger (name|phone|id|ref)/i.test(h)));
 });
 
+test("the Excel file says who generated it: the driver by default, the admin when given", async () => {
+  const doc = buildTrikeExport({ driver, range, trips: [trip(1)], walkUps: [], generatedAt });
+  const byDriver = cellTexts((await workbook(doc)).getWorksheet("Summary")!);
+  assert.ok(byDriver.some((t) => t.startsWith("Generated ") && t.endsWith("by Juan Dela Cruz")));
+
+  const file = await bytes((out) => writeTripExport("xlsx", doc, out, "Maria Admin"));
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(file as unknown as ArrayBuffer);
+  const byAdmin = cellTexts(wb.getWorksheet("Summary")!);
+  assert.ok(byAdmin.some((t) => t.startsWith("Generated ") && t.endsWith("by Maria Admin")));
+  assert.ok(!byAdmin.some((t) => t.startsWith("Generated ") && t.includes("Juan Dela Cruz")));
+  // The driver line is still the driver's.
+  assert.ok(byAdmin.includes("Driver: Juan Dela Cruz"));
+});
+
 test("an empty period still returns a file that says so, in both formats", async () => {
   const doc = buildTrikeExport({ driver, range, trips: [], walkUps: [], generatedAt });
   const wb = await workbook(doc);
