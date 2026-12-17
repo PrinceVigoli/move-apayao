@@ -13,34 +13,64 @@ import { pickFilipinoVoice, speechOptionsFor, type DeviceVoice } from "@/lib/nav
  */
 export const NAV_VOICE_ENGINE_AVAILABLE: boolean = true;
 
-// The phone's Filipino voice, looked up once (undefined = not looked up yet).
-let filipinoVoice: DeviceVoice | null | undefined;
+// The phone's Filipino voice. Only a found voice is kept: on Android the TTS
+// engine can still be starting when the app opens and list no voices, so an
+// empty answer is retried a few times now and looked up again later.
+let filipinoVoice: DeviceVoice | null = null;
 let filipinoLookup: Promise<DeviceVoice | null> | null = null;
+let lastEmptyLookupAt = 0;
+const LOOKUP_ATTEMPTS = 3;
+const LOOKUP_RETRY_MS = 1500;
+const LOOKUP_AGAIN_AFTER_MS = 30_000;
+
+async function findFilipinoVoice(): Promise<DeviceVoice | null> {
+  for (let attempt = 1; attempt <= LOOKUP_ATTEMPTS; attempt++) {
+    const voice = await Speech.getAvailableVoicesAsync()
+      .then((voices) => pickFilipinoVoice(voices))
+      .catch(() => null);
+    if (voice) return voice;
+    if (attempt < LOOKUP_ATTEMPTS) await new Promise((r) => setTimeout(r, LOOKUP_RETRY_MS));
+  }
+  return null;
+}
 
 function lookUpFilipinoVoice(): Promise<DeviceVoice | null> {
-  if (filipinoVoice !== undefined) return Promise.resolve(filipinoVoice);
-  filipinoLookup ??= Speech.getAvailableVoicesAsync()
-    .then((voices) => pickFilipinoVoice(voices))
-    .catch(() => null)
-    .then((voice) => {
-      filipinoVoice = voice;
-      return voice;
-    });
+  if (filipinoVoice) return Promise.resolve(filipinoVoice);
+  if (filipinoLookup) return filipinoLookup;
+  if (Date.now() - lastEmptyLookupAt < LOOKUP_AGAIN_AFTER_MS) return Promise.resolve(null);
+  filipinoLookup = findFilipinoVoice().then((voice) => {
+    if (voice) filipinoVoice = voice;
+    else lastEmptyLookupAt = Date.now();
+    filipinoLookup = null;
+    return voice;
+  });
   return filipinoLookup;
 }
 
-export function speakNavigation(text: string, lang: NavVoiceLanguage): void {
+/**
+ * Speaks `text`. A navigation prompt (the default) first cuts off whatever is
+ * still being said, so a stale direction never plays after a newer one; pass
+ * `{ queue: true }` for a notice that should wait its turn instead.
+ */
+export function speakNavigation(text: string, lang: NavVoiceLanguage, opts: { queue?: boolean } = {}): void {
   if (!text) return;
+  // Starts the lookup if nothing has yet; until it finds the voice, a
+  // Filipino prompt is spoken in English.
+  if (lang === "fil") void lookUpFilipinoVoice();
   try {
-    // Before the lookup finishes, a Filipino prompt is spoken in English.
-    Speech.speak(text, speechOptionsFor(lang, filipinoVoice ?? null));
+    if (!opts.queue) void Speech.stop().catch(() => undefined);
+    Speech.speak(text, speechOptionsFor(lang, filipinoVoice));
   } catch (e) {
     console.warn("[nav-voice] speak failed:", e instanceof Error ? e.message : e);
   }
 }
 
 export function stopNavigationSpeech(): void {
-  void Speech.stop().catch(() => undefined);
+  try {
+    void Speech.stop().catch(() => undefined);
+  } catch {
+    // Nothing to stop.
+  }
 }
 
 /** Whether the device has a Filipino voice. Filipino is offered only then. */

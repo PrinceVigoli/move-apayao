@@ -479,7 +479,8 @@ export default function NavigateScreen() {
     // muted). The chat text is English, so it is spoken with the English voice.
     const v = voiceSettingsRef.current;
     if (notice.speech && NAV_VOICE_ENGINE_AVAILABLE && !v.muted && AppState.currentState === "active") {
-      speakNavigation(notice.speech, "en");
+      // Queued behind any direction being spoken, not cutting it off.
+      speakNavigation(notice.speech, "en", { queue: true });
     }
   }, [chatLatched, chatSnapshot?.messages, screenVisible]);
   useEffect(() => {
