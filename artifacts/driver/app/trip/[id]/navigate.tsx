@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   Alert,
   AppState,
   Modal,
@@ -49,6 +50,15 @@ import {
   useNavVoiceSettings,
 } from "@/lib/nav-voice";
 import { nudgeText, spokenPrompt } from "@/lib/navigation-phrases";
+import {
+  chatFetchedThisSession,
+  useScreenVisible,
+  useTripChatQuery,
+  useTripChatStream,
+} from "@/hooks/useTripChat";
+import { claimChatSurface } from "@/hooks/usePushNotifications";
+import { CHAT_POLL_MS, CHAT_QUERY_STATUSES } from "@/lib/chat-core";
+import { NAV_CHAT_BANNER_MS, arrivalNotice, chatArrivals } from "@/lib/chat-driving";
 import {
   INITIAL_NUDGE_STATE,
   INITIAL_REROUTE_STATE,
@@ -408,6 +418,58 @@ export default function NavigateScreen() {
   const sayRef = useRef(say);
   sayRef.current = say;
 
+  // ── Passenger messages (Part 26): a short banner, spoken when voice is on ─
+  // The chat is read while this screen is visible: the live stream (which
+  // also tells the server not to push, so no system banner covers the map)
+  // plus the 15 s safety-net poll. Only messages that arrive while the screen
+  // is open show; history and a burst after a reconnect never storm.
+  const screenVisible = useScreenVisible();
+  const chatEnabled = enabled && !!status && CHAT_QUERY_STATUSES.includes(status);
+  const chatQuery = useTripChatQuery(tripId, {
+    enabled: chatEnabled,
+    refetchInterval: screenVisible && chatEnabled ? CHAT_POLL_MS : false,
+  });
+  const chatSnapshot = chatQuery.data;
+  const chatLatched = chatEnabled && chatFetchedThisSession(tripId) && !!chatSnapshot;
+  useTripChatStream(tripId, screenVisible && chatLatched && !!chatSnapshot?.chatOpen && !offline, () => undefined);
+  useEffect(() => {
+    if (!screenVisible || !enabled) return;
+    return claimChatSurface(tripId);
+  }, [screenVisible, enabled, tripId]);
+
+  const [chatBanner, setChatBanner] = useState<{ text: string; key: number } | null>(null);
+  const chatPointer = useRef<number | null>(null);
+  useEffect(() => {
+    if (!chatLatched || !chatSnapshot) return;
+    const r = chatArrivals(chatPointer.current, chatSnapshot.messages);
+    chatPointer.current = r.pointer;
+    // Off screen (the chat screen is on top, or the app is in the
+    // background): the pointer still moves, so nothing replays later.
+    const notice = screenVisible ? arrivalNotice(r.arrivals) : null;
+    if (!notice) return;
+    setChatBanner({ text: notice.banner, key: r.pointer });
+    AccessibilityInfo.announceForAccessibilityWithOptions(notice.announcement, { queue: true });
+    // Spoken only when voice guidance is on (an engine exists and it is not
+    // muted). The chat text is English, so it is spoken with the English voice.
+    const v = voiceSettingsRef.current;
+    if (notice.speech && NAV_VOICE_ENGINE_AVAILABLE && !v.muted && AppState.currentState === "active") {
+      speakNavigation(notice.speech, "en");
+    }
+  }, [chatLatched, chatSnapshot?.messages, screenVisible]);
+  useEffect(() => {
+    if (!chatBanner) return;
+    const t = setTimeout(() => setChatBanner(null), NAV_CHAT_BANNER_MS);
+    return () => clearTimeout(t);
+  }, [chatBanner]);
+  const chatOpenedAt = useRef(0);
+  const openChat = () => {
+    const now = Date.now();
+    if (now - chatOpenedAt.current < 1500) return; // one push per tap (rule 7)
+    chatOpenedAt.current = now;
+    setChatBanner(null);
+    router.push(`/trip/${tripId}/chat` as never);
+  };
+
   // The fix and route last fed to the reroute and voice logic: a re-run for
   // another reason (signal back) must not count the same fix twice.
   const processedRef = useRef<{ key: string; atMs: number } | null>(null);
@@ -719,6 +781,34 @@ export default function NavigateScreen() {
           </View>
         </View>
 
+        {chatBanner && (
+          <View style={[styles.chatBanner, { backgroundColor: colors.card, borderColor: colors.primary }]}>
+            <Pressable
+              key={chatBanner.key}
+              onPress={openChat}
+              accessibilityRole="button"
+              accessibilityLabel={`${chatBanner.text}. Open chat`}
+              style={styles.chatBannerMain}
+            >
+              <Feather name="message-circle" size={24} color={colors.primaryStrong} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.chatBannerText, { color: colors.foreground }]} numberOfLines={2}>
+                  {chatBanner.text}
+                </Text>
+                <Text style={[styles.chatBannerHint, { color: colors.primaryStrong }]}>Tap to open chat</Text>
+              </View>
+            </Pressable>
+            <Pressable
+              onPress={() => setChatBanner(null)}
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss message"
+              style={styles.chatBannerClose}
+            >
+              <Feather name="x" size={20} color={colors.mutedForeground} />
+            </Pressable>
+          </View>
+        )}
+
         {offRoute.offRoute && (
           <View style={[styles.notice, { backgroundColor: colors.warning }]} accessibilityLiveRegion="polite">
             <Feather name="alert-triangle" size={18} color="#1a1300" />
@@ -882,6 +972,11 @@ const styles = StyleSheet.create({
   bannerDistance: { fontSize: 34, fontFamily: "Inter_700Bold" },
   bannerText: { fontSize: 22, lineHeight: 28, fontFamily: "Inter_600SemiBold" },
   notice: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14 },
+  chatBanner: { flexDirection: "row", alignItems: "center", borderRadius: 16, borderWidth: 2, ...shadow },
+  chatBannerMain: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingVertical: 10, paddingLeft: 14 },
+  chatBannerText: { fontSize: 17, lineHeight: 23, fontFamily: "Inter_600SemiBold" },
+  chatBannerHint: { fontSize: 13, fontFamily: "Inter_500Medium", marginTop: 2 },
+  chatBannerClose: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   noticeText: { flex: 1, fontSize: 15, fontFamily: "Inter_500Medium" },
   noticeTextDark: { flex: 1, fontSize: 16, fontFamily: "Inter_600SemiBold", color: "#1a1300" },
   card: { padding: 14, borderRadius: 18, borderWidth: 1, gap: 12, ...shadow },

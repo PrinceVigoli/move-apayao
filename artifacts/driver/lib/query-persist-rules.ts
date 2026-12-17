@@ -23,6 +23,7 @@ const ALLOWED_PATHS: RegExp[] = [
   // The profile is deliberately NOT persisted: its service class gates
   // broadcasting, so it must always be fetched fresh each app session.
   /^\/api\/trips(\/\d+)?$/, // trips and trip details
+  /^\/api\/trips\/\d+\/messages$/, // trip chat (Part 26, Trike): readable offline
   /^\/api\/analytics\/earnings$/, // the driver's own earnings
   /^\/api\/fixed-loop\/operator\/runs$/, // e-jeep run list
   /^\/api\/fixed-loop\/runs\/\d+\/manifest$/, // e-jeep run manifests

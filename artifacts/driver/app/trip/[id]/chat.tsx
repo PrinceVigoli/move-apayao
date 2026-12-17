@@ -1,0 +1,931 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AccessibilityInfo,
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Keyboard,
+  Linking,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type AccessibilityActionEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from "react-native";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { Feather } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  getGetProfileQueryKey,
+  getGetTripQueryKey,
+  listTripMessages,
+  reportTripMessage,
+  useGetProfile,
+  useGetTrip,
+  type TripChatMessage,
+} from "@workspace/api-client-react";
+import { useColors } from "@/hooks/useColors";
+import { useSessionData } from "@/hooks/useSessionData";
+import { useTypingLock } from "@/hooks/useTypingLock";
+import { claimChatSurface } from "@/hooks/usePushNotifications";
+import {
+  chatFetchedThisSession,
+  patchChatCache,
+  useMarkChatRead,
+  useScreenVisible,
+  useTripChatQuery,
+  useTripChatStream,
+} from "@/hooks/useTripChat";
+import { APP_VARIANT } from "@/lib/app-variant";
+import { useIsOffline } from "@/lib/network";
+import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { openExternalNavigation } from "@/lib/external-maps";
+import {
+  closeChatOutboxTrip,
+  discardChatMessage,
+  enqueueChatMessage,
+  reconcileChatOutbox,
+  retryChatMessage,
+  useChatOutbox,
+  type EnqueueResult,
+} from "@/lib/chat-outbox";
+import {
+  CHAT_ACTIVE_STATUSES,
+  CHAT_PAGE_SIZE,
+  CHAT_POLL_MS,
+  buildTimeline,
+  classifyChatError,
+  composerState,
+  tripOutbox,
+  type OutboxItem,
+  type TimelineRow,
+} from "@/lib/chat-core";
+import {
+  DRIVER_QUICK_REPLIES,
+  bubbleAccessibilityLabel,
+  failureText,
+  insideApayao,
+  messageText,
+  splitLinks,
+} from "@/lib/chat-copy";
+import { arrivalNotice, chatArrivals } from "@/lib/chat-driving";
+
+/** Final reasons: the chat never reopens, so unsent messages fail. */
+const FINAL_REASONS = new Set(["cancelled", "expired", "reassigned"]);
+/** A second tap on the same quick reply this soon is ignored (single-flight). */
+const QUICK_REPLY_DEBOUNCE_MS = 1500;
+const MIN_TARGET = 44;
+/** The rate-limit notice counts down each second; the screen reader hears it once. */
+const RATE_LIMIT_A11Y = "You're sending messages quickly. They'll go out shortly.";
+
+function timeLabel(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function confirmOpenLink(url: string): void {
+  Alert.alert("Open link outside MOVE?", url, [
+    { text: "Cancel", style: "cancel" },
+    { text: "Open", onPress: () => void Linking.openURL(url).catch(() => undefined) },
+  ]);
+}
+
+function navigateToShared(lat: number, lon: number): void {
+  openExternalNavigation(lat, lon, "Passenger");
+}
+
+function statusLine(status: string | undefined): string {
+  switch (status) {
+    case "accepted":
+      return "Heading to pickup";
+    case "arrived":
+      return "At the pickup";
+    case "in_progress":
+      return "On the trip";
+    case "completed":
+      return "Trip completed";
+    case "cancelled":
+      return "Trip cancelled";
+    default:
+      return "Trip chat";
+  }
+}
+
+/**
+ * Trip chat with the passenger (Part 26), Trike Driver app only. Mirrors the
+ * passenger app's chat screen (Task 67): the outbox, merge and order, the
+ * stream with a 15 s safety-net poll, the monotonic read pointer, report.
+ * Driver differences: the text box locks while moving ("Pull over to type —
+ * quick replies still work"), the driver's quick replies, no location
+ * sharing (a passenger's shared location opens in navigation), and the call
+ * button calls the passenger.
+ */
+export default function DriverTripChatScreen() {
+  const { id } = useLocalSearchParams();
+  const tripId = Number(id);
+  const enabled = APP_VARIANT === "trike" && Number.isSafeInteger(tripId) && tripId > 0;
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const colors = useColors();
+  const queryClient = useQueryClient();
+  const offline = useIsOffline();
+  const visible = useScreenVisible();
+
+  const tripQuery = useGetTrip(tripId, {
+    query: { queryKey: getGetTripQueryKey(tripId), enabled, refetchInterval: visible ? 10_000 : false },
+  });
+  // Rule 16: status, ownership and the typing lock follow the trip fetched this session.
+  const sessionTrip = useSessionData(tripQuery, enabled)?.trip;
+  const trip = tripQuery.data?.trip;
+  const passenger = tripQuery.data?.passenger;
+  const profile = useGetProfile({ query: { queryKey: getGetProfileQueryKey(), enabled } });
+  const ownerId = useSessionData(profile, enabled)?.user.id ?? null;
+  const notMine = !!sessionTrip && !!ownerId && sessionTrip.driverId !== ownerId;
+
+  const [streamForbidden, setStreamForbidden] = useState(false);
+  const chatQuery = useTripChatQuery(tripId, {
+    enabled: enabled && !streamForbidden && !notMine,
+    // Safety net while the screen is open (Part 26): every 15 s, de-duplicated by id.
+    refetchInterval: (data) =>
+      visible && (!data || data.chatOpen || data.closedReason === "not_started") ? CHAT_POLL_MS : false,
+  });
+  const snapshot = chatQuery.data;
+  const queryFailure = chatQuery.error ? classifyChatError(chatQuery.error).kind : null;
+  const forbidden = notMine || streamForbidden || queryFailure === "forbidden" || queryFailure === "not_found";
+  // Rule 16: sending, reporting and read receipts need the chat fetched this session.
+  const latched = enabled && chatFetchedThisSession(tripId) && !!snapshot;
+
+  const outbox = useChatOutbox();
+  const tripItems = useMemo(
+    () => (ownerId ? tripOutbox(outbox, ownerId, tripId) : []),
+    [outbox, ownerId, tripId],
+  );
+
+  // Rate-limit countdown: re-render each second while one is running.
+  const [now, setNow] = useState(() => Date.now());
+  const limitedUntil = Math.max(
+    0,
+    ...tripItems.filter((i) => i.status === "pending" && i.lastError === "rate_limited").map((i) => i.nextAttemptAtMs),
+  );
+  useEffect(() => {
+    if (limitedUntil <= now) return;
+    const t = setTimeout(() => setNow(Date.now()), 1000);
+    return () => clearTimeout(t);
+  }, [limitedUntil, now]);
+
+  // Part 26 road safety: no typing above 10 km/h while accepted or in progress.
+  const movingLocked = useTypingLock(visible && latched && !forbidden, sessionTrip?.status);
+
+  const [text, setText] = useState("");
+  const composer = composerState({
+    latched,
+    offline,
+    chatOpen: snapshot?.chatOpen ?? false,
+    closedReason: snapshot?.closedReason ?? null,
+    forbidden,
+    tripItems,
+    nowMs: Math.max(now, Date.now()),
+    text,
+    movingLocked,
+  });
+
+  // The lock engaged with the keyboard up: put it away (the typed text stays).
+  const inputRef = useRef<TextInput>(null);
+  useEffect(() => {
+    if (!movingLocked) return;
+    inputRef.current?.blur();
+    Keyboard.dismiss();
+    AccessibilityInfo.announceForAccessibilityWithOptions("Pull over to type. Quick replies still work.", {
+      queue: true,
+    });
+  }, [movingLocked]);
+
+  // Live stream only while the chat is on screen and open; closing it when the
+  // screen hides lets the server push again.
+  const { connected } = useTripChatStream(
+    tripId,
+    visible && latched && !!snapshot?.chatOpen && !forbidden && !offline,
+    () => setStreamForbidden(true),
+  );
+  useMarkChatRead(tripId, latched ? snapshot : undefined, visible && latched && !forbidden);
+
+  // No system banner for this chat's pushes while it is on screen.
+  useEffect(() => {
+    if (!visible || !enabled) return;
+    return claimChatSurface(tripId);
+  }, [visible, enabled, tripId]);
+
+  // A server echo that arrived by stream or poll replaces its pending copy.
+  useEffect(() => {
+    if (snapshot) reconcileChatOutbox(snapshot.messages);
+  }, [snapshot?.messages]);
+
+  // The chat closed for good, or this driver is off the trip: unsent
+  // messages fail with the reason (and are not kept on the device).
+  useEffect(() => {
+    if (forbidden) closeChatOutboxTrip(tripId, "forbidden", null);
+    else if (latched && snapshot && !snapshot.chatOpen && snapshot.closedReason && FINAL_REASONS.has(snapshot.closedReason)) {
+      closeChatOutboxTrip(tripId, "closed", snapshot.closedReason);
+    }
+  }, [forbidden, latched, snapshot?.chatOpen, snapshot?.closedReason, tripId]);
+
+  const passengerName = passenger?.fullName?.trim() ? passenger.fullName.trim().split(/\s+/)[0]! : null;
+  const passengerLabel = passengerName ? `Passenger ${passengerName}` : "Your passenger";
+
+  // New passenger messages are announced politely, once; history and a chat
+  // restored from the cache are not, and a backfill burst is one summary.
+  const pointer = useRef<number | null>(null);
+  useEffect(() => {
+    if (!snapshot || !latched) return;
+    const r = chatArrivals(pointer.current, snapshot.messages);
+    pointer.current = r.pointer;
+    const notice = arrivalNotice(r.arrivals);
+    if (notice && visible) AccessibilityInfo.announceForAccessibilityWithOptions(notice.announcement, { queue: true });
+  }, [snapshot?.messages, latched, visible]);
+
+  const rows = useMemo(() => buildTimeline<TripChatMessage>(snapshot, tripItems), [snapshot, tripItems]);
+
+  // --- Actions -------------------------------------------------------------
+
+  const enqueueFailed = (result: EnqueueResult) => {
+    if (result.ok) return;
+    const message =
+      result.reason === "full"
+        ? "Wait for your earlier messages to send, then try again."
+        : result.reason === "signed_out"
+          ? "Your account is still loading. Try again in a moment."
+          : "That message is already queued.";
+    Alert.alert("Message not queued", message);
+  };
+
+  const sendText = () => {
+    if (!composer.canSend) return;
+    const body = text.trim();
+    const result = enqueueChatMessage({ tripId, kind: "text", body });
+    if (result.ok) {
+      setText("");
+      void Haptics.selectionAsync();
+    } else enqueueFailed(result);
+  };
+
+  const lastQuick = useRef<{ code: string; at: number } | null>(null);
+  const sendQuickReply = (code: string) => {
+    if (!composer.canQuickReply) return;
+    const at = Date.now();
+    if (lastQuick.current && lastQuick.current.code === code && at - lastQuick.current.at < QUICK_REPLY_DEBOUNCE_MS) return;
+    lastQuick.current = { code, at };
+    const result = enqueueChatMessage({ tripId, kind: "quick_reply", quickReplyCode: code });
+    if (result.ok) void Haptics.selectionAsync();
+    else enqueueFailed(result);
+  };
+
+  const [reported, setReported] = useState<ReadonlySet<number>>(new Set());
+  const reporting = useRef(new Set<number>());
+  const doReport = (messageId: number) => {
+    if (reporting.current.has(messageId)) return;
+    reporting.current.add(messageId);
+    reportTripMessage(tripId, messageId)
+      .then(() => {
+        setReported((s) => new Set(s).add(messageId));
+        Alert.alert("Message reported", "Thank you. MOVE Apayao's team will review it.");
+      })
+      .catch((error: unknown) => {
+        Alert.alert("Could not report", offlineAwareErrorMessage(error, "Please try again."));
+      })
+      .finally(() => {
+        reporting.current.delete(messageId);
+      });
+  };
+  const confirmReport = (message: TripChatMessage) => {
+    if (message.mine) return;
+    if (reported.has(message.id)) {
+      Alert.alert("Already reported", "MOVE Apayao's team will review this message.");
+      return;
+    }
+    if (!latched) {
+      Alert.alert("Reconnect to report", "You can report this message once the chat has loaded.");
+      return;
+    }
+    Alert.alert(
+      "Report message?",
+      "MOVE Apayao's team will review this message and the trip. Use this for anything rude, unsafe or suspicious.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Report", style: "destructive", onPress: () => doReport(message.id) },
+      ],
+    );
+  };
+  const messageOptions = (message: TripChatMessage) => {
+    if (message.mine || message.kind === "deleted") return;
+    Alert.alert("Message options", undefined, [
+      { text: "Report message", style: "destructive", onPress: () => confirmReport(message) },
+      { text: "Cancel", style: "cancel" },
+    ]);
+  };
+
+  const pendingPress = (item: OutboxItem) => {
+    if (item.status !== "failed") return;
+    if (item.failure === "gave_up") {
+      retryChatMessage(item.clientMessageId);
+      return;
+    }
+    Alert.alert("Message not sent", failureText(item.failure, item.failureMessage), [
+      { text: "Delete message", style: "destructive", onPress: () => discardChatMessage(item.clientMessageId) },
+      { text: "Keep", style: "cancel" },
+    ]);
+  };
+
+  // --- Paging ----------------------------------------------------------------
+
+  const [reachedStart, setReachedStart] = useState(false);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const loadingEarlierRef = useRef(false);
+  const canLoadEarlier =
+    latched && !!snapshot && snapshot.messages.length >= CHAT_PAGE_SIZE && !reachedStart && !forbidden;
+  const loadEarlier = () => {
+    const oldest = snapshot?.messages[0]?.id;
+    if (!oldest || loadingEarlierRef.current) return;
+    loadingEarlierRef.current = true;
+    setLoadingEarlier(true);
+    listTripMessages(tripId, { before: oldest, limit: CHAT_PAGE_SIZE })
+      .then((page) => {
+        patchChatCache(queryClient, tripId, { messages: page.messages });
+        if (page.messages.length < CHAT_PAGE_SIZE) setReachedStart(true);
+      })
+      .catch((error: unknown) => Alert.alert("Couldn't load earlier messages", offlineAwareErrorMessage(error)))
+      .finally(() => {
+        loadingEarlierRef.current = false;
+        setLoadingEarlier(false);
+      });
+  };
+
+  // --- Scrolling ---------------------------------------------------------------
+
+  const listRef = useRef<FlatList<TimelineRow<TripChatMessage>>>(null);
+  const atBottom = useRef(true);
+  const firstLayout = useRef(true);
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+    atBottom.current = contentSize.height - (contentOffset.y + layoutMeasurement.height) < 80;
+  };
+  const onContentSizeChange = () => {
+    if (rows.length === 0) return;
+    if (firstLayout.current || atBottom.current) {
+      listRef.current?.scrollToEnd({ animated: !firstLayout.current });
+      firstLayout.current = false;
+    }
+  };
+
+  const goBack = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace(`/trip/${tripId}` as never);
+  };
+
+  const activeTrip = !!trip && CHAT_ACTIVE_STATUSES.includes(trip.status);
+  const phone = passenger?.phone;
+
+  // The E-Jeep build has no chat (a deep link here goes back).
+  if (!enabled) {
+    return (
+      <View style={[styles.container, styles.empty, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+        <Feather name="lock" size={28} color={colors.mutedForeground} />
+        <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>This chat isn't available.</Text>
+        <Pressable
+          onPress={goBack}
+          accessibilityRole="button"
+          style={[styles.retryButton, { borderColor: colors.border }]}
+        >
+          <Text style={[styles.loadEarlierText, { color: colors.primaryStrong }]}>Go back</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  // --- Rendering ---------------------------------------------------------------
+
+  const renderMessage = (row: Extract<TimelineRow<TripChatMessage>, { type: "message" }>) => {
+    const m = row.message;
+    const mine = m.mine;
+    const content = messageText(m);
+    const time = timeLabel(m.createdAt);
+    const segments = m.kind === "text" && m.body ? splitLinks(m.body) : null;
+    const firstLink = segments?.find((s) => s.url)?.url ?? null;
+    const isLocation = m.kind === "location" && m.lat !== null && m.lon !== null && insideApayao(m.lat, m.lon);
+    const state = mine ? (row.seen ? "Seen" : "Sent") : reported.has(m.id) ? "Reported" : null;
+    const actions = [
+      ...(firstLink ? [{ name: "openLink", label: "Open link" }] : []),
+      ...(isLocation ? [{ name: "navigate", label: "Navigate to this location" }] : []),
+      ...(!mine && m.kind !== "deleted" ? [{ name: "report", label: "Report message" }] : []),
+    ];
+    const onAction = (e: AccessibilityActionEvent) => {
+      if (e.nativeEvent.actionName === "openLink" && firstLink) confirmOpenLink(firstLink);
+      else if (e.nativeEvent.actionName === "navigate" && isLocation) navigateToShared(m.lat!, m.lon!);
+      else if (e.nativeEvent.actionName === "report") confirmReport(m);
+    };
+    const sender = mine ? "You" : passengerLabel;
+    return (
+      <View style={[styles.row, mine ? styles.rowMine : styles.rowTheirs]}>
+        <Pressable
+          onLongPress={() => messageOptions(m)}
+          onPress={isLocation ? () => navigateToShared(m.lat!, m.lon!) : undefined}
+          delayLongPress={350}
+          accessible
+          accessibilityRole={isLocation ? "button" : "text"}
+          accessibilityLabel={bubbleAccessibilityLabel({
+            sender,
+            time,
+            text: isLocation ? "Shared their location" : content,
+            state,
+          })}
+          accessibilityHint={
+            isLocation
+              ? "Opens directions to this location in your maps app"
+              : !mine && m.kind !== "deleted"
+                ? "Long press for options"
+                : undefined
+          }
+          accessibilityActions={actions}
+          onAccessibilityAction={onAction}
+          style={[
+            styles.bubble,
+            mine
+              ? { backgroundColor: colors.primary, borderBottomRightRadius: 6 }
+              : { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderBottomLeftRadius: 6 },
+            isLocation && { borderColor: colors.primary, borderWidth: 1.5 },
+          ]}
+        >
+          {isLocation ? (
+            <View style={styles.locationRow}>
+              <View style={[styles.locationIcon, { backgroundColor: colors.secondary }]}>
+                <Feather name="map-pin" size={20} color={colors.primaryStrong} />
+              </View>
+              <View style={{ flexShrink: 1 }}>
+                <Text style={[styles.locationTitle, { color: colors.foreground }]}>Passenger's location</Text>
+                <Text style={[styles.linkText, { color: colors.primaryStrong }]}>Tap to navigate here</Text>
+              </View>
+            </View>
+          ) : (
+            <Text
+              style={[
+                styles.bubbleText,
+                { color: mine ? colors.primaryForeground : colors.foreground },
+                m.kind === "deleted" && styles.italic,
+              ]}
+            >
+              {segments
+                ? segments.map((s, i) =>
+                    s.url ? (
+                      <Text
+                        key={i}
+                        style={[styles.inlineLink, { color: mine ? colors.primaryForeground : colors.primaryStrong }]}
+                        onPress={() => confirmOpenLink(s.url!)}
+                        accessibilityRole="link"
+                      >
+                        {s.text}
+                      </Text>
+                    ) : (
+                      s.text
+                    ),
+                  )
+                : m.kind === "location"
+                  ? "Shared a location (not available)"
+                  : content}
+            </Text>
+          )}
+        </Pressable>
+        <View style={[styles.meta, mine ? styles.metaMine : null]} importantForAccessibility="no-hide-descendants">
+          <Text style={[styles.metaText, { color: colors.mutedForeground }]}>{time}</Text>
+          {mine && !row.seen && <Feather name="check" size={12} color={colors.mutedForeground} />}
+          {mine && row.seen && <Text style={[styles.metaText, { color: colors.primaryStrong }]}>Seen</Text>}
+          {!mine && reported.has(m.id) && (
+            <Text style={[styles.metaText, { color: colors.mutedForeground }]}>Reported</Text>
+          )}
+        </View>
+      </View>
+    );
+  };
+
+  const renderPending = (item: OutboxItem) => {
+    const failed = item.status === "failed";
+    const content = messageText({ kind: item.kind, body: item.body, quickReplyCode: item.quickReplyCode });
+    const state = failed
+      ? failureText(item.failure, item.failureMessage)
+      : offline
+        ? "Waiting for signal"
+        : item.lastError === "rate_limited"
+          ? "Sending soon"
+          : "Sending…";
+    return (
+      <View style={[styles.row, styles.rowMine]}>
+        <Pressable
+          onPress={failed ? () => pendingPress(item) : undefined}
+          accessible
+          accessibilityRole={failed ? "button" : "text"}
+          accessibilityLabel={bubbleAccessibilityLabel({ sender: "You", time: "now", text: content, state })}
+          accessibilityHint={
+            failed ? (item.failure === "gave_up" ? "Double tap to send again" : "Double tap for options") : undefined
+          }
+          style={[
+            styles.bubble,
+            {
+              backgroundColor: failed ? colors.card : colors.primary,
+              borderColor: failed ? colors.destructive : colors.primary,
+              borderWidth: 1,
+              borderBottomRightRadius: 6,
+              opacity: failed ? 1 : 0.75,
+            },
+          ]}
+        >
+          <Text style={[styles.bubbleText, { color: failed ? colors.foreground : colors.primaryForeground }]}>
+            {content}
+          </Text>
+        </Pressable>
+        <View style={[styles.meta, styles.metaMine]} importantForAccessibility="no-hide-descendants">
+          {failed ? (
+            <Feather name="alert-circle" size={12} color={colors.destructive} />
+          ) : (
+            <Feather name="clock" size={12} color={colors.mutedForeground} />
+          )}
+          <Text style={[styles.metaText, { color: failed ? colors.destructive : colors.mutedForeground }]}>{state}</Text>
+        </View>
+      </View>
+    );
+  };
+
+  const renderRow = ({ item: row }: { item: TimelineRow<TripChatMessage> }) => {
+    if (row.type === "divider") {
+      return (
+        <View style={styles.divider} accessible accessibilityRole="text">
+          <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
+          <Text style={[styles.dividerText, { color: colors.mutedForeground }]}>{row.label}</Text>
+          <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
+        </View>
+      );
+    }
+    if (row.type === "pending") return renderPending(row.item);
+    return renderMessage(row);
+  };
+
+  const listHeader = canLoadEarlier ? (
+    <Pressable
+      onPress={loadEarlier}
+      disabled={loadingEarlier}
+      accessibilityRole="button"
+      accessibilityLabel="Load earlier messages"
+      accessibilityState={{ disabled: loadingEarlier, busy: loadingEarlier }}
+      style={[styles.loadEarlier, { borderColor: colors.border }]}
+    >
+      {loadingEarlier ? (
+        <ActivityIndicator color={colors.primary} />
+      ) : (
+        <Text style={[styles.loadEarlierText, { color: colors.primaryStrong }]}>Load earlier</Text>
+      )}
+    </Pressable>
+  ) : null;
+
+  const empty = !snapshot ? (
+    forbidden ? (
+      <View style={styles.empty}>
+        <Feather name="lock" size={28} color={colors.mutedForeground} />
+        <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>This chat isn't available.</Text>
+      </View>
+    ) : offline ? (
+      <View style={styles.empty}>
+        <Feather name="wifi-off" size={28} color={colors.mutedForeground} />
+        <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
+          You're offline. The chat will load when you reconnect.
+        </Text>
+      </View>
+    ) : chatQuery.isError ? (
+      <View style={styles.empty}>
+        <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
+          {offlineAwareErrorMessage(chatQuery.error, "Couldn't load the chat.")}
+        </Text>
+        <Pressable
+          onPress={() => void chatQuery.refetch()}
+          accessibilityRole="button"
+          style={[styles.retryButton, { borderColor: colors.border }]}
+        >
+          <Text style={[styles.loadEarlierText, { color: colors.primaryStrong }]}>Try again</Text>
+        </Pressable>
+      </View>
+    ) : (
+      <View style={styles.empty}>
+        <ActivityIndicator color={colors.primary} accessibilityLabel="Loading chat" />
+      </View>
+    )
+  ) : (
+    <View style={styles.empty}>
+      <Feather name="message-circle" size={28} color={colors.mutedForeground} />
+      <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
+        {composer.mode === "open"
+          ? "Send your passenger a message. Quick replies below are one tap."
+          : "No messages in this chat."}
+      </Text>
+    </View>
+  );
+
+  const counterVisible = composer.canType && composer.remaining < 50;
+  const rateLimitNotice = composer.notice !== null && composer.notice.startsWith("You're sending messages quickly");
+
+  return (
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <View style={[styles.header, { paddingTop: insets.top + 6, borderBottomColor: colors.border, backgroundColor: colors.card }]}>
+        <Pressable
+          onPress={goBack}
+          accessibilityRole="button"
+          accessibilityLabel="Back to trip"
+          hitSlop={4}
+          style={styles.iconButton}
+        >
+          <Feather name="chevron-left" size={26} color={colors.foreground} />
+        </Pressable>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.title, { color: colors.foreground }]} accessibilityRole="header" numberOfLines={1}>
+            {passengerName ? `Chat with ${passengerName}` : "Chat with your passenger"}
+          </Text>
+          <Text style={[styles.subtitle, { color: colors.mutedForeground }]} numberOfLines={1}>
+            {statusLine(sessionTrip?.status ?? trip?.status)}
+            {connected ? " · Live" : ""}
+          </Text>
+        </View>
+        {!!phone && activeTrip && (
+          <Pressable
+            onPress={() => void Linking.openURL(`tel:${phone}`).catch(() => undefined)}
+            accessibilityRole="button"
+            accessibilityLabel="Call passenger"
+            style={[styles.iconButton, styles.callButton, { borderColor: colors.border }]}
+          >
+            <Feather name="phone" size={18} color={colors.primary} />
+          </Pressable>
+        )}
+      </View>
+
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+        <FlatList
+          ref={listRef}
+          data={rows}
+          keyExtractor={(row) => row.key}
+          renderItem={renderRow}
+          ListHeaderComponent={listHeader}
+          ListEmptyComponent={empty}
+          contentContainerStyle={styles.listContent}
+          onScroll={onScroll}
+          scrollEventThrottle={100}
+          onContentSizeChange={onContentSizeChange}
+          maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+          keyboardShouldPersistTaps="handled"
+        />
+
+        {composer.notice && (
+          <View
+            style={[
+              styles.notice,
+              {
+                backgroundColor: movingLocked ? colors.warning : composer.mode === "closed" ? colors.muted : colors.secondary,
+                borderTopColor: colors.border,
+              },
+            ]}
+            accessibilityLiveRegion="polite"
+            accessible
+            accessibilityRole="text"
+            // The countdown changes every second; the live region hears a stable text.
+            accessibilityLabel={rateLimitNotice ? RATE_LIMIT_A11Y : composer.notice}
+          >
+            <Feather
+              name={movingLocked ? "alert-triangle" : composer.mode === "closed" ? "lock" : offline ? "wifi-off" : "info"}
+              size={movingLocked ? 18 : 14}
+              color={movingLocked ? "#1a1300" : colors.mutedForeground}
+            />
+            <Text
+              style={[
+                styles.noticeText,
+                movingLocked ? styles.noticeTextMoving : { color: colors.foreground },
+              ]}
+            >
+              {composer.notice}
+            </Text>
+          </View>
+        )}
+
+        {composer.mode !== "closed" && (
+          <View style={[styles.composerWrap, { paddingBottom: insets.bottom + 8, borderTopColor: colors.border, backgroundColor: colors.card }]}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.quickRow}
+              keyboardShouldPersistTaps="handled"
+              accessibilityLabel="Quick replies"
+            >
+              {DRIVER_QUICK_REPLIES.map((q) => (
+                <Pressable
+                  key={q.code}
+                  onPress={() => sendQuickReply(q.code)}
+                  disabled={!composer.canQuickReply}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Quick reply: ${q.label}`}
+                  accessibilityState={{ disabled: !composer.canQuickReply }}
+                  style={[
+                    // Bigger chips while moving: they are the one-tap way to reply.
+                    movingLocked ? styles.chipLarge : styles.chip,
+                    {
+                      borderColor: movingLocked ? colors.primary : colors.border,
+                      backgroundColor: colors.background,
+                      opacity: composer.canQuickReply ? 1 : 0.5,
+                    },
+                  ]}
+                >
+                  <Text style={[movingLocked ? styles.chipTextLarge : styles.chipText, { color: colors.foreground }]}>
+                    {q.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            <View style={styles.inputRow}>
+              <TextInput
+                ref={inputRef}
+                value={text}
+                onChangeText={setText}
+                editable={composer.canType}
+                placeholder={
+                  movingLocked ? "Pull over to type" : composer.canType ? "Message your passenger" : "Messaging unavailable"
+                }
+                placeholderTextColor={colors.mutedForeground}
+                multiline
+                accessibilityLabel="Message to your passenger"
+                accessibilityState={{ disabled: !composer.canType }}
+                accessibilityHint={
+                  movingLocked
+                    ? "Typing is off while the vehicle is moving"
+                    : counterVisible
+                      ? `${composer.remaining} characters left`
+                      : undefined
+                }
+                style={[
+                  styles.input,
+                  {
+                    color: colors.foreground,
+                    borderColor: colors.border,
+                    backgroundColor: composer.canType ? colors.background : colors.muted,
+                  },
+                ]}
+              />
+              <Pressable
+                onPress={sendText}
+                disabled={!composer.canSend}
+                accessibilityRole="button"
+                accessibilityLabel="Send message"
+                accessibilityState={{ disabled: !composer.canSend }}
+                style={[
+                  styles.sendButton,
+                  { backgroundColor: composer.canSend ? colors.primary : colors.muted },
+                ]}
+              >
+                <Feather name="send" size={20} color={composer.canSend ? colors.primaryForeground : colors.mutedForeground} />
+              </Pressable>
+            </View>
+            {counterVisible && (
+              // Not a live region: it would speak on every keystroke (Task 67 review m3).
+              <Text
+                style={[styles.counter, { color: composer.remaining < 0 ? colors.destructive : colors.mutedForeground }]}
+              >
+                {composer.remaining < 0
+                  ? `${-composer.remaining} characters over the limit`
+                  : `${composer.remaining} characters left`}
+              </Text>
+            )}
+          </View>
+        )}
+        {composer.mode === "closed" && <View style={{ height: insets.bottom }} />}
+      </KeyboardAvoidingView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 8,
+    paddingBottom: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  iconButton: {
+    width: MIN_TARGET,
+    height: MIN_TARGET,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  callButton: { borderWidth: 1, borderRadius: MIN_TARGET / 2, marginRight: 4 },
+  title: { fontFamily: "Inter_700Bold", fontSize: 17 },
+  subtitle: { fontFamily: "Inter_400Regular", fontSize: 12, marginTop: 1 },
+  listContent: { paddingHorizontal: 14, paddingVertical: 12, gap: 6, flexGrow: 1 },
+  row: { maxWidth: "82%", marginVertical: 2 },
+  rowMine: { alignSelf: "flex-end", alignItems: "flex-end" },
+  rowTheirs: { alignSelf: "flex-start", alignItems: "flex-start" },
+  bubble: {
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    minHeight: MIN_TARGET,
+    justifyContent: "center",
+  },
+  bubbleText: { fontFamily: "Inter_400Regular", fontSize: 16, lineHeight: 22, flexShrink: 1 },
+  italic: { fontStyle: "italic" },
+  inlineLink: { textDecorationLine: "underline" },
+  linkText: { fontFamily: "Inter_600SemiBold", fontSize: 14, marginTop: 2, textDecorationLine: "underline" },
+  locationRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52 },
+  locationIcon: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
+  locationTitle: { fontFamily: "Inter_700Bold", fontSize: 16 },
+  meta: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3, paddingHorizontal: 4 },
+  metaMine: { justifyContent: "flex-end" },
+  metaText: { fontFamily: "Inter_400Regular", fontSize: 11 },
+  divider: { flexDirection: "row", alignItems: "center", gap: 8, marginVertical: 10 },
+  dividerLine: { flex: 1, height: StyleSheet.hairlineWidth },
+  dividerText: { fontFamily: "Inter_600SemiBold", fontSize: 12 },
+  loadEarlier: {
+    alignSelf: "center",
+    minHeight: MIN_TARGET,
+    minWidth: 140,
+    paddingHorizontal: 16,
+    borderRadius: 22,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 8,
+  },
+  loadEarlierText: { fontFamily: "Inter_600SemiBold", fontSize: 14 },
+  retryButton: {
+    minHeight: MIN_TARGET,
+    paddingHorizontal: 20,
+    borderRadius: 22,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: 32 },
+  emptyText: { fontFamily: "Inter_400Regular", fontSize: 14, textAlign: "center", lineHeight: 20 },
+  notice: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  noticeText: { flex: 1, fontFamily: "Inter_500Medium", fontSize: 13, lineHeight: 18 },
+  noticeTextMoving: { fontFamily: "Inter_700Bold", fontSize: 16, lineHeight: 21, color: "#1a1300" },
+  composerWrap: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 8 },
+  quickRow: { paddingHorizontal: 10, gap: 8, alignItems: "center" },
+  chip: {
+    minHeight: MIN_TARGET,
+    paddingHorizontal: 14,
+    borderRadius: 22,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  chipLarge: {
+    minHeight: 56,
+    paddingHorizontal: 18,
+    borderRadius: 28,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  chipText: { fontFamily: "Inter_500Medium", fontSize: 14 },
+  chipTextLarge: { fontFamily: "Inter_700Bold", fontSize: 16 },
+  inputRow: { flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: 10, paddingTop: 8 },
+  input: {
+    flex: 1,
+    minHeight: MIN_TARGET + 4,
+    maxHeight: 120,
+    borderWidth: 1,
+    borderRadius: 22,
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 12,
+    fontFamily: "Inter_400Regular",
+    fontSize: 15,
+    textAlignVertical: "top",
+  },
+  sendButton: {
+    width: MIN_TARGET + 4,
+    height: MIN_TARGET + 4,
+    borderRadius: (MIN_TARGET + 4) / 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  counter: { fontFamily: "Inter_400Regular", fontSize: 12, paddingHorizontal: 18, paddingTop: 4 },
+});

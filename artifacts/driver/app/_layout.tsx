@@ -28,6 +28,9 @@ import { FixedLoopLiveProvider } from "@/hooks/useFixedLoopLive";
 import { DriverStatusProvider } from "@/contexts/DriverStatusContext";
 import { useColors } from "@/hooks/useColors";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
+import { useSessionData } from "@/hooks/useSessionData";
+import { useChatOutboxRunner } from "@/lib/chat-outbox";
+import { getGetProfileQueryKey, useGetProfile } from "@workspace/api-client-react";
 import { useResumeNavigation } from "@/hooks/useResumeNavigation";
 // Registering the background location task must happen at module load, before
 // any call to start location updates. Importing for side effects only.
@@ -80,6 +83,12 @@ function useAuthGuard() {
   }, [isAuthenticated, isLoading, segments]);
 }
 
+const CHAT_OUTBOX = APP_VARIANT === "trike";
+/** The E-Jeep build has no chat, so no outbox runner (APP_VARIANT is fixed per build). */
+const useTrikeChatOutboxRunner: (ownerId: string | null) => void = CHAT_OUTBOX
+  ? useChatOutboxRunner
+  : () => undefined;
+
 function RootLayoutNav() {
   const { isLoading, isAuthenticated, signOut, user } = useAuth();
   const colors = useColors();
@@ -94,6 +103,13 @@ function RootLayoutNav() {
   }, [isAuthenticated]);
   useAuthGuard();
   usePushNotifications(isAuthenticated);
+  // Part 26 trip chat outbox (Trike only): sends as the driver whose profile
+  // was fetched this session (rule 16); null while signed out.
+  const chatProfile = useGetProfile({
+    query: { queryKey: getGetProfileQueryKey(), enabled: CHAT_OUTBOX && isAuthenticated },
+  });
+  const chatOwnerId = useSessionData(chatProfile, CHAT_OUTBOX && isAuthenticated)?.user.id ?? null;
+  useTrikeChatOutboxRunner(chatOwnerId);
   // Trike: back to the navigation screen after a cold start (Part 25), once
   // the normal screens are showing (no full-screen gate).
   useResumeNavigation(
@@ -156,6 +172,7 @@ function RootLayoutNav() {
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="trip/[id]" options={{ headerShown: false }} />
       <Stack.Screen name="trip/[id]/navigate" options={{ headerShown: false, gestureEnabled: false }} />
+      <Stack.Screen name="trip/[id]/chat" options={{ headerShown: false }} />
       <Stack.Screen name="legal/[doc]" options={{ headerShown: false, presentation: "card" }} />
       <Stack.Screen name="account" options={{ headerShown: false }} />
     </Stack>

@@ -44,6 +44,8 @@ import { uuidV4 } from "@/lib/trike-home";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { openExternalNavigation } from "@/lib/external-maps";
 import { wasNavigationUsed } from "@/lib/navigation-resume";
+import { useScreenVisible, useTripChatQuery } from "@/hooks/useTripChat";
+import { CHAT_ACTIVE_STATUSES, CHAT_POLL_MS, CHAT_QUERY_STATUSES, chatEntryVisible, unreadCount } from "@/lib/chat-core";
 import {
   CANCEL_DETAILS_MAX,
   DRIVER_CANCEL_REASONS,
@@ -63,6 +65,8 @@ const OFFLINE_NOTICE = "You're offline. Go online when you're ready.";
 // The Trike app navigates in-app (Part 25); Google Maps stays only as the
 // navigation screen's fallback. The E-Jeep build keeps the hand-off.
 const IN_APP_NAVIGATION = APP_VARIANT === "trike";
+// Part 26: driver-passenger chat is for trike trips only.
+const CHAT_TRIP_CHAT = APP_VARIANT === "trike";
 
 const PASSENGER_RATING_TAGS = ["Ready at pickup", "Polite", "Clear directions", "Late pickup", "Unsafe behavior"];
 
@@ -151,6 +155,37 @@ export default function DriverTripScreen() {
     : null;
   const cancelReady = driverCancelReady(sessionStatus, cancelReason, cancelDetails, noShow);
   const cancelPending = cancelTrip.isPending;
+
+  // Part 26 trip chat (Trike only). The chat is read here for the button
+  // and its unread badge, every 15 s while the trip is live (a push in the
+  // foreground refreshes it too). Rule 16: from the trip as fetched this
+  // session; the server refuses another driver's chat anyway.
+  const chatStatus = CHAT_TRIP_CHAT && sessionStatus && CHAT_QUERY_STATUSES.includes(sessionStatus) ? sessionStatus : null;
+  // Paused under the chat or navigation screen and in the background (they
+  // read the chat themselves): review m5.
+  const screenVisible = useScreenVisible();
+  const chatQuery = useTripChatQuery(tripId, {
+    enabled: chatStatus !== null,
+    refetchInterval:
+      screenVisible && chatStatus && CHAT_ACTIVE_STATUSES.includes(chatStatus) ? CHAT_POLL_MS : false,
+  });
+  const chatData = chatQuery.data;
+  const chatUnread = chatData ? unreadCount(chatData.messages, chatData.myLastReadId) : 0;
+  const showChat =
+    chatStatus !== null &&
+    chatEntryVisible({
+      status: chatStatus,
+      hasDriver: !!sessionTrip?.driverId,
+      messageCount: chatData?.messages.length ?? 0,
+      chatOpen: chatData?.chatOpen ?? false,
+    });
+  const chatOpenedAt = useRef(0);
+  const openChat = () => {
+    const now = Date.now();
+    if (now - chatOpenedAt.current < 1500) return; // one push per tap (rule 7)
+    chatOpenedAt.current = now;
+    router.push(`/trip/${tripId}/chat` as never);
+  };
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
@@ -437,6 +472,33 @@ export default function DriverTripScreen() {
   const isCancelled = trip.status === "cancelled";
   const passengerPhone = data?.passenger?.phone ?? null;
 
+  const chatLive = !!chatStatus && CHAT_ACTIVE_STATUSES.includes(chatStatus);
+  const unreadLabel = chatUnread > 9 ? "9+" : String(chatUnread);
+  const chatButton = showChat ? (
+    <Pressable
+      onPress={openChat}
+      accessibilityRole="button"
+      accessibilityLabel={
+        (chatLive ? "Message your passenger" : "View chat") +
+        (chatUnread > 0 ? `, ${chatUnread} unread message${chatUnread === 1 ? "" : "s"}` : "")
+      }
+      style={[styles.chatRow, { backgroundColor: colors.background, borderColor: colors.border }]}
+    >
+      <View style={[styles.chatIcon, { backgroundColor: colors.secondary }]}>
+        <Feather name="message-circle" size={20} color={colors.primaryStrong} />
+        {chatUnread > 0 && (
+          <View style={[styles.badge, { backgroundColor: colors.destructive, borderColor: colors.card }]}>
+            <Text style={styles.badgeText}>{unreadLabel}</Text>
+          </View>
+        )}
+      </View>
+      <Text style={[styles.chatRowText, { color: colors.foreground }]}>
+        {chatLive ? "Message your passenger" : "View chat"}
+      </Text>
+      <Feather name="chevron-right" size={20} color={colors.mutedForeground} />
+    </Pressable>
+  ) : null;
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <RouteMap
@@ -643,6 +705,9 @@ export default function DriverTripScreen() {
           </View>
         </Card>
 
+        {/* Ended trips: the chat stays readable (and open 30 min after completion). */}
+        {!(isAccepted || isArrived || isActive) && chatButton}
+
         {isMatched && (
           <View style={{ gap: 10, marginTop: 20 }}>
             <Button
@@ -706,6 +771,7 @@ export default function DriverTripScreen() {
                   </Pressable>
                 )}
             </View>
+            {chatButton}
             {IN_APP_NAVIGATION &&
               (sessionStatus === "accepted" || sessionStatus === "in_progress") && (
                 <Button
@@ -1175,11 +1241,37 @@ const styles = StyleSheet.create({
   passengerName: { fontFamily: "Inter_700Bold", fontSize: 13 },
   passengerMeta: { fontFamily: "Inter_400Regular", fontSize: 10, marginTop: 3 },
   circleAction: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
+  chatRow: {
+    marginTop: 10,
+    minHeight: 56,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 16,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  chatIcon: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
+  chatRowText: { flex: 1, fontFamily: "Inter_600SemiBold", fontSize: 15 },
+  badge: {
+    position: "absolute",
+    top: -4,
+    right: -6,
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 4,
+    borderRadius: 10,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badgeText: { color: "#fff", fontFamily: "Inter_700Bold", fontSize: 11 },
 });

@@ -1,24 +1,73 @@
 import { useEffect } from "react";
-import { Platform } from "react-native";
+import { Alert, Platform } from "react-native";
 import { useRouter } from "expo-router";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { registerNotificationDevice, unregisterNotificationDevice } from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  getGetTripQueryKey,
+  getListTripMessagesQueryKey,
+  getTrip,
+  registerNotificationDevice,
+  unregisterNotificationDevice,
+} from "@workspace/api-client-react";
+import { APP_VARIANT } from "@/lib/app-variant";
+import { getAccessToken } from "@/lib/session";
+import { chatPushTripId, jwtSubject } from "@/lib/chat-core";
+import { chatPushTarget } from "@/lib/chat-driving";
 
 export const PUSH_TOKEN_KEY = "moveapayao.driverPushToken";
 
+/**
+ * The trip whose chat is on screen right now (the chat screen, or the
+ * navigation screen, which shows its own message banner): its chat pushes
+ * show no system banner.
+ */
+let chatSurfaceTripId: number | null = null;
+let surfaceClaim = 0;
+
+/**
+ * Marks `tripId`'s chat as on screen; the returned release clears it only if
+ * no other screen claimed it since (the chat screen opening over the
+ * navigation screen claims before the navigation screen's blur releases).
+ */
+export function claimChatSurface(tripId: number): () => void {
+  const claim = ++surfaceClaim;
+  chatSurfaceTripId = tripId;
+  return () => {
+    if (surfaceClaim === claim) chatSurfaceTripId = null;
+  };
+}
+
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
+  handleNotification: async (notification) => {
+    const chatTrip = chatPushTripId(notification.request.content.data);
+    const onScreen = chatTrip !== null && chatTrip === chatSurfaceTripId;
+    return {
+      shouldShowBanner: !onScreen,
+      shouldShowList: !onScreen,
+      shouldPlaySound: !onScreen,
+      shouldSetBadge: false,
+    };
+  },
 });
+
+/** Each tapped notification opens its screen once (the listener and the cold-start read can both see it). */
+const handledResponses = new Set<string>();
+/** One chat push opening at a time (rule 7): it waits for a trip fetch. */
+let openingChat = false;
+
+function positiveTripId(value: unknown): number | null {
+  const n = typeof value === "number" ? value : typeof value === "string" && /^\d+$/.test(value) ? Number(value) : NaN;
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+const NOT_YOURS = "You're no longer the driver on this trip, so its chat isn't available.";
 
 export function usePushNotifications(enabled: boolean) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   useEffect(() => {
     if (!enabled || Platform.OS === "web") return;
     let active = true;
@@ -45,15 +94,81 @@ export function usePushNotifications(enabled: boolean) {
       await AsyncStorage.setItem(PUSH_TOKEN_KEY, token);
     })().catch(() => undefined);
 
-    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-      const tripId = response.notification.request.content.data?.tripId;
-      if (typeof tripId === "number" || typeof tripId === "string") {
-        router.push(`/trip/${tripId}` as never);
+    /**
+     * A chat push (`{type:"trip_chat", tripId, messageId}`) is acted on only
+     * after the trip is fetched now and found to be this driver's (rule 16):
+     * a push can outlive a rematch, or arrive for an account that has since
+     * signed out (lib/chat-driving.ts chatPushTarget).
+     */
+    const openChat = async (tripId: number) => {
+      if (openingChat) return;
+      openingChat = true;
+      try {
+        let trip: { driverId?: string | null; status: string } | null = null;
+        try {
+          const res = await queryClient.fetchQuery({
+            queryKey: getGetTripQueryKey(tripId),
+            queryFn: ({ signal }) => getTrip(tripId, { signal }),
+            staleTime: 0,
+          });
+          trip = res.trip;
+        } catch (error) {
+          const status = (error as { status?: unknown } | null)?.status;
+          if (status === 403 || status === 404) {
+            if (active) Alert.alert("Chat unavailable", NOT_YOURS);
+            return;
+          }
+          // Offline or a server error: the trip screen loads it itself.
+          trip = null;
+        }
+        const myUserId = jwtSubject(await getAccessToken().catch(() => null));
+        if (!active) return;
+        const target = chatPushTarget({ variant: APP_VARIANT, tripId, trip, myUserId });
+        if (target.kind === "chat" || target.kind === "trip") router.push(target.route as never);
+        else if (target.kind === "not_yours") Alert.alert("Chat unavailable", NOT_YOURS);
+      } finally {
+        openingChat = false;
+      }
+    };
+
+    const open = (response: Notifications.NotificationResponse) => {
+      const id = response.notification.request.identifier;
+      if (handledResponses.has(id)) return;
+      handledResponses.add(id);
+      const data = response.notification.request.content.data;
+      const chatTrip = chatPushTripId(data);
+      if (chatTrip !== null) {
+        void openChat(chatTrip);
+        return;
+      }
+      const tripId = positiveTripId((data as { tripId?: unknown } | null | undefined)?.tripId);
+      if (tripId !== null) router.push(`/trip/${tripId}` as never);
+    };
+
+    const subscription = Notifications.addNotificationResponseReceivedListener(open);
+    // A tap that launched the app from closed may predate the listener.
+    try {
+      const launched = Notifications.getLastNotificationResponse();
+      if (launched) {
+        Notifications.clearLastNotificationResponse();
+        open(launched);
+      }
+    } catch {
+      /* not supported on this platform */
+    }
+
+    // A chat push in the foreground: refresh that chat (the trip screen's
+    // badge, the navigation screen's banner).
+    const received = Notifications.addNotificationReceivedListener((notification) => {
+      const tripId = chatPushTripId(notification.request.content.data);
+      if (tripId !== null && APP_VARIANT === "trike") {
+        void queryClient.invalidateQueries({ queryKey: getListTripMessagesQueryKey(tripId) });
       }
     });
     return () => {
       active = false;
       subscription.remove();
+      received.remove();
     };
-  }, [enabled, router]);
+  }, [enabled, router, queryClient]);
 }

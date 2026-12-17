@@ -9,6 +9,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { setAuthTokenGetter } from "@workspace/api-client-react";
 import { clearPersistedCache } from "@/lib/query-persist";
 import { clearNavigationOnSignOut } from "@/lib/navigation-resume";
+import { clearChatOutbox } from "@/lib/chat-outbox";
+import { resetChatSession } from "@/hooks/useTripChat";
 import {
   getAccessToken,
   loadStoredSession,
@@ -87,6 +89,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Sign-out or session death (e.g. a revoked refresh token): one
         // account's saved data must never be shown to the next one.
         if (!signedIn) {
+          // Trip chat: forget which chats were fetched this session (rule
+          // 16). Unsent messages stay, owner-tagged and unsent (rule 18).
+          resetChatSession();
           queryClient.clear();
           void clearPersistedCache().catch(() => undefined);
         }
@@ -130,6 +135,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       sendPasswordReset: requestPasswordReset,
       async signOut() {
         await apiSignOut();
+        // Explicit sign-out: unsent chat messages go too (rule 18).
+        clearChatOutbox();
+        resetChatSession();
         // Clear both the in-memory cache and the copy saved on the device.
         queryClient.clear();
         await clearPersistedCache().catch(() => undefined);

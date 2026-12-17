@@ -18,6 +18,7 @@ describe("shouldPersistQuery", () => {
     for (const key of [
       ["/api/trips", { limit: 50 }],
       ["/api/trips/12"],
+      ["/api/trips/12/messages"], // trip chat (Part 26): readable offline
       ["/api/analytics/earnings", { startDate: "2026-12-15" }],
       ["/api/fixed-loop/operator/runs", { date: "2026-12-15" }],
       ["/api/fixed-loop/runs/4/manifest"],
