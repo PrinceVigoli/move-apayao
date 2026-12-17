@@ -5,6 +5,7 @@ import { getGetTripQueryKey, getTrip } from "@workspace/api-client-react";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { forgetActiveNavigation, readActiveNavigation } from "@/lib/navigation-resume";
 import { resumeDecision } from "@/lib/navigation";
+import { chatPushTappedThisLaunch } from "@/lib/chat-surface";
 
 /**
  * Trike app, once per launch: if the navigation screen was open when
@@ -50,6 +51,8 @@ export function useResumeNavigation(ready: boolean, userId: string | null | unde
       // "keep": not reachable now (offline, timeout, 5xx); the marker stays
       // for a later launch until its 12 h expiry, and nothing opens.
       if (decision !== "resume") return;
+      // A tapped chat push opened (or is opening) its chat: don't cover it.
+      if (chatPushTappedThisLaunch()) return;
       router.push(`/trip/${nav.tripId}` as never);
       router.push(`/trip/${nav.tripId}/navigate` as never);
     })();

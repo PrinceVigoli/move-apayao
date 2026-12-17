@@ -31,6 +31,8 @@ import {
   getGetTripQueryKey,
   getListTripsQueryKey,
   getGetMyTerminalQueueQueryKey,
+  getGetProfileQueryKey,
+  useGetProfile,
   type CancelTripResponse,
   type DriverCancelReason,
 } from "@workspace/api-client-react";
@@ -159,8 +161,13 @@ export default function DriverTripScreen() {
   // Part 26 trip chat (Trike only). The chat is read here for the button
   // and its unread badge, every 15 s while the trip is live (a push in the
   // foreground refreshes it too). Rule 16: from the trip as fetched this
-  // session; the server refuses another driver's chat anyway.
-  const chatStatus = CHAT_TRIP_CHAT && sessionStatus && CHAT_QUERY_STATUSES.includes(sessionStatus) ? sessionStatus : null;
+  // session, and only when that trip is this driver's (review m2; the
+  // server refuses another driver's chat anyway).
+  const profileQuery = useGetProfile({ query: { queryKey: getGetProfileQueryKey(), enabled: CHAT_TRIP_CHAT } });
+  const myId = useSessionData(profileQuery, CHAT_TRIP_CHAT)?.user.id ?? null;
+  const myTrip = !!myId && !!sessionTrip?.driverId && sessionTrip.driverId === myId;
+  const chatStatus =
+    CHAT_TRIP_CHAT && myTrip && sessionStatus && CHAT_QUERY_STATUSES.includes(sessionStatus) ? sessionStatus : null;
   // Paused under the chat or navigation screen and in the background (they
   // read the chat themselves): review m5.
   const screenVisible = useScreenVisible();
@@ -175,7 +182,7 @@ export default function DriverTripScreen() {
     chatStatus !== null &&
     chatEntryVisible({
       status: chatStatus,
-      hasDriver: !!sessionTrip?.driverId,
+      hasDriver: myTrip,
       messageCount: chatData?.messages.length ?? 0,
       chatOpen: chatData?.chatOpen ?? false,
     });

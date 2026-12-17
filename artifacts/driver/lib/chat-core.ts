@@ -21,7 +21,12 @@ import {
   OUTBOX_FULL_TEXT,
   SAVED_TEXT,
   TRIP_LIMIT_TEXT,
+  CHAR_LIMIT_OVER_TEXT,
+  CHAR_LIMIT_REACHED_TEXT,
+  SEND_AGAIN_TEXT,
+  charactersLeftText,
   closedReasonText,
+  rateLimitedAnnouncement,
   rateLimitedText,
 } from "./chat-copy";
 
@@ -536,6 +541,8 @@ export interface ComposerState {
   canSend: boolean;
   canQuickReply: boolean;
   notice: string | null;
+  /** Seconds until rate-limited messages go out (0 when not rate limited, offline or moving). */
+  rateLimitedSeconds: number;
   /** Characters left (code points). */
   remaining: number;
 }
@@ -550,6 +557,7 @@ export function composerState(input: ComposerInput): ComposerState {
     canSend: false,
     canQuickReply: false,
     notice,
+    rateLimitedSeconds: 0,
     remaining,
   });
   if (input.forbidden) return shut("closed", FORBIDDEN_TEXT);
@@ -572,12 +580,16 @@ export function composerState(input: ComposerInput): ComposerState {
     ...pending.filter((i) => i.lastError === "rate_limited").map((i) => i.nextAttemptAtMs),
   );
   // The moving lock's notice comes first: it explains why the box is off.
+  const rateLimitedSeconds =
+    !input.movingLocked && !input.offline && limitedUntil > input.nowMs
+      ? Math.ceil((limitedUntil - input.nowMs) / 1000)
+      : 0;
   const notice = input.movingLocked
     ? MOVING_LOCK_TEXT
     : input.offline
       ? OFFLINE_TEXT
-      : limitedUntil > input.nowMs
-        ? rateLimitedText(Math.ceil((limitedUntil - input.nowMs) / 1000))
+      : rateLimitedSeconds > 0
+        ? rateLimitedText(rateLimitedSeconds)
         : null;
   return {
     mode: "open",
@@ -585,8 +597,42 @@ export function composerState(input: ComposerInput): ComposerState {
     canSend: textOk && !input.movingLocked,
     canQuickReply: true,
     notice,
+    rateLimitedSeconds,
     remaining,
   };
+}
+
+/**
+ * What the screen reader should say when the composer notice changes, or
+ * null. The visible rate-limit countdown ticks every second; it is spoken
+ * once when it starts and once when it ends (review m3). Ported from the
+ * passenger app's chat-core (bfbc29a). The driver's moving-lock notice is an
+ * ordinary notice: spoken once when it appears.
+ */
+export function noticeAnnouncement(
+  prev: Pick<ComposerState, "notice" | "rateLimitedSeconds">,
+  next: Pick<ComposerState, "notice" | "rateLimitedSeconds">,
+): string | null {
+  if (next.rateLimitedSeconds > 0) {
+    return prev.rateLimitedSeconds > 0 ? null : rateLimitedAnnouncement(next.rateLimitedSeconds);
+  }
+  if (prev.rateLimitedSeconds > 0) return next.notice ?? SEND_AGAIN_TEXT;
+  return next.notice && next.notice !== prev.notice ? next.notice : null;
+}
+
+/** Thresholds (characters left) at which the counter is spoken while typing. */
+export const COUNTER_ANNOUNCE_AT = [50, 20] as const;
+
+/**
+ * What the screen reader should say about the character counter after an
+ * edit, or null: only when crossing 50 and 20 left, the limit and going over
+ * it (review m3), never on every keystroke.
+ */
+export function counterAnnouncement(prevRemaining: number, remaining: number): string | null {
+  if (remaining < 0) return prevRemaining >= 0 ? CHAR_LIMIT_OVER_TEXT : null;
+  if (remaining === 0) return prevRemaining !== 0 ? CHAR_LIMIT_REACHED_TEXT : null;
+  const crossed = COUNTER_ANNOUNCE_AT.filter((t) => prevRemaining > t && remaining <= t);
+  return crossed.length > 0 ? charactersLeftText(remaining) : null;
 }
 
 // --- Entry point --------------------------------------------------------------
@@ -600,8 +646,10 @@ export const CHAT_QUERY_STATUSES: readonly string[] = [...CHAT_ACTIVE_STATUSES, 
 
 /**
  * Whether the trike trip screen shows the chat button. Never at the offer
- * stage (requested, matched), never without a driver (in the driver app:
- * never unless the trip is this driver's). The E-Jeep build has no chat.
+ * stage (requested, matched), never without a driver. In the driver app the
+ * caller passes `hasDriver` as "this trip's driver is me" (profile fetched
+ * this session), so a rematched-away driver sees no button. The E-Jeep build
+ * has no chat.
  */
 export function chatEntryVisible(input: {
   status: string | null | undefined;

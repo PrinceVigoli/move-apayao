@@ -34,7 +34,7 @@ import {
 import { useColors } from "@/hooks/useColors";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useTypingLock } from "@/hooks/useTypingLock";
-import { claimChatSurface } from "@/hooks/usePushNotifications";
+import { claimChatSurface } from "@/lib/chat-surface";
 import {
   chatFetchedThisSession,
   patchChatCache,
@@ -63,6 +63,8 @@ import {
   buildTimeline,
   classifyChatError,
   composerState,
+  counterAnnouncement,
+  noticeAnnouncement,
   tripOutbox,
   type OutboxItem,
   type TimelineRow,
@@ -198,15 +200,33 @@ export default function DriverTripChatScreen() {
   });
 
   // The lock engaged with the keyboard up: put it away (the typed text stays).
+  // Its notice is spoken by noticeAnnouncement below (once).
   const inputRef = useRef<TextInput>(null);
   useEffect(() => {
     if (!movingLocked) return;
     inputRef.current?.blur();
     Keyboard.dismiss();
-    AccessibilityInfo.announceForAccessibilityWithOptions("Pull over to type. Quick replies still work.", {
-      queue: true,
-    });
   }, [movingLocked]);
+
+  // The notice and the counter are not live regions: the countdown changes
+  // every second and the counter on every keystroke, and live regions are
+  // Android-only. Speak only at state changes, on both platforms (rate limit
+  // starts/ends, moving lock, offline, closed; 50/20/0 left, over). Same as
+  // the passenger app (bfbc29a, review m7).
+  const lastNotice = useRef({ notice: composer.notice, rateLimitedSeconds: composer.rateLimitedSeconds });
+  useEffect(() => {
+    const next = { notice: composer.notice, rateLimitedSeconds: composer.rateLimitedSeconds };
+    const say = noticeAnnouncement(lastNotice.current, next);
+    lastNotice.current = next;
+    if (say && visible) AccessibilityInfo.announceForAccessibilityWithOptions(say, { queue: true });
+  }, [composer.notice, composer.rateLimitedSeconds, visible]);
+
+  const lastRemaining = useRef(composer.remaining);
+  useEffect(() => {
+    const say = composer.canType ? counterAnnouncement(lastRemaining.current, composer.remaining) : null;
+    lastRemaining.current = composer.remaining;
+    if (say && visible) AccessibilityInfo.announceForAccessibilityWithOptions(say, { queue: true });
+  }, [composer.remaining, composer.canType, visible]);
 
   // Live stream only while the chat is on screen and open; closing it when the
   // screen hides lets the server push again.
@@ -220,7 +240,7 @@ export default function DriverTripChatScreen() {
   // No system banner for this chat's pushes while it is on screen.
   useEffect(() => {
     if (!visible || !enabled) return;
-    return claimChatSurface(tripId);
+    return claimChatSurface(tripId, "chat");
   }, [visible, enabled, tripId]);
 
   // A server echo that arrived by stream or poll replaces its pending copy.
@@ -694,10 +714,9 @@ export default function DriverTripChatScreen() {
                 borderTopColor: colors.border,
               },
             ]}
-            accessibilityLiveRegion="polite"
             accessible
             accessibilityRole="text"
-            // The countdown changes every second; the live region hears a stable text.
+            // The countdown changes every second; a focused reader hears a stable text.
             accessibilityLabel={rateLimitNotice ? RATE_LIMIT_A11Y : composer.notice}
           >
             <Feather

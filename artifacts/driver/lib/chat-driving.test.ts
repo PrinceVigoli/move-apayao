@@ -12,7 +12,11 @@ import {
   chatArrivals,
   chatPushTarget,
   isSpeakable,
+  latestSpeedFix,
   nextTypingLock,
+  pausedTypingLock,
+  recordSpeedFix,
+  resetSpeedFixes,
   speedReading,
   type SpeedFix,
   type TypingLockState,
@@ -89,12 +93,21 @@ function drive(
 }
 
 describe("nextTypingLock", () => {
-  it("locks after two fresh fixes above 10 km/h", () => {
-    assert.deepEqual(drive([0, 15, 15, 20]).locks, [false, false, true, true]);
+  it("I1: locks on the first fresh fix above 10 km/h (from the initial state)", () => {
+    assert.deepEqual(drive([0, 15, 15, 20]).locks, [false, true, true, true]);
+    const s = nextTypingLock(INITIAL_TYPING_LOCK, {
+      status: "accepted",
+      fix: { speedMps: kmh(40), atMs: 5000, accuracyM: 10 },
+      nowMs: 5000,
+    });
+    assert.equal(s.locked, true);
   });
 
-  it("a single jitter spike while stopped never locks", () => {
-    assert.deepEqual(drive([0, 2, 14, 1, 3, 12, 0, 11, 2]).locks.some(Boolean), false);
+  it("jitter at a standstill: a lone spike locks briefly (safe side) and lifts after the hold", () => {
+    const r = drive([0, 14, 0, 0, 0, 0, 0, 0]);
+    assert.equal(r.locks[1], true, "locked on the spike");
+    assert.equal(r.locks.at(-1), false, "lifted after the hold");
+    assert.deepEqual(drive([0, 2, 9, 1, 3, 5, 0]).locks.some(Boolean), false, "slow wobble never locks");
   });
 
   it("only in accepted or in_progress (arrived and the post-trip window can type)", () => {
@@ -150,11 +163,11 @@ describe("nextTypingLock", () => {
     assert.ok(unlockAt <= staleAt + TYPING_UNLOCK_HOLD_MS / 1000 + 1, `unlocked at ${unlockAt}`);
   });
 
-  it("re-evaluating the same fast fix does not count as a second fix", () => {
+  it("re-evaluating the same fast fix keeps it locked while that fix is fresh", () => {
     let state = INITIAL_TYPING_LOCK;
     const fix = { speedMps: kmh(25), atMs: 5000 };
-    for (let n = 0; n < 5; n++) state = nextTypingLock(state, { status: "accepted", fix, nowMs: 5000 + n * 200 });
-    assert.equal(state.locked, false);
+    for (let n = 0; n < 5; n++) state = nextTypingLock(state, { status: "accepted", fix, nowMs: 5000 + n * 1000 });
+    assert.equal(state.locked, true);
   });
 
   it("unknown speed on fresh fixes counts as slow (lock lifts after the hold, never locks)", () => {
@@ -167,6 +180,66 @@ describe("nextTypingLock", () => {
   it("no fix at all never locks", () => {
     const s = nextTypingLock(INITIAL_TYPING_LOCK, { status: "in_progress", fix: null, nowMs: 1 });
     assert.equal(s.locked, false);
+  });
+});
+
+describe("typing lock: seeding and resuming (review I1)", () => {
+  it("a fresh fix recorded by another screen locks the chat on its first step", () => {
+    resetSpeedFixes();
+    const t = 2_000_000;
+    recordSpeedFix({ speedMps: kmh(35), atMs: t - 3000, accuracyM: 6 }); // the navigation screen's watch
+    const s = nextTypingLock(INITIAL_TYPING_LOCK, { status: "in_progress", fix: latestSpeedFix(), nowMs: t });
+    assert.equal(s.locked, true);
+  });
+
+  it("a recorded fix older than 10 s does not lock (fail-open on a stale speed)", () => {
+    resetSpeedFixes();
+    const t = 2_000_000;
+    recordSpeedFix({ speedMps: kmh(35), atMs: t - SPEED_FRESH_MS - 1 });
+    assert.equal(nextTypingLock(INITIAL_TYPING_LOCK, { status: "in_progress", fix: latestSpeedFix(), nowMs: t }).locked, false);
+  });
+
+  it("the store keeps the newest fix, whichever screen recorded it", () => {
+    resetSpeedFixes();
+    recordSpeedFix({ speedMps: 1, atMs: 2000 });
+    recordSpeedFix({ speedMps: 9, atMs: 1000 });
+    recordSpeedFix(null);
+    recordSpeedFix({ speedMps: 9, atMs: Number.NaN });
+    assert.equal(latestSpeedFix()?.atMs, 2000);
+    recordSpeedFix({ speedMps: 3, atMs: 3000 });
+    assert.equal(latestSpeedFix()?.speedMps, 3);
+    resetSpeedFixes();
+    assert.equal(latestSpeedFix(), null);
+  });
+
+  it("a brief visibility loss keeps the lock; coming back while moving is locked with no gap", () => {
+    const moving = drive([30, 30]);
+    const paused = pausedTypingLock(moving.state, "in_progress");
+    assert.equal(paused.locked, true);
+    // Back 3 s later; the newest fix (from the store) is still fresh and fast.
+    const back = nextTypingLock(paused, {
+      status: "in_progress",
+      fix: { speedMps: kmh(30), atMs: moving.t + 2000 },
+      nowMs: moving.t + 3000,
+    });
+    assert.equal(back.locked, true);
+  });
+
+  it("after a long pause the kept lock expires through staleness plus the hold, not at once", () => {
+    const moving = drive([30, 30]);
+    const paused = pausedTypingLock(moving.state, "accepted");
+    const lastFix = { speedMps: kmh(30), atMs: moving.t };
+    const t = moving.t + 60_000;
+    const first = nextTypingLock(paused, { status: "accepted", fix: lastFix, nowMs: t });
+    assert.equal(first.locked, true, "still locked on the first stale step");
+    const later = nextTypingLock(first, { status: "accepted", fix: lastFix, nowMs: t + TYPING_UNLOCK_HOLD_MS });
+    assert.equal(later.locked, false);
+  });
+
+  it("a status that no longer locks resets the kept state", () => {
+    const moving = drive([30, 30]);
+    assert.deepEqual(pausedTypingLock(moving.state, "arrived"), INITIAL_TYPING_LOCK);
+    assert.deepEqual(pausedTypingLock(moving.state, null), INITIAL_TYPING_LOCK);
   });
 });
 

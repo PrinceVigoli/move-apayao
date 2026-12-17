@@ -2,7 +2,8 @@
  * Trip chat rules that exist only in the Trike Driver app (Part 26):
  *
  * - the typing lock while moving ("Pull over to type — quick replies still
- *   work"), with jitter filtering and hysteresis;
+ *   work"): locks on the first fresh fast fix, with hysteresis on unlocking,
+ *   and a shared store of the newest speed fix so it is right from the start;
  * - what a new passenger message shows on the navigation screen's banner,
  *   what the screen reader announces and what voice guidance says;
  * - where tapping a chat push goes, decided only after the trip was fetched
@@ -22,8 +23,6 @@ export const TYPING_LOCK_KMH = 10;
 export const TYPING_UNLOCK_KMH = 6;
 /** …and stay there this long, so a stop-and-go crawl doesn't flicker the box. */
 export const TYPING_UNLOCK_HOLD_MS = 4_000;
-/** Jitter filter: this many fresh fixes in a row above the limit lock it. */
-export const TYPING_LOCK_CONFIRM_FIXES = 2;
 /** A speed older than this is not "fresh" (the screen's watch delivers ~1 fix/s). */
 export const SPEED_FRESH_MS = 10_000;
 /** A fix stamped this far ahead of the phone clock still counts (clock drift). */
@@ -70,31 +69,23 @@ export function speedReading(
 
 export interface TypingLockState {
   locked: boolean;
-  /** Consecutive distinct fixes above the limit (jitter filter). */
-  fastStreak: number;
   /** When the slow spell that will unlock started (hysteresis), or null. */
   slowSinceMs: number | null;
-  /** The last fix counted, so a timer re-evaluation never counts it twice. */
-  lastFixAtMs: number | null;
 }
 
-export const INITIAL_TYPING_LOCK: TypingLockState = {
-  locked: false,
-  fastStreak: 0,
-  slowSinceMs: null,
-  lastFixAtMs: null,
-};
+export const INITIAL_TYPING_LOCK: TypingLockState = { locked: false, slowSinceMs: null };
 
 /**
  * One step of the typing lock. Call it on every fix and on a 1 s timer (so a
  * fix that goes stale is noticed). Rules:
  * - Only while the trip (as fetched this session) is accepted or in_progress.
- * - Locks after TYPING_LOCK_CONFIRM_FIXES distinct fresh fixes above 10 km/h:
- *   one GPS spike at a standstill doesn't lock the box.
- * - Once locked, a speed between 6 and 10 km/h keeps it locked (crawling in
- *   traffic is still driving). It unlocks after the speed has been below
- *   6 km/h, unknown or stale for TYPING_UNLOCK_HOLD_MS; a faster reading in
- *   between restarts that wait.
+ * - Locks at once on a fresh speed above 10 km/h (the spec's rule, review
+ *   I1): no confirmation fix, so there is no typeable moment while moving.
+ * - Hysteresis only on unlocking: a speed between 6 and 10 km/h keeps it
+ *   locked (crawling in traffic is still driving). It unlocks after the speed
+ *   has been below 6 km/h, unknown or stale for TYPING_UNLOCK_HOLD_MS; a
+ *   faster reading in between restarts that wait. A single GPS spike at a
+ *   standstill therefore locks the box for about 4 s (the safe side).
  */
 export function nextTypingLock(
   state: TypingLockState,
@@ -102,26 +93,44 @@ export function nextTypingLock(
 ): TypingLockState {
   if (!input.status || !TYPING_LOCK_STATUSES.includes(input.status)) return INITIAL_TYPING_LOCK;
   const { speedKmh, freshness } = speedReading(input.fix, input.nowMs);
-  const newFix = input.fix !== null && input.fix.atMs !== state.lastFixAtMs;
-  const lastFixAtMs = input.fix?.atMs ?? state.lastFixAtMs;
-  let { locked, fastStreak, slowSinceMs } = state;
-
-  if (!canTypeWhileMoving(speedKmh, freshness)) {
-    if (newFix) fastStreak += 1;
-    slowSinceMs = null;
-    if (fastStreak >= TYPING_LOCK_CONFIRM_FIXES) locked = true;
-    return { locked, fastStreak, slowSinceMs, lastFixAtMs };
-  }
-
-  if (newFix || freshness !== "fresh") fastStreak = 0;
-  if (!locked) return { locked, fastStreak, slowSinceMs: null, lastFixAtMs };
+  if (!canTypeWhileMoving(speedKmh, freshness)) return { locked: true, slowSinceMs: null };
+  if (!state.locked) return INITIAL_TYPING_LOCK;
   const crawling = freshness === "fresh" && speedKmh !== null && speedKmh >= TYPING_UNLOCK_KMH;
-  if (crawling) return { locked, fastStreak, slowSinceMs: null, lastFixAtMs };
-  const since = slowSinceMs ?? input.nowMs;
-  if (input.nowMs - since >= TYPING_UNLOCK_HOLD_MS) {
-    return { locked: false, fastStreak: 0, slowSinceMs: null, lastFixAtMs };
-  }
-  return { locked, fastStreak, slowSinceMs: since, lastFixAtMs };
+  if (crawling) return { locked: true, slowSinceMs: null };
+  const since = state.slowSinceMs ?? input.nowMs;
+  if (input.nowMs - since >= TYPING_UNLOCK_HOLD_MS) return INITIAL_TYPING_LOCK;
+  return { locked: true, slowSinceMs: since };
+}
+
+/**
+ * The lock while the chat is hidden (blurred, backgrounded, the shade pulled
+ * down): kept as it was, so coming back while moving never opens a typeable
+ * window; the speed going stale lifts it in the usual way (review I1). Only a
+ * status that no longer locks resets it.
+ */
+export function pausedTypingLock(state: TypingLockState, status: string | null | undefined): TypingLockState {
+  return status && TYPING_LOCK_STATUSES.includes(status) ? state : INITIAL_TYPING_LOCK;
+}
+
+// The newest speed fix any screen saw (the navigation screen's guidance watch,
+// the chat's own watch, the last known position), so the chat opened from the
+// navigation banner while moving is locked on its first render (review I1).
+let latestFix: SpeedFix | null = null;
+
+/** Keeps `fix` if it is newer than the one held. */
+export function recordSpeedFix(fix: SpeedFix | null | undefined): void {
+  if (!fix || !Number.isFinite(fix.atMs)) return;
+  if (!latestFix || fix.atMs > latestFix.atMs) latestFix = fix;
+}
+
+/** The newest speed fix recorded (freshness is judged by the caller). */
+export function latestSpeedFix(): SpeedFix | null {
+  return latestFix;
+}
+
+/** Tests. */
+export function resetSpeedFixes(): void {
+  latestFix = null;
 }
 
 // --- New passenger messages: banner, announcement, speech -----------------------

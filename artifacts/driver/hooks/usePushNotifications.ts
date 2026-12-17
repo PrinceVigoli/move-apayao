@@ -16,34 +16,14 @@ import { APP_VARIANT } from "@/lib/app-variant";
 import { getAccessToken } from "@/lib/session";
 import { chatPushTripId, jwtSubject } from "@/lib/chat-core";
 import { chatPushTarget } from "@/lib/chat-driving";
+import { chatPushOnScreen, chatScreenShowing, noteChatPushTapped } from "@/lib/chat-surface";
 
 export const PUSH_TOKEN_KEY = "moveapayao.driverPushToken";
 
-/**
- * The trip whose chat is on screen right now (the chat screen, or the
- * navigation screen, which shows its own message banner): its chat pushes
- * show no system banner.
- */
-let chatSurfaceTripId: number | null = null;
-let surfaceClaim = 0;
-
-/**
- * Marks `tripId`'s chat as on screen; the returned release clears it only if
- * no other screen claimed it since (the chat screen opening over the
- * navigation screen claims before the navigation screen's blur releases).
- */
-export function claimChatSurface(tripId: number): () => void {
-  const claim = ++surfaceClaim;
-  chatSurfaceTripId = tripId;
-  return () => {
-    if (surfaceClaim === claim) chatSurfaceTripId = null;
-  };
-}
-
+// The chat on screen (lib/chat-surface.ts): its pushes show no system banner.
 Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
-    const chatTrip = chatPushTripId(notification.request.content.data);
-    const onScreen = chatTrip !== null && chatTrip === chatSurfaceTripId;
+    const onScreen = chatPushOnScreen(chatPushTripId(notification.request.content.data));
     return {
       shouldShowBanner: !onScreen,
       shouldShowList: !onScreen,
@@ -57,6 +37,8 @@ Notifications.setNotificationHandler({
 const handledResponses = new Set<string>();
 /** One chat push opening at a time (rule 7): it waits for a trip fetch. */
 let openingChat = false;
+/** A chat push tapped while another was opening: opened next (the latest wins). */
+let queuedChatTrip: number | null = null;
 
 function positiveTripId(value: unknown): number | null {
   const n = typeof value === "number" ? value : typeof value === "string" && /^\d+$/.test(value) ? Number(value) : NaN;
@@ -100,8 +82,15 @@ export function usePushNotifications(enabled: boolean) {
      * a push can outlive a rematch, or arrive for an account that has since
      * signed out (lib/chat-driving.ts chatPushTarget).
      */
-    const openChat = async (tripId: number) => {
-      if (openingChat) return;
+    const openChat = async (tripId: number): Promise<void> => {
+      // The E-Jeep build has no chat: nothing to fetch (review m9).
+      if (APP_VARIANT !== "trike") return;
+      if (openingChat) {
+        queuedChatTrip = tripId;
+        return;
+      }
+      // That chat is already the screen showing: nothing to stack (review m4).
+      if (chatScreenShowing(tripId)) return;
       openingChat = true;
       try {
         let trip: { driverId?: string | null; status: string } | null = null;
@@ -124,10 +113,16 @@ export function usePushNotifications(enabled: boolean) {
         const myUserId = jwtSubject(await getAccessToken().catch(() => null));
         if (!active) return;
         const target = chatPushTarget({ variant: APP_VARIANT, tripId, trip, myUserId });
-        if (target.kind === "chat" || target.kind === "trip") router.push(target.route as never);
+        if (target.kind === "chat") {
+          // Re-checked: the chat may have been opened while the trip loaded.
+          if (!chatScreenShowing(tripId)) router.push(target.route as never);
+        } else if (target.kind === "trip") router.push(target.route as never);
         else if (target.kind === "not_yours") Alert.alert("Chat unavailable", NOT_YOURS);
       } finally {
         openingChat = false;
+        const next = queuedChatTrip;
+        queuedChatTrip = null;
+        if (next !== null && active) void openChat(next);
       }
     };
 
@@ -138,6 +133,7 @@ export function usePushNotifications(enabled: boolean) {
       const data = response.notification.request.content.data;
       const chatTrip = chatPushTripId(data);
       if (chatTrip !== null) {
+        if (APP_VARIANT === "trike") noteChatPushTapped();
         void openChat(chatTrip);
         return;
       }

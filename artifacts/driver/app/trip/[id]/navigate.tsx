@@ -20,8 +20,10 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  getGetProfileQueryKey,
   getGetTripQueryKey,
   getListTripsQueryKey,
+  useGetProfile,
   getMyNavigationRoute,
   useArriveTrip,
   useCompleteTrip,
@@ -56,9 +58,10 @@ import {
   useTripChatQuery,
   useTripChatStream,
 } from "@/hooks/useTripChat";
-import { claimChatSurface } from "@/hooks/usePushNotifications";
+import { claimChatSurface } from "@/lib/chat-surface";
 import { CHAT_POLL_MS, CHAT_QUERY_STATUSES } from "@/lib/chat-core";
-import { NAV_CHAT_BANNER_MS, arrivalNotice, chatArrivals } from "@/lib/chat-driving";
+import { NAV_CHAT_BANNER_MS, arrivalNotice, chatArrivals, recordSpeedFix } from "@/lib/chat-driving";
+import { classifyChatError } from "@/lib/chat-core";
 import {
   INITIAL_NUDGE_STATE,
   INITIAL_REROUTE_STATE,
@@ -244,6 +247,8 @@ export default function NavigateScreen() {
           };
           fixRef.current = f;
           setFix(f);
+          // The chat's typing lock starts from this speed (review I1).
+          recordSpeedFix({ speedMps: f.speedMps ?? null, atMs: f.atMs, accuracyM: f.accuracyM });
         },
       );
       if (cancelled) s.remove();
@@ -424,18 +429,37 @@ export default function NavigateScreen() {
   // plus the 15 s safety-net poll. Only messages that arrive while the screen
   // is open show; history and a burst after a reconnect never storm.
   const screenVisible = useScreenVisible();
-  const chatEnabled = enabled && !!status && CHAT_QUERY_STATUSES.includes(status);
+  // Only this driver's trip (rule 16, profile fetched this session); a 403 or
+  // 404 from the query or the stream stops it for good (review m3).
+  const profileQuery = useGetProfile({ query: { queryKey: getGetProfileQueryKey(), enabled } });
+  const myId = useSessionData(profileQuery, enabled)?.user.id ?? null;
+  const [chatForbidden, setChatForbidden] = useState(false);
+  const chatEnabled =
+    enabled &&
+    !chatForbidden &&
+    !!status &&
+    CHAT_QUERY_STATUSES.includes(status) &&
+    !!myId &&
+    sessionTrip?.driverId === myId;
   const chatQuery = useTripChatQuery(tripId, {
     enabled: chatEnabled,
     refetchInterval: screenVisible && chatEnabled ? CHAT_POLL_MS : false,
   });
+  const chatFailure = chatQuery.error ? classifyChatError(chatQuery.error).kind : null;
+  useEffect(() => {
+    if (chatFailure === "forbidden" || chatFailure === "not_found") setChatForbidden(true);
+  }, [chatFailure]);
   const chatSnapshot = chatQuery.data;
   const chatLatched = chatEnabled && chatFetchedThisSession(tripId) && !!chatSnapshot;
-  useTripChatStream(tripId, screenVisible && chatLatched && !!chatSnapshot?.chatOpen && !offline, () => undefined);
+  useTripChatStream(tripId, screenVisible && chatLatched && !!chatSnapshot?.chatOpen && !offline, () =>
+    setChatForbidden(true),
+  );
+  // Foreground chat pushes are hidden only while this screen really shows
+  // the chat's messages (its banner); otherwise the system banner shows.
   useEffect(() => {
-    if (!screenVisible || !enabled) return;
-    return claimChatSurface(tripId);
-  }, [screenVisible, enabled, tripId]);
+    if (!screenVisible || !chatLatched) return;
+    return claimChatSurface(tripId, "nav");
+  }, [screenVisible, chatLatched, tripId]);
 
   const [chatBanner, setChatBanner] = useState<{ text: string; key: number } | null>(null);
   const chatPointer = useRef<number | null>(null);
