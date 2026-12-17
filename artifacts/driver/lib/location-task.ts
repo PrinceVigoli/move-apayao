@@ -36,9 +36,32 @@ type LocationTaskData = {
   locations: Location.LocationObject[];
 };
 
+// Part 16 / Task 41: a task error (permission revoked, location services
+// turned off) asks the location gate in this JS runtime to re-check now
+// instead of at the next 30 s tick. The gate decides from a fresh permission
+// and services check, never from the error alone. In a headless runtime
+// nobody listens: the next app start checks, and the server drops a driver
+// whose location went stale from dispatch on its own.
+const taskErrorListeners = new Set<() => void>();
+
+/** Subscribes to background location task errors. Returns the unsubscribe. */
+export function onBackgroundLocationError(listener: () => void): () => void {
+  taskErrorListeners.add(listener);
+  return () => {
+    taskErrorListeners.delete(listener);
+  };
+}
+
 TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
   if (error) {
     console.warn("[bg-location] task error:", error.message);
+    for (const listener of taskErrorListeners) {
+      try {
+        listener();
+      } catch {
+        /* a listener must never break the task */
+      }
+    }
     return;
   }
   if (!data) return;

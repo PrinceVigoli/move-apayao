@@ -18,6 +18,13 @@ import {
   type DriverActiveWork,
   type DriverGateDecision,
 } from "@/lib/driver-gates";
+import { useLocationGateCheck } from "@/hooks/useLocationGateCheck";
+import {
+  locationGateState,
+  locationOffFrom,
+  type LocationCheck,
+  type LocationGateState,
+} from "@/lib/location-gate";
 import { needsAgeConfirmation, needsReconsent } from "@/lib/legal";
 import { needsMunicipalityChoice } from "@/lib/municipality";
 import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
@@ -38,6 +45,18 @@ interface DriverGateValue extends DriverGateDecision {
   activeWork: DriverActiveWork | "unknown";
   /** The re-consent screen must ask for an age confirmation. */
   reconsentNeedsAge: boolean;
+  /**
+   * Task 41: location permission or services are off (from this session's
+   * check), whether or not the location gate is the one showing.
+   */
+  locationOff: boolean;
+  /** Why location is off, for the gate and banner copy; null when on or unchecked. */
+  locationState: Exclude<LocationGateState, "ok"> | null;
+  /**
+   * Re-check location now ("Try again", go-online). `ask` shows the OS
+   * permission prompt again while the OS allows it.
+   */
+  recheckLocation: (opts?: { ask?: boolean }) => Promise<LocationCheck | null>;
 }
 
 const DriverGateContext = createContext<DriverGateValue | undefined>(undefined);
@@ -127,6 +146,15 @@ export function DriverGateProvider({ children }: { children: React.ReactNode }) 
   // A stable key, so the context value changes only when the answer does.
   const workKey = activeWork === "unknown" ? "unknown" : JSON.stringify(activeWork);
   const needsAge = !!user && needsAgeConfirmation(user);
+  // Part 16 / Task 41: checked once this session's profile says the account
+  // belongs here (no permission prompt for a wrong-app account).
+  const location = useLocationGateCheck(isAuthenticated && !!user && !wrongApp);
+  const locationOff = isAuthenticated && locationOffFrom(location.check);
+  const locationState =
+    locationOff && location.check
+      ? (locationGateState(location.check) as Exclude<LocationGateState, "ok">)
+      : null;
+  const recheckLocation = location.recheck;
 
   const value = useMemo<DriverGateValue>(() => {
     const work: DriverActiveWork | "unknown" =
@@ -135,6 +163,7 @@ export function DriverGateProvider({ children }: { children: React.ReactNode }) 
       wrongApp,
       needsReconsent: reconsent,
       needsMunicipality: municipality,
+      locationOff,
       activeWork: work,
     });
     return {
@@ -143,8 +172,21 @@ export function DriverGateProvider({ children }: { children: React.ReactNode }) 
       workUnknown: work === "unknown",
       activeWork: work,
       reconsentNeedsAge: needsAge,
+      locationOff,
+      locationState,
+      recheckLocation,
     };
-  }, [wrongApp, wrongAppDecided, reconsent, municipality, workKey, needsAge]);
+  }, [
+    wrongApp,
+    wrongAppDecided,
+    reconsent,
+    municipality,
+    workKey,
+    needsAge,
+    locationOff,
+    locationState,
+    recheckLocation,
+  ]);
 
   return <DriverGateContext.Provider value={value}>{children}</DriverGateContext.Provider>;
 }

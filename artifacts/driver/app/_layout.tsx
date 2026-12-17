@@ -21,6 +21,8 @@ import { ReconsentGate } from "@/components/ReconsentGate";
 import { MunicipalityGate } from "@/components/MunicipalityGate";
 import { NO_CONSENT, type ConsentChoices } from "@/components/ConsentBlock";
 import { DeferredGateBanner } from "@/components/DeferredGateBanner";
+import { LocationGate, openLocationSettings } from "@/components/LocationGate";
+import { deferredBannerGate } from "@/lib/location-gate";
 import { DriverGateProvider, useDriverGate } from "@/contexts/DriverGateContext";
 import { API_BASE_URL } from "@/lib/api-config";
 import { APP_VARIANT, appHeaders } from "@/lib/app-variant";
@@ -160,12 +162,27 @@ function RootLayoutNav() {
         );
       case "municipality":
         return <MunicipalityGate onSignOut={() => void signOut()} />;
+      case "location":
+        return (
+          <LocationGate
+            state={gate.locationState ?? "no_permission"}
+            onTryAgain={() => gate.recheckLocation({ ask: true })}
+            onSignOut={() => void signOut()}
+          />
+        );
       default:
-        // Task 41 renders its gate here.
         break;
     }
   }
-  const showDeferred = isAuthenticated && !inAuthGroup && gate.gate !== null && gate.deferred;
+  const bannerGate = deferredBannerGate({
+    gate: gate.gate,
+    deferred: gate.deferred,
+    locationOff: gate.locationOff,
+  });
+  const showDeferred = isAuthenticated && !inAuthGroup && bannerGate !== null;
+  const locationState = gate.locationState;
+  const openSettingsFromBanner =
+    bannerGate === "location" && locationState ? () => openLocationSettings(locationState) : undefined;
 
   return (
     <FixedLoopLiveProvider enabled={isAuthenticated && APP_VARIANT === "ejeep"}>
@@ -181,7 +198,14 @@ function RootLayoutNav() {
     </Stack>
     {/* Overlay below the status bar; it never changes any screen's layout. */}
     {showBanner && <OfflineBanner status={bannerStatus} />}
-    {showDeferred && <DeferredGateBanner gate={gate.gate!} workUnknown={gate.workUnknown} belowOfflineBanner={showBanner} />}
+    {showDeferred && (
+      <DeferredGateBanner
+        gate={bannerGate!}
+        workUnknown={gate.workUnknown}
+        belowOfflineBanner={showBanner}
+        onOpenSettings={openSettingsFromBanner}
+      />
+    )}
     </View>
     </FixedLoopLiveProvider>
   );

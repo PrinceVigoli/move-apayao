@@ -1,0 +1,188 @@
+import React, { useEffect, useRef, useState } from "react";
+import {
+  AccessibilityInfo,
+  BackHandler,
+  Linking,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { Feather } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Button } from "@/components/ui/Button";
+import { OfflineBanner, useOfflineBannerStatus } from "@/components/OfflineBanner";
+import { useColors } from "@/hooks/useColors";
+import {
+  LOCATION_GATE_BODY,
+  LOCATION_GATE_TITLE,
+  locationSettingsTarget,
+  type LocationGateState,
+} from "@/lib/location-gate";
+
+export type LocationOffState = Exclude<LocationGateState, "ok">;
+
+export const LOCATION_OFF_REASON: Record<LocationOffState, string> = {
+  no_permission: "Location permission is off for MOVE.",
+  services_off: "Your phone's location is off.",
+};
+
+/**
+ * Opens the settings page that fixes `state`. Phone location off on Android:
+ * the system location page through `Linking.sendIntent` (no intent-launcher
+ * package), falling back to the app's settings; otherwise the app's settings.
+ */
+export async function openLocationSettings(state: LocationOffState): Promise<void> {
+  if (locationSettingsTarget(state, Platform.OS) === "location_source_settings") {
+    try {
+      await Linking.sendIntent("android.settings.LOCATION_SOURCE_SETTINGS");
+      return;
+    } catch {
+      /* fall back to the app's settings below */
+    }
+  }
+  await Linking.openSettings();
+}
+
+/**
+ * Full-screen "Turn on location" gate (Part 16), the last of the driver
+ * gates (lib/driver-gates.ts). It shows only while the driver has no active
+ * work; by then the driver has been taken offline (DriverStatusContext's
+ * suspended path). The app re-checks on its own (return to the app, every
+ * 30 s, background task errors), so the gate clears without a tap once
+ * location is back. Android back does nothing.
+ *
+ * `sos` is the slot for the SOS button (Task 44): SOS stays reachable on every
+ * gate screen.
+ */
+export function LocationGate({
+  state,
+  onTryAgain,
+  onSignOut,
+  sos,
+}: {
+  state: LocationOffState;
+  onTryAgain: () => Promise<unknown>;
+  onSignOut: () => void;
+  sos?: React.ReactNode;
+}) {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const bannerStatus = useOfflineBannerStatus();
+  // Single flight (rule 7): one action at a time.
+  const [busy, setBusy] = useState<"settings" | "retry" | null>(null);
+  const busyRef = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(
+    () => () => {
+      mountedRef.current = false;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => true);
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    AccessibilityInfo.announceForAccessibility(`${LOCATION_GATE_TITLE}. ${LOCATION_OFF_REASON[state]}`);
+  }, [state]);
+
+  const run = async (key: "settings" | "retry", action: () => Promise<unknown>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(key);
+    try {
+      await action();
+    } catch {
+      /* nothing to open, or the check failed: the gate stays */
+    } finally {
+      busyRef.current = false;
+      if (mountedRef.current) setBusy(null);
+    }
+  };
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.background }} accessibilityViewIsModal>
+      <ScrollView
+        contentContainerStyle={{
+          flexGrow: 1,
+          justifyContent: "center",
+          paddingTop: insets.top + 40,
+          paddingBottom: insets.bottom + 24,
+          paddingHorizontal: 24,
+        }}
+      >
+        {sos}
+        <View
+          style={[styles.icon, { backgroundColor: colors.card }]}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          <Feather name="map-pin" size={34} color={colors.accent} />
+        </View>
+        <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
+          {LOCATION_GATE_TITLE}
+        </Text>
+        <Text style={[styles.body, { color: colors.mutedForeground }]}>{LOCATION_GATE_BODY}</Text>
+        <Text accessibilityLiveRegion="polite" style={[styles.reason, { color: colors.foreground }]}>
+          {LOCATION_OFF_REASON[state]}
+        </Text>
+        <Button
+          title="Open settings"
+          size="lg"
+          loading={busy === "settings"}
+          disabled={busy !== null && busy !== "settings"}
+          accessibilityHint={
+            state === "services_off"
+              ? "Opens your phone's location settings"
+              : "Opens the app settings so you can allow location"
+          }
+          onPress={() => void run("settings", () => openLocationSettings(state))}
+          style={{ marginTop: 20 }}
+        />
+        <Button
+          title="Try again"
+          variant="outline"
+          size="lg"
+          loading={busy === "retry"}
+          disabled={busy !== null && busy !== "retry"}
+          accessibilityHint="Checks your location again"
+          onPress={() => void run("retry", onTryAgain)}
+          style={{ marginTop: 10 }}
+        />
+        <Button
+          title="Sign out"
+          variant="ghost"
+          size="lg"
+          disabled={busy !== null}
+          onPress={onSignOut}
+          style={{ marginTop: 10 }}
+        />
+      </ScrollView>
+      <OfflineBanner status={bannerStatus} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  icon: {
+    alignSelf: "center",
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  title: { fontSize: 22, fontFamily: "Inter_700Bold", textAlign: "center", marginTop: 12 },
+  body: {
+    fontSize: 15,
+    fontFamily: "Inter_400Regular",
+    textAlign: "center",
+    marginTop: 8,
+    lineHeight: 22,
+  },
+  reason: { fontSize: 14, fontFamily: "Inter_600SemiBold", textAlign: "center", marginTop: 12 },
+});

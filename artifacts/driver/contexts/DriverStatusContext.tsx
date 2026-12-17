@@ -27,6 +27,7 @@ import {
   preciseLocationWanted,
   stationaryKeepaliveDue,
 } from "@/lib/location-mode";
+import { goOnlineLocationError, shouldRestoreShift } from "@/lib/location-gate";
 import { flushLocationQueue } from "@/lib/location-queue";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { useIsOffline } from "@/lib/network";
@@ -83,6 +84,12 @@ export function DriverStatusProvider({
   const gate = useDriverGate();
   const suspended = gate.stopsBroadcasting;
   const decided = gate.decided;
+  // Task 41: location off, even while that gate is deferred by active work.
+  const locationOff = gate.locationOff;
+  const recheckLocationRef = useRef(gate.recheckLocation);
+  recheckLocationRef.current = gate.recheckLocation;
+  // Single flight (rule 7): set synchronously, so a double tap sends once.
+  const goOnlineInFlight = useRef(false);
   const [isOnline, setIsOnline] = useState(false);
   const [location, setLocation] = useState<Coords | null>(null);
   const [toggling, setToggling] = useState(false);
@@ -97,8 +104,6 @@ export function DriverStatusProvider({
 
   const updateAvailability = useUpdateDriverAvailability();
   const updateLocation = useUpdateDriverLocation();
-  const setAvailabilityRef = useRef(updateAvailability.mutateAsync);
-  setAvailabilityRef.current = updateAvailability.mutateAsync;
 
   // Keep the device awake only while on shift.
   useKeepAwake(isOnline ? "driver-online" : undefined);
@@ -155,17 +160,30 @@ export function DriverStatusProvider({
   }, []);
 
   const goOnline = useCallback(async () => {
+    if (goOnlineInFlight.current) return;
+    goOnlineInFlight.current = true;
     setError(null);
     setToggling(true);
     try {
-      // An earlier go-offline still waiting to be sent must not reach the
-      // server after this go-online.
-      await cancelPendingOffline();
       const fg = await Location.requestForegroundPermissionsAsync();
       if (fg.status !== "granted") {
         setError("Location permission is required to go online.");
+        void recheckLocationRef.current();
         return;
       }
+      // Task 41: the location gate blocks new work even while it is deferred
+      // to a banner. Checked fresh here, not from the last 30 s result, and
+      // before anything reaches the server.
+      const servicesEnabled = await Location.hasServicesEnabledAsync().catch(() => null);
+      const locationError = goOnlineLocationError({ permission: fg.status, servicesEnabled });
+      if (locationError) {
+        setError(locationError);
+        void recheckLocationRef.current();
+        return;
+      }
+      // An earlier go-offline still waiting to be sent must not reach the
+      // server after this go-online.
+      await cancelPendingOffline();
 
       // Background permission lets us keep broadcasting when the app is
       // backgrounded or the phone is locked. If the driver only grants
@@ -200,6 +218,7 @@ export function DriverStatusProvider({
       await markWentOffline().catch(() => undefined);
       setError(offlineAwareErrorMessage(e, "Could not go online."));
     } finally {
+      goOnlineInFlight.current = false;
       setToggling(false);
     }
   }, [startBroadcasting, stopBroadcasting, updateAvailability, updateLocation]);
@@ -249,6 +268,10 @@ export function DriverStatusProvider({
   useEffect(() => {
     // Wait for the profile to decide whether this account belongs to this app.
     if (!isAuthenticated || isOnline || suspended || !decided) return;
+    // Task 41 (B2): with location off (the gate deferred by active work) a
+    // restore cannot get a fix. Wait and keep the saved shift; this effect
+    // runs again when location comes back.
+    if (!shouldRestoreShift({ locationOff })) return;
     let cancelled = false;
     void AsyncStorage.getItem(SHIFT_ONLINE_KEY).then(async (saved) => {
       if (cancelled || saved !== "1") return;
@@ -267,6 +290,12 @@ export function DriverStatusProvider({
         }
         setIsOnline(true);
       } catch (e) {
+        // The fix failed because location is off (checked before the first
+        // gate answer came in): keep the saved shift. The gate now knows;
+        // idle, it takes the driver offline, and with active work the
+        // restore runs again once location is back.
+        const fresh = await recheckLocationRef.current().catch(() => null);
+        if (fresh && goOnlineLocationError(fresh)) return;
         await AsyncStorage.removeItem(SHIFT_ONLINE_KEY);
         if (!cancelled) setError(e instanceof Error ? e.message : "Could not restore your shift.");
       }
@@ -274,19 +303,29 @@ export function DriverStatusProvider({
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, isOnline, suspended, decided, startBroadcasting, stopBroadcasting]);
+  }, [isAuthenticated, isOnline, suspended, decided, locationOff, startBroadcasting, stopBroadcasting]);
 
   // If the user logs out (or is gated as a wrong-app account), tear everything
   // down: stop the watch and background task and forget the saved shift.
   useEffect(() => {
     if (suspended) {
+      // Task 41 reuses this path for location lost while idle: stop
+      // broadcasting, end the shift on the server (which also leaves the
+      // terminal queue) and forget the saved shift. Only reached when no
+      // active work defers the gate (rule 13). Idempotent: once offline
+      // with no saved shift, nothing is sent again.
       stopBroadcasting();
-      void AsyncStorage.removeItem(SHIFT_ONLINE_KEY);
-      if (isOnline) {
-        setIsOnline(false);
-        // Best effort: don't leave the account marked available.
-        setAvailabilityRef.current({ data: { isAvailable: false } }).catch(() => undefined);
-      }
+      const wasOnline = isOnline;
+      if (wasOnline) setIsOnline(false);
+      void AsyncStorage.getItem(SHIFT_ONLINE_KEY)
+        .then(async (saved) => {
+          await AsyncStorage.removeItem(SHIFT_ONLINE_KEY);
+          // A shift saved but not restored yet (the gate came first after a
+          // restart) is still open on the server too. Going offline is
+          // local-first and retried until heard (rule 17).
+          if (wasOnline || saved === "1") await markWentOffline();
+        })
+        .catch(() => undefined);
       return;
     }
     if (!isAuthenticated && isOnline) {
