@@ -11,6 +11,8 @@
  * Kept free of React Native imports so it can be unit tested with node:test.
  */
 
+import { isOfflineFailure } from "./offline-errors";
+
 export const SHIFT_CHECK_REQUIRED_CODE = "SHIFT_CHECK_REQUIRED";
 
 // --- Copy (Part 15, verbatim where the plan gives it) -----------------------
@@ -65,7 +67,7 @@ export function shiftCheckIntro(reason: ShiftCheckReason): string {
     case "go_online":
       return "Complete today's pre-shift check before going online.";
     case "restore":
-      return "A new day has started. Complete today's pre-shift check to keep getting work.";
+      return "Complete today's pre-shift check to keep getting work.";
     case "accept":
       return "Complete today's pre-shift check before accepting rides.";
     case "walk_up":
@@ -123,7 +125,10 @@ function statusOf(err: unknown): number | null {
  */
 export function isRetryableSubmitError(err: unknown): boolean {
   const status = statusOf(err);
-  return status === null || status >= 500;
+  if (status !== null) return status >= 500;
+  // No HTTP answer: only a failed or timed-out request is an unknown
+  // outcome. A local error (a body that could not be built) is not.
+  return isOfflineFailure(err);
 }
 
 // --- Answers --------------------------------------------------------------------
@@ -254,18 +259,39 @@ export async function submitOnce<T>(opts: {
 export interface ProfileShiftLike {
   isOnShift: boolean;
   isAvailable: boolean;
+  /**
+   * Manila date the current shift went online with (C2); null for an
+   * old-build shift. Dispatch, queue join, accept and walk-up refuse a shift
+   * whose date is not today, and only a go-online stamps it.
+   */
+  shiftCheckDate?: string | null;
 }
 
 export type AfterPassAction = "continue_go_online" | "prompt_go_online" | "none";
 
 /**
+ * Whether an on-shift profile still needs a go-online to get work after a
+ * pass (review I1): a shift stamped with an earlier day stays refused until
+ * availability is re-sent, which stamps today. `today` is the server's Manila
+ * date (from the stored check), else the phone's Manila date.
+ */
+export function shiftDateStale(profile: ProfileShiftLike | null, today: string): boolean {
+  const d = profile?.shiftCheckDate;
+  return !!profile?.isOnShift && typeof d === "string" && d !== today;
+}
+
+/**
  * What the screen does after "Check complete".
  * - Opened by the driver's own "Go online" tap: carry on going online (Part
  *   15, "continues going online"); that tap is the request.
- * - Otherwise nothing is sent on its own. A pass after a hold leaves the
- *   driver unavailable, so when the app is offline, or the server profile
- *   (fetched after the submit) is off shift or unavailable with no active
- *   work, the screen offers a "Go online" button.
+ * - Otherwise nothing is sent on its own; the screen offers a "Go online"
+ *   button when one is needed:
+ *   - the app is offline;
+ *   - idle, and the server profile (fetched after the submit) is off shift;
+ *   - idle, and the shift is stamped with an earlier day (I1, online past
+ *     midnight): re-sending availability stamps today;
+ *   - Trike only: idle and unavailable (a hold). E-jeep drivers are never
+ *     "available" (loop vehicles are not dispatched), so not for them (M1).
  * - With active work (or not known yet) the server makes the driver
  *   available again when the work ends; no prompt.
  */
@@ -274,12 +300,56 @@ export function afterPassAction(input: {
   appOnline: boolean;
   profile: ProfileShiftLike | null;
   hasActiveWork: boolean | "unknown";
+  /** Server Manila date when known, else the phone's (manilaDateOf). */
+  today: string;
+  variant: "trike" | "ejeep";
 }): AfterPassAction {
   if (input.reason === "go_online") return "continue_go_online";
   if (!input.appOnline) return "prompt_go_online";
   if (input.hasActiveWork !== false) return "none";
-  if (input.profile && (!input.profile.isOnShift || !input.profile.isAvailable)) return "prompt_go_online";
+  const p = input.profile;
+  if (!p) return "none";
+  if (!p.isOnShift) return "prompt_go_online";
+  if (shiftDateStale(p, input.today)) return "prompt_go_online";
+  if (input.variant === "trike" && !p.isAvailable) return "prompt_go_online";
   return "none";
+}
+
+export type FailOutcome = "held" | "ended" | "offline" | "unknown";
+
+/**
+ * Where a failed check leaves the driver (review I2), from the app state
+ * before the submit, the profile fetched after it, and the current work:
+ * - offline: the app was offline, it stays so;
+ * - ended: the server ended the idle shift;
+ * - held: still on shift for the current work, no new work;
+ * - unknown: the profile could not be read.
+ */
+export function failOutcome(input: {
+  appOnline: boolean;
+  profile: ProfileShiftLike | null;
+}): FailOutcome {
+  if (!input.appOnline) return "offline";
+  if (!input.profile) return "unknown";
+  return input.profile.isOnShift ? "held" : "ended";
+}
+
+/**
+ * The line under the Part 15 guidance after a failed check. The guidance
+ * lines themselves (fitness, vehicle) stay verbatim and come first.
+ */
+export function failOutcomeLine(outcome: FailOutcome, variant: "trike" | "ejeep"): string {
+  const work = variant === "ejeep" ? "run" : "trip";
+  switch (outcome) {
+    case "held":
+      return `Finish your current ${work}, then stop. You won't get new ${variant === "ejeep" ? "runs" : "rides"} until a check passes.`;
+    case "ended":
+      return "Your shift has ended. Retake the check once the problem is fixed.";
+    case "offline":
+      return "You stay offline. Retake the check once the problem is fixed.";
+    case "unknown":
+      return "You won't get new work until a check passes. Retake the check once the problem is fixed.";
+  }
 }
 
 /**
@@ -337,12 +407,17 @@ export type RestoreDecision =
  * Review B3: restoring a saved shift after a restart re-runs go-online
  * against the server and adopts the answer. Active work is never stranded
  * (rule 13): with work, or while it is unknown, broadcasting continues
- * whatever the server said.
+ * whatever the server said, except on a 409 with work unknown (review I3):
+ * then the server's shift, read after the 409, decides. Resume only if it
+ * still has the driver on shift (held for work it knows about); off shift,
+ * or not readable, the app goes offline and opens the check.
  */
 export function restoreDecision(input: {
   saved: boolean;
   serverResult: RestoreServerResult;
   activeWork: boolean | "unknown";
+  /** The server's is_on_shift read after a 409; null when not read. */
+  serverOnShift?: boolean | null;
 }): RestoreDecision {
   if (!input.saved) return "none";
   const work = input.activeWork !== false;
@@ -352,6 +427,9 @@ export function restoreDecision(input: {
     case "wrong_app":
       return "wait_gate";
     case "shift_check_required":
+      if (input.activeWork === "unknown") {
+        return input.serverOnShift === true ? "resume_open_check" : "offline_open_check";
+      }
       return work ? "resume_open_check" : "offline_open_check";
     case "network":
     case "refused":

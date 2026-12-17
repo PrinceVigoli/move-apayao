@@ -9,6 +9,9 @@ import {
   afterFailAction,
   afterPassAction,
   buildSubmitBody,
+  failOutcome,
+  failOutcomeLine,
+  shiftDateStale,
   failureAnnouncement,
   failureMessages,
   goOnlinePreCheck,
@@ -149,11 +152,13 @@ describe("clientRequestId reuse (rule 6)", () => {
     const second = await submitOnce({ send, mint });
     assert.equal(second.clientRequestId, "id-2-padding");
   });
-  it("a 5xx is retried, a definite answer (400, 429, 409) is not", async () => {
+  it("a 5xx is retried, a definite answer (400, 429, 409) or a local error is not", async () => {
     assert.equal(isRetryableSubmitError(apiError(503)), true);
     assert.equal(isRetryableSubmitError(networkError()), true);
     assert.equal(isRetryableSubmitError(apiError(400)), false);
     assert.equal(isRetryableSubmitError(apiError(429)), false);
+    assert.equal(isRetryableSubmitError(shiftCheck409()), false);
+    assert.equal(isRetryableSubmitError(new Error("Answer every item with Yes or No.")), false);
     let calls = 0;
     await assert.rejects(
       submitOnce({
@@ -195,35 +200,78 @@ describe("clientRequestId reuse (rule 6)", () => {
 });
 
 describe("after a submit: the Go online prompt", () => {
-  const onShift = { isOnShift: true, isAvailable: true };
+  const TODAY = "2026-12-17";
+  const onShift = { isOnShift: true, isAvailable: true, shiftCheckDate: TODAY };
+  type PassInput = Parameters<typeof afterPassAction>[0];
+  const pass = (input: Omit<PassInput, "today" | "variant"> & Partial<Pick<PassInput, "today" | "variant">>) =>
+    afterPassAction({ today: TODAY, variant: "trike", ...input });
   it("a Go online tap carries on going online", () => {
-    assert.equal(afterPassAction({ reason: "go_online", appOnline: false, profile: null, hasActiveWork: false }), "continue_go_online");
+    assert.equal(pass({ reason: "go_online", appOnline: false, profile: null, hasActiveWork: false }), "continue_go_online");
   });
   it("offline after a pass: prompt, never go online on its own", () => {
     for (const reason of ["accept", "restore", "runs", "check", "walk_up"] as const) {
-      assert.equal(afterPassAction({ reason, appOnline: false, profile: null, hasActiveWork: false }), "prompt_go_online");
+      assert.equal(pass({ reason, appOnline: false, profile: null, hasActiveWork: false }), "prompt_go_online");
     }
   });
   it("held after a pass (on shift, unavailable) with no work: prompt", () => {
     assert.equal(
-      afterPassAction({ reason: "accept", appOnline: true, profile: { isOnShift: true, isAvailable: false }, hasActiveWork: false }),
+      pass({ reason: "accept", appOnline: true, profile: { ...onShift, isAvailable: false }, hasActiveWork: false }),
       "prompt_go_online",
     );
     assert.equal(
-      afterPassAction({ reason: "accept", appOnline: true, profile: { isOnShift: false, isAvailable: false }, hasActiveWork: false }),
+      pass({ reason: "accept", appOnline: true, profile: { isOnShift: false, isAvailable: false }, hasActiveWork: false }),
       "prompt_go_online",
     );
   });
+  it("I1: online and idle on a shift stamped with an earlier day: prompt (re-sending stamps today)", () => {
+    const stale = { isOnShift: true, isAvailable: true, shiftCheckDate: "2026-12-16" };
+    assert.equal(pass({ reason: "queue_join", appOnline: true, profile: stale, hasActiveWork: false }), "prompt_go_online");
+    assert.equal(pass({ reason: "check", appOnline: true, profile: stale, hasActiveWork: false, variant: "ejeep" }), "prompt_go_online");
+    // An old-build shift (null date) is valid on the server: no prompt.
+    assert.equal(pass({ reason: "check", appOnline: true, profile: { ...onShift, shiftCheckDate: null }, hasActiveWork: false }), "none");
+    // Today's stamp: no prompt.
+    assert.equal(pass({ reason: "check", appOnline: true, profile: onShift, hasActiveWork: false }), "none");
+    assert.equal(shiftDateStale(stale, TODAY), true);
+    assert.equal(shiftDateStale({ ...stale, isOnShift: false }, TODAY), false);
+    assert.equal(shiftDateStale(null, TODAY), false);
+  });
+  it("I1: the already-passed path uses the fetched profile, which can be stale", () => {
+    const stale = { isOnShift: true, isAvailable: true, shiftCheckDate: "2026-12-16" };
+    // As the screen maps go_online on that path.
+    assert.equal(pass({ reason: "check", appOnline: true, profile: stale, hasActiveWork: false }), "prompt_go_online");
+    assert.equal(pass({ reason: "check", appOnline: true, profile: null, hasActiveWork: false }), "none");
+  });
+  it("M1: an online e-jeep driver is never 'available', so no prompt for that alone", () => {
+    const ejeep = { isOnShift: true, isAvailable: false, shiftCheckDate: TODAY };
+    assert.equal(pass({ reason: "run_control", appOnline: true, profile: ejeep, hasActiveWork: false, variant: "ejeep" }), "none");
+    assert.equal(pass({ reason: "run_control", appOnline: true, profile: ejeep, hasActiveWork: false, variant: "trike" }), "prompt_go_online");
+  });
   it("online and available, or busy with work: no prompt", () => {
-    assert.equal(afterPassAction({ reason: "accept", appOnline: true, profile: onShift, hasActiveWork: false }), "none");
+    assert.equal(pass({ reason: "accept", appOnline: true, profile: onShift, hasActiveWork: false }), "none");
     assert.equal(
-      afterPassAction({ reason: "restore", appOnline: true, profile: { isOnShift: true, isAvailable: false }, hasActiveWork: true }),
+      pass({ reason: "restore", appOnline: true, profile: { ...onShift, isAvailable: false }, hasActiveWork: true }),
       "none",
     );
     assert.equal(
-      afterPassAction({ reason: "restore", appOnline: true, profile: { isOnShift: true, isAvailable: false }, hasActiveWork: "unknown" }),
+      pass({ reason: "restore", appOnline: true, profile: { ...onShift, isAvailable: false }, hasActiveWork: "unknown" }),
       "none",
     );
+  });
+  it("I2: the line after a failed check follows the refetched profile and the app state", () => {
+    const held = failOutcome({ appOnline: true, profile: { isOnShift: true, isAvailable: false } });
+    const ended = failOutcome({ appOnline: true, profile: { isOnShift: false, isAvailable: false } });
+    const offline = failOutcome({ appOnline: false, profile: { isOnShift: false, isAvailable: false } });
+    assert.equal(held, "held");
+    assert.equal(ended, "ended");
+    assert.equal(offline, "offline");
+    assert.equal(failOutcome({ appOnline: true, profile: null }), "unknown");
+    assert.match(failOutcomeLine(held, "trike"), /^Finish your current trip, then stop\./);
+    assert.match(failOutcomeLine(held, "ejeep"), /^Finish your current run, then stop\./);
+    assert.match(failOutcomeLine(ended, "trike"), /^Your shift has ended\./);
+    assert.match(failOutcomeLine(offline, "trike"), /^You stay offline\./);
+    for (const o of ["held", "ended", "offline", "unknown"] as const) {
+      assert.doesNotMatch(failOutcomeLine(o, "trike"), /don't drive today/); // the verbatim lines stay separate
+    }
   });
   it("after a fail: follow the server's off-shift, keep a held shift, never guess", () => {
     assert.equal(afterFailAction({ appOnline: true, profile: { isOnShift: false, isAvailable: false } }), "apply_server_offline");
@@ -244,7 +292,15 @@ describe("restore (review B3)", () => {
   it("409 opens the check; work keeps broadcasting (rule 13)", () => {
     assert.equal(restoreDecision({ saved: true, serverResult: "shift_check_required", activeWork: false }), "offline_open_check");
     assert.equal(restoreDecision({ saved: true, serverResult: "shift_check_required", activeWork: true }), "resume_open_check");
-    assert.equal(restoreDecision({ saved: true, serverResult: "shift_check_required", activeWork: "unknown" }), "resume_open_check");
+  });
+  it("I3: 409 with work unknown: the server's shift, read after the 409, decides", () => {
+    const base = { saved: true, serverResult: "shift_check_required" as const, activeWork: "unknown" as const };
+    assert.equal(restoreDecision({ ...base, serverOnShift: true }), "resume_open_check");
+    assert.equal(restoreDecision({ ...base, serverOnShift: false }), "offline_open_check");
+    assert.equal(restoreDecision({ ...base, serverOnShift: null }), "offline_open_check");
+    assert.equal(restoreDecision(base), "offline_open_check");
+    // Known work still keeps broadcasting whatever the read said.
+    assert.equal(restoreDecision({ ...base, activeWork: true, serverOnShift: false }), "resume_open_check");
   });
   it("a network error keeps local broadcasting only with work (or unknown work)", () => {
     assert.equal(restoreDecision({ saved: true, serverResult: "network", activeWork: false }), "offline");

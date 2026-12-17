@@ -21,6 +21,7 @@ import {
   getListFixedLoopOperatorRunsQueryKey,
   getProfile,
   useGetMyShiftCheck,
+  useGetProfile,
   useSubmitMyShiftCheck,
   type ProfileResponse,
   type ShiftCheck,
@@ -33,6 +34,7 @@ import { useDriverGate } from "@/contexts/DriverGateContext";
 import { OFFLINE_ACTION_MESSAGE, isOfflineFailure } from "@/lib/offline-errors";
 import { uuidV4 } from "@/lib/trike-home";
 import { setShiftCheckScreenOpen } from "@/lib/shift-check-nav";
+import { APP_VARIANT } from "@/lib/app-variant";
 import {
   SHIFT_CHECK_CLOSE,
   SHIFT_CHECK_COMPLETE,
@@ -46,8 +48,11 @@ import {
   afterFailAction,
   afterPassAction,
   buildSubmitBody,
+  failOutcome,
+  failOutcomeLine,
   failureAnnouncement,
   failureMessages,
+  manilaDateOf,
   parseShiftCheckReason,
   shiftCheckIntro,
   submitErrorMessage,
@@ -102,6 +107,12 @@ export default function ShiftCheckScreen() {
     },
   });
   const status = useSessionData(statusQuery, true);
+  // The server's shift state as the screen opens, for the already-passed
+  // path (review I1). Never from an earlier session (rule 16).
+  const profileQuery = useGetProfile({
+    query: { queryKey: getGetProfileQueryKey(), staleTime: 0, refetchOnMount: "always" },
+  });
+  const openProfile = useSessionData(profileQuery, true);
   const items = status?.items ?? [];
   const groups = status?.groups ?? [];
 
@@ -110,6 +121,7 @@ export default function ShiftCheckScreen() {
   const [note, setNote] = useState("");
   const [phase, setPhase] = useState<Phase>("form");
   const [failedItems, setFailedItems] = useState<string[]>([]);
+  const [failLine, setFailLine] = useState<string>("");
   const [passAction, setPassAction] = useState<AfterPassAction>("none");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -169,21 +181,36 @@ export default function ShiftCheckScreen() {
   };
 
   const afterSubmit = async (check: ShiftCheck) => {
+    const appOnline = onlineRef.current;
     const profile = await refreshAfterSubmit();
-    if (!mounted.current) return;
     const shift = profile?.driverProfile ?? null;
+    if (!check.passed && afterFailAction({ appOnline, profile: shift }) === "apply_server_offline") {
+      // Runs even when the screen was closed meanwhile (Android back): the
+      // server ended the idle shift, so the app must follow (review M3).
+      await applyServerOffline();
+    }
+    if (!mounted.current) return;
     if (check.passed) {
       await showPassed(
-        afterPassAction({ reason, appOnline: onlineRef.current, profile: shift, hasActiveWork: hasWork() }),
+        afterPassAction({
+          reason,
+          appOnline: onlineRef.current,
+          profile: shift,
+          hasActiveWork: hasWork(),
+          // The server's Manila date of this attempt (I1).
+          today: check.manilaDate,
+          variant: APP_VARIANT,
+        }),
       );
       return;
     }
+    const line = failOutcomeLine(failOutcome({ appOnline, profile: shift }), APP_VARIANT);
     setFailedItems(check.failedItems);
+    setFailLine(line);
     setPhase("failed");
-    AccessibilityInfo.announceForAccessibility(failureAnnouncement(failureMessages(items, check.failedItems)));
-    if (afterFailAction({ appOnline: onlineRef.current, profile: shift }) === "apply_server_offline") {
-      await applyServerOffline();
-    }
+    AccessibilityInfo.announceForAccessibility(
+      `${failureAnnouncement(failureMessages(items, check.failedItems))} ${line}`,
+    );
   };
 
   const onSubmit = async () => {
@@ -229,6 +256,7 @@ export default function ShiftCheckScreen() {
     setAnswers({});
     setNote("");
     setFailedItems([]);
+    setFailLine("");
     setError(null);
     setPhase("form");
   };
@@ -249,12 +277,17 @@ export default function ShiftCheckScreen() {
   // Already passed today when the screen opened (a check done a moment ago,
   // or a 409 that raced it): show it, and only offer going online.
   const alreadyPassed = phase === "form" && !submittedHere.current && status?.today?.passed === true;
+  const alreadyAt = status?.today ? Date.parse(status.today.checkedAt) : NaN;
   const alreadyAction: AfterPassAction = alreadyPassed
     ? afterPassAction({
         reason: reason === "go_online" ? "check" : reason,
         appOnline: isOnline,
-        profile: null,
+        // This session's profile, fetched as the screen opened (I1).
+        profile: openProfile?.driverProfile ?? null,
         hasActiveWork: hasWork(),
+        // The Manila day of the server's own check time.
+        today: manilaDateOf(Number.isFinite(alreadyAt) ? alreadyAt : Date.now()),
+        variant: APP_VARIANT,
       })
     : "none";
 
@@ -336,11 +369,11 @@ export default function ShiftCheckScreen() {
             ))}
           </View>
         )}
-        <Text style={{ color: colors.mutedForeground, textAlign: "center" }}>
-          You stay offline. Retake the check once the problem is fixed.
+        <Text style={{ color: colors.foreground, textAlign: "center", fontSize: 15, lineHeight: 21 }}>
+          {failLine}
         </Text>
         <View style={styles.actions}>
-          <Button title={SHIFT_CHECK_RETAKE} size="lg" onPress={onRetake} />
+          <Button title={SHIFT_CHECK_RETAKE} size="lg" loading={pending} onPress={onRetake} />
           <Button title={SHIFT_CHECK_CLOSE} variant="outline" size="lg" onPress={close} />
         </View>
       </View>

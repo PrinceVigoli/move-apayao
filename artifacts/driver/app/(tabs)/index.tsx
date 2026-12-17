@@ -80,8 +80,10 @@ function OnDemandDriveScreen() {
   const insets = useSafeAreaInsets();
   const colors = useColors();
   const router = useRouter();
-  const { isOnline, location, toggling, error, goOnline, goOffline } =
+  const { isOnline, location, toggling: switching, restoring, error, goOnline, goOffline } =
     useDriverStatus();
+  // No tap while a saved shift is being restored either (review M2).
+  const toggling = switching || restoring;
   const today = new Date().toISOString().slice(0, 10);
   const { data: profile } = useGetProfile();
   const { data: earnings } = useGetEarnings({

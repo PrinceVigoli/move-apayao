@@ -299,7 +299,8 @@ export function DriverStatusProvider({
             await AsyncStorage.removeItem(SHIFT_ONLINE_KEY).catch(() => undefined);
           }
         }
-        setError(shiftCheckIntro("go_online"));
+        // Already online (held): "before going online" would read oddly.
+        setError(shiftCheckIntro(wasOnline ? "restore" : "go_online"));
         openShiftCheck("go_online");
         return false;
       }
@@ -422,14 +423,21 @@ export function DriverStatusProvider({
         }
         if (!restoreWanted()) return "stale";
       }
-      const decision = restoreDecision({
-        saved: true,
-        // No fix at all: as unreachable as a network failure.
-        serverResult: fixed
-          ? restoreServerResult(err, { isWrongApp: isWrongAppError, isOffline: isOfflineFailure })
-          : "network",
-        activeWork: workNow(),
-      });
+      // No fix at all: as unreachable as a network failure.
+      const serverResult = fixed
+        ? restoreServerResult(err, { isWrongApp: isWrongAppError, isOffline: isOfflineFailure })
+        : "network";
+      let activeWork = workNow();
+      let serverOnShift: boolean | null = null;
+      if (serverResult === "shift_check_required" && activeWork === "unknown") {
+        // Review I3: the 409 ended an idle shift or held a busy one. With
+        // work not known yet, the server's shift decides, as in goOnline.
+        const shift = await fetchServerShift();
+        serverOnShift = shift ? shift.isOnShift : null;
+        activeWork = workNow();
+        if (!restoreWanted()) return "stale";
+      }
+      const decision = restoreDecision({ saved: true, serverResult, activeWork, serverOnShift });
       switch (decision) {
         case "resume":
         case "resume_local":

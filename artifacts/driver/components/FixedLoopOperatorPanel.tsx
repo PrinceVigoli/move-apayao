@@ -49,12 +49,12 @@ import {
   showDoneLine,
 } from "@/lib/shift-check";
 import { openShiftCheck } from "@/lib/shift-check-nav";
-
-/** Runs opened the pre-shift check for this user and Manila day (once per app session). */
-let runsCheckPromptedKey: string | null = null;
 import { reservationCancelNote } from "@/lib/cancel-reasons";
 import { FixedLoopPlacePicker } from "./FixedLoopPlacePicker";
 import { PassengerPickupMap } from "./PassengerPickupMap";
+
+/** Runs opened the pre-shift check for this user and Manila day (once per app session). */
+let runsCheckPromptedKey: string | null = null;
 
 export default function FixedLoopOperatorPanel({
   service,
@@ -438,7 +438,7 @@ export default function FixedLoopOperatorPanel({
           onPress={() =>
             driver.isOnline ? driver.goOffline() : driver.goOnline()
           }
-          loading={driver.toggling}
+          loading={driver.toggling || driver.restoring}
           disabled={pending || (driver.isOnline && active)}
         />
       </View>
