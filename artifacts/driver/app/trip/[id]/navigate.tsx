@@ -34,6 +34,7 @@ import { useColors } from "@/hooks/useColors";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/Button";
+import { LocationSettingsChip } from "@/components/LocationSettingsChip";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { useIsOffline } from "@/lib/network";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
@@ -911,6 +912,17 @@ export default function NavigateScreen() {
           <Feather name="crosshair" size={24} color={colors.primaryStrong} />
         </Pressable>
       )}
+
+      {/* Task 41 (I1): bottom left, on the recenter button's row (above the
+          bottom bar), with the right side kept clear for that 52 pt button.
+          The maneuver card at the top stays uncovered. Nothing unless
+          location is off during active work. */}
+      <View
+        pointerEvents="box-none"
+        style={{ position: "absolute", left: 16, right: 16 + 52 + 12, bottom: insets.bottom + 108 }}
+      >
+        <LocationSettingsChip />
+      </View>
 
       {/* Bottom bar: remaining distance and ETA, mute, back to the trip. */}
       <View

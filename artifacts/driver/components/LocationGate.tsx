@@ -64,14 +64,14 @@ export function LocationGate({
 }: {
   state: LocationOffState;
   onTryAgain: () => Promise<unknown>;
-  onSignOut: () => void;
+  onSignOut: () => Promise<unknown> | void;
   sos?: React.ReactNode;
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const bannerStatus = useOfflineBannerStatus();
   // Single flight (rule 7): one action at a time.
-  const [busy, setBusy] = useState<"settings" | "retry" | null>(null);
+  const [busy, setBusy] = useState<"settings" | "retry" | "signout" | null>(null);
   const busyRef = useRef(false);
   const mountedRef = useRef(true);
   useEffect(
@@ -90,7 +90,9 @@ export function LocationGate({
     AccessibilityInfo.announceForAccessibility(`${LOCATION_GATE_TITLE}. ${LOCATION_OFF_REASON[state]}`);
   }, [state]);
 
-  const run = async (key: "settings" | "retry", action: () => Promise<unknown>) => {
+  // Single flight for every button, Sign out included (rule 7, M6): the ref
+  // is set synchronously, so a double tap runs the action once.
+  const run = async (key: "settings" | "retry" | "signout", action: () => Promise<unknown>) => {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(key);
@@ -157,8 +159,9 @@ export function LocationGate({
           title="Sign out"
           variant="ghost"
           size="lg"
-          disabled={busy !== null}
-          onPress={onSignOut}
+          loading={busy === "signout"}
+          disabled={busy !== null && busy !== "signout"}
+          onPress={() => void run("signout", async () => onSignOut())}
           style={{ marginTop: 10 }}
         />
       </ScrollView>

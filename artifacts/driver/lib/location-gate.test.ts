@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import {
   GO_ONLINE_LOCATION_ERROR,
   LOCATION_DEFERRED_UNKNOWN,
-  LOCATION_DEFERRED_WORK,
   LOCATION_GATE_BODY,
   LOCATION_GATE_TITLE,
   LOCATION_RECHECK_MS,
   deferredBannerGate,
   goOnlineLocationError,
+  locationDeferredWorkCopy,
   locationGateState,
   locationOffFrom,
   locationSettingsTarget,
@@ -23,7 +23,9 @@ test("Part 16 copy and re-check period are verbatim", () => {
     LOCATION_GATE_BODY,
     "MOVE needs your location to show you to passengers, record your trips and keep you safe. Turn on location to continue.",
   );
-  assert.equal(LOCATION_DEFERRED_WORK, "Location is off — turn it on to finish this trip");
+  // B2 verbatim for Trike; E-Jeep says "run" (controller ruling M8).
+  assert.equal(locationDeferredWorkCopy("trike"), "Location is off — turn it on to finish this trip");
+  assert.equal(locationDeferredWorkCopy("ejeep"), "Location is off — turn it on to finish this run");
   assert.ok(!/trip|run/i.test(LOCATION_DEFERRED_UNKNOWN), "unknown copy must not mention a trip or run");
   assert.equal(LOCATION_RECHECK_MS, 30_000);
 });

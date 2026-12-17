@@ -77,7 +77,7 @@ export function DriverStatusProvider({
 }: {
   children: React.ReactNode;
 }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
   // A gated driver (wrong app, re-consent, ...) must not broadcast location or
   // restore its shift. Gates other than wrong-app are deferred while the
   // driver has active work, so a trip or run keeps broadcasting (review B1).
@@ -314,6 +314,10 @@ export function DriverStatusProvider({
       // terminal queue) and forget the saved shift. Only reached when no
       // active work defers the gate (rule 13). Idempotent: once offline
       // with no saved shift, nothing is sent again.
+      //
+      // Read the ordering marker before any await, as goOffline does: a
+      // go-online after this point must win over this go-offline (M3).
+      const startedIn = offlineGeneration();
       stopBroadcasting();
       const wasOnline = isOnline;
       if (wasOnline) setIsOnline(false);
@@ -323,17 +327,23 @@ export function DriverStatusProvider({
           // A shift saved but not restored yet (the gate came first after a
           // restart) is still open on the server too. Going offline is
           // local-first and retried until heard (rule 17).
-          if (wasOnline || saved === "1") await markWentOffline();
+          if (wasOnline || saved === "1") await markWentOffline(startedIn);
         })
         .catch(() => undefined);
       return;
     }
-    if (!isAuthenticated && isOnline) {
-      stopBroadcasting();
-      void AsyncStorage.removeItem(SHIFT_ONLINE_KEY);
-      setIsOnline(false);
+    // Signed out (not merely still loading the session at app start, when
+    // isAuthenticated is briefly false): forget any saved shift, online or
+    // not. A restore waiting for location keeps the key while signed in, and
+    // it must never carry over to the next account on this phone (M5).
+    if (!authLoading && !isAuthenticated) {
+      if (isOnline) {
+        stopBroadcasting();
+        setIsOnline(false);
+      }
+      void AsyncStorage.removeItem(SHIFT_ONLINE_KEY).catch(() => undefined);
     }
-  }, [isAuthenticated, isOnline, suspended, stopBroadcasting]);
+  }, [authLoading, isAuthenticated, isOnline, suspended, stopBroadcasting]);
 
   useEffect(() => stopBroadcasting, [stopBroadcasting]);
 

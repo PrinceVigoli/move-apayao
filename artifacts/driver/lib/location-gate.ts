@@ -15,8 +15,16 @@
 export const LOCATION_GATE_TITLE = "Turn on location";
 export const LOCATION_GATE_BODY =
   "MOVE needs your location to show you to passengers, record your trips and keep you safe. Turn on location to continue.";
-/** Deferred-gate banner while there is active work (review B2, verbatim). */
-export const LOCATION_DEFERRED_WORK = "Location is off — turn it on to finish this trip";
+/**
+ * Deferred-gate banner while there is active work (review B2). Verbatim for
+ * the Trike app; the E-Jeep app says "run", its word for the work
+ * (controller ruling M8, fix round 1).
+ */
+export function locationDeferredWorkCopy(variant: "trike" | "ejeep"): string {
+  return `Location is off — turn it on to finish this ${variant === "ejeep" ? "run" : "trip"}`;
+}
+/** Label of the compact chip that opens the location settings (I1). */
+export const LOCATION_SETTINGS_CHIP_LABEL = "Open location settings";
 /** Deferred while active work is not known yet: must not mention a trip or run. */
 export const LOCATION_DEFERRED_UNKNOWN = "Location is off. Turn it on to keep working.";
 export const GO_ONLINE_LOCATION_ERROR = "Turn on location to go online.";

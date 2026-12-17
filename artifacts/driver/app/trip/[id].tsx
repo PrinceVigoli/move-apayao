@@ -18,6 +18,7 @@ import { useColors } from "@/hooks/useColors";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { RouteMap } from "@/components/RouteMap";
+import { LocationSettingsChip } from "@/components/LocationSettingsChip";
 import { Feather } from "@expo/vector-icons";
 import {
   useGetTrip,
@@ -539,6 +540,12 @@ export default function DriverTripScreen() {
         }}
       >
         <View style={[styles.grabber, { backgroundColor: colors.border }]} />
+
+        {/* Task 41 (I1): in the sheet's own flow, above the trip details, so it
+            covers neither the back and recenter buttons on the map nor the
+            action buttons further down the sheet. Nothing unless location is
+            off during active work. */}
+        <LocationSettingsChip style={{ marginBottom: 12 }} />
 
         <View style={styles.header}>
           <Text style={[styles.title, { color: colors.foreground }]}>

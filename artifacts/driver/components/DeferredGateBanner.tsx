@@ -1,9 +1,10 @@
-import React, { useEffect, useRef } from "react";
-import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useEffect } from "react";
+import { AccessibilityInfo, Platform, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
+import { APP_VARIANT } from "@/lib/app-variant";
 import type { DriverGate } from "@/lib/driver-gates";
-import { LOCATION_DEFERRED_UNKNOWN, LOCATION_DEFERRED_WORK } from "@/lib/location-gate";
+import { LOCATION_DEFERRED_UNKNOWN, locationDeferredWorkCopy } from "@/lib/location-gate";
 
 /**
  * Banner copy for a deferred gate. `work`: deferred by known active work.
@@ -19,76 +20,44 @@ const DEFERRED_COPY: Partial<Record<DriverGate, { work: string; unknown: string 
     work: "Choose your municipality when this trip or run ends.",
     unknown: "Please choose your municipality when you're free.",
   },
-  location: { work: LOCATION_DEFERRED_WORK, unknown: LOCATION_DEFERRED_UNKNOWN },
+  location: { work: locationDeferredWorkCopy(APP_VARIANT), unknown: LOCATION_DEFERRED_UNKNOWN },
 };
 
 /**
  * Non-blocking notice for a gate deferred by active work (review B1). It
  * floats over the top of the screen, below the offline banner when that
- * shows, so the trip, run and SOS controls stay usable. It takes no touches,
- * except that a banner with `onOpenSettings` (the location gate, review B2)
- * is one 44 pt button that opens the location settings; the rest of the
- * screen stays touchable around it.
+ * shows, and never takes touches, so the header controls of the trip, run,
+ * navigation and chat screens (back, recenter, the maneuver card) stay
+ * usable. The location gate's "Open settings" action is a separate chip
+ * placed by each screen away from its controls (LocationSettingsChip, I1).
  */
 export function DeferredGateBanner({
   gate,
   workUnknown,
   belowOfflineBanner,
-  onOpenSettings,
 }: {
   gate: DriverGate;
   workUnknown: boolean;
   belowOfflineBanner: boolean;
-  onOpenSettings?: () => Promise<void>;
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  // Single flight (rule 7).
-  const opening = useRef(false);
   const copy = DEFERRED_COPY[gate];
   const text = copy ? (workUnknown ? copy.unknown : copy.work) : undefined;
-  // Location lost mid-trip must be heard, not only seen (live regions are
-  // Android only).
-  const announce = gate === "location" ? text : undefined;
+  // Location lost mid-trip must be heard, not only seen. Android reads the
+  // live region below; iOS has none, so announce there (no double reading).
+  const announce = gate === "location" && Platform.OS !== "android" ? text : undefined;
   useEffect(() => {
     if (announce) AccessibilityInfo.announceForAccessibility(announce);
   }, [announce]);
   if (!text) return null;
-  const top = insets.top + (belowOfflineBanner ? 30 : 0);
-  const barStyle = [styles.bar, { backgroundColor: colors.secondary, borderColor: colors.border }];
-
-  if (onOpenSettings) {
-    const open = () => {
-      if (opening.current) return;
-      opening.current = true;
-      onOpenSettings()
-        .catch(() => undefined)
-        .finally(() => {
-          opening.current = false;
-        });
-    };
-    return (
-      <View pointerEvents="box-none" style={[styles.overlay, { top }]}>
-        <Pressable
-          onPress={open}
-          accessibilityRole="button"
-          accessibilityLabel={`${text}. Open settings`}
-          accessibilityHint="Opens your location settings"
-          accessibilityLiveRegion="polite"
-          style={({ pressed }) => [barStyle, styles.actionBar, pressed && { opacity: 0.7 }]}
-        >
-          <Text style={[styles.text, { color: colors.foreground }]}>
-            {text}{" "}
-            <Text style={[styles.action, { color: colors.foreground }]}>Open settings</Text>
-          </Text>
-        </Pressable>
-      </View>
-    );
-  }
-
   return (
-    <View pointerEvents="none" style={[styles.overlay, { top }]}>
-      <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={barStyle}>
+    <View pointerEvents="none" style={[styles.overlay, { top: insets.top + (belowOfflineBanner ? 30 : 0) }]}>
+      <View
+        accessibilityRole="alert"
+        accessibilityLiveRegion="polite"
+        style={[styles.bar, { backgroundColor: colors.secondary, borderColor: colors.border }]}
+      >
         <Text style={[styles.text, { color: colors.foreground }]}>{text}</Text>
       </View>
     </View>
@@ -98,7 +67,5 @@ export function DeferredGateBanner({
 const styles = StyleSheet.create({
   overlay: { position: "absolute", left: 0, right: 0, zIndex: 999, elevation: 999 },
   bar: { paddingVertical: 6, paddingHorizontal: 16, borderBottomWidth: 1, alignItems: "center" },
-  actionBar: { minHeight: 44, justifyContent: "center" },
   text: { fontFamily: "Inter_500Medium", fontSize: 12, textAlign: "center" },
-  action: { fontFamily: "Inter_700Bold", textDecorationLine: "underline" },
 });

@@ -5,6 +5,7 @@ import { Feather } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { APP_VARIANT } from "@/lib/app-variant";
+import { driverTabBarHeight } from "@/lib/tab-bar";
 
 export default function DriverTabLayout() {
   const colors = useColors();
@@ -13,7 +14,7 @@ export default function DriverTabLayout() {
   const fixedLoop = APP_VARIANT === "ejeep";
   const isWeb = Platform.OS === "web";
   const tabBarBottomInset = isWeb ? 0 : insets.bottom;
-  const tabBarHeight = isWeb ? 84 : 64 + tabBarBottomInset;
+  const tabBarHeight = driverTabBarHeight(insets.bottom, isWeb);
 
   return (
     <Tabs

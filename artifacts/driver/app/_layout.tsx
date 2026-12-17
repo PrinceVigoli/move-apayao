@@ -21,7 +21,7 @@ import { ReconsentGate } from "@/components/ReconsentGate";
 import { MunicipalityGate } from "@/components/MunicipalityGate";
 import { NO_CONSENT, type ConsentChoices } from "@/components/ConsentBlock";
 import { DeferredGateBanner } from "@/components/DeferredGateBanner";
-import { LocationGate, openLocationSettings } from "@/components/LocationGate";
+import { LocationGate } from "@/components/LocationGate";
 import { deferredBannerGate } from "@/lib/location-gate";
 import { DriverGateProvider, useDriverGate } from "@/contexts/DriverGateContext";
 import { API_BASE_URL } from "@/lib/api-config";
@@ -167,7 +167,7 @@ function RootLayoutNav() {
           <LocationGate
             state={gate.locationState ?? "no_permission"}
             onTryAgain={() => gate.recheckLocation({ ask: true })}
-            onSignOut={() => void signOut()}
+            onSignOut={signOut}
           />
         );
       default:
@@ -180,9 +180,6 @@ function RootLayoutNav() {
     locationOff: gate.locationOff,
   });
   const showDeferred = isAuthenticated && !inAuthGroup && bannerGate !== null;
-  const locationState = gate.locationState;
-  const openSettingsFromBanner =
-    bannerGate === "location" && locationState ? () => openLocationSettings(locationState) : undefined;
 
   return (
     <FixedLoopLiveProvider enabled={isAuthenticated && APP_VARIANT === "ejeep"}>
@@ -203,7 +200,6 @@ function RootLayoutNav() {
         gate={bannerGate!}
         workUnknown={gate.workUnknown}
         belowOfflineBanner={showBanner}
-        onOpenSettings={openSettingsFromBanner}
       />
     )}
     </View>

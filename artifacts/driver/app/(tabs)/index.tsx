@@ -9,7 +9,10 @@ import {
   ScrollView,
   RefreshControl,
   ActivityIndicator,
+  Platform,
 } from "react-native";
+import { LocationSettingsChip } from "@/components/LocationSettingsChip";
+import { driverTabBarHeight } from "@/lib/tab-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
@@ -34,15 +37,25 @@ import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
 
 export default function DriveScreen() {
   const offlineMap = useOfflineMapPrompt();
+  const insets = useSafeAreaInsets();
+  // Task 41 (I1): the location settings chip sits just above the floating
+  // tab bar, centred, over the scroll content's bottom padding (Home 110,
+  // Runs 120 above the inset; the chip's top edge is at 116). It covers no
+  // control on the Home or Runs tab, and shows only during active work with
+  // location off.
+  const chipBottom = driverTabBarHeight(insets.bottom, Platform.OS === "web") + 8;
   return (
-    <>
+    <View style={{ flex: 1 }}>
       <DriveContent />
+      <View pointerEvents="box-none" style={[styles.chipWrap, { bottom: chipBottom }]}>
+        <LocationSettingsChip style={{ alignSelf: "center" }} />
+      </View>
       <OfflineMapSetupSheet
         visible={offlineMap.visible}
         onDone={offlineMap.markDone}
         onLater={offlineMap.remindLater}
       />
-    </>
+    </View>
   );
 }
 
@@ -432,6 +445,7 @@ function OnDemandDriveScreen() {
 }
 const styles = StyleSheet.create({
   page: { flex: 1 },
+  chipWrap: { position: "absolute", left: 0, right: 0, alignItems: "center" },
   header: {
     paddingHorizontal: 18,
     flexDirection: "row",

@@ -78,6 +78,7 @@ import {
   splitLinks,
 } from "@/lib/chat-copy";
 import { arrivalNotice, chatArrivals } from "@/lib/chat-driving";
+import { LocationSettingsChip } from "@/components/LocationSettingsChip";
 
 /** Final reasons: the chat never reopens, so unsent messages fail. */
 const FINAL_REASONS = new Set(["cancelled", "expired", "reassigned"]);
@@ -704,6 +705,12 @@ export default function DriverTripChatScreen() {
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
           keyboardShouldPersistTaps="handled"
         />
+
+        {/* Task 41 (I1): in the column's flow between the messages and the
+            notice and composer, so it covers neither the back button at the
+            top nor the composer below. Nothing unless location is off during
+            active work. */}
+        <LocationSettingsChip style={{ marginHorizontal: 12, marginVertical: 6 }} />
 
         {composer.notice && (
           <View
