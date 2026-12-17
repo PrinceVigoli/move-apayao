@@ -122,6 +122,16 @@ export default function HistoryScreen() {
                       size="sm"
                       onPress={() => router.push(`/trip/${trip.id}`)}
                     />
+                    {trip.status === "completed" && (
+                      <Button
+                        title="Receipt"
+                        variant="outline"
+                        size="sm"
+                        onPress={() =>
+                          router.push(`/trip/${trip.id}/receipt` as never)
+                        }
+                      />
+                    )}
                   </View>
                 </View>
               </Card>

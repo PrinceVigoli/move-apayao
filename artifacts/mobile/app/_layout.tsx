@@ -177,6 +177,11 @@ function RootLayoutNav() {
       <Stack.Screen name="trip/[id]" options={{ presentation: "modal" }} />
       <Stack.Screen name="trip/[id]/track" options={{ headerShown: false }} />
       <Stack.Screen name="trip/[id]/chat" options={{ headerShown: false }} />
+      <Stack.Screen name="trip/[id]/receipt" options={{ headerShown: false }} />
+      <Stack.Screen
+        name="reservation/[id]/receipt"
+        options={{ headerShown: false, presentation: "card" }}
+      />
       <Stack.Screen name="route/[id]" options={{ presentation: "card" }} />
     </Stack>
     {/* Overlay below the status bar; it never changes any screen's layout. */}

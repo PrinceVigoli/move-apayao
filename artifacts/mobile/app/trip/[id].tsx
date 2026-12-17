@@ -621,6 +621,15 @@ export default function TripDetailScreen() {
               />
             ) : null}
 
+            {trip.status === "completed" && (
+              <Button
+                title="Receipt"
+                variant="outline"
+                onPress={() => router.push(`/trip/${tripId}/receipt` as never)}
+                style={{ marginTop: 24 }}
+              />
+            )}
+
             {trip.status === "completed" &&
               (data?.myRating ? (
                 <View

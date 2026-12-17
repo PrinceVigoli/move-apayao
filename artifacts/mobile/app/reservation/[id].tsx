@@ -236,6 +236,15 @@ export default function ReservationScreen() {
               ["scheduled", "boarding", "on_route"].includes(
                 ticket.run.status,
               ) && <PassengerLocationSharing reservationId={id} />}
+            {ticket.status === "completed" && (
+              <Button
+                title="Receipt"
+                variant="outline"
+                onPress={() =>
+                  router.push(`/reservation/${id}/receipt` as never)
+                }
+              />
+            )}
             <Button
               title="Track the e-jeep"
               onPress={() => router.push("/(tabs)" as never)}

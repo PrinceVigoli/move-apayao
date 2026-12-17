@@ -14,6 +14,10 @@ const ALLOWED_PATHS: RegExp[] = [
   // Trip chat history, shown offline (Part 26). Display only: sending waits
   // for a fetch this session (rule 16).
   /^\/api\/trips\/\d+\/messages$/,
+  // Receipts already opened (Part 20): the JSON only. The PDF is fetched raw
+  // and the email is a mutation, so neither is a query.
+  /^\/api\/trips\/\d+\/receipt$/,
+  /^\/api\/fixed-loop\/reservations\/\d+\/receipt$/,
   /^\/api\/fixed-loop\/reservations(\/\d+)?$/, // reservations and tickets
   /^\/api\/loops(\/\d+)?$/, // loop routes
   /^\/api\/fixed-loop\/service$/, // fixed-loop service and schedule

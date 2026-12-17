@@ -262,6 +262,18 @@ export default function TrackDriverScreen() {
             <Text style={styles.emergencyText}>Emergency</Text>
           </Pressable>
         </View>
+        {status === "completed" && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push(`/trip/${tripId}/receipt` as never)}
+            style={[styles.action, { borderColor: colors.border, marginTop: 10 }]}
+          >
+            <Feather name="file-text" size={18} color={colors.primary} />
+            <Text style={[styles.actionText, { color: colors.foreground }]}>
+              View receipt
+            </Text>
+          </Pressable>
+        )}
         <TripShareControl
           tripId={trip.id}
           passengerId={trip.passengerId}
