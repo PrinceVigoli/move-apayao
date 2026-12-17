@@ -3,12 +3,12 @@ import { FileDown, FileSpreadsheet, FileText, Loader2, MapPinned } from "lucide-
 import { useToast } from "@/hooks/use-toast"
 import { useAuth } from "@/lib/auth-context"
 import { getAccessToken } from "@/lib/session"
+import { downloadFile, saveBlob } from "@/lib/file-download"
 import { manilaToday } from "@/lib/shift-checks"
 import {
   RANGE_PRESETS,
   REPORTS,
   fallbackFilename,
-  filenameFromDisposition,
   presetRange,
   reportErrorMessage,
   reportScopeLine,
@@ -26,47 +26,20 @@ import { cn } from "@/lib/utils"
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "")
 
-class ReportDownloadError extends Error {}
-
 /** Fetches the file with the admin's token and returns it with the server's filename. */
-async function downloadReport(
+function downloadReport(
   report: ReportKey,
   from: string,
   to: string,
   format: ReportFormat,
   municipality: string | null,
-): Promise<{ blob: Blob; filename: string }> {
-  let response: Response
-  try {
-    const token = await getAccessToken()
-    response = await fetch(reportUrl(report, from, to, format, API_BASE_URL), {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      credentials: "include",
-    })
-  } catch {
-    throw new ReportDownloadError(reportErrorMessage(null, null))
-  }
-  if (!response.ok) {
-    const body = await response.json().catch(() => null)
-    throw new ReportDownloadError(reportErrorMessage(response.status, body))
-  }
-  const blob = await response.blob()
-  const filename = filenameFromDisposition(
-    response.headers.get("Content-Disposition"),
-    fallbackFilename(report, from, to, format, municipality),
-  )
-  return { blob, filename }
-}
-
-function saveBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement("a")
-  a.href = url
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  URL.revokeObjectURL(url)
+) {
+  return downloadFile({
+    url: reportUrl(report, from, to, format, API_BASE_URL),
+    fallbackFilename: fallbackFilename(report, from, to, format, municipality),
+    errorMessage: reportErrorMessage,
+    getToken: getAccessToken,
+  })
 }
 
 export default function Reports() {

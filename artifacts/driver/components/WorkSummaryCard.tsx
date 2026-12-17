@@ -9,6 +9,7 @@ import { useColors } from "@/hooks/useColors";
 import { Card } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { PeriodPicker } from "@/components/PeriodPicker";
+import { ExportTripsButton } from "@/components/ExportTripsSheet";
 import { LoadProblem, SavedDataNote, StatGrid, serverErrorText } from "@/components/EarningsParts";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { useIsOffline } from "@/lib/network";
@@ -95,6 +96,7 @@ function WorkSummary({ enabled }: { enabled: boolean }) {
             onResetPeriod={() => setSelection({ period: "today" })}
           />
         )}
+        <ExportTripsButton style={{ marginTop: 14 }} />
       </Card>
     </>
   );

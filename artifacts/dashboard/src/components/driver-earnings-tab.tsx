@@ -23,6 +23,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
+import { DriverTripExport } from "@/components/driver-trip-export"
 import { manilaToday } from "@/lib/shift-checks"
 import {
   AUDITED_READ_QUERY_OPTIONS,
@@ -85,6 +86,7 @@ export function DriverEarningsTab({ driverId, serviceClass }: Props) {
   const heading = view === "work" ? "Work summary" : "Earnings"
   return (
     <div className="space-y-4">
+      <DriverTripExport driverId={driverId} />
       <Card>
         <CardHeader className="space-y-3 border-b py-4">
           <div>

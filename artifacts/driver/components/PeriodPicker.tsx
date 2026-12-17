@@ -97,14 +97,17 @@ export function PeriodPicker({
   );
 }
 
-function RangeSheet({
+/** The day-range sheet. The trip export reuses it with its own `maxDays` (366). */
+export function RangeSheet({
   initial,
   onCancel,
   onApply,
+  maxDays = CUSTOM_MAX_DAYS,
 }: {
   initial: { from: string; to: string };
   onCancel: () => void;
   onApply: (from: string, to: string) => void;
+  maxDays?: number;
 }) {
   const colors = useColors();
   const today = manilaToday();
@@ -141,7 +144,7 @@ function RangeSheet({
             Custom range
           </Text>
           <Text style={[styles.sheetSub, { color: colors.mutedForeground }]}>
-            Up to {CUSTOM_MAX_DAYS} days, ending today or earlier.
+            Up to {maxDays} days, ending today or earlier.
           </Text>
 
           <View style={styles.monthRow}>
