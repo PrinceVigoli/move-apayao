@@ -21,8 +21,9 @@ export const WELLNESS_CONSENT_VERSION = "2026-12-15";
 
 /**
  * The consent note (spec 2026-12-14 "What each person sees", item 1; Part 13).
- * DRAFT for project and DOST review: change the text and bump
- * WELLNESS_CONSENT_VERSION together with the server's constant.
+ * DRAFT: the project team approves the final wording. To change it, edit
+ * the text and bump WELLNESS_CONSENT_VERSION together with the server's
+ * constant.
  */
 export const WELLNESS_CONSENT_NOTE: {
   title: string;
