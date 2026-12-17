@@ -20,6 +20,7 @@ import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { RouteMap } from "@/components/RouteMap";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
+import { useDriverGate } from "@/contexts/DriverGateContext";
 import {
   useGetEarnings,
   useGetProfile,
@@ -124,7 +125,13 @@ function OnDemandDriveScreen() {
   const coord = location
     ? { latitude: location.lat, longitude: location.lon }
     : null;
+  // Final review B-I1: no go-offline while a trip or walk-up is active, as
+  // the E-Jeep panel does for a run. The trail would otherwise stop mid-trip.
+  const work = useDriverGate().activeWork;
+  const hasActiveWork = !!active || (work !== "unknown" && (work.trip || work.walkUp));
+  const offlineBlocked = isOnline && hasActiveWork;
   const toggle = () => {
+    if (offlineBlocked) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     isOnline ? goOffline() : goOnline();
   };
@@ -243,7 +250,9 @@ function OnDemandDriveScreen() {
         </View>
         <Pressable
           onPress={toggle}
-          disabled={toggling}
+          disabled={toggling || offlineBlocked}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: isOnline, disabled: toggling || offlineBlocked }}
           style={[
             styles.onlineSwitch,
             {
@@ -284,6 +293,11 @@ function OnDemandDriveScreen() {
             ]}
           />
         </Pressable>
+        {offlineBlocked && (
+          <Text style={[styles.checkDone, { color: colors.mutedForeground }]}>
+            Finish your active trip before going offline.
+          </Text>
+        )}
         {checkDone && (
           <Text style={[styles.checkDone, { color: colors.success }]}>{SHIFT_CHECK_DONE_LINE}</Text>
         )}

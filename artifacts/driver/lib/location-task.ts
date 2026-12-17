@@ -8,6 +8,7 @@ import { toQueuePoint, type QueuedPoint } from "@/lib/location-queue-core";
 import {
   locationModeFor,
   locationOptionsFor,
+  activeWorkMarkerLive,
   locationTaskShouldRun,
   needsLocationRestart,
   taskTickAction,
@@ -25,6 +26,18 @@ import { AppState } from "react-native";
 
 /** "1" while the driver's shift is on (owned by DriverStatusContext). */
 export const SHIFT_ONLINE_KEY = "moveapayao.driverShiftOnline";
+/**
+ * When the "activeWork" reason was last asserted (ms epoch), while a trip,
+ * run or walk-up is active (final review B-I1). Lets a headless tick keep
+ * an active trip's trail going after the driver went offline. Owned by
+ * setActiveWorkLocationReason; cleared when the work ends or the session goes.
+ */
+export const ACTIVE_WORK_KEY = "moveapayao.driverActiveWorkAt";
+
+async function activeWorkSaved(): Promise<boolean> {
+  const raw = await AsyncStorage.getItem(ACTIVE_WORK_KEY).catch(() => null);
+  return activeWorkMarkerLive(raw, Date.now());
+}
 
 function sosFixFrom(loc: Location.LocationObject | undefined): SosFix | null {
   if (!loc) return null;
@@ -119,6 +132,8 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
       sosOpen: sosIsActive(await readSos().catch(() => null)),
       shiftSaved: (await AsyncStorage.getItem(SHIFT_ONLINE_KEY).catch(() => null)) === "1",
       shiftHeldHere: reasons.has("shift"),
+      activeWorkSaved: await activeWorkSaved(),
+      activeWorkHeldHere: reasons.has("activeWork"),
     });
     if (action === "stop") {
       await stopAllBackgroundLocation();
@@ -373,7 +388,7 @@ export async function setSosLocationReason(on: boolean): Promise<void> {
     if (!had) {
       if (shouldRun()) return;
       const shiftSaved = (await AsyncStorage.getItem(SHIFT_ONLINE_KEY).catch(() => null)) === "1";
-      if (shiftSaved) return;
+      if (shiftSaved || (await activeWorkSaved())) return;
     }
     await stopUnlessNeeded();
     await applyMode();
@@ -381,6 +396,35 @@ export async function setSosLocationReason(on: boolean): Promise<void> {
   }
   if (reasons.has("sos")) return;
   reasons.add("sos");
+  const bg = await Location.getBackgroundPermissionsAsync().catch(() => null);
+  if (bg?.status !== "granted") return;
+  await startIfStopped();
+  await applyMode();
+}
+
+/**
+ * Final review B-I1 (rule 15, race review B4): keeps the task running while
+ * a trip, run or walk-up is active, so going offline mid-trip never cuts the
+ * trail the passenger's map, the km and the arrival checks rely on. Owned by
+ * DriverStatusContext, which derives it from active work fetched this
+ * session. On: records the reason and a timestamp marker (for a headless
+ * tick), and starts the task if it is stopped and "Always" is granted
+ * (without it the foreground watch carries the trail while the app is open).
+ * Off: drops the reason and the marker; the task stops unless the shift or
+ * an SOS still needs it. Repeat calls are cheap: an "on" only refreshes the
+ * marker once the reason is held.
+ */
+export async function setActiveWorkLocationReason(on: boolean): Promise<void> {
+  if (!on) {
+    await AsyncStorage.removeItem(ACTIVE_WORK_KEY).catch(() => undefined);
+    if (!reasons.delete("activeWork")) return;
+    await stopUnlessNeeded();
+    await applyMode();
+    return;
+  }
+  await AsyncStorage.setItem(ACTIVE_WORK_KEY, String(Date.now())).catch(() => undefined);
+  if (reasons.has("activeWork")) return;
+  reasons.add("activeWork");
   const bg = await Location.getBackgroundPermissionsAsync().catch(() => null);
   if (bg?.status !== "granted") return;
   await startIfStopped();
@@ -451,6 +495,7 @@ export async function stopBackgroundLocation(): Promise<void> {
 export function stopAllBackgroundLocation(): Promise<void> {
   reasons.clear();
   return serialised(async () => {
+    await AsyncStorage.removeItem(ACTIVE_WORK_KEY).catch(() => undefined);
     const running = await Location.hasStartedLocationUpdatesAsync(
       BACKGROUND_LOCATION_TASK,
     ).catch(() => false);

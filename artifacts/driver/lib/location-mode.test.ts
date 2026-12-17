@@ -1,15 +1,66 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
+  ACTIVE_WORK_MARKER_MAX_AGE_MS,
   KEEPALIVE_AFTER_MS,
+  activeWorkLocationWanted,
+  activeWorkMarkerLive,
   keepaliveFixMaySend,
   locationModeFor,
   locationOptionsFor,
   needsLocationRestart,
   preciseLocationWanted,
   stationaryKeepaliveDue,
+  taskTickAction,
 } from "./location-mode";
 import { NO_ACTIVE_WORK } from "./driver-gates";
+
+// Final review B-I1: active work is its own location reason (rule 15).
+test("activeWorkLocationWanted: a trip, run or walk-up holds the task; unknown keeps what is held", () => {
+  const base = { signedIn: true, suspended: false };
+  assert.equal(activeWorkLocationWanted({ ...base, work: NO_ACTIVE_WORK }), false);
+  for (const kind of ["trip", "run", "walkUp"] as const) {
+    assert.equal(activeWorkLocationWanted({ ...base, work: { ...NO_ACTIVE_WORK, [kind]: true } }), true, kind);
+  }
+  // An SOS has its own reason.
+  assert.equal(activeWorkLocationWanted({ ...base, work: { ...NO_ACTIVE_WORK, sos: true } }), false);
+  assert.equal(activeWorkLocationWanted({ ...base, work: "unknown" }), null);
+  assert.equal(activeWorkLocationWanted({ signedIn: false, suspended: false, work: { ...NO_ACTIVE_WORK, trip: true } }), false);
+  assert.equal(activeWorkLocationWanted({ signedIn: true, suspended: true, work: { ...NO_ACTIVE_WORK, trip: true } }), false);
+});
+
+test("taskTickAction: a saved or held active-work reason keeps the pings after going offline", () => {
+  const off = { sosOpen: false, shiftSaved: false, shiftHeldHere: false };
+  assert.equal(taskTickAction(off), "stop");
+  assert.equal(taskTickAction({ ...off, activeWorkSaved: true }), "dispatch");
+  assert.equal(taskTickAction({ ...off, activeWorkHeldHere: true }), "dispatch");
+  assert.equal(taskTickAction({ ...off, sosOpen: true, activeWorkSaved: true }), "dispatch");
+  assert.equal(taskTickAction({ ...off, sosOpen: true }), "sos_only");
+});
+
+test("activeWorkMarkerLive: honoured for 3 hours, never for junk or a future time", () => {
+  const now = 1_800_000_000_000;
+  assert.equal(activeWorkMarkerLive(null, now), false);
+  assert.equal(activeWorkMarkerLive("abc", now), false);
+  assert.equal(activeWorkMarkerLive(String(now - 1000), now), true);
+  assert.equal(activeWorkMarkerLive(String(now - ACTIVE_WORK_MARKER_MAX_AGE_MS), now), true);
+  assert.equal(activeWorkMarkerLive(String(now - ACTIVE_WORK_MARKER_MAX_AGE_MS - 1), now), false);
+  assert.equal(activeWorkMarkerLive(String(now + 60_000), now), false);
+});
+
+test("wiring: go-offline keeps the trail for active work, the Home toggle is blocked, the foreground path queues", () => {
+  const ctx = readFileSync(new URL("../contexts/DriverStatusContext.tsx", import.meta.url), "utf8");
+  assert.match(ctx, /stopBroadcasting\(\{ keepForActiveWork: true \}\)/);
+  assert.match(ctx, /setActiveWorkLocationReason\(activeWorkWanted\)/);
+  // Race review B5: the foreground watch queues, sends, then flushes.
+  assert.match(ctx, /enqueuePoints\(\[point\]\)[\s\S]{0,200}mutateAsync\(\{ data: point \}\)[\s\S]{0,120}flushLocationQueue\(\)/);
+  const task = readFileSync(new URL("./location-task.ts", import.meta.url), "utf8");
+  assert.match(task, /activeWorkSaved: await activeWorkSaved\(\)/);
+  assert.match(task, /activeWorkHeldHere: reasons\.has\("activeWork"\)/);
+  const home = readFileSync(new URL("../app/(tabs)/index.tsx", import.meta.url), "utf8");
+  assert.match(home, /disabled=\{toggling \|\| offlineBlocked\}/);
+});
 
 test("locationOptionsFor: precise is BestForNavigation on the 5 s timer with no distance interval", () => {
   // Fix round 1 (I1): a distance interval would stop updates while a vehicle

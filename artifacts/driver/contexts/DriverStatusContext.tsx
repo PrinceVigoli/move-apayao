@@ -24,17 +24,20 @@ import { useDriverGate } from "@/contexts/DriverGateContext";
 import {
   SHIFT_ONLINE_KEY,
   lastBackgroundFixAtMs,
+  setActiveWorkLocationReason,
   setPreciseLocation,
   startBackgroundLocation,
   stopBackgroundLocation,
 } from "@/lib/location-task";
 import {
+  activeWorkLocationWanted,
   keepaliveFixMaySend,
   preciseLocationWanted,
   stationaryKeepaliveDue,
 } from "@/lib/location-mode";
 import { goOnlineLocationError, shouldRestoreShift } from "@/lib/location-gate";
-import { flushLocationQueue } from "@/lib/location-queue";
+import { enqueuePoints, flushLocationQueue } from "@/lib/location-queue";
+import { toQueuePoint } from "@/lib/location-queue-core";
 import { isOfflineFailure, offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { useIsOffline } from "@/lib/network";
 import { isWrongAppError } from "@/lib/wrong-app";
@@ -146,54 +149,66 @@ export function DriverStatusProvider({
   // Keep the device awake only while on shift.
   useKeepAwake(isOnline ? "driver-online" : undefined);
 
-  const startBroadcasting = useCallback(async (backgroundAllowed: boolean) => {
-    backgroundEnabledRef.current = backgroundAllowed;
-    // Foreground watch: updates the on-screen marker while the app is open.
-    // The actual backend pings are sent by the BACKGROUND task below, which
-    // keeps broadcasting even when the app is backgrounded or the phone is
-    // locked.
-    if (!watchRef.current) {
-      watchRef.current = await Location.watchPositionAsync(
-        {
-          accuracy: Location.Accuracy.High,
-          distanceInterval: 10,
-          timeInterval: 4000,
-        },
-        (pos) => {
-          const c = { lat: pos.coords.latitude, lon: pos.coords.longitude };
-          latestCoords.current = c;
-          setLocation(c);
-          if (!backgroundEnabledRef.current) {
-            lastForegroundSentAtRef.current = Date.now();
-            updateLocation.mutate({
-              data: {
-                lat: c.lat,
-                lon: c.lon,
-                capturedAt: new Date(pos.timestamp).toISOString(),
-                accuracyM: pos.coords.accuracy,
-                speedMps: pos.coords.speed,
-                headingDegrees: pos.coords.heading,
-                devicePointId: `${Math.round(pos.timestamp)}:${c.lat.toFixed(6)}:${c.lon.toFixed(6)}`,
-                isMocked: pos.mocked ?? false,
-              },
-            });
-          }
-        },
-      );
-    }
-
-    // Start OS-level updates only when the user granted background access.
-    // Foreground-only users still publish through the watcher above.
-    if (backgroundAllowed) await startBackgroundLocation();
+  // Foreground watch: updates the on-screen marker while the app is open.
+  // The actual backend pings are sent by the BACKGROUND task, which keeps
+  // broadcasting even when the app is backgrounded or the phone is locked.
+  // Without "Always" the watch sends instead, through the same offline queue
+  // as the task (race review B5): queue the fix first, send it live, then
+  // upload the backlog, so a fix taken with no signal is not lost.
+  const ensureWatch = useCallback(async () => {
+    if (watchRef.current) return;
+    watchRef.current = await Location.watchPositionAsync(
+      {
+        accuracy: Location.Accuracy.High,
+        distanceInterval: 10,
+        timeInterval: 4000,
+      },
+      (pos) => {
+        const c = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+        latestCoords.current = c;
+        setLocation(c);
+        if (!backgroundEnabledRef.current) {
+          lastForegroundSentAtRef.current = Date.now();
+          const point = toQueuePoint(pos);
+          if (!point) return;
+          void enqueuePoints([point])
+            .catch(() => undefined)
+            .then(() => updateLocation.mutateAsync({ data: point }).catch(() => undefined))
+            .then(() => flushLocationQueue());
+        }
+      },
+    );
   }, [updateLocation]);
 
-  const stopBroadcasting = useCallback(() => {
-    if (watchRef.current) {
-      watchRef.current.remove();
-      watchRef.current = null;
+  const startBroadcasting = useCallback(async (backgroundAllowed: boolean) => {
+    backgroundEnabledRef.current = backgroundAllowed;
+    await ensureWatch();
+    // Start OS-level updates only when the user granted background access.
+    // Foreground-only users still publish through the watcher.
+    if (backgroundAllowed) await startBackgroundLocation();
+  }, [ensureWatch]);
+
+  // Final review B-I1: true while active work (a trip, run or walk-up known
+  // this session) holds the location task. Read by go-offline.
+  const activeWorkHeldRef = useRef(false);
+
+  /**
+   * Stops the shift's broadcasting. `keepForActiveWork` (go-offline): while
+   * active work holds the location task, the trail goes on (rule 15): only
+   * the shift reason is dropped and the foreground watch stays, so a
+   * foreground-only driver keeps sending too. Sign-out and gates stop all.
+   */
+  const stopBroadcasting = useCallback((opts?: { keepForActiveWork?: boolean }) => {
+    const keep = opts?.keepForActiveWork === true && activeWorkHeldRef.current;
+    if (!keep) {
+      if (watchRef.current) {
+        watchRef.current.remove();
+        watchRef.current = null;
+      }
+      backgroundEnabledRef.current = false;
     }
-    // Fire-and-forget: stop the background task too.
-    backgroundEnabledRef.current = false;
+    // Fire-and-forget: drop the shift reason. The task keeps running while
+    // active work or an SOS still holds it.
     void stopBackgroundLocation();
   }, []);
 
@@ -326,7 +341,9 @@ export function DriverStatusProvider({
     // Read before any await: a go-online tapped in the gap below must win.
     const startedIn = offlineGeneration();
     setError(null);
-    stopBroadcasting();
+    // Final review B-I1 (race review B4): with active work the trail goes on;
+    // only the shift ends.
+    stopBroadcasting({ keepForActiveWork: true });
     setIsOnline(false);
     await AsyncStorage.removeItem(SHIFT_ONLINE_KEY).catch(() => undefined);
     await markWentOffline(startedIn).catch(() => undefined);
@@ -566,6 +583,50 @@ export function DriverStatusProvider({
     },
     [],
   );
+
+  // Final review B-I1 (rule 15): active work is its own location reason, so
+  // going offline mid-trip (or a run, or a walk-up) never stops the trail.
+  // Null while the work is not known yet: keep what is held. When the work
+  // ends while offline, the foreground watch goes too (the reason's removal
+  // stops the task unless the shift or an SOS holds it).
+  const activeWorkWanted = activeWorkLocationWanted({
+    signedIn: isAuthenticated,
+    suspended,
+    work: gate.activeWork,
+  });
+  useEffect(() => {
+    if (activeWorkWanted === null) return;
+    activeWorkHeldRef.current = activeWorkWanted;
+    const report = (e: unknown) =>
+      console.warn("[bg-location] active-work reason failed:", e instanceof Error ? e.message : e);
+    setActiveWorkLocationReason(activeWorkWanted).catch(report);
+    if (!activeWorkWanted) {
+      if (!isOnlineRef.current && !restoreInFlight.current && watchRef.current) {
+        watchRef.current.remove();
+        watchRef.current = null;
+        backgroundEnabledRef.current = false;
+      }
+      return;
+    }
+    // Offline with active work and no watch (a cold start after going
+    // offline mid-trip): the watch carries the trail for a foreground-only
+    // driver, and moves the marker for everyone.
+    if (!isOnlineRef.current && !watchRef.current) {
+      void Location.getBackgroundPermissionsAsync()
+        .then((bg) => {
+          if (!activeWorkHeldRef.current || watchRef.current) return;
+          backgroundEnabledRef.current = bg.status === "granted";
+          return ensureWatch();
+        })
+        .catch(report);
+    }
+    // Keep the headless marker fresh while the work goes on.
+    const refresh = setInterval(() => {
+      setActiveWorkLocationReason(true).catch(report);
+    }, 30 * 60_000);
+    return () => clearInterval(refresh);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeWorkWanted]);
 
   // Backstop: while precise, if the OS sent no fix for 45 s, send a one-off
   // fix so the arrival and no-show checks see a fresh position. Runs while

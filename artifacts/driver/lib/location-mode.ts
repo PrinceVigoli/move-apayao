@@ -100,14 +100,55 @@ export function sosNoticeKey(reasons: { sos: boolean; shift: boolean }): SosNoti
  *   driver is never tracked or published after an SOS closes.
  * `shiftHeldHere`: this runtime is starting a shift whose key is not saved
  * yet (go-online starts the task just before it saves the key).
+ * `activeWorkSaved` / `activeWorkHeldHere` (final review B-I1, rule 15): a
+ * trip, run or walk-up is active, so its trail continues even after the
+ * driver went offline. "dispatch" here only means the normal pings; the
+ * server never puts an unavailable driver back into the dispatch pool.
  */
 export function taskTickAction(state: {
   sosOpen: boolean;
   shiftSaved: boolean;
   shiftHeldHere: boolean;
+  activeWorkSaved?: boolean;
+  activeWorkHeldHere?: boolean;
 }): "dispatch" | "sos_only" | "stop" {
   if (state.shiftSaved || state.shiftHeldHere) return "dispatch";
+  if (state.activeWorkSaved || state.activeWorkHeldHere) return "dispatch";
   return state.sosOpen ? "sos_only" : "stop";
+}
+
+/**
+ * The stored active-work marker (final review B-I1) is honoured by a headless
+ * tick for this long after it was written. It is rewritten while the app
+ * runs and the work goes on, and cleared when the work ends; the limit only
+ * stops a marker orphaned by an app kill from tracking an off-duty driver
+ * forever.
+ */
+export const ACTIVE_WORK_MARKER_MAX_AGE_MS = 3 * 60 * 60 * 1000;
+
+/** Whether a stored active-work marker (ms epoch as text) is still live. */
+export function activeWorkMarkerLive(raw: string | null, nowMs: number): boolean {
+  if (!raw) return false;
+  const at = Number(raw);
+  if (!Number.isFinite(at)) return false;
+  return nowMs - at >= 0 && nowMs - at <= ACTIVE_WORK_MARKER_MAX_AGE_MS;
+}
+
+/**
+ * Whether the driver's active work holds the location task (final review
+ * B-I1): signed in, not suspended (a deferred gate never suspends active
+ * work), and a trip, run or walk-up known from data fetched this session.
+ * An SOS has its own reason. Null while the work is not known yet: keep what
+ * is held (never drop a trail on a guess, never start one on one either).
+ */
+export function activeWorkLocationWanted(state: {
+  signedIn: boolean;
+  suspended: boolean;
+  work: DriverActiveWork | "unknown";
+}): boolean | null {
+  if (!state.signedIn || state.suspended) return false;
+  if (state.work === "unknown") return null;
+  return state.work.trip || state.work.run || state.work.walkUp;
 }
 
 /**
