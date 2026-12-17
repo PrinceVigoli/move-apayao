@@ -34,6 +34,8 @@ import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
 import { OfflineMapSetupSheet, useOfflineMapPrompt } from "@/components/OfflineMapSetupSheet";
 import { TrikeTerminalPanel } from "@/components/TrikeTerminalPanel";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
+import { useShiftCheckStatus } from "@/hooks/useShiftCheckStatus";
+import { SHIFT_CHECK_DONE_LINE, showDoneLine } from "@/lib/shift-check";
 
 export default function DriveScreen() {
   const offlineMap = useOfflineMapPrompt();
@@ -111,6 +113,8 @@ function OnDemandDriveScreen() {
     [data],
   );
   const offerSeconds = useOfferSecondsLeft(incoming);
+  const shiftCheck = useShiftCheckStatus();
+  const checkDone = showDoneLine(shiftCheck?.today, Date.now());
   const todayRow = earnings?.earnings?.[0];
   const firstName = profile?.user?.fullName?.split(" ")[0] || "Joel";
   const coord = location
@@ -272,6 +276,9 @@ function OnDemandDriveScreen() {
             ]}
           />
         </Pressable>
+        {checkDone && (
+          <Text style={[styles.checkDone, { color: colors.success }]}>{SHIFT_CHECK_DONE_LINE}</Text>
+        )}
         {error && (
           <View style={[styles.error, { borderColor: colors.destructive }]}>
             <Feather name="alert-circle" size={17} color={colors.destructive} />
@@ -521,6 +528,7 @@ const styles = StyleSheet.create({
     marginLeft: 14,
   },
   knob: { width: 42, height: 42, borderRadius: 21 },
+  checkDone: { marginHorizontal: 22, marginTop: 8, fontFamily: "Inter_600SemiBold", fontSize: 13 },
   error: {
     marginHorizontal: 18,
     marginTop: 12,

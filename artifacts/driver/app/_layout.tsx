@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { View, ActivityIndicator } from "react-native";
-import { QueryClient } from "@tanstack/react-query";
+import { MutationCache, QueryClient } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
@@ -46,6 +46,8 @@ import {
   queryPersister,
   shouldPersistQuery,
 } from "@/lib/query-persist";
+import { isShiftCheckRequiredError, shiftCheckReasonForMutation } from "@/lib/shift-check";
+import { openShiftCheck } from "@/lib/shift-check-nav";
 
 setBaseUrl(API_BASE_URL);
 setDefaultHeaders(appHeaders());
@@ -59,6 +61,18 @@ startNetworkMonitoring();
 // gcTime matches the persisted maxAge so restored entries are not collected
 // right after they load. Cleared on sign-out and session death (AuthProvider).
 const queryClient = new QueryClient({
+  // Part 15: a 409 SHIFT_CHECK_REQUIRED from any action (accept, walk-up
+  // start, queue join, e-jeep boarding or start) opens the pre-shift check,
+  // so the server stays the source of truth. The copy follows the action,
+  // not the server's go-online wording. Go-online and the shift restore open
+  // it themselves (DriverStatusContext). Call sites skip their own alert.
+  mutationCache: new MutationCache({
+    onError: (error, _variables, _context, mutation) => {
+      if (!isShiftCheckRequiredError(error)) return;
+      const reason = shiftCheckReasonForMutation(mutation.options.mutationKey);
+      if (reason) openShiftCheck(reason);
+    },
+  }),
   defaultOptions: {
     queries: { gcTime: CACHE_MAX_AGE_MS },
     // Offline, a mutation must fail (so the offline message shows) instead of
@@ -192,6 +206,7 @@ function RootLayoutNav() {
       <Stack.Screen name="trip/[id]/chat" options={{ headerShown: false }} />
       <Stack.Screen name="legal/[doc]" options={{ headerShown: false, presentation: "card" }} />
       <Stack.Screen name="account" options={{ headerShown: false }} />
+      <Stack.Screen name="shift-check" options={{ headerShown: false, presentation: "modal" }} />
     </Stack>
     {/* Overlay below the status bar; it never changes any screen's layout. */}
     {showBanner && <OfflineBanner status={bannerStatus} />}

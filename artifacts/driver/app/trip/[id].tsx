@@ -44,6 +44,7 @@ import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
 import { uuidV4 } from "@/lib/trike-home";
+import { isShiftCheckRequiredError } from "@/lib/shift-check";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { openExternalNavigation } from "@/lib/external-maps";
 import { wasNavigationUsed } from "@/lib/navigation-resume";
@@ -341,6 +342,8 @@ export default function DriverTripScreen() {
         onSuccess: () => invalidate(),
         onError: (e: any) => {
           invalidate();
+          // The app-wide handler opens the pre-shift check (Part 15).
+          if (isShiftCheckRequiredError(e)) return;
           Alert.alert(
             "Could not accept",
             offlineAwareErrorMessage(e, "Trip no longer available."),
