@@ -21,9 +21,12 @@ export interface FleetDriver {
   capacity: number
   plateNumber: string | null
   serviceClass: "ejeep" | "ctrike" | "etrike"
+  /** A Municipality value, or null until the driver chooses one (Part 14). */
+  municipality: string | null
   rating: number
   totalTrips: number
   vehicleId: string | null
+  /** Null for a municipal admin: the fleet map stays provincial. */
   lat: number | null
   lon: number | null
   lastLocationAt: string | null

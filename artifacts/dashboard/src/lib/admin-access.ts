@@ -1,0 +1,159 @@
+/**
+ * Which dashboard pages each staff role may open (Part 14, Task 37). Pure, so
+ * the nav and the route guard share one tested matrix.
+ *
+ * The server is the source of truth: a municipal admin can reach exactly
+ * four admin routes (`GET /admin/drivers/applications`, `GET
+ * /admin/drivers/live` with null positions, `GET /admin/drivers/:id` and
+ * `PATCH /admin/drivers/:id/approval`); every other admin route returns 403.
+ * So the municipal admin sees only the Drivers page and the driver detail
+ * page, which those routes back. The Fleet Map is hidden because positions
+ * are null for that role.
+ *
+ * Reports: Part 14 also puts "Reports" in the municipal admin's nav. The
+ * Reports page (Task 20) and scoped reports (Task 35) are deferred until the
+ * report packages are approved, so there is no Reports entry here yet. Add
+ * `/reports` to MUNICIPAL_PATHS when that page lands.
+ */
+
+export type DashboardRole = "admin" | "superadmin" | "developer" | "municipal_admin"
+
+export const DASHBOARD_ROLES: readonly DashboardRole[] = [
+  "admin",
+  "superadmin",
+  "developer",
+  "municipal_admin",
+]
+
+export function isDashboardRole(role: unknown): role is DashboardRole {
+  return typeof role === "string" && (DASHBOARD_ROLES as readonly string[]).includes(role)
+}
+
+/** Every page in the provincial nav, in display order. */
+export const PROVINCIAL_PATHS = [
+  "/",
+  "/trips",
+  "/drivers",
+  "/fleet",
+  "/trackers",
+  "/incidents",
+  "/feedback",
+  "/account-deletion",
+  "/analytics",
+  "/environment",
+  "/subscriptions",
+  "/loops",
+  "/charging-stations",
+  "/terminals",
+  "/fare-policy",
+  "/users",
+  "/audit-logs",
+] as const
+
+export const GIS_PATH = "/gis-intelligence"
+
+/** The only pages a municipal admin may open. Reports are deferred (see above). */
+export const MUNICIPAL_PATHS = ["/drivers"] as const
+
+/** Strip the query, hash and trailing slash so "/drivers/" and "/drivers?x" match "/drivers". */
+export function normalisePath(path: string): string {
+  const bare = path.split(/[?#]/, 1)[0] || "/"
+  const trimmed = bare.length > 1 ? bare.replace(/\/+$/, "") : bare
+  return trimmed || "/"
+}
+
+/** `/drivers/<id>` for one id segment, else null. */
+export function driverDetailId(path: string): string | null {
+  const match = /^\/drivers\/([^/]+)$/.exec(normalisePath(path))
+  if (!match) return null
+  try {
+    return decodeURIComponent(match[1]!)
+  } catch {
+    return null
+  }
+}
+
+export function driverDetailPath(userId: string): string {
+  return `/drivers/${encodeURIComponent(userId)}`
+}
+
+/** The nav hrefs a role sees, in order. Unknown roles see nothing. */
+export function navPathsFor(role: string | null | undefined): string[] {
+  switch (role) {
+    case "superadmin":
+      return [...PROVINCIAL_PATHS, GIS_PATH]
+    case "admin":
+      return [...PROVINCIAL_PATHS]
+    case "developer":
+      return [GIS_PATH]
+    case "municipal_admin":
+      return [...MUNICIPAL_PATHS]
+    default:
+      return []
+  }
+}
+
+/**
+ * Whether a role may open a path. A path outside every list (a typo) is
+ * "allowed" for provincial admins so the router can show Not Found, but never
+ * for a municipal admin, who gets the "not available" page instead.
+ */
+export function canOpenPath(role: string | null | undefined, path: string): boolean {
+  const p = normalisePath(path)
+  switch (role) {
+    case "superadmin":
+      return true
+    case "admin":
+      return p !== GIS_PATH
+    case "developer":
+      return p === GIS_PATH
+    case "municipal_admin":
+      return (MUNICIPAL_PATHS as readonly string[]).includes(p) || driverDetailId(p) !== null
+    default:
+      return false
+  }
+}
+
+/** Where a role lands after sign-in, or when it opens "/" and may not. */
+export function homePathFor(role: string | null | undefined): string {
+  switch (role) {
+    case "developer":
+      return GIS_PATH
+    case "municipal_admin":
+      return "/drivers"
+    default:
+      return "/"
+  }
+}
+
+/** The role line in the sidebar and the header. */
+export function roleLabel(user: { role: string; municipality?: string | null } | null | undefined): string {
+  switch (user?.role) {
+    case "admin":
+      return "Provincial Admin"
+    case "superadmin":
+      return "Superadmin"
+    case "developer":
+      return "Developer"
+    case "municipal_admin":
+      return user.municipality ? `Municipal admin · ${user.municipality}` : "Municipal admin"
+    default:
+      return "Staff"
+  }
+}
+
+/** Provincial admins (admin, superadmin) run the province-wide driver tools. */
+export function isProvincialAdmin(role: string | null | undefined): boolean {
+  return role === "admin" || role === "superadmin"
+}
+
+export const NOT_AVAILABLE_MESSAGE = "Not available for your role"
+
+/** The provincial Drivers page filter: every town, drivers with none yet, or one town. */
+export type MunicipalityFilter = "all" | "none" | string
+
+export function matchesMunicipality(value: string | null | undefined, filter: MunicipalityFilter): boolean {
+  if (filter === "all") return true
+  if (filter === "none") return value == null || value === ""
+  return value === filter
+}

@@ -1,13 +1,40 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
-import { setAuthTokenGetter, setBaseUrl } from "@workspace/api-client-react"
+import { getProfile, setAuthTokenGetter, setBaseUrl } from "@workspace/api-client-react"
+import { isDashboardRole } from "./admin-access"
 import {
   getAccessToken,
   getStoredUser,
   hasSession,
   signIn as apiSignIn,
   signOut as apiSignOut,
+  storeUser,
   type AdminUser,
 } from "./session"
+
+/**
+ * The cached user is only a hint. The role and municipality that decide the
+ * nav and the route guard come from the server's `GET /auth/profile`, so a
+ * role changed since the last sign-in (or a cache from an older dashboard
+ * without `municipality`) is corrected on load. Returns null when the account
+ * no longer has dashboard access.
+ */
+async function fetchCurrentUser(): Promise<AdminUser | null | undefined> {
+  try {
+    const { user } = await getProfile()
+    if (!isDashboardRole(user.role)) return null
+    return {
+      id: user.id,
+      email: user.email,
+      fullName: user.fullName ?? null,
+      role: user.role,
+      municipality: user.municipality ?? null,
+    }
+  } catch {
+    // Offline or a transient error: keep the cached user; every API call is
+    // still checked by the server.
+    return undefined
+  }
+}
 
 interface AuthContextValue {
   user: AdminUser | null
@@ -34,9 +61,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     ;(async () => {
       if (hasSession()) {
         const token = await getAccessToken()
-        if (!cancelled) {
-          setIsAuthenticated(!!token)
-          if (!token) setUser(null)
+        const current = token ? await fetchCurrentUser() : null
+        if (cancelled) return
+        if (!token || current === null) {
+          if (token) await apiSignOut()
+          if (cancelled) return
+          setUser(null)
+          setIsAuthenticated(false)
+        } else {
+          if (current) {
+            storeUser(current)
+            setUser(current)
+          }
+          setIsAuthenticated(true)
         }
       }
       if (!cancelled) setIsLoading(false)

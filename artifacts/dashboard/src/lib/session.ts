@@ -10,6 +10,8 @@
  * token as theft and would end the session.
  */
 
+import { isDashboardRole, type DashboardRole } from "./admin-access"
+
 const USER_KEY = "moveapayao.admin.user"
 const EXPIRY_SKEW_MS = 60_000
 
@@ -17,7 +19,9 @@ export interface AdminUser {
   id: string
   email: string
   fullName?: string | null
-  role: "admin" | "superadmin" | "developer"
+  role: DashboardRole
+  /** Set only for a municipal admin: the one town they manage (Part 14). */
+  municipality?: string | null
 }
 
 interface SessionPayload {
@@ -50,6 +54,11 @@ export function getStoredUser(): AdminUser | null {
   } catch {
     return null
   }
+}
+
+/** Replace the cached user, e.g. after `/auth/profile` returns the current role. */
+export function storeUser(user: AdminUser) {
+  localStorage.setItem(USER_KEY, JSON.stringify(user))
 }
 
 export function clearSession() {
@@ -117,7 +126,7 @@ export async function signIn(
     const payload = data as SessionPayload & { user: AdminUser }
     // The dashboard is an operations tool — a passenger or driver signing in
     // here would see an empty, confusing UI, so reject anyone who isn't staff.
-    if (!["admin", "superadmin", "developer"].includes(payload.user.role)) {
+    if (!isDashboardRole(payload.user.role)) {
       return { user: null, error: "This account does not have dashboard access" }
     }
     persist(payload)

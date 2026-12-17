@@ -1,9 +1,8 @@
-import { useMemo, useState } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   getListDriverApplicationsQueryKey,
   useListDriverApplications,
-  useUpdateDriverApproval,
   useUpdateDriverServiceClass,
   type DriverApplication,
   type DriverServiceClass,
@@ -22,16 +21,6 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
-import {
   Select,
   SelectContent,
   SelectItem,
@@ -47,12 +36,20 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { Textarea } from "@/components/ui/textarea"
-import { Label } from "@/components/ui/label"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { useToast } from "@/hooks/use-toast"
 import { CancellationsDialog } from "@/components/cancellation-card"
+import { DriverApprovalDialog, type ApprovalRequest } from "@/components/driver-approval-dialog"
+import { DriverMunicipalityDialog, type MunicipalityTarget } from "@/components/driver-municipality-dialog"
 import { formatDate } from "@/lib/utils"
+import { useAuth } from "@/lib/auth-context"
+import {
+  driverDetailPath,
+  isProvincialAdmin,
+  matchesMunicipality,
+  type MunicipalityFilter,
+} from "@/lib/admin-access"
+import { MUNICIPALITY_OPTIONS } from "@/lib/create-admin"
 import { useLiveDrivers, formatLastSeen, type FleetDriverStatus } from "@/lib/fleet"
 import {
   Check,
@@ -61,6 +58,7 @@ import {
   ClipboardCheck,
   Clock3,
   MapPin,
+  MapPinned,
   Search,
   ShieldCheck,
   Star,
@@ -126,6 +124,7 @@ function ReviewButtons({
   onReview: (
     application: DriverApplication,
     status: "approved" | "rejected" | "revoked",
+    opener: HTMLElement,
   ) => void
   disabled: boolean
 }) {
@@ -137,7 +136,7 @@ function ReviewButtons({
         <Button
           size="sm"
           className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700"
-          onClick={() => onReview(application, "approved")}
+          onClick={(event) => onReview(application, "approved", event.currentTarget)}
           disabled={disabled || !application.isActive}
         >
           <Check className="h-4 w-4" />
@@ -149,7 +148,7 @@ function ReviewButtons({
           size="sm"
           variant="outline"
           className="gap-1.5 border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800"
-          onClick={() => onReview(application, "rejected")}
+          onClick={(event) => onReview(application, "rejected", event.currentTarget)}
           disabled={disabled}
         >
           <X className="h-4 w-4" />
@@ -161,7 +160,7 @@ function ReviewButtons({
           size="sm"
           variant="outline"
           className="gap-1.5 border-slate-300 text-slate-700 hover:bg-slate-100 hover:text-slate-900"
-          onClick={() => onReview(application, "revoked")}
+          onClick={(event) => onReview(application, "revoked", event.currentTarget)}
           disabled={disabled}
         >
           <Ban className="h-4 w-4" />
@@ -178,11 +177,17 @@ export default function Drivers() {
   const [activeTab, setActiveTab] = useState("fleet")
   const [search, setSearch] = useState("")
   const [applicationFilter, setApplicationFilter] = useState<ApplicationFilter>("pending")
-  const [reviewAction, setReviewAction] = useState<{
-    application: DriverApplication
-    status: "approved" | "rejected" | "revoked"
-  } | null>(null)
-  const [reviewReason, setReviewReason] = useState("")
+  const { user } = useAuth()
+  // Provincial admins get the province-wide tools (class, municipality,
+  // cancellations, fleet map). A municipal admin's list is already scoped to
+  // their town by the server, and those routes would return 403 for them.
+  const provincial = isProvincialAdmin(user?.role)
+  const [municipalityFilter, setMunicipalityFilter] = useState<MunicipalityFilter>("all")
+  const [approval, setApproval] = useState<ApprovalRequest | null>(null)
+  const [municipalityEdit, setMunicipalityEdit] = useState<MunicipalityTarget | null>(null)
+  const returnFocusRef = useRef<HTMLElement | null>(null)
+  const closeApproval = useCallback(() => setApproval(null), [])
+  const closeMunicipality = useCallback(() => setMunicipalityEdit(null), [])
   const [classEdit, setClassEdit] = useState<{
     userId: string
     name: string
@@ -205,37 +210,6 @@ export default function Drivers() {
     query: {
       queryKey: getListDriverApplicationsQueryKey(),
       refetchInterval: 30000,
-    },
-  })
-
-  const approvalMutation = useUpdateDriverApproval({
-    mutation: {
-      onSuccess: async (_, variables) => {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: getListDriverApplicationsQueryKey() }),
-          queryClient.invalidateQueries({ queryKey: ["admin-drivers-live"] }),
-          queryClient.invalidateQueries({ queryKey: ["audit-logs"] }),
-        ])
-        toast({
-          title:
-            variables.data.status === "approved"
-              ? "Driver access granted"
-              : variables.data.status === "revoked"
-                ? "Driver access revoked"
-                : "Application rejected",
-          description:
-            variables.data.status === "approved"
-              ? "The applicant can now sign in as a driver."
-              : "The reason and administrator were recorded in Audit Logs.",
-        })
-      },
-      onError: (error) => {
-        toast({
-          title: "Could not update application",
-          description: error instanceof Error ? error.message : "Please try again.",
-          variant: "destructive",
-        })
-      },
     },
   })
 
@@ -268,25 +242,29 @@ export default function Drivers() {
   const counts = applicationData?.counts ?? { pending: 0, approved: 0, rejected: 0, revoked: 0 }
   const q = search.trim().toLowerCase()
 
+  const townFilter: MunicipalityFilter = provincial ? municipalityFilter : "all"
+
   const filteredDrivers = useMemo(
     () =>
       drivers.filter(
         (driver) =>
-          !q ||
-          (driver.fullName ?? "").toLowerCase().includes(q) ||
-          (driver.phone ?? "").toLowerCase().includes(q) ||
-          (driver.plateNumber ?? "").toLowerCase().includes(q) ||
-          driver.vehicleType.toLowerCase().includes(q) ||
-          (SERVICE_CLASS_LABEL[driver.serviceClass] ?? "").toLowerCase().includes(q),
+          matchesMunicipality(driver.municipality, townFilter) &&
+          (!q ||
+            (driver.fullName ?? "").toLowerCase().includes(q) ||
+            (driver.phone ?? "").toLowerCase().includes(q) ||
+            (driver.plateNumber ?? "").toLowerCase().includes(q) ||
+            driver.vehicleType.toLowerCase().includes(q) ||
+            (SERVICE_CLASS_LABEL[driver.serviceClass] ?? "").toLowerCase().includes(q)),
       ),
-    [drivers, q],
+    [drivers, q, townFilter],
   )
 
   const filteredApplications = useMemo(
     () =>
       applications.filter((application) => {
         const matchesStatus =
-          applicationFilter === "all" || application.approvalStatus === applicationFilter
+          (applicationFilter === "all" || application.approvalStatus === applicationFilter) &&
+          matchesMunicipality(application.municipality, townFilter)
         const matchesSearch =
           !q ||
           (application.fullName ?? "").toLowerCase().includes(q) ||
@@ -296,25 +274,27 @@ export default function Drivers() {
           (application.licenseNumber ?? "").toLowerCase().includes(q)
         return matchesStatus && matchesSearch
       }),
-    [applicationFilter, applications, q],
+    [applicationFilter, applications, q, townFilter],
   )
 
   const beginReview = (
     application: DriverApplication,
     status: "approved" | "rejected" | "revoked",
+    opener: HTMLElement,
   ) => {
-    setReviewReason("")
-    setReviewAction({ application, status })
+    returnFocusRef.current = opener
+    setApproval({ target: application, status })
   }
 
-  const confirmReview = () => {
-    if (!reviewAction) return
-    approvalMutation.mutate({
-      id: reviewAction.application.userId,
-      data: {
-        status: reviewAction.status,
-        reason: reviewAction.status === "approved" ? undefined : reviewReason.trim(),
-      },
+  const beginMunicipalityEdit = (
+    target: { userId: string; fullName?: string | null; municipality?: string | null },
+    opener: HTMLElement,
+  ) => {
+    returnFocusRef.current = opener
+    setMunicipalityEdit({
+      userId: target.userId,
+      name: target.fullName ?? "Driver",
+      current: target.municipality ?? null,
     })
   }
 
@@ -324,17 +304,41 @@ export default function Drivers() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Driver management</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Review applications and monitor approved drivers from one place.
+            {provincial
+              ? "Review applications and monitor approved drivers from one place."
+              : `Review applications and approved drivers registered in ${user?.municipality ?? "your municipality"}.`}
           </p>
         </div>
-        <div className="relative w-full sm:max-w-xs">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder={activeTab === "fleet" ? "Search drivers..." : "Search applications..."}
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            className="pl-9"
-          />
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          {provincial && (
+            <Select
+              value={municipalityFilter}
+              onValueChange={(value) => setMunicipalityFilter(value as MunicipalityFilter)}
+            >
+              <SelectTrigger className="w-full sm:w-48" aria-label="Filter by municipality">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All municipalities</SelectItem>
+                {MUNICIPALITY_OPTIONS.map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {m}
+                  </SelectItem>
+                ))}
+                <SelectItem value="none">No municipality yet</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
+          <div className="relative w-full sm:w-64">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              placeholder={activeTab === "fleet" ? "Search drivers..." : "Search applications..."}
+              aria-label={activeTab === "fleet" ? "Search drivers" : "Search applications"}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              className="pl-9"
+            />
+          </div>
         </div>
       </div>
 
@@ -364,10 +368,12 @@ export default function Drivers() {
               <div>
                 <p className="font-semibold">Approved driver fleet</p>
                 <p className="text-xs text-muted-foreground">
-                  Only approved accounts are shown here. {" "}
-                  <Link href="/fleet" className="text-primary underline-offset-2 hover:underline">
-                    View on map
-                  </Link>
+                  Only approved accounts are shown here.{" "}
+                  {provincial && (
+                    <Link href="/fleet" className="text-primary underline-offset-2 hover:underline">
+                      View on map
+                    </Link>
+                  )}
                 </p>
               </div>
             </CardHeader>
@@ -394,6 +400,7 @@ export default function Drivers() {
                         <TableHead>Driver</TableHead>
                         <TableHead>Vehicle</TableHead>
                         <TableHead>Class</TableHead>
+                        {provincial && <TableHead>Municipality</TableHead>}
                         <TableHead>Plate</TableHead>
                         <TableHead className="text-center">Seats</TableHead>
                         <TableHead className="text-center">Rating</TableHead>
@@ -414,7 +421,12 @@ export default function Drivers() {
                                   <AvatarFallback>{initials(driver.fullName)}</AvatarFallback>
                                 </Avatar>
                                 <div>
-                                  <div className="font-medium">{driver.fullName ?? "Driver"}</div>
+                                  <Link
+                                    href={driverDetailPath(driver.userId)}
+                                    className="font-medium underline-offset-2 hover:underline"
+                                  >
+                                    {driver.fullName ?? "Driver"}
+                                  </Link>
                                   <div className="text-xs text-muted-foreground">
                                     {driver.phone ?? "No phone"}
                                   </div>
@@ -425,6 +437,11 @@ export default function Drivers() {
                             <TableCell>
                               <Badge variant="outline">{SERVICE_CLASS_LABEL[driver.serviceClass] ?? driver.serviceClass}</Badge>
                             </TableCell>
+                            {provincial && (
+                              <TableCell>
+                                {driver.municipality ?? <span className="text-muted-foreground">Not set</span>}
+                              </TableCell>
+                            )}
                             <TableCell>{driver.plateNumber ?? "-"}</TableCell>
                             <TableCell className="text-center">{driver.capacity}</TableCell>
                             <TableCell className="text-center">
@@ -459,6 +476,11 @@ export default function Drivers() {
                             </TableCell>
                             <TableCell>
                               <div className="flex justify-end gap-2">
+                                <Button asChild size="sm" variant="outline">
+                                  <Link href={driverDetailPath(driver.userId)}>Details</Link>
+                                </Button>
+                                {provincial && (
+                                <>
                                 <Button
                                   size="sm"
                                   variant="outline"
@@ -467,6 +489,15 @@ export default function Drivers() {
                                   }
                                 >
                                   Cancellations
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="gap-1.5"
+                                  onClick={(event) => beginMunicipalityEdit(driver, event.currentTarget)}
+                                >
+                                  <MapPinned className="h-3.5 w-3.5" aria-hidden="true" />
+                                  Change municipality
                                 </Button>
                                 <Button
                                   size="sm"
@@ -484,6 +515,8 @@ export default function Drivers() {
                                   <Pencil className="h-3.5 w-3.5" />
                                   Change class
                                 </Button>
+                                </>
+                                )}
                               </div>
                             </TableCell>
                           </TableRow>
@@ -613,6 +646,7 @@ export default function Drivers() {
                             <div><dt className="text-xs text-muted-foreground">Plate number</dt><dd>{application.plateNumber ?? "Not provided"}</dd></div>
                             <div><dt className="text-xs text-muted-foreground">Licence number</dt><dd>{application.licenseNumber ?? "Not provided"}</dd></div>
                             <div><dt className="text-xs text-muted-foreground">Phone</dt><dd>{application.phone ?? "Not provided"}</dd></div>
+                            <div><dt className="text-xs text-muted-foreground">Municipality</dt><dd>{application.municipality ?? "Not set"}</dd></div>
                             <div><dt className="text-xs text-muted-foreground">Applied</dt><dd>{formatDate(application.createdAt)}</dd></div>
                           </dl>
                           {!application.isActive && <p className="mt-3 text-xs text-destructive">This account is inactive and cannot be approved.</p>}
@@ -625,8 +659,20 @@ export default function Drivers() {
                               )}
                             </div>
                           )}
-                          <div className="mt-4 border-t pt-4">
-                            <ReviewButtons application={application} onReview={beginReview} disabled={approvalMutation.isPending} />
+                          <div className="mt-4 flex flex-wrap gap-2 border-t pt-4">
+                            <ReviewButtons application={application} onReview={beginReview} disabled={approval !== null} />
+                            <Button asChild size="sm" variant="outline">
+                              <Link href={driverDetailPath(application.userId)}>Details</Link>
+                            </Button>
+                            {provincial && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={(event) => beginMunicipalityEdit(application, event.currentTarget)}
+                              >
+                                Change municipality
+                              </Button>
+                            )}
                           </div>
                         </div>
                       )
@@ -640,6 +686,7 @@ export default function Drivers() {
                           <TableHead>Applicant</TableHead>
                           <TableHead>Vehicle</TableHead>
                           <TableHead>Licence / Plate</TableHead>
+                          {provincial && <TableHead>Municipality</TableHead>}
                           <TableHead>Applied</TableHead>
                           <TableHead>Status</TableHead>
                           <TableHead className="text-right">Actions</TableHead>
@@ -668,6 +715,11 @@ export default function Drivers() {
                                 <p>{application.licenseNumber ?? "No licence"}</p>
                                 <p className="text-xs text-muted-foreground">Plate: {application.plateNumber ?? "Not provided"}</p>
                               </TableCell>
+                              {provincial && (
+                                <TableCell>
+                                  {application.municipality ?? <span className="text-muted-foreground">Not set</span>}
+                                </TableCell>
+                              )}
                               <TableCell className="text-sm text-muted-foreground">{formatDate(application.createdAt)}</TableCell>
                               <TableCell>
                                 <Badge variant="outline" className={badge.className}>{badge.label}</Badge>
@@ -679,8 +731,20 @@ export default function Drivers() {
                                 )}
                               </TableCell>
                               <TableCell>
-                                <div className="flex justify-end">
-                                  <ReviewButtons application={application} onReview={beginReview} disabled={approvalMutation.isPending} />
+                                <div className="flex flex-wrap justify-end gap-2">
+                                  <Button asChild size="sm" variant="outline">
+                                    <Link href={driverDetailPath(application.userId)}>Details</Link>
+                                  </Button>
+                                  {provincial && (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={(event) => beginMunicipalityEdit(application, event.currentTarget)}
+                                    >
+                                      Change municipality
+                                    </Button>
+                                  )}
+                                  <ReviewButtons application={application} onReview={beginReview} disabled={approval !== null} />
                                 </div>
                               </TableCell>
                             </TableRow>
@@ -753,72 +817,14 @@ export default function Drivers() {
         subject={cancelView ? { driverId: cancelView.userId } : null}
       />
 
-      <AlertDialog
-        open={reviewAction !== null}
-        onOpenChange={(open) => {
-          if (!open) setReviewAction(null)
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {reviewAction?.status === "approved"
-                ? reviewAction.application.approvalStatus === "revoked"
-                  ? "Restore driver access?"
-                  : "Approve this driver?"
-                : reviewAction?.status === "revoked"
-                  ? "Revoke driver access?"
-                  : "Reject this application?"}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {reviewAction?.status === "approved"
-                ? `${reviewAction.application.fullName ?? "This applicant"} will receive driver access. Existing sessions will be signed out.`
-                : reviewAction?.status === "revoked"
-                  ? `${reviewAction.application.fullName ?? "This driver"} will immediately lose driver access and be signed out.`
-                  : `${reviewAction?.application.fullName ?? "This applicant"} will not receive driver access.`}
-            </AlertDialogDescription>
-            {reviewAction?.status !== "approved" && (
-              <div className="space-y-2 pt-2">
-                <Label htmlFor="review-reason">
-                  {reviewAction?.status === "revoked" ? "Revocation reason" : "Rejection reason"}
-                </Label>
-                <Textarea
-                  id="review-reason"
-                  value={reviewReason}
-                  onChange={(event) => setReviewReason(event.target.value.slice(0, 500))}
-                  placeholder="Provide a clear reason for the security record..."
-                  className="min-h-24 resize-none"
-                  autoFocus
-                />
-                <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>At least 10 characters required</span>
-                  <span>{reviewReason.length}/500</span>
-                </div>
-              </div>
-            )}
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={confirmReview}
-              disabled={reviewAction?.status !== "approved" && reviewReason.trim().length < 10}
-              className={
-                reviewAction?.status === "approved"
-                  ? "bg-emerald-600 text-white hover:bg-emerald-700"
-                  : "bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              }
-            >
-              {reviewAction?.status === "approved"
-                ? reviewAction.application.approvalStatus === "revoked"
-                  ? "Restore access"
-                  : "Approve driver"
-                : reviewAction?.status === "revoked"
-                  ? "Revoke access"
-                  : "Reject application"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <DriverApprovalDialog request={approval} onClose={closeApproval} returnFocusRef={returnFocusRef} />
+      {provincial && (
+        <DriverMunicipalityDialog
+          target={municipalityEdit}
+          onClose={closeMunicipality}
+          returnFocusRef={returnFocusRef}
+        />
+      )}
     </div>
   )
 }

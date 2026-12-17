@@ -28,12 +28,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip"
 import { useAuth } from "@/lib/auth-context"
 import { getListTrackerAlertsQueryKey, useListTrackerAlerts } from "@workspace/api-client-react"
 import { badgeLabel } from "@/lib/tracker-display"
+import { isProvincialAdmin, navPathsFor, roleLabel } from "@/lib/admin-access"
 
 const navItems: Array<{
   href: string
   label: string
   icon: React.ElementType
-  gisOnly?: boolean
 }> = [
   { href: "/", label: "Overview", icon: Activity },
   { href: "/trips", label: "Trips", icon: MapIcon },
@@ -53,7 +53,7 @@ const navItems: Array<{
   { href: "/fare-policy", label: "Fare Policy", icon: Calculator },
   { href: "/users", label: "Users", icon: Users },
   { href: "/audit-logs", label: "Audit Logs", icon: ShieldCheck },
-  { href: "/gis-intelligence", label: "GIS Intelligence", icon: Network, gisOnly: true },
+  { href: "/gis-intelligence", label: "GIS Intelligence", icon: Network },
 ]
 
 const COLLAPSE_KEY = "move-apayao:sidebar-collapsed"
@@ -123,10 +123,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
     return window.localStorage.getItem(COLLAPSE_KEY) === "1"
   })
   const { user, signOut } = useAuth()
-  const hasGisAccess = user?.role === "superadmin" || user?.role === "developer"
-  const visibleNavItems = navItems.filter((item) =>
-    item.gisOnly ? hasGisAccess : user?.role !== "developer",
-  )
+  // One tested matrix (lib/admin-access) decides the nav per role. A municipal
+  // admin sees only Drivers; Reports joins it when Task 20 lands.
+  const allowedPaths = new Set(navPathsFor(user?.role))
+  const visibleNavItems = navItems.filter((item) => allowedPaths.has(item.href))
+  const isMunicipal = user?.role === "municipal_admin"
+  const userRoleLabel = roleLabel(user)
 
   React.useEffect(() => {
     window.localStorage.setItem(COLLAPSE_KEY, collapsed ? "1" : "0")
@@ -138,7 +140,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const { data: openAlerts } = useListTrackerAlerts(alertParams, {
     query: {
       queryKey: getListTrackerAlertsQueryKey(alertParams),
-      enabled: !!user && user.role !== "developer",
+      // Tracker alerts are provincial-only; a municipal admin would get 403.
+      enabled: isProvincialAdmin(user?.role),
       refetchInterval: 60_000,
       refetchIntervalInBackground: false,
       refetchOnWindowFocus: true,
@@ -162,6 +165,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
           variant="ghost"
           size="icon"
           onClick={() => setMobileOpen(!mobileOpen)}
+          aria-label={mobileOpen ? "Close menu" : "Open menu"}
+          aria-expanded={mobileOpen}
           className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
         >
           <Menu className="h-6 w-6" />
@@ -267,8 +272,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 <span className="text-xs font-semibold">{initials}</span>
               </div>
               <div className="flex-1 overflow-hidden">
-                <div className="truncate font-semibold capitalize text-sidebar-foreground">
-                  {user?.role === "admin" ? "Provincial Admin" : user?.role ?? "Staff"}
+                <div className="truncate font-semibold text-sidebar-foreground">
+                  {userRoleLabel}
                 </div>
                 <div className="truncate text-xs text-sidebar-foreground/50">{user?.email}</div>
               </div>
@@ -296,6 +301,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
       {/* Main Content */}
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden bg-background">
+        {isMunicipal && (
+          <header className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2.5 text-sm md:px-8">
+            <MapPinned className="h-4 w-4 text-primary" aria-hidden="true" />
+            <span className="font-semibold">{userRoleLabel}</span>
+            <span className="text-muted-foreground">
+              You see and act only on drivers registered in this municipality.
+            </span>
+          </header>
+        )}
         <div className="flex-1 overflow-y-auto p-4 md:p-8">
           <div className="mx-auto max-w-7xl">
             {children}

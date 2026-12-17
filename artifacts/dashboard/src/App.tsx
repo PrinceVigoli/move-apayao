@@ -6,6 +6,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 
 import { Shell } from '@/components/shell';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
+import { canOpenPath, homePathFor, normalisePath } from '@/lib/admin-access';
 
 const Overview = lazy(() => import('@/pages/index'));
 const Trips = lazy(() => import('@/pages/trips'));
@@ -25,7 +26,9 @@ const Users = lazy(() => import('@/pages/users'));
 const AuditLogs = lazy(() => import('@/pages/audit-logs'));
 const FarePolicy = lazy(() => import('@/pages/fare-policy'));
 const GisIntelligence = lazy(() => import('@/pages/gis-intelligence'));
+const DriverDetail = lazy(() => import('@/pages/driver-detail'));
 const NotFound = lazy(() => import('@/pages/not-found'));
+const NotAvailable = lazy(() => import('@/pages/not-available'));
 const Login = lazy(() => import('@/pages/login'));
 
 const queryClient = new QueryClient();
@@ -43,6 +46,10 @@ function ProtectedApp() {
   useEffect(() => {
     if (!isLoading && isAuthenticated && user?.role === 'developer' && location !== '/gis-intelligence') {
       navigate('/gis-intelligence');
+    }
+    // A municipal admin has no Overview; "/" (where sign-in lands) goes to Drivers.
+    if (!isLoading && isAuthenticated && user?.role === 'municipal_admin' && normalisePath(location) === '/') {
+      navigate(homePathFor('municipal_admin'), { replace: true });
     }
   }, [isLoading, isAuthenticated, user?.role, location, navigate]);
 
@@ -68,12 +75,33 @@ function ProtectedApp() {
     );
   }
 
+  // Part 14: a municipal admin may open only the pages backed by the four
+  // routes the server allows that role (Drivers and driver detail). Any other
+  // page is never mounted, so it can't fire 403s; the guard shows "Not
+  // available for your role" instead.
+  if (user?.role === 'municipal_admin') {
+    return (
+      <Shell>
+        {normalisePath(location) === '/' ? null : canOpenPath(user.role, location) ? (
+          <Switch>
+            <Route path="/drivers" component={Drivers} />
+            <Route path="/drivers/:id" component={DriverDetail} />
+            <Route component={NotAvailable} />
+          </Switch>
+        ) : (
+          <NotAvailable />
+        )}
+      </Shell>
+    );
+  }
+
   return (
     <Shell>
       <Switch>
         <Route path="/" component={Overview} />
         <Route path="/trips" component={Trips} />
         <Route path="/drivers" component={Drivers} />
+        <Route path="/drivers/:id" component={DriverDetail} />
         <Route path="/fleet" component={FleetMap} />
         <Route path="/trackers" component={Trackers} />
         <Route path="/incidents" component={Incidents} />
