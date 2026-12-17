@@ -30,6 +30,11 @@ interface DriverGateValue extends DriverGateDecision {
   decided: boolean;
   /** Active work is not known yet (a deferral is a precaution, not a trip). */
   workUnknown: boolean;
+  /**
+   * Active work from queries fetched this session, or "unknown". Drives the
+   * trip-time precise location mode (Part 24).
+   */
+  activeWork: DriverActiveWork | "unknown";
   /** The re-consent screen must ask for an age confirmation. */
   reconsentNeedsAge: boolean;
 }
@@ -126,6 +131,7 @@ export function DriverGateProvider({ children }: { children: React.ReactNode }) 
       ...decision,
       decided: wrongAppDecided && !(decision.deferred && work === "unknown"),
       workUnknown: work === "unknown",
+      activeWork: work,
       reconsentNeedsAge: needsAge,
     };
   }, [wrongApp, wrongAppDecided, reconsent, workKey, needsAge]);

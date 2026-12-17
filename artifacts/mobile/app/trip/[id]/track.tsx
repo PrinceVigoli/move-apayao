@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
@@ -22,6 +22,8 @@ export default function TrackDriverScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const colors = useColors();
+  // Keeps the map's recenter button above the bottom sheet.
+  const [sheetHeight, setSheetHeight] = useState(0);
   const { data, isLoading } = useGetTrip(tripId, {
     query: { queryKey: getGetTripQueryKey(tripId), enabled: !!tripId },
   });
@@ -63,6 +65,7 @@ export default function TrackDriverScreen() {
         routePolyline={trip.routePolyline}
         driver={driverCoord}
         followDriver
+        recenterInsetBottom={sheetHeight}
         interactive
         style={StyleSheet.absoluteFill}
       />
@@ -97,6 +100,7 @@ export default function TrackDriverScreen() {
         </View>
       </View>
       <View
+        onLayout={(e) => setSheetHeight(e.nativeEvent.layout.height)}
         style={[
           styles.sheet,
           { paddingBottom: insets.bottom + 18, backgroundColor: colors.card },

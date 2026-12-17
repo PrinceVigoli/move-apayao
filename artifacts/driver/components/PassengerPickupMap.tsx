@@ -12,6 +12,7 @@ import {
 import { useColors } from "@/hooks/useColors";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { Button } from "@/components/ui/Button";
+import { streetRegion } from "@/components/RouteMap";
 
 function PassengerMarker({ pin }: { pin: PassengerMapPin }) {
   const colors = useColors();
@@ -129,7 +130,25 @@ export function PassengerPickupMap({ run }: { run: FixedLoopRun }) {
       : stop?.lat != null && stop?.lon != null
         ? { latitude: stop.lat, longitude: stop.lon }
         : { latitude: 18.3121, longitude: 121.3214 });
+  // Part 24: follow the e-jeep at street level; panning or "Show passengers"
+  // pauses following, "Recenter" resumes it.
+  const [following, setFollowing] = useState(true);
+  const lat = driverPoint?.latitude;
+  const lon = driverPoint?.longitude;
+  useEffect(() => {
+    if (!ready || !following || lat == null || lon == null) return;
+    map.current?.animateToRegion(
+      streetRegion({ latitude: lat, longitude: lon }),
+      500,
+    );
+  }, [ready, following, lat, lon]);
+  const recenter = () => {
+    if (!driverPoint) return;
+    setFollowing(true);
+    map.current?.animateToRegion(streetRegion(driverPoint), 400);
+  };
   const fit = () => {
+    setFollowing(false);
     const points = [
       ...pins.map((pin) => ({ latitude: pin.lat, longitude: pin.lon })),
       ...(driverPoint ? [driverPoint] : []),
@@ -152,11 +171,14 @@ export function PassengerPickupMap({ run }: { run: FixedLoopRun }) {
   useEffect(() => {
     framed.current = false;
   }, [run.id]);
+  // Without a position of our own there is nothing to follow: frame the
+  // passengers once instead.
   useEffect(() => {
-    if (ready && pins.length && !framed.current) {
+    if (ready && pins.length && !framed.current && !driverPoint) {
       fit();
       framed.current = true;
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, pins.length, run.id]);
   return (
     <View
@@ -201,12 +223,13 @@ export function PassengerPickupMap({ run }: { run: FixedLoopRun }) {
         ref={map}
         provider={PROVIDER_GOOGLE}
         style={{ height: 300 }}
-        initialRegion={{
-          ...center,
-          latitudeDelta: 0.025,
-          longitudeDelta: 0.025,
-        }}
+        initialRegion={
+          driverPoint
+            ? streetRegion(driverPoint)
+            : { ...center, latitudeDelta: 0.025, longitudeDelta: 0.025 }
+        }
         onMapReady={() => setReady(true)}
+        onPanDrag={following ? () => setFollowing(false) : undefined}
         toolbarEnabled={false}
       >
         {driverPoint && (
@@ -230,7 +253,7 @@ export function PassengerPickupMap({ run }: { run: FixedLoopRun }) {
           <PassengerMarker key={pin.reservationId} pin={pin} />
         ))}
       </MapView>
-      <View style={{ padding: 14 }}>
+      <View style={{ padding: 14, gap: 10 }}>
         <Button
           title={query.isError ? "Retry locations" : "Show passengers on map"}
           variant="outline"
@@ -239,6 +262,13 @@ export function PassengerPickupMap({ run }: { run: FixedLoopRun }) {
             fit();
           }}
         />
+        {driverPoint && !following && (
+          <Button
+            title="Recenter on my e-jeep"
+            variant="outline"
+            onPress={recenter}
+          />
+        )}
       </View>
     </View>
   );

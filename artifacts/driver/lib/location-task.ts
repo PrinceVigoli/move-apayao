@@ -5,6 +5,13 @@ import { API_BASE_URL } from "@/lib/api-config";
 import { appHeaders } from "@/lib/app-variant";
 import { enqueuePoints, flushLocationQueue } from "@/lib/location-queue";
 import { toQueuePoint, type QueuedPoint } from "@/lib/location-queue-core";
+import {
+  locationModeFor,
+  locationOptionsFor,
+  needsLocationRestart,
+  type LocationCadence,
+  type LocationMode,
+} from "@/lib/location-mode";
 
 /**
  * Background location task for the driver app.
@@ -36,6 +43,7 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
 
   const { locations } = data as LocationTaskData;
   if (!locations?.length || !API_BASE_URL) return;
+  lastTaskFixAtMs = Date.now();
 
   try {
     // In a headless runtime nothing else stops this task when the session
@@ -96,17 +104,18 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
   }
 });
 
-/**
- * Starts background location updates. Safe to call when already started.
- */
-export type LocationCadence = "run" | "idle";
+export type { LocationCadence } from "@/lib/location-mode";
 
 // 5 s by default (trike trips and e-jeep runs); 15 s only while an e-jeep
-// driver has no run boarding or on the road.
-const CADENCE_MS: Record<LocationCadence, number> = { run: 5000, idle: 15000 };
+// driver has no run boarding or on the road. During active work the precise
+// mode applies on top (Part 24, lib/location-mode.ts).
 let cadence: LocationCadence = "run";
-let startedCadence: LocationCadence | null = null;
-// Start/stop/restart run one at a time, so a cadence switch can never leave
+let precise = false;
+let startedMode: LocationMode | null = null;
+// When this JS runtime last received a fix from the task (for the
+// stationary keepalive in DriverStatusContext).
+let lastTaskFixAtMs: number | null = null;
+// Start/stop/restart run one at a time, so a mode switch can never leave
 // two location tasks (or none) running.
 let queue: Promise<void> = Promise.resolve();
 function serialised(work: () => Promise<void>): Promise<void> {
@@ -114,17 +123,23 @@ function serialised(work: () => Promise<void>): Promise<void> {
   return queue;
 }
 
+/** When the background task last delivered a fix to this runtime, if ever. */
+export function lastBackgroundFixAtMs(): number | null {
+  return lastTaskFixAtMs;
+}
+
 /**
- * Sets how often the position is sent. Restarts updates only if they are
- * already running with a different cadence; never starts them on its own.
+ * The one restart path for every mode change (cadence or precision). Only
+ * restarts updates that are already running in another mode; never starts
+ * them on its own, and a repeat call with the same mode does nothing.
  */
-export function setLocationCadence(next: LocationCadence): Promise<void> {
-  cadence = next;
+function applyMode(): Promise<void> {
   return serialised(async () => {
     const running = await Location.hasStartedLocationUpdatesAsync(BACKGROUND_LOCATION_TASK).catch(() => false);
-    if (!running || startedCadence === cadence) return;
+    const desired = locationModeFor({ cadence, precise });
+    if (!needsLocationRestart({ running, startedMode, desired })) return;
     await Location.stopLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
-    startedCadence = null;
+    startedMode = null;
     try {
       await startUpdates();
     } catch (first) {
@@ -136,6 +151,28 @@ export function setLocationCadence(next: LocationCadence): Promise<void> {
   });
 }
 
+/**
+ * Sets how often the position is sent. Restarts updates only if they are
+ * already running in a different mode; never starts them on its own.
+ */
+export function setLocationCadence(next: LocationCadence): Promise<void> {
+  cadence = next;
+  return applyMode();
+}
+
+/**
+ * Turns the trip-time precise mode (BestForNavigation, 10 m plus 5 s) on or
+ * off. Owned by DriverStatusContext, which derives it from active work; it
+ * never starts or stops the task (rule 15), it only restarts a running one.
+ */
+export function setPreciseLocation(next: boolean): Promise<void> {
+  precise = next;
+  return applyMode();
+}
+
+/**
+ * Starts background location updates. Safe to call when already started.
+ */
 export function startBackgroundLocation(): Promise<void> {
   return serialised(async () => {
     const alreadyRunning = await Location.hasStartedLocationUpdatesAsync(
@@ -147,14 +184,17 @@ export function startBackgroundLocation(): Promise<void> {
 }
 
 async function startUpdates(): Promise<void> {
-  const mode = cadence;
+  const mode = locationModeFor({ cadence, precise });
+  const options = locationOptionsFor(mode);
   await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK, {
-    accuracy: Location.Accuracy.High,
-    // Send on a timer, not on movement: a parked e-jeep (e.g. waiting at
-    // ASC for its departure) must keep reporting, or the server treats its
-    // position as stale after 3 minutes and passengers stop seeing it.
-    timeInterval: CADENCE_MS[mode],
-    distanceInterval: 0,
+    accuracy:
+      options.accuracy === "bestForNavigation"
+        ? Location.Accuracy.BestForNavigation
+        : Location.Accuracy.High,
+    // Idle and online-without-trip: on a timer, not on movement (see
+    // lib/location-mode.ts). Precise adds a 10 m distance interval.
+    timeInterval: options.timeInterval,
+    distanceInterval: options.distanceInterval,
     pausesUpdatesAutomatically: false,
     // Android: a persistent notification is REQUIRED for background location.
     foregroundService: {
@@ -166,7 +206,7 @@ async function startUpdates(): Promise<void> {
     showsBackgroundLocationIndicator: true,
     activityType: Location.ActivityType.AutomotiveNavigation,
   });
-  startedCadence = mode;
+  startedMode = mode;
 }
 
 /**
@@ -180,6 +220,6 @@ export function stopBackgroundLocation(): Promise<void> {
     if (running) {
       await Location.stopLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
     }
-    startedCadence = null;
+    startedMode = null;
   });
 }

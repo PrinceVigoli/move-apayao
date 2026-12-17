@@ -421,6 +421,10 @@ export default function DriverTripScreen() {
         dropoff={{ latitude: trip.dropoffLat, longitude: trip.dropoffLon }}
         routePolyline={trip.routePolyline}
         driver={driverCoord}
+        // Part 24: follow the driver at street level while the trip is
+        // active; otherwise frame the whole route.
+        followDriver={isAccepted || isArrived || isActive}
+        recenterTop={insets.top + 12}
         interactive
         style={styles.map}
       />

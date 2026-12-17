@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from "react";
-import { StyleSheet, View, Platform } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { StyleSheet, View, Platform, Pressable } from "react-native";
 import MapView, {
   Marker,
   Polyline,
@@ -31,11 +31,28 @@ interface RouteMapProps {
   nearbyDrivers?: NearbyDriverPin[];
   /** The passenger's own location (blue dot style pin). */
   userLocation?: LatLng | null;
-  /** Recenter to keep the tracked driver in view as they move. */
+  /**
+   * Follow the driver at street level as they move (Part 24). Panning the
+   * map pauses following; the recenter button resumes it.
+   */
   followDriver?: boolean;
+  /** Distance of the recenter button from the map's top (safe area). */
+  recenterTop?: number;
   style?: any;
   interactive?: boolean;
   onDriverPress?: (id: string) => void;
+}
+
+/** Street-level zoom (Part 24): about zoom 17-18. */
+export const STREET_ZOOM_DELTA = 0.003;
+
+export function streetRegion(p: LatLng): Region {
+  return {
+    latitude: p.latitude,
+    longitude: p.longitude,
+    latitudeDelta: STREET_ZOOM_DELTA,
+    longitudeDelta: STREET_ZOOM_DELTA,
+  };
 }
 
 function regionFor(points: LatLng[], fallback?: LatLng): Region {
@@ -77,12 +94,16 @@ export function RouteMap({
   nearbyDrivers,
   userLocation,
   followDriver = false,
+  recenterTop = 16,
   style,
   interactive = true,
   onDriverPress,
 }: RouteMapProps) {
   const colors = useColors();
   const mapRef = useRef<MapView | null>(null);
+  const [mapReady, setMapReady] = useState(false);
+  // Following pauses when the driver pans, so it never fights them.
+  const [following, setFollowing] = useState(true);
 
   const framePoints: LatLng[] = [
     ...(pickup ? [pickup] : []),
@@ -95,21 +116,26 @@ export function RouteMap({
     })),
   ];
 
-  const initialRegion = regionFor(
-    pickup && dropoff ? [pickup, dropoff] : framePoints,
-    userLocation ?? undefined,
-  );
+  const initialRegion =
+    followDriver && driver
+      ? streetRegion(driver)
+      : regionFor(
+          pickup && dropoff ? [pickup, dropoff] : framePoints,
+          userLocation ?? undefined,
+        );
 
   useEffect(() => {
-    if (!followDriver || !driver || !mapRef.current) return;
-    const pts = [
-      driver,
-      ...(pickup ? [pickup] : []),
-      ...(dropoff ? [dropoff] : []),
-    ];
-    mapRef.current.animateToRegion(regionFor(pts), 600);
+    if (!followDriver || !following || !driver || !mapRef.current || !mapReady)
+      return;
+    mapRef.current.animateToRegion(streetRegion(driver), 600);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [driver?.latitude, driver?.longitude, followDriver]);
+  }, [driver?.latitude, driver?.longitude, followDriver, following, mapReady]);
+
+  const recenter = () => {
+    if (!driver || !mapRef.current) return;
+    setFollowing(true);
+    mapRef.current.animateToRegion(streetRegion(driver), 400);
+  };
 
   const routeCoordinates =
     routePolyline && pickup && dropoff
@@ -126,6 +152,10 @@ export function RouteMap({
         mapType="hybrid"
         style={StyleSheet.absoluteFill}
         initialRegion={initialRegion}
+        onMapReady={() => setMapReady(true)}
+        onPanDrag={
+          followDriver && following ? () => setFollowing(false) : undefined
+        }
         scrollEnabled={interactive}
         zoomEnabled={interactive}
         rotateEnabled={interactive}
@@ -213,6 +243,25 @@ export function RouteMap({
           </Marker>
         ))}
       </MapView>
+
+      {followDriver && driver && interactive && (
+        <Pressable
+          onPress={recenter}
+          accessibilityRole="button"
+          accessibilityLabel="Recenter the map on your vehicle"
+          hitSlop={8}
+          style={[
+            styles.recenterBtn,
+            { backgroundColor: colors.card, top: recenterTop },
+          ]}
+        >
+          <Feather
+            name="crosshair"
+            size={22}
+            color={following ? colors.mutedForeground : colors.primary}
+          />
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -257,6 +306,20 @@ const styles = StyleSheet.create({
         shadowOffset: { width: 0, height: 2 },
       },
     }),
+  },
+  recenterBtn: {
+    position: "absolute",
+    right: 16,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 4,
+    shadowColor: "#000",
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
   },
   etrikePin: { alignItems: "center", justifyContent: "center" },
   etrikeInner: {

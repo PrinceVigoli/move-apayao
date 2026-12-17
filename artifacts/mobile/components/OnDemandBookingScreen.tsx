@@ -42,6 +42,14 @@ import {
   type TerminalLike,
 } from "@/lib/terminal-pickup";
 import {
+  APPROXIMATE_LOCATION_COPY,
+  needsPinConfirm,
+  pickupAccuracyForRequest,
+  pickupSourceFor,
+  shouldFollowGpsFix,
+  type PickupOrigin,
+} from "@/lib/pickup-precision";
+import {
   searchPlaces,
   getPlaceDetails,
   newPlacesSessionToken,
@@ -102,7 +110,7 @@ export default function BookRideScreen() {
     loading: locLoading,
     permission,
     refresh,
-  } = useLocation();
+  } = useLocation({ precise: true });
 
   const [pickupCoord, setPickupCoord] = useState<LatLng | null>(null);
   const [dropoffCoord, setDropoffCoord] = useState<LatLng | null>(null);
@@ -130,14 +138,6 @@ export default function BookRideScreen() {
   const sessionTokenRef = useRef<string>(newPlacesSessionToken());
   const bookingRequestIdRef = useRef<string | null>(null);
 
-  // Seed pickup from the first real GPS fix (unless already set manually).
-  useEffect(() => {
-    if (pickupCoord || isFallback || locLoading) return;
-    const coord = { latitude: lat, longitude: lon };
-    setPickupCoord(coord);
-    labelForCoord(coord).then((l) => setPickupLabel((prev) => prev || l));
-  }, [lat, lon, isFallback, locLoading, pickupCoord]);
-
   // Terminals. Fetched live on every mount and refreshed while the screen is
   // open; /terminals is not in the persist allowlist, and the default below
   // only trusts a list fetched since this screen mounted (rule 16).
@@ -150,6 +150,62 @@ export default function BookRideScreen() {
   // dropoff state flip on every route change).
   const destinationChosenRef = useRef(false);
   const createTrip = useCreateTrip();
+
+  // Where the pickup came from (Part 24): the device fix, the terminal
+  // default, or the passenger (drag, tap or search). Mirrored in a ref for
+  // async callbacks.
+  const [pickupOrigin, setPickupOriginState] = useState<PickupOrigin>(null);
+  const pickupOriginRef = useRef<PickupOrigin>(null);
+  const setPickupOrigin = useCallback((origin: PickupOrigin) => {
+    pickupOriginRef.current = origin;
+    setPickupOriginState(origin);
+  }, []);
+  // Accuracy of the fix a gps pickup was taken from.
+  const [pickupFixAccuracyM, setPickupFixAccuracyM] = useState<number | null>(
+    null,
+  );
+  // The pickup point the passenger confirmed despite an approximate fix.
+  const [confirmedPinKey, setConfirmedPinKey] = useState<string | null>(null);
+  const gpsLabelSeqRef = useRef(0);
+  const gpsPickupKeyRef = useRef("");
+
+  // Seed the pickup from the device fix, and keep it on the best fix while
+  // the GPS settles (up to 10 s) - but only while it is still the device fix:
+  // never after the passenger touched the pin, never over the terminal
+  // default, never once the booking is committed.
+  useEffect(() => {
+    if (isFallback) return;
+    if (
+      !shouldFollowGpsFix({
+        origin: pickupOriginRef.current,
+        pinTouched: pinTouchedRef.current,
+        committed:
+          bookingStartedRef.current ||
+          createTrip.isPending ||
+          destinationChosenRef.current,
+      })
+    )
+      return;
+    const key = `${lat},${lon},${accuracyM}`;
+    if (pickupOriginRef.current === "gps" && gpsPickupKeyRef.current === key)
+      return;
+    gpsPickupKeyRef.current = key;
+    const coord = { latitude: lat, longitude: lon };
+    setPickupCoord(coord);
+    setPickupOrigin("gps");
+    setPickupFixAccuracyM(accuracyM);
+    const seq = ++gpsLabelSeqRef.current;
+    labelForCoord(coord).then((l) => {
+      // A later fix, a pin move or typed text (each bumps the sequence)
+      // wins over this label.
+      if (seq !== gpsLabelSeqRef.current || pickupOriginRef.current !== "gps")
+        return;
+      setPickupLabel(l);
+    });
+    // pickupOrigin: a cleared pickup (origin null) is re-seeded at once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lat, lon, accuracyM, isFallback, pickupOrigin]);
+
   const [defaultedTerminal, setDefaultedTerminal] = useState<{
     terminal: TerminalLike;
     coord: LatLng;
@@ -197,7 +253,10 @@ export default function BookRideScreen() {
       latitude: match.terminal.lat,
       longitude: match.terminal.lon,
     };
+    gpsLabelSeqRef.current++;
     setPickupCoord(coord);
+    setPickupOrigin("terminal");
+    setPickupFixAccuracyM(accuracyM);
     setPickupLabel(match.terminal.name);
     setDefaultedTerminal({ terminal: match.terminal, coord });
   }, [
@@ -260,7 +319,10 @@ export default function BookRideScreen() {
       setPredictions([]);
       setSearchField(null);
       if (mode === "pickup") {
+        // A drag, tap or search result: the passenger placed the pin.
         pinTouchedRef.current = true;
+        gpsLabelSeqRef.current++;
+        setPickupOrigin("manual");
         setPickupCoord(coord);
         setPickupLabel(presetLabel ?? "Locating…");
       } else {
@@ -280,7 +342,7 @@ export default function BookRideScreen() {
       // instead of being silently ignored.
       setSelectMode("dropoff");
     },
-    [],
+    [setPickupOrigin],
   );
 
   // Map taps: POI taps arrive with the place's own name as `label`;
@@ -296,6 +358,7 @@ export default function BookRideScreen() {
   const runSearch = useCallback((field: SelectMode, text: string) => {
     if (field === "pickup") {
       pinTouchedRef.current = true;
+      gpsLabelSeqRef.current++;
       setPickupLabel(text);
     } else setDropoffLabel(text);
     setSearchField(field);
@@ -353,6 +416,17 @@ export default function BookRideScreen() {
     [applyPoint],
   );
 
+  // Part 24: a pickup on an approximate (> 50 m) fix needs a pin confirm.
+  // The confirm belongs to one pin position; moving the pin clears it.
+  const pinKey = pickupCoord
+    ? `${pickupCoord.latitude},${pickupCoord.longitude}`
+    : null;
+  const pinConfirmNeeded = needsPinConfirm({
+    origin: pickupOrigin,
+    accuracyM: pickupFixAccuracyM,
+    confirmed: pinKey !== null && confirmedPinKey === pinKey,
+  });
+
   const handleBook = () => {
     if (!pickupCoord || !pickupLabel.trim()) {
       Alert.alert(
@@ -368,6 +442,34 @@ export default function BookRideScreen() {
       );
       return;
     }
+    if (pinConfirmNeeded) {
+      // Part 24: an approximate fix must not silently become the pickup.
+      const key = pinKey;
+      Alert.alert("Confirm your pickup spot", `${APPROXIMATE_LOCATION_COPY}.`, [
+        {
+          text: "Adjust pin",
+          style: "cancel",
+          onPress: () => {
+            setSelectMode("pickup");
+            setSheetCollapsed(true);
+          },
+        },
+        {
+          text: "Pickup spot is correct",
+          onPress: () => {
+            setConfirmedPinKey(key);
+            submitBooking(pickupCoord, dropoffCoord);
+          },
+        },
+      ]);
+      return;
+    }
+    submitBooking(pickupCoord, dropoffCoord);
+  };
+
+  const submitBooking = (pickupAt: LatLng, dropoffAt: LatLng) => {
+    // Single flight (rule 7): one booking request at a time.
+    if (createTrip.isPending) return;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     bookingStartedRef.current = true;
 
@@ -378,13 +480,23 @@ export default function BookRideScreen() {
         data: {
           pickupAddress: pickupLabel,
           dropoffAddress: dropoffLabel,
-          pickupLat: pickupCoord.latitude,
-          pickupLon: pickupCoord.longitude,
-          dropoffLat: dropoffCoord.latitude,
-          dropoffLon: dropoffCoord.longitude,
+          pickupLat: pickupAt.latitude,
+          pickupLon: pickupAt.longitude,
+          dropoffLat: dropoffAt.latitude,
+          dropoffLon: dropoffAt.longitude,
           passengerCount,
           vehicleClass,
           clientRequestId: bookingRequestIdRef.current,
+          // Part 24: how good the device fix was, and whether the passenger
+          // placed the pin themselves.
+          pickupAccuracyM: pickupAccuracyForRequest(
+            isFallback
+              ? null
+              : pickupOrigin === "manual"
+                ? accuracyM
+                : pickupFixAccuracyM,
+          ),
+          pickupSource: pickupSourceFor(pickupOrigin),
         },
       },
       {
@@ -478,6 +590,8 @@ export default function BookRideScreen() {
     Haptics.selectionAsync();
     if (mode === "pickup") {
       pinTouchedRef.current = true;
+      gpsLabelSeqRef.current++;
+      setPickupOrigin(null);
       setPickupCoord(null);
       setPickupLabel("");
     } else {
@@ -496,6 +610,8 @@ export default function BookRideScreen() {
         routePolyline={farePreview?.route.encodedPolyline}
         userLocation={{ latitude: lat, longitude: lon }}
         userLocationIsFallback={isFallback}
+        userAccuracyM={isFallback ? null : accuracyM}
+        pickupAccessibilityLabel="Pickup pin. Press and hold, then drag it to your exact pickup spot."
         nearbyDrivers={bothSet ? undefined : driverPins}
         terminals={terminalPins}
         onMapPress={handleMapPress}
@@ -775,6 +891,77 @@ export default function BookRideScreen() {
                   {waitingLabel(defaultedLive, vehicleClass)}. Move the pin to
                   change it.
                 </Text>
+              )}
+
+              {pinConfirmNeeded && pinKey && (
+                <View
+                  style={[
+                    styles.approxCard,
+                    {
+                      backgroundColor: colors.secondary,
+                      borderColor: colors.warning,
+                    },
+                  ]}
+                >
+                  <View style={styles.approxRow}>
+                    <Feather
+                      name="alert-circle"
+                      size={16}
+                      color={colors.warning}
+                    />
+                    <Text
+                      accessibilityLiveRegion="polite"
+                      style={[styles.approxText, { color: colors.foreground }]}
+                    >
+                      {APPROXIMATE_LOCATION_COPY}
+                    </Text>
+                  </View>
+                  <View style={styles.approxActions}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Adjust the pickup pin on the map"
+                      onPress={() => {
+                        Haptics.selectionAsync();
+                        setSelectMode("pickup");
+                        setSheetCollapsed(true);
+                      }}
+                      style={[
+                        styles.approxBtn,
+                        { borderColor: colors.border },
+                      ]}
+                    >
+                      <Text
+                        style={[styles.approxBtnText, { color: colors.foreground }]}
+                      >
+                        Adjust pin
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Confirm the pickup pin is at the right spot"
+                      onPress={() => {
+                        Haptics.selectionAsync();
+                        setConfirmedPinKey(pinKey);
+                      }}
+                      style={[
+                        styles.approxBtn,
+                        {
+                          borderColor: colors.primary,
+                          backgroundColor: colors.primary,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.approxBtnText,
+                          { color: colors.primaryForeground },
+                        ]}
+                      >
+                        Pickup spot is correct
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
               )}
 
               {/* Search results / availability feedback */}
@@ -1220,6 +1407,35 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_500Medium",
     fontSize: 12,
     marginTop: 8,
+  },
+  approxCard: {
+    marginTop: 10,
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 12,
+    gap: 10,
+  },
+  approxRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  approxText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    fontFamily: "Inter_600SemiBold",
+  },
+  approxActions: { flexDirection: "row", gap: 8 },
+  approxBtn: {
+    flex: 1,
+    minHeight: 48,
+    borderWidth: 1,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 8,
+  },
+  approxBtnText: {
+    fontSize: 14,
+    fontFamily: "Inter_600SemiBold",
+    textAlign: "center",
   },
   pilotNoticeText: {
     flex: 1,
