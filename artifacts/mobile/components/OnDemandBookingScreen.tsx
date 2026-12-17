@@ -7,8 +7,9 @@ import {
   Alert,
   Pressable,
   ActivityIndicator,
-  Linking,
   Keyboard,
+  AppState,
+  AccessibilityInfo,
 } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -27,7 +28,13 @@ import {
   type TripFarePreviewResponse,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useLocation } from "@/hooks/useLocation";
+import { useLocation, type LocationState } from "@/hooks/useLocation";
+import { TrikeLocationGate } from "@/components/TrikeLocationGate";
+import {
+  LOCATION_RECHECK_MS,
+  trikeLocationView,
+  type TrikeLocationView,
+} from "@/lib/location-gate";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import {
   RouteMap,
@@ -95,7 +102,80 @@ async function labelForCoord(coord: LatLng): Promise<string> {
   return `${coord.latitude.toFixed(5)}, ${coord.longitude.toFixed(5)}`;
 }
 
-export default function BookRideScreen() {
+/**
+ * The trike booking entry point: the location gate (Part 16) over the
+ * booking screen. One `useLocation` (Task 62's precise watch) feeds both, so
+ * the gate and the pickup flow never disagree. The booking screen stays
+ * mounted under the gate, so a passenger who turns location back on keeps
+ * what they had entered.
+ */
+export default function OnDemandBookingScreen() {
+  const router = useRouter();
+  const location = useLocation({ precise: true });
+  const { recheck } = location;
+  const view = trikeLocationView(location);
+  const gate = view === "no_permission" || view === "services_off" ? view : null;
+
+  // Re-check while this screen is in front: on focus, on return to the app
+  // (so the gate clears without a restart) and every 30 s.
+  useFocusEffect(
+    useCallback(() => {
+      void recheck();
+      const sub = AppState.addEventListener("change", (state) => {
+        if (state === "active") void recheck();
+      });
+      const timer = setInterval(() => {
+        if (AppState.currentState === "active") void recheck();
+      }, LOCATION_RECHECK_MS);
+      return () => {
+        sub.remove();
+        clearInterval(timer);
+      };
+    }, [recheck]),
+  );
+
+  // Say when the gate clears; its own announcement covers it appearing.
+  const wasGatedRef = useRef(false);
+  useEffect(() => {
+    if (wasGatedRef.current && gate === null) {
+      AccessibilityInfo.announceForAccessibility(
+        "Location is on. You can book a trike.",
+      );
+    }
+    wasGatedRef.current = gate !== null;
+  }, [gate]);
+
+  return (
+    <View style={styles.container}>
+      <View
+        style={styles.container}
+        accessibilityElementsHidden={gate !== null}
+        importantForAccessibility={gate !== null ? "no-hide-descendants" : "auto"}
+        pointerEvents={gate !== null ? "none" : "auto"}
+      >
+        <BookRideScreen location={location} locationView={view} />
+      </View>
+      {gate !== null && (
+        <TrikeLocationGate
+          gate={gate}
+          onTryAgain={location.refresh}
+          onBack={() => {
+            if (router.canGoBack()) router.back();
+            else router.navigate("/");
+          }}
+        />
+      )}
+    </View>
+  );
+}
+
+function BookRideScreen({
+  location,
+  locationView,
+}: {
+  location: LocationState;
+  locationView: TrikeLocationView;
+}) {
   const insets = useSafeAreaInsets();
   const colors = useColors();
   const router = useRouter();
@@ -108,10 +188,8 @@ export default function BookRideScreen() {
     accuracyM,
     fixedAtMs,
     loading: locLoading,
-    permission,
-    error: locError,
     refresh,
-  } = useLocation({ precise: true });
+  } = location;
 
   const [pickupCoord, setPickupCoord] = useState<LatLng | null>(null);
   const [dropoffCoord, setDropoffCoord] = useState<LatLng | null>(null);
@@ -588,7 +666,8 @@ export default function BookRideScreen() {
     pickupCoord.longitude === defaultedTerminal.coord.longitude
       ? (terminalData ?? []).find((t) => t.id === defaultedTerminal.terminal.id)
       : undefined;
-  const permissionDenied = permission === "denied";
+  const locationGated =
+    locationView === "no_permission" || locationView === "services_off";
 
   const clearPoint = (mode: SelectMode) => {
     Haptics.selectionAsync();
@@ -674,37 +753,9 @@ export default function BookRideScreen() {
         </Text>
       </View>
 
-      {/* Location permission banner */}
-      {permissionDenied && (
-        <View
-          style={[
-            styles.permBanner,
-            {
-              top: insets.top + 108,
-              backgroundColor: colors.card,
-              borderColor: colors.destructive,
-            },
-          ]}
-        >
-          <Feather name="alert-triangle" size={15} color={colors.destructive} />
-          <Text style={[styles.permText, { color: colors.foreground }]}>
-            Trike booking needs your location
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => Linking.openSettings().then(() => refresh())}
-            hitSlop={8}
-          >
-            <Text
-              style={{ color: colors.primary, fontFamily: "Inter_600SemiBold" }}
-            >
-              Open settings
-            </Text>
-          </Pressable>
-        </View>
-      )}
-
-      {locLoading && !permissionDenied && (
+      {/* Permission denied and phone location off are the full-screen
+          location gate (OnDemandBookingScreen), not a banner here. */}
+      {locLoading && !locationGated && (
         <View
           style={[
             styles.locating,
@@ -722,7 +773,7 @@ export default function BookRideScreen() {
 
       {/* No fix at all (slow GPS and the one-off request failed): say so and
           offer a retry instead of silently showing the province centre. */}
-      {!locLoading && !permissionDenied && isFallback && !!locError && (
+      {locationView === "no_fix" && (
         <View
           style={[
             styles.permBanner,

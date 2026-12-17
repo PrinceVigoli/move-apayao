@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { Platform } from "react-native";
 import * as Location from "expo-location";
 import { betterFix, fixWatchDeadline, type Fix } from "@/lib/pickup-precision";
+import { shouldRefixAfterRecheck } from "@/lib/location-gate";
 
 // Apayao provincial center — used as a safe fallback when the device has not
 // yet returned a fix or the user denied the location permission. Keeps the UI
@@ -21,10 +22,22 @@ export type LocationState = {
   accuracyM: number | null;
   /** When the current real fix was taken (ms since epoch); null when none. */
   fixedAtMs: number | null;
+  /**
+   * Whether the phone's location services are on: null until checked, or
+   * when the check is unavailable (web) or failed.
+   */
+  servicesEnabled: boolean | null;
   /** Human-readable error, if any. */
   error: string | null;
   /** Manually re-request a fresh fix (e.g. pull-to-refresh). */
   refresh: () => Promise<void>;
+  /**
+   * Re-read the permission and the location services without prompting
+   * (return to the app, the trike gate's timer). Starts a new fix only when
+   * location just became usable again (`shouldRefixAfterRecheck`). Skipped
+   * while a load is running.
+   */
+  recheck: () => Promise<void>;
 };
 
 function fixFrom(pos: Location.LocationObject): Fix {
@@ -56,8 +69,24 @@ export function useLocation(options: { precise?: boolean } = {}): LocationState 
   const [lat, setLat] = useState<number>(APAYAO_FALLBACK.lat);
   const [lon, setLon] = useState<number>(APAYAO_FALLBACK.lon);
   const [loading, setLoading] = useState<boolean>(true);
-  const [permission, setPermission] =
+  const [permission, setPermissionState] =
     useState<LocationState["permission"]>("undetermined");
+  const [servicesEnabled, setServicesEnabledState] = useState<boolean | null>(
+    null,
+  );
+  // Mirrors for recheck(), which compares before and after.
+  const permissionRef = useRef<LocationState["permission"]>("undetermined");
+  const servicesRef = useRef<boolean | null>(null);
+  const setPermission = useCallback((p: LocationState["permission"]) => {
+    permissionRef.current = p;
+    setPermissionState(p);
+  }, []);
+  const setServicesEnabled = useCallback((s: boolean | null) => {
+    servicesRef.current = s;
+    setServicesEnabledState(s);
+  }, []);
+  // True while load() runs; recheck() stays out of its way.
+  const loadingRef = useRef(false);
   const [isFallback, setIsFallback] = useState<boolean>(true);
   const [accuracyM, setAccuracyM] = useState<number | null>(null);
   const [fixedAtMs, setFixedAtMs] = useState<number | null>(null);
@@ -143,7 +172,11 @@ export function useLocation(options: { precise?: boolean } = {}): LocationState 
     [applyFix],
   );
 
+  const loadSeqRef = useRef(0);
+
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+    loadingRef.current = true;
     stopWatch();
     setLoading(true);
     setError(null);
@@ -156,6 +189,22 @@ export function useLocation(options: { precise?: boolean } = {}): LocationState 
         // Keep the fallback coordinates so weather / nearby still render.
         setIsFallback(true);
         setError("Location permission denied. Showing Apayao area.");
+        return;
+      }
+
+      // Phone location off (Part 16): no fix can come, so say so rather
+      // than wait out the 20 s first-fix timeout. A failed check (web) is
+      // "unknown" and the fix attempt below decides.
+      const services = await Location.hasServicesEnabledAsync().catch(
+        () => null,
+      );
+      if (!mountedRef.current) return;
+      setServicesEnabled(services);
+      if (services === false) {
+        setIsFallback(true);
+        setAccuracyM(null);
+        setFixedAtMs(null);
+        setError("Location services are off. Showing Apayao area.");
         return;
       }
 
@@ -181,9 +230,39 @@ export function useLocation(options: { precise?: boolean } = {}): LocationState 
         e instanceof Error ? e.message : "Could not determine your location.",
       );
     } finally {
+      if (seq === loadSeqRef.current) loadingRef.current = false;
       if (mountedRef.current) setLoading(false);
     }
-  }, [precise, applyFix, stopWatch, watchBestFix]);
+  }, [
+    precise,
+    applyFix,
+    stopWatch,
+    watchBestFix,
+    setPermission,
+    setServicesEnabled,
+  ]);
+
+  const recheck = useCallback(async () => {
+    if (loadingRef.current) return;
+    try {
+      const [{ status }, services] = await Promise.all([
+        Location.getForegroundPermissionsAsync(),
+        Location.hasServicesEnabledAsync().catch(() => null),
+      ]);
+      // A load that started meanwhile has the fresher answer.
+      if (!mountedRef.current || loadingRef.current) return;
+      const before = {
+        permission: permissionRef.current,
+        servicesEnabled: servicesRef.current,
+      };
+      const after = { permission: status, servicesEnabled: services };
+      setPermission(status);
+      setServicesEnabled(services);
+      if (shouldRefixAfterRecheck({ before, after })) void load();
+    } catch {
+      /* keep the last known state; the next re-check tries again */
+    }
+  }, [load, setPermission, setServicesEnabled]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -202,7 +281,9 @@ export function useLocation(options: { precise?: boolean } = {}): LocationState 
     isFallback,
     accuracyM,
     fixedAtMs,
+    servicesEnabled,
     error,
     refresh: load,
+    recheck,
   };
 }
