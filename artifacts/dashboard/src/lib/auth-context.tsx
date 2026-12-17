@@ -29,6 +29,7 @@ async function fetchCurrentUser(): Promise<AdminUser | null | undefined> {
       fullName: user.fullName ?? null,
       role: user.role,
       municipality: user.municipality ?? null,
+      canViewWellness: user.canViewWellness === true,
     }
   } catch (error) {
     if (profileErrorEndsSession(error)) return null

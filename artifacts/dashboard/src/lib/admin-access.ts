@@ -63,6 +63,47 @@ export const PROVINCIAL_PATHS = [
 export const GIS_PATH = "/gis-intelligence"
 
 /**
+ * Driver wellness (Part 13, Task 32). Not in PROVINCIAL_PATHS: it is not a
+ * page every admin sees. A superadmin always may; an `admin` only with the
+ * per-account `can_view_wellness` grant; nobody else (municipal admin and
+ * developer never). The server re-checks on every request.
+ */
+export const WELLNESS_PATH = "/wellness"
+
+/** The account fields that decide wellness access. */
+export interface WellnessAccessSubject {
+  role?: string | null
+  canViewWellness?: boolean | null
+}
+
+export function hasWellnessAccess(user: WellnessAccessSubject | null | undefined): boolean {
+  if (!user) return false
+  if (user.role === "superadmin") return true
+  return user.role === "admin" && user.canViewWellness === true
+}
+
+/** Only a superadmin flips the global switch or grants access. */
+export function canManageWellness(role: string | null | undefined): boolean {
+  return role === "superadmin"
+}
+
+/**
+ * Whether the "Wellness access" toggle applies to a target account on the
+ * Users page: admins can be granted it; superadmins always have it (shown, not
+ * switchable); every other role is refused by the server (409).
+ */
+export function wellnessAccessTarget(role: string | null | undefined): "toggle" | "always" | "none" {
+  if (role === "admin") return "toggle"
+  if (role === "superadmin") return "always"
+  return "none"
+}
+
+export interface NavOptions {
+  /** The signed-in account's `canViewWellness` flag (matters for `admin` only). */
+  canViewWellness?: boolean | null
+}
+
+/**
  * The only pages a municipal admin may open. Shift checks (Task 38 added
  * `GET /admin/shift-checks`, scoped to the admin's town). SOS alerts and one
  * SOS (`/sos/<id>`): Task 43 lets a municipal admin read and acknowledge their
@@ -95,12 +136,13 @@ export function driverDetailPath(userId: string): string {
 }
 
 /** The nav hrefs a role sees, in order. Unknown roles see nothing. */
-export function navPathsFor(role: string | null | undefined): string[] {
+export function navPathsFor(role: string | null | undefined, options?: NavOptions): string[] {
+  const wellness = hasWellnessAccess({ role, canViewWellness: options?.canViewWellness })
   switch (role) {
     case "superadmin":
-      return [...PROVINCIAL_PATHS, GIS_PATH]
+      return [...withWellness(PROVINCIAL_PATHS, wellness), GIS_PATH]
     case "admin":
-      return [...PROVINCIAL_PATHS]
+      return withWellness(PROVINCIAL_PATHS, wellness)
     case "developer":
       return [GIS_PATH]
     case "municipal_admin":
@@ -110,13 +152,25 @@ export function navPathsFor(role: string | null | undefined): string[] {
   }
 }
 
+/** Driver wellness sits right after Shift checks. */
+function withWellness(paths: readonly string[], wellness: boolean): string[] {
+  const next = [...paths]
+  if (!wellness) return next
+  const at = next.indexOf("/shift-checks")
+  next.splice(at < 0 ? next.length : at + 1, 0, WELLNESS_PATH)
+  return next
+}
+
 /**
  * Whether a role may open a path. A path outside every list (a typo) is
  * "allowed" for provincial admins so the router can show Not Found, but never
  * for a municipal admin, who gets the "not available" page instead.
+ * `/wellness` also needs the wellness grant for an `admin` (see
+ * `hasWellnessAccess`); without `options` an admin has none.
  */
-export function canOpenPath(role: string | null | undefined, path: string): boolean {
+export function canOpenPath(role: string | null | undefined, path: string, options?: NavOptions): boolean {
   const p = normalisePath(path)
+  if (p === WELLNESS_PATH) return hasWellnessAccess({ role, canViewWellness: options?.canViewWellness })
   switch (role) {
     case "superadmin":
       return true
@@ -201,14 +255,16 @@ function safeReturnPath(path: string | null | undefined): string | null {
  * municipality differs.
  */
 export function shouldClearQueryCache(
-  prev: { id: string; role: string; municipality?: string | null } | null | undefined,
-  next: { id: string; role: string; municipality?: string | null } | null | undefined,
+  prev: { id: string; role: string; municipality?: string | null; canViewWellness?: boolean | null } | null | undefined,
+  next: { id: string; role: string; municipality?: string | null; canViewWellness?: boolean | null } | null | undefined,
 ): boolean {
   if (!prev || !next) return true
   return (
     prev.id !== next.id ||
     prev.role !== next.role ||
-    (prev.municipality ?? null) !== (next.municipality ?? null)
+    (prev.municipality ?? null) !== (next.municipality ?? null) ||
+    // A granted or revoked wellness access must not leave health data cached.
+    (prev.canViewWellness ?? false) !== (next.canViewWellness ?? false)
   )
 }
 

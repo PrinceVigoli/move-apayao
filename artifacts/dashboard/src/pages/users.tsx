@@ -15,6 +15,8 @@ import { Label } from "@/components/ui/label"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { formatDate } from "@/lib/utils"
 import { CancellationsDialog } from "@/components/cancellation-card"
+import { WellnessAccessToggle } from "@/components/wellness-access-toggle"
+import { canManageWellness } from "@/lib/admin-access"
 import { 
   Table, 
   TableBody, 
@@ -112,6 +114,9 @@ export default function Users() {
   const fieldError = (field: keyof CreateAdminForm) =>
     errorField === field ? { "aria-invalid": true, "aria-describedby": "admin-create-error" } : {}
 
+  // Only a superadmin sees the "Wellness access" column (server: PATCH is superadmin-only).
+  const showWellnessAccess = canManageWellness(currentUser?.role)
+  const columnCount = showWellnessAccess ? 7 : 6
   const users = data?.users ?? []
   const filtered = users.filter(u => {
     const matchRole = roleFilter === "all" || u.role === roleFilter
@@ -252,6 +257,7 @@ export default function Users() {
                 <TableHead>Joined</TableHead>
                 <TableHead className="text-right">ID</TableHead>
                 <TableHead className="text-right">Cancellations</TableHead>
+                {showWellnessAccess && <TableHead className="text-right">Wellness access</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -264,11 +270,12 @@ export default function Users() {
                     <TableCell><Skeleton className="h-5 w-24" /></TableCell>
                     <TableCell className="text-right"><Skeleton className="h-5 w-20 ml-auto" /></TableCell>
                     <TableCell className="text-right"><Skeleton className="h-8 w-24 ml-auto" /></TableCell>
+                    {showWellnessAccess && <TableCell className="text-right"><Skeleton className="h-5 w-9 ml-auto" /></TableCell>}
                   </TableRow>
                 ))
               ) : filtered.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="h-32 text-center text-muted-foreground">
+                  <TableCell colSpan={columnCount} className="h-32 text-center text-muted-foreground">
                     No users found.
                   </TableCell>
                 </TableRow>
@@ -325,6 +332,13 @@ export default function Users() {
                         <span className="text-xs text-muted-foreground">-</span>
                       )}
                     </TableCell>
+                    {showWellnessAccess && (
+                      <TableCell className="text-right">
+                        <div className="flex justify-end">
+                          <WellnessAccessToggle user={user} onChanged={() => void refetch()} />
+                        </div>
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))
               )}

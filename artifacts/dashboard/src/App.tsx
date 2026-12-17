@@ -13,6 +13,7 @@ const Overview = lazy(() => import('@/pages/index'));
 const Trips = lazy(() => import('@/pages/trips'));
 const Drivers = lazy(() => import('@/pages/drivers'));
 const ShiftChecks = lazy(() => import('@/pages/shift-checks'));
+const Wellness = lazy(() => import('@/pages/wellness'));
 const FleetMap = lazy(() => import('@/pages/fleet-map'));
 const Trackers = lazy(() => import('@/pages/trackers'));
 const Incidents = lazy(() => import('@/pages/incidents'));
@@ -115,6 +116,10 @@ function ProtectedApp() {
         <Route path="/drivers" component={Drivers} />
         <Route path="/drivers/:id" component={DriverDetail} />
         <Route path="/shift-checks" component={ShiftChecks} />
+        <Route path="/wellness">
+          {/* Never mounted without access, so it can't fire (audited) 403s. */}
+          {canOpenPath(user?.role, '/wellness', { canViewWellness: user?.canViewWellness }) ? <Wellness /> : <NotAvailable />}
+        </Route>
         <Route path="/fleet" component={FleetMap} />
         <Route path="/trackers" component={Trackers} />
         <Route path="/incidents" component={Incidents} />

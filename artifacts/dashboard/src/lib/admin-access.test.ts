@@ -3,8 +3,12 @@ import test from "node:test"
 import {
   GIS_PATH,
   PROVINCIAL_PATHS,
+  WELLNESS_PATH,
+  canManageWellness,
   canOpenPath,
   countApplications,
+  hasWellnessAccess,
+  wellnessAccessTarget,
   driverDetailId,
   driverDetailPath,
   homePathFor,
@@ -113,12 +117,86 @@ test("allow matrix: unknown or missing roles open nothing", () => {
 
 test("nav lists every page for provincial roles, GIS only for superadmin and developer", () => {
   assert.deepEqual(navPathsFor("admin"), [...PROVINCIAL_PATHS])
-  assert.deepEqual(navPathsFor("superadmin"), ALL_PATHS)
+  // A superadmin also sees Driver wellness, right after Shift checks (it is not in PROVINCIAL_PATHS).
+  const withWellness: string[] = [...PROVINCIAL_PATHS]
+  withWellness.splice(withWellness.indexOf("/shift-checks") + 1, 0, WELLNESS_PATH)
+  assert.deepEqual(navPathsFor("superadmin"), [...withWellness, GIS_PATH])
   assert.deepEqual(navPathsFor("developer"), [GIS_PATH])
   // Every nav entry a role sees is also a path it may open.
   for (const role of ["admin", "superadmin", "developer", "municipal_admin"]) {
     for (const path of navPathsFor(role)) assert.ok(canOpenPath(role, path), `${role} ${path}`)
   }
+})
+
+test("wellness access: superadmin always, admin only with the grant, nobody else", () => {
+  assert.equal(hasWellnessAccess({ role: "superadmin" }), true)
+  assert.equal(hasWellnessAccess({ role: "superadmin", canViewWellness: false }), true)
+  assert.equal(hasWellnessAccess({ role: "admin", canViewWellness: true }), true)
+  assert.equal(hasWellnessAccess({ role: "admin", canViewWellness: false }), false)
+  assert.equal(hasWellnessAccess({ role: "admin" }), false)
+  assert.equal(hasWellnessAccess({ role: "admin", canViewWellness: null }), false)
+  // The flag never widens any other role.
+  for (const role of ["municipal_admin", "developer", "driver", "passenger", "driver_applicant", null, undefined]) {
+    assert.equal(hasWellnessAccess({ role, canViewWellness: true }), false, String(role))
+  }
+  assert.equal(hasWellnessAccess(null), false)
+  assert.equal(hasWellnessAccess(undefined), false)
+})
+
+test("allow matrix: /wellness per role and grant", () => {
+  assert.equal(canOpenPath("superadmin", WELLNESS_PATH), true)
+  assert.equal(canOpenPath("superadmin", "/wellness/?x=1"), true)
+  assert.equal(canOpenPath("admin", WELLNESS_PATH), false, "no grant (and no options) means no page")
+  assert.equal(canOpenPath("admin", WELLNESS_PATH, { canViewWellness: false }), false)
+  assert.equal(canOpenPath("admin", WELLNESS_PATH, { canViewWellness: true }), true)
+  assert.equal(canOpenPath("admin", "/wellness/", { canViewWellness: true }), true)
+  for (const role of ["municipal_admin", "developer", "driver", "passenger", null]) {
+    assert.equal(canOpenPath(role, WELLNESS_PATH, { canViewWellness: true }), false, String(role))
+  }
+  // Sub-paths are not pages; an admin with the grant still gets Not Found rules, not a wellness page.
+  assert.equal(canOpenPath("municipal_admin", "/wellness/x", { canViewWellness: true }), false)
+})
+
+test("nav: Driver wellness appears right after Shift checks only with access", () => {
+  assert.ok(!navPathsFor("admin").includes(WELLNESS_PATH))
+  assert.ok(!navPathsFor("admin", { canViewWellness: false }).includes(WELLNESS_PATH))
+  const granted = navPathsFor("admin", { canViewWellness: true })
+  assert.equal(granted[granted.indexOf("/shift-checks") + 1], WELLNESS_PATH)
+  assert.equal(granted.length, PROVINCIAL_PATHS.length + 1)
+  const sup = navPathsFor("superadmin")
+  assert.equal(sup[sup.indexOf("/shift-checks") + 1], WELLNESS_PATH)
+  assert.equal(sup[sup.length - 1], GIS_PATH)
+  for (const role of ["municipal_admin", "developer"]) {
+    assert.ok(!navPathsFor(role, { canViewWellness: true }).includes(WELLNESS_PATH), role)
+  }
+  assert.deepEqual(navPathsFor("municipal_admin", { canViewWellness: true }), ["/drivers", "/shift-checks", "/sos"])
+  assert.deepEqual(navPathsFor("developer", { canViewWellness: true }), [GIS_PATH])
+  // Every nav entry is also openable with the same options.
+  for (const [role, canViewWellness] of [["admin", true], ["admin", false], ["superadmin", false]] as const) {
+    for (const path of navPathsFor(role, { canViewWellness })) {
+      assert.ok(canOpenPath(role, path, { canViewWellness }), `${role} ${path}`)
+    }
+  }
+})
+
+test("only a superadmin manages wellness; the toggle applies to admin and superadmin rows only", () => {
+  assert.equal(canManageWellness("superadmin"), true)
+  for (const role of ["admin", "municipal_admin", "developer", "driver", null, undefined]) {
+    assert.equal(canManageWellness(role), false, String(role))
+  }
+  assert.equal(wellnessAccessTarget("admin"), "toggle")
+  assert.equal(wellnessAccessTarget("superadmin"), "always")
+  for (const role of ["municipal_admin", "developer", "driver", "passenger", null, undefined]) {
+    assert.equal(wellnessAccessTarget(role), "none", String(role))
+  }
+})
+
+test("a granted or revoked wellness access clears the query cache", () => {
+  const a = { id: "u1", role: "admin", municipality: null }
+  assert.equal(shouldClearQueryCache(a, { ...a, canViewWellness: true }), true, "granted")
+  assert.equal(shouldClearQueryCache({ ...a, canViewWellness: true }, a), true, "revoked")
+  assert.equal(shouldClearQueryCache({ ...a, canViewWellness: true }, { ...a, canViewWellness: true }), false)
+  assert.equal(shouldClearQueryCache(a, { ...a, canViewWellness: false }), false, "missing equals false")
 })
 
 test("home path per role", () => {

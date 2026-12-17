@@ -22,6 +22,8 @@ export interface AdminUser {
   role: DashboardRole
   /** Set only for a municipal admin: the one town they manage (Part 14). */
   municipality?: string | null
+  /** Part 13: a superadmin granted this admin driver-wellness access. Only a hint; the server re-checks. */
+  canViewWellness?: boolean
 }
 
 interface SessionPayload {

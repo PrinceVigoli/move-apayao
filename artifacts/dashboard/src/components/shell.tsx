@@ -22,6 +22,7 @@ import {
   Radio,
   Leaf,
   Siren,
+  HeartPulse,
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
@@ -43,6 +44,7 @@ const navItems: Array<{
   { href: "/trips", label: "Trips", icon: MapIcon },
   { href: "/drivers", label: "Drivers", icon: CarFront },
   { href: "/shift-checks", label: "Shift checks", icon: ClipboardCheck },
+  { href: "/wellness", label: "Driver wellness", icon: HeartPulse },
   { href: "/fleet", label: "Fleet Map", icon: LocateFixed },
   { href: "/trackers", label: "Trackers", icon: Radio },
   { href: "/incidents", label: "Incidents", icon: AlertTriangle },
@@ -131,7 +133,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const { user, signOut } = useAuth()
   // One tested matrix (lib/admin-access) decides the nav per role. A municipal
   // admin sees only Drivers; Reports joins it when Task 20 lands.
-  const allowedPaths = new Set(navPathsFor(user?.role))
+  const allowedPaths = new Set(navPathsFor(user?.role, { canViewWellness: user?.canViewWellness }))
   const visibleNavItems = navItems.filter((item) => allowedPaths.has(item.href))
   const isMunicipal = user?.role === "municipal_admin"
   const userRoleLabel = roleLabel(user)
