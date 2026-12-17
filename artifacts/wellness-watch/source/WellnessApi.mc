@@ -1,5 +1,7 @@
 import Toybox.Application;
+import Toybox.Background;
 import Toybox.Lang;
+import Toybox.Time;
 
 // Server contract for the watch (Task 30 report, "Pairing flow" and "Watch ingest format").
 // The contract is under review: endpoint paths, header names and limits live ONLY here.
@@ -27,8 +29,15 @@ module WellnessApi {
     // ---- Limits ----
     // Connect IQ temporal events cannot fire more often than every 5 minutes.
     const TEMPORAL_INTERVAL_SEC = 300;
-    // One summary covers the last 5 minutes (server allows a window of at most 10 minutes).
+    // After a 202 { reason: "offline" } (driver not on shift) the watch backs off to 15 minutes,
+    // and returns to 5 minutes after the next 201.
+    const BACKOFF_INTERVAL_SEC = 900;
+    const REASON_OFFLINE = "offline";
+    // One summary covers at most the last 5 minutes (server allows a window of at most 10 minutes).
+    // A window starts no earlier than the end of the last window sent, so windows never overlap.
     const SUMMARY_WINDOW_SEC = 300;
+    // Skip a run whose window would be shorter than this (two events fired close together).
+    const MIN_WINDOW_SEC = 60;
     // Server plausibility range. Samples outside it are treated as sensor noise and skipped.
     const MIN_BPM = 30;
     const MAX_BPM = 220;
@@ -42,6 +51,8 @@ module WellnessApi {
     // ---- Application.Storage keys ----
     const KEY_TOKEN = "deviceToken";
     const KEY_LAST_SENT = "lastSentAt";      // epoch seconds of the last summary the server stored (201)
+    const KEY_LAST_WINDOW_END = "lastWindowEnd"; // epoch seconds: end of the last window the server answered (201/202)
+    const KEY_INTERVAL = "intervalSec";      // wanted temporal interval: TEMPORAL_INTERVAL_SEC or BACKOFF_INTERVAL_SEC
 
     // ---- Build-time setting ----
     const PROPERTY_BASE_URL = "ApiBaseUrl";
@@ -55,11 +66,16 @@ module WellnessApi {
             return null;
         }
         var s = url as String;
-        if (s.length() == 0 || s.find(PLACEHOLDER_HOST) != null) {
+        var len = s.length();
+        if (len == 0 || s.find(PLACEHOLDER_HOST) != null) {
             return null;
         }
-        if (s.substring(s.length() - 1, s.length()).equals("/")) {
-            s = s.substring(0, s.length() - 1);
+        var last = s.substring(len - 1, len);
+        if (last != null && last.equals("/")) {
+            var trimmed = s.substring(0, len - 1);
+            if (trimmed != null) {
+                s = trimmed;
+            }
         }
         return s;
     }
@@ -76,18 +92,48 @@ module WellnessApi {
         Application.Storage.setValue(KEY_TOKEN, token);
     }
 
-    // Forget the link (unpair, or the server answered 401/403).
+    // Forget the link (unpair, or the server answered 401).
     function clearLink() as Void {
         Application.Storage.deleteValue(KEY_TOKEN);
         Application.Storage.deleteValue(KEY_LAST_SENT);
+        Application.Storage.deleteValue(KEY_LAST_WINDOW_END);
+        Application.Storage.deleteValue(KEY_INTERVAL);
     }
 
-    function isAuthFailure(responseCode as Number) as Boolean {
-        return responseCode == 401 || responseCode == 403;
+    // Only 401 means "this token is no longer valid". A 403 (e.g. from a proxy or WAF in front
+    // of the API) keeps the token and the next run simply tries again.
+    function isUnauthorized(responseCode) as Boolean {
+        return responseCode == 401;
     }
 
     function getLastSent() as Number or Null {
-        var v = Application.Storage.getValue(KEY_LAST_SENT);
+        return storedNumber(KEY_LAST_SENT);
+    }
+
+    function getLastWindowEnd() as Number or Null {
+        return storedNumber(KEY_LAST_WINDOW_END);
+    }
+
+    // The interval the temporal event should use now (5 min, or 15 min after "offline").
+    function wantedInterval() as Number {
+        var v = storedNumber(KEY_INTERVAL);
+        if (v != null && v == BACKOFF_INTERVAL_SEC) {
+            return BACKOFF_INTERVAL_SEC;
+        }
+        return TEMPORAL_INTERVAL_SEC;
+    }
+
+    // Store the wanted interval and (re-)register the temporal event with it. Called from the
+    // background on 201 / 202 "offline", and from the foreground sync. Re-registering from the
+    // background is believed to be allowed but is UNVERIFIED on a device; the foreground
+    // sync re-applies KEY_INTERVAL at every app start either way.
+    function applyInterval(sec as Number) as Void {
+        Application.Storage.setValue(KEY_INTERVAL, sec);
+        Background.registerForTemporalEvent(new Time.Duration(sec));
+    }
+
+    function storedNumber(key as String) as Number or Null {
+        var v = Application.Storage.getValue(key);
         if (v instanceof Number) {
             return v as Number;
         }

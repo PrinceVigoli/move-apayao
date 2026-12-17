@@ -1,5 +1,4 @@
 import Toybox.Lang;
-import Toybox.Math;
 import Toybox.SensorHistory;
 import Toybox.Time;
 import Toybox.Time.Gregorian;
@@ -10,16 +9,23 @@ import Toybox.Time.Gregorian;
 module WellnessSummary {
 
     // Returns the request body for POST /wellness/summaries, or null when there is nothing
-    // to send (no history support, or no usable sample in the window).
-    function build(now as Time.Moment) as Dictionary or Null {
+    // to send (no history support, window too short, or no usable sample in the window).
+    // The window is [max(now - 5 min, lastWindowEnd), now], so consecutive windows never overlap.
+    function build(now as Time.Moment, lastWindowEnd as Number or Null) as Dictionary or Null {
         if (!(Toybox has :SensorHistory) || !(SensorHistory has :getHeartRateHistory)) {
             return null;
         }
         var nowSec = now.value();
         var startSec = nowSec - WellnessApi.SUMMARY_WINDOW_SEC;
+        if (lastWindowEnd != null && lastWindowEnd > startSec && lastWindowEnd <= nowSec) {
+            startSec = lastWindowEnd;
+        }
+        if (nowSec - startSec < WellnessApi.MIN_WINDOW_SEC) {
+            return null;
+        }
 
         var iter = SensorHistory.getHeartRateHistory({
-            :period => new Time.Duration(WellnessApi.SUMMARY_WINDOW_SEC),
+            :period => new Time.Duration(nowSec - startSec),
             :order => SensorHistory.ORDER_NEWEST_FIRST
         });
         if (iter == null) {
@@ -35,12 +41,12 @@ module WellnessSummary {
             var when = sample.when;
             if (when != null) {
                 var t = when.value();
-                if (t < startSec) {
-                    break; // newest first: everything after this is older than the window
+                if (t <= startSec) {
+                    break; // newest first: everything after this belongs to an earlier window
                 }
                 var bpm = sample.data;
                 if (t <= nowSec && bpm != null && bpm >= WellnessApi.MIN_BPM && bpm <= WellnessApi.MAX_BPM) {
-                    var b = bpm.toNumber();
+                    var b = (bpm as Number or Float).toNumber();
                     if (count == 0 || b < minBpm) {
                         minBpm = b;
                     }
@@ -57,8 +63,11 @@ module WellnessSummary {
             return null;
         }
 
-        // One decimal. min <= avg <= max still holds after rounding because min and max are integers.
-        var avg = Math.round(sum.toDouble() * 10.0d / count) / 10.0d;
+        // One decimal, rounded half up in integer arithmetic (all values are positive), then a
+        // Double so it serialises as e.g. 82.4. min <= avg <= max still holds after rounding
+        // because min and max are integers.
+        var avgTenths = (sum * 10 + count / 2) / count;
+        var avg = avgTenths.toDouble() / 10.0d;
 
         return {
             "windowStart" => isoUtc(new Time.Moment(startSec)),

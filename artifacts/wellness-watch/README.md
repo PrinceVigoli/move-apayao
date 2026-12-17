@@ -36,7 +36,17 @@ placeholder on the reserved `.invalid` domain (`https://api.example.invalid/api`
 is in place the app sends **nothing** and shows "Server not set in this build".
 
 Before building, set it locally to the API base **including `/api`**, for example
-`https://<your api host>/api`. Use HTTPS (the Garmin Connect phone app may refuse plain HTTP).
+`https://<your api host>/api`.
+
+**TLS notes.** Web requests leave the watch through the Garmin Connect app on the phone,
+and the phone's TLS stack makes the HTTPS connection:
+
+- Use HTTPS. iOS refuses plain HTTP, and Android builds of Garmin Connect may as well.
+- The server needs a certificate from a public CA, with the **full chain** served
+  (intermediates included). Self-signed or private-CA certificates fail.
+- Use TLS 1.2 or newer with a modern cipher suite. Test from the actual pilot phone.
+- A TLS or connection failure shows on the watch as "Phone not reachable" (negative
+  response code) during pairing, and silently drops the summary in the background.
 
 **Never commit the real URL.** To stop Git from picking up your local edit:
 
@@ -45,6 +55,12 @@ git update-index --skip-worktree artifacts/wellness-watch/resources/properties/p
 ```
 
 (Undo with `--no-skip-worktree`.)
+
+Caveat: `skip-worktree` only hides your local edit. If someone later changes this file
+upstream, `git pull` / `git checkout` will refuse to overwrite it ("Your local changes would
+be overwritten"). Then undo the flag, stash or copy your URL, pull, re-apply the URL and set
+the flag again. `git status` never shows the file while the flag is set, so remember it is
+there.
 
 ## 2. Developer key (not in this repo)
 
@@ -80,9 +96,9 @@ Keep the key safe and reuse it: a sideloaded app can only be updated with the sa
 
 `bin/` and `*.prg` are ignored by Git.
 
-Note: the launcher icon is an SVG (`resources/drawables/launcher_icon.svg`). If your SDK
-version rejects SVG bitmaps or warns about the size, export it to a PNG at the launcher
-icon size the compiler reports and change `drawables.xml` to point at the PNG.
+Note: the launcher icon is a 40x40 8-bit RGB PNG (`resources/drawables/launcher_icon.png`).
+If the compiler warns that fr55 expects another launcher size, it rescales it; replace the
+PNG with one at the reported size if the result looks poor.
 
 ## 4. Sideload over USB
 
@@ -117,15 +133,24 @@ once.
 deletes the token from the watch and stops the background service. It does not revoke the
 device on the server; that happens when the driver taps "Turn off and delete my wellness
 data" in the driver app, or links another watch (only one watch per driver is active).
-If the server ever answers **401 or 403** to a summary, the watch deletes its token by
-itself and shows "Not linked".
+If the server ever answers **401** to a summary (token revoked, e.g. another watch was
+linked or the driver turned sharing off), the watch deletes its token, stops the background
+service and shows "Not linked". To link again the driver must **open the app** on the
+watch: pairing never runs in the background. A **403** does not unlink (it may come from a
+proxy in front of the API); that summary is dropped and the next run tries again.
+
+Tip: enter the code in the driver app promptly. If the watch returns to the watch face,
+reopen MOVE Wellness; it keeps the same code while it is still valid in that session, or
+asks for a new one.
 
 ## 6. What is sent, and when
 
 Once linked, a background service runs **every 5 minutes** (the Connect IQ minimum), even
 when the app is closed. Each run:
 
-1. reads the watch's recorded heart-rate history for the **last 5 minutes**;
+1. reads the watch's recorded heart-rate history for the **last 5 minutes**, but never
+   earlier than the end of the last window the server answered, so windows don't overlap
+   (a run with less than 1 minute of new window is skipped);
 2. skips readings outside 30-220 bpm (sensor noise; the server rejects summaries outside that range);
 3. sends **one summary** and nothing else:
 
@@ -149,6 +174,12 @@ Content-Type: application/json
   the driver has consented, and the driver is **online (on shift)** in the driver app;
   otherwise it answers 202 "not stored" and the watch carries on. Kept summaries are
   deleted after 30 days.
+- **Off-shift back-off:** when the server answers 202 with reason `offline` (driver not on
+  shift), the watch re-registers its background event at **15 minutes**, and goes back to
+  5 minutes after the next summary the server stores (201). The background tries to
+  re-register itself; the app also re-applies the stored interval every time it is opened.
+  So while off shift a summary still leaves the watch every 15 minutes and is discarded by
+  the server; unlink the watch to stop it completely.
 - The screen's "Last sent" time is the last summary the server actually stored.
 
 During pairing the watch also sends `POST <ApiBaseUrl>/wellness/pairings` (empty JSON body)
@@ -164,3 +195,7 @@ All endpoint paths are in `source/WellnessApi.mc`.
   Forerunner 55 outside an activity, and how many (it may record less often than once a minute).
 - The background service can write to `Application.Storage` (API 3.2+) on the watch's firmware.
 - The temporal event keeps firing with the app closed, and battery use over a full shift.
+- `Background.registerForTemporalEvent` (15-minute back-off and return to 5 minutes) and
+  `Background.deleteTemporalEvent` (after a 401) work when called from the background
+  process. If not, the foreground start-up sync applies both the next time the app opens.
+- The two-line hints fit the round 208x208 screen.

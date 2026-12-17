@@ -31,14 +31,21 @@ class WellnessController {
     private var _pollSec = WellnessApi.DEFAULT_POLL_SEC;
     private var _busy = false;
     private var _visible = false;
-    private var _timer as Timer.Timer;
+    private var _timer as Timer.Timer or Null = null;
 
     function initialize() {
         _timer = new Timer.Timer();
         refresh();
     }
 
-    // Re-read storage (the background may have cleared the token after a 401/403).
+    private function stopTimer() as Void {
+        var t = _timer;
+        if (t != null) {
+            t.stop();
+        }
+    }
+
+    // Re-read storage (the background may have cleared the token after a 401).
     function refresh() as Void {
         if (WellnessApi.baseUrl() == null) {
             state = STATE_NO_SERVER;
@@ -72,13 +79,13 @@ class WellnessController {
 
     function onHide() as Void {
         _visible = false;
-        _timer.stop();
+        stopTimer();
     }
 
     // SELECT button: retry at once instead of waiting.
     function retryNow() as Void {
         if (state == STATE_UNAVAILABLE || state == STATE_NO_CONNECTION) {
-            _timer.stop();
+            stopTimer();
             startPairing();
         }
     }
@@ -86,7 +93,7 @@ class WellnessController {
     // Long-press UP (menu) -> confirm -> unlink. Local only: the server device is revoked when
     // the driver turns wellness off in the app or links another watch.
     function unlink() as Void {
-        _timer.stop();
+        stopTimer();
         WellnessApi.clearLink();
         clearPairing();
         state = STATE_REQUESTING;
@@ -94,14 +101,23 @@ class WellnessController {
         WatchUi.requestUpdate();
     }
 
-    // The 5-minute temporal event runs only while the watch is linked and a server is set.
+    // The temporal event runs only while the watch is linked and a server is set, at the wanted
+    // interval (5 min, or 15 min after a 202 "offline"). Runs at every foreground start-up, so it
+    // also cleans up after a background 401 and applies a back-off the background could not.
     function syncTemporalEvent() as Void {
         var wanted = WellnessApi.baseUrl() != null && WellnessApi.getToken() != null;
-        var registered = Background.getTemporalEventRegisteredTime() != null;
-        if (wanted && !registered) {
-            Background.registerForTemporalEvent(new Time.Duration(WellnessApi.TEMPORAL_INTERVAL_SEC));
-        } else if (!wanted && registered) {
-            Background.deleteTemporalEvent();
+        var registered = Background.getTemporalEventRegisteredTime();
+        if (!wanted) {
+            if (registered != null) {
+                Background.deleteTemporalEvent();
+            }
+            return;
+        }
+        var interval = WellnessApi.wantedInterval();
+        if (registered == null
+                || !(registered instanceof Time.Duration)
+                || (registered as Time.Duration).value() != interval) {
+            WellnessApi.applyInterval(interval);
         }
     }
 
@@ -213,9 +229,10 @@ class WellnessController {
     }
 
     private function schedule(seconds as Number) as Void {
-        _timer.stop();
-        if (_visible) {
-            _timer.start(method(:onTimer), seconds * 1000, false);
+        stopTimer();
+        var t = _timer;
+        if (_visible && t != null) {
+            t.start(method(:onTimer), seconds * 1000, false);
         }
     }
 

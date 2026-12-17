@@ -21,8 +21,12 @@ class MoveWellnessApp extends Application.AppBase {
     }
 
     function getInitialView() {
-        _controller = new WellnessController();
-        return [new MoveWellnessView(_controller), new MoveWellnessDelegate(_controller)];
+        var controller = new WellnessController();
+        _controller = controller;
+        // Foreground start-up: register, re-interval or delete the temporal event to match the
+        // stored state (cleans up after a background 401, applies a 15-minute back-off).
+        controller.syncTemporalEvent();
+        return [new MoveWellnessView(controller), new MoveWellnessDelegate(controller)];
     }
 
     function getServiceDelegate() {

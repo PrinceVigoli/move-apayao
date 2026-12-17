@@ -12,6 +12,7 @@ import Toybox.Time;
 class WellnessServiceDelegate extends System.ServiceDelegate {
 
     private var _token as String or Null = null;
+    private var _windowEndSec as Number or Null = null;
 
     function initialize() {
         ServiceDelegate.initialize();
@@ -24,12 +25,14 @@ class WellnessServiceDelegate extends System.ServiceDelegate {
             Background.exit(null);
             return;
         }
-        var body = WellnessSummary.build(Time.now());
+        var now = Time.now();
+        var body = WellnessSummary.build(now, WellnessApi.getLastWindowEnd());
         if (body == null) {
             Background.exit(null);
             return;
         }
         _token = token;
+        _windowEndSec = now.value();
         Communications.makeWebRequest(
             base + WellnessApi.PATH_SUMMARIES,
             body,
@@ -45,21 +48,41 @@ class WellnessServiceDelegate extends System.ServiceDelegate {
         );
     }
 
-    // 201 stored; 202 not stored (disabled, no_consent, not_eligible, offline, implausible,
-    // duplicate): nothing to do. 401/403: the link is gone, clear the token so the watch
-    // shows "Not linked" and pairs again. Anything else (incl. negative BLE codes): drop.
+    // 201 stored -> back to the 5-minute interval if backed off.
+    // 202 not stored (disabled, no_consent, not_eligible, offline, implausible, duplicate):
+    //     "offline" -> back off to 15 minutes; otherwise nothing to do.
+    // 401 -> the link is gone: clear the token and stop the temporal event; the watch shows
+    //     "Not linked" and pairs again when the driver opens the app.
+    // Anything else (403, 429, 5xx, negative BLE codes): drop this summary, keep the token.
     function onSummaryResponse(responseCode, data) as Void {
         var result = "dropped";
+        if (responseCode == 201 || responseCode == 202) {
+            if (_windowEndSec != null) {
+                Application.Storage.setValue(WellnessApi.KEY_LAST_WINDOW_END, _windowEndSec);
+            }
+        }
         if (responseCode == 201) {
             Application.Storage.setValue(WellnessApi.KEY_LAST_SENT, Time.now().value());
+            if (WellnessApi.wantedInterval() != WellnessApi.TEMPORAL_INTERVAL_SEC) {
+                WellnessApi.applyInterval(WellnessApi.TEMPORAL_INTERVAL_SEC);
+            }
             result = "stored";
         } else if (responseCode == 202) {
+            var reason = (data instanceof Dictionary) ? data["reason"] : null;
+            if (WellnessApi.REASON_OFFLINE.equals(reason)
+                    && WellnessApi.wantedInterval() != WellnessApi.BACKOFF_INTERVAL_SEC) {
+                WellnessApi.applyInterval(WellnessApi.BACKOFF_INTERVAL_SEC);
+            }
             result = "not_stored";
-        } else if (WellnessApi.isAuthFailure(responseCode)) {
+        } else if (WellnessApi.isUnauthorized(responseCode)) {
             // Only clear the token this request used; a new pairing may have replaced it meanwhile.
             var current = WellnessApi.getToken();
             if (current != null && _token != null && current.equals(_token)) {
                 WellnessApi.clearLink();
+                // NEEDS DEVICE CHECK: deleteTemporalEvent() from the background process is
+                // believed to be allowed. If it is not, the event keeps firing (each run exits at
+                // once because there is no token) until the foreground start-up sync deletes it.
+                Background.deleteTemporalEvent();
             }
             result = "unlinked";
         }

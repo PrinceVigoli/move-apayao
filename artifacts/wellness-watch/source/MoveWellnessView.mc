@@ -44,18 +44,34 @@ class MoveWellnessView extends WatchUi.View {
         }
 
         var state = _c.state;
-        if (state == WellnessController.STATE_SHOWING_CODE && _c.code != null) {
-            dc.drawText(cx, h * 60 / 100, Graphics.FONT_LARGE, _c.code, center);
-            dc.drawText(cx, h * 80 / 100, Graphics.FONT_XTINY, str(Rez.Strings.EnterCode), center);
+        var code = _c.code;
+        if (state == WellnessController.STATE_SHOWING_CODE && code != null) {
+            dc.drawText(cx, h * 58 / 100, Graphics.FONT_LARGE, code, center);
+            drawHint(dc, h * 78 / 100, Rez.Strings.EnterCode);
         } else if (state == WellnessController.STATE_NO_SERVER) {
-            dc.drawText(cx, h * 62 / 100, Graphics.FONT_XTINY, str(Rez.Strings.ServerNotSet), center);
+            drawHint(dc, h * 64 / 100, Rez.Strings.ServerNotSet);
         } else if (state == WellnessController.STATE_UNAVAILABLE) {
-            dc.drawText(cx, h * 62 / 100, Graphics.FONT_XTINY, str(Rez.Strings.NotAvailable), center);
+            drawHint(dc, h * 64 / 100, Rez.Strings.NotAvailable);
         } else if (state == WellnessController.STATE_NO_CONNECTION) {
-            dc.drawText(cx, h * 62 / 100, Graphics.FONT_XTINY, str(Rez.Strings.NoConnection), center);
+            drawHint(dc, h * 64 / 100, Rez.Strings.NoConnection);
         } else {
-            dc.drawText(cx, h * 62 / 100, Graphics.FONT_XTINY, str(Rez.Strings.GettingCode), center);
+            drawHint(dc, h * 64 / 100, Rez.Strings.GettingCode);
         }
+    }
+
+    // FONT_TINY, wrapped to the inner 70% of the round screen (at most two lines) so it is not
+    // clipped at the edges of the 208x208 display.
+    private function drawHint(dc as Graphics.Dc, y as Number, id) as Void {
+        var w = dc.getWidth();
+        var font = Graphics.FONT_TINY;
+        var text = str(id);
+        var lineH = dc.getFontHeight(font);
+        var wrapped = Graphics.fitTextToArea(text, font, w * 70 / 100, lineH * 2, true);
+        if (wrapped == null) {
+            wrapped = text;
+        }
+        dc.drawText(w / 2, y, font, wrapped,
+            Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 
     private function lastSentLine() as String {
