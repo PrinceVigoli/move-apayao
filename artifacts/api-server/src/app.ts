@@ -4,6 +4,7 @@ import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { errorLogSerializer, redactErrorForLog } from "./lib/log-redact";
 import { generalLimiter } from "./lib/rate-limit";
 import { isPublicTripSharePath, parsePublicSiteOrigin, redactLogPath } from "./lib/trip-share";
 import type { AuthenticatedRequest } from "./middlewares/auth";
@@ -48,6 +49,9 @@ app.use(
           statusCode: res.statusCode,
         };
       },
+      // pino-http replaces the logger's err serializer with its own unless
+      // one is given here (final review A-I2: no query params in logs).
+      err: errorLogSerializer,
     },
   }),
 );
@@ -92,7 +96,9 @@ app.use("/api", generalLimiter, router);
 app.use((err: unknown, req: Request, res: Response, _next: NextFunction): void => {
   const authReq = req as AuthenticatedRequest;
   req.log?.error(
-    { err, userId: authReq.user?.id, path: redactLogPath(req.originalUrl), method: req.method },
+    // Redacted before pino-http's own error serializer flattens the cause
+    // chain, so the database's own message (e.g. "deadlock detected") stays.
+    { err: redactErrorForLog(err), userId: authReq.user?.id, path: redactLogPath(req.originalUrl), method: req.method },
     "Unhandled error",
   );
   if (res.headersSent) return;
