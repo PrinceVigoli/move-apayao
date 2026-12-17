@@ -93,7 +93,8 @@ export const shiftCheckLimiter = makeLimiter("shift-check", 60_000, 10, true);
 // Part 17: SOS live-location posts, 120 a minute per driver. The app sends
 // one every 30 s, plus a burst when points queued without signal are sent;
 // this only stops a client stuck in a loop. Raising and cancelling an SOS are
-// never rate limited beyond the API-wide limiter.
+// exempt from the API-wide limiter and have no limiter of their own; the
+// per-driver push throttle (lib/sos.ts) bounds the pushes.
 export const sosLocationLimiter = makeLimiter("sos-location", 60_000, 120, true);
 
 // Part 25: in-app navigation routes, 30 a minute per driver. A leg is

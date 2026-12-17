@@ -249,7 +249,8 @@ const isoTime = z.string().datetime({ offset: true });
 /**
  * `POST /drivers/me/sos`. `sosRequestId` is made when the hold completes and
  * resent on every retry (A8). It is optional so an SOS is never refused for
- * a missing key; without it the 10-minute window applies.
+ * a missing key; without it the driver's open SOS (any age) is reused, as
+ * for a keyed raise (ruling I1; lib/sos-db.ts).
  */
 export const RaiseSosBody = z
   .object({
