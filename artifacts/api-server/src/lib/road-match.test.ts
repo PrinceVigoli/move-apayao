@@ -104,21 +104,30 @@ test("a base URL without a trailing slash builds the same path", () => {
 
 // ── Chunking ────────────────────────────────────────────────────────────────
 
-test("trails are chunked at 500 points with a one-point overlap", () => {
-  assert.equal(MAX_MATCH_POINTS, 500);
-  const points = Array.from({ length: 1200 }, (_, i) => point(i * 5, 18.2 + i * 0.00005, 121.1));
+test("trails are chunked at 100 points with a one-point overlap", () => {
+  // 100 keeps each GET URL near 4 KB; osrm-routed itself allows up to 500.
+  assert.equal(MAX_MATCH_POINTS, 100);
+  const points = Array.from({ length: 250 }, (_, i) => point(i * 5, 18.2 + i * 0.00005, 121.1));
   const chunks = chunkTrail(points);
-  assert.deepEqual(chunks.map((c) => c.points.length), [500, 500, 202]);
-  assert.deepEqual(chunks.map((c) => c.offset), [0, 499, 998]);
-  assert.equal(chunks[1]!.points[0], chunks[0]!.points[499]);
-  assert.equal(chunks[2]!.points[0], chunks[1]!.points[499]);
-  assert.equal(chunks[2]!.points[201], points[1199]);
+  assert.deepEqual(chunks.map((c) => c.points.length), [100, 100, 52]);
+  assert.deepEqual(chunks.map((c) => c.offset), [0, 99, 198]);
+  assert.equal(chunks[1]!.points[0], chunks[0]!.points[99]);
+  assert.equal(chunks[2]!.points[0], chunks[1]!.points[99]);
+  assert.equal(chunks[2]!.points[51], points[249]);
 });
 
-test("a trail of at most 500 points is one chunk; 501 points is two", () => {
+test("a trail of at most 100 points is one chunk; 101 points is two", () => {
   const make = (n: number) => Array.from({ length: n }, (_, i) => point(i * 5, 18.2 + i * 0.00005, 121.1));
-  assert.deepEqual(chunkTrail(make(500)).map((c) => c.points.length), [500]);
-  assert.deepEqual(chunkTrail(make(501)).map((c) => c.points.length), [500, 2]);
+  assert.deepEqual(chunkTrail(make(100)).map((c) => c.points.length), [100]);
+  assert.deepEqual(chunkTrail(make(101)).map((c) => c.points.length), [100, 2]);
+});
+
+test("a full 100-point chunk builds a URL of about 4 KB", () => {
+  const points = Array.from({ length: 100 }, (_, i) =>
+    point(1_800_000_000 + i * 5, 18.212345 + i * 0.00005, 121.123456, { accuracyM: 12 }),
+  );
+  const length = buildMatchUrl("http://osrm:5000", points).length;
+  assert.ok(length < 4_500, `URL is ${length} characters`);
 });
 
 // ── Results ─────────────────────────────────────────────────────────────────
@@ -165,38 +174,62 @@ test("points sharing one second are sent once, so timestamps strictly increase",
   for (let i = 1; i < stamps.length; i++) assert.ok(stamps[i]! > stamps[i - 1]!);
 });
 
-test("chunk results are summed and the overlap point is not counted twice", async () => {
-  const points = Array.from({ length: 1200 }, (_, i) => point(i * 5, 18.2 + i * 0.00005, 121.1));
-  const osrm = fakeOsrm((url) => {
-    const coords = url.split("?")[0]!.split("/driving/")[1]!.split(";").map((c) => c.split(",").map(Number));
-    const first = coords[0]!;
-    const last = coords[coords.length - 1]!;
-    return {
-      body: {
-        code: "Ok",
-        matchings: [
-          {
-            confidence: 0.9,
-            distance: 1000,
-            duration: 100,
-            weight: 100,
-            weight_name: "routability",
-            geometry: encodePolyline([[first[1]!, first[0]!], [last[1]!, last[0]!]]),
-            legs: [],
-          },
-        ],
-        tracepoints: coords.map((c, i) => ({
-          alternatives_count: 0,
-          waypoint_index: i,
-          matchings_index: 0,
-          location: c,
-          name: "",
-          distance: 1,
-          hint: "",
-        })),
-      },
-    };
+/** A whole-chunk OSRM answer: one 1000 m matching at confidence 0.9 over every point sent. */
+function chunkAnswer(url: string) {
+  const coords = url.split("?")[0]!.split("/driving/")[1]!.split(";").map((c) => c.split(",").map(Number));
+  const first = coords[0]!;
+  const last = coords[coords.length - 1]!;
+  return {
+    body: {
+      code: "Ok",
+      matchings: [
+        {
+          confidence: 0.9,
+          distance: 1000,
+          duration: 100,
+          weight: 100,
+          weight_name: "routability",
+          geometry: encodePolyline([[first[1]!, first[0]!], [last[1]!, last[0]!]]),
+          legs: [],
+        },
+      ],
+      tracepoints: coords.map((c, i) => ({
+        alternatives_count: 0,
+        waypoint_index: i,
+        matchings_index: 0,
+        location: c,
+        name: "",
+        distance: 1,
+        hint: "",
+      })),
+    },
+  };
+}
+
+test("a trail whose chunks together exceed the time budget falls back to GPS", async () => {
+  const points = Array.from({ length: 250 }, (_, i) => point(i * 5, 18.2 + i * 0.00005, 121.1));
+  const urls: string[] = [];
+  const slow = (async (input: string | URL | Request) => {
+    urls.push(String(input));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return new Response(JSON.stringify(chunkAnswer(String(input)).body), { status: 200 });
+  }) as typeof fetch;
+  const result = await matchTrail(points, ...windowOf(points), {
+    osrmUrl: "http://osrm:5000",
+    fetch: slow,
+    timeoutMs: 1_000,
+    budgetMs: 80,
   });
+  // Each chunk alone is within its timeout, but two chunks take ≥ 100 ms, so
+  // the third is never sent: the budget is spent. (On a cold start the budget
+  // can already be gone after the first.)
+  assert.ok(urls.length >= 1 && urls.length < 3, `${urls.length} requests`);
+  assertGpsFallback(result, points);
+});
+
+test("chunk results are summed and the overlap point is not counted twice", async () => {
+  const points = Array.from({ length: 250 }, (_, i) => point(i * 5, 18.2 + i * 0.00005, 121.1));
+  const osrm = fakeOsrm(chunkAnswer);
   const result = await matchTrail(points, ...windowOf(points), { osrmUrl: "http://osrm:5000", fetch: osrm.fetch });
   assert.equal(osrm.urls.length, 3);
   near(result.distanceKm, 3.0, 1e-9);

@@ -33,11 +33,18 @@ export interface MatchOptions {
   fetch?: typeof fetch;
   /** Per request; a slower answer falls back. */
   timeoutMs?: number;
+  /** For the whole trail; once spent, the trail falls back to GPS. */
+  budgetMs?: number;
 }
 
-/** osrm-routed runs with --max-matching-size 500. */
-export const MAX_MATCH_POINTS = 500;
+/**
+ * Points per /match request. osrm-routed allows up to 500 (--max-matching-size),
+ * but 100 keeps each GET URL near 4 KB, well under common URL limits.
+ */
+export const MAX_MATCH_POINTS = 100;
 export const OSRM_TIMEOUT_MS = 5_000;
+/** All chunks of one trail together. */
+export const OSRM_TRAIL_BUDGET_MS = 12_000;
 /** Below this confidence-weighted coverage the GPS method is trusted instead. */
 export const MIN_MATCH_COVERAGE = 0.6;
 const MIN_RADIUS_M = 5;
@@ -68,7 +75,7 @@ export interface TrailChunk {
   points: TrailPoint[];
 }
 
-/** Chunks of at most 500 points; each chunk starts on the previous chunk's last point. */
+/** Chunks of at most MAX_MATCH_POINTS points; each chunk starts on the previous chunk's last point. */
 export function chunkTrail(points: TrailPoint[], size = MAX_MATCH_POINTS): TrailChunk[] {
   const chunks: TrailChunk[] = [];
   let offset = 0;
@@ -268,9 +275,15 @@ export async function matchTrail(
     const kept = onePerSecond(keptTrailPoints(points, windowStart, windowEnd));
     const fetchImpl = options.fetch ?? fetch;
     const timeoutMs = options.timeoutMs ?? OSRM_TIMEOUT_MS;
+    const deadline = Date.now() + (options.budgetMs ?? OSRM_TRAIL_BUDGET_MS);
     const answers: { offset: number; match: ParsedMatch }[] = [];
     for (const chunk of chunkTrail(kept)) {
-      const match = await requestMatch(buildMatchUrl(baseUrl, chunk.points), chunk.points.length, fetchImpl, timeoutMs);
+      // A partly matched trail is never mixed with GPS: out of budget, the
+      // whole trail falls back.
+      const left = deadline - Date.now();
+      if (left <= 0) throw new OsrmError("trail time budget spent");
+      const url = buildMatchUrl(baseUrl, chunk.points);
+      const match = await requestMatch(url, chunk.points.length, fetchImpl, Math.min(timeoutMs, left));
       answers.push({ offset: chunk.offset, match });
     }
     const summary = summarize(kept, answers);

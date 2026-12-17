@@ -14,7 +14,7 @@ import {
   useUnassignLoopDriver,
 } from "@workspace/api-client-react"
 import { formatPHP } from "@/lib/utils"
-import { formatKm } from "@/lib/distance"
+import { formatKm, isFullyMeasured } from "@/lib/distance"
 import { useToast } from "@/hooks/use-toast"
 import { 
   Dialog,
@@ -105,7 +105,7 @@ export default function Loops() {
         const row = (acc[run.unitLabel] ??= { unitLabel: run.unitLabel, km: 0, runs: 0, incomplete: false })
         row.runs += 1
         row.km += run.distanceKm ?? 0
-        if (run.distanceSource !== "gps") row.incomplete = true
+        if (!isFullyMeasured(run.distanceSource)) row.incomplete = true
         return acc
       }, {}),
   )

@@ -20,8 +20,8 @@ docker compose -f compose.yml up -d --force-recreate
 
 Then set `OSRM_URL=http://osrm:5000` for the API service and restart it (needed only
 once the API code that uses OSRM is deployed). Put the line in
-`deploy/.env.production`, the `--env-file` the main stack is run with;
-`compose.production.yml` passes it to the `api` service as `OSRM_URL: ${OSRM_URL:-}`.
+`deploy/.env.production`, the `env_file` of the `api` service in
+`compose.production.yml` (not under its `environment:`, which would override it).
 
 ```sh
 docker compose --env-file deploy/.env.production -f compose.production.yml up -d api
