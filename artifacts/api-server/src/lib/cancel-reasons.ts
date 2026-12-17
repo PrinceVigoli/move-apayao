@@ -15,6 +15,7 @@ import { haversineMeters } from "./trail-distance";
 import {
   ADMIN_CANCELLABLE,
   DRIVER_CANCELLABLE,
+  FORCE_COMPLETABLE,
   PASSENGER_CANCELLABLE,
   PRE_ACCEPT,
   type TripStatus,
@@ -358,24 +359,38 @@ export function cancelFieldsForViewer<T extends CancelFields>(
 /**
  * What a cancel does besides cancelling: `vehicle_problem` and
  * `driver_emergency` (driver) end the driver's shift; `unsafe_passenger`
- * and `safety_concern` file a `safety_report` incident for the office.
+ * and `safety_concern` file a `safety_report` incident for the office, but
+ * only once a driver is assigned (accepted, arrived, in_progress). Before
+ * accept (an old build's `safety_concern` at requested/matched) only the
+ * reason is recorded: no incident, no admin push (review m3).
  */
-export function cancelSideEffects(actor: CancelActor, reasonCode: string): { goOffline: boolean; safetyReport: boolean } {
+export function cancelSideEffects(
+  actor: CancelActor,
+  reasonCode: string,
+  stage: string,
+): { goOffline: boolean; safetyReport: boolean } {
   return {
     goOffline: actor === "driver" && (reasonCode === "vehicle_problem" || reasonCode === "driver_emergency"),
     safetyReport:
-      (actor === "driver" && reasonCode === "unsafe_passenger") ||
-      (actor === "passenger" && reasonCode === "safety_concern"),
+      includes(SAFETY_REPORT_STAGES, stage) &&
+      ((actor === "driver" && reasonCode === "unsafe_passenger") ||
+        (actor === "passenger" && reasonCode === "safety_concern")),
   };
 }
+
+/** A safety report needs an assigned driver (review m3). */
+export const SAFETY_REPORT_STAGES = FORCE_COMPLETABLE;
 
 export const SAFETY_REPORT_INCIDENT_TYPE = "safety_report";
 export const SAFETY_REPORT_SEVERITY = "high";
 export const DRIVER_OFFLINE_NOTICE = "You're offline. Go online when you're ready.";
 
-/** The sweeper's reason: offers went out and none was accepted, or nobody was ever offered it. */
-export function systemCancelReason(offerAttempts: number): SystemCancelReason {
-  return offerAttempts > 0 ? "offer_timeouts_exhausted" : "no_driver_found";
+/**
+ * The sweeper's reason: at least one offer ran out unanswered, or no offer
+ * timed out (nobody offered, or every offer was declined) (review m7).
+ */
+export function systemCancelReason(expiredOffers: number): SystemCancelReason {
+  return expiredOffers > 0 ? "offer_timeouts_exhausted" : "no_driver_found";
 }
 
 /* ------------------------------------------------------------------ */

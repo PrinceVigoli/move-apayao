@@ -244,6 +244,32 @@ test("vehicle_problem ends the driver's shift; unsafe_passenger files a high saf
   }
 });
 
+test("safety_concern files an incident only with a driver assigned; a retried safety cancel files no second one (m3, m5)", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver();
+    const early = await t.trip("requested", null);
+    const assigned = await t.trip("accepted", driver.id);
+    await withApi(async (call) => {
+      // An old build (no clientRequestId) before accept: the reason is kept, no incident.
+      const legacy = await call("POST", `/trips/${early.id}/cancel`, early.passenger.token, { reason: "safety_concern" });
+      assert.equal(legacy.status, 200);
+      const body = { reason: "safety_concern", clientRequestId: cid() };
+      assert.equal((await call("POST", `/trips/${assigned.id}/cancel`, assigned.passenger.token, body)).status, 200);
+      const retry = await call("POST", `/trips/${assigned.id}/cancel`, assigned.passenger.token, body);
+      assert.equal(retry.status, 200);
+      assert.equal(retry.json.idempotentReplay, true);
+    });
+    assert.equal((await t.tripRow(early.id)).cancel_reason_code, "safety_concern");
+    const count = async (tripId: number) =>
+      (await t.db.execute<{ n: number }>(t.sql`select count(*)::int as n from incident_reports where trip_id = ${tripId}`)).rows[0]!.n;
+    assert.equal(await count(early.id), 0);
+    assert.equal(await count(assigned.id), 1);
+  } finally {
+    await t.cleanup();
+  }
+});
+
 test("passenger_no_show: 409 with the remaining wait before 5:00, 409 when far, 200 at the pickup after 5:00", { skip }, async () => {
   const t = await setup();
   try {
@@ -280,10 +306,14 @@ test("the sweeper cancels as system: no_driver_found, or offer_timeouts_exhauste
     const offered = await t.trip("requested", null);
     const driver = await t.createDriver();
     await t.db.execute(t.sql`insert into trip_offer_attempts (trip_id, driver_id, mode, outcome) values (${offered.id}, ${driver.id}, 'nearest', 'expired')`);
-    await t.db.execute(t.sql`update trips set created_at = now() - interval '6 minutes' where id in (${never.id}, ${offered.id})`);
+    // Declined offers alone don't make it "timeouts exhausted" (review m7).
+    const declined = await t.trip("requested", null);
+    await t.db.execute(t.sql`insert into trip_offer_attempts (trip_id, driver_id, mode, outcome) values (${declined.id}, ${driver.id}, 'nearest', 'declined')`);
+    await t.db.execute(t.sql`update trips set created_at = now() - interval '6 minutes' where id in (${never.id}, ${offered.id}, ${declined.id})`);
     const fresh = await t.trip("requested", null);
-    const expired = await t.sweeper.expireUnmatchedTrips([never.id, offered.id, fresh.id]);
-    assert.deepEqual(expired.sort(), [never.id, offered.id].sort());
+    const expired = await t.sweeper.expireUnmatchedTrips([never.id, offered.id, declined.id, fresh.id]);
+    assert.deepEqual(expired.sort(), [never.id, offered.id, declined.id].sort());
+    assert.equal((await t.tripRow(declined.id)).cancel_reason_code, "no_driver_found");
     assert.deepEqual(await t.tripRow(never.id), {
       status: "cancelled",
       cancelled_by_role: "system",

@@ -40,8 +40,11 @@ test("terminalDailyStats counts completed trips and walk-ups per Manila day", { 
     const b = await createTerminal("B");
 
     const trip = (terminalId: number | null, status: string, completedAt: string | null) => db.execute(sql`
-      insert into trips (passenger_id, status, pickup_lat, pickup_lon, dropoff_lat, dropoff_lon, terminal_id, completed_at)
-      values (${passenger}, ${status}, 18.2, 121.1, 18.21, 121.1, ${terminalId}, ${completedAt})`);
+      insert into trips (passenger_id, status, pickup_lat, pickup_lon, dropoff_lat, dropoff_lon, terminal_id, completed_at,
+                         cancelled_by_role, cancel_stage, cancel_reason_code)
+      values (${passenger}, ${status}, 18.2, 121.1, 18.21, 121.1, ${terminalId}, ${completedAt},
+              ${status === "cancelled" ? "system" : null}, ${status === "cancelled" ? "requested" : null},
+              ${status === "cancelled" ? "no_driver_found" : null})`);
     let seq = 0;
     const walkUp = (terminalId: number | null, status: string, endedAt: string | null) => db.execute(sql`
       insert into walk_up_trips (driver_id, terminal_id, service_class, passenger_count, client_request_id,

@@ -19,8 +19,9 @@ import { sendPushToUser } from "./push";
  *      REQUEST_TTL_MS — a driver may have come online, joined the queue,
  *      finished a ride, or moved into range since the last attempt.
  *   2. Expire `requested` trips older than REQUEST_TTL_MS to `cancelled`
- *      by `system` (Part 23): `offer_timeouts_exhausted` when offers went
- *      out and none was accepted, else `no_driver_found`. The passenger gets
+ *      by `system` (Part 23): `offer_timeouts_exhausted` when at least one
+ *      offer expired unanswered, else `no_driver_found` (nobody offered, or
+ *      every offer declined). The passenger gets
  *      a clear terminal answer instead of an indefinite wait, and can re-book.
  *
  * Every transition publishes a trip update on Redis pub/sub, which the
@@ -119,7 +120,8 @@ export async function expireUnmatchedTrips(tripIds?: number[]): Promise<number[]
   const stale = await db
     .select({
       id: tripsTable.id,
-      attempts: sql<number>`(select count(*)::int from ${tripOfferAttemptsTable} where ${tripOfferAttemptsTable.tripId} = ${tripsTable.id})`,
+      // Offers that ran out unanswered (declines don't count; review m7).
+      expiredOffers: sql<number>`(select count(*)::int from ${tripOfferAttemptsTable} where ${tripOfferAttemptsTable.tripId} = ${tripsTable.id} and ${tripOfferAttemptsTable.outcome} = 'expired')`,
     })
     .from(tripsTable)
     .where(
@@ -133,7 +135,7 @@ export async function expireUnmatchedTrips(tripIds?: number[]): Promise<number[]
 
   const expiredIds: number[] = [];
   for (const candidate of stale) {
-    const reason = systemCancelReason(candidate.attempts);
+    const reason = systemCancelReason(candidate.expiredOffers);
     const [expiredTrip] = await db
       .update(tripsTable)
       .set({

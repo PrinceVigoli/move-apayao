@@ -3801,20 +3801,27 @@ export const GetAllTripsResponse = zod.object({
 
 
 /**
- * Exactly one of driverId or passengerId. For a driver, their own
+ * Exactly one of driverId or passengerId. Trips are counted by
+ * createdAt over Manila calendar days startDate..endDate (inclusive);
+ * the default is the 30 Manila days ending today. For a driver, their own
  * cancels (count, rate over accepted trips, by reason; no-shows
  * excluded), passenger no-shows, and the passenger cancellations on
  * their trips, which are not counted against the driver. Information
  * only; nothing is flagged or penalised automatically.
- * @summary 30-day cancellation counts for one driver or one passenger (admin only)
+ * @summary Cancellation counts for one driver or one passenger (admin only)
  */
 export const GetCancellationStatsQueryParams = zod.object({
   "driverId": zod.coerce.string().uuid().optional(),
-  "passengerId": zod.coerce.string().uuid().optional()
+  "passengerId": zod.coerce.string().uuid().optional(),
+  "startDate": zod.date().optional(),
+  "endDate": zod.date().optional()
 })
 
 export const GetCancellationStatsResponse = zod.object({
-  "windowDays": zod.number(),
+  "startDate": zod.coerce.date(),
+  "endDate": zod.coerce.date(),
+  "reportingTimeZone": zod.string(),
+  "windowDays": zod.number().describe('Manila calendar days in the range.'),
   "driver": zod.object({
   "acceptedTrips": zod.number(),
   "driverCancellations": zod.object({

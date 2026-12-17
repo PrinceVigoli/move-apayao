@@ -7976,12 +7976,14 @@ export const getGetCancellationStatsUrl = (params?: GetCancellationStatsParams,)
 }
 
 /**
- * Exactly one of driverId or passengerId. For a driver, their own
+ * Exactly one of driverId or passengerId. Trips are counted by
+ * createdAt over Manila calendar days startDate..endDate (inclusive);
+ * the default is the 30 Manila days ending today. For a driver, their own
  * cancels (count, rate over accepted trips, by reason; no-shows
  * excluded), passenger no-shows, and the passenger cancellations on
  * their trips, which are not counted against the driver. Information
  * only; nothing is flagged or penalised automatically.
- * @summary 30-day cancellation counts for one driver or one passenger (admin only)
+ * @summary Cancellation counts for one driver or one passenger (admin only)
  */
 export const getCancellationStats = async (params?: GetCancellationStatsParams, options?: RequestInit): Promise<CancellationStatsResponse> => {
 
@@ -8028,7 +8030,7 @@ export type GetCancellationStatsQueryError = ErrorType<void>
 
 
 /**
- * @summary 30-day cancellation counts for one driver or one passenger (admin only)
+ * @summary Cancellation counts for one driver or one passenger (admin only)
  */
 
 export function useGetCancellationStats<TData = Awaited<ReturnType<typeof getCancellationStats>>, TError = ErrorType<void>>(

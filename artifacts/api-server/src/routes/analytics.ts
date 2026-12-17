@@ -229,9 +229,12 @@ router.get(
 );
 
 /**
- * GET /api/analytics/cancellations?driverId=… | ?passengerId=…
+ * GET /api/analytics/cancellations?driverId=… | ?passengerId=…[&startDate=&endDate=]
  *
- * Part 23, over the last 30 days (DB time): for a driver, their own cancels
+ * Part 23, over Manila calendar days (rule 10; trips by `created_at`, like
+ * the other analytics routes). The default is the 30 Manila days ending
+ * today, so the dashboard card and the Part 9 report agree at day
+ * boundaries. For a driver, their own cancels
  * (count, rate over accepted trips, by reason), passenger no-shows, and the
  * passenger cancels on their trips, kept separate and never counted against
  * them; for a passenger, their own cancels. Information only: no flags, no
@@ -251,6 +254,9 @@ router.get(
       return;
     }
     const { driverId, passengerId } = parsed.data;
+    // Today and the 29 days before it, unless startDate/endDate are given.
+    const { startDate, endDate } = parseDateRange(req.query, { defaultDays: CANCEL_STATS_WINDOW_DAYS - 1 });
+    const range = reportingRange(startDate, endDate);
     const rows = await db
       .select({
         status: tripsTable.status,
@@ -262,11 +268,15 @@ router.get(
       .where(
         and(
           driverId ? eq(tripsTable.driverId, driverId) : eq(tripsTable.passengerId, passengerId!),
-          gte(tripsTable.createdAt, sql`now() - make_interval(days => ${CANCEL_STATS_WINDOW_DAYS})`),
+          gte(tripsTable.createdAt, range.start),
+          lt(tripsTable.createdAt, range.endExclusive),
         ),
       );
     res.json({
-      windowDays: CANCEL_STATS_WINDOW_DAYS,
+      startDate,
+      endDate,
+      reportingTimeZone: REPORTING_TIME_ZONE,
+      windowDays: Math.round((range.endExclusive.getTime() - range.start.getTime()) / 86_400_000),
       driver: driverId ? summarizeDriverCancellations(rows) : null,
       passenger: passengerId ? summarizePassengerCancellations(rows) : null,
     });

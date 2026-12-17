@@ -1694,6 +1694,10 @@ export interface PassengerCancellationStats {
 }
 
 export interface CancellationStatsResponse {
+  startDate: string;
+  endDate: string;
+  reportingTimeZone: string;
+  /** Manila calendar days in the range. */
   windowDays: number;
   driver: DriverCancellationStats | null;
   passenger: PassengerCancellationStats | null;
@@ -2856,6 +2860,8 @@ cancelReasonCode?: string;
 export type GetCancellationStatsParams = {
 driverId?: string;
 passengerId?: string;
+startDate?: string;
+endDate?: string;
 };
 
 export type GetEarningsParams = {

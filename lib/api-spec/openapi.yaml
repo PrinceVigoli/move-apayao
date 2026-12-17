@@ -2748,9 +2748,11 @@ paths:
     get:
       operationId: getCancellationStats
       tags: [analytics]
-      summary: 30-day cancellation counts for one driver or one passenger (admin only)
+      summary: Cancellation counts for one driver or one passenger (admin only)
       description: |
-        Exactly one of driverId or passengerId. For a driver, their own
+        Exactly one of driverId or passengerId. Trips are counted by
+        createdAt over Manila calendar days startDate..endDate (inclusive);
+        the default is the 30 Manila days ending today. For a driver, their own
         cancels (count, rate over accepted trips, by reason; no-shows
         excluded), passenger no-shows, and the passenger cancellations on
         their trips, which are not counted against the driver. Information
@@ -2767,6 +2769,16 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date
       responses:
         "200":
           description: Cancellation counts
@@ -5610,8 +5622,17 @@ components:
     CancellationStatsResponse:
       type: object
       properties:
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        reportingTimeZone:
+          type: string
         windowDays:
           type: integer
+          description: Manila calendar days in the range.
         driver:
           nullable: true
           allOf:
@@ -5620,7 +5641,7 @@ components:
           nullable: true
           allOf:
             - $ref: "#/components/schemas/PassengerCancellationStats"
-      required: [windowDays, driver, passenger]
+      required: [startDate, endDate, reportingTimeZone, windowDays, driver, passenger]
 
     TripRating:
       type: object

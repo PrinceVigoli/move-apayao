@@ -365,16 +365,27 @@ test("cancelFieldsForViewer hides details and blaming codes from the other party
 /* ------------------------------------------------------------------ */
 
 test("vehicle_problem and driver_emergency take the driver offline; unsafe_* reasons file a safety report", () => {
-  assert.deepEqual(cancelSideEffects("driver", "vehicle_problem"), { goOffline: true, safetyReport: false });
-  assert.deepEqual(cancelSideEffects("driver", "driver_emergency"), { goOffline: true, safetyReport: false });
-  assert.deepEqual(cancelSideEffects("driver", "unsafe_passenger"), { goOffline: false, safetyReport: true });
-  assert.deepEqual(cancelSideEffects("passenger", "safety_concern"), { goOffline: false, safetyReport: true });
-  assert.deepEqual(cancelSideEffects("driver", "passenger_no_show"), { goOffline: false, safetyReport: false });
+  assert.deepEqual(cancelSideEffects("driver", "vehicle_problem", "accepted"), { goOffline: true, safetyReport: false });
+  assert.deepEqual(cancelSideEffects("driver", "driver_emergency", "arrived"), { goOffline: true, safetyReport: false });
+  assert.deepEqual(cancelSideEffects("driver", "unsafe_passenger", "arrived"), { goOffline: false, safetyReport: true });
+  assert.deepEqual(cancelSideEffects("passenger", "safety_concern", "accepted"), { goOffline: false, safetyReport: true });
+  assert.deepEqual(cancelSideEffects("driver", "passenger_no_show", "arrived"), { goOffline: false, safetyReport: false });
   // A passenger's legacy `driver_emergency` is stored as other: no side effect on the driver.
-  assert.deepEqual(cancelSideEffects("passenger", "other"), { goOffline: false, safetyReport: false });
+  assert.deepEqual(cancelSideEffects("passenger", "other", "accepted"), { goOffline: false, safetyReport: false });
 });
 
-test("systemCancelReason: offer_timeouts_exhausted once anyone was offered, else no_driver_found", () => {
+test("a safety cancel files an incident only once a driver is assigned (review m3)", () => {
+  // An old build may send safety_concern before accept: the reason is kept, no incident, no admin push.
+  for (const stage of ["requested", "matched"]) {
+    assert.equal(validateCancel({ actor: "passenger", stage, reason: "safety_concern", legacy: true }).ok, true, stage);
+    assert.equal(cancelSideEffects("passenger", "safety_concern", stage).safetyReport, false, stage);
+  }
+  for (const stage of ["accepted", "arrived", "in_progress"]) {
+    assert.equal(cancelSideEffects("passenger", "safety_concern", stage).safetyReport, true, stage);
+  }
+});
+
+test("systemCancelReason: offer_timeouts_exhausted once an offer expired, else no_driver_found (counts expired offers)", () => {
   assert.equal(systemCancelReason(0), "no_driver_found");
   assert.equal(systemCancelReason(1), "offer_timeouts_exhausted");
   assert.equal(systemCancelReason(4), "offer_timeouts_exhausted");

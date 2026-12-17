@@ -1,3 +1,9 @@
+-- DEPLOY NOTE (Task 57, review m2): this migration and the Task 57 API ship
+-- together. trips_cancelled_has_role_check below rejects a cancelled trip
+-- without cancelled_by_role, which every pre-0012 API process writes (its
+-- sweeper and its cancel routes). Stop the old API before running 0012 and
+-- start only the new build after it: an old API process must never run
+-- against a 0012 database.
 ALTER TABLE "trips" ADD COLUMN "cancelled_by_role" text;--> statement-breakpoint
 ALTER TABLE "trips" ADD COLUMN "cancel_stage" text;--> statement-breakpoint
 ALTER TABLE "fixed_loop_reservations" ADD COLUMN "cancel_reason_code" text;--> statement-breakpoint

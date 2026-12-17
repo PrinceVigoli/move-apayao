@@ -95,13 +95,15 @@ router.post("/fixed-loop/reservations/:id/cancel", requireAuth, safe(async (req,
   // Part 23: an optional reason; the e-jeep driver sees it on the manifest but doesn't act on it.
   const body = z.object({ reason: z.string().max(64).nullish(), details: z.string().max(1000).nullish() }).safeParse(req.body ?? {});
   const reason = body.success ? validateReservationCancel(body.data) : { ok: false as const, error: "Choose one of the listed reasons." };
-  if (!reason.ok) throw new FixedLoopError(400, reason.error);
+  // A replay of an already-cancelled reservation answers 200 whatever the body (review m10).
+  if (!reason.ok && original.status !== "cancelled") throw new FixedLoopError(400, reason.error);
   const result = await db.transaction(async tx => {
     const run = await lockRun(tx, original.runId);
     const [reservation] = await tx.select().from(reservations).where(eq(reservations.id, id));
     if (!reservation) throw new FixedLoopError(404, "Reservation not found.");
     let cancelled = reservation;
     if (reservation.status !== "cancelled") {
+      if (!reason.ok) throw new FixedLoopError(400, reason.error);
       if (reservation.status !== "confirmed" || !runResponse(run).bookingOpen) throw new FixedLoopError(409, "This reservation can no longer be cancelled in the app. Contact the operator.");
       await releaseReservation(tx, id, "cancelled");
       const [withReason] = await tx.update(reservations)

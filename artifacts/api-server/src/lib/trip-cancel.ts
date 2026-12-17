@@ -97,9 +97,10 @@ export async function cancelTripAs(input: {
     return { kind: "error", status: validation.status, body: { error: validation.error, code: validation.code } };
   }
   const { reasonCode, details } = validation;
-  const effects = cancelSideEffects(actor, reasonCode);
   const noShow = actor === "driver" && reasonCode === "passenger_no_show";
   const stage = trip.status;
+  // The update pins the status to `stage`, so the effects match what commits.
+  const effects = cancelSideEffects(actor, reasonCode, stage);
 
   const outcome = await db.transaction(async (trx) => {
     // Driver lock first (rule 4); the update re-checks the driver it locked.
@@ -122,7 +123,8 @@ export async function cancelTripAs(input: {
       .update(tripsTable)
       .set({
         status: "cancelled",
-        cancelledAt: new Date(),
+        // DB time, like the sweeper (rule 9, review m6).
+        cancelledAt: sql`now()`,
         cancelReason: details ? `${reasonCode}: ${details}` : reasonCode,
         cancelReasonCode: reasonCode,
         cancelDetails: details,
@@ -155,7 +157,9 @@ export async function cancelTripAs(input: {
         severity: SAFETY_REPORT_SEVERITY,
         lat: trip.pickupLat,
         lon: trip.pickupLon,
-        description: `Trip cancelled by the ${actor} (${reasonCode}) at ${stage}.${details ? ` Details: ${details}` : ""}`,
+        // No copy of the free-text details: they stay on the linked trip, where
+        // account deletion clears them (review m9).
+        description: `Trip cancelled by the ${actor} (${reasonCode}) at ${stage}. See the trip for details.`,
       });
     }
 
