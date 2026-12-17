@@ -13,6 +13,7 @@ import { clearChatOutbox } from "@/lib/chat-outbox";
 import { resetChatSession } from "@/hooks/useTripChat";
 import {
   getAccessToken,
+  getSessionIdentity,
   loadStoredSession,
   onSessionChange,
   hasSession,
@@ -36,8 +37,16 @@ import { confirmSignOutWithSos } from "@/lib/sos-sign-out";
 
 type DriverSignUp = Omit<SignUpDetails, "role">;
 
+/**
+ * The signed-in account. After an interactive sign-in it is the full login
+ * user; after a session restored at app start it is the stored id and role
+ * only (final review B-I2: no name, email or photo is persisted). Screens
+ * that show profile details read the profile query instead.
+ */
+export type AuthContextUser = Pick<AuthUser, "id" | "role"> & Partial<Omit<AuthUser, "id" | "role">>;
+
 interface AuthContextValue {
-  user: AuthUser | null;
+  user: AuthContextUser | null;
   isLoading: boolean;
   isAuthenticated: boolean;
   signInWithPassword: (identifier: string, password: string) => Promise<void>;
@@ -54,7 +63,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null);
+  const [user, setUser] = useState<AuthContextUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [authed, setAuthed] = useState(false);
   const queryClient = useQueryClient();
@@ -78,7 +87,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // the stored session: the driver stays signed in offline and the
         // refresh is retried when the network returns (lib/network.ts).
         await getAccessToken();
-        if (!cancelled) setAuthed(hasSession());
+        // Final review B-I2: a restored session knows its account (id and
+        // role, from storage; no network), so navigation resume, the
+        // shift-check status and the SOS owner work after a cold start.
+        const identity = hasSession() ? await getSessionIdentity().catch(() => null) : null;
+        if (cancelled) return;
+        if (identity && hasSession()) setUser((cur) => cur ?? identity);
+        setAuthed(hasSession());
       }
       if (!cancelled) setIsLoading(false);
     })();
@@ -95,6 +110,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Sign-out or session death (e.g. a revoked refresh token): one
         // account's saved data must never be shown to the next one.
         if (!signedIn) {
+          // Final review B-I2: an involuntary session loss forgets the
+          // account too, as a deliberate sign-out does.
+          setUser(null);
           // Trip chat: forget which chats were fetched this session (rule
           // 16). Unsent messages stay, owner-tagged and unsent (rule 18).
           resetChatSession();

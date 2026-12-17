@@ -7,6 +7,7 @@ import { SESSION_ENDED_KEY, jwtSubject } from "@/lib/location-queue-core";
 import { PENDING_OFFLINE_KEY } from "@/lib/pending-offline-core";
 import { SOS_STATE_KEY, parseSosState, sosNotDelivered } from "@/lib/sos-core";
 import { WRONG_SERVICE_APP_CODE, WrongServiceAppError } from "@/lib/wrong-app";
+import { jwtStringClaim, restoredSessionIdentity, type SessionIdentity } from "@/lib/session-identity";
 
 /**
  * Session storage and token refresh for the app.
@@ -28,6 +29,8 @@ const REFRESH_KEY = "moveapayao.refreshToken";
 const EXPIRY_KEY = "moveapayao.expiresAt";
 const PUSH_TOKEN_KEY = "moveapayao.driverPushToken";
 const SESSION_USER_KEY = "moveapayao.sessionUserId";
+// The account's role, beside its id (final review B-I2). Removed with the session.
+const SESSION_ROLE_KEY = "moveapayao.sessionUserRole";
 
 // Refresh a little early so a request never leaves with a token that expires
 // while it is in flight.
@@ -114,6 +117,10 @@ export async function persistSession(s: SessionPayload): Promise<void> {
   else await SecureStore.setItemAsync(REFRESH_KEY, refreshToken);
   const userId = s.user?.id ?? jwtSubject(s.accessToken);
   if (userId) await AsyncStorage.setItem(SESSION_USER_KEY, userId);
+  // Final review B-I2: the role too (id and role only), so a restored
+  // session knows its account without the network.
+  const role = s.user?.role ?? jwtStringClaim(s.accessToken, "role");
+  if (role) await AsyncStorage.setItem(SESSION_ROLE_KEY, role);
   // Signed in again: location points may be recorded once more.
   await AsyncStorage.removeItem(SESSION_ENDED_KEY);
   notify();
@@ -125,6 +132,20 @@ export async function persistSession(s: SessionPayload): Promise<void> {
  */
 export async function getSessionUserId(): Promise<string | null> {
   return (await AsyncStorage.getItem(SESSION_USER_KEY)) ?? jwtSubject(accessToken);
+}
+
+/**
+ * The restored session's account id and role (final review B-I2), from
+ * stored session data and the access token's claims; no network. Null when
+ * signed out or unknown.
+ */
+export async function getSessionIdentity(): Promise<SessionIdentity | null> {
+  if (!hasSession()) return null;
+  const [storedId, storedRole] = await Promise.all([
+    AsyncStorage.getItem(SESSION_USER_KEY).catch(() => null),
+    AsyncStorage.getItem(SESSION_ROLE_KEY).catch(() => null),
+  ]);
+  return restoredSessionIdentity({ storedId, storedRole, accessToken });
 }
 
 /** Per-account cache of the charging-stations list; removed with the session. */
@@ -175,6 +196,7 @@ export async function clearSession(reason: SessionEndReason = "signed-out"): Pro
     REFRESH_KEY,
     EXPIRY_KEY,
     CHARGING_CACHE_KEY,
+    SESSION_ROLE_KEY,
   ]);
   if (Platform.OS !== "web") await SecureStore.deleteItemAsync(REFRESH_KEY);
   notify();
