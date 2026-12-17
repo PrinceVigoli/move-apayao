@@ -38,9 +38,9 @@ export default function ProfileScreen() {
   // a speech engine (see lib/nav-voice.ts); Filipino only with a device voice.
   const showNavVoice = APP_VARIANT === "trike" && NAV_VOICE_ENGINE_AVAILABLE;
 
-  const { data, isLoading } = useGetProfile({
-    query: { queryKey: ["profile"] },
-  });
+  // Task 36 / final review B minor 3: the generated key, so every profile
+  // invalidation (the municipality choice, the account screen) reaches it.
+  const { data, isLoading } = useGetProfile();
   const user = data?.user;
   const dp = data?.driverProfile;
 

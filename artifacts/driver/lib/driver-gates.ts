@@ -127,6 +127,26 @@ function pendingGates(state: DriverGateState): Record<DriverGate, boolean> {
   };
 }
 
+/**
+ * Task 36 / final review B minor 2: a gate deferred to a banner by active
+ * work still blocks NEW work (going online, accepting an offer, starting a
+ * run). The message to show, or null when new work may start. A full-screen
+ * gate replaces the screen anyway, so this matters for deferred gates.
+ */
+export function newWorkBlockedMessage(decision: Pick<DriverGateDecision, "gate" | "blocksNewWork">): string | null {
+  if (!decision.blocksNewWork || decision.gate === null) return null;
+  switch (decision.gate) {
+    case "reconsent":
+      return "Review and accept the updated terms before taking new work.";
+    case "municipality":
+      return "Choose your municipality before taking new work.";
+    case "location":
+      return "Turn on location before taking new work.";
+    case "wrong_app":
+      return "This account can't take work in this app.";
+  }
+}
+
 export function resolveDriverGate(state: DriverGateState): DriverGateDecision {
   const pending = pendingGates(state);
   const gate = DRIVER_GATE_ORDER.find((g) => pending[g]) ?? null;

@@ -37,6 +37,7 @@ import {
 import { useColors } from "@/hooks/useColors";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { useDriverGate } from "@/contexts/DriverGateContext";
+import { newWorkBlockedMessage } from "@/lib/driver-gates";
 import { Feather } from "@expo/vector-icons";
 import { Button } from "@/components/ui/Button";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
@@ -182,6 +183,15 @@ export default function FixedLoopOperatorPanel({
   };
   const act = (action: ControlFixedLoopRunBodyAction) => {
     if (!run || pending) return;
+    // Task 36: a deferred gate blocks starting a run (new work). Moving or
+    // ending a run already under way is never blocked (rule 13).
+    if (action === "boarding") {
+      const blocked = newWorkBlockedMessage(gate);
+      if (blocked) {
+        Alert.alert("Could not start run", blocked);
+        return;
+      }
+    }
     const send = () =>
       control.mutate(
         {

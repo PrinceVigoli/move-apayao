@@ -56,9 +56,8 @@ export function MunicipalityGate({
   }, []);
 
   const refreshProfile = () => {
+    // Every screen, the Profile tab included, reads the generated key.
     void queryClient.invalidateQueries({ queryKey: getGetProfileQueryKey() });
-    // The Profile tab reads the same endpoint under its own key.
-    void queryClient.invalidateQueries({ queryKey: ["profile"] });
   };
 
   const submit = async () => {

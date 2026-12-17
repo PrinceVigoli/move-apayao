@@ -41,7 +41,7 @@ import { toQueuePoint } from "@/lib/location-queue-core";
 import { isOfflineFailure, offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { useIsOffline } from "@/lib/network";
 import { isWrongAppError } from "@/lib/wrong-app";
-import type { DriverActiveWork } from "@/lib/driver-gates";
+import { newWorkBlockedMessage, type DriverActiveWork } from "@/lib/driver-gates";
 import {
   goOnlinePreCheck,
   isShiftCheckRequiredError,
@@ -112,6 +112,10 @@ export function DriverStatusProvider({
   const locationOff = gate.locationOff;
   const recheckLocationRef = useRef(gate.recheckLocation);
   recheckLocationRef.current = gate.recheckLocation;
+  // Task 36: a deferred re-consent or municipality gate blocks going online.
+  // Location keeps its own fresh check below (with its own messages).
+  const gateDecisionRef = useRef({ gate: gate.gate, blocksNewWork: gate.blocksNewWork });
+  gateDecisionRef.current = { gate: gate.gate, blocksNewWork: gate.blocksNewWork };
   // Single flight (rule 7): set synchronously, so a double tap sends once.
   const goOnlineInFlight = useRef(false);
   const [isOnline, setIsOnline] = useState(false);
@@ -236,6 +240,12 @@ export function DriverStatusProvider({
     setError(null);
     setToggling(true);
     try {
+      const decision = gateDecisionRef.current;
+      const blocked = decision.gate === "location" ? null : newWorkBlockedMessage(decision);
+      if (blocked && !wasOnline) {
+        setError(blocked);
+        return false;
+      }
       // Part 15: the pre-shift check comes first. Read fresh this session
       // (rule 16); if it cannot be read, go on and let the server's 409
       // decide.

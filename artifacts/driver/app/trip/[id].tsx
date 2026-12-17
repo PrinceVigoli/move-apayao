@@ -41,6 +41,8 @@ import {
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
+import { useDriverGate } from "@/contexts/DriverGateContext";
+import { newWorkBlockedMessage } from "@/lib/driver-gates";
 import * as Haptics from "expo-haptics";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { useSessionData } from "@/hooks/useSessionData";
@@ -86,6 +88,7 @@ export default function DriverTripScreen() {
   const sos = useSos();
   const queryClient = useQueryClient();
   const { location, applyServerOffline } = useDriverStatus();
+  const gate = useDriverGate();
 
   const tripQuery = useGetTrip(tripId, {
     query: {
@@ -338,6 +341,13 @@ export default function DriverTripScreen() {
 
   const onAccept = () => {
     if (!offerFresh || acceptInFlight.current) return;
+    // Task 36: a deferred gate (re-consent, municipality, location) blocks
+    // new work, accepting an offer included.
+    const blocked = newWorkBlockedMessage(gate);
+    if (blocked) {
+      Alert.alert("Could not accept", blocked);
+      return;
+    }
     acceptInFlight.current = true;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     acceptTrip.mutate(

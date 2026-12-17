@@ -7,11 +7,31 @@ import {
   deriveActiveWork,
   NO_ACTIVE_WORK,
   hasActiveWork,
+  newWorkBlockedMessage,
   resolveDriverGate,
   type DriverGateState,
 } from "./driver-gates";
+import { readFileSync } from "node:fs";
 import { nextSessionLatch, sessionData } from "./session-latch";
 import { needsReconsent } from "./legal-versions";
+
+// Task 36 / final review B minor 2: blocksNewWork is enforced.
+test("newWorkBlockedMessage: a gate deferred by active work blocks new work; no gate allows it", () => {
+  const trip = { ...NO_ACTIVE_WORK, trip: true };
+  assert.equal(newWorkBlockedMessage(resolveDriverGate({ wrongApp: false, needsReconsent: false, activeWork: trip })), null);
+  const reconsent = resolveDriverGate({ wrongApp: false, needsReconsent: true, activeWork: trip });
+  assert.equal(reconsent.deferred, true);
+  assert.match(newWorkBlockedMessage(reconsent) ?? "", /terms/);
+  const town = resolveDriverGate({ wrongApp: false, needsReconsent: false, needsMunicipality: true, activeWork: trip });
+  assert.match(newWorkBlockedMessage(town) ?? "", /municipality/);
+});
+
+test("wiring: go-online, offer accept and run start check newWorkBlockedMessage", () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  assert.match(read("../contexts/DriverStatusContext.tsx"), /newWorkBlockedMessage\(decision\)/);
+  assert.match(read("../app/trip/[id].tsx"), /const blocked = newWorkBlockedMessage\(gate\)/);
+  assert.match(read("../components/FixedLoopOperatorPanel.tsx"), /if \(action === "boarding"\) \{\s*const blocked = newWorkBlockedMessage\(gate\)/);
+});
 
 const base: DriverGateState = {
   wrongApp: false,
