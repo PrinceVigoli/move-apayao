@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parsePublicSiteOrigin } from "./trip-share";
 
 const nonLocalHttpsUrl = z
   .string()
@@ -36,6 +37,16 @@ const productionSchema = z.object({
   // from GPS points only. A value that is set must be a URL, so a typo fails
   // the boot instead of silently disabling road matching.
   OSRM_URL: z.union([z.literal(""), z.string().url()]).optional(),
+  // Part 21: the website origin for trip share links (<origin>/t/<token>) and
+  // the only CORS origin of the public share read. Optional so a deploy
+  // without it still boots (sharing then answers 503), but a value that is
+  // set must be a permanent HTTPS origin with no path.
+  PUBLIC_SITE_ORIGIN: z
+    .union([
+      z.literal(""),
+      nonLocalHttpsUrl.refine((value) => parsePublicSiteOrigin(value) !== null, "must be an origin with no path"),
+    ])
+    .optional(),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10),
   TRIP_PROXIMITY_ENFORCEMENT: z.literal("true"),
   TRIP_LOCATION_MAX_AGE_MS: z.coerce.number().int().min(30_000).max(900_000),

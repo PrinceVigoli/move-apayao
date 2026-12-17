@@ -8,6 +8,7 @@ import { afterDriverShiftEnded, endDriverShift, type EndShiftResult } from "../l
 import { withDriverLock } from "../lib/driver-lock";
 import { eraseAccountChat } from "../lib/chat-db";
 import { closeSosForDeletedAccount } from "../lib/sos-db";
+import { deleteShareLinksForAccount } from "../lib/trip-share-db";
 import { z } from "zod";
 
 const router: IRouter = Router();
@@ -136,6 +137,11 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
     // blanked when it closes (review m12; see eraseAccountChat).
     // The 0014 insert guards stop an in-flight send or read from adding rows.
     await eraseAccountChat(tx,uid);
+    // Part 21: trip share links (the user's own, and any on a trip they rode
+    // or drove) are deleted, so every such link answers "ended" at once. The
+    // share audit rows stay (their metadata is wiped below). The 0022 insert
+    // guard stops an in-flight create from adding a link afterwards.
+    await deleteShareLinksForAccount(tx,uid);
     await tx.execute(sql`delete from subscriptions where user_id=${uid}`);
     // Ends the shift and closes any terminal queue place (C3). The queue rows
     // are where and when the driver waited, so they are erased like the

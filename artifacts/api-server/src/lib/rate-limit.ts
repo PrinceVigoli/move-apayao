@@ -5,6 +5,7 @@ import { logger } from "./logger";
 import type { AuthenticatedRequest } from "../middlewares/auth";
 import type { Request } from "express";
 import { isSosLimiterExempt } from "./sos";
+import { publicShareRateKey } from "./trip-share";
 
 // Only back the limiter with Redis if Redis is actually configured. Without
 // this check, getRedis() returns a no-op stub (see lib/redis.ts) whose calls
@@ -30,7 +31,8 @@ function makeLimiter(
   namespace: string,
   windowMs: number,
   limit: number,
-  byUser = false,
+  /** true: per signed-in user (IP fallback); a function: a custom key; false: per IP. */
+  byUser: boolean | ((req: Request) => string) = false,
   /** JSON body for the 429; omitted, the library's default text is kept. */
   limitedBody?: Record<string, unknown>,
   /** Requests this limiter never counts or blocks. */
@@ -53,9 +55,12 @@ function makeLimiter(
             getRedis().call(...args) as Promise<any>,
         })
       : undefined,
-    keyGenerator: byUser
-      ? (req: Request) => (req as AuthenticatedRequest).user?.id ?? req.ip ?? "unknown"
-      : undefined,
+    keyGenerator:
+      typeof byUser === "function"
+        ? byUser
+        : byUser
+          ? (req: Request) => (req as AuthenticatedRequest).user?.id ?? req.ip ?? "unknown"
+          : undefined,
   });
 }
 
@@ -99,3 +104,30 @@ export const NAV_RATE_LIMITED_BODY = {
   code: "NAV_RATE_LIMITED",
 } as const;
 export const navigationRouteLimiter = makeLimiter("navigation-route", 60_000, 30, true, NAV_RATE_LIMITED_BODY);
+
+// Part 21: creating a trip share link, 10 an hour per passenger. Each create
+// rotates the link, so a client stuck in a loop would keep killing the link
+// the family already has.
+export const tripShareCreateLimiter = makeLimiter("trip-share-create", 60 * 60_000, 10, true, {
+  error: "Too many share links. Try again later.",
+  code: "SHARE_RATE_LIMITED",
+});
+
+// Part 21: the public share page, 120 a minute per IP and token. The page
+// polls every 10 s, so this leaves room for a household behind one IP. The
+// key hashes the token (lib/trip-share.ts), so the raw link never reaches
+// Redis.
+export const publicTripShareLimiter = makeLimiter(
+  "trip-share-public",
+  60_000,
+  120,
+  (req) => publicShareRateKey(req.ip, String(req.params.token ?? "")),
+  { error: "Too many requests. Try again shortly." },
+);
+
+// Part 21: the public share page per IP across all tokens, below the API-wide
+// ceiling, so one address cannot walk through guessed tokens quickly. Tokens
+// are 256-bit random, so this is defence in depth, not the protection.
+export const publicTripShareIpLimiter = makeLimiter("trip-share-public-ip", 60_000, 300, false, {
+  error: "Too many requests. Try again shortly.",
+});

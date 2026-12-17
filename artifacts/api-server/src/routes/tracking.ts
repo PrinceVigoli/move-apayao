@@ -20,7 +20,8 @@ const IOT_PRIMARY_TTL_MS = Number.isFinite(configuredIotPrimaryTtlMs)
   ? Math.min(5 * 60_000, Math.max(10_000, configuredIotPrimaryTtlMs))
   : 45_000;
 
-async function getBestTripLocation(driverId: string, vehicleId: string | null) {
+/** The trip's vehicle position: fresh IoT first, then the driver's phone. Also used by the share page (Part 21). */
+export async function getBestTripLocation(driverId: string, vehicleId: string | null) {
   const [driverRows, vehicleRows] = await Promise.all([
     db
       .select({

@@ -5,6 +5,7 @@ import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
 import { generalLimiter } from "./lib/rate-limit";
+import { isPublicTripSharePath, parsePublicSiteOrigin } from "./lib/trip-share";
 import type { AuthenticatedRequest } from "./middlewares/auth";
 
 const app: Express = express();
@@ -59,12 +60,22 @@ const allowedOrigins = (process.env.CORS_ALLOWED_ORIGINS ?? "")
   .map((origin) => origin.trim())
   .filter(Boolean);
 
-app.use(
-  cors({
-    origin: allowedOrigins.length > 0 ? allowedOrigins : false,
-    credentials: true,
-  }),
-);
+const appCors = cors({
+  origin: allowedOrigins.length > 0 ? allowedOrigins : false,
+  credentials: true,
+});
+
+// Part 21: the public trip share read is called by the website's /t/<token>
+// page only. It is allowed from PUBLIC_SITE_ORIGIN alone, with no
+// credentials, and never through the app-wide list above.
+const publicSiteOrigin = parsePublicSiteOrigin(process.env.PUBLIC_SITE_ORIGIN);
+const publicCors = cors({
+  origin: publicSiteOrigin ? [publicSiteOrigin] : false,
+  credentials: false,
+  methods: ["GET"],
+});
+
+app.use((req, res, next) => (isPublicTripSharePath(req.path) ? publicCors : appCors)(req, res, next));
 
 app.use(express.json({ limit: "256kb" }));
 app.use(express.urlencoded({ extended: true, limit: "64kb" }));

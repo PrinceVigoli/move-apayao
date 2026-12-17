@@ -3096,6 +3096,116 @@ export interface CreateIncidentBody {
   photoUrl?: string;
 }
 
+export interface TripShareLink {
+  /** <PUBLIC_SITE_ORIGIN>/t/<token> */
+  url: string;
+  /** The 6-hour cap; the link also ends 30 minutes after the trip ends. */
+  expiresAt: string;
+}
+
+export interface TripShareStatus {
+  active: boolean;
+  /** @nullable */
+  expiresAt: string | null;
+}
+
+export type TripShareErrorCode = typeof TripShareErrorCode[keyof typeof TripShareErrorCode];
+
+
+export const TripShareErrorCode = {
+  TRIP_NOT_SHAREABLE: 'TRIP_NOT_SHAREABLE',
+  NOT_TRIP_PASSENGER: 'NOT_TRIP_PASSENGER',
+  SHARE_RATE_LIMITED: 'SHARE_RATE_LIMITED',
+  SHARE_UNAVAILABLE: 'SHARE_UNAVAILABLE',
+} as const;
+
+export interface TripShareError {
+  error: string;
+  code?: TripShareErrorCode;
+}
+
+export interface PublicTripSharePlace {
+  /** @nullable */
+  label: string | null;
+  lat: number;
+  lon: number;
+}
+
+export type PublicTripShareStatus = typeof PublicTripShareStatus[keyof typeof PublicTripShareStatus];
+
+
+export const PublicTripShareStatus = {
+  finding_driver: 'finding_driver',
+  on_the_way: 'on_the_way',
+  arrived: 'arrived',
+  on_trip: 'on_trip',
+  completed: 'completed',
+  cancelled: 'cancelled',
+} as const;
+
+/**
+ * @nullable
+ */
+export type PublicTripShareDriverVehicleClass = typeof PublicTripShareDriverVehicleClass[keyof typeof PublicTripShareDriverVehicleClass] | null;
+
+
+export const PublicTripShareDriverVehicleClass = {
+  etrike: 'etrike',
+  ctrike: 'ctrike',
+} as const;
+
+/**
+ * @nullable
+ */
+export type PublicTripShareDriver = {
+  /**
+     * First name and last initial, e.g. "Juan C."
+     * @nullable
+     */
+  name: string | null;
+  /** @nullable */
+  vehicleClass: PublicTripShareDriverVehicleClass;
+  /**
+     * "E-Trike" or "C-Trike"
+     * @nullable
+     */
+  vehicleClassLabel: string | null;
+  /** @nullable */
+  plate: string | null;
+} | null;
+
+/**
+ * @nullable
+ */
+export type PublicTripShareVehicle = {
+  lat: number;
+  lon: number;
+  /**
+     * Degrees from north, 0 to 359
+     * @nullable
+     */
+  heading: number | null;
+  /** Seconds since the position was taken (server clock) */
+  ageSeconds: number;
+} | null;
+
+export interface PublicTripShare {
+  status: PublicTripShareStatus;
+  /** Plain words: "Finding a driver", "Driver on the way", "Driver has arrived", "On the trip", "Trip completed", "Trip cancelled". */
+  statusText: string;
+  /** The trip is completed or cancelled; stop polling. */
+  ended: boolean;
+  /** @nullable */
+  passengerFirstName: string | null;
+  /** @nullable */
+  driver: PublicTripShareDriver;
+  pickup: PublicTripSharePlace;
+  dropoff: PublicTripSharePlace;
+  /** @nullable */
+  vehicle: PublicTripShareVehicle;
+  updatedAt: string;
+}
+
 export interface TrackingTicketResponse {
   ticket: string;
   /** Ticket lifetime in seconds */

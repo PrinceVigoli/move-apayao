@@ -3776,6 +3776,103 @@ export const CancelTripResponse = zod.object({
 
 
 /**
+ * Part 21. Only the trip's passenger, and only while the trip is
+ * `accepted`, `arrived` or `in_progress` (otherwise 409
+ * `TRIP_NOT_SHAREABLE`). Each call returns a fresh link and revokes
+ * the previous one, so one link is live per trip. The link is
+ * `<PUBLIC_SITE_ORIGIN>/t/<token>` (43-character base64url token) and
+ * stops working 30 minutes after the trip is completed or cancelled,
+ * or at `expiresAt` (6 hours after creation), whichever is first.
+ * The raw token is returned only here; it can't be fetched again.
+ * Rate limited to 10 an hour per passenger (429 `SHARE_RATE_LIMITED`).
+ * 503 `SHARE_UNAVAILABLE` when the server has no PUBLIC_SITE_ORIGIN.
+ * @summary Create a live share link for the passenger's trike trip
+ */
+export const CreateTripShareLinkParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const CreateTripShareLinkResponse = zod.object({
+  "url": zod.string().describe('<PUBLIC_SITE_ORIGIN>\/t\/<token>'),
+  "expiresAt": zod.coerce.date().describe('The 6-hour cap; the link also ends 30 minutes after the trip ends.')
+})
+
+
+/**
+ * @summary Whether a share link is live for the passenger's trip
+ */
+export const GetTripShareStatusParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const GetTripShareStatusResponse = zod.object({
+  "active": zod.boolean(),
+  "expiresAt": zod.coerce.date().nullable()
+})
+
+
+/**
+ * Idempotent. Always answers `{ active: false, expiresAt: null }`.
+ * @summary Stop sharing (revoke the live link)
+ */
+export const RevokeTripShareLinkParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const RevokeTripShareLinkResponse = zod.object({
+  "active": zod.boolean(),
+  "expiresAt": zod.coerce.date().nullable()
+})
+
+
+/**
+ * Part 21. For the website's `/t/<token>` page. CORS allows only
+ * PUBLIC_SITE_ORIGIN (no credentials); responses are `no-store`.
+ * A malformed, unknown, revoked or expired token all answer the same
+ * 404 `{ "error": "This trip link has ended." }`. Rate limited per IP
+ * and token (120 a minute) and per IP (300 a minute). Poll every
+ * 10 s and stop when `ended` is true. `vehicle` is present only while
+ * the status is `on_the_way`, `arrived` or `on_trip`; `driver` only
+ * once a driver accepted. No phone, email, id, fare, rating or photo
+ * is ever returned. There is no ETA: trike trips don't compute one.
+ * @summary Public live view of a shared trip (no auth)
+ */
+export const GetPublicTripShareParams = zod.object({
+  "token": zod.coerce.string()
+})
+
+export const GetPublicTripShareResponse = zod.object({
+  "status": zod.enum(['finding_driver', 'on_the_way', 'arrived', 'on_trip', 'completed', 'cancelled']),
+  "statusText": zod.string().describe('Plain words: \"Finding a driver\", \"Driver on the way\", \"Driver has arrived\", \"On the trip\", \"Trip completed\", \"Trip cancelled\".\n'),
+  "ended": zod.boolean().describe('The trip is completed or cancelled; stop polling.'),
+  "passengerFirstName": zod.string().nullable(),
+  "driver": zod.object({
+  "name": zod.string().nullable().describe('First name and last initial, e.g. \"Juan C.\"'),
+  "vehicleClass": zod.union([zod.literal('etrike'),zod.literal('ctrike'),zod.literal(null)]).nullable(),
+  "vehicleClassLabel": zod.string().nullable().describe('\"E-Trike\" or \"C-Trike\"'),
+  "plate": zod.string().nullable()
+}).nullable(),
+  "pickup": zod.object({
+  "label": zod.string().nullable(),
+  "lat": zod.number(),
+  "lon": zod.number()
+}),
+  "dropoff": zod.object({
+  "label": zod.string().nullable(),
+  "lat": zod.number(),
+  "lon": zod.number()
+}),
+  "vehicle": zod.object({
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "heading": zod.number().nullable().describe('Degrees from north, 0 to 359'),
+  "ageSeconds": zod.number().describe('Seconds since the position was taken (server clock)')
+}).nullable(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
  * @summary Rate a completed trip
  */
 export const RateTripParams = zod.object({

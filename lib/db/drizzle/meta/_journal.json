@@ -155,6 +155,13 @@
       "when": 1797486198118,
       "tag": "0021_driver_earnings_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797487847480,
+      "tag": "0022_trip_share_links",
+      "breakpoints": true
     }
   ]
 }

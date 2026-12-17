@@ -184,6 +184,7 @@ import type {
   ProvisionGpsDevice201,
   ProvisionGpsDeviceBody,
   PublicTerminal,
+  PublicTripShare,
   RaiseSosBody,
   RaiseSosResponse,
   RateTripBody,
@@ -238,6 +239,9 @@ import type {
   TripRatingResponse,
   TripResponse,
   TripRouteBody,
+  TripShareError,
+  TripShareLink,
+  TripShareStatus,
   UnauthorizedResponse,
   UnregisterNotificationDeviceBody,
   UpdateFarePolicyBody,
@@ -7163,6 +7167,320 @@ export const useCancelTrip = <TError = ErrorType<CancelTripError | void>,
       > => {
       return useMutation(getCancelTripMutationOptions(options));
     }
+
+export const getCreateTripShareLinkUrl = (id: number,) => {
+
+
+
+
+  return `/api/trips/${id}/share`
+}
+
+/**
+ * Part 21. Only the trip's passenger, and only while the trip is
+ * `accepted`, `arrived` or `in_progress` (otherwise 409
+ * `TRIP_NOT_SHAREABLE`). Each call returns a fresh link and revokes
+ * the previous one, so one link is live per trip. The link is
+ * `<PUBLIC_SITE_ORIGIN>/t/<token>` (43-character base64url token) and
+ * stops working 30 minutes after the trip is completed or cancelled,
+ * or at `expiresAt` (6 hours after creation), whichever is first.
+ * The raw token is returned only here; it can't be fetched again.
+ * Rate limited to 10 an hour per passenger (429 `SHARE_RATE_LIMITED`).
+ * 503 `SHARE_UNAVAILABLE` when the server has no PUBLIC_SITE_ORIGIN.
+ * @summary Create a live share link for the passenger's trike trip
+ */
+export const createTripShareLink = async (id: number, options?: RequestInit): Promise<TripShareLink> => {
+
+  return customFetch<TripShareLink>(getCreateTripShareLinkUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getCreateTripShareLinkMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | TripShareError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTripShareLink>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createTripShareLink>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['createTripShareLink'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createTripShareLink>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  createTripShareLink(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateTripShareLinkMutationResult = NonNullable<Awaited<ReturnType<typeof createTripShareLink>>>
+
+    export type CreateTripShareLinkMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | TripShareError | NotFoundResponse>
+
+    /**
+ * @summary Create a live share link for the passenger's trike trip
+ */
+export const useCreateTripShareLink = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | TripShareError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTripShareLink>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createTripShareLink>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getCreateTripShareLinkMutationOptions(options));
+    }
+
+export const getGetTripShareStatusUrl = (id: number,) => {
+
+
+
+
+  return `/api/trips/${id}/share`
+}
+
+/**
+ * @summary Whether a share link is live for the passenger's trip
+ */
+export const getTripShareStatus = async (id: number, options?: RequestInit): Promise<TripShareStatus> => {
+
+  return customFetch<TripShareStatus>(getGetTripShareStatusUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetTripShareStatusQueryKey = (id: number,) => {
+    return [
+    `/api/trips/${id}/share`
+    ] as const;
+    }
+
+
+export const getGetTripShareStatusQueryOptions = <TData = Awaited<ReturnType<typeof getTripShareStatus>>, TError = ErrorType<TripShareError | NotFoundResponse>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTripShareStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTripShareStatusQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTripShareStatus>>> = ({ signal }) => getTripShareStatus(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTripShareStatus>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetTripShareStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getTripShareStatus>>>
+export type GetTripShareStatusQueryError = ErrorType<TripShareError | NotFoundResponse>
+
+
+/**
+ * @summary Whether a share link is live for the passenger's trip
+ */
+
+export function useGetTripShareStatus<TData = Awaited<ReturnType<typeof getTripShareStatus>>, TError = ErrorType<TripShareError | NotFoundResponse>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTripShareStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetTripShareStatusQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getRevokeTripShareLinkUrl = (id: number,) => {
+
+
+
+
+  return `/api/trips/${id}/share`
+}
+
+/**
+ * Idempotent. Always answers `{ active: false, expiresAt: null }`.
+ * @summary Stop sharing (revoke the live link)
+ */
+export const revokeTripShareLink = async (id: number, options?: RequestInit): Promise<TripShareStatus> => {
+
+  return customFetch<TripShareStatus>(getRevokeTripShareLinkUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+export const getRevokeTripShareLinkMutationOptions = <TError = ErrorType<TripShareError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeTripShareLink>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof revokeTripShareLink>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['revokeTripShareLink'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof revokeTripShareLink>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  revokeTripShareLink(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RevokeTripShareLinkMutationResult = NonNullable<Awaited<ReturnType<typeof revokeTripShareLink>>>
+
+    export type RevokeTripShareLinkMutationError = ErrorType<TripShareError | NotFoundResponse>
+
+    /**
+ * @summary Stop sharing (revoke the live link)
+ */
+export const useRevokeTripShareLink = <TError = ErrorType<TripShareError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeTripShareLink>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof revokeTripShareLink>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getRevokeTripShareLinkMutationOptions(options));
+    }
+
+export const getGetPublicTripShareUrl = (token: string,) => {
+
+
+
+
+  return `/api/public/trip-share/${token}`
+}
+
+/**
+ * Part 21. For the website's `/t/<token>` page. CORS allows only
+ * PUBLIC_SITE_ORIGIN (no credentials); responses are `no-store`.
+ * A malformed, unknown, revoked or expired token all answer the same
+ * 404 `{ "error": "This trip link has ended." }`. Rate limited per IP
+ * and token (120 a minute) and per IP (300 a minute). Poll every
+ * 10 s and stop when `ended` is true. `vehicle` is present only while
+ * the status is `on_the_way`, `arrived` or `on_trip`; `driver` only
+ * once a driver accepted. No phone, email, id, fare, rating or photo
+ * is ever returned. There is no ETA: trike trips don't compute one.
+ * @summary Public live view of a shared trip (no auth)
+ */
+export const getPublicTripShare = async (token: string, options?: RequestInit): Promise<PublicTripShare> => {
+
+  return customFetch<PublicTripShare>(getGetPublicTripShareUrl(token),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPublicTripShareQueryKey = (token: string,) => {
+    return [
+    `/api/public/trip-share/${token}`
+    ] as const;
+    }
+
+
+export const getGetPublicTripShareQueryOptions = <TData = Awaited<ReturnType<typeof getPublicTripShare>>, TError = ErrorType<ErrorResponse>>(token: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPublicTripShare>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPublicTripShareQueryKey(token);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPublicTripShare>>> = ({ signal }) => getPublicTripShare(token, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: token !== null && token !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPublicTripShare>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPublicTripShareQueryResult = NonNullable<Awaited<ReturnType<typeof getPublicTripShare>>>
+export type GetPublicTripShareQueryError = ErrorType<ErrorResponse>
+
+
+/**
+ * @summary Public live view of a shared trip (no auth)
+ */
+
+export function useGetPublicTripShare<TData = Awaited<ReturnType<typeof getPublicTripShare>>, TError = ErrorType<ErrorResponse>>(
+ token: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPublicTripShare>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPublicTripShareQueryOptions(token,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getRateTripUrl = (id: number,) => {
 

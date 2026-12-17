@@ -49,6 +49,8 @@ tags:
     description: Driver–passenger chat for a trike trip (Part 26)
   - name: environment
     description: Environmental conversion factors and estimated impact (Part 12)
+  - name: trip-share
+    description: Passenger trip share links and the public live trip view (Part 21)
 
 paths:
   /healthz:
@@ -2841,6 +2843,162 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CancelTripError"
+
+  /trips/{id}/share:
+    post:
+      operationId: createTripShareLink
+      tags: [trip-share]
+      summary: Create a live share link for the passenger's trike trip
+      description: |
+        Part 21. Only the trip's passenger, and only while the trip is
+        `accepted`, `arrived` or `in_progress` (otherwise 409
+        `TRIP_NOT_SHAREABLE`). Each call returns a fresh link and revokes
+        the previous one, so one link is live per trip. The link is
+        `<PUBLIC_SITE_ORIGIN>/t/<token>` (43-character base64url token) and
+        stops working 30 minutes after the trip is completed or cancelled,
+        or at `expiresAt` (6 hours after creation), whichever is first.
+        The raw token is returned only here; it can't be fetched again.
+        Rate limited to 10 an hour per passenger (429 `SHARE_RATE_LIMITED`).
+        503 `SHARE_UNAVAILABLE` when the server has no PUBLIC_SITE_ORIGIN.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "201":
+          description: The new share link
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripShareLink"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not the trip's passenger
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripShareError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The trip can't be shared in its current status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripShareError"
+        "429":
+          description: Too many share links
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripShareError"
+        "503":
+          description: Trip sharing is not configured on this server
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripShareError"
+    get:
+      operationId: getTripShareStatus
+      tags: [trip-share]
+      summary: Whether a share link is live for the passenger's trip
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Share state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripShareStatus"
+        "403":
+          description: Not the trip's passenger
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripShareError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: revokeTripShareLink
+      tags: [trip-share]
+      summary: Stop sharing (revoke the live link)
+      description: "Idempotent. Always answers `{ active: false, expiresAt: null }`."
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Sharing stopped
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripShareStatus"
+        "403":
+          description: Not the trip's passenger
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripShareError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /public/trip-share/{token}:
+    get:
+      operationId: getPublicTripShare
+      tags: [trip-share]
+      summary: Public live view of a shared trip (no auth)
+      description: |
+        Part 21. For the website's `/t/<token>` page. CORS allows only
+        PUBLIC_SITE_ORIGIN (no credentials); responses are `no-store`.
+        A malformed, unknown, revoked or expired token all answer the same
+        404 `{ "error": "This trip link has ended." }`. Rate limited per IP
+        and token (120 a minute) and per IP (300 a minute). Poll every
+        10 s and stop when `ended` is true. `vehicle` is present only while
+        the status is `on_the_way`, `arrived` or `on_trip`; `driver` only
+        once a driver accepted. No phone, email, id, fare, rating or photo
+        is ever returned. There is no ETA: trike trips don't compute one.
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The shared trip
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicTripShare"
+        "404":
+          description: The link has ended (or never existed)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Too many requests
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /trips/{id}/rate:
     post:
@@ -8725,6 +8883,103 @@ components:
           type: string
           format: uri
       required: [type, lat, lon, severity]
+
+    TripShareLink:
+      type: object
+      properties:
+        url:
+          type: string
+          description: "<PUBLIC_SITE_ORIGIN>/t/<token>"
+        expiresAt:
+          type: string
+          format: date-time
+          description: The 6-hour cap; the link also ends 30 minutes after the trip ends.
+      required: [url, expiresAt]
+
+    TripShareStatus:
+      type: object
+      properties:
+        active:
+          type: boolean
+        expiresAt:
+          type: ["string", "null"]
+          format: date-time
+      required: [active, expiresAt]
+
+    TripShareError:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          enum: [TRIP_NOT_SHAREABLE, NOT_TRIP_PASSENGER, SHARE_RATE_LIMITED, SHARE_UNAVAILABLE]
+      required: [error]
+
+    PublicTripSharePlace:
+      type: object
+      properties:
+        label:
+          type: ["string", "null"]
+        lat:
+          type: number
+        lon:
+          type: number
+      required: [label, lat, lon]
+
+    PublicTripShare:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [finding_driver, on_the_way, arrived, on_trip, completed, cancelled]
+        statusText:
+          type: string
+          description: >
+            Plain words: "Finding a driver", "Driver on the way", "Driver has
+            arrived", "On the trip", "Trip completed", "Trip cancelled".
+        ended:
+          type: boolean
+          description: The trip is completed or cancelled; stop polling.
+        passengerFirstName:
+          type: ["string", "null"]
+        driver:
+          type: ["object", "null"]
+          properties:
+            name:
+              type: ["string", "null"]
+              description: First name and last initial, e.g. "Juan C."
+            vehicleClass:
+              type: ["string", "null"]
+              enum: [etrike, ctrike, null]
+            vehicleClassLabel:
+              type: ["string", "null"]
+              description: '"E-Trike" or "C-Trike"'
+            plate:
+              type: ["string", "null"]
+          required: [name, vehicleClass, vehicleClassLabel, plate]
+        pickup:
+          $ref: "#/components/schemas/PublicTripSharePlace"
+        dropoff:
+          $ref: "#/components/schemas/PublicTripSharePlace"
+        vehicle:
+          type: ["object", "null"]
+          properties:
+            lat:
+              type: number
+            lon:
+              type: number
+            heading:
+              type: ["number", "null"]
+              description: Degrees from north, 0 to 359
+            ageSeconds:
+              type: integer
+              description: Seconds since the position was taken (server clock)
+          required: [lat, lon, heading, ageSeconds]
+        updatedAt:
+          type: string
+          format: date-time
+      required: [status, statusText, ended, passengerFirstName, driver, pickup, dropoff, vehicle, updatedAt]
 
     TrackingTicketResponse:
       type: object
