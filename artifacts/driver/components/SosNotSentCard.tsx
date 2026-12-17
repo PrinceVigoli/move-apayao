@@ -2,11 +2,11 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Alert, AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import {
   SOS_CALL_911,
-  SOS_NOT_SENT_BODY,
   SOS_NOT_SENT_DISMISS,
   SOS_NOT_SENT_TITLE,
   SOS_SEND_SMS,
   sosNotDelivered,
+  sosNotSentBody,
   sosSmsText,
   sosSmsUrl,
   supportPhoneFrom,
@@ -64,7 +64,7 @@ export function SosNotSentCard() {
       <Text style={styles.title} accessibilityRole="header">
         {SOS_NOT_SENT_TITLE}
       </Text>
-      <Text style={styles.body}>{SOS_NOT_SENT_BODY}</Text>
+      <Text style={styles.body}>{sosNotSentBody(sos.driverName)}</Text>
       <View style={styles.row}>
         <Pressable onPress={call911} accessibilityRole="button" style={[styles.btn, styles.primary]}>
           <Text style={styles.primaryText}>{SOS_CALL_911}</Text>

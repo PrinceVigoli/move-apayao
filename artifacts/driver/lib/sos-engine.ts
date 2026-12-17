@@ -293,7 +293,8 @@ export function createSosEngine(deps: SosEngineDeps) {
 
     /** Forgets the stored SOS (a refused one dismissed, or the sign-in card dismissed). */
     async forgetSos(ownerId: string): Promise<void> {
-      await update(ownerId, () => ({ state: null, event: "closed" }));
+      // "none": the driver removed it here; nothing to announce as "closed".
+      await update(ownerId, () => ({ state: null, event: "none" }));
     },
 
     /** The sign-in screen's "Dismiss": forgets whatever SOS is stored. */
@@ -301,7 +302,8 @@ export function createSosEngine(deps: SosEngineDeps) {
       await locked(async () => {
         const prev = await readRaw();
         await write(prev, null);
-        emit(null, "closed");
+        // Not "closed": dismissing never announces "Your SOS is closed."
+        emit(null, "none");
       });
     },
 

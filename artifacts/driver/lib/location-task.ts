@@ -225,7 +225,6 @@ function applyMode(): Promise<void> {
     // (unknown text) is restarted once to show the right one.
     const sosNoticeChanged =
       running &&
-      navigationLeg === null &&
       startedSosOnly !== sosOnlyNotice() &&
       AppState.currentState === "active";
     if (!needsLocationRestart({ running, startedMode, desired }) && !noticeChanged && !sosNoticeChanged) return;
@@ -295,9 +294,12 @@ const reasons = new Set<LocationReason>();
 // did not start it (unknown) or it is stopped.
 let startedSosOnly: boolean | null = null;
 
-/** The notification should read "MOVE SOS active" (SOS open, no shift). */
+/**
+ * The notification should read "MOVE SOS active": an SOS is open, on shift
+ * or not, and it wins over the shift and navigation texts (fix round 2).
+ */
 function sosOnlyNotice(): boolean {
-  return reasons.has("sos") && !reasons.has("shift");
+  return reasons.has("sos");
 }
 
 /** A running task (started here) shows the other reason's text. */
@@ -383,13 +385,15 @@ async function startUpdates(): Promise<void> {
   const options = locationOptionsFor(mode);
   const leg = navigationLeg;
   const sosOnly = sosOnlyNotice();
-  const notice = leg
-    ? navigationNotice(leg)
-    : sosOnly
-      ? {
-          title: "MOVE SOS active",
-          body: "Sharing your location with the MOVE Apayao office.",
-        }
+  const notice = sosOnly
+    ? {
+        title: "MOVE SOS active",
+        body: reasons.has("shift")
+          ? "Sharing your location with the MOVE Apayao office (and passengers while online)."
+          : "Sharing your location with the MOVE Apayao office.",
+      }
+    : leg
+      ? navigationNotice(leg)
       : {
           title: "MOVE Apayao Driver — Online",
           body: "Sharing your location so passengers can find you.",

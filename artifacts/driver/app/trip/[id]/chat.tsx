@@ -79,6 +79,7 @@ import {
 } from "@/lib/chat-copy";
 import { arrivalNotice, chatArrivals } from "@/lib/chat-driving";
 import { LocationSettingsChip } from "@/components/LocationSettingsChip";
+import { SosButton } from "@/components/SosButton";
 
 /** Final reasons: the chat never reopens, so unsent messages fail. */
 const FINAL_REASONS = new Set(["cancelled", "expired", "reassigned"]);
@@ -419,6 +420,7 @@ export default function DriverTripChatScreen() {
       <View style={[styles.container, styles.empty, { backgroundColor: colors.background, paddingTop: insets.top }]}>
         <Feather name="lock" size={28} color={colors.mutedForeground} />
         <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>This chat isn't available.</Text>
+        <SosButton style={{ marginTop: 12 }} />
         <Pressable
           onPress={goBack}
           accessibilityRole="button"
@@ -678,6 +680,9 @@ export default function DriverTripChatScreen() {
             {connected ? " · Live" : ""}
           </Text>
         </View>
+        {/* Task 44 (C16): the chat's own SOS, in the header, clear of the
+            keyboard and the composer (no shared overlay on this screen). */}
+        <SosButton style={{ marginRight: 8 }} />
         {!!phone && activeTrip && (
           <Pressable
             onPress={() => void Linking.openURL(`tel:${phone}`).catch(() => undefined)}

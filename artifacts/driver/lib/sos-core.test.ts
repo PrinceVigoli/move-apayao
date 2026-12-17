@@ -24,8 +24,11 @@ import {
   mergeStickyCancel,
   nextTriggerState,
   parseSosState,
+  sosLocationReasonFor,
   sosNotDelivered,
+  sosNotSentBody,
   sosOverlayPlacement,
+  sosOwnerFrom,
   raiseBody,
   requestSosCancel,
   showNoSignal,
@@ -395,7 +398,14 @@ test("I2: the task tick stops when neither an SOS nor a shift needs it", () => {
 
 test("I3: one SOS button per signed-in screen (shared slot or the screen's own)", () => {
   // The screen's own button.
-  for (const s of [["(tabs)"], ["(tabs)", "index"], ["trip", "[id]"], ["trip", "[id]", "navigate"], ["shift-check"]]) {
+  for (const s of [
+    ["(tabs)"],
+    ["(tabs)", "index"],
+    ["trip", "[id]"],
+    ["trip", "[id]", "navigate"],
+    ["trip", "[id]", "chat"],
+    ["shift-check"],
+  ]) {
     assert.equal(sosOverlayPlacement(s), null, s.join("/"));
   }
   // Signed out: none.
@@ -404,9 +414,50 @@ test("I3: one SOS button per signed-in screen (shared slot or the screen's own)"
   for (const tab of ["trips", "earnings", "charging", "profile"]) {
     assert.equal(sosOverlayPlacement(["(tabs)", tab]), "tabs", tab);
   }
-  for (const s of [["trip", "[id]", "chat"], ["account"], ["legal", "[doc]"], ["+not-found"]]) {
+  for (const s of [["account"], ["legal", "[doc]"], ["+not-found"]]) {
     assert.equal(sosOverlayPlacement(s), "side", s.join("/"));
   }
+});
+
+test("round 2: a restored session (no `user`) still has an SOS owner", () => {
+  // Cold start: AuthContext restores the session without setting `user`.
+  assert.equal(sosOwnerFrom({ isLoading: false, isAuthenticated: true, sessionUserId: OWNER, userId: null }), OWNER);
+  // Fresh sign-in: either source works.
+  assert.equal(sosOwnerFrom({ isLoading: false, isAuthenticated: true, sessionUserId: null, userId: OWNER }), OWNER);
+  // Loading or signed out: none.
+  assert.equal(sosOwnerFrom({ isLoading: true, isAuthenticated: false, sessionUserId: OWNER, userId: null }), null);
+  assert.equal(sosOwnerFrom({ isLoading: false, isAuthenticated: false, sessionUserId: OWNER, userId: null }), null);
+});
+
+test("round 2: a cold start never stops the task before the SOS record is known", () => {
+  const base = { isLoading: false, isAuthenticated: true, ownerId: OWNER, loadedFor: OWNER, active: false };
+  // Auth still loading (an SOS may be stored): say nothing.
+  assert.equal(sosLocationReasonFor({ ...base, isLoading: true, isAuthenticated: false, ownerId: null, loadedFor: null }), null);
+  // Signed in, owner known, record not read yet: say nothing.
+  assert.equal(sosLocationReasonFor({ ...base, loadedFor: null }), null);
+  // Signed in, owner id still being read: say nothing.
+  assert.equal(sosLocationReasonFor({ ...base, ownerId: null, loadedFor: null }), null);
+  // Record read: on while open, off when none.
+  assert.equal(sosLocationReasonFor({ ...base, active: true }), true);
+  assert.equal(sosLocationReasonFor(base), false);
+  // Signed out (after loading): off.
+  assert.equal(sosLocationReasonFor({ ...base, isAuthenticated: false, ownerId: null, loadedFor: null }), false);
+});
+
+test("round 2: a new trigger never adopts the SOS this phone just cleared", () => {
+  const tomb = { sosId: 41, clearedAt: T0 + 10_000 };
+  const sending = createSosState({ ownerId: OWNER, requestId: "new", now: T0 + 20_000, fix: null });
+  const late = applyActivePoll(sending, { sos: { id: 41, status: "open" }, requestedAt: T0 + 9_000 }, OWNER, T0 + 21_000, tomb);
+  assert.equal(late.state, sending);
+  assert.equal(late.event, "none");
+  // Its own SOS, learned by a poll after the clear: adopted (answer lost).
+  const own = applyActivePoll(sending, { sos: { id: 60, status: "open" }, requestedAt: T0 + 22_000 }, OWNER, T0 + 23_000, tomb);
+  assert.equal(own.state?.sosId, 60);
+});
+
+test("round 2: the sign-in card names the driver who can send it", () => {
+  assert.match(sosNotSentBody("Ana Cruz"), /Sign in as Ana Cruz to send it/);
+  assert.match(sosNotSentBody(null), /same driver account/);
 });
 
 test("I4: only an SOS still sending counts as not delivered", () => {

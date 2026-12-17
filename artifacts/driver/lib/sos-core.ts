@@ -241,6 +241,49 @@ export function mergeStickyCancel(stored: SosLocalState | null, next: SosLocalSt
   return same ? { ...next, cancelRequested: true, nextCancelAt: Math.min(next.nextCancelAt, stored.nextCancelAt) } : next;
 }
 
+/**
+ * Whose SOS this is (fix round 2). A session restored at startup has no
+ * `user` in AuthContext, so the stored session user id (no network: works
+ * with no signal) is used first. Null while auth loads or signed out.
+ */
+export function sosOwnerFrom(input: {
+  isLoading: boolean;
+  isAuthenticated: boolean;
+  sessionUserId: string | null;
+  userId: string | null;
+}): string | null {
+  if (input.isLoading || !input.isAuthenticated) return null;
+  return input.sessionUserId ?? input.userId ?? null;
+}
+
+/**
+ * What SosProvider tells the background task (fix round 2): true/false, or
+ * null to say nothing. Never "off" while auth loads, or before this owner's
+ * stored record was read: a cold start must not stop a task that is
+ * running for an open SOS. Off when signed out (the session check stops
+ * the task anyway) or once the record is known and no SOS is open.
+ */
+export function sosLocationReasonFor(input: {
+  isLoading: boolean;
+  isAuthenticated: boolean;
+  ownerId: string | null;
+  loadedFor: string | null;
+  active: boolean;
+}): boolean | null {
+  if (input.isLoading) return null;
+  if (!input.isAuthenticated) return false;
+  if (!input.ownerId || input.loadedFor !== input.ownerId) return null;
+  return input.active;
+}
+
+/** The sign-in card's body: only this driver can send it (fix round 2). */
+export function sosNotSentBody(driverName: string | null): string {
+  const who = driverName?.trim();
+  return who
+    ? `Your SOS has not reached the MOVE Apayao office. Sign in as ${who} to send it, or call 911.`
+    : "Your SOS has not reached the MOVE Apayao office. Sign in with the same driver account to send it, or call 911.";
+}
+
 /** An SOS this phone cleared, so a late poll can't bring it back (M1). */
 export interface SosTombstone {
   sosId: number | null;
@@ -263,10 +306,11 @@ export function sosNotDelivered(state: SosLocalState | null): boolean {
  * above the middle, clear of headers, top banners and bottom actions.
  */
 export function sosOverlayPlacement(segments: readonly string[]): "tabs" | "side" | null {
-  const [first, second, third] = segments;
+  const [first, second] = segments;
   if (first === undefined || first === "(auth)") return null;
   if (first === "(tabs)") return second === undefined || second === "index" ? null : "tabs";
-  if (first === "trip") return third === "chat" ? "side" : null;
+  // Trip, navigate and (fix round 2) the chat header place their own.
+  if (first === "trip") return null;
   if (first === "shift-check") return null;
   return "side";
 }
@@ -540,6 +584,11 @@ export function applyActivePoll(
   }
   if (sos) {
     if (state.phase === "open" && state.sosId === sos.id && state.acknowledged === (sos.acknowledged === true)) {
+      return { state, event: "none" };
+    }
+    // Fix round 2 (M1): a newer trigger never adopts the SOS this phone
+    // just cleared, nor anything a poll learned before the clear.
+    if (state.sosId !== sos.id && tombstone && (poll.requestedAt < tombstone.clearedAt || sos.id === tombstone.sosId)) {
       return { state, event: "none" };
     }
     // The raise landed but its answer was lost, or a newer id: adopt it.

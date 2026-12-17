@@ -64,7 +64,9 @@ export default function AccountScreen() {
       {
         onSuccess: async () => {
           Alert.alert("Password changed", "Sign in again using your new password.");
-          await signOut();
+          // The server already revoked the session: no SOS prompt (an unsent
+          // SOS is kept for the sign-in screen, lib/session.ts).
+          await signOut({ sosConfirmed: true });
         },
         onError: (error: any) =>
           Alert.alert("Could not change password", error?.response?.data?.error ?? "Please try again."),
@@ -87,7 +89,8 @@ export default function AccountScreen() {
               { data: { password: deactivatePassword } },
               {
                 onSuccess: async () => {
-                  await signOut();
+                  // Deactivated: the session is gone server-side, no SOS prompt.
+                  await signOut({ sosConfirmed: true });
                 },
                 onError: (error: any) =>
                   Alert.alert("Could not deactivate", error?.response?.data?.error ?? "Please try again."),

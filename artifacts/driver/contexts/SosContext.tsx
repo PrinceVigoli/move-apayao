@@ -13,6 +13,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useIsOffline } from "@/lib/network";
 import { isWrongAppError } from "@/lib/wrong-app";
 import { setSosLocationReason } from "@/lib/location-task";
+import { getSessionUserId } from "@/lib/session";
 import { uuidV4 } from "@/lib/trike-home";
 import {
   applyPoll,
@@ -29,6 +30,8 @@ import {
   SOS_SENT_TITLE,
   SOS_TICK_MS,
   sosIsActive,
+  sosLocationReasonFor,
+  sosOwnerFrom,
   supportPhoneFrom,
   type SosFix,
   type SosLocalState,
@@ -117,8 +120,26 @@ async function freshFix(): Promise<SosFix | null> {
  * applies to it (C16).
  */
 export function SosProvider({ children }: { children: React.ReactNode }) {
-  const { user, isAuthenticated } = useAuth();
-  const ownerId = isAuthenticated ? (user?.id ?? null) : null;
+  const { user, isAuthenticated, isLoading } = useAuth();
+  // Fix round 2 (Critical): a session restored at startup has no `user`, so
+  // the owner comes from the stored session user id (no network needed).
+  const [sessionUserId, setSessionUserId] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    if (isLoading || !isAuthenticated) {
+      setSessionUserId(null);
+      return;
+    }
+    void getSessionUserId()
+      .catch(() => null)
+      .then((id) => {
+        if (live) setSessionUserId(id);
+      });
+    return () => {
+      live = false;
+    };
+  }, [isLoading, isAuthenticated, user?.id]);
+  const ownerId = sosOwnerFrom({ isLoading, isAuthenticated, sessionUserId, userId: user?.id ?? null });
   const deviceOffline = useIsOffline();
   const [sos, setSos] = useState<SosLocalState | null>(null);
   const [visible, setVisible] = useState(false);
@@ -178,13 +199,14 @@ export function SosProvider({ children }: { children: React.ReactNode }) {
   // Rule 15: the background task runs while the SOS is open, on shift or not.
   // Off (review I2) also stops a task a headless runtime left running for an
   // SOS that has since closed, unless a shift is saved.
+  // Fix round 2: never "off" while auth loads or before the record is read.
+  const reason = sosLocationReasonFor({ isLoading, isAuthenticated, ownerId, loadedFor, active });
   useEffect(() => {
-    if (ownerId && loadedFor !== ownerId) return;
-    setSosLocationReason(active).catch((e: unknown) =>
+    if (reason === null) return;
+    setSosLocationReason(reason).catch((e: unknown) =>
       console.warn("[sos] background location:", e instanceof Error ? e.message : e),
     );
-  }, [active, ownerId, loadedFor]);
-  useEffect(() => () => void setSosLocationReason(false).catch(() => undefined), []);
+  }, [reason]);
 
   // The outbox timer while the app runs: raise every 15 s until accepted,
   // a location every 30 s, the cancel. Each send decides its own cadence,

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SOS_STATE_KEY, type SosFix, type SosHttpResult, type SosLocalState } from "./sos-core";
+import { SOS_STATE_KEY, sosOwnerFrom, type SosFix, type SosHttpResult, type SosLocalState } from "./sos-core";
 import { SOS_TOMBSTONE_KEY, createSosEngine, type SosRefresh } from "./sos-engine";
 
 const T0 = 1_800_000_000_000;
@@ -148,6 +148,54 @@ test("engine I1/I4: a dead session keeps the unsent SOS untouched", async () => 
   h.env.owner = null;
   assert.equal(await h.engine.readSos(), null);
   assert.equal((await h.engine.readAnyOwner())?.phase, "sending");
+});
+
+test("round 2: a cold start with a restored session loads the stored SOS and the hold works", async () => {
+  // Before the restart: an SOS stored, never answered.
+  const before = harness();
+  await before.engine.storeNewSos({ ownerId: OWNER, fix: FIX, mintId: before.mint });
+  // A new runtime: the owner comes from the stored session (sosOwnerFrom),
+  // not from AuthContext's `user`, which a restore never sets.
+  const h = harness();
+  h.data.set(SOS_STATE_KEY, before.data.get(SOS_STATE_KEY)!);
+  const ownerId = sosOwnerFrom({ isLoading: false, isAuthenticated: true, sessionUserId: OWNER, userId: null });
+  assert.equal(ownerId, OWNER);
+  assert.equal((await h.engine.readSos())?.requestId, "req-1");
+  // A hold now keeps that one alert and sends it with its id.
+  const held = await h.engine.storeNewSos({ ownerId: ownerId!, fix: FIX, mintId: h.mint });
+  assert.equal(held?.requestId, "req-1");
+  h.replies.push(ok(OPEN));
+  await h.engine.drain();
+  assert.equal(h.calls[0]?.body?.sosRequestId, "req-1");
+  assert.equal(h.stored()?.phase, "open");
+  // With nothing stored, a hold after a cold start creates and sends one.
+  const fresh = harness();
+  await fresh.engine.storeNewSos({ ownerId: ownerId!, fix: FIX, mintId: fresh.mint });
+  fresh.replies.push(ok(OPEN));
+  await fresh.engine.drain();
+  assert.equal(fresh.calls[0]?.path, "/drivers/me/sos");
+});
+
+test("round 2: no token (dead session) sends nothing and keeps the SOS", async () => {
+  const h = harness({ token: null });
+  await h.engine.storeNewSos({ ownerId: OWNER, fix: FIX, mintId: h.mint });
+  await h.engine.drain();
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.stored()?.phase, "sending");
+  assert.equal(h.stored()?.requestId, "req-1");
+  assert.equal(h.stored()?.raiseFailing, true);
+});
+
+test("round 2: dismissing never announces 'closed'", async () => {
+  const h = harness();
+  const events: string[] = [];
+  h.engine.subscribe((_s, e) => events.push(e));
+  await h.engine.storeNewSos({ ownerId: OWNER, fix: FIX, mintId: h.mint });
+  await h.engine.forgetAnyOwner();
+  await h.engine.storeNewSos({ ownerId: OWNER, fix: FIX, mintId: h.mint });
+  await h.engine.forgetSos(OWNER);
+  assert.equal(h.stored(), null);
+  assert.ok(!events.includes("closed"));
 });
 
 test("engine: never sends another account's SOS; a new trigger replaces it", async () => {
