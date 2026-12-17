@@ -13,10 +13,10 @@
  * checks page, which those routes back. The Fleet Map is hidden because positions
  * are null for that role.
  *
- * Reports: the Reports page (Task 20) is in the provincial nav only, because
- * `GET /admin/reports/:report` is admin and superadmin only. Part 14 also
- * puts "Reports" in the municipal admin's nav; scoped reports (Task 35) are
- * not built yet, so add `/reports` to MUNICIPAL_PATHS when they are.
+ * Reports: since Task 35, `GET /admin/reports/:report` also admits a
+ * municipal admin and filters every report on the server to their own
+ * municipality, so `/reports` is in MUNICIPAL_PATHS (Part 14 puts "Reports"
+ * in the municipal admin's nav). The page is the same; it shows the scope.
  *
  * SOS (Part 17, Task 45): `/sos` and `/sos/<id>` are open to every role that
  * can see SOS (admin, superadmin, municipal admin), never to a developer.
@@ -108,11 +108,11 @@ export interface NavOptions {
  * The only pages a municipal admin may open. Shift checks (Task 38 added
  * `GET /admin/shift-checks`, scoped to the admin's town). SOS alerts and one
  * SOS (`/sos/<id>`): Task 43 lets a municipal admin read and acknowledge their
- * own town's SOS, positions included, but not resolve them. Reports are
- * deferred (see above).
+ * own town's SOS, positions included, but not resolve them. Reports (Task 35),
+ * scoped to their town by the server.
  * A path added here also needs its `Route` in App.tsx's municipal `Switch`.
  */
-export const MUNICIPAL_PATHS = ["/drivers", "/shift-checks", "/sos"] as const
+export const MUNICIPAL_PATHS = ["/drivers", "/shift-checks", "/sos", "/reports"] as const
 
 /** Strip the query, hash and trailing slash so "/drivers/" and "/drivers?x" match "/drivers". */
 export function normalisePath(path: string): string {

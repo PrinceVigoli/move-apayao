@@ -189,7 +189,7 @@ test("loadImpactDays: measured km per class and Manila day from trips, runs and 
     assert.ok(summary.factorSets.every((s) => typeof s.createdAt === "string" && Array.isArray(s.missing)));
 
     // Monthly bucketing follows the Manila date: 15:59:59Z on Jan 31 is January.
-    const report = await loadSustainabilityReport(range);
+    const report = await loadSustainabilityReport(range, { kind: "province" });
     const month = (m: string, cls: string) => report.monthly.find((r) => r.month === m && r.serviceClass === cls)!;
     assert.equal(month("2034-01", "ctrike").km, 5);
     assert.equal(month("2034-02", "ctrike").km, 5);

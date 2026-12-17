@@ -126,9 +126,41 @@ export function filenameFromDisposition(header: string | null | undefined, fallb
   return name && name !== "." && name !== ".." ? name : fallback
 }
 
-/** `move-apayao-<report>_<from>_to_<to>.<ext>`, the same name the server sends. */
-export function fallbackFilename(report: ReportKey, from: string, to: string, format: ReportFormat): string {
-  return `move-apayao-${report}_${from}_to_${to}.${FORMAT_EXTENSION[format]}`
+/** A town as the server writes it in a filename: lower case, words joined by "-". */
+export function municipalitySlug(municipality: string): string {
+  return municipality
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+}
+
+/**
+ * `move-apayao-<report>_<from>_to_<to>.<ext>`, the same name the server
+ * sends; a municipal admin's (Part 14) also names the town after the report.
+ */
+export function fallbackFilename(
+  report: ReportKey,
+  from: string,
+  to: string,
+  format: ReportFormat,
+  municipality?: string | null,
+): string {
+  const town = municipality ? `_${municipalitySlug(municipality)}` : ""
+  return `move-apayao-${report}${town}_${from}_to_${to}.${FORMAT_EXTENSION[format]}`
+}
+
+/**
+ * The scope line on the Reports page (Part 14). The server decides the
+ * scope from the account; this only says it: a municipal admin's reports
+ * cover their own municipality, everyone else's the whole province.
+ */
+export function reportScopeLine(user: { role?: string | null; municipality?: string | null } | null | undefined): string {
+  if (user?.role === "municipal_admin") {
+    // The server refuses a municipal admin with no town (403); never claim the province for one.
+    if (!user.municipality) return "Municipality: not set. Ask the MOVE Apayao office to set your municipality."
+    return `Municipality: ${user.municipality}. These reports cover only drivers registered in ${user.municipality}, and their trips, runs, ratings, incidents, feedback and vehicles.`
+  }
+  return "All municipalities of Apayao (province-wide)."
 }
 
 /**

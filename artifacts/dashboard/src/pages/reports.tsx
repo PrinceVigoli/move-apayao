@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react"
-import { FileDown, FileSpreadsheet, FileText, Loader2 } from "lucide-react"
+import { FileDown, FileSpreadsheet, FileText, Loader2, MapPinned } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
+import { useAuth } from "@/lib/auth-context"
 import { getAccessToken } from "@/lib/session"
 import { manilaToday } from "@/lib/shift-checks"
 import {
@@ -10,6 +11,7 @@ import {
   filenameFromDisposition,
   presetRange,
   reportErrorMessage,
+  reportScopeLine,
   reportUrl,
   validateReportRange,
   type RangePreset,
@@ -32,6 +34,7 @@ async function downloadReport(
   from: string,
   to: string,
   format: ReportFormat,
+  municipality: string | null,
 ): Promise<{ blob: Blob; filename: string }> {
   let response: Response
   try {
@@ -50,7 +53,7 @@ async function downloadReport(
   const blob = await response.blob()
   const filename = filenameFromDisposition(
     response.headers.get("Content-Disposition"),
-    fallbackFilename(report, from, to, format),
+    fallbackFilename(report, from, to, format, municipality),
   )
   return { blob, filename }
 }
@@ -68,6 +71,9 @@ function saveBlob(blob: Blob, filename: string) {
 
 export default function Reports() {
   const { toast } = useToast()
+  const { user } = useAuth()
+  // Part 14: the server scopes a municipal admin's reports to their town; the page only says so.
+  const municipality = user?.role === "municipal_admin" ? (user.municipality ?? null) : null
   const [preset, setPreset] = useState<RangePreset>("this-month")
   const [customFrom, setCustomFrom] = useState("")
   const [customTo, setCustomTo] = useState("")
@@ -88,7 +94,7 @@ export default function Reports() {
     }
     setBusy(`${report}:${format}`)
     try {
-      const { blob, filename } = await downloadReport(report, range.check.from, range.check.to, format)
+      const { blob, filename } = await downloadReport(report, range.check.from, range.check.to, format, municipality)
       saveBlob(blob, filename)
     } catch (err) {
       toast({
@@ -107,6 +113,10 @@ export default function Reports() {
         <h1 className="text-3xl font-bold tracking-tight">Reports</h1>
         <p className="text-muted-foreground mt-1">
           Download period reports as an Excel workbook or a printable PDF summary. Dates are Manila days.
+        </p>
+        <p className="mt-2 flex items-start gap-2 text-sm" data-testid="report-scope">
+          <MapPinned className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          <span>{reportScopeLine(user)}</span>
         </p>
       </div>
 

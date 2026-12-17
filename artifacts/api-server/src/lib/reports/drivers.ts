@@ -12,6 +12,7 @@ import {
   usersTable,
   walkUpTripsTable,
 } from "@workspace/db";
+import { driverIdScopeCondition, driverScopeCondition, vehicleScopeCondition, type AdminScope } from "../admin-scope";
 import type { Transaction } from "../driver-lock";
 import { MEASURED_DISTANCE_SOURCES } from "../earnings";
 import type { ManilaRange } from "../manila-time";
@@ -23,12 +24,14 @@ import {
   averageOf,
   capNote,
   capRows,
+  keepInScope,
   roundKm,
   roundMoney,
   roundRatio,
   topN,
   type KpiRow,
   type ReportColumn,
+  type ReportDatabase,
   type ReportDocument,
 } from "./common";
 
@@ -58,6 +61,8 @@ export interface DriverProfileSource {
   name: string | null;
   serviceClass: string;
   approvalStatus: string;
+  /** The profile's town (Part 14); the loader keeps only profiles in the admin's scope. */
+  municipality?: string | null;
 }
 
 export interface DriverTripAgg {
@@ -411,22 +416,31 @@ const runDriverProfile = alias(driverProfilesTable, "report_run_driver_profile")
 
 const num = (expr: SQL) => sql<number>`(${expr})::float8`.mapWith(Number);
 
-async function loadDriverSources(trx: Transaction, range: ManilaRange): Promise<DriverSources> {
+/**
+ * Part 14: every query below is filtered in SQL to the admin's scope (a
+ * driver registered in the town); the profile list is also filtered in
+ * memory (`keepInScope`) as a second check, so no other town's driver can
+ * become a row even if a source query were wrong.
+ */
+async function loadDriverSources(trx: Transaction, range: ManilaRange, scope: AdminScope): Promise<DriverSources> {
   const T = tripsTable;
   const tripInRange = and(gte(T.createdAt, range.start), lt(T.createdAt, range.endExclusive));
   const tripCompleted = sql`${T.status} = 'completed'`;
   const tripMeasured = sql`${tripCompleted} and ${T.travelledKm} is not null and ${T.travelledKmSource} in (${MEASURED_SQL})`;
   const driverCancel = sql`${T.status} = 'cancelled' and ${T.cancelledByRole} = 'driver'`;
 
-  const profiles = await trx
+  const profileRows = await trx
     .select({
       driverId: driverProfilesTable.userId,
       name: usersTable.fullName,
       serviceClass: driverProfilesTable.serviceClass,
       approvalStatus: driverProfilesTable.approvalStatus,
+      municipality: driverProfilesTable.municipality,
     })
     .from(driverProfilesTable)
-    .innerJoin(usersTable, eq(usersTable.id, driverProfilesTable.userId));
+    .innerJoin(usersTable, eq(usersTable.id, driverProfilesTable.userId))
+    .where(driverScopeCondition(scope, driverProfilesTable.municipality));
+  const profiles = keepInScope(profileRows, scope, (p) => p.municipality);
 
   const trips = await trx
     .select({
@@ -440,7 +454,7 @@ async function loadDriverSources(trx: Transaction, range: ManilaRange): Promise<
       fares: num(sql`coalesce(sum(${T.fareAmount}) filter (where ${tripCompleted}), 0)`),
     })
     .from(T)
-    .where(and(isNotNull(T.driverId), tripInRange))
+    .where(and(isNotNull(T.driverId), tripInRange, driverIdScopeCondition(scope, T.driverId)))
     .groupBy(T.driverId);
 
   const W = walkUpTripsTable;
@@ -455,7 +469,7 @@ async function loadDriverSources(trx: Transaction, range: ManilaRange): Promise<
       fares: num(sql`coalesce(sum(${W.fare}) filter (where ${walkUpCompleted}), 0)`),
     })
     .from(W)
-    .where(and(gte(W.startedAt, range.start), lt(W.startedAt, range.endExclusive)))
+    .where(and(gte(W.startedAt, range.start), lt(W.startedAt, range.endExclusive), driverIdScopeCondition(scope, W.driverId)))
     .groupBy(W.driverId);
 
   const run = fixedLoopRunsTable;
@@ -470,7 +484,7 @@ async function loadDriverSources(trx: Transaction, range: ManilaRange): Promise<
       ),
     })
     .from(run)
-    .where(and(isNotNull(run.driverId), runInRange))
+    .where(and(isNotNull(run.driverId), runInRange, driverIdScopeCondition(scope, run.driverId)))
     .groupBy(run.driverId);
 
   // Passengers' ratings of the driver, for trips booked in the period.
@@ -482,7 +496,7 @@ async function loadDriverSources(trx: Transaction, range: ManilaRange): Promise<
     })
     .from(tripRatingsTable)
     .innerJoin(T, eq(T.id, tripRatingsTable.tripId))
-    .where(and(eq(tripRatingsTable.raterId, T.passengerId), tripInRange))
+    .where(and(eq(tripRatingsTable.raterId, T.passengerId), tripInRange, driverIdScopeCondition(scope, tripRatingsTable.rateeId)))
     .groupBy(tripRatingsTable.rateeId);
 
   const RR = fixedLoopReservationRatingsTable;
@@ -495,20 +509,26 @@ async function loadDriverSources(trx: Transaction, range: ManilaRange): Promise<
     .from(RR)
     .innerJoin(fixedLoopReservationsTable, eq(fixedLoopReservationsTable.id, RR.reservationId))
     .innerJoin(run, eq(run.id, fixedLoopReservationsTable.runId))
-    .where(and(isNotNull(RR.driverId), runInRange))
+    .where(and(isNotNull(RR.driverId), runInRange, driverIdScopeCondition(scope, RR.driverId)))
     .groupBy(RR.driverId);
 
   return { profiles, trips, walkUps, runs, ratings: [...trikeRatings, ...ejeepRatings] };
 }
 
-async function loadVehicleSources(trx: Transaction, range: ManilaRange): Promise<VehicleSource[]> {
+/**
+ * Part 14 scope for vehicles: a fleet vehicle assigned to one of the town's
+ * drivers at some time in the period; trip, walk-up and run activity of the
+ * town's drivers; and the plates the town's drivers registered.
+ */
+async function loadVehicleSources(trx: Transaction, range: ManilaRange, scope: AdminScope): Promise<VehicleSource[]> {
   const T = tripsTable;
   const P = driverProfilesTable;
   const F = fleetVehiclesTable;
 
   const fleet = await trx
     .select({ plate: F.plateNumber, vehicleType: F.vehicleType, lastSeenAt: F.lastLocationAt, listed: F.isActive })
-    .from(F);
+    .from(F)
+    .where(vehicleScopeCondition(scope, F.id, { from: range.start, to: range.endExclusive }));
 
   const tripPlate = sql<string | null>`coalesce(${F.plateNumber}, ${P.plateNumber})`;
   const tripActivity = await trx
@@ -521,7 +541,14 @@ async function loadVehicleSources(trx: Transaction, range: ManilaRange): Promise
     .from(T)
     .leftJoin(F, eq(F.id, T.vehicleId))
     .leftJoin(P, eq(P.userId, T.driverId))
-    .where(and(eq(T.status, "completed"), gte(T.createdAt, range.start), lt(T.createdAt, range.endExclusive)))
+    .where(
+      and(
+        eq(T.status, "completed"),
+        gte(T.createdAt, range.start),
+        lt(T.createdAt, range.endExclusive),
+        driverIdScopeCondition(scope, T.driverId),
+      ),
+    )
     .groupBy(tripPlate);
 
   const W = walkUpTripsTable;
@@ -536,7 +563,14 @@ async function loadVehicleSources(trx: Transaction, range: ManilaRange): Promise
     })
     .from(W)
     .leftJoin(P, eq(P.userId, W.driverId))
-    .where(and(eq(W.status, "completed"), gte(W.startedAt, range.start), lt(W.startedAt, range.endExclusive)))
+    .where(
+      and(
+        eq(W.status, "completed"),
+        gte(W.startedAt, range.start),
+        lt(W.startedAt, range.endExclusive),
+        driverIdScopeCondition(scope, W.driverId),
+      ),
+    )
     .groupBy(P.plateNumber);
 
   const run = fixedLoopRunsTable;
@@ -551,14 +585,21 @@ async function loadVehicleSources(trx: Transaction, range: ManilaRange): Promise
     })
     .from(run)
     .leftJoin(runDriverProfile, eq(runDriverProfile.userId, run.driverId))
-    .where(and(eq(run.status, "completed"), gte(run.serviceDate, range.startDate), lte(run.serviceDate, range.endDate)))
+    .where(
+      and(
+        eq(run.status, "completed"),
+        gte(run.serviceDate, range.startDate),
+        lte(run.serviceDate, range.endDate),
+        driverIdScopeCondition(scope, run.driverId),
+      ),
+    )
     .groupBy(runDriverProfile.plateNumber);
 
   // Drivers' registered plates: only their last position (the driver's phone).
   const registered = await trx
     .select({ plate: P.plateNumber, vehicleType: P.vehicleType, lastSeenAt: P.lastLocationAt })
     .from(P)
-    .where(isNotNull(P.plateNumber));
+    .where(and(isNotNull(P.plateNumber), driverScopeCondition(scope, P.municipality)));
 
   return [
     ...fleet.map((f) => ({ ...f, completed: 0, km: 0 })),
@@ -567,10 +608,18 @@ async function loadVehicleSources(trx: Transaction, range: ManilaRange): Promise
   ];
 }
 
-export async function loadDriversReport(range: ManilaRange): Promise<DriversReportData> {
-  return db.transaction(async (trx) => {
-    const drivers = buildDriverRows(await loadDriverSources(trx, range));
-    const vehicles = buildVehicleRows(await loadVehicleSources(trx, range));
+/** Part 14: what a municipal admin's drivers report covers. */
+export const DRIVERS_SCOPE_NOTE =
+  "Only drivers registered in this municipality, their work and ratings, and the vehicles they drove, registered or were assigned in the period.";
+
+export async function loadDriversReport(
+  range: ManilaRange,
+  scope: AdminScope,
+  database: ReportDatabase = db,
+): Promise<DriversReportData> {
+  return database.transaction(async (trx) => {
+    const drivers = buildDriverRows(await loadDriverSources(trx, range, scope));
+    const vehicles = buildVehicleRows(await loadVehicleSources(trx, range, scope));
     return {
       period: { from: range.startDate, to: range.endDate },
       drivers,

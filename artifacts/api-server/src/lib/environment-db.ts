@@ -8,6 +8,7 @@ import {
   usersTable,
   walkUpTripsTable,
 } from "@workspace/db";
+import { driverIdScopeCondition, type AdminScope } from "./admin-scope";
 import type { Transaction } from "./driver-lock";
 import {
   ESTIMATED_LABEL,
@@ -30,6 +31,9 @@ import type { ServiceClass } from "./service-class";
 
 type Reader = Transaction | typeof db;
 
+/** The default for the province-wide callers (the impact card, `/admin/environment`). */
+const PROVINCE_SCOPE: AdminScope = { kind: "province" };
+
 /** All factor sets, oldest first (the table is small: one row per change). */
 export async function loadFactorSets(reader: Reader): Promise<FactorSet[]> {
   const rows = await reader
@@ -50,7 +54,11 @@ export async function loadFactorSets(reader: Reader): Promise<FactorSet[]> {
  * No factor set can apply without a class, so they add no km; they are
  * counted here so the summary never under-reports silently (review M3).
  */
-export async function loadNoClassCount(reader: Reader, range: Pick<ManilaRange, "start" | "endExclusive">): Promise<number> {
+export async function loadNoClassCount(
+  reader: Reader,
+  range: Pick<ManilaRange, "start" | "endExclusive">,
+  scope: AdminScope = PROVINCE_SCOPE,
+): Promise<number> {
   const [row] = await reader
     .select({ count: sql<number>`count(*)::int` })
     .from(tripsTable)
@@ -60,18 +68,25 @@ export async function loadNoClassCount(reader: Reader, range: Pick<ManilaRange, 
         isNull(tripsTable.vehicleClass),
         gte(tripsTable.completedAt, range.start),
         lt(tripsTable.completedAt, range.endExclusive),
+        driverIdScopeCondition(scope, tripsTable.driverId),
       ),
     );
   return row?.count ?? 0;
 }
 
-/** Everything the summary and the report read, in one repeatable-read, read-only transaction (rule 19). */
-export async function loadImpactInputs(range: ManilaRange): Promise<ImpactInputs> {
-  return db.transaction(
+/**
+ * Everything the summary and the report read, in one repeatable-read,
+ * read-only transaction (rule 19). `scope` (Part 14, Task 35) narrows the km
+ * to items driven by a town's drivers; the dashboard's impact card and
+ * `/admin/environment` stay province-wide and pass the province. The factor
+ * sets are configuration, the same for every scope.
+ */
+export async function loadImpactInputs(range: ManilaRange, scope: AdminScope, database: typeof db = db): Promise<ImpactInputs> {
+  return database.transaction(
     async (trx) => ({
       sets: await loadFactorSets(trx),
-      days: await loadImpactDays(trx, range),
-      noClassCount: await loadNoClassCount(trx, range),
+      days: await loadImpactDays(trx, range, scope),
+      noClassCount: await loadNoClassCount(trx, range, scope),
     }),
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
@@ -97,9 +112,15 @@ const MEASURED_SQL = sql.join(
  * (`distance_km`, measured) and completed walk-ups (`distance_m`). Each item
  * is dated by when it finished. An item counts as measured when its stored
  * distance is present and its source is one of MEASURED_DISTANCE_SOURCES;
- * otherwise it is counted as unmeasured and adds no km.
+ * otherwise it is counted as unmeasured and adds no km. `scope` (Part 14)
+ * keeps only items whose driver is registered in a town; the default is the
+ * province.
  */
-export async function loadImpactDays(reader: Reader, range: Pick<ManilaRange, "start" | "endExclusive">): Promise<ImpactDay[]> {
+export async function loadImpactDays(
+  reader: Reader,
+  range: Pick<ManilaRange, "start" | "endExclusive">,
+  scope: AdminScope = PROVINCE_SCOPE,
+): Promise<ImpactDay[]> {
   const tripDay = manilaDaySql(tripsTable.completedAt);
   const tripMeasured = sql`${tripsTable.travelledKm} is not null and ${tripsTable.travelledKmSource} in (${MEASURED_SQL})`;
   const tripRows = await reader
@@ -117,6 +138,7 @@ export async function loadImpactDays(reader: Reader, range: Pick<ManilaRange, "s
         inArray(tripsTable.vehicleClass, ["ctrike", "etrike"]),
         gte(tripsTable.completedAt, range.start),
         lt(tripsTable.completedAt, range.endExclusive),
+        driverIdScopeCondition(scope, tripsTable.driverId),
       ),
     )
     .groupBy(tripDay, tripsTable.vehicleClass);
@@ -136,6 +158,7 @@ export async function loadImpactDays(reader: Reader, range: Pick<ManilaRange, "s
         eq(fixedLoopRunsTable.status, "completed"),
         gte(fixedLoopRunsTable.endedAt, range.start),
         lt(fixedLoopRunsTable.endedAt, range.endExclusive),
+        driverIdScopeCondition(scope, fixedLoopRunsTable.driverId),
       ),
     )
     .groupBy(runDay);
@@ -156,6 +179,7 @@ export async function loadImpactDays(reader: Reader, range: Pick<ManilaRange, "s
         eq(walkUpTripsTable.status, "completed"),
         gte(walkUpTripsTable.endedAt, range.start),
         lt(walkUpTripsTable.endedAt, range.endExclusive),
+        driverIdScopeCondition(scope, walkUpTripsTable.driverId),
       ),
     )
     .groupBy(walkUpDay, walkUpTripsTable.serviceClass);
@@ -209,7 +233,8 @@ export function buildImpactSummary(
 
 /** The dashboard impact card's data, read in one repeatable-read, read-only transaction (rule 19). */
 export async function loadImpactSummary(range: ManilaRange): Promise<ImpactSummary> {
-  return buildImpactSummary(range, await loadImpactInputs(range));
+  // The impact card and /admin/environment are provincial-only (Part 14).
+  return buildImpactSummary(range, await loadImpactInputs(range, PROVINCE_SCOPE));
 }
 
 export interface FactorSetView {

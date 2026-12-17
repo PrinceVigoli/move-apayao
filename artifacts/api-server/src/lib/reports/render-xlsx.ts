@@ -2,8 +2,8 @@ import type { Writable } from "node:stream";
 import ExcelJS from "exceljs";
 import {
   generatedLine,
+  headerLines,
   manilaWallClock,
-  periodLine,
   type CellType,
   type KpiTable,
   type ReportColumn,
@@ -107,7 +107,8 @@ function writeSummary(wb: ExcelJS.stream.xlsx.WorkbookWriter, doc: ReportDocumen
   const title = ws.addRow([`MOVE Apayao — ${doc.title}`]);
   title.font = { bold: true, size: 14 };
   title.commit();
-  ws.addRow([periodLine(doc.period)]).commit();
+  // "Municipality: <name>" (a municipal admin's report, Part 14), then the period.
+  for (const line of headerLines(doc)) ws.addRow([line]).commit();
   ws.addRow([generatedLine(meta.generatedAt, meta.generatedBy)]).commit();
   ws.addRow([]).commit();
   for (const note of doc.notes) {

@@ -42,17 +42,28 @@ const doc: ReportDocument = {
   tops: [],
 };
 
-async function render(): Promise<ExcelJS.Workbook> {
+async function render(document: ReportDocument = doc): Promise<ExcelJS.Workbook> {
   const out = new PassThrough();
   const chunks: Buffer[] = [];
   out.on("data", (c: Buffer) => chunks.push(c));
   const done = new Promise((resolve) => out.on("end", resolve));
-  await writeReportXlsx(doc, { generatedAt: new Date("2027-03-10T16:30:00Z"), generatedBy: "Office Admin" }, out);
+  await writeReportXlsx(document, { generatedAt: new Date("2027-03-10T16:30:00Z"), generatedBy: "Office Admin" }, out);
   await done;
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(Buffer.concat(chunks) as unknown as ArrayBuffer);
   return wb;
 }
+
+test("Summary of a municipal admin's report: 'Municipality: <name>' right under the title (Part 14)", async () => {
+  const ws = (await render({ ...doc, municipality: "Santa Marcela" })).getWorksheet("Summary")!;
+  assert.equal(ws.getCell("A1").value, "MOVE Apayao — Trips and ridership");
+  assert.equal(ws.getCell("A2").value, "Municipality: Santa Marcela");
+  assert.match(String(ws.getCell("A3").value), /2027-03-01 to 2027-03-07/);
+  assert.equal(ws.getCell("A4").value, "Generated 2027-03-11 00:30 (Asia/Manila) by Office Admin");
+  // A province-wide report (null) keeps the Part 9 layout: no municipality line.
+  const province = (await render({ ...doc, municipality: null })).getWorksheet("Summary")!;
+  assert.match(String(province.getCell("A2").value), /^Period: /);
+});
 
 test("writeReportXlsx: a Summary sheet first, then the detail sheets", async () => {
   const wb = await render();

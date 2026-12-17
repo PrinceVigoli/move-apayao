@@ -87,7 +87,8 @@ function ProtectedApp() {
 
   // Part 14: a municipal admin may open only the pages backed by the routes
   // the server allows that role (Drivers, driver detail, Shift checks and,
-  // since Task 45, SOS alerts and one SOS). Any other
+  // since Task 45, SOS alerts and one SOS; since Task 35, Reports, scoped to
+  // their town by the server). Any other
   // page is never mounted, so it can't fire 403s; the guard shows "Not
   // available for your role" instead.
   if (user?.role === 'municipal_admin') {
@@ -100,6 +101,7 @@ function ProtectedApp() {
             <Route path="/shift-checks" component={ShiftChecks} />
             <Route path="/sos" component={SosAlerts} />
             <Route path="/sos/:id" component={SosDetail} />
+            <Route path="/reports" component={Reports} />
             <Route component={NotAvailable} />
           </Switch>
         ) : (

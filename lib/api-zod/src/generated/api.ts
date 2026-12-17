@@ -2987,11 +2987,23 @@ export const GetEnvironmentalImpactSummaryResponse = zod.object({
  * 50,000 rows; the Summary always counts every row and says when a sheet
  * was cut. Passengers appear only as the first 8 characters of their
  * account id. Every download is written to the audit log
- * (`report.downloaded`). Limited to 10 downloads a minute per admin.
- * `format=xlsx` is the full workbook; `format=pdf` is a printable A4
- * portrait summary (title, period, key figures and up to two top-10
- * tables, page numbers in the footer, no detail rows).
- * @summary Download a report for a period as a file (admin only)
+ * (`report.downloaded`, metadata `{ report, from, to, format,
+ * municipality }`, municipality null for the province). Limited to 10
+ * downloads a minute per admin. `format=xlsx` is the full workbook;
+ * `format=pdf` is a printable A4 portrait summary (title, period, key
+ * figures and up to two top-10 tables, page numbers in the footer, no
+ * detail rows).
+ *
+ * Part 14: open to admins and superadmins (the whole province) and to a
+ * municipal admin, whose reports are filtered on the server to their own
+ * municipality; no parameter changes the scope. A municipal admin's
+ * report holds only the trips, walk-ups, runs, reservations, ratings,
+ * incidents and app feedback linked to drivers registered in their town,
+ * the tracker alerts of vehicles assigned to those drivers, and only
+ * their km in `sustainability`. It shows "Municipality: <name>" under the
+ * title, and the filename names the town:
+ * move-apayao-<report>_<town>_<from>_to_<to>.<format> (e.g. `santa-marcela`).
+ * @summary Download a report for a period as a file (provincial or municipal admin)
  */
 export const DownloadAdminReportParams = zod.object({
   "report": zod.enum(['trips', 'drivers', 'ejeep-runs', 'safety', 'sustainability'])

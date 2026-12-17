@@ -11,6 +11,7 @@ import {
   tripsTable,
   usersTable,
 } from "@workspace/db";
+import { driverIdScopeCondition, vehicleScopeCondition, type AdminScope } from "../admin-scope";
 import type { Transaction } from "../driver-lock";
 import type { ManilaRange } from "../manila-time";
 import {
@@ -26,6 +27,7 @@ import {
   type CappedSource,
   type KpiTable,
   type ReportColumn,
+  type ReportDatabase,
   type ReportDocument,
 } from "./common";
 import { TRIP_SERVICE_LABELS, trikeService } from "./trips";
@@ -546,7 +548,24 @@ const resolver = alias(usersTable, "report_resolver");
 const rater = alias(usersTable, "report_rater");
 const ratee = alias(usersTable, "report_ratee");
 
-function incidentSource(trx: Transaction, range: ManilaRange): CappedSource<IncidentReportRow> {
+/**
+ * Part 14: an incident belongs to a town when it was reported by one of the
+ * town's drivers, or is on a trike trip or e-jeep run driven by one. A
+ * passenger's incident with no trip or run is in no town's report.
+ */
+export function incidentScopeCondition(scope: AdminScope): SQL | undefined {
+  const I = incidentReportsTable;
+  return or(
+    driverIdScopeCondition(scope, I.reporterId),
+    driverIdScopeCondition(scope, sql`(select scope_t.driver_id from trips scope_t where scope_t.id = ${I.tripId})`),
+    driverIdScopeCondition(
+      scope,
+      sql`(select scope_r.driver_id from fixed_loop_runs scope_r where scope_r.id = ${I.fixedLoopRunId})`,
+    ),
+  );
+}
+
+function incidentSource(trx: Transaction, range: ManilaRange, scope: AdminScope): CappedSource<IncidentReportRow> {
   const I = incidentReportsTable;
   const query = (extra?: SQL) =>
     trx
@@ -578,7 +597,7 @@ function incidentSource(trx: Transaction, range: ManilaRange): CappedSource<Inci
       .leftJoin(reporter, eq(reporter.id, I.reporterId))
       .leftJoin(acknowledger, eq(acknowledger.id, I.acknowledgedBy))
       .leftJoin(resolver, eq(resolver.id, I.resolvedBy))
-      .where(and(gte(I.createdAt, range.start), lt(I.createdAt, range.endExclusive), extra));
+      .where(and(gte(I.createdAt, range.start), lt(I.createdAt, range.endExclusive), incidentScopeCondition(scope), extra));
   return {
     first: async (limit) => (await query().orderBy(asc(I.createdAt), asc(I.id)).limit(limit)).map(incidentRow),
     after: async (afterId, limit) => (await query(gt(I.id, afterId)).orderBy(asc(I.id)).limit(limit)).map(incidentRow),
@@ -587,7 +606,7 @@ function incidentSource(trx: Transaction, range: ManilaRange): CappedSource<Inci
 
 const hasComment = (column: SQLWrapper) => sql`nullif(btrim(${column}), '') is not null`;
 
-function trikeRatingSource(trx: Transaction, range: ManilaRange): CappedSource<RatingReportRow> {
+function trikeRatingSource(trx: Transaction, range: ManilaRange, scope: AdminScope): CappedSource<RatingReportRow> {
   const R = tripRatingsTable;
   const T = tripsTable;
   const query = (extra?: SQL) =>
@@ -616,6 +635,8 @@ function trikeRatingSource(trx: Transaction, range: ManilaRange): CappedSource<R
           gte(R.createdAt, range.start),
           lt(R.createdAt, range.endExclusive),
           or(lte(R.rating, LOW_RATING_MAX), hasComment(R.comment)),
+          // Part 14: ratings either way on a trip driven by one of the town's drivers.
+          driverIdScopeCondition(scope, T.driverId),
           extra,
         ),
       );
@@ -643,7 +664,7 @@ function trikeRatingSource(trx: Transaction, range: ManilaRange): CappedSource<R
   };
 }
 
-function ejeepRatingSource(trx: Transaction, range: ManilaRange): CappedSource<RatingReportRow> {
+function ejeepRatingSource(trx: Transaction, range: ManilaRange, scope: AdminScope): CappedSource<RatingReportRow> {
   const R = fixedLoopReservationRatingsTable;
   const query = (extra?: SQL) =>
     trx
@@ -664,6 +685,8 @@ function ejeepRatingSource(trx: Transaction, range: ManilaRange): CappedSource<R
           gte(R.createdAt, range.start),
           lt(R.createdAt, range.endExclusive),
           or(lte(R.rating, LOW_RATING_MAX), hasComment(R.comment)),
+          // Part 14: the rated driver is registered in the town.
+          driverIdScopeCondition(scope, R.driverId),
           extra,
         ),
       );
@@ -690,7 +713,7 @@ function ejeepRatingSource(trx: Transaction, range: ManilaRange): CappedSource<R
   };
 }
 
-function feedbackSource(trx: Transaction, range: ManilaRange): CappedSource<FeedbackReportRow> {
+function feedbackSource(trx: Transaction, range: ManilaRange, scope: AdminScope): CappedSource<FeedbackReportRow> {
   const F = appFeedbackTable;
   const query = (extra?: SQL) =>
     trx
@@ -708,14 +731,22 @@ function feedbackSource(trx: Transaction, range: ManilaRange): CappedSource<Feed
       })
       .from(F)
       .leftJoin(reporter, eq(reporter.id, F.reporterId))
-      .where(and(gte(F.createdAt, range.start), lt(F.createdAt, range.endExclusive), extra));
+      .where(
+        and(
+          gte(F.createdAt, range.start),
+          lt(F.createdAt, range.endExclusive),
+          // Part 14: feedback sent by one of the town's drivers (passengers' feedback is in no town's report).
+          driverIdScopeCondition(scope, F.reporterId),
+          extra,
+        ),
+      );
   return {
     first: async (limit) => (await query().orderBy(asc(F.createdAt), asc(F.id)).limit(limit)).map(feedbackRow),
     after: async (afterId, limit) => (await query(gt(F.id, afterId)).orderBy(asc(F.id)).limit(limit)).map(feedbackRow),
   };
 }
 
-function alertSource(trx: Transaction, range: ManilaRange, now: Date): CappedSource<AlertReportRow> {
+function alertSource(trx: Transaction, range: ManilaRange, now: Date, scope: AdminScope): CappedSource<AlertReportRow> {
   const A = trackerAlertsTable;
   const query = (extra?: SQL) =>
     trx
@@ -732,7 +763,15 @@ function alertSource(trx: Transaction, range: ManilaRange, now: Date): CappedSou
       .leftJoin(fleetVehiclesTable, eq(fleetVehiclesTable.id, A.vehicleId))
       .leftJoin(acknowledger, eq(acknowledger.id, A.acknowledgedBy))
       // Overlaps the period: started before its end, not ended before its start.
-      .where(and(lt(A.startedAt, range.endExclusive), or(isNull(A.endedAt), gte(A.endedAt, range.start)), extra));
+      .where(
+        and(
+          lt(A.startedAt, range.endExclusive),
+          or(isNull(A.endedAt), gte(A.endedAt, range.start)),
+          // Part 14: the vehicle was assigned to one of the town's drivers while the alert ran.
+          vehicleScopeCondition(scope, A.vehicleId, { from: A.startedAt, to: A.endedAt }),
+          extra,
+        ),
+      );
   const toRow = (r: AlertSource) => alertRow(r, now);
   return {
     first: async (limit) => (await query().orderBy(asc(A.startedAt), asc(A.id)).limit(limit)).map(toRow),
@@ -740,14 +779,24 @@ function alertSource(trx: Transaction, range: ManilaRange, now: Date): CappedSou
   };
 }
 
-export async function loadSafetyReport(range: ManilaRange, now: Date = new Date()): Promise<SafetyReportData> {
-  return db.transaction(async (trx) => {
+/** Part 14: what a municipal admin's safety report covers. */
+export const SAFETY_SCOPE_NOTE =
+  "Only incidents reported by, or on a trip or e-jeep run of, a driver registered in this municipality; ratings on their trips and runs; app feedback they sent; and tracker alerts of vehicles assigned to them while the alert ran.";
+
+/** `scope` filters every query in SQL (Part 14). */
+export async function loadSafetyReport(
+  range: ManilaRange,
+  now: Date,
+  scope: AdminScope,
+  database: ReportDatabase = db,
+): Promise<SafetyReportData> {
+  return database.transaction(async (trx) => {
     const summary = createSafetySummary();
-    const incidents = await loadCapped(incidentSource(trx, range), summary.addIncident);
-    const trikeRatings = await loadCapped(trikeRatingSource(trx, range), summary.addRating);
-    const ejeepRatings = await loadCapped(ejeepRatingSource(trx, range), summary.addRating);
-    const feedback = await loadCapped(feedbackSource(trx, range), summary.addFeedback);
-    const alerts = await loadCapped(alertSource(trx, range, now), summary.addAlert);
+    const incidents = await loadCapped(incidentSource(trx, range, scope), summary.addIncident);
+    const trikeRatings = await loadCapped(trikeRatingSource(trx, range, scope), summary.addRating);
+    const ejeepRatings = await loadCapped(ejeepRatingSource(trx, range, scope), summary.addRating);
+    const feedback = await loadCapped(feedbackSource(trx, range, scope), summary.addFeedback);
+    const alerts = await loadCapped(alertSource(trx, range, now, scope), summary.addAlert);
     const ratingTotal = trikeRatings.total + ejeepRatings.total;
     const ratingRows = [...trikeRatings.rows, ...ejeepRatings.rows]
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.reference.localeCompare(b.reference))

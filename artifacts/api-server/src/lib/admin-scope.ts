@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
-import { eq, sql, type SQL } from "drizzle-orm";
+import { eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { APAYAO_MUNICIPALITIES, type Municipality } from "@workspace/db";
 import { hasProvincialAdminAccess, type AuthenticatedRequest } from "../middlewares/auth";
@@ -49,6 +49,39 @@ export function driverScopeCondition(scope: AdminScope | null, column: AnyPgColu
   if (!scope) return sql`false`;
   if (scope.kind === "province") return undefined;
   return eq(column, scope.municipality);
+}
+
+/**
+ * SQL filter on a column holding a driver's user id (e.g. `trips.driver_id`):
+ * undefined (no filter) for the province, `false` for no scope, and for a
+ * town "this id is a driver profile registered in the town". A null id is
+ * never in a town's scope (`null in (...)` is not true), so rows with no
+ * driver are left out of a municipal view. Task 35 (scoped reports).
+ *
+ * The subquery uses its own alias, so it is safe in a query that already
+ * reads `driver_profiles`.
+ */
+export function driverIdScopeCondition(scope: AdminScope | null, driverId: SQLWrapper): SQL | undefined {
+  if (!scope) return sql`false`;
+  if (scope.kind === "province") return undefined;
+  return sql`${driverId} in (select scope_dp.user_id from driver_profiles scope_dp where scope_dp.municipality = ${scope.municipality})`;
+}
+
+/**
+ * SQL filter on a column holding a fleet vehicle id: for a town, the vehicle
+ * was assigned (vehicle_driver_assignments) to a driver registered in the
+ * town at some time in `[from, to]`; a null `to` means "still open". The
+ * province gets no filter, no scope gets `false`. Task 35 (tracker alerts and
+ * the vehicle list in scoped reports).
+ */
+export function vehicleScopeCondition(
+  scope: AdminScope | null,
+  vehicleId: SQLWrapper,
+  during: { from: SQLWrapper | Date; to: SQLWrapper | Date },
+): SQL | undefined {
+  if (!scope) return sql`false`;
+  if (scope.kind === "province") return undefined;
+  return sql`exists (select 1 from vehicle_driver_assignments scope_vda join driver_profiles scope_dp on scope_dp.user_id = scope_vda.driver_id where scope_vda.vehicle_id = ${vehicleId} and scope_dp.municipality = ${scope.municipality} and scope_vda.assigned_at < coalesce(${during.to}, 'infinity'::timestamptz) and (scope_vda.unassigned_at is null or scope_vda.unassigned_at >= ${during.from}))`;
 }
 
 /** The scope as written to audit metadata (`metadata.scope`). */

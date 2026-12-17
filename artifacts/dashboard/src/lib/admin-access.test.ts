@@ -38,8 +38,8 @@ test("a deep link survives sign-in; only same-dashboard paths are followed", () 
 
 const ALL_PATHS = [...PROVINCIAL_PATHS, GIS_PATH]
 
-test("municipal admin nav is Drivers, Shift checks and SOS: no fleet map, no reports yet", () => {
-  assert.deepEqual(navPathsFor("municipal_admin"), ["/drivers", "/shift-checks", "/sos"])
+test("municipal admin nav is Drivers, Shift checks, SOS and Reports (Task 35): no fleet map", () => {
+  assert.deepEqual(navPathsFor("municipal_admin"), ["/drivers", "/shift-checks", "/sos", "/reports"])
   assert.ok(!navPathsFor("municipal_admin").includes("/fleet"))
 })
 
@@ -75,11 +75,11 @@ test("shift checks sits right after Drivers in the provincial nav", () => {
   assert.ok(!navPathsFor("developer").includes("/shift-checks"))
 })
 
-test("allow matrix: municipal admin may open only Drivers, Shift checks, SOS and their details", () => {
+test("allow matrix: municipal admin may open only Drivers, Shift checks, SOS, Reports and their details", () => {
   for (const path of ALL_PATHS) {
     assert.equal(
       canOpenPath("municipal_admin", path),
-      path === "/drivers" || path === "/shift-checks" || path === "/sos",
+      path === "/drivers" || path === "/shift-checks" || path === "/sos" || path === "/reports",
       path,
     )
   }
@@ -92,7 +92,10 @@ test("allow matrix: municipal admin may open only Drivers, Shift checks, SOS and
   assert.equal(canOpenPath("municipal_admin", "/drivers?tab=applications"), true)
   assert.equal(canOpenPath("municipal_admin", "/drivers/abc/trips"), false)
   assert.equal(canOpenPath("municipal_admin", "/terminals"), false)
-  assert.equal(canOpenPath("municipal_admin", "/reports"), false)
+  assert.equal(canOpenPath("municipal_admin", "/reports"), true)
+  assert.equal(canOpenPath("municipal_admin", "/reports/trips"), false)
+  assert.equal(canOpenPath("municipal_admin", "/analytics"), false)
+  assert.equal(canOpenPath("municipal_admin", "/environment"), false)
   assert.equal(canOpenPath("municipal_admin", "/no-such-page"), false)
 })
 
@@ -169,7 +172,7 @@ test("nav: Driver wellness appears right after Shift checks only with access", (
   for (const role of ["municipal_admin", "developer"]) {
     assert.ok(!navPathsFor(role, { canViewWellness: true }).includes(WELLNESS_PATH), role)
   }
-  assert.deepEqual(navPathsFor("municipal_admin", { canViewWellness: true }), ["/drivers", "/shift-checks", "/sos"])
+  assert.deepEqual(navPathsFor("municipal_admin", { canViewWellness: true }), ["/drivers", "/shift-checks", "/sos", "/reports"])
   assert.deepEqual(navPathsFor("developer", { canViewWellness: true }), [GIS_PATH])
   // Every nav entry is also openable with the same options.
   for (const [role, canViewWellness] of [["admin", true], ["admin", false], ["superadmin", false]] as const) {

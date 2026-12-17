@@ -169,7 +169,7 @@ test("account deletion keeps driver_profiles.municipality and rejects staff acco
 /**
  * The only routes a municipal admin may reach. Everything else stays
  * provincial (requireRole("admin")), so a new requireAdminScope() route must
- * be added here deliberately. Reports (Task 35) will extend this list.
+ * be added here deliberately.
  */
 const MUNICIPAL_ROUTES = [
   "GET /admin/drivers/applications",
@@ -187,6 +187,8 @@ const MUNICIPAL_ROUTES = [
   // Part 18: viewing their own town's driver's earnings / work summary.
   "GET /admin/drivers/:id/earnings",
   "GET /admin/drivers/:id/work-summary",
+  // Part 14 / Task 35: the five reports, filtered in SQL to their own town.
+  "GET /admin/reports/:report",
 ];
 
 type Layer = {

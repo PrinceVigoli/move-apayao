@@ -1,18 +1,26 @@
+import type { AdminScope } from "../admin-scope";
 import type { ManilaRange } from "../manila-time";
-import type { ReportDocument } from "./common";
-import { DRIVERS_REPORT, driversDocument, loadDriversReport } from "./drivers";
-import { EJEEP_RUNS_REPORT, ejeepRunsDocument, loadEjeepRunsReport } from "./ejeep-runs";
-import { SAFETY_REPORT, loadSafetyReport, safetyDocument } from "./safety";
-import { SUSTAINABILITY_REPORT, loadSustainabilityReport, sustainabilityDocument } from "./sustainability";
-import { TRIPS_REPORT, loadTripsReport, tripsDocument } from "./trips";
+import type { ReportDatabase, ReportDocument } from "./common";
+import { DRIVERS_REPORT, DRIVERS_SCOPE_NOTE, driversDocument, loadDriversReport } from "./drivers";
+import { EJEEP_RUNS_REPORT, EJEEP_RUNS_SCOPE_NOTE, ejeepRunsDocument, loadEjeepRunsReport } from "./ejeep-runs";
+import { SAFETY_REPORT, SAFETY_SCOPE_NOTE, loadSafetyReport, safetyDocument } from "./safety";
+import {
+  SUSTAINABILITY_REPORT,
+  SUSTAINABILITY_SCOPE_NOTE,
+  loadSustainabilityReport,
+  sustainabilityDocument,
+} from "./sustainability";
+import { TRIPS_REPORT, TRIPS_SCOPE_NOTE, loadTripsReport, tripsDocument } from "./trips";
 
 /**
  * The downloadable admin reports (Part 9, plus Part 12's sustainability
  * report). Each loads its data in one read-only snapshot and maps it to the
  * format-independent ReportDocument the writers render.
  *
- * Task 35 adds municipality scoping: the loaders take the range today and
- * will take a scope next to it.
+ * Part 14 (Task 35): every loader takes the admin's scope and filters its
+ * queries in SQL. A municipal admin's document names the town
+ * (`municipality`, "Municipality: <name>" under the title) and starts its
+ * notes with what the town's report covers (`scopeNote`).
  */
 
 export const REPORT_KEYS = ["trips", "drivers", "ejeep-runs", "safety", "sustainability"] as const;
@@ -21,18 +29,45 @@ export type ReportKey = (typeof REPORT_KEYS)[number];
 export interface ReportDefinition {
   key: ReportKey;
   title: string;
-  load(range: ManilaRange, now: Date): Promise<ReportDocument>;
+  /** What a municipal admin's copy of the report covers (shown first in its notes). */
+  scopeNote: string;
+  /** `database` is for tests; the route always uses the app's db. */
+  load(range: ManilaRange, now: Date, scope: AdminScope, database?: ReportDatabase): Promise<ReportDocument>;
+}
+
+/** Marks a document with its scope: a town's report names the town and says what it covers. */
+export function scopedDocument(doc: ReportDocument, scope: AdminScope, scopeNote: string): ReportDocument {
+  if (scope.kind === "province") return { ...doc, municipality: null };
+  return { ...doc, municipality: scope.municipality, notes: [scopeNote, ...doc.notes] };
+}
+
+type Build = (range: ManilaRange, now: Date, scope: AdminScope, database?: ReportDatabase) => Promise<ReportDocument>;
+
+function define(report: { key: ReportKey; title: string }, scopeNote: string, build: Build): ReportDefinition {
+  return {
+    key: report.key,
+    title: report.title,
+    scopeNote,
+    load: async (range, now, scope, database) => scopedDocument(await build(range, now, scope, database), scope, scopeNote),
+  };
 }
 
 export const REPORTS: Record<ReportKey, ReportDefinition> = {
-  trips: { ...TRIPS_REPORT, load: async (range) => tripsDocument(await loadTripsReport(range)) },
-  drivers: { ...DRIVERS_REPORT, load: async (range) => driversDocument(await loadDriversReport(range)) },
-  "ejeep-runs": { ...EJEEP_RUNS_REPORT, load: async (range) => ejeepRunsDocument(await loadEjeepRunsReport(range)) },
-  safety: { ...SAFETY_REPORT, load: async (range, now) => safetyDocument(await loadSafetyReport(range, now)) },
-  sustainability: {
-    ...SUSTAINABILITY_REPORT,
-    load: async (range) => sustainabilityDocument(await loadSustainabilityReport(range)),
-  },
+  trips: define(TRIPS_REPORT, TRIPS_SCOPE_NOTE, async (range, _now, scope, database) =>
+    tripsDocument(await loadTripsReport(range, scope, database)),
+  ),
+  drivers: define(DRIVERS_REPORT, DRIVERS_SCOPE_NOTE, async (range, _now, scope, database) =>
+    driversDocument(await loadDriversReport(range, scope, database)),
+  ),
+  "ejeep-runs": define(EJEEP_RUNS_REPORT, EJEEP_RUNS_SCOPE_NOTE, async (range, _now, scope, database) =>
+    ejeepRunsDocument(await loadEjeepRunsReport(range, scope, database)),
+  ),
+  safety: define(SAFETY_REPORT, SAFETY_SCOPE_NOTE, async (range, now, scope, database) =>
+    safetyDocument(await loadSafetyReport(range, now, scope, database)),
+  ),
+  sustainability: define(SUSTAINABILITY_REPORT, SUSTAINABILITY_SCOPE_NOTE, async (range, _now, scope, database) =>
+    sustainabilityDocument(await loadSustainabilityReport(range, scope, database)),
+  ),
 };
 
 export function reportDefinition(key: unknown): ReportDefinition | null {

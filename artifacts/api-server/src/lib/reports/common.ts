@@ -11,10 +11,24 @@
  * decimals. No phone, email or full passenger id is ever put in a document.
  */
 
+import type { db } from "@workspace/db";
 import { DELETED_TRIP_COORD_DECIMALS } from "../account-deletion-erase";
+import { canActOnDriver, type AdminScope } from "../admin-scope";
 import type { ServiceClass } from "../service-class";
 
 export const SERVICE_CLASS_LABELS: Record<ServiceClass, string> = { ejeep: "E-Jeep", ctrike: "C-Trike", etrike: "E-Trike" };
+
+/** The database a report loader reads: the app's `db`; tests pass a recording stand-in. */
+export type ReportDatabase = typeof db;
+
+/**
+ * Part 14, pure: the rows whose driver municipality is in `scope` (every row
+ * for the province; for a town only that town's, never a null one). The SQL
+ * filters already do this; loaders apply it again where rows carry the town.
+ */
+export function keepInScope<T>(rows: readonly T[], scope: AdminScope, municipalityOf: (row: T) => string | null | undefined): T[] {
+  return scope.kind === "province" ? [...rows] : rows.filter((row) => canActOnDriver(scope, municipalityOf(row)));
+}
 
 /** Rule 19 / A15: every report reads inside one read-only snapshot. */
 export const REPORT_SNAPSHOT = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
@@ -88,6 +102,12 @@ export interface ReportDocument {
   sheets: ReportSheet[];
   /** At most two, for the PDF. */
   tops: TopTable[];
+  /**
+   * Part 14 (Task 35): the town a municipal admin's report covers, shown as
+   * "Municipality: <name>" under the title. Absent or null for a
+   * province-wide report, which keeps the Part 9 layout.
+   */
+  municipality?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -171,6 +191,16 @@ export function formatManilaDateTime(instant: Date): string {
 /** `Generated <Manila time> by <admin name>` (Part 9). */
 export function generatedLine(generatedAt: Date, generatedBy: string): string {
   return `Generated ${formatManilaDateTime(generatedAt)} (Asia/Manila) by ${generatedBy}`;
+}
+
+/** Part 14: the scope line under the title of a municipal admin's report. */
+export function municipalityLine(municipality: string): string {
+  return `Municipality: ${municipality}`;
+}
+
+/** The lines under the title: the municipality (scoped reports only), then the period. */
+export function headerLines(doc: Pick<ReportDocument, "period" | "municipality">): string[] {
+  return [...(doc.municipality ? [municipalityLine(doc.municipality)] : []), periodLine(doc.period)];
 }
 
 /** The period line under the title. */

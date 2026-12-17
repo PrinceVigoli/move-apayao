@@ -8,6 +8,7 @@ import {
   fixedLoopServicesTable,
   usersTable,
 } from "@workspace/db";
+import { driverIdScopeCondition, type AdminScope } from "../admin-scope";
 import { measuredKm, passengersForReservations, type PlaceRow } from "../earnings";
 import { SEATED_CAPACITY, STANDING_CAPACITY } from "../fixed-loop-schedule";
 import type { ManilaRange } from "../manila-time";
@@ -20,6 +21,7 @@ import {
   roundRatio,
   topN,
   type ReportColumn,
+  type ReportDatabase,
   type ReportDocument,
 } from "./common";
 
@@ -279,10 +281,27 @@ export function ejeepRunsDocument(data: EjeepRunsReportData): ReportDocument {
 // ---------------------------------------------------------------------------
 // Database (one read-only snapshot, rule 19)
 
-export async function loadEjeepRunsReport(range: ManilaRange): Promise<EjeepRunsReportData> {
+/** Part 14: what a municipal admin's e-jeep runs report covers. */
+export const EJEEP_RUNS_SCOPE_NOTE =
+  "Only e-jeep runs driven by drivers registered in this municipality. Runs with no driver assigned are not included.";
+
+/**
+ * `scope` filters both queries in SQL (Part 14): a municipal admin's report
+ * holds only runs whose driver is registered in their town, and the places
+ * on those runs.
+ */
+export async function loadEjeepRunsReport(
+  range: ManilaRange,
+  scope: AdminScope,
+  database: ReportDatabase = db,
+): Promise<EjeepRunsReportData> {
   const run = fixedLoopRunsTable;
-  const inRange = and(gte(run.serviceDate, range.startDate), lte(run.serviceDate, range.endDate));
-  return db.transaction(async (trx) => {
+  const inRange = and(
+    gte(run.serviceDate, range.startDate),
+    lte(run.serviceDate, range.endDate),
+    driverIdScopeCondition(scope, run.driverId),
+  );
+  return database.transaction(async (trx) => {
     const runs = await trx
       .select({
         id: run.id,

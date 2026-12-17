@@ -133,7 +133,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   })
   const { user, signOut } = useAuth()
   // One tested matrix (lib/admin-access) decides the nav per role. A municipal
-  // admin sees only Drivers; Reports joins it when Task 20 lands.
+  // admin sees Drivers, Shift checks, SOS and Reports (scoped by the server).
   const allowedPaths = new Set(navPathsFor(user?.role, { canViewWellness: user?.canViewWellness }))
   const visibleNavItems = navItems.filter((item) => allowedPaths.has(item.href))
   const isMunicipal = user?.role === "municipal_admin"

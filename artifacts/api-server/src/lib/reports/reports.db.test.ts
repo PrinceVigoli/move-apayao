@@ -10,6 +10,7 @@ import test from "node:test";
  */
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 const skip = TEST_DATABASE_URL ? false : "TEST_DATABASE_URL is not set";
+const PROVINCE = { kind: "province" } as const;
 
 test("report loaders: KPIs match the rows, km are measured, passengers are masked", { skip }, async () => {
   process.env.DATABASE_URL = TEST_DATABASE_URL;
@@ -141,7 +142,7 @@ test("report loaders: KPIs match the rows, km are measured, passengers are maske
     cleanup.unshift(() => db.execute(sql`delete from fleet_vehicles where id = ${fleet!.id}`));
 
     // --- trips
-    const trips = await loadTripsReport(range);
+    const trips = await loadTripsReport(range, PROVINCE);
     const mine = trips.rows.filter((r) => [`T-${done!.id}`, `T-${cancelled!.id}`, `EJ-${rode}`, `EJ-${missed}`].includes(r.reference));
     assert.equal(mine.length, 4);
     const completedRow = mine.find((r) => r.reference === `T-${done!.id}`)!;
@@ -165,7 +166,7 @@ test("report loaders: KPIs match the rows, km are measured, passengers are maske
     assert.ok(trips.rows.some((r) => r.service === "walk_up" && r.km === 1.5 && r.farePhp === 40));
 
     // --- drivers
-    const drivers = await loadDriversReport(range);
+    const drivers = await loadDriversReport(range, PROVINCE);
     const juan = drivers.drivers.find((d) => d.name === "Juan Dela Cruz" && d.km === 5.75)!;
     assert.ok(juan, "4.25 km trip + 1.5 km walk-up");
     assert.equal(juan.tripsCompleted, 1);
@@ -177,7 +178,7 @@ test("report loaders: KPIs match the rows, km are measured, passengers are maske
     assert.equal(carla.km, 20.5);
 
     // --- e-jeep runs: places counted once per reservation (C10)
-    const runs = await loadEjeepRunsReport(range);
+    const runs = await loadEjeepRunsReport(range, PROVINCE);
     const runRow = runs.runs.find((r) => r.id === loopRun!.id)!;
     assert.equal(runRow.boarded, 2);
     assert.equal(runRow.noShows, 1);
@@ -185,7 +186,7 @@ test("report loaders: KPIs match the rows, km are measured, passengers are maske
     assert.equal(runRow.km, 20.5);
 
     // --- safety
-    const safety = await loadSafetyReport(range, new Date("2032-07-03T00:00:00Z"));
+    const safety = await loadSafetyReport(range, new Date("2032-07-03T00:00:00Z"), PROVINCE);
     const incidentRow = safety.incidents.rows.find((r) => r.id === incident!.id)!;
     assert.equal(incidentRow.reporter, passenger.slice(0, 8));
     assert.equal(incidentRow.position, "18.123, 121.765");

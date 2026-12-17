@@ -25,7 +25,25 @@ export function parseReportFormat(value: unknown): ReportFormat | null {
   return typeof value === "string" && (REPORT_FORMATS as readonly string[]).includes(value) ? (value as ReportFormat) : null;
 }
 
-/** `move-apayao-<report>_<from>_to_<to>.<ext>` (Part 9). */
-export function reportFilename(report: string, range: Pick<ManilaRange, "startDate" | "endDate">, format: ReportFormat): string {
-  return `move-apayao-${report}_${range.startDate}_to_${range.endDate}.${format}`;
+/** A town as it appears in a filename: lower case, letters and digits, words joined by "-". */
+export function municipalitySlug(municipality: string): string {
+  return municipality
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/**
+ * `move-apayao-<report>_<from>_to_<to>.<ext>` (Part 9). A municipal admin's
+ * report (Part 14) names its town:
+ * `move-apayao-<report>_<town>_<from>_to_<to>.<ext>`, e.g. `santa-marcela`.
+ */
+export function reportFilename(
+  report: string,
+  range: Pick<ManilaRange, "startDate" | "endDate">,
+  format: ReportFormat,
+  municipality?: string | null,
+): string {
+  const town = municipality ? `_${municipalitySlug(municipality)}` : "";
+  return `move-apayao-${report}${town}_${range.startDate}_to_${range.endDate}.${format}`;
 }

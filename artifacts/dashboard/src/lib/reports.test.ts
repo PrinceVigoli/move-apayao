@@ -6,6 +6,7 @@ import {
   fallbackFilename,
   presetRange,
   reportErrorMessage,
+  reportScopeLine,
   reportUrl,
   validateReportRange,
 } from "./reports"
@@ -101,15 +102,40 @@ test("the report list matches the server's keys", () => {
   for (const r of REPORTS) assert.ok(r.title && r.description)
 })
 
-test("Reports follows Analytics in the nav for admin and superadmin only", () => {
+test("Reports follows Analytics in the provincial nav, and is in the municipal admin's nav (Task 35)", () => {
   for (const role of ["admin", "superadmin"]) {
     const nav = navPathsFor(role)
     assert.equal(nav[nav.indexOf("/analytics") + 1], "/reports", role)
     assert.equal(canOpenPath(role, "/reports"), true, role)
   }
   assert.ok((PROVINCIAL_PATHS as readonly string[]).includes("/reports"))
-  for (const role of ["municipal_admin", "developer", "driver", null]) {
+  assert.ok(navPathsFor("municipal_admin").includes("/reports"))
+  assert.equal(canOpenPath("municipal_admin", "/reports"), true)
+  for (const role of ["developer", "driver", null]) {
     assert.ok(!navPathsFor(role).includes("/reports"), String(role))
     assert.equal(canOpenPath(role, "/reports"), false, String(role))
+  }
+})
+
+test("a municipal admin's fallback filename names the town, like the server's", () => {
+  assert.equal(
+    fallbackFilename("trips", "2026-12-01", "2026-12-17", "xlsx", "Luna"),
+    "move-apayao-trips_luna_2026-12-01_to_2026-12-17.xlsx",
+  )
+  assert.equal(
+    fallbackFilename("safety", "2026-12-01", "2026-12-17", "pdf", "Santa Marcela"),
+    "move-apayao-safety_santa-marcela_2026-12-01_to_2026-12-17.pdf",
+  )
+  assert.equal(
+    fallbackFilename("safety", "2026-12-01", "2026-12-17", "pdf", null),
+    "move-apayao-safety_2026-12-01_to_2026-12-17.pdf",
+  )
+})
+
+test("the scope line: a municipal admin's town, else the province", () => {
+  assert.match(reportScopeLine({ role: "municipal_admin", municipality: "Luna" }), /^Municipality: Luna\. These reports cover only drivers registered in Luna/)
+  assert.match(reportScopeLine({ role: "municipal_admin", municipality: null }), /^Municipality: not set/)
+  for (const user of [{ role: "admin" }, { role: "superadmin", municipality: "Luna" }, null, undefined]) {
+    assert.equal(reportScopeLine(user), "All municipalities of Apayao (province-wide).", JSON.stringify(user))
   }
 })

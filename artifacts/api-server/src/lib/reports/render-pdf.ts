@@ -11,7 +11,15 @@ import {
   formatPeso,
   type PdfTableColumn,
 } from "../pdf-kit";
-import { formatManilaDateTime, generatedLine, periodLine, type CellType, type ReportColumn, type ReportDocument } from "./common";
+import {
+  formatManilaDateTime,
+  generatedLine,
+  headerLines,
+  periodLine,
+  type CellType,
+  type ReportColumn,
+  type ReportDocument,
+} from "./common";
 import type { RenderMeta } from "./render-xlsx";
 
 /**
@@ -71,7 +79,8 @@ export async function writeReportPdf(doc: ReportDocument, meta: RenderMeta, out:
   const title = `MOVE Apayao — ${doc.title}`;
   const pdf = createPdfDocument({ info: { Title: title, Author: "MOVE Apayao", Subject: periodLine(doc.period) } });
 
-  drawTitle(pdf, title, [periodLine(doc.period), generatedLine(meta.generatedAt, meta.generatedBy)]);
+  // "Municipality: <name>" (a municipal admin's report, Part 14), the period, the generated line.
+  drawTitle(pdf, title, [...headerLines(doc), generatedLine(meta.generatedAt, meta.generatedBy)]);
 
   for (const note of doc.notes) drawParagraph(pdf, note, { muted: true, size: 8.5 });
   if (doc.notes.length > 0) pdf.moveDown(0.8);

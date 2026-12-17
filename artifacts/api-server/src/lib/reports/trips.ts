@@ -13,6 +13,7 @@ import {
   usersTable,
   walkUpTripsTable,
 } from "@workspace/db";
+import { driverIdScopeCondition, type AdminScope } from "../admin-scope";
 import type { Transaction } from "../driver-lock";
 import { measuredKm } from "../earnings";
 import { manilaDate, type ManilaRange } from "../manila-time";
@@ -32,6 +33,7 @@ import {
   type CappedSource,
   type KpiRow,
   type ReportColumn,
+  type ReportDatabase,
   type ReportDocument,
 } from "./common";
 
@@ -469,7 +471,7 @@ const runDriver = alias(usersTable, "report_run_driver");
 const walkUpDriver = alias(usersTable, "report_walk_up_driver");
 const runDriverProfile = alias(driverProfilesTable, "report_run_driver_profile");
 
-function trikeQuery(trx: Transaction, range: ManilaRange, extra?: SQL) {
+function trikeQuery(trx: Transaction, range: ManilaRange, scope: AdminScope, extra?: SQL) {
   return trx
     .select({
       id: tripsTable.id,
@@ -505,19 +507,27 @@ function trikeQuery(trx: Transaction, range: ManilaRange, extra?: SQL) {
       tripRatingsTable,
       and(eq(tripRatingsTable.tripId, tripsTable.id), eq(tripRatingsTable.raterId, tripsTable.passengerId)),
     )
-    .where(and(gte(tripsTable.createdAt, range.start), lt(tripsTable.createdAt, range.endExclusive), extra));
+    .where(
+      and(
+        gte(tripsTable.createdAt, range.start),
+        lt(tripsTable.createdAt, range.endExclusive),
+        // Part 14: the trip's driver is registered in the town (a booking with no driver is out).
+        driverIdScopeCondition(scope, tripsTable.driverId),
+        extra,
+      ),
+    );
 }
 
-function trikeSource(trx: Transaction, range: ManilaRange): CappedSource<TripReportRow> {
+function trikeSource(trx: Transaction, range: ManilaRange, scope: AdminScope): CappedSource<TripReportRow> {
   return {
     first: async (limit) =>
-      (await trikeQuery(trx, range).orderBy(asc(tripsTable.createdAt), asc(tripsTable.id)).limit(limit)).map(trikeTripRow),
+      (await trikeQuery(trx, range, scope).orderBy(asc(tripsTable.createdAt), asc(tripsTable.id)).limit(limit)).map(trikeTripRow),
     after: async (afterId, limit) =>
-      (await trikeQuery(trx, range, gt(tripsTable.id, afterId)).orderBy(asc(tripsTable.id)).limit(limit)).map(trikeTripRow),
+      (await trikeQuery(trx, range, scope, gt(tripsTable.id, afterId)).orderBy(asc(tripsTable.id)).limit(limit)).map(trikeTripRow),
   };
 }
 
-function reservationQuery(trx: Transaction, range: ManilaRange, extra?: SQL) {
+function reservationQuery(trx: Transaction, range: ManilaRange, scope: AdminScope, extra?: SQL) {
   const R = fixedLoopReservationsTable;
   const run = fixedLoopRunsTable;
   return trx
@@ -540,20 +550,30 @@ function reservationQuery(trx: Transaction, range: ManilaRange, extra?: SQL) {
     .leftJoin(runDriver, eq(runDriver.id, run.driverId))
     .leftJoin(runDriverProfile, eq(runDriverProfile.userId, run.driverId))
     .leftJoin(fixedLoopReservationRatingsTable, eq(fixedLoopReservationRatingsTable.reservationId, R.id))
-    .where(and(gte(run.serviceDate, range.startDate), lte(run.serviceDate, range.endDate), extra));
+    .where(
+      and(
+        gte(run.serviceDate, range.startDate),
+        lte(run.serviceDate, range.endDate),
+        // Part 14: the run's driver is registered in the town.
+        driverIdScopeCondition(scope, run.driverId),
+        extra,
+      ),
+    );
 }
 
-function reservationSource(trx: Transaction, range: ManilaRange): CappedSource<TripReportRow> {
+function reservationSource(trx: Transaction, range: ManilaRange, scope: AdminScope): CappedSource<TripReportRow> {
   const R = fixedLoopReservationsTable;
   return {
     first: async (limit) =>
-      (await reservationQuery(trx, range).orderBy(asc(fixedLoopRunsTable.departureAt), asc(R.id)).limit(limit)).map(reservationRow),
+      (await reservationQuery(trx, range, scope).orderBy(asc(fixedLoopRunsTable.departureAt), asc(R.id)).limit(limit)).map(
+        reservationRow,
+      ),
     after: async (afterId, limit) =>
-      (await reservationQuery(trx, range, gt(R.id, afterId)).orderBy(asc(R.id)).limit(limit)).map(reservationRow),
+      (await reservationQuery(trx, range, scope, gt(R.id, afterId)).orderBy(asc(R.id)).limit(limit)).map(reservationRow),
   };
 }
 
-function walkUpQuery(trx: Transaction, range: ManilaRange, extra?: SQL) {
+function walkUpQuery(trx: Transaction, range: ManilaRange, scope: AdminScope, extra?: SQL) {
   const W = walkUpTripsTable;
   return trx
     .select({
@@ -578,31 +598,48 @@ function walkUpQuery(trx: Transaction, range: ManilaRange, extra?: SQL) {
     .leftJoin(trikeTerminalsTable, eq(trikeTerminalsTable.id, W.terminalId))
     .leftJoin(walkUpDriver, eq(walkUpDriver.id, W.driverId))
     .leftJoin(driverProfilesTable, eq(driverProfilesTable.userId, W.driverId))
-    .where(and(gte(W.startedAt, range.start), lt(W.startedAt, range.endExclusive), extra));
+    .where(
+      and(
+        gte(W.startedAt, range.start),
+        lt(W.startedAt, range.endExclusive),
+        // Part 14: the walk-up's driver is registered in the town.
+        driverIdScopeCondition(scope, W.driverId),
+        extra,
+      ),
+    );
 }
 
-function walkUpSource(trx: Transaction, range: ManilaRange): CappedSource<TripReportRow> {
+function walkUpSource(trx: Transaction, range: ManilaRange, scope: AdminScope): CappedSource<TripReportRow> {
   const W = walkUpTripsTable;
   const toRow = (r: Awaited<ReturnType<typeof walkUpQuery>>[number]) =>
     walkUpRow({ ...r, fare: r.fare == null ? null : Number(r.fare) });
   return {
-    first: async (limit) => (await walkUpQuery(trx, range).orderBy(asc(W.startedAt), asc(W.id)).limit(limit)).map(toRow),
+    first: async (limit) => (await walkUpQuery(trx, range, scope).orderBy(asc(W.startedAt), asc(W.id)).limit(limit)).map(toRow),
     after: async (afterId, limit) =>
-      (await walkUpQuery(trx, range, gt(W.id, afterId)).orderBy(asc(W.id)).limit(limit)).map(toRow),
+      (await walkUpQuery(trx, range, scope, gt(W.id, afterId)).orderBy(asc(W.id)).limit(limit)).map(toRow),
   };
 }
+
+/** Part 14: what a municipal admin's trips report covers. */
+export const TRIPS_SCOPE_NOTE =
+  "Only trike trips, walk-ups and e-jeep reservations whose driver is registered in this municipality. Trike bookings that never got a driver are not included.";
 
 /**
  * Loads the report in one repeatable-read, read-only snapshot. The Summary
  * is aggregated over every row of every source; the sheet keeps the first
- * DETAIL_ROW_CAP rows in time order.
+ * DETAIL_ROW_CAP rows in time order. `scope` filters every query in SQL
+ * (Part 14): a municipal admin's report holds only their town's drivers' items.
  */
-export async function loadTripsReport(range: ManilaRange): Promise<TripsReportData> {
-  return db.transaction(async (trx) => {
+export async function loadTripsReport(
+  range: ManilaRange,
+  scope: AdminScope,
+  database: ReportDatabase = db,
+): Promise<TripsReportData> {
+  return database.transaction(async (trx) => {
     const summary = createTripsSummary();
-    const trike = await loadCapped(trikeSource(trx, range), summary.add);
-    const ejeep = await loadCapped(reservationSource(trx, range), summary.add);
-    const walkUps = await loadCapped(walkUpSource(trx, range), summary.add);
+    const trike = await loadCapped(trikeSource(trx, range, scope), summary.add);
+    const ejeep = await loadCapped(reservationSource(trx, range, scope), summary.add);
+    const walkUps = await loadCapped(walkUpSource(trx, range, scope), summary.add);
     const totalRows = trike.total + ejeep.total + walkUps.total;
     const rows = mergeTripRows([trike.rows, ejeep.rows, walkUps.rows]);
     return {

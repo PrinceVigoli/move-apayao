@@ -12,10 +12,12 @@ import {
   type ImpactFigures,
   type MonthlyImpactRow,
 } from "../environment";
+import { db } from "@workspace/db";
+import type { AdminScope } from "../admin-scope";
 import { loadImpactInputs } from "../environment-db";
 import type { ManilaRange } from "../manila-time";
 import { SERVICE_CLASSES, type ServiceClass } from "../service-class";
-import { SERVICE_CLASS_LABELS, type KpiRow, type ReportColumn, type ReportDocument } from "./common";
+import { SERVICE_CLASS_LABELS, type KpiRow, type ReportColumn, type ReportDatabase, type ReportDocument } from "./common";
 
 /**
  * Data for the `sustainability` report (Part 12), the fifth report in the
@@ -82,9 +84,20 @@ export function buildSustainabilityReport(
   };
 }
 
-/** Reads everything in one repeatable-read, read-only transaction (rule 19). */
-export async function loadSustainabilityReport(range: ManilaRange): Promise<SustainabilityReport> {
-  const { sets, days, noClassCount } = await loadImpactInputs(range);
+/** Part 14: what a municipal admin's sustainability report covers. */
+export const SUSTAINABILITY_SCOPE_NOTE =
+  "Only km of completed trike trips, walk-ups and e-jeep runs driven by drivers registered in this municipality. The emission factors are the province's.";
+
+/**
+ * Reads everything in one repeatable-read, read-only transaction (rule 19).
+ * `scope` (Part 14) keeps only the km of a town's drivers.
+ */
+export async function loadSustainabilityReport(
+  range: ManilaRange,
+  scope: AdminScope,
+  database: ReportDatabase = db,
+): Promise<SustainabilityReport> {
+  const { sets, days, noClassCount } = await loadImpactInputs(range, scope, database);
   return buildSustainabilityReport(range, sets, days, noClassCount);
 }
 
