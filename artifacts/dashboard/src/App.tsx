@@ -15,6 +15,8 @@ const ShiftChecks = lazy(() => import('@/pages/shift-checks'));
 const FleetMap = lazy(() => import('@/pages/fleet-map'));
 const Trackers = lazy(() => import('@/pages/trackers'));
 const Incidents = lazy(() => import('@/pages/incidents'));
+const SosAlerts = lazy(() => import('@/pages/sos-alerts'));
+const SosDetail = lazy(() => import('@/pages/sos-detail'));
 const Feedback = lazy(() => import('@/pages/feedback'));
 const AccountDeletion = lazy(() => import('@/pages/account-deletion'));
 const Analytics = lazy(() => import('@/pages/analytics'));
@@ -76,8 +78,9 @@ function ProtectedApp() {
     );
   }
 
-  // Part 14: a municipal admin may open only the pages backed by the four
-  // routes the server allows that role (Drivers and driver detail). Any other
+  // Part 14: a municipal admin may open only the pages backed by the routes
+  // the server allows that role (Drivers, driver detail, Shift checks and,
+  // since Task 45, SOS alerts and one SOS). Any other
   // page is never mounted, so it can't fire 403s; the guard shows "Not
   // available for your role" instead.
   if (user?.role === 'municipal_admin') {
@@ -88,6 +91,8 @@ function ProtectedApp() {
             <Route path="/drivers" component={Drivers} />
             <Route path="/drivers/:id" component={DriverDetail} />
             <Route path="/shift-checks" component={ShiftChecks} />
+            <Route path="/sos" component={SosAlerts} />
+            <Route path="/sos/:id" component={SosDetail} />
             <Route component={NotAvailable} />
           </Switch>
         ) : (
@@ -108,6 +113,8 @@ function ProtectedApp() {
         <Route path="/fleet" component={FleetMap} />
         <Route path="/trackers" component={Trackers} />
         <Route path="/incidents" component={Incidents} />
+        <Route path="/sos" component={SosAlerts} />
+        <Route path="/sos/:id" component={SosDetail} />
         <Route path="/feedback" component={Feedback} />
         <Route path="/account-deletion" component={AccountDeletion} />
         <Route path="/analytics" component={Analytics} />

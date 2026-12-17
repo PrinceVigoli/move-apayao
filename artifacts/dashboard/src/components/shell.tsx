@@ -21,6 +21,7 @@ import {
   MapPinned,
   Radio,
   Leaf,
+  Siren,
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
@@ -30,6 +31,8 @@ import { useAuth } from "@/lib/auth-context"
 import { getListTrackerAlertsQueryKey, useListTrackerAlerts } from "@workspace/api-client-react"
 import { badgeLabel } from "@/lib/tracker-display"
 import { isProvincialAdmin, navPathsFor, roleLabel } from "@/lib/admin-access"
+import { canSeeSos } from "@/lib/sos"
+import { SosBanner } from "./sos-banner"
 
 const navItems: Array<{
   href: string
@@ -43,6 +46,7 @@ const navItems: Array<{
   { href: "/fleet", label: "Fleet Map", icon: LocateFixed },
   { href: "/trackers", label: "Trackers", icon: Radio },
   { href: "/incidents", label: "Incidents", icon: AlertTriangle },
+  { href: "/sos", label: "SOS alerts", icon: Siren },
   { href: "/feedback", label: "App feedback", icon: MessageSquare },
   { href: "/account-deletion", label: "Account deletion", icon: ShieldCheck },
   { href: "/analytics", label: "Analytics", icon: BarChart3 },
@@ -306,6 +310,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
       {/* Main Content */}
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden bg-background">
+        {/* Part 17: on every page for a role that can see SOS. Keyed by account
+            so a new sign-in starts with a fresh "seen" set and sound state. */}
+        {user && canSeeSos(user.role) && <SosBanner key={user.id} />}
         {isMunicipal && (
           <header className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2.5 text-sm md:px-8">
             <MapPinned className="h-4 w-4 text-primary" aria-hidden="true" />

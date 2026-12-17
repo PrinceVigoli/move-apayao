@@ -15,7 +15,12 @@
  * Reports page (Task 20) and scoped reports (Task 35) are deferred until the
  * report packages are approved, so there is no Reports entry here yet. Add
  * `/reports` to MUNICIPAL_PATHS when that page lands.
+ *
+ * SOS (Part 17, Task 45): `/sos` and `/sos/<id>` are open to every role that
+ * can see SOS (admin, superadmin, municipal admin), never to a developer.
  */
+
+import { sosDetailId } from "./sos"
 
 export type DashboardRole = "admin" | "superadmin" | "developer" | "municipal_admin"
 
@@ -39,6 +44,7 @@ export const PROVINCIAL_PATHS = [
   "/fleet",
   "/trackers",
   "/incidents",
+  "/sos",
   "/feedback",
   "/account-deletion",
   "/analytics",
@@ -56,11 +62,13 @@ export const GIS_PATH = "/gis-intelligence"
 
 /**
  * The only pages a municipal admin may open. Shift checks (Task 38 added
- * `GET /admin/shift-checks`, scoped to the admin's town). Reports are deferred
- * (see above).
+ * `GET /admin/shift-checks`, scoped to the admin's town). SOS alerts and one
+ * SOS (`/sos/<id>`): Task 43 lets a municipal admin read and acknowledge their
+ * own town's SOS, positions included, but not resolve them. Reports are
+ * deferred (see above).
  * A path added here also needs its `Route` in App.tsx's municipal `Switch`.
  */
-export const MUNICIPAL_PATHS = ["/drivers", "/shift-checks"] as const
+export const MUNICIPAL_PATHS = ["/drivers", "/shift-checks", "/sos"] as const
 
 /** Strip the query, hash and trailing slash so "/drivers/" and "/drivers?x" match "/drivers". */
 export function normalisePath(path: string): string {
@@ -115,7 +123,7 @@ export function canOpenPath(role: string | null | undefined, path: string): bool
     case "developer":
       return p === GIS_PATH
     case "municipal_admin":
-      return (MUNICIPAL_PATHS as readonly string[]).includes(p) || driverDetailId(p) !== null
+      return (MUNICIPAL_PATHS as readonly string[]).includes(p) || driverDetailId(p) !== null || sosDetailId(p) !== null
     default:
       return false
   }
