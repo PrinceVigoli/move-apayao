@@ -66,9 +66,9 @@ export const links = {
 };
 
 export const hero = {
-  eyebrow: "Pudtol?Luna ? Apayao",
+  eyebrow: "Pudtol–Luna · Apayao",
   title: "Your place on the daily e-jeep loop.",
-  body: "Choose a departure, select your pickup and drop-off stops, and reserve a numbered seat or standing place on the Pudtol?Luna pilot.",
+  body: "Choose a departure, select your pickup and drop-off stops, and reserve a numbered seat or standing place on the Pudtol–Luna pilot.",
   primaryCta: "Get the passenger app",
   secondaryCta: "Driver app",
   note: "Free Android pilot downloads. No passenger account fees.",

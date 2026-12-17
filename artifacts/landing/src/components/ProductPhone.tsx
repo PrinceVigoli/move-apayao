@@ -89,7 +89,7 @@ export function ProductPhone() {
       </div>
 
       <div className="phone-eta">
-        <span>Pudtol?Luna e-jeep</span>
+        <span>Pudtol–Luna e-jeep</span>
         <strong>App preview</strong>
       </div>
 
