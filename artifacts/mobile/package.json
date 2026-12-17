@@ -5,7 +5,7 @@
   "main": "expo-router/entry",
   "scripts": {
     "eas-build-post-install": "node scripts/configure-native-release.cjs",
-    "test": "node --test scripts/configure-native-release.test.cjs",
+    "test": "node --test scripts/configure-native-release.test.cjs && tsx --test \"lib/**/*.test.ts\"",
     "dev": "expo start --dev-client",
     "build:legacy-web": "node scripts/build.js",
     "serve": "node server/serve.js",
@@ -57,6 +57,7 @@
     "react-native-url-polyfill": "^2.0.0",
     "react-native-web": "^0.21.2",
     "react-native-worklets": "0.5.1",
+    "tsx": "catalog:",
     "typescript": "~5.9.3",
     "zod": "catalog:",
     "zod-validation-error": "^3.5.4"
