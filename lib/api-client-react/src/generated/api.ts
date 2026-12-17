@@ -2027,7 +2027,8 @@ export const getGetNearbyDriversUrl = (params: GetNearbyDriversParams,) => {
 }
 
 /**
- * @summary Get nearby available drivers
+ * Passengers only. Every other role (drivers, admins, municipal admins, developers) gets 403.
+ * @summary Get nearby available drivers (passenger only)
  */
 export const getNearbyDrivers = async (params: GetNearbyDriversParams, options?: RequestInit): Promise<NearbyDriversResponse> => {
 
@@ -2074,7 +2075,7 @@ export type GetNearbyDriversQueryError = ErrorType<unknown>
 
 
 /**
- * @summary Get nearby available drivers
+ * @summary Get nearby available drivers (passenger only)
  */
 
 export function useGetNearbyDrivers<TData = Awaited<ReturnType<typeof getNearbyDrivers>>, TError = ErrorType<unknown>>(
@@ -2472,7 +2473,7 @@ export const getUpdateDriverApprovalUrl = (id: string,) => {
 }
 
 /**
- * A municipal admin acts only on drivers of their own municipality; any other driver (including one with no municipality) is 404. Revoking is refused while the driver has an active trip or an open walk-up.
+ * A municipal admin acts only on drivers of their own municipality; any other driver (including one with no municipality) is 404. Revoking is refused (409) while the driver has an active trip (`activeTripId`), an open walk-up (`activeWalkUpId`) or an e-jeep run in progress (`activeRunId`). The response never includes the password hash, and for a municipal admin `currentLat`/`currentLon` are null.
  * @summary Approve, reject, revoke or reinstate a driver (admin or municipal admin)
  */
 export const updateDriverApproval = async (id: string,

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import type { Request, Response } from "express";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -172,30 +172,128 @@ test("account deletion keeps driver_profiles.municipality and rejects staff acco
  * be added here deliberately. Reports (Task 35) will extend this list.
  */
 const MUNICIPAL_ROUTES = [
-  "drivers.ts GET /admin/drivers/applications",
-  "drivers.ts GET /admin/drivers/live",
-  "drivers.ts GET /admin/drivers/:id",
-  "drivers.ts PATCH /admin/drivers/:id/approval",
+  "GET /admin/drivers/applications",
+  "GET /admin/drivers/live",
+  "GET /admin/drivers/:id",
+  "PATCH /admin/drivers/:id/approval",
 ];
 
-test("requireAdminScope() guards exactly the Part 14 municipal routes", () => {
-  const routeFiles = [
-    "account-deletion", "admin-users", "analytics", "audit-logs", "auth", "charging-stations", "docs",
-    "drivers", "environment", "fare-policy", "feedback", "fixed-loop", "fixed-loop-live", "gis", "health",
-    "incidents", "iot", "loops", "navigation", "notifications", "passenger-ratings", "passenger-sharing",
-    "places", "subscriptions", "terminals", "trackers", "tracking", "trip-chat", "trips", "walk-up-trips",
-    "wallet", "weather",
-  ];
-  const found: string[] = [];
-  for (const name of routeFiles) {
-    const src = readFileSync(new URL(`../routes/${name}.ts`, import.meta.url), "utf8");
-    // A route registration is `router.<verb>(` + path, then its middleware up to `async`.
-    const re = /router\.(get|post|put|patch|delete)\(\s*"([^"]+)",([\s\S]*?)async \(/g;
-    for (const m of src.matchAll(re)) {
-      if (m[3]!.includes("requireAdminScope(")) found.push(`${name}.ts ${m[1]!.toUpperCase()} ${m[2]}`);
-    }
-    // Nothing names the municipal role in a requireRole list.
-    assert.doesNotMatch(src, /requireRole\([^)]*municipal_admin/, `${name}.ts must not pass municipal_admin to requireRole`);
+type Layer = {
+  route?: { path: string; methods: Record<string, boolean>; stack: Array<{ handle: Function }> };
+  handle: Function & { stack?: Layer[] };
+  match: (path: string) => boolean;
+};
+type Gate = { outcome: "reached" } | { outcome: "refused"; status: number };
+
+/**
+ * Every route of the mounted API (routes/index.ts), found by walking the
+ * Express router stack, with its full middleware chain: the router-level
+ * `router.use(...)` layers of its router that match its path, then the
+ * route's own handlers minus the final one.
+ */
+async function apiRoutes() {
+  process.env.JWT_SECRET ??= "test-secret-that-is-at-least-32-characters-long";
+  const { default: api } = await import("../routes/index");
+  const routes: Array<{ key: string; chain: Function[] }> = [];
+  for (const mounted of (api as unknown as { stack: Layer[] }).stack) {
+    const layers = mounted.handle.stack;
+    assert.ok(layers, "routes/index.ts mounts only routers");
+    layers.forEach((layer, i) => {
+      if (!layer.route) return;
+      const path = layer.route.path;
+      const guards = layers.slice(0, i).filter((l) => !l.route && l.match(path)).map((l) => l.handle);
+      const own = layer.route.stack.map((h) => h.handle);
+      for (const method of Object.keys(layer.route.methods)) {
+        routes.push({ key: `${method.toUpperCase()} ${path}`, chain: [...guards, ...own.slice(0, -1)] });
+      }
+    });
   }
-  assert.deepEqual(found.sort(), [...MUNICIPAL_ROUTES].sort());
+  return routes;
+}
+
+/** Runs a chain as `user` (requireAuth assumed done) and reports whether the handler is reached. */
+async function runChain(chain: Function[], user: { role: string; municipality?: string | null }): Promise<Gate> {
+  const { requireAuth } = await import("../middlewares/auth");
+  const limits = await import("./rate-limit");
+  const skipped = new Set<Function>([requireAuth, ...Object.values(limits).filter((v) => typeof v === "function")]);
+  const req = {
+    method: "GET", headers: {}, params: {}, query: {}, body: {}, cookies: {},
+    user: { id: "00000000-0000-4000-8000-000000000000", email: "x@example.test", fullName: null, municipality: null, ...user },
+  };
+  for (const handler of chain) {
+    if (skipped.has(handler)) continue;
+    const result = await new Promise<"next" | number>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`middleware ${handler.name || "<anonymous>"} neither called next nor responded`)),
+        2000,
+      );
+      const finish = (value: "next" | number) => { clearTimeout(timer); resolve(value); };
+      const fail = (err: unknown) => { clearTimeout(timer); reject(err); };
+      let status = 200;
+      const res = {
+        status(code: number) { status = code; return res; },
+        json() { finish(status); return res; },
+        send() { finish(status); return res; },
+        end() { finish(status); return res; },
+        setHeader() { return res; }, set() { return res; }, header() { return res; },
+      };
+      try {
+        Promise.resolve(handler(req, res, (err?: unknown) => (err ? fail(err) : finish("next")))).catch(fail);
+      } catch (err) {
+        fail(err);
+      }
+    });
+    if (result !== "next") return { outcome: "refused", status: result };
+  }
+  return { outcome: "reached" };
+}
+
+/**
+ * Route-deny test (M1). Walks the live Express stack, so a new route file or
+ * a `router.use` guard is covered without editing this test. A route is a
+ * staff route when its path starts with /admin, or when an admin, superadmin
+ * or developer gets through its middleware but a passenger and a driver
+ * don't. A municipal admin must be refused (403) on every staff route except
+ * the Part 14 allow-list, where it must get through.
+ */
+test("every staff route refuses a municipal admin except the Part 14 requireAdminScope() routes", async () => {
+  const routes = await apiRoutes();
+  assert.ok(routes.length > 100, `found ${routes.length} routes`);
+  const municipal = { role: "municipal_admin", municipality: "Luna" };
+  const reached: string[] = [];
+  let staffRoutes = 0;
+  for (const { key, chain } of routes) {
+    const asMunicipal = await runChain(chain, municipal);
+    if (asMunicipal.outcome === "reached") reached.push(key);
+    const path = key.split(" ")[1]!;
+    const staffPasses = await Promise.all(["admin", "superadmin", "developer"].map((role) => runChain(chain, { role })));
+    const publicPasses = await Promise.all(["passenger", "driver"].map((role) => runChain(chain, { role })));
+    const isStaff =
+      path.startsWith("/admin") ||
+      (staffPasses.some((g) => g.outcome === "reached") && publicPasses.every((g) => g.outcome === "refused"));
+    if (!isStaff) continue;
+    staffRoutes++;
+    if (MUNICIPAL_ROUTES.includes(key)) {
+      assert.equal(asMunicipal.outcome, "reached", `${key} must admit a municipal admin`);
+      assert.equal(publicPasses.every((g) => g.outcome === "refused"), true, `${key} must refuse passengers and drivers`);
+    } else {
+      assert.deepEqual(asMunicipal, { outcome: "refused", status: 403 }, `${key} must refuse a municipal admin`);
+    }
+  }
+  assert.ok(staffRoutes > 40, `found ${staffRoutes} staff routes`);
+  // Every allow-listed route exists and is reachable; nothing else /admin is.
+  for (const key of MUNICIPAL_ROUTES) assert.ok(reached.includes(key), `${key} is mounted`);
+  assert.deepEqual(reached.filter((k) => k.split(" ")[1]!.startsWith("/admin")).sort(), [...MUNICIPAL_ROUTES].sort());
+});
+
+test("no route file names municipal_admin in a requireRole list or an inline role check", () => {
+  const dir = new URL("../routes/", import.meta.url);
+  const files = readdirSync(dir).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"));
+  assert.ok(files.length >= 32);
+  for (const file of files) {
+    const src = readFileSync(new URL(file, dir), "utf8");
+    assert.doesNotMatch(src, /requireRole\([^)]*municipal_admin/, `${file} must not pass municipal_admin to requireRole`);
+    // (admin-users.ts compares the *requested* role in its body; that is not a grant.)
+    assert.doesNotMatch(src, /user\??\.role\s*[!=]==?\s*["']municipal_admin/, `${file} must not grant by an inline role check`);
+  }
 });

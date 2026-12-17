@@ -619,7 +619,8 @@ paths:
     get:
       operationId: getNearbyDrivers
       tags: [drivers]
-      summary: Get nearby available drivers
+      summary: Get nearby available drivers (passenger only)
+      description: Passengers only. Every other role (drivers, admins, municipal admins, developers) gets 403.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: lat
@@ -798,7 +799,10 @@ paths:
       description: >-
         A municipal admin acts only on drivers of their own municipality; any
         other driver (including one with no municipality) is 404. Revoking is
-        refused while the driver has an active trip or an open walk-up.
+        refused (409) while the driver has an active trip (`activeTripId`), an
+        open walk-up (`activeWalkUpId`) or an e-jeep run in progress
+        (`activeRunId`). The response never includes the password hash, and
+        for a municipal admin `currentLat`/`currentLon` are null.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id

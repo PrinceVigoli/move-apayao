@@ -138,12 +138,33 @@ test("a municipal admin can't see or approve another municipality's driver", { s
       assert.equal(revokeOther.status, 404);
       assert.equal((await t.profile(approvedOther.id)).approval_status, "approved");
 
+      // I1: a real password hash and a live position must never reach a municipal admin.
+      await t.db.execute(t.sql`update users set password_hash = 'scrypt$secret-hash' where id = ${ownDriver.id}`);
+      await t.db.execute(t.sql`
+        update driver_profiles set current_lat = 18.1, current_lon = 121.2, last_location_at = now() where user_id = ${ownDriver.id}`);
       const approve = await call("PATCH", `/admin/drivers/${ownDriver.id}/approval`, luna.token, { status: "approved" });
       assert.equal(approve.status, 200);
+      assert.equal("passwordHash" in approve.json.user, false, "no password hash in the approval response");
+      assert.equal(JSON.stringify(approve.json).includes("secret-hash"), false);
+      assert.equal(approve.json.user.role, "driver");
+      assert.deepEqual([approve.json.profile.currentLat, approve.json.profile.currentLon], [null, null]);
+      assert.equal("lastLocationAt" in approve.json.profile, false);
+      assert.equal(approve.json.profile.municipality, "Luna");
       const after = await t.profile(ownDriver.id);
       assert.deepEqual([after.approval_status, after.role], ["approved", "driver"]);
       const approvalAudit = (await t.audits(ownDriver.id)).find((a) => a.action === "driver.application.approved");
       assert.equal(approvalAudit?.metadata.scope, "municipality:Luna");
+      // A provincial revoke returns the position, still never the hash; then reinstate.
+      const revoked = await call("PATCH", `/admin/drivers/${ownDriver.id}/approval`, province.token, {
+        status: "revoked",
+        reason: "Provincial check of the response",
+      });
+      assert.equal(revoked.status, 200);
+      assert.equal(JSON.stringify(revoked.json).includes("secret-hash"), false);
+      assert.deepEqual([revoked.json.profile.currentLat, revoked.json.profile.currentLon], [18.1, 121.2]);
+      const revokeAudit = (await t.audits(ownDriver.id)).find((a) => a.action === "driver.access.revoked");
+      assert.equal(revokeAudit?.metadata.scope, "province");
+      assert.equal((await call("PATCH", `/admin/drivers/${ownDriver.id}/approval`, luna.token, { status: "approved" })).status, 200);
 
       // Live list: only Luna, and without positions.
       const live = await call("GET", "/admin/drivers/live", luna.token);
@@ -165,6 +186,8 @@ test("a municipal admin can't see or approve another municipality's driver", { s
       // Everything else stays provincial.
       assert.equal((await call("GET", "/auth/users", luna.token)).status, 403);
       assert.equal((await call("GET", "/admin/trackers", luna.token)).status, 403);
+      assert.equal((await call("GET", "/drivers/nearby?lat=18.1&lon=121.2", luna.token)).status, 403);
+      assert.equal((await call("GET", "/drivers/nearby?lat=18.1&lon=121.2", province.token)).status, 403);
       assert.equal((await call("GET", "/admin/trips/1/chat", luna.token)).status, 403);
       assert.equal(
         (await call("PATCH", `/admin/drivers/${ownDriver.id}/municipality`, luna.token, { municipality: "Luna" })).status,
@@ -247,6 +270,50 @@ test("revoke (suspend) is refused while the driver has an open walk-up (A13)", {
       await t.db.execute(t.sql`delete from walk_up_trips where id = ${walkUp!.id}`);
     }
   } finally {
+    await t.cleanup();
+  }
+});
+
+test("revoke (suspend) is refused while the driver has an e-jeep run in progress (I2, rule 13)", { skip }, async () => {
+  const t = await setup();
+  const ids: { route?: number; vehicle?: number; service?: number; run?: number } = {};
+  try {
+    const luna = await t.createUser("municipal_admin", "Luna");
+    const driver = await t.createDriver("Luna", "approved");
+    await t.db.execute(t.sql`update driver_profiles set service_class = 'ejeep', vehicle_type = 'e-jeepney' where user_id = ${driver.id}`);
+    const { rows: [route] } = await t.db.execute<{ id: number }>(t.sql`insert into loop_routes (name) values (${`muni ${t.run}`}) returning id`);
+    ids.route = route!.id;
+    const { rows: [vehicle] } = await t.db.execute<{ id: number }>(
+      t.sql`insert into loop_vehicles (route_id, driver_id, status) values (${ids.route}, ${driver.id}, 'off_duty') returning id`,
+    );
+    ids.vehicle = vehicle!.id;
+    const stops = JSON.stringify([{ key: "a", name: "A" }, { key: "b", name: "B" }]);
+    const { rows: [service] } = await t.db.execute<{ id: number }>(t.sql`
+      insert into fixed_loop_services (key, name, vehicle_id, unit_label, outbound_stops, return_stops)
+      values (${`muni-${t.run}`}, ${`Muni ${t.run}`}, ${ids.vehicle}, 'EJ-1', ${stops}::jsonb, ${stops}::jsonb) returning id`);
+    ids.service = service!.id;
+    const { rows: [run] } = await t.db.execute<{ id: number }>(t.sql`
+      insert into fixed_loop_runs (service_id, vehicle_id, unit_label, service_date, direction, departure_at, arrival_at,
+                                   stops, status, started_at, driver_id)
+      values (${ids.service}, ${ids.vehicle}, 'EJ-1', current_date, 'to_asc', now(), now() + interval '1 hour',
+              ${stops}::jsonb, 'on_route', now(), ${driver.id})
+      returning id`);
+    ids.run = run!.id;
+    await withApi(async (call) => {
+      const body = { status: "revoked", reason: "Suspended pending a review" };
+      const refused = await call("PATCH", `/admin/drivers/${driver.id}/approval`, luna.token, body);
+      assert.equal(refused.status, 409);
+      assert.equal(refused.json.activeRunId, ids.run);
+      const now = await t.profile(driver.id);
+      assert.deepEqual([now.approval_status, now.role], ["approved", "driver"]);
+      await t.db.execute(t.sql`update fixed_loop_runs set status = 'completed', ended_at = now() where id = ${ids.run}`);
+      assert.equal((await call("PATCH", `/admin/drivers/${driver.id}/approval`, luna.token, body)).status, 200);
+    });
+  } finally {
+    if (ids.run) await t.db.execute(t.sql`delete from fixed_loop_runs where id = ${ids.run}`);
+    if (ids.service) await t.db.execute(t.sql`delete from fixed_loop_services where id = ${ids.service}`);
+    if (ids.vehicle) await t.db.execute(t.sql`delete from loop_vehicles where id = ${ids.vehicle}`);
+    if (ids.route) await t.db.execute(t.sql`delete from loop_routes where id = ${ids.route}`);
     await t.cleanup();
   }
 });

@@ -437,7 +437,10 @@ const NearbyDriversQuery = z.object({
   vehicleClass: z.enum(REQUESTED_CLASSES).default("any"),
 });
 
-router.get("/drivers/nearby", requireAuth, readIntensiveLimiter, async (req, res): Promise<void> => {
+// Passengers only: the passenger app's booking map is the only caller (the
+// dashboard and the driver apps never call it). It returns exact positions,
+// which the fleet map keeps provincial, so staff and driver roles get 403.
+router.get("/drivers/nearby", requireAuth, requireRole("passenger"), readIntensiveLimiter, async (req, res): Promise<void> => {
   const parsed = NearbyDriversQuery.safeParse(req.query);
   if (!parsed.success) {
     res.status(400).json({ error: "Valid lat, lon, and radius (up to 25 km) are required" });
@@ -717,6 +720,51 @@ async function auditMunicipalView(
  * Public registration creates a driver_applicant. This is the only route
  * that can promote that account to the privileged driver role.
  */
+/**
+ * The approval response, column by column (OpenAPI `User` and
+ * `DriverProfile`). Never the password hash; the caller may be a municipal
+ * admin. `currentLat`/`currentLon` are nulled for that scope in the handler.
+ */
+export const APPROVAL_USER_COLUMNS = {
+  id: usersTable.id,
+  email: usersTable.email,
+  fullName: usersTable.fullName,
+  phone: usersTable.phone,
+  role: usersTable.role,
+  municipality: usersTable.municipality,
+  avatarUrl: usersTable.avatarUrl,
+  isActive: usersTable.isActive,
+  termsVersion: usersTable.termsVersion,
+  termsAcceptedAt: usersTable.termsAcceptedAt,
+  privacyVersion: usersTable.privacyVersion,
+  privacyAcceptedAt: usersTable.privacyAcceptedAt,
+  ageConfirmedAt: usersTable.ageConfirmedAt,
+  createdAt: usersTable.createdAt,
+  updatedAt: usersTable.updatedAt,
+};
+
+export const APPROVAL_PROFILE_COLUMNS = {
+  id: driverProfilesTable.id,
+  userId: driverProfilesTable.userId,
+  vehicleType: driverProfilesTable.vehicleType,
+  capacity: driverProfilesTable.capacity,
+  licenseNumber: driverProfilesTable.licenseNumber,
+  plateNumber: driverProfilesTable.plateNumber,
+  vehicleColor: driverProfilesTable.vehicleColor,
+  approvalStatus: driverProfilesTable.approvalStatus,
+  serviceClass: driverProfilesTable.serviceClass,
+  municipality: driverProfilesTable.municipality,
+  reviewReason: driverProfilesTable.reviewReason,
+  reviewedBy: driverProfilesTable.reviewedBy,
+  reviewedAt: driverProfilesTable.reviewedAt,
+  isAvailable: driverProfilesTable.isAvailable,
+  isOnShift: driverProfilesTable.isOnShift,
+  currentLat: driverProfilesTable.currentLat,
+  currentLon: driverProfilesTable.currentLon,
+  rating: driverProfilesTable.rating,
+  totalTrips: driverProfilesTable.totalTrips,
+};
+
 const DriverApprovalBody = z
   .object({
     status: z.enum(["approved", "rejected", "revoked"]),
@@ -873,6 +921,21 @@ router.patch(
         if (openWalkUp) {
           return { kind: "active_walk_up" as const, walkUpId: openWalkUp.id };
         }
+        // So is an e-jeep run in boarding or on route: a revoked operator
+        // could no longer control it (rule 13, as C20 for the class change).
+        const [activeRun] = await trx
+          .select({ id: fixedLoopRunsTable.id })
+          .from(fixedLoopRunsTable)
+          .where(
+            and(
+              eq(fixedLoopRunsTable.driverId, userId),
+              inArray(fixedLoopRunsTable.status, [...RUN_ACTIVE]),
+            ),
+          )
+          .limit(1);
+        if (activeRun) {
+          return { kind: "active_run" as const, runId: activeRun.id };
+        }
       }
 
       const approved = parsed.data.status === "approved";
@@ -884,7 +947,7 @@ router.patch(
           updatedAt: new Date(),
         })
         .where(eq(usersTable.id, userId))
-        .returning();
+        .returning(APPROVAL_USER_COLUMNS);
       const shiftEnded = await endDriverShift(trx, userId);
       const [updatedProfile] = await trx
         .update(driverProfilesTable)
@@ -896,7 +959,7 @@ router.patch(
           updatedAt: reviewedAt,
         })
         .where(eq(driverProfilesTable.userId, userId))
-        .returning();
+        .returning(APPROVAL_PROFILE_COLUMNS);
 
       if (approved && profile.approvalStatus !== "approved") {
         await trx
@@ -978,6 +1041,13 @@ router.patch(
       });
       return;
     }
+    if (result.kind === "active_run") {
+      res.status(409).json({
+        error: "Driver access cannot be revoked during an e-jeep run in progress. Wait for the run to end first.",
+        activeRunId: result.runId,
+      });
+      return;
+    }
 
     // Approval changes are security-sensitive; end old sessions so the next
     // login receives a token carrying the current role as well.
@@ -1001,7 +1071,10 @@ router.patch(
       parsed.data.status,
       parsed.data.reason,
     ).catch((err) => logger.warn({ err, userId }, "Driver decision email failed"));
-    res.json({ user: result.user, profile: result.profile });
+    // The fleet map stays provincial: no live position for a municipal scope.
+    const profile =
+      scope.kind === "province" ? result.profile : { ...result.profile, currentLat: null, currentLon: null };
+    res.json({ user: result.user, profile });
   },
 );
 
@@ -1306,7 +1379,13 @@ router.get(
       })
       .from(driverProfilesTable)
       .innerJoin(usersTable, eq(usersTable.id, driverProfilesTable.userId))
-      .where(eq(driverProfilesTable.userId, userId));
+      .where(
+        and(
+          eq(driverProfilesTable.userId, userId),
+          // Scope in SQL; the JS check below is defence in depth.
+          driverScopeCondition(scopedReq.adminScope, driverProfilesTable.municipality),
+        ),
+      );
     if (!driver || !canActOnDriver(scopedReq.adminScope, driver.municipality)) {
       res.status(404).json({ error: "Driver not found" });
       return;
