@@ -183,6 +183,13 @@
       "when": 1797502323084,
       "tag": "0025_pickup_source_terminal",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797509256973,
+      "tag": "0026_rare_purple_man",
+      "breakpoints": true
     }
   ]
 }

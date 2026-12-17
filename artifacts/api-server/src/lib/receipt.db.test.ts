@@ -67,6 +67,19 @@ test("trip receipt loader: owner and completed only, blank addresses after delet
     assert.ok(coarse.ok);
     if (coarse.ok) assert.equal(coarse.receipt.pickupLabel, "18.3, 121.37");
 
+    // A snapshot stored at completion wins over a later rename and plate change.
+    const snap = await trip("completed", "Rizal St, Luna");
+    await db.execute(sql`update trips set driver_name_snapshot = 'Pedro Reyes', plate_snapshot = 'OLD 111' where id = ${snap}`);
+    await db.execute(sql`update users set full_name = 'Renamed Person' where id = ${driver}`);
+    await db.execute(sql`update driver_profiles set plate_number = ${`NEW-${run}`} where user_id = ${driver}`);
+    const kept = await loadTripReceipt(snap, passenger);
+    assert.ok(kept.ok);
+    if (kept.ok) assert.deepEqual(kept.receipt.driver, { name: "Pedro R.", plate: "OLD 111", vehicleClass: "E-Trike" });
+    // A trip with no snapshot (completed before this existed) reads the current profile.
+    const old = await loadTripReceipt(done, passenger);
+    assert.ok(old.ok);
+    if (old.ok) assert.deepEqual(old.receipt.driver, { name: "Renamed P.", plate: `NEW-${run}`, vehicleClass: "E-Trike" });
+
     assert.deepEqual(await loadTripReceipt(done, other), { ok: false, reason: "not_found" });
     assert.deepEqual(await loadTripReceipt(done, driver), { ok: false, reason: "not_found" });
     assert.deepEqual(await loadTripReceipt(open, passenger), { ok: false, reason: "not_completed" });

@@ -150,7 +150,16 @@ export async function allocate(tx: Transaction, run: FixedRun, actorId: string, 
 }
 
 export async function releaseReservation(tx: Transaction, id: number, status: "cancelled" | "completed" | "no_show") {
-  await tx.update(reservations).set({ status }).where(eq(reservations.id, id));
+  // Part 20: a completed ride's receipt keeps the run's driver name as it is now.
+  let snapshot: { driverNameSnapshot?: string | null } = {};
+  if (status === "completed") {
+    const [driver] = await tx.select({ name: usersTable.fullName }).from(reservations)
+      .innerJoin(runs, eq(runs.id, reservations.runId))
+      .leftJoin(usersTable, eq(usersTable.id, runs.driverId))
+      .where(eq(reservations.id, id));
+    snapshot = { driverNameSnapshot: driver?.name ?? null };
+  }
+  await tx.update(reservations).set({ status, ...snapshot }).where(eq(reservations.id, id));
   await tx.update(places).set({ releasedAt: new Date() }).where(and(eq(places.reservationId, id), isNull(places.releasedAt)));
 }
 

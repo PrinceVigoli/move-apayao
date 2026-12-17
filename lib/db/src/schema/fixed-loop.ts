@@ -67,6 +67,10 @@ export const fixedLoopReservationsTable = pgTable("fixed_loop_reservations", {
   // Part 23: the passenger's optional reason when they cancel in the app.
   cancelReasonCode: text("cancel_reason_code"),
   cancelDetails: text("cancel_details"),
+  // Part 20: the run's driver name when the reservation was completed, so the
+  // receipt does not change if the run's driver or their name changes later.
+  // Null before this existed (the receipt then reads the run's current driver).
+  driverNameSnapshot: text("driver_name_snapshot"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, table => [
   uniqueIndex("fixed_loop_reservation_run_id_idx").on(table.id, table.runId),

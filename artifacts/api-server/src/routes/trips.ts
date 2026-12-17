@@ -57,6 +57,7 @@ import { getActiveFarePolicy } from "./fare-policy";
 import { estimateFare } from "../lib/fare";
 import { validatePilotEndpoints, validatePilotTripDistance } from "../lib/service-area";
 import { getAssignedVehicleId } from "../lib/vehicles";
+import { driverReceiptSnapshot } from "../lib/receipt-snapshot";
 import { isTripContactVisible, passengerPhotoVisible } from "../lib/trip-contact";
 import {
   clearPickupPinFailures,
@@ -842,7 +843,7 @@ router.post(
         // revenue reporting in analytics.ts reads from.
         const [completedTrip] = await trx
           .update(tripsTable)
-          .set({ status: "completed", completedAt: new Date() })
+          .set({ status: "completed", completedAt: new Date(), ...(await driverReceiptSnapshot(trx, authReq.user.id)) })
           .where(eq(tripsTable.id, tripId))
           .returning();
 
@@ -1099,7 +1100,7 @@ router.post(
         .update(tripsTable)
         .set(
           outcome === "completed"
-            ? { status: "completed", completedAt: now, offerExpiresAt: null }
+            ? { status: "completed", completedAt: now, offerExpiresAt: null, ...(await driverReceiptSnapshot(trx, current.driverId)) }
             : {
                 status: "cancelled",
                 cancelledAt: now,

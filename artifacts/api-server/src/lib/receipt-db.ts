@@ -14,6 +14,7 @@ import { LEGACY_DEFAULT_FARE_POLICY } from "./fare";
 import {
   buildReservationReceipt,
   buildTripReceipt,
+  pickDriverIdentity,
   receiptAccess,
   type ReservationReceipt,
   type TripReceipt,
@@ -34,6 +35,8 @@ export async function loadTripReceipt(tripId: number, userId: string): Promise<R
       id: tripsTable.id,
       passengerId: tripsTable.passengerId,
       driverId: tripsTable.driverId,
+      driverNameSnapshot: tripsTable.driverNameSnapshot,
+      plateSnapshot: tripsTable.plateSnapshot,
       status: tripsTable.status,
       startedAt: tripsTable.startedAt,
       completedAt: tripsTable.completedAt,
@@ -65,7 +68,9 @@ export async function loadTripReceipt(tripId: number, userId: string): Promise<R
   const access = receiptAccess({ ownerId: row?.passengerId, userId, completed: row?.status === "completed" });
   if (!row || access !== "ok") return { ok: false, reason: access === "ok" ? "not_found" : access };
 
-  const [driver] = row.driverId
+  // What was stored at completion wins; older trips (null) read the current profile.
+  const needsCurrent = !row.driverNameSnapshot?.trim() || !row.plateSnapshot?.trim() || !row.vehicleClass;
+  const [driver] = row.driverId && needsCurrent
     ? await db
         .select({ name: usersTable.fullName, plate: driverProfilesTable.plateNumber, serviceClass: driverProfilesTable.serviceClass })
         .from(usersTable)
@@ -73,6 +78,7 @@ export async function loadTripReceipt(tripId: number, userId: string): Promise<R
         .where(eq(usersTable.id, row.driverId))
     : [];
 
+  const identity = pickDriverIdentity({ name: row.driverNameSnapshot, plate: row.plateSnapshot }, driver);
   return {
     ok: true,
     receipt: buildTripReceipt({
@@ -100,8 +106,8 @@ export async function loadTripReceipt(tripId: number, userId: string): Promise<R
               minimumFare: row.minimumFare!,
               extraPassengerFare: row.extraPassengerFare!,
             },
-      driverName: driver?.name ?? null,
-      plate: driver?.plate ?? null,
+      driverName: identity.name,
+      plate: identity.plate,
       vehicleClass: row.vehicleClass ?? driver?.serviceClass ?? null,
     }),
   };
@@ -116,6 +122,7 @@ export async function loadReservationReceipt(reservationId: number, userId: stri
       id: reservation.id,
       passengerId: reservation.passengerId,
       status: reservation.status,
+      driverNameSnapshot: reservation.driverNameSnapshot,
       pickupIndex: reservation.pickupIndex,
       dropoffIndex: reservation.dropoffIndex,
       stops: run.stops,
@@ -137,7 +144,8 @@ export async function loadReservationReceipt(reservationId: number, userId: stri
   if (!row || access !== "ok") return { ok: false, reason: access === "ok" ? "not_found" : access };
 
   const [passenger] = await db.select({ name: usersTable.fullName }).from(usersTable).where(eq(usersTable.id, userId));
-  const [driver] = row.runDriverId
+  // The name stored at completion wins; older reservations (null) read the run's current driver.
+  const [driver] = row.runDriverId && !row.driverNameSnapshot?.trim()
     ? await db.select({ name: usersTable.fullName }).from(usersTable).where(eq(usersTable.id, row.runDriverId))
     : [];
 
@@ -154,7 +162,7 @@ export async function loadReservationReceipt(reservationId: number, userId: stri
       arrivalAt: row.endedAt ?? row.arrivalAt,
       pickupName: row.stops[row.pickupIndex]?.name ?? "—",
       dropoffName: row.stops[row.dropoffIndex]?.name ?? "—",
-      driverName: driver?.name ?? null,
+      driverName: pickDriverIdentity({ name: row.driverNameSnapshot }, driver).name,
       unitLabel: row.unitLabel,
     }),
   };

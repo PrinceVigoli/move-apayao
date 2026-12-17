@@ -47,6 +47,21 @@ export function maskEmail(email: string): string {
   return `${shown}***${email.slice(at)}`;
 }
 
+/**
+ * The driver identity a receipt shows: what was stored at completion wins; a
+ * trip or reservation completed before snapshots existed (null) falls back to
+ * the driver's current profile.
+ */
+export function pickDriverIdentity(
+  snapshot: { name: string | null; plate?: string | null },
+  current: { name: string | null; plate?: string | null } | null | undefined,
+): { name: string | null; plate: string | null } {
+  return {
+    name: snapshot.name?.trim() ? snapshot.name : (current?.name ?? null),
+    plate: snapshot.plate?.trim() ? snapshot.plate : (current?.plate ?? null),
+  };
+}
+
 export type ReceiptAccess = "ok" | "not_found" | "not_completed";
 
 /**

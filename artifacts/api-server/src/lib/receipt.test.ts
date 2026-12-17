@@ -6,6 +6,7 @@ import {
   buildReservationReceipt,
   buildTripReceipt,
   maskEmail,
+  pickDriverIdentity,
   receiptAccess,
   receiptFilename,
   receiptSummary,
@@ -203,6 +204,14 @@ test("receiptSummary: one line with the route and the total", () => {
     receiptSummary(buildReservationReceipt(reservation())),
     "Luna-Pudtol E-Jeep (To Pudtol), 2027-03-10: Luna Plaza to Pudtol Market. Fare: none recorded.",
   );
+});
+
+test("driver identity: the snapshot wins over the current profile; null snapshots fall back to it", () => {
+  const current = { name: "Renamed Driver", plate: "NEW 999" };
+  assert.deepEqual(pickDriverIdentity({ name: "Juan Dela Cruz", plate: "ABC 123" }, current), { name: "Juan Dela Cruz", plate: "ABC 123" });
+  assert.deepEqual(pickDriverIdentity({ name: null, plate: null }, current), { name: "Renamed Driver", plate: "NEW 999" });
+  assert.deepEqual(pickDriverIdentity({ name: "  ", plate: "ABC 123" }, current), { name: "Renamed Driver", plate: "ABC 123" });
+  assert.deepEqual(pickDriverIdentity({ name: null }, null), { name: null, plate: null });
 });
 
 test("maskEmail keeps the first two letters and the domain", () => {

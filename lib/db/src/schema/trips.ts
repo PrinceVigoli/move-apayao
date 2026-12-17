@@ -99,6 +99,12 @@ export const tripsTable = pgTable(
     arrivedAt: timestamp("arrived_at", { withTimezone: true }),
     startedAt: timestamp("started_at", { withTimezone: true }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
+    // Part 20: the driver's name and plate as they were when the trip was
+    // completed, so a receipt never changes if the driver is renamed or swaps
+    // vehicle. Null on trips completed before this existed (receipts then read
+    // the driver's current profile).
+    driverNameSnapshot: text("driver_name_snapshot"),
+    plateSnapshot: text("plate_snapshot"),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
