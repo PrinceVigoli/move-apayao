@@ -141,17 +141,17 @@ export interface BreakdownLine {
 
 /**
  * The lines to show for a fare breakdown (one trip or the period totals).
- * Base fare, Distance, Extra passengers and Minimum fare top-up always show;
- * Rounding only when it is not 0; "Other" only when `unexplained` is not 0
+ * Base fare and Distance always show. Extra passengers, Minimum fare top-up and
+ * Rounding are hidden when 0; "Other" shows only when `unexplained` is not 0
  * (the server could not explain that part, so it is never merged elsewhere).
  */
 export function breakdownLines(b: BreakdownInput): BreakdownLine[] {
   const lines: BreakdownLine[] = [
     { key: "base", label: "Base fare", amount: b.base },
     { key: "distance", label: "Distance", amount: b.distance },
-    { key: "extraPassengers", label: "Extra passengers", amount: b.extraPassengers },
-    { key: "minimumTopUp", label: "Minimum fare top-up", amount: b.minimumTopUp },
   ]
+  if (!isZero(b.extraPassengers)) lines.push({ key: "extraPassengers", label: "Extra passengers", amount: b.extraPassengers })
+  if (!isZero(b.minimumTopUp)) lines.push({ key: "minimumTopUp", label: "Minimum fare top-up", amount: b.minimumTopUp })
   if (!isZero(b.rounding)) lines.push({ key: "rounding", label: "Rounding", amount: b.rounding })
   if (!isZero(b.unexplained)) lines.push({ key: "unexplained", label: "Other", amount: b.unexplained })
   return lines

@@ -224,16 +224,17 @@ function isZeroPesos(pesos: number): boolean {
 }
 
 /**
- * The lines that explain a fare. Rounding is hidden when 0; "Other" (the
- * part the fare policy cannot explain) shows only when it is not 0.
+ * The lines that explain a fare. Base fare and Distance always show.
+ * Extra passengers, Minimum fare top-up and Rounding are hidden when 0; "Other"
+ * (the part the fare policy cannot explain) shows only when it is not 0.
  */
 export function breakdownLines(b: BreakdownLike): MoneyLine[] {
   const lines: MoneyLine[] = [
     { key: "base", label: "Base fare", amount: b.base },
     { key: "distance", label: "Distance", amount: b.distance },
-    { key: "extraPassengers", label: "Extra passengers", amount: b.extraPassengers },
-    { key: "minimumTopUp", label: "Minimum fare top-up", amount: b.minimumTopUp },
   ];
+  if (!isZeroPesos(b.extraPassengers)) lines.push({ key: "extraPassengers", label: "Extra passengers", amount: b.extraPassengers });
+  if (!isZeroPesos(b.minimumTopUp)) lines.push({ key: "minimumTopUp", label: "Minimum fare top-up", amount: b.minimumTopUp });
   if (!isZeroPesos(b.rounding)) lines.push({ key: "rounding", label: "Rounding", amount: b.rounding });
   if (!isZeroPesos(b.unexplained)) lines.push({ key: "unexplained", label: "Other", amount: b.unexplained });
   return lines;

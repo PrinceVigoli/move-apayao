@@ -214,13 +214,19 @@ describe("formatting", () => {
 });
 
 describe("line visibility", () => {
-  it("hides Rounding at 0 and Other unless unexplained is not 0", () => {
+  it("hides Extra passengers, Minimum fare top-up and Rounding at 0, and Other unless unexplained is not 0", () => {
     const keys = breakdownLines(ZERO_BREAKDOWN).map((l) => l.key);
-    assert.deepEqual(keys, ["base", "distance", "extraPassengers", "minimumTopUp"]);
+    assert.deepEqual(keys, ["base", "distance"]);
   });
 
   it("shows Rounding and Other when non-zero (including negatives and one centavo)", () => {
-    const lines = breakdownLines({ ...ZERO_BREAKDOWN, rounding: -0.4, unexplained: 0.01 });
+    const lines = breakdownLines({
+      ...ZERO_BREAKDOWN,
+      extraPassengers: 10,
+      minimumTopUp: 5,
+      rounding: -0.4,
+      unexplained: 0.01,
+    });
     assert.deepEqual(
       lines.map((l) => [l.key, l.label]),
       [
@@ -238,6 +244,15 @@ describe("line visibility", () => {
     const keys = breakdownLines({ ...ZERO_BREAKDOWN, rounding: 1e-9, unexplained: -0.004 }).map((l) => l.key);
     assert.equal(keys.includes("rounding"), false);
     assert.equal(keys.includes("unexplained"), false);
+  });
+
+  it("shows Extra passengers and Minimum fare top-up at one centavo, hides float noise below it", () => {
+    const withExtra = breakdownLines({ ...ZERO_BREAKDOWN, extraPassengers: 0.01 }).map((l) => l.key);
+    assert.deepEqual(withExtra, ["base", "distance", "extraPassengers"]);
+    const withTopUp = breakdownLines({ ...ZERO_BREAKDOWN, minimumTopUp: 0.01 }).map((l) => l.key);
+    assert.deepEqual(withTopUp, ["base", "distance", "minimumTopUp"]);
+    const noise = breakdownLines({ ...ZERO_BREAKDOWN, extraPassengers: 0.004, minimumTopUp: 0.004 }).map((l) => l.key);
+    assert.deepEqual(noise, ["base", "distance"]);
   });
 
   it("totals add a walk-up line only when there were walk-ups", () => {
@@ -262,7 +277,6 @@ describe("line visibility", () => {
       "base",
       "distance",
       "extraPassengers",
-      "minimumTopUp",
       "rounding",
       "walkUpFare",
     ]);

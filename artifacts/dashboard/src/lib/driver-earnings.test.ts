@@ -91,20 +91,25 @@ test("breakdown: Rounding hidden at 0, Other shown only when not 0", () => {
   const base = { base: 20, distance: 36.5, extraPassengers: 10, minimumTopUp: 0, rounding: 0, unexplained: 0 }
   assert.deepEqual(
     breakdownLines(base).map((l) => l.key),
-    ["base", "distance", "extraPassengers", "minimumTopUp"],
+    ["base", "distance", "extraPassengers"],
   )
   assert.deepEqual(
     breakdownLines({ ...base, rounding: -0.24 }).map((l) => l.key),
-    ["base", "distance", "extraPassengers", "minimumTopUp", "rounding"],
+    ["base", "distance", "extraPassengers", "rounding"],
+  )
+  // Minimum fare top-up shows at one centavo.
+  assert.deepEqual(
+    breakdownLines({ ...base, minimumTopUp: 0.01 }).map((l) => l.key),
+    ["base", "distance", "extraPassengers", "minimumTopUp"],
   )
   const other = breakdownLines({ ...base, unexplained: -2.5 })
   assert.equal(other.at(-1)!.key, "unexplained")
   assert.equal(other.at(-1)!.label, "Other")
   assert.equal(other.at(-1)!.amount, -2.5)
   // A float-noise zero is still zero.
-  assert.equal(breakdownLines({ ...base, rounding: 0.001, unexplained: -0.004 }).length, 4)
+  assert.equal(breakdownLines({ ...base, rounding: 0.001, unexplained: -0.004 }).length, 3)
   // A one-centavo difference is shown.
-  assert.equal(breakdownLines({ ...base, unexplained: 0.01 }).length, 5)
+  assert.equal(breakdownLines({ ...base, unexplained: 0.01 }).length, 4)
 })
 
 test("trip key combines source and id", () => {
