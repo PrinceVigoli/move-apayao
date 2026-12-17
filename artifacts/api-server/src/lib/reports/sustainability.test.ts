@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { manilaDateRange } from "../manila-time";
 import { calculateImpact, roundFigure, type EnvironmentalFactors, type FactorSet, type ImpactDay } from "../environment";
-import { ESTIMATED_LABEL, SUSTAINABILITY_REPORT, buildSustainabilityReport } from "./sustainability";
+import { ESTIMATED_LABEL, SUSTAINABILITY_REPORT, buildSustainabilityReport, sustainabilityDocument } from "./sustainability";
 
 function factors(kwhPerKm: number): EnvironmentalFactors {
   return {
@@ -108,4 +108,27 @@ test("missing factors carry through to the report as nulls and a list", () => {
   assert.deepEqual(report.missingFactors, ["gridEmissionKgPerKwh"]);
   const jan = report.monthly.find((r) => r.month === "2027-01" && r.serviceClass === "ejeep")!;
   assert.equal(jan.co2AvoidedKg, null);
+});
+
+test("sustainabilityDocument: Summary totals by class, 'By month' and 'Factors used' sheets, estimated everywhere", () => {
+  const report = buildSustainabilityReport(manilaDateRange("2027-01-01", "2027-03-31"), sets, days, 2);
+  const doc = sustainabilityDocument(report);
+  assert.equal(doc.key, "sustainability");
+  assert.equal(doc.title, "Sustainability (estimated)");
+  assert.deepEqual(doc.sheets.map((s) => s.name), ["By month", "Factors used"]);
+  assert.equal(doc.notes[0], ESTIMATED_LABEL);
+  assert.ok(doc.notes.some((n) => /2 completed trike trips/.test(n)));
+  const table = doc.kpiTables[0]!;
+  assert.equal(table.title, ESTIMATED_LABEL);
+  assert.deepEqual(table.columns, ["E-Jeep", "C-Trike", "E-Trike", "Total"]);
+  const energy = table.rows.find((r) => r.label === "Energy used, kWh (estimated)")!;
+  // Displayed rounded; the Summary is the rounded raw total.
+  assert.equal(energy.values[3], roundFigure(report.totals.total.energyKwh!));
+  assert.equal(doc.sheets[0]!.rows.length, report.monthly.length);
+  assert.deepEqual(doc.sheets[1]!.rows.map((r) => r.sourceNote), ["DOST memo 1", "DOST memo 2"]);
+  // Every estimated figure says so in its header.
+  const monthHeaders = doc.sheets[0]!.columns.map((c) => c.header);
+  for (const h of ["Energy used, kWh (estimated)", "Fuel avoided, L (estimated)", "CO2 avoided, kg (estimated)"]) {
+    assert.ok(monthHeaders.includes(h), h);
+  }
 });

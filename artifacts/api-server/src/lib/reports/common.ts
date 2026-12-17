@@ -1,0 +1,227 @@
+/**
+ * The shared shape of a downloadable admin report (Part 9) and the helpers
+ * every report uses. A report module (lib/reports/<report>.ts) loads plain
+ * rows and KPIs, then maps them to a `ReportDocument`; the writers
+ * (render-xlsx.ts, and render-pdf.ts from Task 19) only ever see the
+ * document, so the data never depends on the output format.
+ *
+ * Personal data (Data Privacy Act minimisation): a passenger appears only as
+ * `passengerRef` (the first 8 characters of the account id); drivers and
+ * staff by name; places by their label or by coordinates rounded to 3
+ * decimals. No phone, email or full passenger id is ever put in a document.
+ */
+
+import type { ServiceClass } from "../service-class";
+
+export const SERVICE_CLASS_LABELS: Record<ServiceClass, string> = { ejeep: "E-Jeep", ctrike: "C-Trike", etrike: "E-Trike" };
+
+/** Rule 19 / A15: every report reads inside one read-only snapshot. */
+export const REPORT_SNAPSHOT = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
+
+/** Part 9: a detail sheet shows at most this many rows. */
+export const DETAIL_ROW_CAP = 50_000;
+/** Rows fetched per query while counting a source that is over the cap. */
+export const DETAIL_PAGE_SIZE = 5_000;
+
+export const PASSENGER_REF_LENGTH = 8;
+const COORD_DECIMALS = 3;
+const MANILA_OFFSET_MS = 8 * 60 * 60_000;
+
+// ---------------------------------------------------------------------------
+// Document model
+
+/**
+ * How a value is written. `datetime` values are instants (Date), shown as
+ * Manila wall time; `date` values are `YYYY-MM-DD` Manila dates; `percent`
+ * values are fractions (0.25 = 25%); `rating` is an average on 1–5.
+ */
+export type CellType = "text" | "int" | "number" | "money" | "km" | "percent" | "rating" | "date" | "datetime";
+
+export type CellValue = string | number | Date | null;
+
+export interface ReportColumn {
+  header: string;
+  key: string;
+  type: CellType;
+  /** Excel column width in characters. */
+  width?: number;
+}
+
+export type ReportRow = Record<string, unknown>;
+
+export interface ReportSheet {
+  name: string;
+  columns: ReportColumn[];
+  rows: ReportRow[];
+}
+
+export interface KpiRow {
+  label: string;
+  type: CellType;
+  /** One value per KPI table column; null is shown blank (not applicable or no data). */
+  values: (number | string | null)[];
+}
+
+export interface KpiTable {
+  title?: string;
+  /** The value columns; the first column is always the KPI label. */
+  columns: string[];
+  rows: KpiRow[];
+}
+
+/** A "top 10" table, used by the PDF summary (Task 19). */
+export interface TopTable {
+  title: string;
+  columns: ReportColumn[];
+  rows: ReportRow[];
+}
+
+export interface ReportDocument {
+  key: string;
+  /** e.g. "Trips and ridership"; the PDF title is "MOVE Apayao — <title>". */
+  title: string;
+  period: { from: string; to: string };
+  /** Shown on the Summary under the generated line: caveats, the row-cap note. */
+  notes: string[];
+  kpiTables: KpiTable[];
+  sheets: ReportSheet[];
+  /** At most two, for the PDF. */
+  tops: TopTable[];
+}
+
+// ---------------------------------------------------------------------------
+// Personal data
+
+/** The first 8 characters of a passenger's account id; never the whole id. */
+export function passengerRef(id: string | null | undefined): string | null {
+  return id ? id.slice(0, PASSENGER_REF_LENGTH) : null;
+}
+
+/**
+ * A person as a report shows them: a passenger by reference only, anyone
+ * else (drivers, staff) by name, because they are accountable operators.
+ */
+export function personLabel(person: { role: string | null; fullName: string | null; id: string | null }): string | null {
+  if (!person.role && !person.id) return null;
+  if (person.role === "passenger") return passengerRef(person.id);
+  return person.fullName?.trim() || "(no name)";
+}
+
+export function roundCoord(value: number): number {
+  const factor = 10 ** COORD_DECIMALS;
+  const rounded = Math.round(value * factor) / factor;
+  return rounded === 0 ? 0 : rounded;
+}
+
+/** `"lat, lon"` rounded to 3 decimals (about 110 m), or null. */
+export function coordinateLabel(lat: number | null | undefined, lon: number | null | undefined): string | null {
+  if (lat == null || lon == null) return null;
+  return `${roundCoord(lat)}, ${roundCoord(lon)}`;
+}
+
+/** A place label where one exists, otherwise rounded coordinates (Part 9). */
+export function placeLabel(label: string | null | undefined, lat?: number | null, lon?: number | null): string | null {
+  const trimmed = label?.trim();
+  return trimmed ? trimmed : coordinateLabel(lat, lon);
+}
+
+// ---------------------------------------------------------------------------
+// Numbers and time
+
+export const roundMoney = (value: number): number => Math.round(value * 100) / 100;
+export const roundKm = (value: number): number => Math.round(value * 1000) / 1000;
+export const roundRatio = (value: number): number => Math.round(value * 10_000) / 10_000;
+export const roundRating = (value: number): number => Math.round(value * 100) / 100;
+
+/** Average of `sum / count`, rounded to 2 decimals; null without ratings. */
+export function averageOf(sum: number, count: number): number | null {
+  return count > 0 ? roundRating(sum / count) : null;
+}
+
+/** The Manila wall-clock time of an instant, as a Date whose UTC fields hold it. */
+export function manilaWallClock(instant: Date): Date {
+  return new Date(instant.getTime() + MANILA_OFFSET_MS);
+}
+
+/** `YYYY-MM-DD HH:mm` in Manila. */
+export function formatManilaDateTime(instant: Date): string {
+  return manilaWallClock(instant).toISOString().slice(0, 16).replace("T", " ");
+}
+
+/** `Generated <Manila time> by <admin name>` (Part 9). */
+export function generatedLine(generatedAt: Date, generatedBy: string): string {
+  return `Generated ${formatManilaDateTime(generatedAt)} (Asia/Manila) by ${generatedBy}`;
+}
+
+/** The period line under the title. */
+export function periodLine(period: { from: string; to: string }): string {
+  return `Period: ${period.from} to ${period.to} (Asia/Manila days, inclusive)`;
+}
+
+// ---------------------------------------------------------------------------
+// Capped detail sources (Part 9 row cap, A15)
+
+export interface Capped<T> {
+  /** The sheet rows: at most the cap, in sheet order. */
+  rows: T[];
+  /** Every row the source has for the period. */
+  total: number;
+  truncated: boolean;
+}
+
+export interface CappedSource<T extends { id: number }> {
+  /** The first `limit` rows in sheet order. */
+  first(limit: number): Promise<T[]>;
+  /** Up to `limit` rows with `id > afterId` (ids are positive), in id order, with the same filter as `first`. */
+  after(afterId: number, limit: number): Promise<T[]>;
+}
+
+/**
+ * Loads one detail source for a sheet and its KPIs. `onRow` sees every row
+ * of the source exactly once, so the Summary is computed by the same pure
+ * aggregation whether or not the sheet is capped (A15). Under the cap that is
+ * one query; over it, the sheet keeps the first `cap` rows and the rest are
+ * read in pages (keyset on id, inside the caller's snapshot) and only counted.
+ */
+export async function loadCapped<T extends { id: number }>(
+  source: CappedSource<T>,
+  onRow: (row: T) => void,
+  cap: number = DETAIL_ROW_CAP,
+  pageSize: number = DETAIL_PAGE_SIZE,
+): Promise<Capped<T>> {
+  const first = await source.first(cap + 1);
+  if (first.length <= cap) {
+    for (const row of first) onRow(row);
+    return { rows: first, total: first.length, truncated: false };
+  }
+  let total = 0;
+  // Serial ids start at 1. (A huge negative bound would overflow an int4 parameter.)
+  let afterId = 0;
+  for (;;) {
+    const page = await source.after(afterId, pageSize);
+    for (const row of page) onRow(row);
+    total += page.length;
+    if (page.length < pageSize) break;
+    afterId = page[page.length - 1]!.id;
+  }
+  return { rows: first.slice(0, cap), total, truncated: true };
+}
+
+/** Caps rows that are already all in memory (sources bounded by fleet size). */
+export function capRows<T>(rows: T[], cap: number = DETAIL_ROW_CAP): Capped<T> {
+  return { rows: rows.length > cap ? rows.slice(0, cap) : rows, total: rows.length, truncated: rows.length > cap };
+}
+
+/** The Summary note for a capped sheet, or null when every row is shown. */
+export function capNote(sheet: string, loaded: Capped<unknown>, cap: number = DETAIL_ROW_CAP): string | null {
+  if (!loaded.truncated) return null;
+  const n = (v: number) => v.toLocaleString("en-US");
+  return `The "${sheet}" sheet shows the first ${n(cap)} of ${n(loaded.total)} rows (row limit). The Summary counts every row.`;
+}
+
+/** The first `n` items by `compare`, without mutating the input. */
+export function topN<T>(items: Iterable<T>, n: number, compare: (a: T, b: T) => number): T[] {
+  return [...items].sort(compare).slice(0, n);
+}
+
+export const TOP_N = 10;

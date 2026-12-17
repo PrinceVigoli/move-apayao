@@ -4,6 +4,7 @@ import {
   factorGapsForPeriod,
   factorSetsApplied,
   monthlyImpact,
+  roundFigure,
   sumImpactRows,
   type AppliedFactorSet,
   type FactorSet,
@@ -13,12 +14,14 @@ import {
 } from "../environment";
 import { loadImpactInputs } from "../environment-db";
 import type { ManilaRange } from "../manila-time";
-import type { ServiceClass } from "../service-class";
+import { SERVICE_CLASSES, type ServiceClass } from "../service-class";
+import { SERVICE_CLASS_LABELS, type KpiRow, type ReportColumn, type ReportDocument } from "./common";
 
 /**
  * Data for the `sustainability` report (Part 12), the fifth report in the
- * Part 9 framework. This module returns plain rows and KPIs only; the
- * xlsx/pdf rendering (Tasks 18–19) wires it in later:
+ * Part 9 framework. This module returns plain rows and KPIs, and
+ * `sustainabilityDocument` maps them to the shared report shape for the
+ * xlsx/pdf writers:
  *   - "Summary": `totals`, labelled `label`;
  *   - "By month": `monthly` (month × class);
  *   - "Factors used": `factorSets`, each with its source note, `createdAt`
@@ -83,4 +86,117 @@ export function buildSustainabilityReport(
 export async function loadSustainabilityReport(range: ManilaRange): Promise<SustainabilityReport> {
   const { sets, days, noClassCount } = await loadImpactInputs(range);
   return buildSustainabilityReport(range, sets, days, noClassCount);
+}
+
+// ---------------------------------------------------------------------------
+// Document (pure): the Part 9 shape. Figures are rounded here, for display.
+
+const shown = (value: number | null): number | null => (value == null ? null : roundFigure(value));
+
+const FIGURE_COLUMNS: ReportColumn[] = [
+  { header: "Km driven (measured)", key: "km", type: "number", width: 13 },
+  { header: "Energy used, kWh (estimated)", key: "energyKwh", type: "number", width: 15 },
+  { header: "Fuel avoided, L (estimated)", key: "fuelAvoidedL", type: "number", width: 15 },
+  { header: "CO2 avoided, kg (estimated)", key: "co2AvoidedKg", type: "number", width: 15 },
+  { header: "Unmeasured items", key: "unmeasuredCount", type: "int", width: 12 },
+];
+
+const FACTOR_COLUMNS: ReportColumn[] = [
+  { header: "Set", key: "id", type: "int", width: 6 },
+  { header: "Effective from", key: "effectiveFrom", type: "date", width: 12 },
+  { header: "Applied from", key: "appliedFrom", type: "date", width: 12 },
+  { header: "Applied to", key: "appliedTo", type: "date", width: 12 },
+  { header: "Entered at", key: "createdAt", type: "datetime", width: 17 },
+  { header: "Source note", key: "sourceNote", type: "text", width: 48 },
+  ...SERVICE_CLASSES.flatMap((c): ReportColumn[] => [
+    { header: `${SERVICE_CLASS_LABELS[c]} kWh/km`, key: `${c}KwhPerKm`, type: "number", width: 11 },
+    { header: `${SERVICE_CLASS_LABELS[c]} baseline fuel`, key: `${c}BaselineFuel`, type: "text", width: 11 },
+    { header: `${SERVICE_CLASS_LABELS[c]} baseline L/km`, key: `${c}BaselineLitresPerKm`, type: "number", width: 11 },
+  ]),
+  { header: "Gasoline kg CO2/L", key: "gasolineKgPerLitre", type: "number", width: 11 },
+  { header: "Diesel kg CO2/L", key: "dieselKgPerLitre", type: "number", width: 11 },
+  { header: "Grid kg CO2/kWh", key: "gridKgPerKwh", type: "number", width: 11 },
+  { header: "Missing factors", key: "missing", type: "text", width: 30 },
+];
+
+export function sustainabilityDocument(report: SustainabilityReport): ReportDocument {
+  const figures = [...SERVICE_CLASSES.map((c) => report.totals.byClass[c]), report.totals.total];
+  const row = (label: string, type: KpiRow["type"], pick: (f: ImpactFigures) => number | null): KpiRow => ({
+    label,
+    type,
+    values: figures.map((f) => (type === "int" ? pick(f) : shown(pick(f)))),
+  });
+  const headerOf = (key: keyof ImpactFigures) => FIGURE_COLUMNS.find((c) => c.key === key)!.header;
+  return {
+    key: report.report,
+    title: report.title,
+    period: report.period,
+    notes: [
+      report.label,
+      ...(report.missingFactors.length
+        ? [`Missing factors, so the figures that need them are blank (never 0): ${report.missingFactors.join(", ")}.`]
+        : []),
+      ...(report.factorGaps.length ? [`Gaps in the factor sets for this period: ${report.factorGaps.join(", ")}.`] : []),
+      ...(report.noClassCount > 0
+        ? [`${report.noClassCount} completed trike trips have no vehicle class and are not in any figure.`]
+        : []),
+      "Km are measured km of completed trike trips, walk-ups and e-jeep runs; unmeasured items add none and are counted.",
+    ],
+    kpiTables: [
+      {
+        title: report.label,
+        columns: [...SERVICE_CLASSES.map((c) => SERVICE_CLASS_LABELS[c]), "Total"],
+        rows: [
+          row(headerOf("km"), "number", (f) => f.km),
+          row(headerOf("energyKwh"), "number", (f) => f.energyKwh),
+          row(headerOf("fuelAvoidedL"), "number", (f) => f.fuelAvoidedL),
+          row(headerOf("co2AvoidedKg"), "number", (f) => f.co2AvoidedKg),
+          row(headerOf("unmeasuredCount"), "int", (f) => f.unmeasuredCount),
+        ],
+      },
+    ],
+    sheets: [
+      {
+        name: "By month",
+        columns: [
+          { header: "Month", key: "month", type: "text", width: 9 },
+          { header: "Class", key: "classLabel", type: "text", width: 9 },
+          ...FIGURE_COLUMNS,
+        ],
+        rows: report.monthly.map((m) => ({
+          month: m.month,
+          classLabel: SERVICE_CLASS_LABELS[m.serviceClass],
+          km: shown(m.km),
+          energyKwh: shown(m.energyKwh),
+          fuelAvoidedL: shown(m.fuelAvoidedL),
+          co2AvoidedKg: shown(m.co2AvoidedKg),
+          unmeasuredCount: m.unmeasuredCount,
+        })),
+      },
+      {
+        name: "Factors used",
+        columns: FACTOR_COLUMNS,
+        rows: report.factorSets.map((s) => ({
+          id: s.id,
+          effectiveFrom: s.effectiveFrom,
+          appliedFrom: s.appliedFrom,
+          appliedTo: s.appliedTo,
+          createdAt: new Date(s.createdAt),
+          sourceNote: s.sourceNote,
+          ...Object.fromEntries(
+            SERVICE_CLASSES.flatMap((c) => [
+              [`${c}KwhPerKm`, s.factors.classes[c].kwhPerKm],
+              [`${c}BaselineFuel`, s.factors.classes[c].baselineFuel],
+              [`${c}BaselineLitresPerKm`, s.factors.classes[c].baselineLitresPerKm],
+            ]),
+          ),
+          gasolineKgPerLitre: s.factors.fuelEmissionKgPerLitre.gasoline,
+          dieselKgPerLitre: s.factors.fuelEmissionKgPerLitre.diesel,
+          gridKgPerKwh: s.factors.gridEmissionKgPerKwh,
+          missing: s.missing.join(", ") || null,
+        })),
+      },
+    ],
+    tops: [],
+  };
 }

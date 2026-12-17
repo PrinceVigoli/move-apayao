@@ -68,6 +68,7 @@ import type {
   DeactivateAccountBody,
   DeclineTripBody,
   DeviceLocationBody,
+  DownloadAdminReportParams,
   DriverApplicationsResponse,
   DriverApprovalBody,
   DriverApprovalResponse,
@@ -6097,6 +6098,106 @@ export function useGetEnvironmentalImpactSummary<TData = Awaited<ReturnType<type
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetEnvironmentalImpactSummaryQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getDownloadAdminReportUrl = (report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
+    params: DownloadAdminReportParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/reports/${report}?${stringifiedParams}` : `/api/admin/reports/${report}`
+}
+
+/**
+ * Part 9 reports. `trips` (Trips and ridership), `drivers` (Driver and
+ * vehicle performance), `ejeep-runs` (E-jeep runs and loops), `safety`
+ * (Incidents, feedback and tracker alerts) and `sustainability`
+ * (Sustainability, estimated). The file starts with a Summary sheet
+ * (period, "Generated <Manila time> by <admin>", notes and the KPIs),
+ * then one sheet per detail table. Each detail sheet holds at most
+ * 50,000 rows; the Summary always counts every row and says when a sheet
+ * was cut. Passengers appear only as the first 8 characters of their
+ * account id. Every download is written to the audit log
+ * (`report.downloaded`). Limited to 10 downloads a minute per admin.
+ * `format=pdf` answers 501 until PDF reports are available.
+ * @summary Download a report for a period as a file (admin only)
+ */
+export const downloadAdminReport = async (report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
+    params: DownloadAdminReportParams, options?: RequestInit): Promise<Blob> => {
+
+  return customFetch<Blob>(getDownloadAdminReportUrl(report,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getDownloadAdminReportQueryKey = (report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
+    params?: DownloadAdminReportParams,) => {
+    return [
+    `/api/admin/reports/${report}`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getDownloadAdminReportQueryOptions = <TData = Awaited<ReturnType<typeof downloadAdminReport>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse | ErrorResponse>>(report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
+    params: DownloadAdminReportParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof downloadAdminReport>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getDownloadAdminReportQueryKey(report,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof downloadAdminReport>>> = ({ signal }) => downloadAdminReport(report,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: report !== null && report !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof downloadAdminReport>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type DownloadAdminReportQueryResult = NonNullable<Awaited<ReturnType<typeof downloadAdminReport>>>
+export type DownloadAdminReportQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse | ErrorResponse>
+
+
+/**
+ * @summary Download a report for a period as a file (admin only)
+ */
+
+export function useDownloadAdminReport<TData = Awaited<ReturnType<typeof downloadAdminReport>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse | ErrorResponse>>(
+ report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
+    params: DownloadAdminReportParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof downloadAdminReport>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getDownloadAdminReportQueryOptions(report,params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

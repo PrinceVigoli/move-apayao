@@ -4434,6 +4434,26 @@ from: string;
 to: string;
 };
 
+export type DownloadAdminReportParams = {
+/**
+ * First Manila day, YYYY-MM-DD (inclusive).
+ */
+from: string;
+/**
+ * Last Manila day, YYYY-MM-DD (inclusive), not after today; at most 366 days after from.
+ */
+to: string;
+format: DownloadAdminReportFormat;
+};
+
+export type DownloadAdminReportFormat = typeof DownloadAdminReportFormat[keyof typeof DownloadAdminReportFormat];
+
+
+export const DownloadAdminReportFormat = {
+  xlsx: 'xlsx',
+  pdf: 'pdf',
+} as const;
+
 export type ListTripMessagesParams = {
 /**
  * @minimum 0

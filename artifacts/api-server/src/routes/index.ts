@@ -36,6 +36,7 @@ import sosRouter from "./sos";
 import driverEarningsRouter from "./driver-earnings";
 import tripShareRouter from "./trip-share";
 import wellnessRouter from "./wellness";
+import reportsRouter from "./reports";
 
 const router = Router();
 
@@ -76,6 +77,7 @@ router.use(sosRouter);
 router.use(driverEarningsRouter);
 router.use(tripShareRouter);
 router.use(wellnessRouter);
+router.use(reportsRouter);
 
 
 export default router;

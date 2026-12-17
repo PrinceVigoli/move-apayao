@@ -49,6 +49,8 @@ tags:
     description: Driver–passenger chat for a trike trip (Part 26)
   - name: environment
     description: Environmental conversion factors and estimated impact (Part 12)
+  - name: reports
+    description: Downloadable admin reports (Part 9)
   - name: trip-share
     description: Passenger trip share links and the public live trip view (Part 21)
   - name: wellness
@@ -2338,6 +2340,85 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           description: Administrator role required
+
+  /admin/reports/{report}:
+    get:
+      operationId: downloadAdminReport
+      tags: [reports]
+      summary: Download a report for a period as a file (admin only)
+      description: |
+        Part 9 reports. `trips` (Trips and ridership), `drivers` (Driver and
+        vehicle performance), `ejeep-runs` (E-jeep runs and loops), `safety`
+        (Incidents, feedback and tracker alerts) and `sustainability`
+        (Sustainability, estimated). The file starts with a Summary sheet
+        (period, "Generated <Manila time> by <admin>", notes and the KPIs),
+        then one sheet per detail table. Each detail sheet holds at most
+        50,000 rows; the Summary always counts every row and says when a sheet
+        was cut. Passengers appear only as the first 8 characters of their
+        account id. Every download is written to the audit log
+        (`report.downloaded`). Limited to 10 downloads a minute per admin.
+        `format=pdf` answers 501 until PDF reports are available.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: report
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [trips, drivers, ejeep-runs, safety, sustainability]
+        - name: from
+          in: query
+          required: true
+          description: First Manila day, YYYY-MM-DD (inclusive).
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          description: Last Manila day, YYYY-MM-DD (inclusive), not after today; at most 366 days after from.
+          schema:
+            type: string
+            format: date
+        - name: format
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [xlsx, pdf]
+      responses:
+        "200":
+          description: The report file, as an attachment named move-apayao-<report>_<from>_to_<to>.<format>
+          headers:
+            Content-Disposition:
+              description: attachment; filename="move-apayao-<report>_<from>_to_<to>.<format>"
+              schema:
+                type: string
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator role required
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          description: Too many report downloads
+        "501":
+          description: This format is not available yet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /trips/{id}:
     get:

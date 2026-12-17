@@ -2978,6 +2978,33 @@ export const GetEnvironmentalImpactSummaryResponse = zod.object({
 
 
 /**
+ * Part 9 reports. `trips` (Trips and ridership), `drivers` (Driver and
+ * vehicle performance), `ejeep-runs` (E-jeep runs and loops), `safety`
+ * (Incidents, feedback and tracker alerts) and `sustainability`
+ * (Sustainability, estimated). The file starts with a Summary sheet
+ * (period, "Generated <Manila time> by <admin>", notes and the KPIs),
+ * then one sheet per detail table. Each detail sheet holds at most
+ * 50,000 rows; the Summary always counts every row and says when a sheet
+ * was cut. Passengers appear only as the first 8 characters of their
+ * account id. Every download is written to the audit log
+ * (`report.downloaded`). Limited to 10 downloads a minute per admin.
+ * `format=pdf` answers 501 until PDF reports are available.
+ * @summary Download a report for a period as a file (admin only)
+ */
+export const DownloadAdminReportParams = zod.object({
+  "report": zod.enum(['trips', 'drivers', 'ejeep-runs', 'safety', 'sustainability'])
+})
+
+export const DownloadAdminReportQueryParams = zod.object({
+  "from": zod.date().describe('First Manila day, YYYY-MM-DD (inclusive).'),
+  "to": zod.date().describe('Last Manila day, YYYY-MM-DD (inclusive), not after today; at most 366 days after from.'),
+  "format": zod.enum(['xlsx', 'pdf'])
+})
+
+export const DownloadAdminReportResponse = zod.unknown()
+
+
+/**
  * @summary Get trip details
  */
 export const GetTripParams = zod.object({

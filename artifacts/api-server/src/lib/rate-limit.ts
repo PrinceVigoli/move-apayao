@@ -90,6 +90,13 @@ export const sensitiveActionLimiter = makeLimiter("sensitive", 60_000, 10, true)
 // admin day view. Its own counter, so walk-ins and top-ups don't share it.
 export const shiftCheckLimiter = makeLimiter("shift-check", 60_000, 10, true);
 
+// Part 9: report downloads, 10 a minute per admin. A year-long report reads
+// every trip of the year, so a double-clicking or looping client must not
+// queue dozens of them.
+export const reportDownloadLimiter = makeLimiter("report-download", 60_000, 10, true, {
+  error: "Too many report downloads. Wait a minute and try again.",
+});
+
 // Part 17: SOS live-location posts, 120 a minute per driver. The app sends
 // one every 30 s, plus a burst when points queued without signal are sent;
 // this only stops a client stuck in a loop. Raising and cancelling an SOS are
