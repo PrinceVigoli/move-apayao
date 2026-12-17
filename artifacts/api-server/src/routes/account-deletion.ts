@@ -7,6 +7,7 @@ import { parsePagination } from "../lib/http";
 import { afterDriverShiftEnded, endDriverShift, type EndShiftResult } from "../lib/driver-availability";
 import { withDriverLock } from "../lib/driver-lock";
 import { eraseAccountChat } from "../lib/chat-db";
+import { coarsenDeletedPassengerTrips, eraseReservationRatingText } from "../lib/account-deletion-erase";
 import { closeSosForDeletedAccount } from "../lib/sos-db";
 import { deleteShareLinksForAccount } from "../lib/trip-share-db";
 import { deleteWellnessDataForAccount, lockWellnessConsentForDeletion } from "../lib/wellness-db";
@@ -125,6 +126,12 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
     // a route for a deleted account afterwards.
     await tx.execute(sql`update trips set travelled_polyline=null,travelled_km_computed_at=clock_timestamp() where (passenger_id=${uid} or driver_id=${uid}) and status='completed'`);
     await tx.execute(sql`update trip_ratings set comment=null,tags='[]'::jsonb where rater_id=${uid} or ratee_id=${uid}`);
+    // Final review A-I1: e-jeep reservation rating text goes the same way.
+    await eraseReservationRatingText(tx,uid);
+    // Final review A-I3 (ruling, user question 22): the passenger's trips stay
+    // (fare, km, times) but the places are coarsened: address text and the
+    // planned route cleared, coordinates rounded to 2 decimals.
+    await coarsenDeletedPassengerTrips(tx,uid);
     // Part 23: the user's own cancel free text goes like rating comments; the
     // reason codes and cancelled_by_role stay for the cancellation counts.
     await tx.execute(sql`update trips set cancel_details=null,cancel_reason=cancel_reason_code where cancelled_by=${uid}`);

@@ -169,6 +169,13 @@
       "when": 1797489871143,
       "tag": "0023_driver_wellness",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797493271130,
+      "tag": "0024_reservation_rating_guard",
+      "breakpoints": true
     }
   ]
 }
