@@ -3359,7 +3359,7 @@ export const getGetAdminDriverEarningsUrl = (id: string,
 }
 
 /**
- * The same response as `GET /drivers/me/earnings`. A municipal admin gets only drivers of their own municipality; any other driver, or a user with no driver profile, is 404. Each open by a municipal admin is audited as `municipal_admin.viewed_driver`.
+ * The same response as `GET /drivers/me/earnings`. A municipal admin gets only drivers of their own municipality; any other driver, or a user with no driver profile, is 404. Each open by a municipal admin is audited as `admin.viewed_driver_earnings` (metadata `view`, `from`, `to`), as is the work summary.
  * @summary A driver's earnings breakdown (admin or municipal admin)
  */
 export const getAdminDriverEarnings = async (id: string,

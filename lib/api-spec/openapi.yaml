@@ -1213,7 +1213,8 @@ paths:
         The same response as `GET /drivers/me/earnings`. A municipal admin
         gets only drivers of their own municipality; any other driver, or a
         user with no driver profile, is 404. Each open by a municipal admin is
-        audited as `municipal_admin.viewed_driver`.
+        audited as `admin.viewed_driver_earnings` (metadata `view`, `from`,
+        `to`), as is the work summary.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -9513,8 +9514,9 @@ components:
         Where a trip's fare came from, in pesos. The lines always add up to
         `total` (the trip's fare). `rounding` is the whole-peso rounding of the
         fare (hide when 0). `unexplained` is what the trip's own fare policy
-        can't explain (show as "Other" only when not 0); a trip with no policy
-        is all `unexplained`.
+        can't explain (show as "Other" only when not 0). A trip stored with no
+        fare policy was priced by the default policy (40 base, 8 per km, 40
+        minimum, 10 per extra passenger) and is broken down with it.
       properties:
         base: { type: number }
         distance: { type: number, description: Route km x per-km fare. }

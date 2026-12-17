@@ -159,8 +159,8 @@ async function seedTrikeWeek(t: Awaited<ReturnType<typeof setup>>) {
     a: await t.createTrip({ ...base, status: "completed", at: "2026-10-05T02:00:00Z", fare: 79, distanceKm: 3.27, passengers: 1, travelledKm: 3.5, travelledSource: "osrm_match" }),
     // 23:59:59 Manila on Oct 6; 40 + 12 + 2 x 10 = 72
     b: await t.createTrip({ ...base, status: "completed", at: "2026-10-06T15:59:59Z", fare: 72, distanceKm: 1, passengers: 3, travelledKm: 0, travelledSource: "no_gps" }),
-    // No fare policy: all unexplained.
-    c: await t.createTrip({ ...base, policyId: null, status: "completed", at: "2026-10-07T03:00:00Z", fare: 60, distanceKm: 2, passengers: 1 }),
+    // Null fare_policy_id: priced by the default (I1 ruling), 40 + 2.3 x 8 = 58.4 -> 58.
+    c: await t.createTrip({ ...base, policyId: null, status: "completed", at: "2026-10-07T03:00:00Z", fare: 58, distanceKm: 2.3, passengers: 1 }),
   };
   // Excluded: a cancelled trip (no cancellation fee exists), a trip on Oct 12
   // Manila (16:00Z on Oct 11), and another driver's trip.
@@ -183,13 +183,13 @@ test("a trike driver's earnings: totals, breakdown, walk-ups, measured km; cance
       assert.deepEqual(e.totals, {
         trips: 4,
         walkUps: 1,
-        fare: 246.5,
-        base: 80,
-        distance: 51.24,
+        fare: 244.5,
+        base: 120,
+        distance: 69.64,
         extraPassengers: 20,
-        rounding: -0.24,
+        rounding: -0.64,
         minimumTopUp: 0,
-        unexplained: 60,
+        unexplained: 0,
         walkUpFare: 35.5,
         km: 5.3,
         unmeasuredTrips: 2,
@@ -204,7 +204,7 @@ test("a trike driver's earnings: totals, breakdown, walk-ups, measured km; cance
         e.byDay,
         [
           { date: "2026-10-08", trips: 1, fare: 35.5, km: 1.8 },
-          { date: "2026-10-07", trips: 1, fare: 60, km: 0 },
+          { date: "2026-10-07", trips: 1, fare: 58, km: 0 },
           { date: "2026-10-06", trips: 1, fare: 72, km: 0 },
           { date: "2026-10-05", trips: 1, fare: 79, km: 3.5 },
         ],
@@ -217,6 +217,9 @@ test("a trike driver's earnings: totals, breakdown, walk-ups, measured km; cance
       const b = e.trips.find((r: any) => r.id === trips.b && r.source === "app");
       assert.equal(b.km, null, "no_gps is not measured");
       assert.equal(b.breakdown.extraPassengers, 20);
+      // A null-policy trip is broken down with the legacy default: no "Other".
+      const c = e.trips.find((r: any) => r.id === trips.c && r.source === "app");
+      assert.deepEqual(c.breakdown, { base: 40, distance: 18.4, extraPassengers: 0, rounding: -0.4, minimumTopUp: 0, unexplained: 0, total: 58 });
       const w = e.trips.find((r: any) => r.source === "walk_up");
       assert.equal(w.breakdown, null);
       assert.equal(w.fareLabel, "Walk-up fare (entered by you)");
@@ -229,7 +232,7 @@ test("a trike driver's earnings: totals, breakdown, walk-ups, measured km; cance
       assert.equal(page.json.trips.length, 2);
       assert.equal(page.json.nextOffset, 2);
       assert.equal(page.json.tripsTotal, 4);
-      assert.equal(page.json.totals.fare, 246.5);
+      assert.equal(page.json.totals.fare, 244.5);
       const next = await call(`/drivers/me/earnings?${WEEK}&limit=2&offset=2`, driver.token, "trike-driver");
       assert.deepEqual(next.json.trips.map((r: any) => r.id), [trips.b, trips.a]);
       assert.equal(next.json.nextOffset, null);
@@ -278,14 +281,14 @@ test("admin earnings and work summary are scoped: another town's municipal admin
       assert.equal((await call(`/admin/drivers/not-a-uuid/earnings?${WEEK}`, province.token)).status, 400);
       assert.equal((await call(`/admin/drivers/${driver.id}/work-summary?${WEEK}`, luna.token)).status, 200);
     });
-    const { rows: audits } = await t.db.execute<{ action: string; actor_user_id: string }>(
-      t.sql`select action, actor_user_id from audit_logs where target_user_id = ${driver.id} order by id`,
+    const { rows: audits } = await t.db.execute<{ action: string; actor_user_id: string; metadata: any }>(
+      t.sql`select action, actor_user_id, metadata from audit_logs where target_user_id = ${driver.id} order by id`,
     );
     assert.deepEqual(
-      audits.map((a) => [a.action, a.actor_user_id]),
+      audits.map((a) => [a.action, a.actor_user_id, a.metadata]),
       [
-        ["municipal_admin.viewed_driver", luna.id],
-        ["municipal_admin.viewed_driver", luna.id],
+        ["admin.viewed_driver_earnings", luna.id, { municipality: "Luna", view: "earnings", from: "2026-10-05", to: "2026-10-11" }],
+        ["admin.viewed_driver_earnings", luna.id, { municipality: "Luna", view: "work_summary", from: "2026-10-05", to: "2026-10-11" }],
       ],
       "only the municipal admin's opens are audited",
     );

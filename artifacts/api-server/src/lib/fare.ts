@@ -15,6 +15,21 @@ export interface FarePolicyParts {
   extraPassengerFare: number;
 }
 
+/**
+ * The policy that priced every trip stored with a null `fare_policy_id`:
+ * booking falls back to the in-code DEFAULT_FARE_POLICY (routes/fare-policy.ts,
+ * id null) when no active policy row exists. Frozen here so historical
+ * breakdowns never change if that default is edited later; fare.test.ts pins
+ * these values (Task 46 I1 ruling). Changing them needs a migration that
+ * stamps the old values onto those trips first.
+ */
+export const LEGACY_DEFAULT_FARE_POLICY: Readonly<FarePolicyParts> = Object.freeze({
+  baseFare: 40,
+  perKmFare: 8,
+  minimumFare: 40,
+  extraPassengerFare: 10,
+});
+
 /** Seats beyond the first, which each add `extraPassengerFare`. */
 export function extraPassengerSeats(passengerCount: number): number {
   return Math.max(0, passengerCount - 1);

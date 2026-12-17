@@ -6,7 +6,30 @@ import { requireDriverApp } from "../lib/app-variant";
 import { EARNINGS_TRIP_PAGE_MAX, resolveEarningsPeriod } from "../lib/earnings";
 import { DriverNotFound, getDriverEarnings, getDriverWorkSummary } from "../lib/earnings-db";
 import { readIntensiveLimiter } from "../lib/rate-limit";
-import { auditMunicipalView } from "./drivers";
+import { auditLogsTable, db } from "@workspace/db";
+import type { ManilaRange } from "../lib/manila-time";
+
+/**
+ * A municipal admin's earnings / work-summary open, audited under its own
+ * action (not `municipal_admin.viewed_driver`, which means the detail page),
+ * with the view and period. Provincial opens are not audited, as for the
+ * other municipal views.
+ */
+async function auditEarningsView(
+  req: ScopedRequest,
+  driverId: string,
+  view: "earnings" | "work_summary",
+  range: ManilaRange,
+): Promise<void> {
+  const scope = req.adminScope;
+  if (scope.kind !== "municipality") return;
+  await db.insert(auditLogsTable).values({
+    actorUserId: req.user.id,
+    action: "admin.viewed_driver_earnings",
+    targetUserId: driverId,
+    metadata: { municipality: scope.municipality, view, from: range.startDate, to: range.endDate },
+  });
+}
 
 /**
  * Part 18 (Task 46): Trike earnings breakdown and E-Jeep work summary.
@@ -92,7 +115,7 @@ router.get(
     if (!query) return;
     try {
       const result = await getDriverEarnings(driverId, query.range, query.page, scopedReq.adminScope);
-      await auditMunicipalView(scopedReq, { kind: "detail", driverId });
+      await auditEarningsView(scopedReq, driverId, "earnings", query.range);
       res.json(result);
     } catch (err) {
       if (!(err instanceof DriverNotFound)) throw err;
@@ -113,7 +136,7 @@ router.get(
     if (!query) return;
     try {
       const result = await getDriverWorkSummary(driverId, query.range, scopedReq.adminScope);
-      await auditMunicipalView(scopedReq, { kind: "detail", driverId });
+      await auditEarningsView(scopedReq, driverId, "work_summary", query.range);
       res.json(result);
     } catch (err) {
       if (!(err instanceof DriverNotFound)) throw err;

@@ -127,7 +127,10 @@ export function fareBreakdownCentavos(trip: BreakdownTrip, policy: FarePolicyPar
 
 /**
  * Part 18 `fareBreakdown(trip, policy)`, in pesos. `policy` is the trip's own
- * `fare_policy_id` row; with none, the whole fare is `unexplained`.
+ * `fare_policy_id` row. A trip stored with a null `fare_policy_id` was priced
+ * by the in-code default, so the loader (earnings-db.ts) passes the frozen
+ * LEGACY_DEFAULT_FARE_POLICY for it (Task 46 I1 ruling). Called with `null`,
+ * this stays pure: the whole fare is `unexplained`.
  */
 export function fareBreakdown(trip: BreakdownTrip, policy: FarePolicyParts | null): FareBreakdown {
   return breakdownToPesos(fareBreakdownCentavos(trip, policy));

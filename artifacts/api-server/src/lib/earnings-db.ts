@@ -19,6 +19,7 @@ import {
   type WorkSummaryResult,
 } from "./earnings";
 import type { ManilaRange } from "./manila-time";
+import { LEGACY_DEFAULT_FARE_POLICY } from "./fare";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -100,9 +101,12 @@ async function loadEarningsRows(trx: Transaction, driverId: string, range: Manil
     travelledKmSource: t.travelledKmSource,
     passengerCount: t.passengerCount,
     fareAmount: t.fareAmount,
+    // I1 ruling: a null fare_policy_id means booking priced the trip with the
+    // in-code default, so break it down with the frozen legacy snapshot.
+    // fareBreakdown(trip, null) itself stays all-unexplained.
     policy:
       t.policyId == null
-        ? null
+        ? LEGACY_DEFAULT_FARE_POLICY
         : {
             baseFare: t.baseFare!,
             perKmFare: t.perKmFare!,

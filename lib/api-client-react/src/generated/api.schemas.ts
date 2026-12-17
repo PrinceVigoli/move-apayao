@@ -3645,7 +3645,7 @@ export interface EarningsPeriodRange {
 }
 
 /**
- * Where a trip's fare came from, in pesos. The lines always add up to `total` (the trip's fare). `rounding` is the whole-peso rounding of the fare (hide when 0). `unexplained` is what the trip's own fare policy can't explain (show as "Other" only when not 0); a trip with no policy is all `unexplained`.
+ * Where a trip's fare came from, in pesos. The lines always add up to `total` (the trip's fare). `rounding` is the whole-peso rounding of the fare (hide when 0). `unexplained` is what the trip's own fare policy can't explain (show as "Other" only when not 0). A trip stored with no fare policy was priced by the default policy (40 base, 8 per km, 40 minimum, 10 per extra passenger) and is broken down with it.
  */
 export interface FareBreakdown {
   base: number;

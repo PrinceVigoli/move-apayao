@@ -1268,7 +1268,7 @@ export const GetMyEarningsResponse = zod.object({
   "minimumTopUp": zod.number(),
   "unexplained": zod.number(),
   "total": zod.number()
-}).describe('Where a trip\'s fare came from, in pesos. The lines always add up to `total` (the trip\'s fare). `rounding` is the whole-peso rounding of the fare (hide when 0). `unexplained` is what the trip\'s own fare policy can\'t explain (show as \"Other\" only when not 0); a trip with no policy is all `unexplained`.\n').nullable().describe('Null for walk-ups.')
+}).describe('Where a trip\'s fare came from, in pesos. The lines always add up to `total` (the trip\'s fare). `rounding` is the whole-peso rounding of the fare (hide when 0). `unexplained` is what the trip\'s own fare policy can\'t explain (show as \"Other\" only when not 0). A trip stored with no fare policy was priced by the default policy (40 base, 8 per km, 40 minimum, 10 per extra passenger) and is broken down with it.\n').nullable().describe('Null for walk-ups.')
 })).describe('One page of trips, newest first.'),
   "tripsTotal": zod.number(),
   "nextOffset": zod.number().nullable().describe('The `offset` of the next page, or null on the last page.')
@@ -1310,7 +1310,7 @@ export const GetMyWorkSummaryResponse = zod.object({
 
 
 /**
- * The same response as `GET /drivers/me/earnings`. A municipal admin gets only drivers of their own municipality; any other driver, or a user with no driver profile, is 404. Each open by a municipal admin is audited as `municipal_admin.viewed_driver`.
+ * The same response as `GET /drivers/me/earnings`. A municipal admin gets only drivers of their own municipality; any other driver, or a user with no driver profile, is 404. Each open by a municipal admin is audited as `admin.viewed_driver_earnings` (metadata `view`, `from`, `to`), as is the work summary.
  * @summary A driver's earnings breakdown (admin or municipal admin)
  */
 export const GetAdminDriverEarningsParams = zod.object({
@@ -1380,7 +1380,7 @@ export const GetAdminDriverEarningsResponse = zod.object({
   "minimumTopUp": zod.number(),
   "unexplained": zod.number(),
   "total": zod.number()
-}).describe('Where a trip\'s fare came from, in pesos. The lines always add up to `total` (the trip\'s fare). `rounding` is the whole-peso rounding of the fare (hide when 0). `unexplained` is what the trip\'s own fare policy can\'t explain (show as \"Other\" only when not 0); a trip with no policy is all `unexplained`.\n').nullable().describe('Null for walk-ups.')
+}).describe('Where a trip\'s fare came from, in pesos. The lines always add up to `total` (the trip\'s fare). `rounding` is the whole-peso rounding of the fare (hide when 0). `unexplained` is what the trip\'s own fare policy can\'t explain (show as \"Other\" only when not 0). A trip stored with no fare policy was priced by the default policy (40 base, 8 per km, 40 minimum, 10 per extra passenger) and is broken down with it.\n').nullable().describe('Null for walk-ups.')
 })).describe('One page of trips, newest first.'),
   "tripsTotal": zod.number(),
   "nextOffset": zod.number().nullable().describe('The `offset` of the next page, or null on the last page.')
