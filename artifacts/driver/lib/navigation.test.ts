@@ -9,6 +9,7 @@ import {
   FALLBACK_AFTER_FAILURES,
   routeFailureStep,
   noticeRestartWanted,
+  resumeDecision,
   classifyRouteError,
   decodePolyline6,
   directionTo,
@@ -618,4 +619,33 @@ test("noticeRestartWanted (I4): a text-only change restarts only a running task 
   assert.equal(noticeRestartWanted({ ...base, appActive: false }), false, "deferred in the background");
   assert.equal(noticeRestartWanted({ ...base, running: false }), false, "never starts the task");
   assert.equal(noticeRestartWanted({ ...base, startedLeg: "to_pickup" }), false, "no change");
+});
+
+test("resumeDecision (I5 round 2): reopen only an active trip of this driver", () => {
+  const me = "user-1";
+  for (const status of ["accepted", "arrived", "in_progress"]) {
+    assert.equal(resumeDecision({ ok: true, trip: { status, driverId: me } }, me), "resume", status);
+  }
+  for (const status of ["completed", "cancelled", "matched", "requested", "expired"]) {
+    assert.equal(resumeDecision({ ok: true, trip: { status, driverId: me } }, me), "forget", status);
+  }
+  assert.equal(resumeDecision({ ok: true, trip: { status: "accepted", driverId: "user-2" } }, me), "forget");
+  assert.equal(resumeDecision({ ok: true, trip: { status: "accepted", driverId: null } }, me), "forget");
+  assert.equal(resumeDecision({ ok: true, trip: null }, me), "forget");
+});
+
+test("resumeDecision (I5 round 2): forget only when the trip is definitely gone", () => {
+  const me = "user-1";
+  const err = (status: number) => ({ ok: false as const, error: { status } });
+  assert.equal(resumeDecision(err(404), me), "forget");
+  assert.equal(resumeDecision(err(403), me), "forget");
+  // Not reachable now: keep the marker (its 12 h expiry still applies).
+  assert.equal(resumeDecision(err(500), me), "keep");
+  assert.equal(resumeDecision(err(502), me), "keep");
+  assert.equal(resumeDecision(err(503), me), "keep");
+  assert.equal(resumeDecision(err(401), me), "keep");
+  assert.equal(resumeDecision({ ok: false, error: new TypeError("Network request failed") }, me), "keep");
+  const timeout = Object.assign(new Error("timed out"), { name: "TimeoutError" });
+  assert.equal(resumeDecision({ ok: false, error: timeout }, me), "keep");
+  assert.equal(resumeDecision({ ok: false, error: null }, me), "keep");
 });

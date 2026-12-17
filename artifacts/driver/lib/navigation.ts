@@ -677,6 +677,32 @@ export function remainingSeconds(route: { distanceM: number; durationS: number }
   return Math.max(0, (route.durationS * remainingM) / route.distanceM);
 }
 
+/** Trip statuses a cold-start resume may reopen navigation for. */
+export const RESUMABLE_STATUSES = ["accepted", "arrived", "in_progress"] as const;
+
+/**
+ * What a cold-start resume does with its marker after fetching the trip
+ * (review I5, round 2). The marker is forgotten only when the trip is
+ * definitely gone for this driver: a 404 or 403, a status that is not
+ * resumable, or another driver. A network error, timeout, 5xx or any other
+ * failure keeps it (its 12 h expiry still applies), and nothing opens.
+ */
+export function resumeDecision(
+  result:
+    | { ok: true; trip: { status: string; driverId?: string | null } | null | undefined }
+    | { ok: false; error: unknown },
+  userId: string,
+): "resume" | "forget" | "keep" {
+  if (!result.ok) {
+    const status = (result.error as { status?: unknown } | null)?.status;
+    return status === 404 || status === 403 ? "forget" : "keep";
+  }
+  const trip = result.trip;
+  if (!trip) return "forget";
+  if (trip.driverId !== userId) return "forget";
+  return (RESUMABLE_STATUSES as readonly string[]).includes(trip.status) ? "resume" : "forget";
+}
+
 /**
  * Whether a change of notification text alone should restart the running
  * location task: only while the app is in the foreground (review I4). In
