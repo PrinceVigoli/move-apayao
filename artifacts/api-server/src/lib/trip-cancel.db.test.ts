@@ -309,10 +309,20 @@ test("the sweeper cancels as system: no_driver_found, or offer_timeouts_exhauste
     // Declined offers alone don't make it "timeouts exhausted" (review m7).
     const declined = await t.trip("requested", null);
     await t.db.execute(t.sql`insert into trip_offer_attempts (trip_id, driver_id, mode, outcome) values (${declined.id}, ${driver.id}, 'nearest', 'declined')`);
-    await t.db.execute(t.sql`update trips set created_at = now() - interval '6 minutes' where id in (${never.id}, ${offered.id}, ${declined.id})`);
+    // Three offers ran out: the count must be keyed on this trip's id, not on
+    // the offer rows' own ids (the Task 57 subquery bound "id" to the wrong table).
+    const exhausted = await t.trip("requested", null);
+    for (let i = 0; i < 3; i++) {
+      const other = await t.createDriver();
+      await t.db.execute(t.sql`insert into trip_offer_attempts (trip_id, driver_id, mode, outcome) values (${exhausted.id}, ${other.id}, 'nearest', 'expired')`);
+    }
+    await t.db.execute(
+      t.sql`update trips set created_at = now() - interval '6 minutes' where id in (${never.id}, ${offered.id}, ${declined.id}, ${exhausted.id})`,
+    );
     const fresh = await t.trip("requested", null);
-    const expired = await t.sweeper.expireUnmatchedTrips([never.id, offered.id, declined.id, fresh.id]);
-    assert.deepEqual(expired.sort(), [never.id, offered.id, declined.id].sort());
+    const expired = await t.sweeper.expireUnmatchedTrips([never.id, offered.id, declined.id, exhausted.id, fresh.id]);
+    assert.deepEqual(expired.sort(), [never.id, offered.id, declined.id, exhausted.id].sort());
+    assert.equal((await t.tripRow(exhausted.id)).cancel_reason_code, "offer_timeouts_exhausted");
     assert.equal((await t.tripRow(declined.id)).cancel_reason_code, "no_driver_found");
     assert.deepEqual(await t.tripRow(never.id), {
       status: "cancelled",

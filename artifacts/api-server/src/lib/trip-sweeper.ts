@@ -1,5 +1,5 @@
 import { and, eq, lt, gte, inArray, or, isNull, sql } from "drizzle-orm";
-import { db, tripOfferAttemptsTable, tripsTable } from "@workspace/db";
+import { db, tripsTable } from "@workspace/db";
 import { publishTripUpdate } from "./redis";
 import { logger } from "./logger";
 import { runExclusive } from "./sweeper-lock";
@@ -121,7 +121,10 @@ export async function expireUnmatchedTrips(tripIds?: number[]): Promise<number[]
     .select({
       id: tripsTable.id,
       // Offers that ran out unanswered (declines don't count; review m7).
-      expiredOffers: sql<number>`(select count(*)::int from ${tripOfferAttemptsTable} where ${tripOfferAttemptsTable.tripId} = ${tripsTable.id} and ${tripOfferAttemptsTable.outcome} = 'expired')`,
+      // Spelled out in SQL on purpose: in a single-table select Drizzle drops
+      // the table name from columns inside sql``, so `${tripsTable.id}` would
+      // render as a bare "id" and bind to trip_offer_attempts.id.
+      expiredOffers: sql<number>`(select count(*)::int from trip_offer_attempts toa where toa.trip_id = "trips"."id" and toa.outcome = 'expired')`,
     })
     .from(tripsTable)
     .where(
