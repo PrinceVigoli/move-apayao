@@ -16,6 +16,9 @@ import {
   manilaRangeFromDays,
   reasonRows,
   tripFilterKey,
+  tripListSource,
+  reasonFilterLabel,
+  REASON_FILTER_GROUPS,
 } from "./cancellation"
 
 test("every server reason code has a label", () => {
@@ -71,6 +74,26 @@ test("buildTripFilterParams ignores an unknown actor", () => {
     buildTripFilterParams({ status: "all", cancelledBy: "robot", reason: "all" }, { limit: 10, offset: 20 }),
     { limit: 10, offset: 20 },
   )
+})
+
+test("tripListSource: only the unfiltered list uses /trips", () => {
+  assert.equal(tripListSource({}), "trips")
+  assert.equal(tripListSource({ status: "cancelled" }), "analytics")
+  assert.equal(tripListSource({ status: "completed" }), "analytics")
+  assert.equal(tripListSource({ cancelledByRole: "driver" }), "analytics")
+  assert.equal(tripListSource({ cancelReasonCode: "other" }), "analytics")
+  // Clearing "cancelled by" after choosing it leaves status cancelled: still server-side.
+  const p = buildTripFilterParams({ status: "cancelled", cancelledBy: "all", reason: "all" }, { limit: 50, offset: 0 })
+  assert.equal(tripListSource(p), "analytics")
+  assert.equal(tripListSource(buildTripFilterParams({ status: "all", cancelledBy: "all", reason: "all" }, { limit: 50, offset: 0 })), "trips")
+})
+
+test("reasonFilterLabel marks legacy codes", () => {
+  assert.equal(reasonFilterLabel("admin_force_close"), "Admin: force close (legacy)")
+  assert.equal(reasonFilterLabel("no_driver_available"), "No driver available (legacy)")
+  assert.equal(reasonFilterLabel("vehicle_problem"), "Vehicle problem")
+  const all = REASON_FILTER_GROUPS.flatMap((g) => g.reasons)
+  assert.ok(all.includes("admin_force_close") && all.includes("no_driver_available"))
 })
 
 test("tripFilterKey changes with each filter", () => {

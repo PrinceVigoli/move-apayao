@@ -85,9 +85,30 @@ export function cancelActorLabel(role: string | null | undefined): string {
 export const REASON_FILTER_GROUPS: { actor: CancelActor; reasons: string[] }[] = [
   { actor: "passenger", reasons: Object.values(PassengerCancelReason) },
   { actor: "driver", reasons: Object.values(DriverCancelReason) },
-  { actor: "admin", reasons: Object.values(AdminCancelReason) },
-  { actor: "system", reasons: Object.values(SystemCancelReason) },
+  { actor: "admin", reasons: [...Object.values(AdminCancelReason), "admin_force_close"] },
+  { actor: "system", reasons: [...Object.values(SystemCancelReason), "no_driver_available"] },
 ]
+
+/** Codes only older rows carry; shown as "(legacy)" in the reason filter. */
+export const LEGACY_REASON_CODES: readonly string[] = ["admin_force_close", "no_driver_available"]
+
+/** Label for the reason dropdown. */
+export function reasonFilterLabel(code: string): string {
+  const label = cancelReasonLabel(code)
+  return LEGACY_REASON_CODES.includes(code) ? `${label} (legacy)` : label
+}
+
+export type TripListSource = "trips" | "analytics"
+
+/**
+ * Which endpoint feeds the Trips list. Only the unfiltered list uses `/trips`
+ * (it has the rating join). Any status or cancel filter is applied by the
+ * server through `/analytics/trips`, so the 50-row page is never filtered in
+ * the browser. The analytics rows carry no rating.
+ */
+export function tripListSource(params: { status?: string; cancelledByRole?: string; cancelReasonCode?: string }): TripListSource {
+  return params.status || params.cancelledByRole || params.cancelReasonCode ? "analytics" : "trips"
+}
 
 export type TripFilterInput = {
   status: string

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useState } from "react"
 import { useGetCancellationStats, type CancelReasonTally } from "@workspace/api-client-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -38,7 +38,8 @@ type Subject = { driverId: string; passengerId?: undefined } | { passengerId: st
  */
 export function CancellationsCard({ driverId, passengerId }: Subject) {
   const [rangeDays, setRangeDays] = useState(30)
-  const { startDate, endDate } = useMemo(() => manilaRangeFromDays(rangeDays), [rangeDays])
+  // Not memoised: cheap, and it must follow Manila midnight if the dialog stays open.
+  const { startDate, endDate } = manilaRangeFromDays(rangeDays)
   const params = driverId ? { driverId, startDate, endDate } : { passengerId, startDate, endDate }
   const { data, isLoading, isError } = useGetCancellationStats(params, {
     query: { queryKey: ["cancellation-stats", driverId ?? passengerId, startDate, endDate] },

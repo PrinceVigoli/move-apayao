@@ -6,7 +6,9 @@ import {
   buildTripFilterParams,
   cancelActorLabel,
   cancelReasonLabel,
+  reasonFilterLabel,
   tripFilterKey,
+  tripListSource,
 } from "@/lib/cancellation"
 import { formatPHP, formatDate } from "@/lib/utils"
 import { 
@@ -35,28 +37,29 @@ export default function Trips() {
     { status: statusFilter, cancelledBy, reason: reasonFilter },
     { limit: 50, offset: 0 },
   )
-  // A cancel filter is applied by the server. Cancelled trips are never
-  // rated, so that list does not need the rating join; the plain list keeps it.
-  const cancelFilterActive = Boolean(filterParams.cancelledByRole || filterParams.cancelReasonCode)
+  // Any filter is applied by the server (/analytics/trips), never in the
+  // browser on a 50-row page. Only the unfiltered list uses /trips, which has
+  // the rating join; the server-filtered rows carry no rating.
+  const serverFiltered = tripListSource(filterParams) === "analytics"
 
   const plain = useListTrips(
     { limit: 50, offset: 0 },
-    { query: { queryKey: ["list-trips", 50, 0], enabled: !cancelFilterActive } }
+    { query: { queryKey: ["list-trips", 50, 0], enabled: !serverFiltered } }
   )
   const filtered = useGetAllTrips(filterParams, {
-    query: { queryKey: ["list-trips-cancel-filter", ...tripFilterKey(filterParams)], enabled: cancelFilterActive },
+    query: { queryKey: ["list-trips-filtered", ...tripFilterKey(filterParams)], enabled: serverFiltered },
   })
-  const { data, isLoading, isError } = cancelFilterActive ? filtered : plain
+  const { data, isLoading, isError } = serverFiltered ? filtered : plain
 
-  const trips: Trip[] = data?.trips ?? []
+  const filteredTrips: Trip[] = data?.trips ?? []
 
-  const filteredTrips = cancelFilterActive || statusFilter === "all" ? trips : trips.filter(t => t.status === statusFilter)
-
-  const seenReasons = new Set<string>()
-  const reasonOptions = REASON_FILTER_GROUPS
-    .filter((g) => cancelledBy === "all" || g.actor === cancelledBy)
-    .flatMap((g) => g.reasons)
-    .filter((r) => !seenReasons.has(r) && Boolean(seenReasons.add(r)))
+  const reasonOptions = [
+    ...new Set(
+      REASON_FILTER_GROUPS
+        .filter((g) => cancelledBy === "all" || g.actor === cancelledBy)
+        .flatMap((g) => g.reasons),
+    ),
+  ]
 
   const changeStatus = (value: string) => {
     setStatusFilter(value)
@@ -146,7 +149,7 @@ export default function Trips() {
                   <SelectItem value="all">Any reason</SelectItem>
                   {reasonOptions.map((code) => (
                     <SelectItem key={code} value={code}>
-                      {cancelReasonLabel(code)}
+                      {reasonFilterLabel(code)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -163,7 +166,7 @@ export default function Trips() {
                 <TableHead>Status</TableHead>
                 <TableHead className="min-w-[200px]">Route</TableHead>
                 <TableHead>Fare / Dist</TableHead>
-                <TableHead>Rating / Cancellation</TableHead>
+                <TableHead>{serverFiltered ? "Cancellation" : "Rating / Cancellation"}</TableHead>
                 <TableHead>Time</TableHead>
               </TableRow>
             </TableHeader>
@@ -237,6 +240,8 @@ export default function Trips() {
                             </span>
                           ) : null}
                         </div>
+                      ) : serverFiltered ? (
+                        <span className="text-sm text-muted-foreground">—</span>
                       ) : trip.driverRating != null ? (
                         <div className="flex flex-col gap-0.5">
                           <span className="inline-flex items-center gap-1 text-sm font-medium text-amber-600">

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react"
 import { useGetAnalyticsSummary, useGetDailyAnalytics } from "@workspace/api-client-react"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { formatPHP } from "@/lib/utils"
+import { manilaRangeFromDays } from "@/lib/cancellation"
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer,
   AreaChart, Area, Legend, PieChart, Pie, Cell
@@ -18,22 +19,12 @@ const RANGE_OPTIONS = [
   { label: "Last 90 Days", days: 90 },
 ]
 
-function toISODate(d: Date): string {
-  return d.toISOString().slice(0, 10)
-}
-
-function rangeFromDays(days: number): { startDate: string; endDate: string } {
-  const end = new Date()
-  const start = new Date()
-  start.setDate(end.getDate() - (days - 1))
-  return { startDate: toISODate(start), endDate: toISODate(end) }
-}
-
 export default function Analytics() {
   const [rangeDays, setRangeDays] = useState(14)
   const [rangeMenuOpen, setRangeMenuOpen] = useState(false)
 
-  const { startDate, endDate } = useMemo(() => rangeFromDays(rangeDays), [rangeDays])
+  // Manila calendar days, like the server; recomputed each render so it never goes stale.
+  const { startDate, endDate } = manilaRangeFromDays(rangeDays)
 
   const { data: summary, isLoading: isLoadingSummary } = useGetAnalyticsSummary({
     query: { queryKey: ["analytics-summary"] },
