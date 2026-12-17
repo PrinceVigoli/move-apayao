@@ -28,7 +28,10 @@ module.exports = () => {
   const apiUrl = process.env.EXPO_PUBLIC_API_URL;
   const releaseBuild =
     process.env.EAS_BUILD === "true" &&
-    ["preview", "production", "preview-trike", "production-trike"].includes(process.env.EAS_BUILD_PROFILE ?? "");
+    // The pilot APKs talk to the real API too (final review B minor 8).
+    ["preview", "production", "pilot", "preview-trike", "production-trike", "pilot-trike"].includes(
+      process.env.EAS_BUILD_PROFILE ?? "",
+    );
 
   if (
     process.env.EAS_BUILD === "true" &&

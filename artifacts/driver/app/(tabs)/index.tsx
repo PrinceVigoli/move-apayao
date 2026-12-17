@@ -87,7 +87,8 @@ function OnDemandDriveScreen() {
     useDriverStatus();
   // No tap while a saved shift is being restored either (review M2).
   const toggling = switching || restoring;
-  const today = new Date().toISOString().slice(0, 10);
+  // Manila day (final review B minor 4): the UTC date is yesterday before 08:00.
+  const today = getManilaDate();
   const { data: profile } = useGetProfile();
   const { data: earnings } = useGetEarnings({
     startDate: today,
@@ -121,7 +122,7 @@ function OnDemandDriveScreen() {
   const shiftCheck = useShiftCheckStatus();
   const checkDone = showDoneLine(shiftCheck?.today, Date.now());
   const todayRow = earnings?.earnings?.[0];
-  const firstName = profile?.user?.fullName?.split(" ")[0] || "Joel";
+  const firstName = profile?.user?.fullName?.split(" ")[0] || "Driver";
   const coord = location
     ? { latitude: location.lat, longitude: location.lon }
     : null;

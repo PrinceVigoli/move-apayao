@@ -49,6 +49,12 @@
         "buildType": "apk"
       }
     },
+    "development-trike": {
+      "extends": "development",
+      "env": {
+        "APP_VARIANT": "trike"
+      }
+    },
     "preview-trike": {
       "extends": "preview",
       "env": {

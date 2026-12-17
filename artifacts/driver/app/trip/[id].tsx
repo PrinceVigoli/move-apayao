@@ -33,6 +33,8 @@ import {
   useCancelTrip,
   getGetTripQueryKey,
   getListTripsQueryKey,
+  getGetEarningsQueryKey,
+  getGetMyEarningsQueryKey,
   getGetMyTerminalQueueQueryKey,
   getGetProfileQueryKey,
   useGetProfile,
@@ -444,6 +446,9 @@ export default function DriverTripScreen() {
               {
                 onSuccess: () => {
                   invalidate();
+                  // Final review B minor 7: both earnings views count this trip.
+                  queryClient.invalidateQueries({ queryKey: getGetEarningsQueryKey() });
+                  queryClient.invalidateQueries({ queryKey: getGetMyEarningsQueryKey() });
                   ratePrompted.current = true;
                   Alert.alert(
                     "Trip completed",

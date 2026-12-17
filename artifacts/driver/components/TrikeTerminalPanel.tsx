@@ -33,6 +33,7 @@ import {
   useCompleteWalkUpTrip,
   useCancelWalkUpTrip,
   getGetEarningsQueryKey,
+  getGetMyEarningsQueryKey,
   type CurrentWalkUpTripResponse,
   type DriverQueueResponse,
   type WalkUpTrip,
@@ -264,6 +265,8 @@ function Panel({ hasActiveTrip, hasOffer }: PanelProps) {
         await complete.mutateAsync({ id: trip.id, data: { fare } });
         queryClient.setQueryData<CurrentWalkUpTripResponse>(walkUpKey, { walkUp: null });
         queryClient.invalidateQueries({ queryKey: getGetEarningsQueryKey() });
+        // Final review B minor 7: the Trike earnings screen too.
+        queryClient.invalidateQueries({ queryKey: getGetMyEarningsQueryKey() });
         setFareOpen(false);
         setFareText("");
       } catch (e) {

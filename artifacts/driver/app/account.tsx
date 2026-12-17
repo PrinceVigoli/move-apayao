@@ -18,6 +18,16 @@ import { Card } from "@/components/ui/Card";
 import { useAuth } from "@/contexts/AuthContext";
 import { openLegalDocument } from "@/lib/legal";
 
+/**
+ * The server's message from a failed call (final review B minor 6). The
+ * generated client's ApiError carries the parsed body in `data`; the old
+ * axios-style `response.data` never held it.
+ */
+function serverMessage(error: unknown, fallback: string): string {
+  const data = (error as { data?: { error?: unknown } } | null)?.data;
+  return typeof data?.error === "string" && data.error ? data.error : fallback;
+}
+
 export default function AccountScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -49,8 +59,8 @@ export default function AccountScreen() {
           queryClient.invalidateQueries({ queryKey: getGetProfileQueryKey() });
           Alert.alert("Profile updated", "Your account information was saved.");
         },
-        onError: (error: any) =>
-          Alert.alert("Could not update", error?.response?.data?.error ?? "Please try again."),
+        onError: (error: unknown) =>
+          Alert.alert("Could not update", serverMessage(error, "Please try again.")),
       },
     );
   };
@@ -68,8 +78,8 @@ export default function AccountScreen() {
           // SOS is kept for the sign-in screen, lib/session.ts).
           await signOut({ sosConfirmed: true });
         },
-        onError: (error: any) =>
-          Alert.alert("Could not change password", error?.response?.data?.error ?? "Please try again."),
+        onError: (error: unknown) =>
+          Alert.alert("Could not change password", serverMessage(error, "Please try again.")),
       },
     );
   };
@@ -92,8 +102,8 @@ export default function AccountScreen() {
                   // Deactivated: the session is gone server-side, no SOS prompt.
                   await signOut({ sosConfirmed: true });
                 },
-                onError: (error: any) =>
-                  Alert.alert("Could not deactivate", error?.response?.data?.error ?? "Please try again."),
+                onError: (error: unknown) =>
+                  Alert.alert("Could not deactivate", serverMessage(error, "Please try again.")),
               },
             ),
         },
