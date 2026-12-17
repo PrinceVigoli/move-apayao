@@ -1,252 +1,31 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { API_BASE_URL } from "@/lib/api-config";
 import { appHeaders } from "@/lib/app-variant";
-import { getAccessToken, getSessionUserId } from "@/lib/session";
-import {
-  SOS_STATE_KEY,
-  applyActivePoll,
-  applyCancelResult,
-  applyLocationResult,
-  applyRaiseResult,
-  createSosState,
-  locationBody,
-  parseSosState,
-  raiseBody,
-  requestSosCancel,
-  sosForOwner,
-  sosOutboxNext,
-  sosStepWantsFix,
-  withFix,
-  type ServerSos,
-  type SosApplied,
-  type SosEvent,
-  type SosFix,
-  type SosHttpResult,
-  type SosLocalState,
-} from "@/lib/sos-core";
+import { forceRefreshAccessToken, getAccessToken, getSessionUserId } from "@/lib/session";
+import { createSosEngine, fetchSosRequest } from "@/lib/sos-engine";
 
 /**
- * The SOS outbox (review B6): the stored SOS record and the sender that
- * drains it. Used by both the app (SosProvider) and the headless background
- * location task, so it talks to the API with a raw fetch, like
- * lib/location-task.ts, and never through React.
- *
- * Every change runs under one lock per JS runtime and re-reads the stored
- * record first, so a cancel can't be overwritten by a location send that
- * started before it. The two runtimes (app and headless task) can overlap
- * only briefly; the server is idempotent on the request id and the SOS id,
- * and a stale write heals at the next send (409 SOS_CLOSED clears it).
+ * The app's one SOS outbox (review B6), built from AsyncStorage, the shared
+ * session store and a raw fetch, like lib/location-task.ts, so the headless
+ * background task can use it without React. The logic and its tests live in
+ * lib/sos-engine.ts and lib/sos-core.ts.
  */
+const engine = createSosEngine({
+  store: AsyncStorage,
+  getOwnerId: getSessionUserId,
+  getToken: getAccessToken,
+  refreshToken: forceRefreshAccessToken,
+  request: fetchSosRequest(API_BASE_URL, appHeaders),
+  now: () => Date.now(),
+});
 
-const REQUEST_TIMEOUT_MS = 20_000;
-/** At most this many requests per drain (raise, then location or cancel). */
-const MAX_STEPS = 3;
-
-type Listener = (state: SosLocalState | null, event: SosEvent) => void;
-const listeners = new Set<Listener>();
-
-/** Called with the stored record after every change in this runtime. */
-export function subscribeSos(listener: Listener): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-function emit(state: SosLocalState | null, event: SosEvent): void {
-  for (const l of listeners) {
-    try {
-      l(state, event);
-    } catch {
-      /* a listener must never break the outbox */
-    }
-  }
-}
-
-let lock: Promise<unknown> = Promise.resolve();
-function locked<T>(work: () => Promise<T>): Promise<T> {
-  const run = lock.then(work, work);
-  lock = run.catch(() => undefined);
-  return run;
-}
-
-async function readRaw(): Promise<SosLocalState | null> {
-  return parseSosState(await AsyncStorage.getItem(SOS_STATE_KEY).catch(() => null));
-}
-
-async function write(state: SosLocalState | null): Promise<void> {
-  if (state) await AsyncStorage.setItem(SOS_STATE_KEY, JSON.stringify(state));
-  else await AsyncStorage.removeItem(SOS_STATE_KEY);
-}
-
-/** The stored SOS of the signed-in user (null for another account or signed out). */
-export async function readSos(): Promise<SosLocalState | null> {
-  const [state, userId] = await Promise.all([readRaw(), getSessionUserId().catch(() => null)]);
-  return sosForOwner(state, userId);
-}
-
-/**
- * Applies `change` to the stored record under the lock. `change` gets the
- * current record of this owner (or null) and returns the outcome; a record
- * of another account is left alone.
- */
-async function update(
-  ownerId: string,
-  change: (current: SosLocalState | null) => SosApplied,
-): Promise<SosApplied> {
-  return locked(async () => {
-    const raw = await readRaw();
-    if (raw && raw.ownerId !== ownerId) return { state: null, event: "none" as const };
-    const applied = change(raw);
-    if (applied.state !== raw) await write(applied.state);
-    emit(applied.state, applied.event);
-    return applied;
-  });
-}
-
-async function send(path: string, body: Record<string, unknown> | null): Promise<SosHttpResult> {
-  if (!API_BASE_URL) return { kind: "network" };
-  const token = await getAccessToken().catch(() => null);
-  if (!token) return { kind: "network" };
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  try {
-    const resp = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/api${path}`, {
-      method: body ? "POST" : "GET",
-      headers: {
-        ...appHeaders(),
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: body ? JSON.stringify(body) : undefined,
-      signal: controller.signal,
-    });
-    const data: unknown = await resp.json().catch(() => null);
-    if (resp.ok) return { kind: "ok", status: resp.status, body: data };
-    const code = (data as { code?: unknown } | null)?.code;
-    return { kind: "http", status: resp.status, code: typeof code === "string" ? code : null, body: data };
-  } catch {
-    return { kind: "network" };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
- * Stores a new SOS (the hold just completed) before anything is sent, so
- * the alert survives no signal and an app restart. An SOS already stored is
- * kept as it is: one hold, one alert (A8). Resolves with the stored record.
- */
-export async function storeNewSos(input: {
-  ownerId: string;
-  requestId: string;
-  fix: SosFix | null;
-  now: number;
-}): Promise<SosLocalState | null> {
-  const applied = await update(input.ownerId, (current) => {
-    if (current && current.phase !== "refused") return { state: current, event: "none" };
-    return { state: createSosState(input), event: "retry" };
-  });
-  return applied.state;
-}
-
-/** Records a newer fix (the background task and the app timer both call it). */
-export async function recordSosFix(ownerId: string, fix: SosFix): Promise<void> {
-  await update(ownerId, (current) =>
-    current ? { state: withFix(current, fix), event: "none" } : { state: null, event: "none" },
-  );
-}
-
-/** "I'm safe" confirmed. The cancel itself is sent by the next drain. */
-export async function requestCancel(ownerId: string, now: number): Promise<SosLocalState | null> {
-  const applied = await update(ownerId, (current) =>
-    current ? { state: requestSosCancel(current, now), event: "none" } : { state: null, event: "none" },
-  );
-  return applied.state;
-}
-
-/** The active SOS poll's answer (restore after a restart; the office resolved it). */
-export async function applyPoll(
-  ownerId: string,
-  poll: { sos: ServerSos | null; requestedAt: number },
-  now: number,
-): Promise<SosApplied> {
-  return update(ownerId, (current) => applyActivePoll(current, poll, ownerId, now));
-}
-
-/** Forgets the stored SOS (a refused one, dismissed by the driver). */
-export async function forgetSos(ownerId: string): Promise<void> {
-  await update(ownerId, () => ({ state: null, event: "closed" }));
-}
-
-let draining: Promise<void> | null = null;
-
-/**
- * Sends whatever the stored SOS needs now: the raise (retried every 15 s,
- * same request id), a location every 30 s, or the cancel. One drain at a
- * time per runtime; callers during a drain share it. `getFix` is asked only
- * when a send is due. Never rejects.
- */
-export function drainSos(getFix?: () => Promise<SosFix | null>): Promise<void> {
-  if (!draining) {
-    draining = runDrain(getFix)
-      .catch((e: unknown) => {
-        console.warn("[sos] drain failed:", e instanceof Error ? e.message : e);
-      })
-      .finally(() => {
-        draining = null;
-      });
-  }
-  return draining;
-}
-
-async function runDrain(getFix?: () => Promise<SosFix | null>): Promise<void> {
-  const ownerId = await getSessionUserId().catch(() => null);
-  if (!ownerId) return;
-  let fixAsked = false;
-  for (let i = 0; i < MAX_STEPS; i += 1) {
-    const state = sosForOwner(await readRaw(), ownerId);
-    const step = sosOutboxNext(state, Date.now());
-    if (!state || step.kind === "none" || step.kind === "wait") return;
-    if (getFix && !fixAsked && sosStepWantsFix(step)) {
-      fixAsked = true;
-      const fix = await getFix().catch(() => null);
-      if (fix) await recordSosFix(ownerId, fix);
-    }
-    const current = sosForOwner(await readRaw(), ownerId);
-    if (!current) return;
-    if (step.kind === "raise") {
-      const result = await send("/drivers/me/sos", raiseBody(current, Date.now()));
-      await update(ownerId, (now) =>
-        now && now.requestId === current.requestId && now.phase === "sending"
-          ? applyRaiseResult(now, result, Date.now())
-          : { state: now, event: "none" },
-      );
-      if (result.kind !== "ok") return;
-    } else if (step.kind === "location") {
-      const body = locationBody(current, Date.now());
-      if (!body || current.sosId === null) {
-        // No fix yet: try again at the next tick that has one.
-        await update(ownerId, (now) =>
-          now ? applyLocationResult(now, { kind: "network" }, Date.now()) : { state: null, event: "none" },
-        );
-        return;
-      }
-      const result = await send(`/drivers/me/sos/${current.sosId}/location`, body);
-      await update(ownerId, (now) =>
-        // A cancel confirmed meanwhile wins; never resurrect a cleared SOS.
-        now && now.sosId === current.sosId && !now.cancelRequested
-          ? applyLocationResult(now, result, Date.now())
-          : { state: now, event: "none" },
-      );
-      return;
-    } else if (step.kind === "cancel") {
-      if (current.sosId === null) return;
-      const result = await send(`/drivers/me/sos/${current.sosId}/cancel`, {});
-      await update(ownerId, (now) =>
-        now && now.sosId === current.sosId ? applyCancelResult(now, result, Date.now()) : { state: now, event: "none" },
-      );
-      return;
-    }
-  }
-}
+export const subscribeSos = engine.subscribe;
+export const readSos = engine.readSos;
+export const readStoredSosAnyOwner = engine.readAnyOwner;
+export const storeNewSos = engine.storeNewSos;
+export const recordSosFix = engine.recordSosFix;
+export const requestCancel = engine.requestCancel;
+export const applyPoll = engine.applyPoll;
+export const forgetSos = engine.forgetSos;
+export const forgetStoredSosAnyOwner = engine.forgetAnyOwner;
+export const drainSos = engine.drain;

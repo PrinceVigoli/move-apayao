@@ -10,6 +10,7 @@ import {
   locationOptionsFor,
   locationTaskShouldRun,
   needsLocationRestart,
+  taskTickAction,
   type LocationCadence,
   type LocationMode,
   type LocationReason,
@@ -104,14 +105,24 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
     // retried with its request id, and a location goes to the SOS endpoint
     // every 30 s (the outbox decides what is due). Works in the headless
     // runtime too, after the OS killed the app.
-    const sosOpen = sosIsActive(await readSos().catch(() => null));
-    if (sosOpen) {
+    if (sosIsActive(await readSos().catch(() => null))) {
       const fix = sosFixFrom(locations[locations.length - 1]);
       await drainSos(async () => fix);
     }
-    // Running only for the SOS (driver offline): no dispatch pings and no
-    // trip points (C16: SOS location goes to the SOS endpoint only).
-    if (sosOpen && (await AsyncStorage.getItem(SHIFT_ONLINE_KEY).catch(() => null)) !== "1") return;
+    // Review I2: decide from stored state (after the drain, which may have
+    // closed the SOS), so a headless or cold-started runtime that never held
+    // a reason still stops an orphaned task. Off shift with an SOS: SOS
+    // sends only (C16: no dispatch pings, no trip points).
+    const action = taskTickAction({
+      sosOpen: sosIsActive(await readSos().catch(() => null)),
+      shiftSaved: (await AsyncStorage.getItem(SHIFT_ONLINE_KEY).catch(() => null)) === "1",
+      shiftHeldHere: reasons.has("shift"),
+    });
+    if (action === "stop") {
+      await stopAllBackgroundLocation();
+      return;
+    }
+    if (action === "sos_only") return;
 
     // Queue EVERY fix before any network call, so a failed send (no signal)
     // loses nothing. Invalid fixes are skipped: one bad point would make the
@@ -209,7 +220,15 @@ function applyMode(): Promise<void> {
       desiredLeg: navigationLeg,
       appActive: AppState.currentState === "active",
     });
-    if (!needsLocationRestart({ running, startedMode, desired }) && !noticeChanged) return;
+    // Fix round 1 (M3): the SOS-only text and the shift text follow the
+    // reasons. Same foreground-only rule; a task started by another runtime
+    // (unknown text) is restarted once to show the right one.
+    const sosNoticeChanged =
+      running &&
+      navigationLeg === null &&
+      startedSosOnly !== sosOnlyNotice() &&
+      AppState.currentState === "active";
+    if (!needsLocationRestart({ running, startedMode, desired }) && !noticeChanged && !sosNoticeChanged) return;
     await Location.stopLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
     startedMode = null;
     try {
@@ -259,7 +278,7 @@ let foregroundListener: { remove(): void } | null = null;
 function listenForForeground(): void {
   if (foregroundListener) return;
   foregroundListener = AppState.addEventListener("change", (state) => {
-    if (state === "active" && startedNavigationLeg !== navigationLeg) {
+    if (state === "active" && (startedNavigationLeg !== navigationLeg || noticeStale())) {
       applyMode().catch((e: unknown) =>
         console.warn("[bg-location] notice restart failed:", e instanceof Error ? e.message : e),
       );
@@ -272,6 +291,19 @@ listenForForeground();
 // when no reason is left, so going offline (or a gate) never cuts an open
 // SOS trail, and closing the SOS never ends an online shift.
 const reasons = new Set<LocationReason>();
+// Whether the running task shows the SOS-only text; null when this runtime
+// did not start it (unknown) or it is stopped.
+let startedSosOnly: boolean | null = null;
+
+/** The notification should read "MOVE SOS active" (SOS open, no shift). */
+function sosOnlyNotice(): boolean {
+  return reasons.has("sos") && !reasons.has("shift");
+}
+
+/** A running task (started here) shows the other reason's text. */
+function noticeStale(): boolean {
+  return startedSosOnly !== null && startedSosOnly !== sosOnlyNotice();
+}
 
 function shouldRun(): boolean {
   return locationTaskShouldRun({
@@ -301,16 +333,19 @@ function stopUnlessNeeded(): Promise<void> {
       await Location.stopLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
     }
     startedMode = null;
+    startedSosOnly = null;
   });
 }
 
 /**
  * Starts background location updates for the driver's shift (the "shift"
- * reason). Safe to call when already started.
+ * reason). Safe to call when already started; a task started for an SOS
+ * gets the shift's notification text (in the foreground).
  */
-export function startBackgroundLocation(): Promise<void> {
+export async function startBackgroundLocation(): Promise<void> {
   reasons.add("shift");
-  return startIfStopped();
+  await startIfStopped();
+  await applyMode();
 }
 
 /**
@@ -318,26 +353,39 @@ export function startBackgroundLocation(): Promise<void> {
  * the SOS trail continues in the background. Needs the "Always" location
  * permission; without it the SOS screen's own timer sends while the app is
  * open. Never stops a task another reason needs.
+ *
+ * Off (review I2): also when this runtime never recorded the reason (a cold
+ * start after a headless runtime started the task for an SOS): the task is
+ * stopped unless a shift is saved or held here.
  */
 export async function setSosLocationReason(on: boolean): Promise<void> {
   if (!on) {
-    if (!reasons.delete("sos")) return;
-    return stopUnlessNeeded();
+    const had = reasons.delete("sos");
+    if (!had) {
+      if (shouldRun()) return;
+      const shiftSaved = (await AsyncStorage.getItem(SHIFT_ONLINE_KEY).catch(() => null)) === "1";
+      if (shiftSaved) return;
+    }
+    await stopUnlessNeeded();
+    await applyMode();
+    return;
   }
   if (reasons.has("sos")) return;
   reasons.add("sos");
   const bg = await Location.getBackgroundPermissionsAsync().catch(() => null);
   if (bg?.status !== "granted") return;
   await startIfStopped();
+  await applyMode();
 }
 
 async function startUpdates(): Promise<void> {
   const mode = locationModeFor({ cadence, precise });
   const options = locationOptionsFor(mode);
   const leg = navigationLeg;
+  const sosOnly = sosOnlyNotice();
   const notice = leg
     ? navigationNotice(leg)
-    : reasons.has("sos") && !reasons.has("shift")
+    : sosOnly
       ? {
           title: "MOVE SOS active",
           body: "Sharing your location with the MOVE Apayao office.",
@@ -371,15 +419,18 @@ async function startUpdates(): Promise<void> {
   });
   startedMode = mode;
   startedNavigationLeg = leg;
+  startedSosOnly = sosOnly;
 }
 
 /**
  * Drops the shift reason: stops background location updates unless an open
  * SOS still needs them (rule 15). Safe to call when not running.
  */
-export function stopBackgroundLocation(): Promise<void> {
+export async function stopBackgroundLocation(): Promise<void> {
   reasons.delete("shift");
-  return stopUnlessNeeded();
+  await stopUnlessNeeded();
+  // Still running for an SOS: show the SOS text (foreground only).
+  await applyMode();
 }
 
 /**
@@ -396,5 +447,6 @@ export function stopAllBackgroundLocation(): Promise<void> {
       await Location.stopLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
     }
     startedMode = null;
+    startedSosOnly = null;
   });
 }

@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
+  Alert,
   Pressable,
   StyleSheet,
   Text,
   View,
+  type AccessibilityActionEvent,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
@@ -13,8 +15,11 @@ import * as Haptics from "expo-haptics";
 import { useSos } from "@/contexts/SosContext";
 import {
   HOLD_IDLE,
+  SOS_A11Y_CONFIRM_BODY,
+  SOS_A11Y_CONFIRM_SEND,
+  SOS_A11Y_CONFIRM_TITLE,
+  SOS_A11Y_HINT,
   SOS_BUTTON_LABEL,
-  SOS_HOLD_HINT,
   SOS_RELEASED_EARLY,
   holdJustFired,
   holdProgress,
@@ -107,6 +112,21 @@ export function SosButton({
     // but the release hint (pocket taps can't send).
     if (sos.active) sos.open();
   };
+  // Review M4: a screen reader's double-tap has no duration, so it runs the
+  // "activate" action instead, which asks first. Still two deliberate
+  // steps (Part 17: pocket taps can't send), and only reachable by a
+  // screen reader.
+  const onAccessibilityAction = (event: AccessibilityActionEvent) => {
+    if (event.nativeEvent.actionName !== "activate") return;
+    if (sos.active) {
+      sos.open();
+      return;
+    }
+    Alert.alert(SOS_A11Y_CONFIRM_TITLE, SOS_A11Y_CONFIRM_BODY, [
+      { text: "Cancel", style: "cancel" },
+      { text: SOS_A11Y_CONFIRM_SEND, style: "destructive", onPress: () => void sos.trigger() },
+    ]);
+  };
 
   const progress = sos.active ? 1 : holdProgress(hold, now);
   const r = (dims.box - dims.stroke) / 2;
@@ -126,7 +146,9 @@ export function SosButton({
       delayLongPress={60_000}
       accessibilityRole="button"
       accessibilityLabel={sos.active ? "SOS active. Open the SOS screen" : "SOS emergency alert"}
-      accessibilityHint={sos.active ? undefined : SOS_HOLD_HINT}
+      accessibilityHint={sos.active ? undefined : SOS_A11Y_HINT}
+      accessibilityActions={[{ name: "activate" }]}
+      onAccessibilityAction={onAccessibilityAction}
       accessibilityState={{ busy: hold.kind === "holding" }}
       hitSlop={6}
       style={[{ width: dims.box, height: dims.box }, style]}

@@ -16,6 +16,7 @@ import { PremiumField } from "@/components/PremiumField";
 import { BrandHero } from "@/components/BrandHero";
 import { useAuth } from "@/contexts/AuthContext";
 import { WrongAppGate } from "@/components/WrongAppGate";
+import { SosNotSentCard } from "@/components/SosNotSentCard";
 import { APP_DISPLAY_NAME } from "@/lib/app-variant";
 import { isWrongAppError } from "@/lib/wrong-app";
 
@@ -72,6 +73,7 @@ export default function LoginScreen() {
         ]}
         keyboardShouldPersistTaps="handled"
       >
+        <SosNotSentCard />
         <BrandHero />
         <View style={styles.heading}>
           <Text style={[styles.title, { color: colors.foreground }]}>

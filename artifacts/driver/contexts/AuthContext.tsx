@@ -23,6 +23,7 @@ import {
   type AuthUser,
   type SignUpDetails,
 } from "@/lib/session";
+import { confirmSignOutWithSos } from "@/lib/sos-sign-out";
 
 /**
  * Authentication for the DRIVER app.
@@ -42,7 +43,12 @@ interface AuthContextValue {
   signInWithPassword: (identifier: string, password: string) => Promise<void>;
   signUpWithPassword: (details: DriverSignUp) => Promise<void>;
   sendPasswordReset: (email: string) => Promise<string>;
-  signOut: () => Promise<void>;
+  /**
+   * Deliberate sign-out. With an SOS on this phone it asks first (Task 44
+   * review I4) and does nothing if the driver stays; `sosConfirmed` when the
+   * caller already asked (confirmSignOutWithSos).
+   */
+  signOut: (opts?: { sosConfirmed?: boolean }) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -133,7 +139,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setAuthed(false);
       },
       sendPasswordReset: requestPasswordReset,
-      async signOut() {
+      async signOut(opts) {
+        if (!opts?.sosConfirmed && !(await confirmSignOutWithSos())) return;
         await apiSignOut();
         // Explicit sign-out: unsent chat messages go too (rule 18).
         clearChatOutbox();

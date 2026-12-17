@@ -5,7 +5,7 @@ import { API_BASE_URL } from "@/lib/api-config";
 import { appHeaders } from "@/lib/app-variant";
 import { SESSION_ENDED_KEY, jwtSubject } from "@/lib/location-queue-core";
 import { PENDING_OFFLINE_KEY } from "@/lib/pending-offline-core";
-import { SOS_STATE_KEY } from "@/lib/sos-core";
+import { SOS_STATE_KEY, parseSosState, sosNotDelivered } from "@/lib/sos-core";
 import { WRONG_SERVICE_APP_CODE, WrongServiceAppError } from "@/lib/wrong-app";
 
 /**
@@ -154,11 +154,16 @@ export async function clearSession(reason: SessionEndReason = "signed-out"): Pro
     const { clearLocationQueue } = await import("@/lib/location-queue");
     await clearLocationQueue();
     // A go-offline still waiting to be sent belongs to this account too; the
-    // server's logout takes the driver out of the pool anyway. The SOS
-    // outbox too (Task 44): a deliberate sign-out leaves it to the office.
-    // An involuntary sign-out ("expired") keeps it (rule 18), and its owner
-    // tag keeps another account from ever sending it.
-    await AsyncStorage.multiRemove([PENDING_OFFLINE_KEY, SESSION_ENDED_KEY, SOS_STATE_KEY]);
+    // server's logout takes the driver out of the pool anyway.
+    await AsyncStorage.multiRemove([PENDING_OFFLINE_KEY, SESSION_ENDED_KEY]);
+    // The SOS outbox (Task 44, review I4): never silently dropped. One the
+    // office already has goes (it stays open there). One that never reached
+    // the office is kept, after the sign-out confirmation said so: the
+    // sign-in screen shows "SOS not sent" with Call 911 and SMS, and the
+    // same driver signing in sends it. Its owner tag keeps another account
+    // from ever sending it. An involuntary sign-out keeps it too (rule 18).
+    const sos = parseSosState(await AsyncStorage.getItem(SOS_STATE_KEY).catch(() => null));
+    if (!sosNotDelivered(sos)) await AsyncStorage.removeItem(SOS_STATE_KEY);
   } else {
     // Keep what was queued (rule 18), but queue nothing captured from now
     // on: keeping data is not a licence to record without a session. The
@@ -235,6 +240,26 @@ export async function getAccessToken(): Promise<string | null> {
     });
   }
   return refreshPromise;
+}
+
+/**
+ * Refreshes now, whatever the stored expiry says (Task 44 review I1): the
+ * server answered 401 to a token the device clock thinks is valid (a clock
+ * corrected backwards). Shares an in-flight refresh. "expired": the refresh
+ * token was refused, so the session ended (clearSession("expired")).
+ */
+export async function forceRefreshAccessToken(): Promise<
+  { kind: "token"; token: string } | { kind: "expired" } | { kind: "network" }
+> {
+  if (!refreshToken && !(await ensureStoredSessionLoaded())) return { kind: "expired" };
+  if (!refreshPromise) {
+    refreshPromise = doRefresh().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  const token = await refreshPromise;
+  if (token) return { kind: "token", token };
+  return hasSession() ? { kind: "network" } : { kind: "expired" };
 }
 
 /* ------------------------------------------------------------------ */

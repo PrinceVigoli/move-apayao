@@ -123,6 +123,9 @@ export function SosProvider({ children }: { children: React.ReactNode }) {
   const [sos, setSos] = useState<SosLocalState | null>(null);
   const [visible, setVisible] = useState(false);
   const [confirmedThisSession, setConfirmed] = useState(false);
+  // Whose stored record has been read: until then "no SOS" is unknown, not
+  // false, so a cold start never stops a task running for an open SOS.
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const triggering = useRef(false);
   const ownerRef = useRef(ownerId);
   ownerRef.current = ownerId;
@@ -133,11 +136,13 @@ export function SosProvider({ children }: { children: React.ReactNode }) {
     setSos(null);
     setConfirmed(false);
     setVisible(false);
+    setLoadedFor(null);
     if (!ownerId) return;
     let live = true;
     void readSos().then((stored) => {
       if (!live || ownerRef.current !== ownerId) return;
       setSos(stored);
+      setLoadedFor(ownerId);
       if (stored) setVisible(true);
       // Restored from storage: send what is due at once (B6, app start).
       if (stored) void drainSos(freshFix);
@@ -171,11 +176,14 @@ export function SosProvider({ children }: { children: React.ReactNode }) {
   const active = sosIsActive(sos);
 
   // Rule 15: the background task runs while the SOS is open, on shift or not.
+  // Off (review I2) also stops a task a headless runtime left running for an
+  // SOS that has since closed, unless a shift is saved.
   useEffect(() => {
+    if (ownerId && loadedFor !== ownerId) return;
     setSosLocationReason(active).catch((e: unknown) =>
       console.warn("[sos] background location:", e instanceof Error ? e.message : e),
     );
-  }, [active]);
+  }, [active, ownerId, loadedFor]);
   useEffect(() => () => void setSosLocationReason(false).catch(() => undefined), []);
 
   // The outbox timer while the app runs: raise every 15 s until accepted,
@@ -216,7 +224,7 @@ export function SosProvider({ children }: { children: React.ReactNode }) {
   const pollData = poll.data;
   useEffect(() => {
     if (!pollData || !ownerId) return;
-    void applyPoll(ownerId, pollData, Date.now()).then((applied) => {
+    void applyPoll(ownerId, pollData).then((applied) => {
       // The server confirmed this SOS open during this session.
       if (applied.state?.phase === "open" && pollData.sos && applied.state.sosId === pollData.sos.id) {
         if (ownerRef.current === ownerId) setConfirmed(true);
@@ -235,6 +243,9 @@ export function SosProvider({ children }: { children: React.ReactNode }) {
   });
   const driverName = profile.data?.user.fullName ?? user?.fullName ?? null;
   const plate = profile.data?.driverProfile?.plateNumber ?? null;
+  // Stored with the SOS for the sign-in screen's SMS text (review I4).
+  const identityRef = useRef({ driverName, plate });
+  identityRef.current = { driverName, plate };
 
   const trigger = useCallback(async () => {
     const owner = ownerRef.current;
@@ -245,7 +256,7 @@ export function SosProvider({ children }: { children: React.ReactNode }) {
       setVisible(true);
       // A fresh request id per deliberate trigger (A8); a stored SOS is kept.
       const fix = await quickFix().catch(() => null);
-      const stored = await storeNewSos({ ownerId: owner, requestId: uuidV4(), fix, now: Date.now() });
+      const stored = await storeNewSos({ ownerId: owner, fix, ...identityRef.current, mintId: uuidV4 });
       setSos(stored);
       setConfirmed(true);
       AccessibilityInfo.announceForAccessibility("Sending SOS.");
@@ -261,7 +272,7 @@ export function SosProvider({ children }: { children: React.ReactNode }) {
     if (!owner || cancelling.current) return;
     cancelling.current = true;
     try {
-      const next = await requestCancel(owner, Date.now());
+      const next = await requestCancel(owner);
       setSos(next);
       void drainSos();
     } finally {

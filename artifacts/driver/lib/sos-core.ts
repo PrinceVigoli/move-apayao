@@ -60,6 +60,25 @@ export const SOS_CANCEL_NEEDS_SIGNAL = "Saved — reconnect to cancel.";
 export const SOS_REFUSED = "This account cannot send an SOS. Call 911 if you need help.";
 export const SOS_ARM_TITLE = "Emergency";
 export const SOS_ARM_BODY = "Hold the SOS button for 3 seconds to alert the MOVE Apayao office with your location.";
+/** Screen readers: double-tap runs the "activate" action, which confirms first (M4). */
+export const SOS_A11Y_HINT =
+  "Press and hold for 3 seconds to alert the MOVE Apayao office. With a screen reader, double-tap and confirm.";
+export const SOS_A11Y_CONFIRM_TITLE = "Send SOS?";
+export const SOS_A11Y_CONFIRM_BODY = "Alert the MOVE Apayao office with your location now?";
+export const SOS_A11Y_CONFIRM_SEND = "Send SOS";
+/** The sign-in screens, while a stored SOS never reached the office (I4). */
+export const SOS_NOT_SENT_TITLE = "SOS not sent";
+export const SOS_NOT_SENT_BODY =
+  "Your SOS has not reached the MOVE Apayao office. Sign in to send it, or call 911.";
+export const SOS_NOT_SENT_DISMISS = "Dismiss";
+/** Before a deliberate sign-out with an SOS on this phone (I4). */
+export const SOS_SIGN_OUT_TITLE = "Your SOS is still active";
+export const SOS_SIGN_OUT_SENDING =
+  "Your SOS has not reached the office yet. Signing out stops sending it. Call 911 if you need help.";
+export const SOS_SIGN_OUT_OPEN =
+  "The office still has your SOS open, but signing out stops sharing your location with them.";
+export const SOS_SIGN_OUT_STAY = "Stay signed in";
+export const SOS_SIGN_OUT_CONFIRM = "Sign out anyway";
 
 // --- State --------------------------------------------------------------------
 
@@ -101,6 +120,9 @@ export interface SosLocalState {
   /** "I'm safe" was confirmed; sent (and retried) by the outbox. */
   cancelRequested: boolean;
   nextCancelAt: number;
+  /** For the SMS text on the sign-in screen, where no profile is loaded. */
+  driverName: string | null;
+  plate: string | null;
 }
 
 /** The SOS as the driver endpoints return it (generated `DriverSos`). */
@@ -122,8 +144,12 @@ export function createSosState(input: {
   requestId: string;
   now: number;
   fix: SosFix | null;
+  driverName?: string | null;
+  plate?: string | null;
 }): SosLocalState {
   return {
+    driverName: input.driverName ?? null,
+    plate: input.plate ?? null,
     v: STATE_VERSION,
     ownerId: input.ownerId,
     requestId: input.requestId,
@@ -184,7 +210,65 @@ export function parseSosState(raw: string | null): SosLocalState | null {
     nextLocationAt: isFiniteNumber(s.nextLocationAt) ? s.nextLocationAt : null,
     cancelRequested: s.cancelRequested === true,
     nextCancelAt: isFiniteNumber(s.nextCancelAt) ? s.nextCancelAt : 0,
+    driverName: typeof s.driverName === "string" ? s.driverName : null,
+    plate: typeof s.plate === "string" ? s.plate : null,
   };
+}
+
+/**
+ * The hold completed (A8): an SOS already sending or open is kept as it is
+ * (one alert); otherwise a new record with a freshly minted request id, so
+ * a trigger after a cancel or a close never reuses an old id.
+ */
+export function nextTriggerState(
+  current: SosLocalState | null,
+  input: { ownerId: string; now: number; fix: SosFix | null; driverName?: string | null; plate?: string | null },
+  mintId: () => string,
+): SosLocalState {
+  if (current && current.ownerId === input.ownerId && current.phase !== "refused") return current;
+  return createSosState({ ...input, requestId: mintId() });
+}
+
+/**
+ * M2: "I'm safe" is sticky. A write computed from a record read before the
+ * cancel (another runtime, or a send in flight) must not drop it.
+ */
+export function mergeStickyCancel(stored: SosLocalState | null, next: SosLocalState | null): SosLocalState | null {
+  if (!next || !stored || !stored.cancelRequested || next.cancelRequested) return next;
+  const same =
+    (stored.sosId !== null && stored.sosId === next.sosId) ||
+    (stored.requestId !== null && stored.requestId === next.requestId);
+  return same ? { ...next, cancelRequested: true, nextCancelAt: Math.min(next.nextCancelAt, stored.nextCancelAt) } : next;
+}
+
+/** An SOS this phone cleared, so a late poll can't bring it back (M1). */
+export interface SosTombstone {
+  sosId: number | null;
+  clearedAt: number;
+}
+
+/**
+ * Whether the SOS on the sign-in screens never reached the office (I4):
+ * still sending. Any owner: the screen shows it before anyone signs in.
+ */
+export function sosNotDelivered(state: SosLocalState | null): boolean {
+  return state !== null && state.phase === "sending";
+}
+
+/**
+ * I3 (C16): where the shared SOS button floats, from the route segments.
+ * Null where the screen places its own (Home/Runs, trip, navigate, the
+ * pre-shift check) or no one is signed in (auth): never two on a screen.
+ * "tabs": just above the floating tab bar, right. "side": right edge, a bit
+ * above the middle, clear of headers, top banners and bottom actions.
+ */
+export function sosOverlayPlacement(segments: readonly string[]): "tabs" | "side" | null {
+  const [first, second, third] = segments;
+  if (first === undefined || first === "(auth)") return null;
+  if (first === "(tabs)") return second === undefined || second === "index" ? null : "tabs";
+  if (first === "trip") return third === "chat" ? "side" : null;
+  if (first === "shift-check") return null;
+  return "side";
 }
 
 /**
@@ -357,12 +441,11 @@ export function applyRaiseResult(state: SosLocalState, result: SosHttpResult, no
     return { state: null, event: "closed" };
   }
   if (result.kind === "http") {
-    // 403: no driver profile. 401 after a fresh token: the account is
-    // inactive or deleted. Neither changes on a retry.
-    if (
-      (result.status === 403 && result.code === "SOS_DRIVER_PROFILE_REQUIRED") ||
-      result.status === 401
-    ) {
+    // 403 (no driver profile, or a role that may not raise an SOS, with or
+    // without a code) and a 401 that survived a forced token refresh (the
+    // account is inactive or deleted; lib/sos-engine.ts refreshes and
+    // resends once first): neither changes on a retry. Shown as an error.
+    if (result.status === 403 || result.status === 401) {
       return { state: { ...state, phase: "refused", raiseFailing: false }, event: "refused" };
     }
     // Half a position or a bad fix: never let a bad point block the alert.
@@ -438,10 +521,16 @@ export function applyActivePoll(
   poll: { sos: ServerSos | null; requestedAt: number },
   ownerId: string,
   now: number,
+  tombstone: SosTombstone | null = null,
 ): SosApplied {
   const sos = poll.sos && isOpenStatus(poll.sos.status) ? poll.sos : null;
   if (!state) {
     if (!sos) return { state: null, event: "none" };
+    // M1: a poll asked before this phone cleared its SOS, or one naming the
+    // SOS it just cleared, is late news: never reopen it.
+    if (tombstone && (poll.requestedAt < tombstone.clearedAt || sos.id === tombstone.sosId)) {
+      return { state: null, event: "none" };
+    }
     // Open on the server but not here (reinstall, cleared storage): restore it.
     const adopted: SosLocalState = {
       ...createSosState({ ownerId, requestId: "adopted", now, fix: null }),

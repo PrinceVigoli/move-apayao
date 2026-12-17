@@ -23,6 +23,7 @@ import { NO_CONSENT, type ConsentChoices } from "@/components/ConsentBlock";
 import { DeferredGateBanner } from "@/components/DeferredGateBanner";
 import { LocationGate } from "@/components/LocationGate";
 import { SosButton } from "@/components/SosButton";
+import { SosOverlay } from "@/components/SosOverlay";
 import { SosScreen } from "@/components/SosScreen";
 import { SosProvider } from "@/contexts/SosContext";
 import { deferredBannerGate } from "@/lib/location-gate";
@@ -229,6 +230,8 @@ function RootLayoutNav() {
       <Stack.Screen name="account" options={{ headerShown: false }} />
       <Stack.Screen name="shift-check" options={{ headerShown: false, presentation: "modal" }} />
     </Stack>
+    {/* Task 44 (C16): the shared SOS slot on screens without their own. */}
+    {isAuthenticated && !inAuthGroup && <SosOverlay />}
     {/* Overlay below the status bar; it never changes any screen's layout. */}
     {showBanner && <OfflineBanner status={bannerStatus} />}
     {showDeferred && (

@@ -15,6 +15,7 @@ import { useColors } from "@/hooks/useColors";
 import { Button } from "@/components/ui/Button";
 import { PremiumField } from "@/components/PremiumField";
 import { BrandHero } from "@/components/BrandHero";
+import { SosNotSentCard } from "@/components/SosNotSentCard";
 import { useAuth } from "@/contexts/AuthContext";
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal";
 import {
@@ -115,6 +116,7 @@ export default function DriverSignupScreen() {
         ]}
         keyboardShouldPersistTaps="handled"
       >
+        <SosNotSentCard />
         <View style={styles.top}>
           <Pressable
             onPress={() => (step === 2 ? setStep(1) : router.back())}

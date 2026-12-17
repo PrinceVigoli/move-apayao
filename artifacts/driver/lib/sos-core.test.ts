@@ -21,7 +21,11 @@ import {
   holdReducer,
   holdSecondsLeft,
   locationBody,
+  mergeStickyCancel,
+  nextTriggerState,
   parseSosState,
+  sosNotDelivered,
+  sosOverlayPlacement,
   raiseBody,
   requestSosCancel,
   showNoSignal,
@@ -38,7 +42,7 @@ import {
   type SosHttpResult,
   type SosLocalState,
 } from "./sos-core";
-import { locationTaskShouldRun } from "./location-mode";
+import { locationTaskShouldRun, taskTickAction } from "./location-mode";
 import { NO_ACTIVE_WORK, resolveDriverGate, withSosWork } from "./driver-gates";
 
 const T0 = 1_800_000_000_000;
@@ -314,9 +318,106 @@ test("cancel: waits for the raise, stops location sends, clears on 200/409/404",
   assert.deepEqual(sosOutboxNext(retry.state, T0 + 1), { kind: "wait", until: T0 + SOS_CANCEL_RETRY_MS });
 });
 
-test("after a cancel, the next trigger gets a fresh request id", () => {
-  const next = createSosState({ ownerId: OWNER, requestId: "f7c1a2b3-0000-4000-8000-000000000001", now: T0 + 60_000, fix: null });
-  assert.notEqual(raiseBody(next, T0 + 60_000).sosRequestId, REQ);
+test("after a cancel, the next trigger gets a fresh request id (minted, never reused)", () => {
+  let minted = 0;
+  const mint = () => `id-${(minted += 1)}`;
+  const input = { ownerId: OWNER, now: T0, fix: FIX };
+  // First hold: a new record with the minted id.
+  const first = nextTriggerState(null, input, mint);
+  assert.equal(first.requestId, "id-1");
+  // A second hold while it is sending or open: the same record, no new id.
+  assert.equal(nextTriggerState(first, input, mint), first);
+  assert.equal(minted, 1);
+  // The cancel cleared it: the next hold mints a new id.
+  const cancelled = applyCancelResult(
+    { ...first, sosId: 41, phase: "open", openedAt: T0, cancelRequested: true },
+    ok({ id: 41, status: "resolved" }),
+    T0 + 1,
+  );
+  assert.equal(cancelled.state, null);
+  const again = nextTriggerState(cancelled.state, { ...input, now: T0 + 60_000 }, mint);
+  assert.equal(again.requestId, "id-2");
+  assert.notEqual(raiseBody(again, T0 + 60_000).sosRequestId, raiseBody(first, T0).sosRequestId);
+  // A refused record, or another account's, never blocks a new trigger.
+  const refused = applyRaiseResult(first, http(403), T0).state;
+  assert.equal(nextTriggerState(refused, input, mint).requestId, "id-3");
+  assert.equal(nextTriggerState(first, { ...input, ownerId: "driver-2" }, mint).requestId, "id-4");
+});
+
+test("raise: any 403, with or without a code, is refused (not 'no signal')", () => {
+  const r = applyRaiseResult(fresh(), http(403), T0);
+  assert.equal(r.state?.phase, "refused");
+  assert.deepEqual(sosOutboxNext(r.state, T0 + 60_000), { kind: "none" });
+  assert.equal(showNoSignal({ deviceOffline: false, state: r.state }), false);
+});
+
+test("sticky cancel: a write from a stale read keeps 'I'm safe' (M2)", () => {
+  const open = opened();
+  const cancelled = requestSosCancel(open, T0 + 2_000)!;
+  // A location result computed from the pre-cancel record.
+  const stale = applyLocationResult(open, ok({ id: 41, status: "open" }), T0 + 3_000).state!;
+  assert.equal(stale.cancelRequested, false);
+  const merged = mergeStickyCancel(cancelled, stale)!;
+  assert.equal(merged.cancelRequested, true);
+  assert.equal(sosOutboxNext(merged, T0 + 3_000).kind, "cancel");
+  // A clear, or a different SOS, is not touched.
+  assert.equal(mergeStickyCancel(cancelled, null), null);
+  const other = { ...stale, sosId: 77, requestId: "other" };
+  assert.equal(mergeStickyCancel(cancelled, other), other);
+});
+
+test("active poll: a late answer never reopens a cleared SOS (M1 tombstone)", () => {
+  const tomb = { sosId: 41, clearedAt: T0 + 10_000 };
+  // Asked before the clear: ignored, whatever it names.
+  assert.deepEqual(
+    applyActivePoll(null, { sos: { id: 41, status: "open" }, requestedAt: T0 + 9_000 }, OWNER, T0 + 11_000, tomb),
+    { state: null, event: "none" },
+  );
+  // Asked after, but naming the cleared id (the server had not caught up).
+  assert.deepEqual(
+    applyActivePoll(null, { sos: { id: 41, status: "open" }, requestedAt: T0 + 12_000 }, OWNER, T0 + 13_000, tomb),
+    { state: null, event: "none" },
+  );
+  // A different SOS asked after the clear (raised on another phone): restored.
+  const other = applyActivePoll(null, { sos: { id: 50, status: "open" }, requestedAt: T0 + 12_000 }, OWNER, T0 + 13_000, tomb);
+  assert.equal(other.event, "accepted");
+  assert.equal(other.state?.sosId, 50);
+});
+
+test("I2: the task tick stops when neither an SOS nor a shift needs it", () => {
+  assert.equal(taskTickAction({ sosOpen: false, shiftSaved: false, shiftHeldHere: false }), "stop");
+  assert.equal(taskTickAction({ sosOpen: true, shiftSaved: false, shiftHeldHere: false }), "sos_only");
+  assert.equal(taskTickAction({ sosOpen: true, shiftSaved: true, shiftHeldHere: false }), "dispatch");
+  assert.equal(taskTickAction({ sosOpen: false, shiftSaved: true, shiftHeldHere: false }), "dispatch");
+  // Go-online starts the task just before it saves the key.
+  assert.equal(taskTickAction({ sosOpen: false, shiftSaved: false, shiftHeldHere: true }), "dispatch");
+});
+
+test("I3: one SOS button per signed-in screen (shared slot or the screen's own)", () => {
+  // The screen's own button.
+  for (const s of [["(tabs)"], ["(tabs)", "index"], ["trip", "[id]"], ["trip", "[id]", "navigate"], ["shift-check"]]) {
+    assert.equal(sosOverlayPlacement(s), null, s.join("/"));
+  }
+  // Signed out: none.
+  assert.equal(sosOverlayPlacement(["(auth)", "login"]), null);
+  assert.equal(sosOverlayPlacement([]), null);
+  for (const tab of ["trips", "earnings", "charging", "profile"]) {
+    assert.equal(sosOverlayPlacement(["(tabs)", tab]), "tabs", tab);
+  }
+  for (const s of [["trip", "[id]", "chat"], ["account"], ["legal", "[doc]"], ["+not-found"]]) {
+    assert.equal(sosOverlayPlacement(s), "side", s.join("/"));
+  }
+});
+
+test("I4: only an SOS still sending counts as not delivered", () => {
+  assert.equal(sosNotDelivered(fresh()), true);
+  assert.equal(sosNotDelivered(opened()), false);
+  assert.equal(sosNotDelivered(applyRaiseResult(fresh(), http(403), T0).state), false);
+  assert.equal(sosNotDelivered(null), false);
+  // The SMS text survives on the record (no profile on the sign-in screen).
+  const s = createSosState({ ownerId: OWNER, requestId: REQ, now: T0, fix: FIX, driverName: "Ana Cruz", plate: "ABC 123" });
+  const back = parseSosState(JSON.stringify(s))!;
+  assert.match(sosSmsText({ driverName: back.driverName, plate: back.plate, fix: back.fix }), /^MOVE SOS: Ana Cruz, ABC 123, at /);
 });
 
 test("active poll: null closes an open SOS only when asked after it opened", () => {

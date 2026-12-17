@@ -22,6 +22,7 @@ import { OfflineMapSetupSheet, useOfflineMapPrompt } from "@/components/OfflineM
 import { APP_VARIANT } from "@/lib/app-variant";
 import { NAV_VOICE_ENGINE_AVAILABLE, useNavVoiceSettings } from "@/lib/nav-voice";
 import { MUNICIPALITY_NOT_SET } from "@/lib/municipality";
+import { confirmSignOutWithSos } from "@/lib/sos-sign-out";
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
@@ -48,8 +49,10 @@ export default function ProfileScreen() {
         text: "Sign out",
         style: "destructive",
         onPress: async () => {
+          // An SOS on this phone: ask before going offline (review I4).
+          if (!(await confirmSignOutWithSos())) return;
           if (isOnline) await goOffline();
-          await signOut();
+          await signOut({ sosConfirmed: true });
         },
       },
     ]);

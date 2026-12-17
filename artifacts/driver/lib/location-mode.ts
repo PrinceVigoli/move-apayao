@@ -78,6 +78,26 @@ export function locationTaskShouldRun(reasons: { shift: boolean; activeWork: boo
 }
 
 /**
+ * What one background task tick does (review I2). The task runs in whatever
+ * JS runtime the OS gives it (the app's, or a headless one after a kill),
+ * so it decides from stored state, not from this runtime's reasons alone:
+ * - "dispatch": on shift; the normal pings (plus the SOS when one is open).
+ * - "sos_only": an SOS is open off shift; SOS sends only (C16).
+ * - "stop": no SOS and no shift anywhere: stop the task, so an off-duty
+ *   driver is never tracked or published after an SOS closes.
+ * `shiftHeldHere`: this runtime is starting a shift whose key is not saved
+ * yet (go-online starts the task just before it saves the key).
+ */
+export function taskTickAction(state: {
+  sosOpen: boolean;
+  shiftSaved: boolean;
+  shiftHeldHere: boolean;
+}): "dispatch" | "sos_only" | "stop" {
+  if (state.shiftSaved || state.shiftHeldHere) return "dispatch";
+  return state.sosOpen ? "sos_only" : "stop";
+}
+
+/**
  * Whether a mode change must restart the location updates. Never starts them
  * (only startBackgroundLocation does), and a task already in the desired
  * mode is left alone, so repeated calls are idempotent.
