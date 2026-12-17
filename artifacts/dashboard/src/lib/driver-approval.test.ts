@@ -2,8 +2,8 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { approvalErrorCopy, approvalReasonValid, singleFlight } from "./driver-approval"
 
-const province = { canForceClose: true }
-const town = { canForceClose: false }
+const province = { provincial: true }
+const town = { provincial: false }
 
 test("409 with activeRunId names the e-jeep run", () => {
   const copy = approvalErrorCopy({ status: 409, data: { error: "x", activeRunId: 42 } }, town)
@@ -12,21 +12,26 @@ test("409 with activeRunId names the e-jeep run", () => {
   assert.match(copy.description, /once the run has ended/)
 })
 
-test("409 with activeTripId names the trip; force-close only for provincial admins", () => {
+test("409 with activeTripId names the trip and never points at a force-close control", () => {
   const p = approvalErrorCopy({ status: 409, data: { activeTripId: 7 } }, province)
   assert.equal(p.title, "Driver is on an active trip")
   assert.match(p.description, /trip #7/)
-  assert.match(p.description, /force-close/)
+  assert.doesNotMatch(p.description, /force-close/i)
+  assert.match(p.description, /ask a developer/)
   const m = approvalErrorCopy({ status: 409, data: { activeTripId: 7 } }, town)
-  assert.doesNotMatch(m.description, /force-close/)
+  assert.doesNotMatch(m.description, /force-close/i)
   assert.match(m.description, /provincial office/)
 })
 
-test("409 with activeWalkUpId names the walk-up trip", () => {
-  const copy = approvalErrorCopy({ status: 409, data: { activeWalkUpId: "9" } }, town)
-  assert.equal(copy.title, "Walk-up trip still open")
-  assert.match(copy.description, /walk-up trip #9/)
-  assert.doesNotMatch(copy.description, /force-close/)
+test("409 with activeWalkUpId names the walk-up trip, for both roles", () => {
+  for (const options of [province, town]) {
+    const copy = approvalErrorCopy({ status: 409, data: { activeWalkUpId: "9" } }, options)
+    assert.equal(copy.title, "Walk-up trip still open")
+    assert.match(copy.description, /walk-up trip #9/)
+    assert.doesNotMatch(copy.description, /force-close/i)
+  }
+  assert.match(approvalErrorCopy({ status: 409, data: { activeWalkUpId: 9 } }, province).description, /ask a developer/)
+  assert.match(approvalErrorCopy({ status: 409, data: { activeWalkUpId: 9 } }, town).description, /provincial office/)
 })
 
 test("run wins over trip when both ids are present", () => {

@@ -41,9 +41,10 @@ import { useToast } from "@/hooks/use-toast"
 import { CancellationsDialog } from "@/components/cancellation-card"
 import { DriverApprovalDialog, type ApprovalRequest } from "@/components/driver-approval-dialog"
 import { DriverMunicipalityDialog, type MunicipalityTarget } from "@/components/driver-municipality-dialog"
-import { formatDate } from "@/lib/utils"
+import { formatChatTime as formatManilaTime } from "@/lib/trip-chat"
 import { useAuth } from "@/lib/auth-context"
 import {
+  countApplications,
   driverDetailPath,
   isProvincialAdmin,
   matchesMunicipality,
@@ -239,10 +240,16 @@ export default function Drivers() {
 
   const drivers = fleetData?.drivers ?? []
   const applications = applicationData?.applications ?? []
-  const counts = applicationData?.counts ?? { pending: 0, approved: 0, rejected: 0, revoked: 0 }
   const q = search.trim().toLowerCase()
 
   const townFilter: MunicipalityFilter = provincial ? municipalityFilter : "all"
+  // Counted on the client so the cards and badges follow the Municipality
+  // filter (the server's `counts` are over the same unpaginated list).
+  const counts = useMemo(() => countApplications(applications, townFilter), [applications, townFilter])
+  const townDriverCount = useMemo(
+    () => drivers.filter((driver) => matchesMunicipality(driver.municipality, townFilter)).length,
+    [drivers, townFilter],
+  )
 
   const filteredDrivers = useMemo(
     () =>
@@ -348,7 +355,7 @@ export default function Drivers() {
             <UserRoundCheck className="h-4 w-4" />
             Approved drivers
             <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-[11px]">
-              {drivers.length}
+              {townDriverCount}
             </Badge>
           </TabsTrigger>
           <TabsTrigger value="applications" className="gap-2">
@@ -583,7 +590,7 @@ export default function Drivers() {
                   value={applicationFilter}
                   onValueChange={(value) => setApplicationFilter(value as ApplicationFilter)}
                 >
-                  <SelectTrigger className="w-full sm:w-44">
+                  <SelectTrigger className="w-full sm:w-44" aria-label="Filter by application status">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -647,7 +654,7 @@ export default function Drivers() {
                             <div><dt className="text-xs text-muted-foreground">Licence number</dt><dd>{application.licenseNumber ?? "Not provided"}</dd></div>
                             <div><dt className="text-xs text-muted-foreground">Phone</dt><dd>{application.phone ?? "Not provided"}</dd></div>
                             <div><dt className="text-xs text-muted-foreground">Municipality</dt><dd>{application.municipality ?? "Not set"}</dd></div>
-                            <div><dt className="text-xs text-muted-foreground">Applied</dt><dd>{formatDate(application.createdAt)}</dd></div>
+                            <div><dt className="text-xs text-muted-foreground">Applied</dt><dd>{formatManilaTime(application.createdAt)}</dd></div>
                           </dl>
                           {!application.isActive && <p className="mt-3 text-xs text-destructive">This account is inactive and cannot be approved.</p>}
                           {application.reviewReason && (
@@ -655,7 +662,7 @@ export default function Drivers() {
                               <p className="text-xs font-medium text-muted-foreground">Decision reason</p>
                               <p className="mt-1">{application.reviewReason}</p>
                               {application.reviewedAt && (
-                                <p className="mt-1 text-xs text-muted-foreground">Reviewed {formatDate(application.reviewedAt)}</p>
+                                <p className="mt-1 text-xs text-muted-foreground">Reviewed {formatManilaTime(application.reviewedAt)}</p>
                               )}
                             </div>
                           )}
@@ -720,7 +727,7 @@ export default function Drivers() {
                                   {application.municipality ?? <span className="text-muted-foreground">Not set</span>}
                                 </TableCell>
                               )}
-                              <TableCell className="text-sm text-muted-foreground">{formatDate(application.createdAt)}</TableCell>
+                              <TableCell className="text-sm text-muted-foreground">{formatManilaTime(application.createdAt)}</TableCell>
                               <TableCell>
                                 <Badge variant="outline" className={badge.className}>{badge.label}</Badge>
                                 {!application.isActive && <p className="mt-1 text-xs text-destructive">Inactive account</p>}

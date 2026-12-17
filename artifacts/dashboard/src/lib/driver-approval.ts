@@ -31,11 +31,12 @@ function readId(data: Record<string, unknown>, key: string): string | null {
 }
 
 /**
- * The toast copy for a failed approval request. `canForceClose` is true for
- * provincial admins, who can force-close a stuck trip; a municipal admin is
- * told to wait or ask the provincial office instead.
+ * The toast copy for a failed approval request. `provincial` is true for
+ * provincial admins. The dashboard has no force-close control, so nobody is
+ * pointed at one: a provincial admin is told to ask a developer to close a
+ * stuck trip, and a municipal admin to ask the provincial office.
  */
-export function approvalErrorCopy(error: unknown, options: { canForceClose: boolean }): ApprovalErrorCopy {
+export function approvalErrorCopy(error: unknown, options: { provincial: boolean }): ApprovalErrorCopy {
   const e = (error && typeof error === "object" ? error : {}) as ErrorLike
   const status = typeof e.status === "number" ? e.status : null
   const data = (e.data && typeof e.data === "object" ? e.data : {}) as Record<string, unknown>
@@ -53,8 +54,8 @@ export function approvalErrorCopy(error: unknown, options: { canForceClose: bool
     if (tripId) {
       return {
         title: "Driver is on an active trip",
-        description: options.canForceClose
-          ? `This driver is on trip #${tripId}. Wait for it to end, or force-close it from Trips, then try again.`
+        description: options.provincial
+          ? `This driver is on trip #${tripId}. Wait for it to end, then try again. If it is stuck, ask a developer to close it.`
           : `This driver is on trip #${tripId}. Wait for it to end, then try again. Ask the provincial office if the trip is stuck.`,
       }
     }
@@ -62,8 +63,8 @@ export function approvalErrorCopy(error: unknown, options: { canForceClose: bool
     if (walkUpId) {
       return {
         title: "Walk-up trip still open",
-        description: options.canForceClose
-          ? `This driver has open walk-up trip #${walkUpId}. Wait for it to end, or force-close it, then try again.`
+        description: options.provincial
+          ? `This driver has open walk-up trip #${walkUpId}. Wait for it to end, then try again. If it is stuck, ask a developer to close it.`
           : `This driver has open walk-up trip #${walkUpId}. Wait for it to end, then try again. Ask the provincial office if it is stuck.`,
       }
     }

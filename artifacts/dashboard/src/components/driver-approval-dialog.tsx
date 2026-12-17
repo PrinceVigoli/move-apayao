@@ -63,7 +63,7 @@ export function DriverApprovalDialog({
   const queryClient = useQueryClient()
   const { toast } = useToast()
   const { user } = useAuth()
-  const canForceClose = isProvincialAdmin(user?.role)
+  const provincial = isProvincialAdmin(user?.role)
   const [reason, setReason] = useState("")
   const [errorText, setErrorText] = useState<string | null>(null)
   const mutation = useUpdateDriverApproval()
@@ -81,12 +81,12 @@ export function DriverApprovalDialog({
 
   // The guard is created once per dialog, so a re-render mid-request can't
   // reset it; the latest callbacks are read through a ref.
-  const latest = useRef({ mutateAsync, canForceClose, queryClient, toast, onClose })
-  latest.current = { mutateAsync, canForceClose, queryClient, toast, onClose }
+  const latest = useRef({ mutateAsync, provincial, queryClient, toast, onClose })
+  latest.current = { mutateAsync, provincial, queryClient, toast, onClose }
   const send = useMemo(
     () =>
       singleFlight(async (req: ApprovalRequest, reasonText: string) => {
-        const { mutateAsync, canForceClose, queryClient, toast, onClose } = latest.current
+        const { mutateAsync, provincial, queryClient, toast, onClose } = latest.current
         const { target, status } = req
         try {
           await mutateAsync({
@@ -94,7 +94,7 @@ export function DriverApprovalDialog({
             data: { status, reason: status === "approved" ? undefined : reasonText.trim() },
           })
         } catch (error) {
-          const copy = approvalErrorCopy(error, { canForceClose })
+          const copy = approvalErrorCopy(error, { provincial })
           setErrorText(`${copy.title}. ${copy.description}`)
           toast({ title: copy.title, description: copy.description, variant: "destructive" })
           // A 404 or 409 means our view is stale; refresh it.

@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import { getProfile, setAuthTokenGetter, setBaseUrl } from "@workspace/api-client-react"
-import { isDashboardRole } from "./admin-access"
+import { isDashboardRole, profileErrorEndsSession, shouldClearQueryCache } from "./admin-access"
 import {
   getAccessToken,
   getStoredUser,
@@ -16,7 +17,7 @@ import {
  * nav and the route guard come from the server's `GET /auth/profile`, so a
  * role changed since the last sign-in (or a cache from an older dashboard
  * without `municipality`) is corrected on load. Returns null when the account
- * no longer has dashboard access.
+ * no longer has dashboard access or the session is gone (401/404).
  */
 async function fetchCurrentUser(): Promise<AdminUser | null | undefined> {
   try {
@@ -29,7 +30,8 @@ async function fetchCurrentUser(): Promise<AdminUser | null | undefined> {
       role: user.role,
       municipality: user.municipality ?? null,
     }
-  } catch {
+  } catch (error) {
+    if (profileErrorEndsSession(error)) return null
     // Offline or a transient error: keep the cached user; every API call is
     // still checked by the server.
     return undefined
@@ -47,6 +49,11 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  // React Query keys are not per user. Since Part 14 two accounts on one
+  // browser can have different scopes (province vs one town), so the cache is
+  // dropped whenever the identity or scope changes (shouldClearQueryCache):
+  // a municipal admin must never be shown a provincial admin's cached lists.
+  const queryClient = useQueryClient()
   const [user, setUser] = useState<AdminUser | null>(() => getStoredUser())
   const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
@@ -60,16 +67,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let cancelled = false
     ;(async () => {
       if (hasSession()) {
+        const cached = getStoredUser()
         const token = await getAccessToken()
         const current = token ? await fetchCurrentUser() : null
         if (cancelled) return
         if (!token || current === null) {
           if (token) await apiSignOut()
           if (cancelled) return
+          queryClient.clear()
           setUser(null)
           setIsAuthenticated(false)
         } else {
           if (current) {
+            if (shouldClearQueryCache(cached, current)) queryClient.clear()
             storeUser(current)
             setUser(current)
           }
@@ -84,12 +94,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAuthTokenGetter(null)
       setBaseUrl(null)
     }
-  }, [])
+  }, [queryClient])
 
   async function signIn(identifier: string, password: string) {
-    const { user, error } = await apiSignIn(identifier, password)
-    if (user) {
-      setUser(user)
+    const { user: next, error } = await apiSignIn(identifier, password)
+    if (next) {
+      // Before the login page navigates: nothing cached for a previous
+      // account may render for this one.
+      if (shouldClearQueryCache(null, next)) queryClient.clear()
+      setUser(next)
       setIsAuthenticated(true)
     }
     return { error }
@@ -97,6 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function signOut() {
     await apiSignOut()
+    if (shouldClearQueryCache(user, null)) queryClient.clear()
     setUser(null)
     setIsAuthenticated(false)
   }

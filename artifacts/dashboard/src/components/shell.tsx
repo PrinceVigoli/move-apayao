@@ -204,6 +204,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
             variant="ghost"
             size="icon"
             onClick={() => setCollapsed(!collapsed)}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!collapsed}
             className="hidden md:inline-flex h-8 w-8 text-sidebar-foreground/60 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground shrink-0"
           >
             <PanelLeft className="h-[18px] w-[18px]" />
@@ -256,6 +258,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                     variant="ghost"
                     size="icon"
                     onClick={() => signOut()}
+                    aria-label="Sign out"
                     className="h-10 w-10 text-sidebar-foreground/50 hover:text-sidebar-foreground hover:bg-sidebar-accent/60"
                   >
                     <LogOut className="h-4 w-4" />

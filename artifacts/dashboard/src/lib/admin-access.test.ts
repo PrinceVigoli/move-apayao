@@ -4,6 +4,7 @@ import {
   GIS_PATH,
   PROVINCIAL_PATHS,
   canOpenPath,
+  countApplications,
   driverDetailId,
   driverDetailPath,
   homePathFor,
@@ -12,7 +13,9 @@ import {
   matchesMunicipality,
   navPathsFor,
   normalisePath,
+  profileErrorEndsSession,
   roleLabel,
+  shouldClearQueryCache,
 } from "./admin-access"
 
 const ALL_PATHS = [...PROVINCIAL_PATHS, GIS_PATH]
@@ -102,6 +105,42 @@ test("municipality filter: all, none yet, or one town", () => {
   assert.ok(matchesMunicipality("Luna", "Luna"))
   assert.ok(!matchesMunicipality("Pudtol", "Luna"))
   assert.ok(!matchesMunicipality(null, "Luna"))
+})
+
+test("application counts follow the municipality filter", () => {
+  const apps = [
+    { approvalStatus: "pending" as const, municipality: "Luna" },
+    { approvalStatus: "pending" as const, municipality: "Pudtol" },
+    { approvalStatus: "approved" as const, municipality: "Luna" },
+    { approvalStatus: "revoked" as const, municipality: null },
+    { approvalStatus: "rejected" as const },
+  ]
+  assert.deepEqual(countApplications(apps, "all"), { pending: 2, approved: 1, rejected: 1, revoked: 1 })
+  assert.deepEqual(countApplications(apps, "Luna"), { pending: 1, approved: 1, rejected: 0, revoked: 0 })
+  assert.deepEqual(countApplications(apps, "none"), { pending: 0, approved: 0, rejected: 1, revoked: 1 })
+  assert.deepEqual(countApplications([], "all"), { pending: 0, approved: 0, rejected: 0, revoked: 0 })
+})
+
+test("query cache is cleared whenever the identity or scope changes", () => {
+  const a = { id: "u1", role: "admin", municipality: null }
+  assert.equal(shouldClearQueryCache(a, null), true, "sign-out")
+  assert.equal(shouldClearQueryCache(null, a), true, "sign-in")
+  assert.equal(shouldClearQueryCache(undefined, undefined), true)
+  assert.equal(shouldClearQueryCache(a, { ...a }), false, "same account, same scope")
+  assert.equal(shouldClearQueryCache(a, { id: "u1", role: "admin" }), false, "missing municipality equals null")
+  assert.equal(shouldClearQueryCache(a, { ...a, id: "u2" }), true, "different account")
+  assert.equal(shouldClearQueryCache(a, { ...a, role: "municipal_admin", municipality: "Luna" }), true, "demoted")
+  const luna = { id: "u3", role: "municipal_admin", municipality: "Luna" }
+  assert.equal(shouldClearQueryCache(luna, { ...luna, municipality: "Pudtol" }), true, "moved town")
+})
+
+test("a 401 or 404 from the profile call ends the session; other errors don't", () => {
+  assert.equal(profileErrorEndsSession({ status: 401 }), true)
+  assert.equal(profileErrorEndsSession({ status: 404 }), true)
+  assert.equal(profileErrorEndsSession({ status: 500 }), false)
+  assert.equal(profileErrorEndsSession({ status: 403 }), false)
+  assert.equal(profileErrorEndsSession(new TypeError("Failed to fetch")), false)
+  assert.equal(profileErrorEndsSession(null), false)
 })
 
 test("role helpers", () => {

@@ -52,7 +52,10 @@ export const PROVINCIAL_PATHS = [
 
 export const GIS_PATH = "/gis-intelligence"
 
-/** The only pages a municipal admin may open. Reports are deferred (see above). */
+/**
+ * The only pages a municipal admin may open. Reports are deferred (see above).
+ * A path added here also needs its `Route` in App.tsx's municipal `Switch`.
+ */
 export const MUNICIPAL_PATHS = ["/drivers"] as const
 
 /** Strip the query, hash and trailing slash so "/drivers/" and "/drivers?x" match "/drivers". */
@@ -149,8 +152,57 @@ export function isProvincialAdmin(role: string | null | undefined): boolean {
 
 export const NOT_AVAILABLE_MESSAGE = "Not available for your role"
 
+/**
+ * Whether the React Query cache must be dropped when the signed-in identity
+ * changes. Query keys are not per user, and since Part 14 two accounts on one
+ * browser can have different data scopes (province vs one town), so cached
+ * data from one account must never be shown to the next. Clear on sign-out
+ * and sign-in (`prev` or `next` missing) and whenever the account, role or
+ * municipality differs.
+ */
+export function shouldClearQueryCache(
+  prev: { id: string; role: string; municipality?: string | null } | null | undefined,
+  next: { id: string; role: string; municipality?: string | null } | null | undefined,
+): boolean {
+  if (!prev || !next) return true
+  return (
+    prev.id !== next.id ||
+    prev.role !== next.role ||
+    (prev.municipality ?? null) !== (next.municipality ?? null)
+  )
+}
+
+/**
+ * Whether a failed `GET /auth/profile` means the session is gone (401, or 404
+ * for a deleted account) rather than a transient or offline error.
+ */
+export function profileErrorEndsSession(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status
+  return status === 401 || status === 404
+}
+
 /** The provincial Drivers page filter: every town, drivers with none yet, or one town. */
 export type MunicipalityFilter = "all" | "none" | string
+
+export interface ApplicationCounts {
+  pending: number
+  approved: number
+  rejected: number
+  revoked: number
+}
+
+/** Application counts per status for the applications in the filtered town(s). */
+export function countApplications(
+  applications: ReadonlyArray<{ approvalStatus: keyof ApplicationCounts; municipality?: string | null }>,
+  filter: MunicipalityFilter,
+): ApplicationCounts {
+  const counts: ApplicationCounts = { pending: 0, approved: 0, rejected: 0, revoked: 0 }
+  for (const application of applications) {
+    if (!matchesMunicipality(application.municipality, filter)) continue
+    if (Object.hasOwn(counts, application.approvalStatus)) counts[application.approvalStatus] += 1
+  }
+  return counts
+}
 
 export function matchesMunicipality(value: string | null | undefined, filter: MunicipalityFilter): boolean {
   if (filter === "all") return true

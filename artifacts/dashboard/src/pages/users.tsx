@@ -158,7 +158,7 @@ export default function Users() {
                 <div className="space-y-2"><Label htmlFor="admin-email">Email</Label><Input id="admin-email" type="email" value={email} onChange={e => setEmail(e.target.value)} required maxLength={254} disabled={saving} autoComplete="off" {...fieldError("email")} /></div>
                 <fieldset className="space-y-2" disabled={saving}>
                   <legend className="text-sm font-medium leading-none">Role</legend>
-                  <div role="radiogroup" aria-label="Role" className="grid grid-cols-2 gap-2 pt-1">
+                  <div className="grid grid-cols-2 gap-2 pt-1">
                     {CREATABLE_ADMIN_ROLES.map((option) => (
                       <label
                         key={option.value}
