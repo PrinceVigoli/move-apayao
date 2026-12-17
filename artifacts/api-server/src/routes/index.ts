@@ -38,6 +38,7 @@ import tripShareRouter from "./trip-share";
 import wellnessRouter from "./wellness";
 import reportsRouter from "./reports";
 import driverTripExportRouter from "./driver-trip-export";
+import receiptsRouter from "./receipts";
 
 const router = Router();
 
@@ -80,6 +81,7 @@ router.use(tripShareRouter);
 router.use(wellnessRouter);
 router.use(reportsRouter);
 router.use(driverTripExportRouter);
+router.use(receiptsRouter);
 
 
 export default router;

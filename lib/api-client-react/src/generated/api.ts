@@ -118,6 +118,7 @@ import type {
   GetEnvironmentalImpactSummaryParams,
   GetFixedLoopAvailabilityParams,
   GetFixedLoopPickupAvatar200,
+  GetFixedLoopReservationReceiptParams,
   GetIotFleet200,
   GetLoopRouteParams,
   GetLoopVehiclesParams,
@@ -127,6 +128,7 @@ import type {
   GetNearbyDriversParams,
   GetRecentGisTracksParams,
   GetTerminalStatsParams,
+  GetTripReceiptParams,
   GetWeatherParams,
   GisCandidateList,
   GisOverview,
@@ -192,6 +194,7 @@ import type {
   RaiseSosBody,
   RaiseSosResponse,
   RateTripBody,
+  ReceiptEmailResponse,
   RecordConsentBody,
   RecordFixedLoopWalkInBody,
   RefreshBody,
@@ -199,6 +202,7 @@ import type {
   RegisterTrackerBody,
   RegisterTrackerResponse,
   RegisterUserBody,
+  ReservationReceipt,
   ResetPasswordBody,
   ReviewAccountDeletionBody,
   ReviewGisCandidate200,
@@ -241,6 +245,7 @@ import type {
   TripChatReportResponse,
   TripFarePreviewResponse,
   TripRatingResponse,
+  TripReceipt,
   TripResponse,
   TripRouteBody,
   TripShareError,
@@ -6511,6 +6516,190 @@ export function useGetTrip<TData = Awaited<ReturnType<typeof getTrip>>, TError =
 
 
 
+export const getGetTripReceiptUrl = (id: number,
+    params?: GetTripReceiptParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/trips/${id}/receipt?${stringifiedParams}` : `/api/trips/${id}/receipt`
+}
+
+/**
+ * A trip receipt (ride record, not an official receipt) for the passenger
+ * who owns the trip (404 for anyone else, drivers and admins included),
+ * once the trip is completed (409 before). `format=json` (the default)
+ * returns the TripReceipt below. `format=pdf` returns the same receipt as
+ * an A6 PDF attachment named `move-receipt-<number>.pdf`; fetch it with
+ * the Authorization header (it is not a JSON response, so the generated
+ * hook is for JSON only). The PDF shows the passenger's name but no phone
+ * or email. PDFs are limited to 30 an hour per user (429, code
+ * `RECEIPT_RATE_LIMITED`, shared with the email endpoints) and each is
+ * audited as `receipt.generated`.
+ *
+ * Fares are paid in cash and the app does not record that the passenger
+ * paid, so the receipt says so in its footer. The fare lines are Base
+ * fare, Distance (peso rounding included), Extra passengers, Minimum fare
+ * top-up and Other (only when the trip's fare policy cannot explain the
+ * stored fare); lines that are zero are left out and the rest add up to
+ * `fare.total`. Pickup and drop-off are the address the passenger typed,
+ * else the terminal's name, else a point rounded to 2 decimals (trips of
+ * a deleted account have no address).
+ * @summary The passenger's receipt for a completed trip (Part 20)
+ */
+export const getTripReceipt = async (id: number,
+    params?: GetTripReceiptParams, options?: RequestInit): Promise<TripReceipt> => {
+
+  return customFetch<TripReceipt>(getGetTripReceiptUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetTripReceiptQueryKey = (id: number,
+    params?: GetTripReceiptParams,) => {
+    return [
+    `/api/trips/${id}/receipt`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetTripReceiptQueryOptions = <TData = Awaited<ReturnType<typeof getTripReceipt>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>>(id: number,
+    params?: GetTripReceiptParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTripReceipt>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTripReceiptQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTripReceipt>>> = ({ signal }) => getTripReceipt(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTripReceipt>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetTripReceiptQueryResult = NonNullable<Awaited<ReturnType<typeof getTripReceipt>>>
+export type GetTripReceiptQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>
+
+
+/**
+ * @summary The passenger's receipt for a completed trip (Part 20)
+ */
+
+export function useGetTripReceipt<TData = Awaited<ReturnType<typeof getTripReceipt>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>>(
+ id: number,
+    params?: GetTripReceiptParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTripReceipt>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetTripReceiptQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getEmailTripReceiptUrl = (id: number,) => {
+
+
+
+
+  return `/api/trips/${id}/receipt/email`
+}
+
+/**
+ * Sends the receipt PDF as an attachment to the signed-in account's own
+ * email address; the address is never taken from the request (there is no
+ * body). Owner only, completed only. 503 `{ error: "Email is not
+ * available right now." }` when the server has no mail configured.
+ * Shares the 30 an hour receipt limit; audited as `receipt.emailed`. The
+ * response carries the address masked, for the app's confirmation toast.
+ * @summary Email the receipt PDF to the account's own address (Part 20)
+ */
+export const emailTripReceipt = async (id: number, options?: RequestInit): Promise<ReceiptEmailResponse> => {
+
+  return customFetch<ReceiptEmailResponse>(getEmailTripReceiptUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getEmailTripReceiptMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof emailTripReceipt>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof emailTripReceipt>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['emailTripReceipt'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof emailTripReceipt>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  emailTripReceipt(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EmailTripReceiptMutationResult = NonNullable<Awaited<ReturnType<typeof emailTripReceipt>>>
+
+    export type EmailTripReceiptMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>
+
+    /**
+ * @summary Email the receipt PDF to the account's own address (Part 20)
+ */
+export const useEmailTripReceipt = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof emailTripReceipt>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof emailTripReceipt>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getEmailTripReceiptMutationOptions(options));
+    }
+
 export const getCreateTripTrackingTicketUrl = (id: number,) => {
 
 
@@ -10562,6 +10751,178 @@ export function useGetFixedLoopReservation<TData = Awaited<ReturnType<typeof get
 
 
 
+
+export const getGetFixedLoopReservationReceiptUrl = (id: number,
+    params?: GetFixedLoopReservationReceiptParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/fixed-loop/reservations/${id}/receipt?${stringifiedParams}` : `/api/fixed-loop/reservations/${id}/receipt`
+}
+
+/**
+ * A ride record for the reservation's owner (404 for anyone else), once
+ * the ride is completed (409 before). `format=json` (the default) returns
+ * the ReservationReceipt below. `format=pdf` returns the same receipt as
+ * an A6 PDF attachment named `move-receipt-<number>.pdf`; fetch it with
+ * the Authorization header (it is not a JSON response, so the generated
+ * hook is for JSON only). PDFs are limited to 30 an hour per user (429,
+ * code `RECEIPT_RATE_LIMITED`, shared with the email endpoints) and each is
+ * audited as `receipt.generated`. Not an official receipt.
+ * @summary The passenger's receipt for a completed e-jeep reservation (Part 20)
+ */
+export const getFixedLoopReservationReceipt = async (id: number,
+    params?: GetFixedLoopReservationReceiptParams, options?: RequestInit): Promise<ReservationReceipt> => {
+
+  return customFetch<ReservationReceipt>(getGetFixedLoopReservationReceiptUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetFixedLoopReservationReceiptQueryKey = (id: number,
+    params?: GetFixedLoopReservationReceiptParams,) => {
+    return [
+    `/api/fixed-loop/reservations/${id}/receipt`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetFixedLoopReservationReceiptQueryOptions = <TData = Awaited<ReturnType<typeof getFixedLoopReservationReceipt>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>>(id: number,
+    params?: GetFixedLoopReservationReceiptParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getFixedLoopReservationReceipt>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetFixedLoopReservationReceiptQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFixedLoopReservationReceipt>>> = ({ signal }) => getFixedLoopReservationReceipt(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFixedLoopReservationReceipt>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetFixedLoopReservationReceiptQueryResult = NonNullable<Awaited<ReturnType<typeof getFixedLoopReservationReceipt>>>
+export type GetFixedLoopReservationReceiptQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>
+
+
+/**
+ * @summary The passenger's receipt for a completed e-jeep reservation (Part 20)
+ */
+
+export function useGetFixedLoopReservationReceipt<TData = Awaited<ReturnType<typeof getFixedLoopReservationReceipt>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>>(
+ id: number,
+    params?: GetFixedLoopReservationReceiptParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getFixedLoopReservationReceipt>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetFixedLoopReservationReceiptQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getEmailFixedLoopReservationReceiptUrl = (id: number,) => {
+
+
+
+
+  return `/api/fixed-loop/reservations/${id}/receipt/email`
+}
+
+/**
+ * Sends the receipt PDF as an attachment to the signed-in account's own
+ * email address; the address is never taken from the request (there is no
+ * body). Owner only, completed only. 503 `{ error: "Email is not
+ * available right now." }` when the server has no mail configured.
+ * Shares the 30 an hour receipt limit; audited as `receipt.emailed`.
+ * @summary Email the receipt PDF to the account's own address (Part 20)
+ */
+export const emailFixedLoopReservationReceipt = async (id: number, options?: RequestInit): Promise<ReceiptEmailResponse> => {
+
+  return customFetch<ReceiptEmailResponse>(getEmailFixedLoopReservationReceiptUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getEmailFixedLoopReservationReceiptMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof emailFixedLoopReservationReceipt>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof emailFixedLoopReservationReceipt>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['emailFixedLoopReservationReceipt'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof emailFixedLoopReservationReceipt>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  emailFixedLoopReservationReceipt(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EmailFixedLoopReservationReceiptMutationResult = NonNullable<Awaited<ReturnType<typeof emailFixedLoopReservationReceipt>>>
+
+    export type EmailFixedLoopReservationReceiptMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>
+
+    /**
+ * @summary Email the receipt PDF to the account's own address (Part 20)
+ */
+export const useEmailFixedLoopReservationReceipt = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof emailFixedLoopReservationReceipt>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof emailFixedLoopReservationReceipt>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getEmailFixedLoopReservationReceiptMutationOptions(options));
+    }
 
 export const getCancelFixedLoopReservationUrl = (id: number,) => {
 

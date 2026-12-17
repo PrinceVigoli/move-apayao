@@ -104,6 +104,13 @@ export const driverTripExportLimiter = makeLimiter("driver-trip-export", 60 * 60
   code: "EXPORT_RATE_LIMITED",
 });
 
+// Part 20: a passenger's receipt PDFs and receipt emails, 30 an hour per user
+// (shared). The JSON receipt is not limited: it is a cheap read.
+export const receiptLimiter = makeLimiter("receipt", 60 * 60_000, 30, true, {
+  error: "Too many receipt requests. Try again later.",
+  code: "RECEIPT_RATE_LIMITED",
+});
+
 // Part 17: SOS live-location posts, 120 a minute per driver. The app sends
 // one every 30 s, plus a burst when points queued without signal are sent;
 // this only stops a client stuck in a loop. Raising and cancelling an SOS are

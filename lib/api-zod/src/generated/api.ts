@@ -3168,6 +3168,92 @@ export const GetTripResponse = zod.object({
 
 
 /**
+ * A trip receipt (ride record, not an official receipt) for the passenger
+ * who owns the trip (404 for anyone else, drivers and admins included),
+ * once the trip is completed (409 before). `format=json` (the default)
+ * returns the TripReceipt below. `format=pdf` returns the same receipt as
+ * an A6 PDF attachment named `move-receipt-<number>.pdf`; fetch it with
+ * the Authorization header (it is not a JSON response, so the generated
+ * hook is for JSON only). The PDF shows the passenger's name but no phone
+ * or email. PDFs are limited to 30 an hour per user (429, code
+ * `RECEIPT_RATE_LIMITED`, shared with the email endpoints) and each is
+ * audited as `receipt.generated`.
+ *
+ * Fares are paid in cash and the app does not record that the passenger
+ * paid, so the receipt says so in its footer. The fare lines are Base
+ * fare, Distance (peso rounding included), Extra passengers, Minimum fare
+ * top-up and Other (only when the trip's fare policy cannot explain the
+ * stored fare); lines that are zero are left out and the rest add up to
+ * `fare.total`. Pickup and drop-off are the address the passenger typed,
+ * else the terminal's name, else a point rounded to 2 decimals (trips of
+ * a deleted account have no address).
+ * @summary The passenger's receipt for a completed trip (Part 20)
+ */
+
+
+
+export const GetTripReceiptParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const getTripReceiptQueryFormatDefault = `json`;
+
+export const GetTripReceiptQueryParams = zod.object({
+  "format": zod.enum(['json', 'pdf']).default(getTripReceiptQueryFormatDefault)
+})
+
+export const GetTripReceiptResponse = zod.object({
+  "kind": zod.enum(['trip']),
+  "number": zod.string().describe('MA-T-<trip id padded to 6>'),
+  "passengerName": zod.string().nullable(),
+  "pickupAt": zod.coerce.date().nullable(),
+  "pickupAtManila": zod.string().nullable(),
+  "dropoffAt": zod.coerce.date().nullable(),
+  "dropoffAtManila": zod.string().nullable(),
+  "pickupLabel": zod.string().nullable(),
+  "dropoffLabel": zod.string().nullable(),
+  "distanceKm": zod.number().nullable().describe('Measured trip distance; null when it was not recorded (show a dash).'),
+  "passengers": zod.number(),
+  "driver": zod.object({
+  "name": zod.string().nullable().describe('First name and last initial, for example \"Juan C.\"'),
+  "plate": zod.string().nullable(),
+  "vehicleClass": zod.string().nullable().describe('For example \"E-Trike\" or \"C-Trike\"')
+}),
+  "fare": zod.object({
+  "lines": zod.array(zod.object({
+  "label": zod.enum(['Base fare', 'Distance', 'Extra passengers', 'Minimum fare top-up', 'Other']),
+  "amount": zod.number()
+}).describe('One line of a trip receipt\'s fare, in pesos. Zero lines are left out.')),
+  "total": zod.number().nullable().describe('Pesos; null when no fare was recorded.'),
+  "totalLabel": zod.string()
+}),
+  "footer": zod.string()
+}).describe('A trip receipt (ride record, not an official receipt). Times are given as ISO instants and as `YYYY-MM-DD HH:mm` Manila time. The fare lines add up to `fare.total`. No passenger phone or email.')
+
+
+/**
+ * Sends the receipt PDF as an attachment to the signed-in account's own
+ * email address; the address is never taken from the request (there is no
+ * body). Owner only, completed only. 503 `{ error: "Email is not
+ * available right now." }` when the server has no mail configured.
+ * Shares the 30 an hour receipt limit; audited as `receipt.emailed`. The
+ * response carries the address masked, for the app's confirmation toast.
+ * @summary Email the receipt PDF to the account's own address (Part 20)
+ */
+
+
+
+export const EmailTripReceiptParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const EmailTripReceiptResponse = zod.object({
+  "sent": zod.literal(true),
+  "maskedEmail": zod.string().describe('The address the receipt went to, masked, for example ju\*\*\*@gmail.com')
+})
+
+
+/**
  * @summary Create a short-lived ticket for the trip location stream
  */
 export const CreateTripTrackingTicketParams = zod.object({
@@ -5080,6 +5166,73 @@ export const GetFixedLoopReservationResponse = zod.object({
   "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
   "passengerName": zod.string().nullish()
 })
+})
+
+
+/**
+ * A ride record for the reservation's owner (404 for anyone else), once
+ * the ride is completed (409 before). `format=json` (the default) returns
+ * the ReservationReceipt below. `format=pdf` returns the same receipt as
+ * an A6 PDF attachment named `move-receipt-<number>.pdf`; fetch it with
+ * the Authorization header (it is not a JSON response, so the generated
+ * hook is for JSON only). PDFs are limited to 30 an hour per user (429,
+ * code `RECEIPT_RATE_LIMITED`, shared with the email endpoints) and each is
+ * audited as `receipt.generated`. Not an official receipt.
+ * @summary The passenger's receipt for a completed e-jeep reservation (Part 20)
+ */
+
+
+
+export const GetFixedLoopReservationReceiptParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const getFixedLoopReservationReceiptQueryFormatDefault = `json`;
+
+export const GetFixedLoopReservationReceiptQueryParams = zod.object({
+  "format": zod.enum(['json', 'pdf']).default(getFixedLoopReservationReceiptQueryFormatDefault)
+})
+
+export const GetFixedLoopReservationReceiptResponse = zod.object({
+  "kind": zod.enum(['reservation']),
+  "number": zod.string().describe('MA-E-<reservation id padded to 6>'),
+  "passengerName": zod.string().nullable(),
+  "loopName": zod.string(),
+  "directionLabel": zod.string(),
+  "boardingStop": zod.string(),
+  "dropoffStop": zod.string(),
+  "runDate": zod.string().describe('Manila service date, YYYY-MM-DD'),
+  "departureAt": zod.coerce.date(),
+  "departureAtManila": zod.string(),
+  "arrivalAt": zod.coerce.date(),
+  "arrivalAtManila": zod.string(),
+  "driver": zod.object({
+  "name": zod.string().nullable().describe('First name and last initial'),
+  "unit": zod.string().nullable()
+}),
+  "fareNote": zod.string(),
+  "footer": zod.string()
+}).describe('An e-jeep reservation receipt (ride record, not an official receipt). E-jeep rides have no fare, so `fareNote` says so. No passenger phone or email.')
+
+
+/**
+ * Sends the receipt PDF as an attachment to the signed-in account's own
+ * email address; the address is never taken from the request (there is no
+ * body). Owner only, completed only. 503 `{ error: "Email is not
+ * available right now." }` when the server has no mail configured.
+ * Shares the 30 an hour receipt limit; audited as `receipt.emailed`.
+ * @summary Email the receipt PDF to the account's own address (Part 20)
+ */
+
+
+
+export const EmailFixedLoopReservationReceiptParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const EmailFixedLoopReservationReceiptResponse = zod.object({
+  "sent": zod.literal(true),
+  "maskedEmail": zod.string().describe('The address the receipt went to, masked, for example ju\*\*\*@gmail.com')
 })
 
 

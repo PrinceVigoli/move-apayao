@@ -2559,6 +2559,111 @@ export interface FixedLoopReservationResponse {
   reservation: FixedLoopReservation;
 }
 
+export type ReceiptFareLineLabel = typeof ReceiptFareLineLabel[keyof typeof ReceiptFareLineLabel];
+
+
+export const ReceiptFareLineLabel = {
+  Base_fare: 'Base fare',
+  Distance: 'Distance',
+  Extra_passengers: 'Extra passengers',
+  'Minimum_fare_top-up': 'Minimum fare top-up',
+  Other: 'Other',
+} as const;
+
+/**
+ * One line of a trip receipt's fare, in pesos. Zero lines are left out.
+ */
+export interface ReceiptFareLine {
+  label: ReceiptFareLineLabel;
+  amount: number;
+}
+
+export type TripReceiptKind = typeof TripReceiptKind[keyof typeof TripReceiptKind];
+
+
+export const TripReceiptKind = {
+  trip: 'trip',
+} as const;
+
+export type TripReceiptDriver = {
+  /** First name and last initial, for example "Juan C." */
+  name: string | null;
+  plate: string | null;
+  /** For example "E-Trike" or "C-Trike" */
+  vehicleClass: string | null;
+};
+
+export type TripReceiptFare = {
+  lines: ReceiptFareLine[];
+  /** Pesos; null when no fare was recorded. */
+  total: number | null;
+  totalLabel: string;
+};
+
+/**
+ * A trip receipt (ride record, not an official receipt). Times are given as ISO instants and as `YYYY-MM-DD HH:mm` Manila time. The fare lines add up to `fare.total`. No passenger phone or email.
+ */
+export interface TripReceipt {
+  kind: TripReceiptKind;
+  /** MA-T-<trip id padded to 6> */
+  number: string;
+  passengerName: string | null;
+  pickupAt: string | null;
+  pickupAtManila: string | null;
+  dropoffAt: string | null;
+  dropoffAtManila: string | null;
+  pickupLabel: string | null;
+  dropoffLabel: string | null;
+  /** Measured trip distance; null when it was not recorded (show a dash). */
+  distanceKm: number | null;
+  passengers: number;
+  driver: TripReceiptDriver;
+  fare: TripReceiptFare;
+  footer: string;
+}
+
+export type ReservationReceiptKind = typeof ReservationReceiptKind[keyof typeof ReservationReceiptKind];
+
+
+export const ReservationReceiptKind = {
+  reservation: 'reservation',
+} as const;
+
+export type ReservationReceiptDriver = {
+  /** First name and last initial */
+  name: string | null;
+  unit: string | null;
+};
+
+/**
+ * An e-jeep reservation receipt (ride record, not an official receipt). E-jeep rides have no fare, so `fareNote` says so. No passenger phone or email.
+ */
+export interface ReservationReceipt {
+  kind: ReservationReceiptKind;
+  /** MA-E-<reservation id padded to 6> */
+  number: string;
+  passengerName: string | null;
+  loopName: string;
+  directionLabel: string;
+  boardingStop: string;
+  dropoffStop: string;
+  /** Manila service date, YYYY-MM-DD */
+  runDate: string;
+  departureAt: string;
+  departureAtManila: string;
+  arrivalAt: string;
+  arrivalAtManila: string;
+  driver: ReservationReceiptDriver;
+  fareNote: string;
+  footer: string;
+}
+
+export interface ReceiptEmailResponse {
+  sent: true;
+  /** The address the receipt went to, masked, for example ju***@gmail.com */
+  maskedEmail: string;
+}
+
 export interface FixedLoopReservationsResponse {
   reservations: FixedLoopReservation[];
   limit: number;
@@ -4496,6 +4601,18 @@ export const DownloadAdminReportFormat = {
   pdf: 'pdf',
 } as const;
 
+export type GetTripReceiptParams = {
+format?: GetTripReceiptFormat;
+};
+
+export type GetTripReceiptFormat = typeof GetTripReceiptFormat[keyof typeof GetTripReceiptFormat];
+
+
+export const GetTripReceiptFormat = {
+  json: 'json',
+  pdf: 'pdf',
+} as const;
+
 export type ListTripMessagesParams = {
 /**
  * @minimum 0
@@ -4568,6 +4685,18 @@ limit?: number;
  */
 offset?: number;
 };
+
+export type GetFixedLoopReservationReceiptParams = {
+format?: GetFixedLoopReservationReceiptFormat;
+};
+
+export type GetFixedLoopReservationReceiptFormat = typeof GetFixedLoopReservationReceiptFormat[keyof typeof GetFixedLoopReservationReceiptFormat];
+
+
+export const GetFixedLoopReservationReceiptFormat = {
+  json: 'json',
+  pdf: 'pdf',
+} as const;
 
 export type ListAdminFixedLoopRunsParams = {
 date: string;
