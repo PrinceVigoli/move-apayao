@@ -1093,6 +1093,9 @@ export const TripVehicleClass = {
   etrike: 'etrike',
 } as const;
 
+/**
+ * osrm_match / osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps / gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.
+ */
 export type TripTravelledKmSource = typeof TripTravelledKmSource[keyof typeof TripTravelledKmSource] | null;
 
 
@@ -1100,6 +1103,19 @@ export const TripTravelledKmSource = {
   gps: 'gps',
   gps_partial: 'gps_partial',
   no_gps: 'no_gps',
+  osrm_match: 'osrm_match',
+  osrm_partial: 'osrm_partial',
+} as const;
+
+/**
+ * gps = the device fix; pin_adjusted = the passenger dragged the map pin.
+ */
+export type TripPickupSource = typeof TripPickupSource[keyof typeof TripPickupSource] | null;
+
+
+export const TripPickupSource = {
+  gps: 'gps',
+  pin_adjusted: 'pin_adjusted',
 } as const;
 
 export type TripStatus = typeof TripStatus[keyof typeof TripStatus];
@@ -1167,9 +1183,16 @@ export interface Trip {
   vehicleClass?: TripVehicleClass;
   /** Set when the pickup lies inside an open trike terminal's radius (terminal mode). Offers go to that terminal's queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s). */
   terminalId?: number | null;
-  /** GPS kilometres travelled, set when the trip is completed. */
+  /** Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`). */
   travelledKm?: number | null;
+  /** osrm_match / osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps / gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure. */
   travelledKmSource?: TripTravelledKmSource;
+  /** The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_*. Cleared on account deletion. */
+  travelledPolyline?: string | null;
+  /** Accuracy in metres of the passenger's location fix when booking, if the app sent it. */
+  pickupAccuracyM?: number | null;
+  /** gps = the device fix; pin_adjusted = the passenger dragged the map pin. */
+  pickupSource?: TripPickupSource;
   clientRequestId?: string | null;
   /** Passenger-only pickup verification PIN. */
   pickupCode?: string | null;
@@ -1277,13 +1300,32 @@ export interface TripRouteBody {
   vehicleClass?: TripRouteBodyVehicleClass;
 }
 
-export type CreateTripBody = TripRouteBody & {
+/**
+ * gps = the device fix; pin_adjusted = the passenger dragged the map pin. Optional.
+ */
+export type CreateTripBodyPickupSource = typeof CreateTripBodyPickupSource[keyof typeof CreateTripBodyPickupSource] | null;
+
+
+export const CreateTripBodyPickupSource = {
+  gps: 'gps',
+  pin_adjusted: 'pin_adjusted',
+} as const;
+
+export type CreateTripBody = TripRouteBody & ({
   /**
      * @minLength 8
      * @maxLength 120
      */
   clientRequestId: string;
-};
+  /**
+     * Accuracy in metres of the best location fix behind the pickup (Part 24). Optional.
+     * @minimum 0
+     * @maximum 10000
+     */
+  pickupAccuracyM?: number | null;
+  /** gps = the device fix; pin_adjusted = the passenger dragged the map pin. Optional. */
+  pickupSource?: CreateTripBodyPickupSource;
+});
 
 export interface CreateIotVehicleBody {
   /**
@@ -2025,6 +2067,9 @@ export const FixedLoopRunStatus = {
   cancelled: 'cancelled',
 } as const;
 
+/**
+ * How the run's distanceKm was measured: road-matched by OSRM (osrm_match / osrm_partial) or straight lines between GPS points (gps / gps_partial); no_gps when too few points.
+ */
 export type FixedLoopRunDistanceSource = typeof FixedLoopRunDistanceSource[keyof typeof FixedLoopRunDistanceSource] | null;
 
 
@@ -2032,6 +2077,8 @@ export const FixedLoopRunDistanceSource = {
   gps: 'gps',
   gps_partial: 'gps_partial',
   no_gps: 'no_gps',
+  osrm_match: 'osrm_match',
+  osrm_partial: 'osrm_partial',
 } as const;
 
 export interface FixedLoopRun {
@@ -2046,6 +2093,7 @@ export interface FixedLoopRun {
   currentStopIndex: number;
   bookingOpen: boolean;
   distanceKm?: number | null;
+  /** How the run's distanceKm was measured: road-matched by OSRM (osrm_match / osrm_partial) or straight lines between GPS points (gps / gps_partial); no_gps when too few points. */
   distanceSource?: FixedLoopRunDistanceSource;
 }
 

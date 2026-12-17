@@ -36,12 +36,15 @@ export const fixedLoopRunsTable = pgTable("fixed_loop_runs", {
   driverId: uuid("driver_id").references(() => usersTable.id),
   distanceKm: doublePrecision("distance_km"),
   distanceSource: text("distance_source"),
+  // Part 24: DB time the winning distance computation started; an older
+  // computation never overwrites a newer one (like trips.travelled_km_computed_at).
+  distanceComputedAt: timestamp("distance_computed_at", { withTimezone: true }),
 }, table => [
   uniqueIndex("fixed_loop_runs_departure_idx").on(table.serviceId, table.departureAt),
   uniqueIndex("fixed_loop_one_active_run_idx").on(table.vehicleId).where(sql`${table.status} in ('boarding', 'on_route')`),
   index("fixed_loop_runs_date_idx").on(table.serviceId, table.serviceDate),
   check("fixed_loop_run_direction_check", sql`${table.direction} in ('to_asc', 'to_pudtol')`),
-  check("fixed_loop_run_distance_source_check", sql`${table.distanceSource} is null or ${table.distanceSource} in ('gps', 'gps_partial', 'no_gps')`),
+  check("fixed_loop_run_distance_source_check", sql`${table.distanceSource} is null or ${table.distanceSource} in ('gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial')`),
   check("fixed_loop_run_status_check", sql`${table.status} in ('scheduled', 'boarding', 'on_route', 'completed', 'cancelled')`),
   check("fixed_loop_run_times_check", sql`${table.arrivalAt} > ${table.departureAt}`),
   check("fixed_loop_run_stop_index_check", sql`${table.currentStopIndex} >= 0 and ${table.currentStopIndex} < jsonb_array_length(${table.stops})`),

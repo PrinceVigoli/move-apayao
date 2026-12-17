@@ -1437,8 +1437,11 @@ export const ForceCloseTripResponse = zod.object({
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
   "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
-  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
-  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin.'),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -1556,6 +1559,9 @@ export const createTripBodyOneVehicleClassDefault = `any`;
 export const createTripBodyTwoClientRequestIdMin = 8;
 export const createTripBodyTwoClientRequestIdMax = 120;
 
+export const createTripBodyTwoPickupAccuracyMMin = 0;
+export const createTripBodyTwoPickupAccuracyMMax = 10000;
+
 
 
 export const CreateTripBody = zod.object({
@@ -1568,7 +1574,9 @@ export const CreateTripBody = zod.object({
   "passengerCount": zod.number().min(1).max(createTripBodyOnePassengerCountMax).default(createTripBodyOnePassengerCountDefault).describe('Seats requested for this booking (group booking).'),
   "vehicleClass": zod.enum(['any', 'etrike', 'ctrike']).default(createTripBodyOneVehicleClassDefault).describe('Trike class wanted. Old clients that omit it get any.')
 }).and(zod.object({
-  "clientRequestId": zod.string().min(createTripBodyTwoClientRequestIdMin).max(createTripBodyTwoClientRequestIdMax)
+  "clientRequestId": zod.string().min(createTripBodyTwoClientRequestIdMin).max(createTripBodyTwoClientRequestIdMax),
+  "pickupAccuracyM": zod.number().min(createTripBodyTwoPickupAccuracyMMin).max(createTripBodyTwoPickupAccuracyMMax).nullish().describe('Accuracy in metres of the best location fix behind the pickup (Part 24). Optional.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin. Optional.')
 }))
 
 export const CreateTripResponse = zod.object({
@@ -1587,8 +1595,11 @@ export const CreateTripResponse = zod.object({
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
   "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
-  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
-  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin.'),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -1670,8 +1681,11 @@ export const ListTripsResponse = zod.object({
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
   "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
-  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
-  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin.'),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -1815,8 +1829,11 @@ export const GetTripResponse = zod.object({
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
   "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
-  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
-  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin.'),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -1907,8 +1924,11 @@ export const AcceptTripResponse = zod.object({
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
   "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
-  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
-  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin.'),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -1990,8 +2010,11 @@ export const DeclineTripResponse = zod.object({
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
   "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
-  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
-  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin.'),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -2069,8 +2092,11 @@ export const ArriveTripResponse = zod.object({
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
   "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
-  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
-  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin.'),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -2155,8 +2181,11 @@ export const StartTripResponse = zod.object({
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
   "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
-  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
-  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin.'),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -2234,8 +2263,11 @@ export const CompleteTripResponse = zod.object({
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
   "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
-  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
-  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin.'),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -2335,8 +2367,11 @@ export const CancelTripResponse = zod.object({
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
   "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
-  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
-  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin.'),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -2860,7 +2895,7 @@ export const GetFixedLoopServiceResponse = zod.object({
   "currentStopIndex": zod.number(),
   "bookingOpen": zod.boolean(),
   "distanceKm": zod.number().nullish(),
-  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }).nullable()
 }).nullable()
 })
@@ -2888,7 +2923,7 @@ export const ListFixedLoopRunsResponse = zod.object({
   "currentStopIndex": zod.number(),
   "bookingOpen": zod.boolean(),
   "distanceKm": zod.number().nullish(),
-  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }))
 })
 
@@ -2928,7 +2963,7 @@ export const GetFixedLoopAvailabilityResponse = zod.object({
   "currentStopIndex": zod.number(),
   "bookingOpen": zod.boolean(),
   "distanceKm": zod.number().nullish(),
-  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }),
   "pickupIndex": zod.number(),
   "dropoffIndex": zod.number(),
@@ -2984,7 +3019,7 @@ export const CreateFixedLoopReservationResponse = zod.object({
   "currentStopIndex": zod.number(),
   "bookingOpen": zod.boolean(),
   "distanceKm": zod.number().nullish(),
-  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }),
   "pickupIndex": zod.number(),
   "dropoffIndex": zod.number(),
@@ -3035,7 +3070,7 @@ export const ListMyFixedLoopReservationsResponse = zod.object({
   "currentStopIndex": zod.number(),
   "bookingOpen": zod.boolean(),
   "distanceKm": zod.number().nullish(),
-  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }),
   "pickupIndex": zod.number(),
   "dropoffIndex": zod.number(),
@@ -3082,7 +3117,7 @@ export const GetFixedLoopReservationResponse = zod.object({
   "currentStopIndex": zod.number(),
   "bookingOpen": zod.boolean(),
   "distanceKm": zod.number().nullish(),
-  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }),
   "pickupIndex": zod.number(),
   "dropoffIndex": zod.number(),
@@ -3136,7 +3171,7 @@ export const CancelFixedLoopReservationResponse = zod.object({
   "currentStopIndex": zod.number(),
   "bookingOpen": zod.boolean(),
   "distanceKm": zod.number().nullish(),
-  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }),
   "pickupIndex": zod.number(),
   "dropoffIndex": zod.number(),
@@ -3178,7 +3213,7 @@ export const ListAdminFixedLoopRunsResponse = zod.object({
   "currentStopIndex": zod.number(),
   "bookingOpen": zod.boolean(),
   "distanceKm": zod.number().nullish(),
-  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }))
 })
 
@@ -3211,7 +3246,7 @@ export const ListFixedLoopOperatorRunsResponse = zod.object({
   "currentStopIndex": zod.number(),
   "bookingOpen": zod.boolean(),
   "distanceKm": zod.number().nullish(),
-  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }))
 })
 
@@ -3241,7 +3276,7 @@ export const GetFixedLoopManifestResponse = zod.object({
   "currentStopIndex": zod.number(),
   "bookingOpen": zod.boolean(),
   "distanceKm": zod.number().nullish(),
-  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }),
   "reservations": zod.array(zod.object({
   "id": zod.number(),
@@ -3263,7 +3298,7 @@ export const GetFixedLoopManifestResponse = zod.object({
   "currentStopIndex": zod.number(),
   "bookingOpen": zod.boolean(),
   "distanceKm": zod.number().nullish(),
-  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }),
   "pickupIndex": zod.number(),
   "dropoffIndex": zod.number(),
@@ -3329,7 +3364,7 @@ export const RecordFixedLoopWalkInResponse = zod.object({
   "currentStopIndex": zod.number(),
   "bookingOpen": zod.boolean(),
   "distanceKm": zod.number().nullish(),
-  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }),
   "pickupIndex": zod.number(),
   "dropoffIndex": zod.number(),
@@ -3378,7 +3413,7 @@ export const CheckInFixedLoopReservationResponse = zod.object({
   "currentStopIndex": zod.number(),
   "bookingOpen": zod.boolean(),
   "distanceKm": zod.number().nullish(),
-  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 }),
   "pickupIndex": zod.number(),
   "dropoffIndex": zod.number(),
@@ -3430,7 +3465,7 @@ export const ControlFixedLoopRunResponse = zod.object({
   "currentStopIndex": zod.number(),
   "bookingOpen": zod.boolean(),
   "distanceKm": zod.number().nullish(),
-  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish()
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
 })
 })
 
@@ -3765,8 +3800,11 @@ export const GetAllTripsResponse = zod.object({
   "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
   "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
   "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
-  "travelledKm": zod.number().nullish().describe('GPS kilometres travelled, set when the trip is completed.'),
-  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullish(),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin.'),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),

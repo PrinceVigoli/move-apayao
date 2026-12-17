@@ -32,6 +32,10 @@ const productionSchema = z.object({
   PASSWORD_RESET_URL_BASE: nonLocalHttpsUrl,
   GIS_SERVICE_URL: z.string().url(),
   GIS_SERVICE_TOKEN: z.string().min(32),
+  // Optional self-hosted OSRM (infra/osrm). Empty or unset: travelled km comes
+  // from GPS points only. A value that is set must be a URL, so a typo fails
+  // the boot instead of silently disabling road matching.
+  OSRM_URL: z.union([z.literal(""), z.string().url()]).optional(),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10),
   TRIP_PROXIMITY_ENFORCEMENT: z.literal("true"),
   TRIP_LOCATION_MAX_AGE_MS: z.coerce.number().int().min(30_000).max(900_000),

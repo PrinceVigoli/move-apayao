@@ -18,7 +18,8 @@ const MAX_ACCURACY_M = 50;
 const MAX_SPEED_KMH = 80;
 const JITTER_FLOOR_M = 10;
 const MIN_KEPT_POINTS = 10;
-const MAX_GAP_MS = 3 * 60_000;
+/** A silence longer than this makes a trail partial; road matching bridges only shorter ones. */
+export const MAX_GAP_MS = 3 * 60_000;
 const MIN_SPAN_RATIO = 0.8;
 const EARTH_RADIUS_M = 6_371_000;
 
@@ -48,6 +49,39 @@ export function computeTrailDistance(
 ): TrailDistance {
   const start = windowStart.getTime();
   const end = windowEnd.getTime();
+  const { kept, meters } = walkTrail(points, start, end);
+
+  if (kept.length < MIN_KEPT_POINTS) {
+    return { distanceKm: null, source: "no_gps", keptPoints: kept.length };
+  }
+
+  let hasGap = false;
+  for (let i = 1; i < kept.length; i++) {
+    if (kept[i].capturedAt.getTime() - kept[i - 1].capturedAt.getTime() > MAX_GAP_MS) {
+      hasGap = true;
+      break;
+    }
+  }
+  const span = kept[kept.length - 1].capturedAt.getTime() - kept[0].capturedAt.getTime();
+  const shortSpan = span < MIN_SPAN_RATIO * (end - start);
+
+  return {
+    distanceKm: meters / 1000,
+    source: hasGap || shortSpan ? "gps_partial" : "gps",
+    keptPoints: kept.length,
+  };
+}
+
+/**
+ * The points `computeTrailDistance` keeps, in time order: inside the window,
+ * not mocked, accuracy ≤ 50 m, and not an impossible jump (> 80 km/h from the
+ * anchor). Road matching (lib/road-match.ts) sends exactly these to OSRM.
+ */
+export function keptTrailPoints(points: TrailPoint[], windowStart: Date, windowEnd: Date): TrailPoint[] {
+  return walkTrail(points, windowStart.getTime(), windowEnd.getTime()).kept;
+}
+
+function walkTrail(points: TrailPoint[], start: number, end: number): { kept: TrailPoint[]; meters: number } {
   const usable = points
     .filter(
       (p) =>
@@ -75,24 +109,5 @@ export function computeTrailDistance(
     meters += d;
     anchor = p;
   }
-
-  if (kept.length < MIN_KEPT_POINTS) {
-    return { distanceKm: null, source: "no_gps", keptPoints: kept.length };
-  }
-
-  let hasGap = false;
-  for (let i = 1; i < kept.length; i++) {
-    if (kept[i].capturedAt.getTime() - kept[i - 1].capturedAt.getTime() > MAX_GAP_MS) {
-      hasGap = true;
-      break;
-    }
-  }
-  const span = kept[kept.length - 1].capturedAt.getTime() - kept[0].capturedAt.getTime();
-  const shortSpan = span < MIN_SPAN_RATIO * (end - start);
-
-  return {
-    distanceKm: meters / 1000,
-    source: hasGap || shortSpan ? "gps_partial" : "gps",
-    keptPoints: kept.length,
-  };
+  return { kept, meters };
 }

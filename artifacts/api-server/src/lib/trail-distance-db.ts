@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
 import {
   db,
   driverLocationPointsTable as points,
@@ -6,7 +6,8 @@ import {
   loopVehiclesTable,
   tripsTable,
 } from "@workspace/db";
-import { computeTrailDistance, type DistanceSource, type TrailDistance, type TrailPoint } from "./trail-distance";
+import type { TrailPoint } from "./trail-distance";
+import { matchTrail, type MatchOptions, type RoadMatch, type TravelledSource } from "./road-match";
 import { logger } from "./logger";
 
 /**
@@ -58,26 +59,92 @@ export async function loadDriverTrail(
 
 /**
  * A trail measured from a guessed driver (the vehicle's current driver, not a
- * recorded one) can never be fully trusted, so a "gps" result is downgraded to
- * "gps_partial". "no_gps" stays "no_gps".
+ * recorded one) can never be fully trusted, so a full result is downgraded to
+ * its partial form. "no_gps" stays "no_gps".
  */
-export function fallbackSource(source: DistanceSource): DistanceSource {
-  return source === "gps" ? "gps_partial" : source;
+export function fallbackSource(source: TravelledSource): TravelledSource {
+  if (source === "gps") return "gps_partial";
+  if (source === "osrm_match") return "osrm_partial";
+  return source;
 }
 
-const NO_GPS: TrailDistance = { distanceKm: null, source: "no_gps", keptPoints: 0 };
+const NO_GPS: RoadMatch = { distanceKm: null, source: "no_gps", keptPoints: 0, confidence: null, matchedPolyline: null };
 
 /**
- * Stores GPS kilometres for a completed run. Never throws.
+ * DB time at the start of a computation. It is the computation's version: the
+ * write below only lands when no computation that started later has written.
+ */
+async function computationStartedAt(): Promise<Date> {
+  const { rows } = await db.execute<{ now: Date | string }>(sql`select clock_timestamp() as now`);
+  return new Date(rows[0]!.now);
+}
+
+/**
+ * Stores a run's measured distance unless a newer computation already did.
+ * Returns whether this one was written.
+ */
+export async function writeRunDistance(
+  runId: number,
+  result: Pick<RoadMatch, "distanceKm" | "source">,
+  computedAt: Date,
+): Promise<boolean> {
+  const written = await db
+    .update(runs)
+    .set({ distanceKm: result.distanceKm, distanceSource: result.source, distanceComputedAt: computedAt })
+    .where(and(eq(runs.id, runId), or(isNull(runs.distanceComputedAt), lt(runs.distanceComputedAt, computedAt))))
+    .returning({ id: runs.id });
+  return written.length > 0;
+}
+
+/**
+ * Stores a trip's measured distance and matched route unless a newer
+ * computation already did. The route is location data: it is never written
+ * for a trip whose passenger or driver account has been deleted, even by a
+ * computation that started before the deletion. Returns whether it was written.
+ */
+export async function writeTripDistance(
+  tripId: number,
+  result: Pick<RoadMatch, "distanceKm" | "source" | "matchedPolyline">,
+  computedAt: Date,
+): Promise<boolean> {
+  const polyline = result.matchedPolyline
+    ? sql`case when exists (
+        select 1 from users u
+        where u.id in (${tripsTable.passengerId}, ${tripsTable.driverId}) and u.deleted_at is not null
+      ) then null else ${result.matchedPolyline} end`
+    : null;
+  const written = await db
+    .update(tripsTable)
+    .set({
+      travelledKm: result.distanceKm,
+      travelledKmSource: result.source,
+      travelledPolyline: polyline,
+      travelledKmComputedAt: computedAt,
+    })
+    .where(
+      and(
+        eq(tripsTable.id, tripId),
+        or(isNull(tripsTable.travelledKmComputedAt), lt(tripsTable.travelledKmComputedAt, computedAt)),
+      ),
+    )
+    .returning({ id: tripsTable.id });
+  return written.length > 0;
+}
+
+/**
+ * Stores measured kilometres for a completed run: road-matched by OSRM when
+ * available, otherwise from the GPS points. Never throws; callers run it after
+ * their transaction commits and never wait on it.
  * `useVehicleDriverFallback` is only for the backfill of old runs that have no
  * driver_id: the vehicle's current driver's trail is measured but no driver_id
  * is ever written.
  */
 export async function recordRunDistance(
   runId: number,
-  options: { useVehicleDriverFallback?: boolean } = {},
+  options: { useVehicleDriverFallback?: boolean; match?: MatchOptions } = {},
 ): Promise<void> {
   try {
+    const computedAt = await computationStartedAt();
     const [run] = await db.select().from(runs).where(eq(runs.id, runId));
     if (!run || run.status !== "completed" || !run.startedAt || !run.endedAt) return;
     let driverId = run.driverId;
@@ -91,41 +158,44 @@ export async function recordRunDistance(
       guessedDriver = driverId !== null;
     }
     const result = driverId
-      ? computeTrailDistance(
+      ? await matchTrail(
           await loadDriverTrail(driverId, run.startedAt, run.endedAt, undefined, {
             // A guessed driver may have driven a trike in this window; skip trip points.
             excludeTripPoints: guessedDriver,
           }),
           run.startedAt,
           run.endedAt,
+          options.match,
         )
       : NO_GPS;
     const source = guessedDriver ? fallbackSource(result.source) : result.source;
-    await db
-      .update(runs)
-      .set({ distanceKm: result.distanceKm, distanceSource: source })
-      .where(eq(runs.id, runId));
+    const written = await writeRunDistance(runId, { distanceKm: result.distanceKm, source }, computedAt);
+    if (!written) logger.debug({ runId }, "Run distance superseded by a newer computation");
   } catch (error) {
     logger.warn({ err: error, runId }, "Could not record run distance");
   }
 }
 
-/** Stores GPS kilometres for a completed trip. Never throws. */
-export async function recordTripDistance(tripId: number): Promise<void> {
+/**
+ * Stores measured kilometres for a completed trip: road-matched by OSRM when
+ * available, otherwise from the GPS points. Never throws; callers run it after
+ * their transaction commits and never wait on it.
+ */
+export async function recordTripDistance(tripId: number, options: { match?: MatchOptions } = {}): Promise<void> {
   try {
+    const computedAt = await computationStartedAt();
     const [trip] = await db.select().from(tripsTable).where(eq(tripsTable.id, tripId));
     if (!trip || trip.status !== "completed" || !trip.startedAt || !trip.completedAt) return;
     const result = trip.driverId
-      ? computeTrailDistance(
+      ? await matchTrail(
           await loadDriverTrail(trip.driverId, trip.startedAt, trip.completedAt, tripId),
           trip.startedAt,
           trip.completedAt,
+          options.match,
         )
       : NO_GPS;
-    await db
-      .update(tripsTable)
-      .set({ travelledKm: result.distanceKm, travelledKmSource: result.source })
-      .where(eq(tripsTable.id, tripId));
+    const written = await writeTripDistance(tripId, result, computedAt);
+    if (!written) logger.debug({ tripId }, "Trip distance superseded by a newer computation");
   } catch (error) {
     logger.warn({ err: error, tripId }, "Could not record trip distance");
   }

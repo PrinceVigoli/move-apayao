@@ -33,6 +33,10 @@ export const tripsTable = pgTable(
     pickupLat: doublePrecision("pickup_lat").notNull(),
     pickupLon: doublePrecision("pickup_lon").notNull(),
     pickupAddress: text("pickup_address"),
+    // Part 24: how precise the passenger's pickup was when booking. gps = the
+    // best device fix; pin_adjusted = the passenger dragged the map pin.
+    pickupAccuracyM: doublePrecision("pickup_accuracy_m"),
+    pickupSource: text("pickup_source"),
     dropoffLat: doublePrecision("dropoff_lat").notNull(),
     dropoffLon: doublePrecision("dropoff_lon").notNull(),
     dropoffAddress: text("dropoff_address"),
@@ -67,9 +71,17 @@ export const tripsTable = pgTable(
     // the queue is exhausted the trip falls back to nearest-driver matching.
     // Kept after the fallback, for per-terminal reporting.
     terminalId: integer("terminal_id").references(() => trikeTerminalsTable.id),
-    // GPS-measured kilometres for a completed trip, and how trustworthy.
+    // Measured kilometres for a completed trip, and how trustworthy: road-
+    // matched by OSRM (osrm_match / osrm_partial) or straight lines between
+    // GPS points (gps / gps_partial / no_gps). Never the fare basis
+    // (distance_km is). travelled_km_computed_at is the DB time the winning
+    // computation started; an older computation never overwrites a newer one.
     travelledKm: doublePrecision("travelled_km"),
     travelledKmSource: text("travelled_km_source"),
+    travelledKmComputedAt: timestamp("travelled_km_computed_at", { withTimezone: true }),
+    // The OSRM-matched route (polyline6). Personal location data: cleared on
+    // account deletion of the passenger or the driver.
+    travelledPolyline: text("travelled_polyline"),
     cancelReason: text("cancel_reason"),
     cancelReasonCode: text("cancel_reason_code"),
     cancelDetails: text("cancel_details"),
@@ -145,7 +157,15 @@ export const tripsTable = pgTable(
     ),
     travelledKmSourceCheck: check(
       "trips_travelled_km_source_check",
-      sql`${table.travelledKmSource} is null or ${table.travelledKmSource} in ('gps', 'gps_partial', 'no_gps')`,
+      sql`${table.travelledKmSource} is null or ${table.travelledKmSource} in ('gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial')`,
+    ),
+    pickupSourceCheck: check(
+      "trips_pickup_source_check",
+      sql`${table.pickupSource} is null or ${table.pickupSource} in ('gps', 'pin_adjusted')`,
+    ),
+    pickupAccuracyCheck: check(
+      "trips_pickup_accuracy_check",
+      sql`${table.pickupAccuracyM} is null or ${table.pickupAccuracyM} >= 0`,
     ),
     statusCheck: check(
       "trips_status_check",
@@ -279,6 +299,8 @@ export const insertTripSchema = createInsertSchema(tripsTable).omit({
   vehicleClass: true,
   travelledKm: true,
   travelledKmSource: true,
+  travelledKmComputedAt: true,
+  travelledPolyline: true,
   pickupCode: true,
   matchedAt: true,
   offerExpiresAt: true,

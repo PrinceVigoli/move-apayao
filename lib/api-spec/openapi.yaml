@@ -5026,11 +5026,36 @@ components:
         travelledKm:
           type: number
           nullable: true
-          description: GPS kilometres travelled, set when the trip is completed.
+          description: >
+            Measured kilometres travelled, set shortly after the trip is
+            completed (asynchronously; it may change once if late GPS points
+            arrive). Never the fare basis: the fare uses the quoted route
+            (`distanceKm`).
         travelledKmSource:
           type: string
-          enum: [gps, gps_partial, no_gps]
+          enum: [gps, gps_partial, no_gps, osrm_match, osrm_partial]
           nullable: true
+          description: >
+            osrm_match / osrm_partial: GPS points snapped to roads by OSRM
+            (partial when part of the trip had no signal). gps / gps_partial:
+            straight lines between GPS points (OSRM unavailable or not
+            confident). no_gps: too few points to measure.
+        travelledPolyline:
+          type: string
+          nullable: true
+          description: >
+            The OSRM-matched route actually driven, encoded polyline with
+            precision 6 (polyline6). Null unless travelledKmSource is osrm_*.
+            Cleared on account deletion.
+        pickupAccuracyM:
+          type: number
+          nullable: true
+          description: Accuracy in metres of the passenger's location fix when booking, if the app sent it.
+        pickupSource:
+          type: string
+          enum: [gps, pin_adjusted]
+          nullable: true
+          description: gps = the device fix; pin_adjusted = the passenger dragged the map pin.
         clientRequestId:
           type: string
           nullable: true
@@ -5236,6 +5261,17 @@ components:
               type: string
               minLength: 8
               maxLength: 120
+            pickupAccuracyM:
+              type: number
+              nullable: true
+              minimum: 0
+              maximum: 10000
+              description: Accuracy in metres of the best location fix behind the pickup (Part 24). Optional.
+            pickupSource:
+              type: string
+              enum: [gps, pin_adjusted]
+              nullable: true
+              description: gps = the device fix; pin_adjusted = the passenger dragged the map pin. Optional.
           required: [clientRequestId]
 
     CreateIotVehicleBody:
@@ -6186,6 +6222,12 @@ components:
             - gps
             - gps_partial
             - no_gps
+            - osrm_match
+            - osrm_partial
+          description: >
+            How the run's distanceKm was measured: road-matched by OSRM
+            (osrm_match / osrm_partial) or straight lines between GPS points
+            (gps / gps_partial); no_gps when too few points.
       required:
         - id
         - serviceDate

@@ -84,7 +84,7 @@ async function loadDailyDistance(range: { start: Date; endExclusive: Date }) {
       date: runDay,
       km: sql<number>`coalesce(sum(${fixedLoopRunsTable.distanceKm}), 0)::float8`,
       runs: sql<number>`count(*)::int`,
-      partial: sql<number>`count(*) filter (where ${fixedLoopRunsTable.distanceSource} = 'gps_partial')::int`,
+      partial: sql<number>`count(*) filter (where ${fixedLoopRunsTable.distanceSource} in ('gps_partial', 'osrm_partial'))::int`,
       noGps: sql<number>`count(*) filter (where ${fixedLoopRunsTable.distanceSource} = 'no_gps')::int`,
       unmeasured: sql<number>`count(*) filter (where ${fixedLoopRunsTable.distanceSource} is null)::int`,
     })
@@ -105,7 +105,7 @@ async function loadDailyDistance(range: { start: Date; endExclusive: Date }) {
       etrikeKm: sql<number>`coalesce(sum(${tripKm}) filter (where ${tripsTable.vehicleClass} = 'etrike'), 0)::float8`,
       ctrikeKm: sql<number>`coalesce(sum(${tripKm}) filter (where ${tripsTable.vehicleClass} = 'ctrike'), 0)::float8`,
       estimatedTrips: sql<number>`count(*) filter (where ${tripsTable.travelledKm} is null or ${tripsTable.travelledKmSource} = 'no_gps')::int`,
-      partialTrips: sql<number>`count(*) filter (where ${tripsTable.travelledKmSource} = 'gps_partial')::int`,
+      partialTrips: sql<number>`count(*) filter (where ${tripsTable.travelledKmSource} in ('gps_partial', 'osrm_partial'))::int`,
     })
     .from(tripsTable)
     .where(

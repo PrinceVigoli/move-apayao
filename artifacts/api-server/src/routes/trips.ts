@@ -160,6 +160,9 @@ export const TripRouteBodySchema = z.object({
 
 const CreateTripBody = TripRouteBodySchema.extend({
   clientRequestId: z.string().trim().min(8).max(120),
+  // Part 24: how precise the pickup is. Optional; older apps send neither.
+  pickupAccuracyM: z.number().min(0).max(10_000).nullish(),
+  pickupSource: z.enum(["gps", "pin_adjusted"]).nullish(),
 });
 
 /**
@@ -300,6 +303,9 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
     pickupLat: body.pickupLat,
     pickupLon: body.pickupLon,
     pickupAddress: body.pickupAddress,
+    // Part 24: optional; older apps send neither.
+    pickupAccuracyM: body.pickupAccuracyM ?? null,
+    pickupSource: body.pickupSource ?? null,
     dropoffLat: body.dropoffLat,
     dropoffLon: body.dropoffLon,
     dropoffAddress: body.dropoffAddress,

@@ -109,6 +109,13 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
     await tx.execute(sql`delete from app_feedback where reporter_id=${uid}`);
     await tx.execute(sql`delete from driver_location_points where driver_id=${uid}`);
     await tx.execute(sql`update vehicle_location_points set driver_id=null where driver_id=${uid}`);
+    // Part 24: a trip's OSRM-matched route is location data for both the
+    // passenger and the driver, so it goes like the location points; the km and
+    // its source stay for reports. Bumping travelled_km_computed_at (DB clock,
+    // as in trail-distance-db.ts) stops a measurement that started before this
+    // deletion from writing the route back, and writeTripDistance never writes
+    // a route for a deleted account afterwards.
+    await tx.execute(sql`update trips set travelled_polyline=null,travelled_km_computed_at=clock_timestamp() where (passenger_id=${uid} or driver_id=${uid}) and status='completed'`);
     await tx.execute(sql`update trip_ratings set comment=null,tags='[]'::jsonb where rater_id=${uid} or ratee_id=${uid}`);
     // Part 23: the user's own cancel free text goes like rating comments; the
     // reason codes and cancelled_by_role stay for the cancellation counts.
