@@ -6,6 +6,9 @@ import {
   INITIAL_VOICE_STATE,
   NAV_FIX_MAX_AGE_MS,
   REROUTE_MIN_INTERVAL_MS,
+  FALLBACK_AFTER_FAILURES,
+  routeFailureStep,
+  noticeRestartWanted,
   classifyRouteError,
   decodePolyline6,
   directionTo,
@@ -512,4 +515,107 @@ test("navigationNotice: the foreground-service text while navigating", () => {
     body: "Sharing your location with your passenger.",
   });
   assert.equal(navigationNotice("to_dropoff").title, "MOVE: Navigating to drop-off — tap to return");
+});
+
+// ── Fix round 1 ──────────────────────────────────────────────────────────────
+
+// A hairpin: 300 m north, 20 m east, then 300 m back south, 20 m from the
+// first arm (common on Apayao mountain roads).
+const H1 = north(A, 300);
+const H2 = east(H1, 20);
+const H3: LatLon = { lat: A.lat, lon: H2.lon };
+const HAIRPIN: NavRouteInput = {
+  leg: "to_pickup",
+  destination: { ...H3, address: null },
+  distanceM: 620,
+  durationS: 80,
+  polyline: encodePolyline6([A, H1, H2, H3]),
+  steps: [
+    step("depart", null, A, 300),
+    step("turn", "right", H1, 20),
+    step("turn", "right", H2, 300),
+    step("arrive", null, H3, 0),
+  ],
+};
+
+test("navProgress (I2): a fix near the far arm of a hairpin stays on the near arm", () => {
+  const prepared = prepareRoute(HAIRPIN);
+  const prev = navProgress(prepared, fix(north(A, 240)), NOW, null)!;
+  assert.equal(prev.stepIndex, 1);
+  // 12 m east of the first arm is 8 m from the second arm (along ~370 m),
+  // but 1 s later the trike cannot be there.
+  const p = navProgress(prepared, fix(east(north(A, 250), 12), { atMs: NOW + 1000 }), NOW + 1000, prev)!;
+  assert.ok(p.alongM < 300, `snapped to ${p.alongM}`);
+  near(p.offRouteM, 12, 1);
+  assert.equal(p.stepIndex, 1, "the hairpin's turn is not skipped");
+  // Driving round the apex normally advances as usual.
+  const round = navProgress(prepared, fix(east(H1, 10), { atMs: NOW + 8000 }), NOW + 8000, p)!;
+  assert.equal(round.stepIndex, 2);
+});
+
+test("navProgress (I2): on a parallel road off route the step does not advance", () => {
+  const prepared = prepareRoute(ROUTE);
+  const prev = navProgress(prepared, fix(north(A, 100)), NOW, null)!;
+  assert.equal(prev.stepIndex, 1);
+  // 70 m east of the route, beyond the corner: the nearest route point is
+  // after the turn, but the fix is 100 m off route, so step 1 stays.
+  const later = NOW + 60_000;
+  const p = navProgress(prepared, fix(east(north(A, 700), 70), { atMs: later }), later, prev)!;
+  assert.ok(p.offRouteM > 50);
+  assert.equal(p.stepIndex, 1);
+});
+
+test("isGoodFix (M5): a fix stamped more than 30 s in the future is not good", () => {
+  assert.equal(isGoodFix(fix(A, { atMs: NOW + 30_000 }), NOW), true);
+  assert.equal(isGoodFix(fix(A, { atMs: NOW + 30_001 }), NOW), false);
+});
+
+test("voicePrompt (M5): a distance jittering around 300 m and 50 m still speaks once each", () => {
+  let s = speak(INITIAL_VOICE_STATE, 1, 500).state;
+  let far = 0;
+  let nearCount = 0;
+  for (const d of [310, 290, 310, 290, 305, 60, 45, 60, 45, 55, 40]) {
+    const r = speak(s, 1, d);
+    s = r.state;
+    if (r.prompt?.kind === "far") far++;
+    if (r.prompt?.kind === "near") nearCount++;
+  }
+  assert.equal(far, 1);
+  assert.equal(nearCount, 1);
+});
+
+test("routeFailureStep (I1): Google Maps after 3 failures in a row while online", () => {
+  const on = { online: true };
+  let r = routeFailureStep(0, "other", on);
+  assert.deepEqual(r, { count: 1, offerFallback: false });
+  r = routeFailureStep(r.count, "network", on);
+  assert.equal(r.offerFallback, false);
+  r = routeFailureStep(r.count, "other", on);
+  assert.equal(r.count, FALLBACK_AFTER_FAILURES);
+  assert.equal(r.offerFallback, true);
+  assert.deepEqual(routeFailureStep(r.count, "success", on), { count: 0, offerFallback: false });
+});
+
+test("routeFailureStep (I1): the coded 503 offers it at once; 429, GPS waits and offline never do", () => {
+  const on = { online: true };
+  assert.equal(routeFailureStep(0, "unavailable", on).offerFallback, true);
+  assert.deepEqual(routeFailureStep(2, "rate_limited", on), { count: 2, offerFallback: false });
+  assert.deepEqual(routeFailureStep(2, "waiting_gps", on), { count: 2, offerFallback: false });
+  assert.deepEqual(routeFailureStep(2, "network", { online: false }), { count: 2, offerFallback: false });
+  assert.deepEqual(routeFailureStep(2, "not_navigable", on), { count: 2, offerFallback: false });
+});
+
+test("classifyRouteError (I1): a 502 HTML body (parse error with a status) and a 400 count as failures", () => {
+  const parseError = Object.assign(new Error("Unexpected token <"), { name: "ResponseParseError", status: 502 });
+  assert.deepEqual(classifyRouteError(parseError), { kind: "other" });
+  assert.deepEqual(classifyRouteError(apiError(400, { error: "outside Apayao" })), { kind: "other" });
+  assert.deepEqual(classifyRouteError(apiError(503, null)), { kind: "other" });
+});
+
+test("noticeRestartWanted (I4): a text-only change restarts only a running task in the foreground", () => {
+  const base = { running: true, startedLeg: null, desiredLeg: "to_pickup" as const, appActive: true };
+  assert.equal(noticeRestartWanted(base), true);
+  assert.equal(noticeRestartWanted({ ...base, appActive: false }), false, "deferred in the background");
+  assert.equal(noticeRestartWanted({ ...base, running: false }), false, "never starts the task");
+  assert.equal(noticeRestartWanted({ ...base, startedLeg: "to_pickup" }), false, "no change");
 });

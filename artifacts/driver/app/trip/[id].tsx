@@ -43,6 +43,7 @@ import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
 import { uuidV4 } from "@/lib/trike-home";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { openExternalNavigation } from "@/lib/external-maps";
+import { wasNavigationUsed } from "@/lib/navigation-resume";
 import {
   CANCEL_DETAILS_MAX,
   DRIVER_CANCEL_REASONS,
@@ -357,6 +358,10 @@ export default function DriverTripScreen() {
         onSuccess: () => {
           setPickupCode("");
           invalidate();
+          // Part 25 / review I3: the drop-off leg follows on its own when the
+          // driver was navigating this trip. The screen reads the trip again
+          // (rule 16) and routes to the drop-off once it is in progress.
+          if (IN_APP_NAVIGATION && wasNavigationUsed(tripId)) openNavigation();
         },
         onError: (e: any) =>
           Alert.alert("Could not start trip", offlineAwareErrorMessage(e, "Check the PIN.")),
@@ -709,6 +714,29 @@ export default function DriverTripScreen() {
                   icon={<Feather name="navigation" size={17} color={colors.accentForeground} />}
                   accessibilityHint="Opens turn-by-turn directions in MOVE"
                   style={{ marginTop: 14 }}
+                />
+              )}
+            {IN_APP_NAVIGATION &&
+              (sessionStatus === "accepted" ||
+                sessionStatus === "arrived" ||
+                sessionStatus === "in_progress") && (
+                // Review I1: an escape hatch that never depends on our route server.
+                <Button
+                  title={
+                    sessionStatus === "in_progress"
+                      ? "Open drop-off in Google Maps"
+                      : "Open pickup in Google Maps"
+                  }
+                  variant="outline"
+                  wrap
+                  onPress={() =>
+                    sessionStatus === "in_progress"
+                      ? openExternalNavigation(trip.dropoffLat, trip.dropoffLon, "Dropoff")
+                      : openExternalNavigation(trip.pickupLat, trip.pickupLon, "Pickup")
+                  }
+                  icon={<Feather name="external-link" size={17} color={colors.foreground} />}
+                  accessibilityHint="Opens directions in the Google Maps app instead of MOVE"
+                  style={{ marginTop: 9 }}
                 />
               )}
             {isAccepted && (

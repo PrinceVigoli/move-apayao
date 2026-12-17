@@ -8,6 +8,7 @@ import React, {
 import { useQueryClient } from "@tanstack/react-query";
 import { setAuthTokenGetter } from "@workspace/api-client-react";
 import { clearPersistedCache } from "@/lib/query-persist";
+import { clearNavigationOnSignOut } from "@/lib/navigation-resume";
 import {
   getAccessToken,
   loadStoredSession,
@@ -132,6 +133,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Clear both the in-memory cache and the copy saved on the device.
         queryClient.clear();
         await clearPersistedCache().catch(() => undefined);
+        // Explicit sign-out only: the navigation resume marker goes too.
+        await clearNavigationOnSignOut().catch(() => undefined);
         setUser(null);
         setAuthed(false);
       },

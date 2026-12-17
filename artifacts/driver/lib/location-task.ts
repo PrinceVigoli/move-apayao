@@ -12,7 +12,8 @@ import {
   type LocationCadence,
   type LocationMode,
 } from "@/lib/location-mode";
-import { navigationNotice, type NavLeg } from "@/lib/navigation";
+import { navigationNotice, noticeRestartWanted, type NavLeg } from "@/lib/navigation";
+import { AppState } from "react-native";
 
 /**
  * Background location task for the driver app.
@@ -142,7 +143,16 @@ function applyMode(): Promise<void> {
   return serialised(async () => {
     const running = await Location.hasStartedLocationUpdatesAsync(BACKGROUND_LOCATION_TASK).catch(() => false);
     const desired = locationModeFor({ cadence, precise });
-    const noticeChanged = running && startedNavigationLeg !== navigationLeg;
+    // A text-only change restarts the task only in the foreground (review
+    // I4): Android 12+ restricts starting a foreground service from the
+    // background, and a failed restart would leave an online driver with no
+    // task. The new text waits for the next foreground (listener below).
+    const noticeChanged = noticeRestartWanted({
+      running,
+      startedLeg: startedNavigationLeg,
+      desiredLeg: navigationLeg,
+      appActive: AppState.currentState === "active",
+    });
     if (!needsLocationRestart({ running, startedMode, desired }) && !noticeChanged) return;
     await Location.stopLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
     startedMode = null;
@@ -186,6 +196,21 @@ export function setNavigationNotice(leg: NavLeg | null): Promise<void> {
   navigationLeg = leg;
   return applyMode();
 }
+
+// Apply a notification text deferred while the app was in the background.
+// applyMode does nothing when no change is pending.
+let foregroundListener: { remove(): void } | null = null;
+function listenForForeground(): void {
+  if (foregroundListener) return;
+  foregroundListener = AppState.addEventListener("change", (state) => {
+    if (state === "active" && startedNavigationLeg !== navigationLeg) {
+      applyMode().catch((e: unknown) =>
+        console.warn("[bg-location] notice restart failed:", e instanceof Error ? e.message : e),
+      );
+    }
+  });
+}
+listenForForeground();
 
 /**
  * Starts background location updates. Safe to call when already started.

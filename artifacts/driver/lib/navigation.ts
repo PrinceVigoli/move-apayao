@@ -79,6 +79,14 @@ export const VOICE_FAR_M = 300;
 export const VOICE_NEAR_M = 50;
 /** Arrival nudge radius around the pickup or drop-off. */
 export const NUDGE_RADIUS_M = 75;
+/** A fix stamped further ahead of the phone clock than this is not trusted (as the server's FUTURE_FIX_SKEW_MS). */
+export const NAV_FIX_FUTURE_SKEW_MS = 30_000;
+/**
+ * The snap may move forward along the route at most this fast, plus the fix
+ * accuracy and a margin (review I2).
+ */
+export const NAV_MAX_SPEED_MPS = 40;
+const SNAP_FORWARD_SLACK_M = 25;
 /** A maneuver less than this far ahead counts as passed. */
 const PASSED_M = 5;
 /** How far the snap may slide back along the route (GPS jitter). */
@@ -141,6 +149,7 @@ export function isGoodFix(fix: NavFix | null | undefined, nowMs: number): fix is
   if (!fix) return false;
   if (fix.accuracyM === null || !Number.isFinite(fix.accuracyM)) return false;
   if (fix.accuracyM > NAV_FIX_MAX_ACCURACY_M) return false;
+  if (fix.atMs - nowMs > NAV_FIX_FUTURE_SKEW_MS) return false;
   return nowMs - fix.atMs <= NAV_FIX_MAX_AGE_MS;
 }
 
@@ -225,13 +234,20 @@ export function navProgress(
   }
 
   const minAlong = prev ? prev.alongM - SNAP_BACKTRACK_M : -Infinity;
+  // Forward bound (review I2): no farther along than plausible travel since
+  // the previous good fix, so the far arm of a hairpin or an overlapping
+  // stretch ahead is never taken for the near one.
+  const dtS = prev ? Math.max(0, (fix.atMs - prev.fixAtMs) / 1000) : 0;
+  const maxAlong = prev
+    ? prev.alongM + NAV_MAX_SPEED_MPS * dtS + (fix.accuracyM ?? 0) + SNAP_FORWARD_SLACK_M
+    : Infinity;
   // Local metres around the fix (equirectangular): exact enough for the
   // short segments of a road route.
   const kx = rad(1) * EARTH_R * Math.cos(rad(here.lat));
   const ky = rad(1) * EARTH_R;
   let best = { dist: Infinity, along: 0, point: points[0]! };
   for (let i = 0; i < points.length - 1; i++) {
-    if (cumM[i + 1]! < minAlong) continue;
+    if (cumM[i + 1]! < minAlong || cumM[i]! > maxAlong) continue;
     const a = points[i]!;
     const b = points[i + 1]!;
     const ax = (a.lon - here.lon) * kx;
@@ -249,6 +265,10 @@ export function navProgress(
       // Clamp to the backtrack limit inside this segment.
       t = segLen > 0 ? (minAlong - cumM[i]!) / segLen : 0;
       along = minAlong;
+    } else if (along > maxAlong) {
+      // Clamp to the forward limit inside this segment.
+      t = segLen > 0 ? (maxAlong - cumM[i]!) / segLen : 0;
+      along = maxAlong;
     }
     const px = ax + t * dx;
     const py = ay + t * dy;
@@ -274,7 +294,10 @@ export function navProgress(
         break;
       }
     }
-    if (prev && prev.stepIndex !== null) next = Math.max(next, prev.stepIndex);
+    if (prev && prev.stepIndex !== null) {
+      // Off route, the snap is a guess: never advance a step from it.
+      next = best.dist > OFF_ROUTE_M ? prev.stepIndex : Math.max(next, prev.stepIndex);
+    }
     stepIndex = next;
     distanceToManeuverM = Math.max(0, maneuverAlongM[next]! - alongM);
   }
@@ -555,6 +578,39 @@ export function classifyRouteError(error: unknown): RouteErrorKind {
   return { kind: "other" };
 }
 
+/** Consecutive failed route fetches (while online) before Google Maps is offered. */
+export const FALLBACK_AFTER_FAILURES = 3;
+
+/**
+ * Whether to offer the Google Maps fallback after a route fetch (review I1).
+ * The coded 503 offers it at once. Any other failure while online (a 5xx,
+ * a network error, a non-JSON body, a 400) counts, and the third in a row
+ * offers it. A 429 or a GPS wait neither counts nor offers it, and neither
+ * does a failure while the phone is offline (that is "reconnect", not "no
+ * route"). A success resets the count.
+ */
+export function routeFailureStep(
+  count: number,
+  outcome: RouteErrorKind["kind"] | "success",
+  ctx: { online: boolean },
+): { count: number; offerFallback: boolean } {
+  switch (outcome) {
+    case "success":
+      return { count: 0, offerFallback: false };
+    case "unavailable":
+      return { count: count + 1, offerFallback: true };
+    case "network":
+    case "other": {
+      if (!ctx.online) return { count, offerFallback: false };
+      const next = count + 1;
+      return { count: next, offerFallback: next >= FALLBACK_AFTER_FAILURES };
+    }
+    default:
+      // rate_limited, waiting_gps, not_navigable, not_found
+      return { count, offerFallback: false };
+  }
+}
+
 // ── Display helpers ──────────────────────────────────────────────────────────
 
 /** "200 m", "1.2 km", "12 km": the same wording as the server's instructions. */
@@ -619,6 +675,21 @@ export function maneuverIcon(
 export function remainingSeconds(route: { distanceM: number; durationS: number }, remainingM: number): number {
   if (route.distanceM <= 0) return 0;
   return Math.max(0, (route.durationS * remainingM) / route.distanceM);
+}
+
+/**
+ * Whether a change of notification text alone should restart the running
+ * location task: only while the app is in the foreground (review I4). In
+ * the background the old text stays until the next foreground; a mode
+ * change (precise or cadence) still restarts by its own rules.
+ */
+export function noticeRestartWanted(state: {
+  running: boolean;
+  startedLeg: NavLeg | null;
+  desiredLeg: NavLeg | null;
+  appActive: boolean;
+}): boolean {
+  return state.running && state.appActive && state.startedLeg !== state.desiredLeg;
 }
 
 /**

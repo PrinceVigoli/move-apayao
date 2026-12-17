@@ -37,7 +37,11 @@ import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { cancelledTripNotice } from "@/lib/cancel-reasons";
 import { openExternalNavigation } from "@/lib/external-maps";
 import { setNavigationNotice } from "@/lib/location-task";
-import { forgetActiveNavigation, rememberActiveNavigation } from "@/lib/navigation-resume";
+import {
+  forgetActiveNavigation,
+  markNavigationUsed,
+  rememberActiveNavigation,
+} from "@/lib/navigation-resume";
 import {
   NAV_VOICE_ENGINE_AVAILABLE,
   speakNavigation,
@@ -62,6 +66,7 @@ import {
   remainingSeconds,
   rerouteFinished,
   routeBearingAt,
+  routeFailureStep,
   shouldNudge,
   shouldReroute,
   voicePrompt,
@@ -165,6 +170,9 @@ export default function NavigateScreen() {
   }, [enabled, desiredLeg]);
   useEffect(() => {
     if (!enabled || !user?.id) return;
+    // Session memory: Start trip on the trip screen reopens navigation for
+    // the drop-off when it was used for this trip (review I3).
+    markNavigationUsed(tripId);
     void rememberActiveNavigation({ tripId, ownerId: user.id });
   }, [enabled, tripId, user?.id]);
   useEffect(
@@ -179,12 +187,17 @@ export default function NavigateScreen() {
   // ── First-use tip ─────────────────────────────────────────────────────────
   const [tipVisible, setTipVisible] = useState(false);
   useEffect(() => {
+    if (!enabled) return;
+    let live = true;
     void AsyncStorage.getItem(TIP_SEEN_KEY)
       .then((v) => {
-        if (v !== "1") setTipVisible(true);
+        if (live && v !== "1") setTipVisible(true);
       })
-      .catch(() => setTipVisible(true));
-  }, []);
+      .catch(() => live && setTipVisible(true));
+    return () => {
+      live = false;
+    };
+  }, [enabled]);
   const dismissTip = () => {
     setTipVisible(false);
     void AsyncStorage.setItem(TIP_SEEN_KEY, "1").catch(() => undefined);
@@ -244,6 +257,12 @@ export default function NavigateScreen() {
   const [retryTick, setRetryTick] = useState(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const unavailableLeg = useRef<NavLeg | null>(null);
+  // Consecutive failed fetches for a leg (review I1): the third while online
+  // offers Google Maps, like the coded 503.
+  const failures = useRef<{ leg: NavLeg | null; count: number }>({ leg: null, count: 0 });
+  const offlineRef = useRef(offline);
+  offlineRef.current = offline;
+  const activeLegRef = useRef<NavLeg | null>(null);
   const mountedRef = useRef(true);
   useEffect(
     () => () => {
@@ -271,6 +290,13 @@ export default function NavigateScreen() {
     const f = fixRef.current;
     const origin = f && Date.now() - f.atMs <= NAV_FIX_MAX_AGE_MS ? f : null;
     let legChanged = false;
+    let applied = false;
+    if (failures.current.leg !== leg) failures.current = { leg, count: 0 };
+    const countFailure = (kind: Parameters<typeof routeFailureStep>[1]) => {
+      const step = routeFailureStep(failures.current.count, kind, { online: !offlineRef.current });
+      failures.current = { leg, count: step.count };
+      return step.offerFallback;
+    };
     try {
       const route = await getMyNavigationRoute({
         tripId,
@@ -283,6 +309,8 @@ export default function NavigateScreen() {
         return false;
       }
       routeCounter.current += 1;
+      applied = true;
+      countFailure("success");
       unavailableLeg.current = null;
       progressRef.current = null;
       setProgress(null);
@@ -292,16 +320,22 @@ export default function NavigateScreen() {
     } catch (e) {
       if (!mountedRef.current) return false;
       const failure = classifyRouteError(e);
+      if (countFailure(failure.kind)) {
+        // The coded 503, or the third failure in a row while online: offer
+        // Google Maps; any current route stays on screen. No automatic leg
+        // retry: the driver picks Google Maps or Try again.
+        unavailableLeg.current = leg;
+        setRouteStatus("unavailable");
+        return false;
+      }
       switch (failure.kind) {
-        case "unavailable":
-          // Offer Google Maps; any current route stays on screen.
-          unavailableLeg.current = leg;
-          setRouteStatus("unavailable");
-          break;
         case "rate_limited":
-          // Keep the current route and retry later; never Google Maps.
-          setRouteStatus(reason === "leg" ? "rate_limited" : "idle");
-          if (reason === "leg") scheduleRetry(failure.retryAfterMs);
+          // Keep the current route and retry later; never Google Maps. A
+          // reroute leaves the status (and any fallback card) as it is.
+          if (reason === "leg") {
+            setRouteStatus("rate_limited");
+            scheduleRetry(failure.retryAfterMs);
+          }
           break;
         case "waiting_gps":
           setRouteStatus("waiting_gps");
@@ -321,7 +355,15 @@ export default function NavigateScreen() {
       return false;
     } finally {
       inFlight.current = false;
-      if (legChanged && mountedRef.current) setRetryTick((t) => t + 1);
+      // A reroute that failed (or came back for an old leg) while the leg
+      // changed must not leave the new leg unfetched: the leg effect skipped
+      // it while this was in flight (review M1). Leg fetches have their own
+      // retry timers.
+      const legNeeded =
+        !applied && desiredLegRef.current !== null && desiredLegRef.current !== activeLegRef.current;
+      if (mountedRef.current && (legChanged || (reason === "reroute" && legNeeded))) {
+        setRetryTick((t) => t + 1);
+      }
     }
   };
   const fetchRouteRef = useRef(fetchRoute);
@@ -331,6 +373,7 @@ export default function NavigateScreen() {
   // trip moves to the drop-off automatically). Arrived, completed and
   // cancelled stop guidance.
   const activeLeg = active?.route.leg ?? null;
+  activeLegRef.current = activeLeg;
   useEffect(() => {
     if (activeLeg && activeLeg !== desiredLeg) {
       setActive(null);
@@ -347,6 +390,7 @@ export default function NavigateScreen() {
 
   const retryNow = () => {
     unavailableLeg.current = null;
+    failures.current = { leg: null, count: 0 };
     setRouteStatus("idle");
     setRetryTick((t) => t + 1);
   };
@@ -646,21 +690,32 @@ export default function NavigateScreen() {
 
       {/* Top banner: maneuver, distance to it, instruction. */}
       <View style={[styles.topWrap, { top: insets.top + 8 }]} pointerEvents="box-none">
-        <View
-          style={[styles.banner, { backgroundColor: colors.card, borderColor: colors.border }]}
-          accessible
-          accessibilityRole="summary"
-          accessibilityLiveRegion="polite"
-          accessibilityLabel={bannerDistance ? `In ${bannerDistance}, ${bannerText}` : bannerText}
-        >
-          <View style={[styles.maneuverIcon, { backgroundColor: colors.secondary }]}>
+        <View style={[styles.banner, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View
+            style={[styles.maneuverIcon, { backgroundColor: colors.secondary }]}
+            importantForAccessibility="no-hide-descendants"
+            accessibilityElementsHidden
+          >
             <Feather name={bannerIcon} size={40} color={colors.accent} />
           </View>
           <View style={{ flex: 1 }}>
             {bannerDistance && (
-              <Text style={[styles.bannerDistance, { color: colors.foreground }]}>{bannerDistance}</Text>
+              // Not a live region: it changes on every fix (review M6).
+              <Text
+                style={[styles.bannerDistance, { color: colors.foreground }]}
+                accessibilityLabel={`In ${bannerDistance}`}
+              >
+                {bannerDistance}
+              </Text>
             )}
-            <Text style={[styles.bannerText, { color: colors.foreground }]}>{bannerText}</Text>
+            {/* Announced only when the instruction itself changes. */}
+            <Text
+              style={[styles.bannerText, { color: colors.foreground }]}
+              accessibilityRole="header"
+              accessibilityLiveRegion="polite"
+            >
+              {bannerText}
+            </Text>
           </View>
         </View>
 
