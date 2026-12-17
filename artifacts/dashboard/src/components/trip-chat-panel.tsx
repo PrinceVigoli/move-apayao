@@ -29,6 +29,8 @@ function TranscriptBody({ tripId }: { tripId: number }) {
       queryKey: getGetAdminTripChatQueryKey(tripId),
       enabled: requested,
       staleTime: Infinity,
+      // Drop the cached transcript when the dialog closes, so each open fetches (and audits) once.
+      gcTime: 0,
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,
       refetchOnMount: false,
@@ -37,7 +39,7 @@ function TranscriptBody({ tripId }: { tripId: number }) {
     },
   })
 
-  if (!requested && !data) {
+  if (!requested) {
     return (
       <div className="space-y-3 rounded-md border bg-muted/30 p-4">
         <p className="text-sm text-muted-foreground">
