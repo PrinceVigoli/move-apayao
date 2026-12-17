@@ -13,6 +13,7 @@ import {
   sosAnnouncement,
   sosBannerState,
   sosDetailPath,
+  sosRepeatDue,
   sosSoundDecision,
   sosTitle,
 } from "@/lib/sos"
@@ -41,8 +42,9 @@ function prefersReducedMotion(): boolean {
  * SOS. It drives the 10 s poll of `GET /admin/sos/active` from the shared SOS
  * clock (a Web Worker timer, so a background tab keeps polling; polling, not
  * push, is the source of truth) and stays up until each SOS is acknowledged
- * or resolved. A new SOS plays a short tone once, flashes the tab title and
- * is announced once to screen readers. A failed or old feed shows a warning
+ * or resolved. A new SOS plays a short tone, which then repeats every minute
+ * until the SOS is acknowledged (or sound is muted); it also flashes the tab
+ * title and is announced once to screen readers. A failed or old feed shows a warning
  * strip, so it never reads as "no SOS".
  */
 export function SosBanner() {
@@ -59,6 +61,11 @@ export function SosBanner() {
   const pendingSound = useRef(false)
   const latest = useRef({ muted, openCount })
   latest.current = { muted, openCount }
+  // When the tone last played (any reason); the 60 s repeat counts from here.
+  const lastPlayedAt = useRef<number | null>(null)
+  const playTone = useCallback(() => {
+    if (sound.play()) lastPlayedAt.current = Date.now()
+  }, [sound])
 
   useEffect(() => {
     // Succeeds when the page already had a gesture (e.g. the sign-in click).
@@ -75,7 +82,7 @@ export function SosBanner() {
       void sound.unlock().then((ok) => {
         if (!ok) return
         const { muted, openCount } = latest.current
-        if (pendingSound.current && !muted && openCount > 0) sound.play()
+        if (pendingSound.current && !muted && openCount > 0) playTone()
         pendingSound.current = false
       })
     }
@@ -85,7 +92,7 @@ export function SosBanner() {
       document.removeEventListener("pointerdown", onGesture, true)
       document.removeEventListener("keydown", onGesture, true)
     }
-  }, [sound])
+  }, [sound, playTone])
 
   // --- new-SOS detection: one sound and one announcement per new id --------
   const seen = useRef<Set<number>>(new Set())
@@ -100,9 +107,9 @@ export function SosBanner() {
       setAnnouncement((prev) => ({ seq: prev.seq + 1, text: sosAnnouncement(fresh) }))
     }
     const decision = sosSoundDecision({ newOpenIds, muted: latest.current.muted, unlocked: sound.isUnlocked() })
-    if (decision === "play") sound.play()
+    if (decision === "play") playTone()
     if (decision === "wait-for-unlock") pendingSound.current = true
-  }, [data, sound])
+  }, [data, sound, playTone])
 
   // Nothing waiting for an admin any more: stop the tone and drop a pending one.
   useEffect(() => {
@@ -136,8 +143,34 @@ export function SosBanner() {
   useEffect(() => {
     if (!audioRunning || !pendingSound.current) return
     pendingSound.current = false
-    if (!latest.current.muted && latest.current.openCount > 0) sound.play()
-  }, [audioRunning, sound])
+    if (!latest.current.muted && latest.current.openCount > 0) playTone()
+  }, [audioRunning, sound, playTone])
+
+  // --- repeat every minute until acknowledged --------------------------------------
+  // Rides the SOS clock's 1 s tick (a Web Worker timer, so a background tab
+  // keeps repeating) and needs no timer of its own to clean up. `openCount`
+  // comes from the polled data, so an acknowledge in another tab, or by
+  // another admin, stops the repeat here too, once the next poll shows it.
+  useEffect(() => {
+    if (openCount === 0 || muted) {
+      // Nothing to repeat: forget the last play, so unmuting or the next SOS
+      // starts a fresh minute instead of bursting.
+      lastPlayedAt.current = null
+      return
+    }
+    const at = Date.now()
+    if (lastPlayedAt.current === null) {
+      lastPlayedAt.current = at
+      return
+    }
+    const input = { openCount, muted, lastPlayedAt: lastPlayedAt.current, now: at }
+    if (sosRepeatDue({ ...input, unlocked: audioRunning })) {
+      playTone()
+    } else if (!audioRunning && sosRepeatDue({ ...input, unlocked: true })) {
+      // Due but audio is locked again: one pending play, on the next gesture.
+      pendingSound.current = true
+    }
+  }, [now, openCount, muted, audioRunning, playTone])
 
   // --- tab title flash, on the SOS clock's 1 s tick -----------------------------
   const baseTitle = useRef<string | null>(null)

@@ -187,6 +187,29 @@ export function sosSoundDecision(input: {
   return input.unlocked ? "play" : "wait-for-unlock"
 }
 
+/** While an SOS is unacknowledged, the tone repeats this long after the last play. */
+export const SOS_REPEAT_MS = 60_000
+
+/**
+ * Whether the tone should play again now. It repeats every minute while at
+ * least one SOS is unacknowledged, counted from the last time the tone
+ * played (a new SOS's own beep included, so there is never a double beep).
+ * Never when muted, when nothing is open or while audio is locked. With no
+ * play yet (`lastPlayedAt` null, e.g. just unmuted) it is not due: the caller
+ * starts the clock, so turning sound on waits a minute instead of bursting.
+ */
+export function sosRepeatDue(input: {
+  openCount: number
+  muted: boolean
+  unlocked: boolean
+  lastPlayedAt: number | null
+  now: number
+}): boolean {
+  if (input.openCount <= 0 || input.muted || !input.unlocked) return false
+  if (input.lastPlayedAt === null) return false
+  return input.now - input.lastPlayedAt >= SOS_REPEAT_MS
+}
+
 // --- banner ---------------------------------------------------------------------
 
 function driverName(item: Pick<SosLike, "driver">): string {
