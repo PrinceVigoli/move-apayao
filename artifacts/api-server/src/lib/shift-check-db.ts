@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import {
   db,
   driverProfilesTable,
@@ -45,21 +45,40 @@ export function shiftCheckView(row: DriverShiftCheck): ShiftCheckView {
 }
 
 /**
- * Today's Manila date and whether the driver has a passed check on it. Call
- * it inside the go-online or run-control transaction (A11).
+ * Whether the LATEST attempt of today's Manila date (DB clock) passed, for
+ * the driver id expression `driverId` (M3 ruling: a later failed attempt
+ * revokes an earlier pass). False when there is no attempt today.
+ */
+export function latestPassedTodaySql(driverId: SQLWrapper | string): SQL<boolean> {
+  return sql<boolean>`coalesce((
+    select c.passed from driver_shift_checks c
+    where c.driver_id = ${driverId} and c.manila_date = ${MANILA_TODAY_SQL}
+    order by c.checked_at desc, c.id desc
+    limit 1
+  ), false)`;
+}
+
+/**
+ * C2 / M3, the dispatch side: a shift with no check date (an old build) is
+ * always valid; one with a date is valid only while that date is today and
+ * today's latest attempt passed. Used by eligibility, queue join and the
+ * queue sweeper, all on the DB clock (M1). Mirrors `shiftValidFor`.
+ */
+export function shiftCheckValidSql(shiftCheckDate: SQLWrapper, driverId: SQLWrapper): SQL<boolean> {
+  return sql<boolean>`(${shiftCheckDate} is null
+    or (${shiftCheckDate} = ${MANILA_TODAY_SQL} and ${latestPassedTodaySql(driverId)}))`;
+}
+
+/**
+ * Today's Manila date and whether the driver is cleared: the latest attempt
+ * today passed. Call it inside the go-online or run-control transaction (A11).
  */
 export async function passedCheckToday(
   executor: Executor,
   driverId: string,
 ): Promise<{ today: string; passed: boolean }> {
   const { rows } = await executor.execute<{ today: string; passed: boolean }>(sql`
-    select ${MANILA_TODAY_SQL}::text as today,
-      exists (
-        select 1 from ${driverShiftChecksTable}
-        where ${driverShiftChecksTable.driverId} = ${driverId}
-          and ${driverShiftChecksTable.manilaDate} = ${MANILA_TODAY_SQL}
-          and ${driverShiftChecksTable.passed}
-      ) as passed`);
+    select ${MANILA_TODAY_SQL}::text as today, ${latestPassedTodaySql(driverId)} as passed`);
   const row = rows[0]!;
   return { today: String(row.today), passed: row.passed === true };
 }
@@ -67,11 +86,13 @@ export async function passedCheckToday(
 export type RecordOutcome = { kind: "created"; check: DriverShiftCheck } | { kind: "replay"; check: DriverShiftCheck };
 
 /**
- * Stores one attempt. A second submit with the same `clientRequestId` (a
- * double tap or a retry, even a concurrent one) inserts nothing and returns
- * the stored attempt (C18): `ON CONFLICT DO NOTHING`, then read it back.
+ * Stores one attempt inside `trx` (the caller holds the driver lock). A
+ * second submit with the same `clientRequestId` (a double tap or a retry,
+ * even a concurrent one) inserts nothing and returns the stored attempt
+ * (C18): `ON CONFLICT DO NOTHING`, then read it back.
  */
 export async function recordShiftCheck(
+  trx: Transaction,
   driverId: string,
   input: {
     answers: Record<string, boolean>;
@@ -82,7 +103,7 @@ export async function recordShiftCheck(
     clientRequestId: string;
   },
 ): Promise<RecordOutcome> {
-  const [inserted] = await db
+  const [inserted] = await trx
     .insert(driverShiftChecksTable)
     .values({
       driverId,
@@ -97,7 +118,7 @@ export async function recordShiftCheck(
     .onConflictDoNothing({ target: [driverShiftChecksTable.driverId, driverShiftChecksTable.clientRequestId] })
     .returning();
   if (inserted) return { kind: "created", check: inserted };
-  const [stored] = await db
+  const [stored] = await trx
     .select()
     .from(driverShiftChecksTable)
     .where(
@@ -111,16 +132,15 @@ export async function recordShiftCheck(
 }
 
 /**
- * The driver's check for today: the latest passed attempt if there is one
- * (a pass stands for the day), otherwise the latest attempt; null when
- * nothing was submitted today.
+ * The driver's check for today: the latest attempt, which decides the day
+ * (M3); null when nothing was submitted today.
  */
 export async function todaysCheck(driverId: string): Promise<DriverShiftCheck | null> {
   const [row] = await db
     .select()
     .from(driverShiftChecksTable)
     .where(and(eq(driverShiftChecksTable.driverId, driverId), sql`${driverShiftChecksTable.manilaDate} = ${MANILA_TODAY_SQL}`))
-    .orderBy(desc(driverShiftChecksTable.passed), desc(driverShiftChecksTable.checkedAt), desc(driverShiftChecksTable.id))
+    .orderBy(desc(driverShiftChecksTable.checkedAt), desc(driverShiftChecksTable.id))
     .limit(1);
   return row ?? null;
 }
@@ -180,7 +200,12 @@ async function readDay(trx: Transaction, date: string, scope: AdminScope): Promi
       and(
         driverScopeCondition(scope, driverProfilesTable.municipality),
         or(
-          and(eq(driverProfilesTable.approvalStatus, "approved"), eq(usersTable.role, "driver")),
+          and(
+            eq(driverProfilesTable.approvalStatus, "approved"),
+            eq(usersTable.role, "driver"),
+            // M9: deactivated or deleted accounts aren't "Not done" every day.
+            eq(usersTable.isActive, true),
+          ),
           hasAttempt,
         ),
       ),

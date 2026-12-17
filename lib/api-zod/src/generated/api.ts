@@ -670,7 +670,7 @@ export const GetNearbyDriversResponse = zod.object({
 
 
 /**
- * Part 15: going online from a new driver app (X-Move-App present) needs a passed pre-shift check for today's Manila date; otherwise 409 `SHIFT_CHECK_REQUIRED` and nothing changes. Requests without the header behave as before. Going offline is never blocked.
+ * Part 15: going online from a new driver app (X-Move-App present) needs today's latest pre-shift check (Manila date) to have passed; otherwise 409 `SHIFT_CHECK_REQUIRED` and no shift starts. If the driver was already on shift (for example from an old build), that shift is taken off new dispatch in the same request: an idle driver's shift ends; a driver with active work (trip, walk-up, e-jeep run) keeps it, the work finishes, and no new offers arrive until a passing check. Requests without the header behave as before. Going offline is never blocked.
  * @summary Toggle driver availability (driver only)
  */
 export const UpdateDriverAvailabilityHeader = zod.object({
@@ -708,7 +708,7 @@ export const UpdateDriverAvailabilityResponse = zod.object({
 
 
 /**
- * `today` is the latest passed attempt of today's Manila date if there is one (a pass stands for the day), otherwise the latest attempt, or null when nothing was submitted today.
+ * `today` is the latest attempt of today's Manila date, which decides the day (a later failed attempt revokes an earlier pass), or null when nothing was submitted today.
  * @summary The pre-shift checklist and today's result (driver only)
  */
 export const GetMyShiftCheckResponse = zod.object({
@@ -730,7 +730,7 @@ export const GetMyShiftCheckResponse = zod.object({
 
 
 /**
- * Every item must be answered true (Yes) or false (No). Every attempt is stored; it passes only when every answer is Yes. The same clientRequestId again (a double tap or retry) stores nothing and returns the stored attempt with 200 and `idempotentReplay: true`.
+ * Every item must be answered true (Yes) or false (No). Every attempt is stored; it passes only when every answer is Yes. The latest attempt decides the day: a new failed attempt revokes today's pass, and if the driver is on shift it is taken off new dispatch at once (idle: the shift ends; with active work: held until a passing check, the work finishes). The same clientRequestId again (a double tap or retry) stores nothing and returns the stored attempt with 200 and `idempotentReplay: true`; mint a new id for every Submit, including "Retake check". At most 10 submits a minute per driver (429).
  * @summary Submit a pre-shift check (driver only)
  */
 export const SubmitMyShiftCheckHeader = zod.object({
@@ -766,7 +766,7 @@ export const SubmitMyShiftCheckResponse = zod.object({
 
 
 /**
- * Every approved driver (status not_done when they have no attempt), plus any driver with an attempt that day. A municipal admin gets only drivers of their own municipality, and the view is audited as `municipal_admin.viewed_drivers` with list `shift_checks`.
+ * Every approved, active driver (status not_done when they have no attempt), plus any driver with an attempt that day. A municipal admin gets only drivers of their own municipality, and the view is audited as `municipal_admin.viewed_drivers` with list `shift_checks`.
  * @summary Pre-shift checks for one Manila day (admin or municipal admin)
  */
 export const ListAdminShiftChecksQueryParams = zod.object({
@@ -790,7 +790,7 @@ export const ListAdminShiftChecksResponse = zod.object({
   "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']),
   "municipality": zod.string().nullable(),
   "approvalStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']),
-  "status": zod.enum(['passed', 'failed', 'failed_then_passed', 'not_done']),
+  "status": zod.enum(['passed', 'failed', 'failed_then_passed', 'not_done']).describe('The latest attempt decides: failed when it failed; failed_then_passed when it passed after an earlier failure that day; passed otherwise; not_done with no attempt.'),
   "lastCheckedAt": zod.coerce.date().nullable(),
   "failedItems": zod.array(zod.string()).describe('Every item failed in any attempt that day, in checklist order.'),
   "note": zod.string().nullable().describe('The latest non-empty note that day.'),

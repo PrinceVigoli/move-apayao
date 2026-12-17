@@ -8,6 +8,7 @@ import {
   SHIFT_CHECK_REQUIRED_CODE,
   SHIFT_CHECK_REQUIRED_MESSAGE,
   ShiftCheckBody,
+  checkStopAction,
   dayCheckStatus,
   evaluateCheck,
   goOnlineDecision,
@@ -103,20 +104,28 @@ test("hasPassedToday: the Manila midnight boundary is 16:00Z", () => {
   assert.equal(hasPassedToday(passedAtMidnight, new Date("2026-12-15T15:59:59.999Z")), false);
 });
 
-test("hasPassedToday: only a passed attempt counts, and a later failure doesn't undo a pass", () => {
+test("hasPassedToday: the latest attempt of the day decides (M3 ruling)", () => {
   const now = new Date("2026-12-16T02:00:00Z");
+  const pass = (h: string) => ({ passed: true, checkedAt: new Date(`2026-12-16T${h}Z`) });
+  const fail = (h: string) => ({ passed: false, checkedAt: new Date(`2026-12-16T${h}Z`) });
   assert.equal(hasPassedToday([], now), false);
-  assert.equal(hasPassedToday([{ passed: false, checkedAt: new Date("2026-12-16T01:00:00Z") }], now), false);
+  assert.equal(hasPassedToday([fail("01:00:00")], now), false);
+  // A later failed attempt revokes the earlier pass.
+  assert.equal(hasPassedToday([pass("00:30:00"), fail("01:00:00")], now), false);
+  // A retake that passes clears it again; input order doesn't matter.
+  assert.equal(hasPassedToday([pass("01:30:00"), fail("01:00:00"), pass("00:30:00")], now), true);
+  // Yesterday's later attempt never counts for today.
   assert.equal(
-    hasPassedToday(
-      [
-        { passed: true, checkedAt: new Date("2026-12-16T00:30:00Z") },
-        { passed: false, checkedAt: new Date("2026-12-16T01:00:00Z") },
-      ],
-      now,
-    ),
+    hasPassedToday([pass("00:30:00"), { passed: false, checkedAt: new Date("2026-12-15T15:00:00Z") }], now),
     true,
   );
+});
+
+test("checkStopAction: idle shifts end, busy ones are held, off shift is untouched", () => {
+  assert.equal(checkStopAction({ onShift: false, activeWork: false }), "none");
+  assert.equal(checkStopAction({ onShift: false, activeWork: true }), "none");
+  assert.equal(checkStopAction({ onShift: true, activeWork: false }), "end_shift");
+  assert.equal(checkStopAction({ onShift: true, activeWork: true }), "hold");
 });
 
 test("goOnlineDecision: header-gated, offline never blocked", () => {
@@ -134,21 +143,27 @@ test("goOnlineDecision: header-gated, offline never blocked", () => {
 
 test("shiftValidFor (C2): a shift started with today's check is valid until Manila midnight", () => {
   // Old-app shifts carry no check date and are never cut off.
-  assert.equal(shiftValidFor(null, new Date("2026-12-15T16:00:00Z")), true);
-  assert.equal(shiftValidFor("2026-12-15", new Date("2026-12-15T15:59:59.999Z")), true);
-  assert.equal(shiftValidFor("2026-12-15", new Date("2026-12-15T16:00:00.000Z")), false);
-  assert.equal(shiftValidFor("2026-12-16", new Date("2026-12-15T16:00:00.000Z")), true);
+  assert.equal(shiftValidFor(null, false, new Date("2026-12-15T16:00:00Z")), true);
+  assert.equal(shiftValidFor("2026-12-15", true, new Date("2026-12-15T15:59:59.999Z")), true);
+  assert.equal(shiftValidFor("2026-12-15", true, new Date("2026-12-15T16:00:00.000Z")), false);
+  assert.equal(shiftValidFor("2026-12-16", true, new Date("2026-12-15T16:00:00.000Z")), true);
+  // M3: today's latest attempt failed (or a hold with no pass yet) → no offers.
+  assert.equal(shiftValidFor("2026-12-16", false, new Date("2026-12-15T16:00:00.000Z")), false);
 });
 
-test("runActionNeedsCheck (C19): only boarding and start, only with the header, only without a pass", () => {
+test("runActionNeedsCheck (C19): only a driver, only boarding and start, only with the header, only without a pass", () => {
+  const app = "ejeep-driver" as const;
   for (const action of ["boarding", "start"] as const) {
-    assert.equal(runActionNeedsCheck(action, true, false), true);
-    assert.equal(runActionNeedsCheck(action, true, true), false);
-    assert.equal(runActionNeedsCheck(action, false, false), false);
+    assert.equal(runActionNeedsCheck({ action, app, role: "driver", passedToday: false }), true);
+    assert.equal(runActionNeedsCheck({ action, app, role: "driver", passedToday: true }), false);
+    assert.equal(runActionNeedsCheck({ action, app: null, role: "driver", passedToday: false }), false);
+    for (const role of ["admin", "superadmin"]) {
+      assert.equal(runActionNeedsCheck({ action, app, role, passedToday: false }), false, role);
+    }
   }
   for (const action of ["next_stop", "cancel"] as const) {
-    assert.equal(runActionNeedsCheck(action, true, false), false);
-    assert.equal(runActionNeedsCheck(action, false, false), false);
+    assert.equal(runActionNeedsCheck({ action, app, role: "driver", passedToday: false }), false);
+    assert.equal(runActionNeedsCheck({ action, app: null, role: "driver", passedToday: false }), false);
   }
 });
 
@@ -163,10 +178,19 @@ test("dayCheckStatus: Passed / Failed / Failed then passed / Not done", () => {
     dayCheckStatus([{ passed: true, checkedAt: at(3) }, { passed: false, checkedAt: at(1) }]),
     "failed_then_passed",
   );
-  // A failure after the first pass doesn't turn the day into "failed then passed".
+  // M3: the latest attempt decides, so a failure after a pass is "failed"...
   assert.equal(
     dayCheckStatus([{ passed: true, checkedAt: at(1) }, { passed: false, checkedAt: at(2) }]),
-    "passed",
+    "failed",
+  );
+  // ...and a pass after that is "failed then passed".
+  assert.equal(
+    dayCheckStatus([
+      { passed: true, checkedAt: at(1) },
+      { passed: false, checkedAt: at(2) },
+      { passed: true, checkedAt: at(3) },
+    ]),
+    "failed_then_passed",
   );
 });
 
@@ -194,6 +218,9 @@ test("the migration keeps every attempt and never cascades on user delete (C17, 
   assert.match(src, /CREATE UNIQUE INDEX "driver_shift_checks_driver_client_request_idx"/);
   assert.match(src, /guard_deleted_account_write\('driver_id'\)/);
   assert.match(src, /ADD COLUMN "shift_check_date" date/);
+  for (const name of ["passed_check", "note_length_check", "app_check"]) {
+    assert.match(src, new RegExp(`CONSTRAINT "driver_shift_checks_${name}" CHECK`), name);
+  }
 });
 
 test("account deletion covers driver_shift_checks (rule 23)", () => {

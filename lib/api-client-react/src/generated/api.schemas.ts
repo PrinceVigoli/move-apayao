@@ -552,6 +552,9 @@ export interface ShiftCheckRequiredResponse {
   code: ShiftCheckRequiredResponseCode;
 }
 
+/**
+ * The latest attempt decides: failed when it failed; failed_then_passed when it passed after an earlier failure that day; passed otherwise; not_done with no attempt.
+ */
 export type ShiftCheckDayStatus = typeof ShiftCheckDayStatus[keyof typeof ShiftCheckDayStatus];
 
 

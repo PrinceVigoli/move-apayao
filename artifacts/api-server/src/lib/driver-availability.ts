@@ -1,12 +1,22 @@
-import { eq } from "drizzle-orm";
-import { db, driverProfilesTable } from "@workspace/db";
+import { eq, inArray, sql } from "drizzle-orm";
+import {
+  db,
+  driverProfilesTable,
+  fixedLoopRunsTable,
+  loopVehiclesTable,
+  tripsTable,
+  walkUpTripsTable,
+} from "@workspace/db";
 import { updateDriverGeo, removeDriverGeo } from "./redis";
 import { logger } from "./logger";
-import { getEligibleDriverProfile } from "./driver-eligibility";
+import { DRIVER_BUSY_TRIP_STATUSES, getEligibleDriverProfile } from "./driver-eligibility";
 import { withDriverLock, type Transaction } from "./driver-lock";
 import { clearQueueOutMarks, closeOpenQueueEntry } from "./terminal-queue-db";
 import type { DriverApp } from "./app-variant";
-import { SHIFT_CHECK_REQUIRED_CODE, goOnlineDecision } from "./shift-check";
+import { MANILA_TODAY_SQL } from "./manila-time";
+import { RUN_ACTIVE } from "./run-status";
+import { WALK_UP_OPEN } from "./walk-up";
+import { SHIFT_CHECK_REQUIRED_CODE, checkStopAction, goOnlineDecision } from "./shift-check";
 import { passedCheckToday } from "./shift-check-db";
 
 /**
@@ -170,23 +180,94 @@ export async function afterDriverShiftEnded(driverId: string, result: EndShiftRe
   }
 }
 
-export type GoOnlineResult = { ok: true } | { ok: false; code: typeof SHIFT_CHECK_REQUIRED_CODE };
+/** A trip in a driver-active status, an open walk-up, or an e-jeep run in progress. */
+export async function hasActiveWork(trx: Transaction, driverId: string): Promise<boolean> {
+  const { rows } = await trx.execute<{ busy: boolean }>(sql`select (
+    exists (select 1 from ${tripsTable} where ${tripsTable.driverId} = ${driverId}
+      and ${inArray(tripsTable.status, [...DRIVER_BUSY_TRIP_STATUSES])})
+    or exists (select 1 from ${walkUpTripsTable} where ${walkUpTripsTable.driverId} = ${driverId}
+      and ${inArray(walkUpTripsTable.status, [...WALK_UP_OPEN])})
+    or exists (select 1 from ${fixedLoopRunsTable}
+      inner join ${loopVehiclesTable} on ${loopVehiclesTable.id} = ${fixedLoopRunsTable.vehicleId}
+      where ${loopVehiclesTable.driverId} = ${driverId}
+        and ${inArray(fixedLoopRunsTable.status, [...RUN_ACTIVE])})
+  ) as busy`);
+  return rows[0]?.busy === true;
+}
+
+export type CheckStop = { kind: "none" } | { kind: "ended"; result: EndShiftResult } | { kind: "held" };
+
+/**
+ * Takes a driver off new dispatch because they have no passing pre-shift
+ * check for today: after a failed attempt (M3 ruling) or a refused
+ * new-app go-online (I1). Runs inside `trx` under the driver lock.
+ * - Off shift: nothing.
+ * - On shift and idle: the shift ends through `endDriverShift`, as if the
+ *   driver went offline (which the server never blocks).
+ * - On shift with active work: the work is untouched and finishes (rule 13).
+ *   The driver is marked unavailable, and the shift is put under today's
+ *   check rule (`shift_check_date` = today), so dispatch and the queue skip
+ *   them, even after the work ends, until today's latest attempt passes.
+ * The caller runs `afterCheckStop` after commit.
+ */
+export async function stopNewWorkForCheck(trx: Transaction, driverId: string): Promise<CheckStop> {
+  await withDriverLock(trx, driverId);
+  const [profile] = await trx
+    .select({ isOnShift: driverProfilesTable.isOnShift })
+    .from(driverProfilesTable)
+    .where(eq(driverProfilesTable.userId, driverId));
+  const action = checkStopAction({
+    onShift: profile?.isOnShift === true,
+    activeWork: profile?.isOnShift === true && (await hasActiveWork(trx, driverId)),
+  });
+  if (action === "none") return { kind: "none" };
+  if (action === "end_shift") return { kind: "ended", result: await endDriverShift(trx, driverId) };
+  await trx
+    .update(driverProfilesTable)
+    .set({ isAvailable: false, shiftCheckDate: sql`${MANILA_TODAY_SQL}`, updatedAt: new Date() })
+    .where(eq(driverProfilesTable.userId, driverId));
+  return { kind: "held" };
+}
+
+/** Post-commit side effects of `stopNewWorkForCheck`. Never throws. */
+export async function afterCheckStop(driverId: string, stop: CheckStop): Promise<void> {
+  if (stop.kind === "ended") {
+    await afterDriverShiftEnded(driverId, stop.result);
+    return;
+  }
+  if (stop.kind === "held") {
+    try {
+      await removeDriverGeo(driverId);
+    } catch (err) {
+      logger.warn({ err, driverId }, "Redis geo remove failed while holding a driver for the pre-shift check");
+    }
+  }
+}
+
+export type GoOnlineResult =
+  | { ok: true }
+  | { ok: false; code: typeof SHIFT_CHECK_REQUIRED_CODE; stopped: CheckStop["kind"] };
 
 /**
  * "Go online" from the driver app: start the shift, then join dispatch if
- * eligible. A new app (`app` set from X-Move-App) needs a passed pre-shift
- * check for today's Manila date (Part 15), read under the driver lock in the
- * same transaction that starts the shift (A11); without one nothing changes.
- * An old build (`app` null) behaves as before.
+ * eligible. A new app (`app` set from X-Move-App) needs today's latest
+ * pre-shift check to have passed (Part 15, M3), read under the driver lock
+ * in the same transaction that starts the shift (A11). Without it the shift
+ * doesn't start, and a shift already running is taken off new dispatch in
+ * the same transaction (I1, `stopNewWorkForCheck`), so a refused new app
+ * never leaves an old, unchecked shift dispatchable. An old build (`app`
+ * null) behaves as before.
  */
 export async function goOnline(driverId: string, { app }: { app: DriverApp | null }): Promise<GoOnlineResult> {
+  let stop: CheckStop = { kind: "none" };
   const result = await db.transaction(async (trx): Promise<GoOnlineResult> => {
     await withDriverLock(trx, driverId);
     let checkDate: string | null = null;
     if (app !== null) {
       const { today, passed } = await passedCheckToday(trx, driverId);
       if (goOnlineDecision({ app, goingOnline: true, passedToday: passed }) === "shift_check_required") {
-        return { ok: false, code: SHIFT_CHECK_REQUIRED_CODE };
+        stop = await stopNewWorkForCheck(trx, driverId);
+        return { ok: false, code: SHIFT_CHECK_REQUIRED_CODE, stopped: stop.kind };
       }
       checkDate = today;
     }
@@ -194,6 +275,7 @@ export async function goOnline(driverId: string, { app }: { app: DriverApp | nul
     return { ok: true };
   });
   if (result.ok) await markDriverAvailable(driverId);
+  else await afterCheckStop(driverId, stop);
   return result;
 }
 

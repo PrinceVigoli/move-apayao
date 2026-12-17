@@ -22,10 +22,10 @@ import { parseIdParam } from "../lib/http";
 import { logger } from "../lib/logger";
 import { sendPushToUser } from "../lib/push";
 import { OUTSIDE_APAYAO_MESSAGE, isInsideApayao } from "../lib/charging-stations";
-import { DRIVER_BUSY_TRIP_STATUSES, getEligibleDriverProfiles } from "../lib/driver-eligibility";
+import { DRIVER_BUSY_TRIP_STATUSES, getEligibleDriverProfiles, shiftCheckStillValid } from "../lib/driver-eligibility";
 import { withDriverLock } from "../lib/driver-lock";
 import { QUEUE_JOIN_LOCATION_FRESH_MS } from "../lib/freshness";
-import { shiftCheckRequiredBody, shiftValidFor } from "../lib/shift-check";
+import { shiftCheckRequiredBody } from "../lib/shift-check";
 import { isInsideTerminal, sortTerminalsByDistance } from "../lib/terminal-queue";
 import {
   TERMINAL_STATS_DEFAULT_DAYS,
@@ -450,7 +450,8 @@ router.post(
           .select({
             serviceClass: driverProfilesTable.serviceClass,
             isOnShift: driverProfilesTable.isOnShift,
-            shiftCheckDate: driverProfilesTable.shiftCheckDate,
+            // C2 / M3, judged on the DB clock like dispatch (M1).
+            checkValid: shiftCheckStillValid,
             currentLat: driverProfilesTable.currentLat,
             currentLon: driverProfilesTable.currentLon,
             lastLocationAt: driverProfilesTable.lastLocationAt,
@@ -458,9 +459,10 @@ router.post(
           .from(driverProfilesTable)
           .where(eq(driverProfilesTable.userId, driverId));
         if (!profile || !isQueueClass(profile.serviceClass)) return { kind: "not_trike" };
-        // C2: a shift whose pre-shift check is from an earlier Manila day gets
-        // no offers, so it can't take a queue place until the driver checks again.
-        if (profile.isOnShift && !shiftValidFor(profile.shiftCheckDate)) return { kind: "shift_check_required" };
+        // A shift whose check is from an earlier Manila day, or whose latest
+        // attempt today failed, gets no offers, so it can't take a queue place
+        // until the driver checks again.
+        if (profile.isOnShift && !profile.checkValid) return { kind: "shift_check_required" };
 
         const [terminal] = await trx
           .select(terminalColumns)

@@ -1,5 +1,5 @@
 {
-  "id": "3b052dd7-e29e-4b41-9d0a-62c006f42bb2",
+  "id": "5085f435-6de3-4316-b0cf-8502f941c6aa",
   "prevId": "cd0993ca-5a75-483d-b30f-02acdda30a9c",
   "version": "7",
   "dialect": "postgresql",
@@ -6650,7 +6650,20 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "driver_shift_checks_passed_check": {
+          "name": "driver_shift_checks_passed_check",
+          "value": "\"driver_shift_checks\".\"passed\" = (cardinality(\"driver_shift_checks\".\"failed_items\") = 0)"
+        },
+        "driver_shift_checks_note_length_check": {
+          "name": "driver_shift_checks_note_length_check",
+          "value": "\"driver_shift_checks\".\"note\" is null or char_length(\"driver_shift_checks\".\"note\") <= 300"
+        },
+        "driver_shift_checks_app_check": {
+          "name": "driver_shift_checks_app_check",
+          "value": "\"driver_shift_checks\".\"app\" is null or \"driver_shift_checks\".\"app\" in ('ejeep-driver', 'trike-driver')"
+        }
+      },
       "isRLSEnabled": false
     }
   },

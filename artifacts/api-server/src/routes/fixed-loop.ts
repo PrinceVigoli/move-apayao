@@ -239,11 +239,12 @@ router.post("/fixed-loop/runs/:id/control", requireAuth, requireRole("driver", "
     }
     if (!service?.enabled || ["cancelled", "completed"].includes(current.status)) throw new FixedLoopError(409, "This run is unavailable.");
     // C19: from a new app, a driver opening boarding or starting a run needs
-    // today's passed pre-shift check, read in this transaction. Admins, old
-    // builds, next_stop and cancel are never blocked.
-    if ((action === "boarding" || action === "start") && callerApp !== null && req.user.role === "driver") {
-      const { passed } = await passedCheckToday(tx, req.user.id);
-      if (runActionNeedsCheck(action, true, passed)) throw new FixedLoopError(409, SHIFT_CHECK_REQUIRED_MESSAGE, SHIFT_CHECK_REQUIRED_CODE);
+    // today's latest pre-shift check to have passed, read in this transaction.
+    // runActionNeedsCheck alone decides (admins, old builds, next_stop and
+    // cancel are never blocked).
+    const { passed } = await passedCheckToday(tx, req.user.id);
+    if (runActionNeedsCheck({ action, app: callerApp, role: req.user.role, passedToday: passed })) {
+      throw new FixedLoopError(409, SHIFT_CHECK_REQUIRED_MESSAGE, SHIFT_CHECK_REQUIRED_CODE);
     }
     if (action === "boarding" || action === "start") {
       if (current.serviceDate !== manilaDate() || Date.now() < current.departureAt.getTime() - 30 * 60_000) throw new FixedLoopError(409, "Open boarding within 30 minutes of this departure on its scheduled date.");

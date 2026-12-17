@@ -12,7 +12,7 @@ import {
 
 import type { ServiceClass } from "./service-class";
 import { DISPATCH_LOCATION_FRESH_MS } from "./freshness";
-import { MANILA_TODAY_SQL } from "./manila-time";
+import { shiftCheckValidSql } from "./shift-check-db";
 import { DRIVER_ACTIVE } from "./trip-status";
 import { WALK_UP_OPEN } from "./walk-up";
 
@@ -47,13 +47,13 @@ const hasNoActiveTrip = sql<boolean>`not exists (
 )`;
 
 /**
- * C2: a shift a new app started with a pre-shift check is dispatchable only
- * on that check's Manila date; a shift left on past midnight gets no new
- * offers until the driver checks again. Old-app shifts (null) are unaffected.
- * Active work is never touched (rule 13). Same rule as `shiftValidFor`.
+ * C2 / M3: a shift under the check rule is dispatchable only on its check
+ * date and only while today's latest attempt passed. A shift left on past
+ * midnight, or whose driver just failed a retake, gets no new offers until
+ * the driver checks again. Old-app shifts (null) are unaffected. Active work
+ * is never touched (rule 13). Same rule as `shiftValidFor`.
  */
-export const shiftCheckStillValid = sql<boolean>`(${driverProfilesTable.shiftCheckDate} is null
-  or ${driverProfilesTable.shiftCheckDate} = ${MANILA_TODAY_SQL})`;
+export const shiftCheckStillValid = shiftCheckValidSql(driverProfilesTable.shiftCheckDate, driverProfilesTable.userId);
 
 /**
  * PostgreSQL is the authority for dispatch eligibility. Redis is only a fast

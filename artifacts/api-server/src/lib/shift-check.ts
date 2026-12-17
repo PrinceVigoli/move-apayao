@@ -97,10 +97,24 @@ export interface CheckAttempt {
   checkedAt: Date;
 }
 
-/** Whether any passed attempt falls on `now`'s Manila date. */
+/** The latest attempt by time (ties: the later one in the list). */
+function latestAttempt<T extends CheckAttempt>(attempts: readonly T[]): T | null {
+  let latest: T | null = null;
+  for (const attempt of attempts) {
+    if (!latest || attempt.checkedAt.getTime() >= latest.checkedAt.getTime()) latest = attempt;
+  }
+  return latest;
+}
+
+/**
+ * Whether the driver is cleared to drive on `now`'s Manila date: the LATEST
+ * attempt of that day passed (controller ruling M3, fix round 1). A later
+ * failed attempt revokes an earlier pass: a driver who reports, say, bad
+ * brakes must not keep taking passengers.
+ */
 export function hasPassedToday(checks: readonly CheckAttempt[], now: Date = new Date()): boolean {
   const today = manilaDate(now);
-  return checks.some((check) => check.passed && manilaDate(check.checkedAt) === today);
+  return latestAttempt(checks.filter((check) => manilaDate(check.checkedAt) === today))?.passed ?? false;
 }
 
 /**
@@ -117,36 +131,63 @@ export function goOnlineDecision(input: {
 }
 
 /**
- * C2: a shift started by a new app records the Manila date of its check.
- * Dispatch stops offering it work once that date is no longer today, so a
- * driver online since yesterday must check again. Null (an old-app shift)
- * is always valid.
+ * C2: a shift that falls under the check rule records a Manila date (set by
+ * a new app's go-online, or by a hold after a failed check). Dispatch offers
+ * it work only while that date is today AND today's latest attempt passed,
+ * so a driver online since yesterday, or who just failed a retake, gets no
+ * new offers. Null (an old-app shift) is always valid. This mirrors the SQL
+ * in `shiftCheckValidSql` (lib/shift-check-db.ts), which is what runs.
  */
-export function shiftValidFor(shiftCheckDate: string | null, now: Date = new Date()): boolean {
-  return shiftCheckDate === null || shiftCheckDate === manilaDate(now);
+export function shiftValidFor(
+  shiftCheckDate: string | null,
+  latestTodayPassed: boolean,
+  now: Date = new Date(),
+): boolean {
+  return shiftCheckDate === null || (shiftCheckDate === manilaDate(now) && latestTodayPassed);
 }
 
-/** C19: e-jeep `boarding` and `start` need today's pass from a new app. */
-export function runActionNeedsCheck(
-  action: "boarding" | "start" | "next_stop" | "cancel",
-  hasHeader: boolean,
-  passedToday: boolean,
-): boolean {
-  return hasHeader && (action === "boarding" || action === "start") && !passedToday;
+/**
+ * What a failed attempt (M3) or a refused go-online (I1) does to a driver's
+ * shift: an idle driver's shift ends; one with active work (a trip, an open
+ * walk-up or an e-jeep run) is held off new dispatch and the work finishes
+ * (rule 13). Off shift: nothing.
+ */
+export function checkStopAction(input: { onShift: boolean; activeWork: boolean }): "none" | "end_shift" | "hold" {
+  if (!input.onShift) return "none";
+  return input.activeWork ? "hold" : "end_shift";
+}
+
+/**
+ * C19: e-jeep `boarding` and `start` need today's pass when a driver sends
+ * them from a new app. Admins, old builds, `next_stop` and `cancel` are
+ * never blocked. The one decision for the run-control route.
+ */
+export function runActionNeedsCheck(input: {
+  action: "boarding" | "start" | "next_stop" | "cancel";
+  app: DriverApp | null;
+  role: string;
+  passedToday: boolean;
+}): boolean {
+  return (
+    input.app !== null &&
+    input.role === "driver" &&
+    (input.action === "boarding" || input.action === "start") &&
+    !input.passedToday
+  );
 }
 
 export type DayCheckStatus = "passed" | "failed" | "failed_then_passed" | "not_done";
 
 /**
- * A driver's day for the dashboard: "Failed then passed" when a failed
- * attempt came before the first pass.
+ * A driver's day for the dashboard. The latest attempt decides (M3): it
+ * failed → "Failed"; it passed after an earlier failure → "Failed then
+ * passed"; otherwise "Passed".
  */
 export function dayCheckStatus(attempts: readonly CheckAttempt[]): DayCheckStatus {
-  if (attempts.length === 0) return "not_done";
-  const passes = attempts.filter((a) => a.passed).map((a) => a.checkedAt.getTime());
-  if (passes.length === 0) return "failed";
-  const firstPass = Math.min(...passes);
-  return attempts.some((a) => !a.passed && a.checkedAt.getTime() < firstPass) ? "failed_then_passed" : "passed";
+  const latest = latestAttempt(attempts);
+  if (!latest) return "not_done";
+  if (!latest.passed) return "failed";
+  return attempts.some((a) => !a.passed) ? "failed_then_passed" : "passed";
 }
 
 export interface DayAttempt extends CheckAttempt {

@@ -70,6 +70,11 @@ export const readIntensiveLimiter = makeLimiter("read-intensive", 60_000, 60, tr
 // ceiling than general read traffic.
 export const sensitiveActionLimiter = makeLimiter("sensitive", 60_000, 10, true);
 
+// Part 15: pre-shift check submits, 10 a minute per driver. Every attempt is
+// kept, so this stops a client stuck in a loop from filling the table and the
+// admin day view. Its own counter, so walk-ins and top-ups don't share it.
+export const shiftCheckLimiter = makeLimiter("shift-check", 60_000, 10, true);
+
 // Part 25: in-app navigation routes, 30 a minute per driver. A leg is
 // fetched once plus reroutes (at most one every 15 s), so this only stops
 // a client stuck in a loop from hammering OSRM. The coded 429 tells the app

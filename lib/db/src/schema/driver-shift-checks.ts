@@ -1,4 +1,5 @@
-import { boolean, date, index, jsonb, pgTable, serial, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, index, jsonb, pgTable, serial, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { usersTable } from "./users";
 
 /**
@@ -38,6 +39,19 @@ export const driverShiftChecksTable = pgTable(
     clientRequestUnique: uniqueIndex("driver_shift_checks_driver_client_request_idx").on(
       table.driverId,
       table.clientRequestId,
+    ),
+    // Invariants the API keeps, held by the database too (review M6).
+    passedCheck: check(
+      "driver_shift_checks_passed_check",
+      sql`${table.passed} = (cardinality(${table.failedItems}) = 0)`,
+    ),
+    noteLengthCheck: check(
+      "driver_shift_checks_note_length_check",
+      sql`${table.note} is null or char_length(${table.note}) <= 300`,
+    ),
+    appCheck: check(
+      "driver_shift_checks_app_check",
+      sql`${table.app} is null or ${table.app} in ('ejeep-driver', 'trike-driver')`,
     ),
   }),
 );
