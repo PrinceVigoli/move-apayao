@@ -1361,7 +1361,9 @@ function BookRideScreen({
                 }
                 onPress={handleBook}
                 loading={createTrip.isPending || farePreviewing}
-                disabled={!bothSet || estimatedFare == null}
+                // Final review C minor 6 (Task 42): not while the location
+                // is reloading after the gate clears.
+                disabled={!bothSet || estimatedFare == null || locLoading}
                 icon={
                   <Feather
                     name="navigation"

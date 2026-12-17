@@ -68,6 +68,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // refresh token resolves to null and we treat that as signed out.
         const token = await getAccessToken();
         if (!cancelled) setAuthed(!!token);
+      } else {
+        // Final review C minor 5: a cold start with no session never fires
+        // onSessionChange, so drop a cache a previous user left behind.
+        queryClient.clear();
+        void clearPersistedCache().catch(() => undefined);
       }
       if (!cancelled) setIsLoading(false);
     })();
@@ -102,11 +107,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           await apiSignOut();
           throw new Error("Please use the app assigned to this account.");
         }
+        // Final review C minor 5: the persister has no owner stamp, so a
+        // new sign-in never starts from another user's restored cache.
+        queryClient.clear();
+        await clearPersistedCache().catch(() => undefined);
         setUser(u);
         setAuthed(true);
       },
       async signUpWithPassword(details) {
         const u = await apiSignUp({ ...details, role: "passenger" });
+        queryClient.clear();
+        await clearPersistedCache().catch(() => undefined);
         setUser(u);
         setAuthed(true);
       },
