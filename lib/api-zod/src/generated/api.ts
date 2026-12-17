@@ -2988,7 +2988,9 @@ export const GetEnvironmentalImpactSummaryResponse = zod.object({
  * was cut. Passengers appear only as the first 8 characters of their
  * account id. Every download is written to the audit log
  * (`report.downloaded`). Limited to 10 downloads a minute per admin.
- * `format=pdf` answers 501 until PDF reports are available.
+ * `format=xlsx` is the full workbook; `format=pdf` is a printable A4
+ * portrait summary (title, period, key figures and up to two top-10
+ * tables, page numbers in the footer, no detail rows).
  * @summary Download a report for a period as a file (admin only)
  */
 export const DownloadAdminReportParams = zod.object({

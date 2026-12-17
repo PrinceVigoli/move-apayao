@@ -11,19 +11,20 @@ import {
   reportFilename,
   type ReportFormat,
 } from "../lib/reports/range";
+import { writeReportPdf } from "../lib/reports/render-pdf";
 import { writeReportXlsx } from "../lib/reports/render-xlsx";
 
 /**
  * GET /admin/reports/:report?from=YYYY-MM-DD&to=YYYY-MM-DD&format=xlsx|pdf
  * (Part 9). Admin only. Streams the file as an attachment and writes an
- * audit row `report.downloaded` for every download. PDF arrives with
- * Task 19; until then `format=pdf` answers 501.
+ * audit row `report.downloaded` for every download. `xlsx` is the full
+ * workbook; `pdf` is the printable A4 summary of the same document.
  */
 const router: IRouter = Router();
 
 export type ReportRequest =
   | { ok: true; definition: ReportDefinition; format: ReportFormat; range: ManilaRange }
-  | { ok: false; status: 400 | 404 | 501; error: string };
+  | { ok: false; status: 400 | 404; error: string };
 
 /** Validates the request in the order the client can act on: report, format, dates. */
 export function resolveReportRequest(
@@ -37,7 +38,6 @@ export function resolveReportRequest(
   if (!format) return { ok: false, status: 400, error: "format must be xlsx or pdf" };
   const parsed = parseReportRange(query.from, query.to, now);
   if (!parsed.ok) return { ok: false, status: 400, error: parsed.error };
-  if (format === "pdf") return { ok: false, status: 501, error: "PDF reports are not available yet. Download Excel instead." };
   return { ok: true, definition, format, range: parsed.range };
 }
 
@@ -87,7 +87,9 @@ router.get(
     res.setHeader("Access-Control-Expose-Headers", "Content-Disposition");
     res.setHeader("Cache-Control", "no-store");
     try {
-      await writeReportXlsx(doc, { generatedAt: now, generatedBy: authReq.user.fullName?.trim() || authReq.user.email }, res);
+      const meta = { generatedAt: now, generatedBy: authReq.user.fullName?.trim() || authReq.user.email };
+      if (format === "pdf") await writeReportPdf(doc, meta, res);
+      else await writeReportXlsx(doc, meta, res);
     } catch (err) {
       // Once bytes are out the error handler can't answer; cut the download
       // so the client sees a failure instead of a truncated file.

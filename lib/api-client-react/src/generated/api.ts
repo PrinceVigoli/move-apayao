@@ -6137,7 +6137,9 @@ export const getDownloadAdminReportUrl = (report: 'trips' | 'drivers' | 'ejeep-r
  * was cut. Passengers appear only as the first 8 characters of their
  * account id. Every download is written to the audit log
  * (`report.downloaded`). Limited to 10 downloads a minute per admin.
- * `format=pdf` answers 501 until PDF reports are available.
+ * `format=xlsx` is the full workbook; `format=pdf` is a printable A4
+ * portrait summary (title, period, key figures and up to two top-10
+ * tables, page numbers in the footer, no detail rows).
  * @summary Download a report for a period as a file (admin only)
  */
 export const downloadAdminReport = async (report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
@@ -6164,7 +6166,7 @@ export const getDownloadAdminReportQueryKey = (report: 'trips' | 'drivers' | 'ej
     }
 
 
-export const getDownloadAdminReportQueryOptions = <TData = Awaited<ReturnType<typeof downloadAdminReport>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse | ErrorResponse>>(report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
+export const getDownloadAdminReportQueryOptions = <TData = Awaited<ReturnType<typeof downloadAdminReport>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
     params: DownloadAdminReportParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof downloadAdminReport>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
@@ -6184,14 +6186,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type DownloadAdminReportQueryResult = NonNullable<Awaited<ReturnType<typeof downloadAdminReport>>>
-export type DownloadAdminReportQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse | ErrorResponse>
+export type DownloadAdminReportQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
 
 
 /**
  * @summary Download a report for a period as a file (admin only)
  */
 
-export function useDownloadAdminReport<TData = Awaited<ReturnType<typeof downloadAdminReport>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse | ErrorResponse>>(
+export function useDownloadAdminReport<TData = Awaited<ReturnType<typeof downloadAdminReport>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(
  report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
     params: DownloadAdminReportParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof downloadAdminReport>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 

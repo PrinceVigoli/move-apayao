@@ -40,10 +40,12 @@ test("a bad format or bad dates are 400 with an error message", () => {
   }
 });
 
-test("PDF is 501 until Task 19, after the range is validated", () => {
-  const pdf = resolveReportRequest("safety", { ...valid, format: "pdf" }, now);
-  assert.equal(pdf.ok, false);
-  if (!pdf.ok) assert.equal(pdf.status, 501);
+test("a PDF request resolves for every report, and a bad range is still 400", () => {
+  for (const report of ["trips", "drivers", "ejeep-runs", "safety", "sustainability"]) {
+    const pdf = resolveReportRequest(report, { ...valid, format: "pdf" }, now);
+    assert.equal(pdf.ok, true, report);
+    if (pdf.ok) assert.equal(pdf.format, "pdf");
+  }
   const badRange = resolveReportRequest("safety", { ...valid, format: "pdf", to: "2027-04-01" }, now);
   assert.equal(badRange.ok, false);
   if (!badRange.ok) assert.equal(badRange.status, 400);
