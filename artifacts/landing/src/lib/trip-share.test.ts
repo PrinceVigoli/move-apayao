@@ -1,0 +1,275 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  INITIAL_STATE,
+  MAX_POLL_INTERVAL_MS,
+  POLL_INTERVAL_MS,
+  announcement,
+  formatCoordinates,
+  formatManilaTime,
+  formatUpdatedAgo,
+  googleMapsUrl,
+  headline,
+  isLocationDelayed,
+  isTripSharePath,
+  nextState,
+  parsePublicTripShare,
+  parseShareToken,
+  pollDelayMs,
+  shouldPoll,
+  vehicleAgeSeconds,
+  type PageState,
+  type PublicTripShare,
+} from "./trip-share.ts";
+
+const TOKEN = "A".repeat(43);
+
+function body(overrides: Record<string, unknown> = {}) {
+  return {
+    status: "on_the_way",
+    statusText: "Driver on the way",
+    ended: false,
+    passengerFirstName: "Maria",
+    driver: {
+      name: "Juan C.",
+      vehicleClass: "etrike",
+      vehicleClassLabel: "E-Trike",
+      plate: "AB 1234",
+    },
+    pickup: { label: "Luna Public Market", lat: 18.2, lon: 121.1 },
+    dropoff: { label: "Pudtol Town Hall", lat: 18.3, lon: 121.2 },
+    vehicle: { lat: 18.25, lon: 121.15, heading: 90, ageSeconds: 20 },
+    updatedAt: "2026-12-15T02:10:00.000Z",
+    ...overrides,
+  };
+}
+
+function parsed(overrides: Record<string, unknown> = {}): PublicTripShare {
+  const result = parsePublicTripShare(body(overrides));
+  assert.ok(result);
+  return result;
+}
+
+describe("parseShareToken", () => {
+  it("accepts a 43 character base64url token, with or without a slash", () => {
+    assert.equal(parseShareToken(`/t/${TOKEN}`), TOKEN);
+    assert.equal(parseShareToken(`/t/${TOKEN}/`), TOKEN);
+    assert.equal(parseShareToken(`/t/${"a-_Z9".repeat(8)}abc`), "a-_Z9".repeat(8) + "abc");
+  });
+
+  it("rejects malformed tokens and other paths", () => {
+    assert.equal(parseShareToken("/t/"), null);
+    assert.equal(parseShareToken("/t"), null);
+    assert.equal(parseShareToken("/t/short"), null);
+    assert.equal(parseShareToken(`/t/${"A".repeat(44)}`), null);
+    assert.equal(parseShareToken(`/t/${"A".repeat(42)}!`), null);
+    assert.equal(parseShareToken(`/t/${TOKEN}/extra`), null);
+    assert.equal(parseShareToken(`/x/${TOKEN}`), null);
+  });
+});
+
+describe("isTripSharePath", () => {
+  it("matches /t and /t/*, nothing else", () => {
+    assert.equal(isTripSharePath("/t"), true);
+    assert.equal(isTripSharePath(`/t/${TOKEN}`), true);
+    assert.equal(isTripSharePath("/terms"), false);
+    assert.equal(isTripSharePath("/"), false);
+  });
+});
+
+describe("parsePublicTripShare", () => {
+  it("maps a full body", () => {
+    const data = parsed();
+    assert.equal(data.status, "on_the_way");
+    assert.equal(data.driver?.plate, "AB 1234");
+    assert.deepEqual(data.vehicle, {
+      lat: 18.25,
+      lon: 121.15,
+      heading: 90,
+      ageSeconds: 20,
+    });
+  });
+
+  it("rejects non-objects and unknown statuses", () => {
+    assert.equal(parsePublicTripShare(null), null);
+    assert.equal(parsePublicTripShare("x"), null);
+    assert.equal(parsePublicTripShare(body({ status: "teleporting" })), null);
+    assert.equal(parsePublicTripShare({}), null);
+  });
+
+  it("tolerates null driver, null vehicle and null place fields", () => {
+    const data = parsed({
+      driver: null,
+      vehicle: null,
+      pickup: { label: null, lat: null, lon: null },
+    });
+    assert.equal(data.driver, null);
+    assert.equal(data.vehicle, null);
+    assert.equal(data.pickup.lat, null);
+  });
+
+  it("drops a vehicle with a bad shape", () => {
+    assert.equal(parsed({ vehicle: { lat: "x", lon: 1, ageSeconds: 1 } }).vehicle, null);
+  });
+
+  it("never keeps a vehicle once the trip has ended", () => {
+    const done = parsed({ status: "completed", ended: true });
+    assert.equal(done.vehicle, null);
+    const cancelled = parsed({ status: "cancelled" });
+    assert.equal(cancelled.vehicle, null);
+    assert.equal(cancelled.ended, true);
+  });
+
+  it("falls back to the standard status text", () => {
+    assert.equal(parsed({ statusText: "" }).statusText, "Driver on the way");
+    assert.equal(
+      parsed({ status: "finding_driver", statusText: undefined }).statusText,
+      "Finding a driver",
+    );
+  });
+});
+
+describe("nextState and polling", () => {
+  const live = nextState(INITIAL_STATE, { kind: "ok", data: parsed() }, 1000);
+
+  it("starts loading and polls", () => {
+    assert.equal(INITIAL_STATE.phase, "loading");
+    assert.equal(shouldPoll(INITIAL_STATE), true);
+  });
+
+  it("an active trip is live and keeps polling", () => {
+    assert.equal(live.phase, "live");
+    assert.equal(live.receivedAt, 1000);
+    assert.equal(shouldPoll(live), true);
+  });
+
+  it("arrived and in progress are live too", () => {
+    for (const status of ["arrived", "on_trip", "finding_driver"]) {
+      const s = nextState(live, { kind: "ok", data: parsed({ status }) }, 2000);
+      assert.equal(s.phase, "live", status);
+      assert.equal(shouldPoll(s), true, status);
+    }
+  });
+
+  it("completed and cancelled end the trip and stop polling", () => {
+    for (const status of ["completed", "cancelled"]) {
+      const s = nextState(
+        live,
+        { kind: "ok", data: parsed({ status, ended: true }) },
+        2000,
+      );
+      assert.equal(s.phase, "ended", status);
+      assert.equal(shouldPoll(s), false, status);
+      assert.equal(s.data?.vehicle, null, status);
+    }
+  });
+
+  it("a 404 stops polling and drops the last position", () => {
+    const s = nextState(live, { kind: "gone" }, 3000);
+    assert.equal(s.phase, "gone");
+    assert.equal(s.data, null);
+    assert.equal(shouldPoll(s), false);
+  });
+
+  it("a first-poll error shows the error state and stops until retried", () => {
+    const s = nextState(INITIAL_STATE, { kind: "error" }, 1000);
+    assert.equal(s.phase, "error");
+    assert.equal(s.failures, 1);
+    assert.equal(shouldPoll(s), false);
+  });
+
+  it("an error after good data keeps the data, keeps polling, counts failures", () => {
+    const s1 = nextState(live, { kind: "error" }, 2000);
+    assert.equal(s1.phase, "live");
+    assert.equal(s1.data, live.data);
+    assert.equal(s1.receivedAt, 1000);
+    assert.equal(s1.failures, 1);
+    assert.equal(shouldPoll(s1), true);
+    const s2 = nextState(s1, { kind: "error" }, 3000);
+    assert.equal(s2.failures, 2);
+    const recovered = nextState(s2, { kind: "ok", data: parsed() }, 4000);
+    assert.equal(recovered.failures, 0);
+  });
+
+  it("an error on an ended trip does not restart polling", () => {
+    const ended: PageState = nextState(
+      live,
+      { kind: "ok", data: parsed({ status: "completed", ended: true }) },
+      2000,
+    );
+    const s = nextState(ended, { kind: "error" }, 3000);
+    assert.equal(s.phase, "ended");
+    assert.equal(shouldPoll(s), false);
+  });
+});
+
+describe("pollDelayMs", () => {
+  it("is 10 s normally and backs off to a 60 s cap", () => {
+    assert.equal(pollDelayMs(0), POLL_INTERVAL_MS);
+    assert.equal(pollDelayMs(1), 20_000);
+    assert.equal(pollDelayMs(2), 40_000);
+    assert.equal(pollDelayMs(3), MAX_POLL_INTERVAL_MS);
+    assert.equal(pollDelayMs(50), MAX_POLL_INTERVAL_MS);
+    assert.equal(pollDelayMs(-1), POLL_INTERVAL_MS);
+  });
+});
+
+describe("location age", () => {
+  it("adds the time since the response arrived", () => {
+    assert.equal(vehicleAgeSeconds(20, 1000, 1000), 20);
+    assert.equal(vehicleAgeSeconds(20, 1000, 8500), 27);
+    assert.equal(vehicleAgeSeconds(20, 5000, 1000), 20);
+  });
+
+  it("flags a position older than 2 minutes", () => {
+    assert.equal(isLocationDelayed(120), false);
+    assert.equal(isLocationDelayed(121), true);
+    assert.equal(isLocationDelayed(0), false);
+  });
+
+  it("formats the age in seconds then minutes", () => {
+    assert.equal(formatUpdatedAgo(0), "Updated 0 s ago");
+    assert.equal(formatUpdatedAgo(12.9), "Updated 12 s ago");
+    assert.equal(formatUpdatedAgo(59), "Updated 59 s ago");
+    assert.equal(formatUpdatedAgo(60), "Updated 1 min ago");
+    assert.equal(formatUpdatedAgo(185), "Updated 3 min ago");
+    assert.equal(formatUpdatedAgo(-4), "Updated 0 s ago");
+  });
+});
+
+describe("formatManilaTime", () => {
+  it("uses Asia/Manila (UTC+8), not the viewer's zone", () => {
+    assert.equal(formatManilaTime("2026-12-15T02:10:00.000Z"), "10:10 AM");
+    assert.equal(formatManilaTime("2026-12-15T15:59:00.000Z"), "11:59 PM");
+    assert.equal(formatManilaTime("2026-12-15T16:05:00.000Z"), "12:05 AM");
+  });
+
+  it("returns empty text for missing or invalid input", () => {
+    assert.equal(formatManilaTime(null), "");
+    assert.equal(formatManilaTime("nope"), "");
+  });
+});
+
+describe("text helpers", () => {
+  it("builds the Google Maps link and coordinates note", () => {
+    assert.equal(
+      googleMapsUrl(18.25, 121.15),
+      "https://www.google.com/maps/search/?api=1&query=18.25,121.15",
+    );
+    assert.equal(formatCoordinates(18.25, 121.15), "18.25000, 121.15000");
+  });
+
+  it("builds the headline with a fallback", () => {
+    assert.equal(headline("Maria"), "Maria is riding with MOVE Apayao");
+    assert.equal(headline(" "), "A passenger is riding with MOVE Apayao");
+    assert.equal(headline(null), "A passenger is riding with MOVE Apayao");
+  });
+
+  it("announces only status and the delayed warning, never the age", () => {
+    const data = parsed();
+    assert.equal(announcement(data, false), "Driver on the way");
+    assert.match(announcement(data, true), /^Driver on the way\. Location may be delayed/);
+    assert.equal(announcement(null, false), "");
+    assert.equal(announcement(data, false), announcement(parsed({ updatedAt: "2026-12-15T03:00:00.000Z" }), false));
+  });
+});

@@ -8,7 +8,8 @@
     "build": "vite build && node scripts/generate-static-routes.mjs",
     "build:production": "node scripts/validate-production.mjs && vite build --mode production && node scripts/generate-static-routes.mjs",
     "serve": "vite preview --host 0.0.0.0",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsx --test src/lib/trip-share.test.ts"
   },
   "devDependencies": {
     "@tailwindcss/vite": "catalog:",

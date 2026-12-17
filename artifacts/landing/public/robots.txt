@@ -1,5 +1,6 @@
 # MOVE Apayao — public information site. Indexing is welcome.
 User-agent: *
 Allow: /
+Disallow: /t/
 
 Sitemap: __SITE_URL__/sitemap.xml
