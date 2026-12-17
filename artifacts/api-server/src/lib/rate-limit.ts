@@ -75,6 +75,12 @@ export const sensitiveActionLimiter = makeLimiter("sensitive", 60_000, 10, true)
 // admin day view. Its own counter, so walk-ins and top-ups don't share it.
 export const shiftCheckLimiter = makeLimiter("shift-check", 60_000, 10, true);
 
+// Part 17: SOS live-location posts, 120 a minute per driver. The app sends
+// one every 30 s, plus a burst when points queued without signal are sent;
+// this only stops a client stuck in a loop. Raising and cancelling an SOS are
+// never rate limited beyond the API-wide limiter.
+export const sosLocationLimiter = makeLimiter("sos-location", 60_000, 120, true);
+
 // Part 25: in-app navigation routes, 30 a minute per driver. A leg is
 // fetched once plus reroutes (at most one every 15 s), so this only stops
 // a client stuck in a loop from hammering OSRM. The coded 429 tells the app

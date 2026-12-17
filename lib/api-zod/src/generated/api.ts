@@ -807,6 +807,320 @@ export const ListAdminShiftChecksResponse = zod.object({
 
 
 /**
+ * Never blocked by the app variant, shift, pre-shift check, consent, municipality or location gates. Make `sosRequestId` (a UUID) when the hold completes, persist it, and resend it on every retry. Outcomes: 201 `created` (the office is pushed); 200 `replay` (this sosRequestId was already accepted; that SOS is returned whatever its status); 200 `reused` (the driver already has an open or reviewing SOS, at any age, which is returned and gets the posted point). Without `sosRequestId`, a resolved SOS created in the last 10 minutes is returned instead of raising a new one. Missing coordinates come from the driver's last known position, or stay null. The SOS is linked to the driver's active trip or e-jeep run and never changes it. Send `sentAt` (device time at send) with `capturedAt` so the server can correct clock skew.
+ * @summary Raise an SOS (driver or driver_applicant, both apps)
+ */
+export const RaiseSosHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const raiseSosBodySosRequestIdMin = 8;
+export const raiseSosBodySosRequestIdMax = 120;
+
+export const raiseSosBodyLatMin = -90;
+export const raiseSosBodyLatMax = 90;
+
+export const raiseSosBodyLonMin = -180;
+export const raiseSosBodyLonMax = 180;
+
+export const raiseSosBodyAccuracyMMin = 0;
+
+export const raiseSosBodyNoteMax = 500;
+
+
+
+export const RaiseSosBody = zod.object({
+  "sosRequestId": zod.string().min(raiseSosBodySosRequestIdMin).max(raiseSosBodySosRequestIdMax).optional().describe('A UUID made when the hold completes, persisted, and resent on every retry.'),
+  "lat": zod.number().min(raiseSosBodyLatMin).max(raiseSosBodyLatMax).optional(),
+  "lon": zod.number().min(raiseSosBodyLonMin).max(raiseSosBodyLonMax).optional(),
+  "accuracyM": zod.number().min(raiseSosBodyAccuracyMMin).optional(),
+  "capturedAt": zod.coerce.date().optional().describe('Device time of the fix. Defaults to now.'),
+  "sentAt": zod.coerce.date().optional().describe('Device time at send, for clock-skew correction.'),
+  "note": zod.string().max(raiseSosBodyNoteMax).optional()
+}).describe('Send lat and lon together, or neither.')
+
+export const RaiseSosResponse = zod.object({
+  "sos": zod.object({
+  "id": zod.number(),
+  "status": zod.enum(['open', 'reviewing', 'resolved']),
+  "createdAt": zod.coerce.date(),
+  "acknowledged": zod.boolean().describe('An admin acknowledged it (the office is on it).'),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "resolvedAt": zod.coerce.date().nullable(),
+  "cancelledByReporter": zod.boolean(),
+  "tripId": zod.number().nullable(),
+  "fixedLoopRunId": zod.number().nullable(),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "lastLocationAt": zod.coerce.date().nullable()
+}).describe('An SOS as the driver apps see it.'),
+  "outcome": zod.enum(['created', 'replay', 'reused'])
+})
+
+
+/**
+ * Poll every 30 s while an SOS is shown; `sos` null means the office resolved it (or the driver cancelled).
+ * @summary The driver's open or reviewing SOS, or null once it is resolved
+ */
+export const GetMyActiveSosResponse = zod.object({
+  "sos": zod.object({
+  "id": zod.number(),
+  "status": zod.enum(['open', 'reviewing', 'resolved']),
+  "createdAt": zod.coerce.date(),
+  "acknowledged": zod.boolean().describe('An admin acknowledged it (the office is on it).'),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "resolvedAt": zod.coerce.date().nullable(),
+  "cancelledByReporter": zod.boolean(),
+  "tripId": zod.number().nullable(),
+  "fixedLoopRunId": zod.number().nullable(),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "lastLocationAt": zod.coerce.date().nullable()
+}).describe('An SOS as the driver apps see it.').nullable()
+})
+
+
+/**
+ * Only while the SOS is open or reviewing; otherwise 409 SOS_CLOSED, and the app stops sending (also on 404). An id that is no longer open is applied to the driver's current open SOS. The point joins the trail when it is at least 10 s (by capture time) from every stored point (`stored`), and moves the latest position only when it is newer than it. A retried point is a no-op. At most 120 posts a minute (429).
+ * @summary Append a live-location point to the driver's open SOS
+ */
+export const PostSosLocationParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const postSosLocationBodyLatMin = -90;
+export const postSosLocationBodyLatMax = 90;
+
+export const postSosLocationBodyLonMin = -180;
+export const postSosLocationBodyLonMax = 180;
+
+export const postSosLocationBodyAccuracyMMin = 0;
+
+
+
+export const PostSosLocationBody = zod.object({
+  "lat": zod.number().min(postSosLocationBodyLatMin).max(postSosLocationBodyLatMax),
+  "lon": zod.number().min(postSosLocationBodyLonMin).max(postSosLocationBodyLonMax),
+  "accuracyM": zod.number().min(postSosLocationBodyAccuracyMMin).optional(),
+  "capturedAt": zod.coerce.date(),
+  "sentAt": zod.coerce.date().optional().describe('Device time at send, for clock-skew correction.')
+})
+
+export const PostSosLocationResponse = zod.object({
+  "sos": zod.object({
+  "id": zod.number(),
+  "status": zod.enum(['open', 'reviewing', 'resolved']),
+  "createdAt": zod.coerce.date(),
+  "acknowledged": zod.boolean().describe('An admin acknowledged it (the office is on it).'),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "resolvedAt": zod.coerce.date().nullable(),
+  "cancelledByReporter": zod.boolean(),
+  "tripId": zod.number().nullable(),
+  "fixedLoopRunId": zod.number().nullable(),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "lastLocationAt": zod.coerce.date().nullable()
+}).describe('An SOS as the driver apps see it.'),
+  "stored": zod.boolean().describe('The point joined the trail (false when within 10 s of a stored point, a retry, or the trail is full).')
+})
+
+
+/**
+ * Resolves the SOS with `cancelledByReporter` true. A repeat returns 200 with `idempotentReplay`. 409 SOS_CLOSED when the office already resolved it. An id that is no longer open is applied to the current open SOS.
+ * @summary "I'm safe": the driver cancels their SOS
+ */
+export const CancelMySosParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const cancelMySosBodyNoteMax = 500;
+
+
+
+export const CancelMySosBody = zod.object({
+  "note": zod.string().max(cancelMySosBodyNoteMax).optional()
+})
+
+export const CancelMySosResponse = zod.object({
+  "sos": zod.object({
+  "id": zod.number(),
+  "status": zod.enum(['open', 'reviewing', 'resolved']),
+  "createdAt": zod.coerce.date(),
+  "acknowledged": zod.boolean().describe('An admin acknowledged it (the office is on it).'),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "resolvedAt": zod.coerce.date().nullable(),
+  "cancelledByReporter": zod.boolean(),
+  "tripId": zod.number().nullable(),
+  "fixedLoopRunId": zod.number().nullable(),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "lastLocationAt": zod.coerce.date().nullable()
+}).describe('An SOS as the driver apps see it.'),
+  "idempotentReplay": zod.boolean().optional()
+})
+
+
+/**
+ * For the dashboard banner (poll every 10 s). A municipal admin gets only SOS of drivers of their own municipality (positions included), and the view is audited as `municipal_admin.viewed_drivers` with list `sos` (at most once per 10 minutes).
+ * @summary Open and reviewing SOS, newest first (admin or municipal admin)
+ */
+export const ListActiveSosResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.number(),
+  "status": zod.enum(['open', 'reviewing', 'resolved']),
+  "createdAt": zod.coerce.date(),
+  "note": zod.string().nullable(),
+  "driver": zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "municipality": zod.string().nullable()
+}),
+  "plate": zod.string().nullable(),
+  "trip": zod.object({
+  "id": zod.number(),
+  "status": zod.string().nullable()
+}).nullable(),
+  "run": zod.object({
+  "id": zod.number(),
+  "unitLabel": zod.string().nullable(),
+  "status": zod.string().nullable()
+}).nullable(),
+  "latestLocation": zod.object({
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "capturedAt": zod.coerce.date().nullable(),
+  "ageSeconds": zod.number().nullable(),
+  "stale": zod.boolean().describe('Older than 2 minutes (or of unknown age).')
+}).nullable(),
+  "acknowledgedBy": zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().nullable()
+}).nullable(),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "resolvedAt": zod.coerce.date().nullable(),
+  "cancelledByReporter": zod.boolean()
+})),
+  "serverTime": zod.coerce.date()
+})
+
+
+/**
+ * @summary One SOS in any status (the push deep link)
+ */
+export const GetAdminSosParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const GetAdminSosResponse = zod.object({
+  "sos": zod.object({
+  "id": zod.number(),
+  "status": zod.enum(['open', 'reviewing', 'resolved']),
+  "createdAt": zod.coerce.date(),
+  "note": zod.string().nullable(),
+  "driver": zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "municipality": zod.string().nullable()
+}),
+  "plate": zod.string().nullable(),
+  "trip": zod.object({
+  "id": zod.number(),
+  "status": zod.string().nullable()
+}).nullable(),
+  "run": zod.object({
+  "id": zod.number(),
+  "unitLabel": zod.string().nullable(),
+  "status": zod.string().nullable()
+}).nullable(),
+  "latestLocation": zod.object({
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "capturedAt": zod.coerce.date().nullable(),
+  "ageSeconds": zod.number().nullable(),
+  "stale": zod.boolean().describe('Older than 2 minutes (or of unknown age).')
+}).nullable(),
+  "acknowledgedBy": zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().nullable()
+}).nullable(),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "resolvedAt": zod.coerce.date().nullable(),
+  "cancelledByReporter": zod.boolean()
+}),
+  "idempotentReplay": zod.boolean().optional()
+})
+
+
+/**
+ * @summary The SOS live-location trail, oldest first
+ */
+export const GetAdminSosTrailParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const GetAdminSosTrailResponse = zod.object({
+  "incidentId": zod.number(),
+  "points": zod.array(zod.object({
+  "capturedAt": zod.coerce.date(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "accuracyM": zod.number().nullable()
+}))
+})
+
+
+/**
+ * Audited as `sos.acknowledged`. The same admin again returns 200 with `idempotentReplay`. 409 SOS_ALREADY_ACKNOWLEDGED when another admin acknowledged it first, 409 SOS_CLOSED when it is resolved (both carry the current `sos`). Resolving uses PATCH /incidents/{id} (provincial admins only).
+ * @summary Acknowledge an SOS (open -> reviewing; admin or municipal admin)
+ */
+export const AcknowledgeSosParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const AcknowledgeSosResponse = zod.object({
+  "sos": zod.object({
+  "id": zod.number(),
+  "status": zod.enum(['open', 'reviewing', 'resolved']),
+  "createdAt": zod.coerce.date(),
+  "note": zod.string().nullable(),
+  "driver": zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "municipality": zod.string().nullable()
+}),
+  "plate": zod.string().nullable(),
+  "trip": zod.object({
+  "id": zod.number(),
+  "status": zod.string().nullable()
+}).nullable(),
+  "run": zod.object({
+  "id": zod.number(),
+  "unitLabel": zod.string().nullable(),
+  "status": zod.string().nullable()
+}).nullable(),
+  "latestLocation": zod.object({
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "capturedAt": zod.coerce.date().nullable(),
+  "ageSeconds": zod.number().nullable(),
+  "stale": zod.boolean().describe('Older than 2 minutes (or of unknown age).')
+}).nullable(),
+  "acknowledgedBy": zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().nullable()
+}).nullable(),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "resolvedAt": zod.coerce.date().nullable(),
+  "cancelledByReporter": zod.boolean()
+}),
+  "idempotentReplay": zod.boolean().optional()
+})
+
+
+/**
  * @summary Get own driver profile (driver only)
  */
 export const GetMyDriverProfileResponse = zod.object({
@@ -4421,9 +4735,15 @@ export const CreateIncidentResponse = zod.object({
   "id": zod.number(),
   "reporterId": zod.string().uuid(),
   "tripId": zod.number().nullish(),
-  "type": zod.enum(['accident', 'flood', 'fleet_issue', 'safety_report']).describe('safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23).'),
-  "lat": zod.number(),
-  "lon": zod.number(),
+  "type": zod.enum(['accident', 'flood', 'fleet_issue', 'safety_report', 'chat_report', 'sos']).describe('safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23). sos is a driver SOS (Part 17), raised only through POST \/drivers\/me\/sos. chat_report is a reported chat message (Part 26).'),
+  "lat": zod.number().nullable().describe('Null only for an SOS raised with no known position. For an SOS, the latest position.'),
+  "lon": zod.number().nullable(),
+  "fixedLoopRunId": zod.number().nullish().describe('SOS only — the e-jeep run the driver was on.'),
+  "vehiclePlate": zod.string().nullish(),
+  "lastLocationAt": zod.coerce.date().nullish().describe('SOS only — capture time of lat\/lon.'),
+  "acknowledgedBy": zod.string().uuid().nullish(),
+  "acknowledgedAt": zod.coerce.date().nullish(),
+  "cancelledByReporter": zod.boolean().optional().describe('SOS only — the driver cancelled it (\"I\'m safe\").'),
   "severity": zod.enum(['low', 'medium', 'high', 'critical']),
   "description": zod.string().nullish(),
   "photoUrl": zod.string().nullish(),
@@ -4442,6 +4762,7 @@ export const listIncidentsQueryLimitDefault = 50;
 export const listIncidentsQueryOffsetDefault = 0;
 
 export const ListIncidentsQueryParams = zod.object({
+  "type": zod.enum(['accident', 'flood', 'fleet_issue', 'safety_report', 'chat_report', 'sos']).optional().describe('Only incidents of this type (Part 17 adds `sos`). An unknown type is 400.'),
   "limit": zod.coerce.number().default(listIncidentsQueryLimitDefault),
   "offset": zod.coerce.number().default(listIncidentsQueryOffsetDefault)
 })
@@ -4451,9 +4772,15 @@ export const ListIncidentsResponse = zod.object({
   "id": zod.number(),
   "reporterId": zod.string().uuid(),
   "tripId": zod.number().nullish(),
-  "type": zod.enum(['accident', 'flood', 'fleet_issue', 'safety_report']).describe('safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23).'),
-  "lat": zod.number(),
-  "lon": zod.number(),
+  "type": zod.enum(['accident', 'flood', 'fleet_issue', 'safety_report', 'chat_report', 'sos']).describe('safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23). sos is a driver SOS (Part 17), raised only through POST \/drivers\/me\/sos. chat_report is a reported chat message (Part 26).'),
+  "lat": zod.number().nullable().describe('Null only for an SOS raised with no known position. For an SOS, the latest position.'),
+  "lon": zod.number().nullable(),
+  "fixedLoopRunId": zod.number().nullish().describe('SOS only — the e-jeep run the driver was on.'),
+  "vehiclePlate": zod.string().nullish(),
+  "lastLocationAt": zod.coerce.date().nullish().describe('SOS only — capture time of lat\/lon.'),
+  "acknowledgedBy": zod.string().uuid().nullish(),
+  "acknowledgedAt": zod.coerce.date().nullish(),
+  "cancelledByReporter": zod.boolean().optional().describe('SOS only — the driver cancelled it (\"I\'m safe\").'),
   "severity": zod.enum(['low', 'medium', 'high', 'critical']),
   "description": zod.string().nullish(),
   "photoUrl": zod.string().nullish(),
@@ -4479,9 +4806,15 @@ export const GetIncidentResponse = zod.object({
   "id": zod.number(),
   "reporterId": zod.string().uuid(),
   "tripId": zod.number().nullish(),
-  "type": zod.enum(['accident', 'flood', 'fleet_issue', 'safety_report']).describe('safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23).'),
-  "lat": zod.number(),
-  "lon": zod.number(),
+  "type": zod.enum(['accident', 'flood', 'fleet_issue', 'safety_report', 'chat_report', 'sos']).describe('safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23). sos is a driver SOS (Part 17), raised only through POST \/drivers\/me\/sos. chat_report is a reported chat message (Part 26).'),
+  "lat": zod.number().nullable().describe('Null only for an SOS raised with no known position. For an SOS, the latest position.'),
+  "lon": zod.number().nullable(),
+  "fixedLoopRunId": zod.number().nullish().describe('SOS only — the e-jeep run the driver was on.'),
+  "vehiclePlate": zod.string().nullish(),
+  "lastLocationAt": zod.coerce.date().nullish().describe('SOS only — capture time of lat\/lon.'),
+  "acknowledgedBy": zod.string().uuid().nullish(),
+  "acknowledgedAt": zod.coerce.date().nullish(),
+  "cancelledByReporter": zod.boolean().optional().describe('SOS only — the driver cancelled it (\"I\'m safe\").'),
   "severity": zod.enum(['low', 'medium', 'high', 'critical']),
   "description": zod.string().nullish(),
   "photoUrl": zod.string().nullish(),
@@ -4494,6 +4827,7 @@ export const GetIncidentResponse = zod.object({
 
 
 /**
+ * For an `sos` (Part 17) the status only moves forward: `reviewing` acknowledges an open SOS (audited `sos.acknowledged`), `resolved` resolves an open or reviewing one (audited `sos.resolved`). A resolved SOS never reopens: 409 SOS_CLOSED. `reviewing` on an SOS another admin acknowledged: 409 SOS_ALREADY_ACKNOWLEDGED. Provincial admins only.
  * @summary Update incident status (admin only)
  */
 export const UpdateIncidentParams = zod.object({
@@ -4509,9 +4843,15 @@ export const UpdateIncidentResponse = zod.object({
   "id": zod.number(),
   "reporterId": zod.string().uuid(),
   "tripId": zod.number().nullish(),
-  "type": zod.enum(['accident', 'flood', 'fleet_issue', 'safety_report']).describe('safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23).'),
-  "lat": zod.number(),
-  "lon": zod.number(),
+  "type": zod.enum(['accident', 'flood', 'fleet_issue', 'safety_report', 'chat_report', 'sos']).describe('safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23). sos is a driver SOS (Part 17), raised only through POST \/drivers\/me\/sos. chat_report is a reported chat message (Part 26).'),
+  "lat": zod.number().nullable().describe('Null only for an SOS raised with no known position. For an SOS, the latest position.'),
+  "lon": zod.number().nullable(),
+  "fixedLoopRunId": zod.number().nullish().describe('SOS only — the e-jeep run the driver was on.'),
+  "vehiclePlate": zod.string().nullish(),
+  "lastLocationAt": zod.coerce.date().nullish().describe('SOS only — capture time of lat\/lon.'),
+  "acknowledgedBy": zod.string().uuid().nullish(),
+  "acknowledgedAt": zod.coerce.date().nullish(),
+  "cancelledByReporter": zod.boolean().optional().describe('SOS only — the driver cancelled it (\"I\'m safe\").'),
   "severity": zod.enum(['low', 'medium', 'high', 'critical']),
   "description": zod.string().nullish(),
   "photoUrl": zod.string().nullish(),

@@ -7,6 +7,7 @@ import { parsePagination } from "../lib/http";
 import { afterDriverShiftEnded, endDriverShift, type EndShiftResult } from "../lib/driver-availability";
 import { withDriverLock } from "../lib/driver-lock";
 import { eraseAccountChat } from "../lib/chat-db";
+import { closeSosForDeletedAccount } from "../lib/sos-db";
 import { z } from "zod";
 
 const router: IRouter = Router();
@@ -154,6 +155,14 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
     await tx.execute(sql`update vehicle_driver_assignments set unassigned_at=coalesce(unassigned_at,now()) where driver_id=${uid}`);
     await tx.execute(sql`update audit_logs set metadata=null where actor_user_id=${uid} or target_user_id=${uid}`);
     await tx.execute(sql`update gis_audit_events set metadata=null where actor_user_id=${uid}`);
+    // Part 17 (C17): an open SOS is closed as resolved (account deleted) by
+    // this admin, audited after the metadata wipe above so the reason stays.
+    // The SOS and its incident_location_updates trail are kept as safety
+    // evidence with the user's other incident reports (counted in history
+    // above, so a retention reason is required); the trail FK is no action,
+    // never CASCADE. A location post racing this locks the incident row and
+    // either commits first or finds the SOS resolved (409 SOS_CLOSED).
+    await closeSosForDeletedAccount(tx,uid,actor.id);
     // tracker_alerts.acknowledged_by: only staff acknowledge alerts and staff
     // accounts are rejected above. A former staff member's acknowledgement is
     // retained as an operational record pointing at the anonymised user, like

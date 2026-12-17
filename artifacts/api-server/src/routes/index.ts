@@ -32,6 +32,7 @@ import navigationRouter from "./navigation";
 import tripChatRouter from "./trip-chat";
 import environmentRouter from "./environment";
 import shiftChecksRouter from "./shift-checks";
+import sosRouter from "./sos";
 
 const router = Router();
 
@@ -68,6 +69,7 @@ router.use(navigationRouter);
 router.use(tripChatRouter);
 router.use(environmentRouter);
 router.use(shiftChecksRouter);
+router.use(sosRouter);
 
 
 export default router;

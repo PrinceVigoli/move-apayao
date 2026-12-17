@@ -794,6 +794,290 @@ paths:
         "403":
           description: Administrator or municipal admin role required
 
+  # ── Driver SOS (Part 17) ─────────────────────────────────────────────────────
+
+  /drivers/me/sos:
+    post:
+      operationId: raiseSos
+      tags: [incidents]
+      summary: Raise an SOS (driver or driver_applicant, both apps)
+      description: >-
+        Never blocked by the app variant, shift, pre-shift check, consent,
+        municipality or location gates. Make `sosRequestId` (a UUID) when the
+        hold completes, persist it, and resend it on every retry. Outcomes:
+        201 `created` (the office is pushed); 200 `replay` (this
+        sosRequestId was already accepted; that SOS is returned whatever its
+        status); 200 `reused` (the driver already has an open or reviewing
+        SOS, at any age, which is returned and gets the posted point).
+        Without `sosRequestId`, a resolved SOS created in the last 10 minutes
+        is returned instead of raising a new one. Missing coordinates come
+        from the driver's last known position, or stay null. The SOS is
+        linked to the driver's active trip or e-jeep run and never changes
+        it. Send `sentAt` (device time at send) with `capturedAt` so the
+        server can correct clock skew.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/MoveApp"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RaiseSosBody"
+      responses:
+        "201":
+          description: A new SOS
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RaiseSosResponse"
+        "200":
+          description: A replay of the same sosRequestId, or the open SOS reused
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RaiseSosResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not a driver account (SOS_DRIVER_PROFILE_REQUIRED, or the role is not driver / driver_applicant)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SosErrorResponse"
+
+  /drivers/me/sos/active:
+    get:
+      operationId: getMyActiveSos
+      tags: [incidents]
+      summary: The driver's open or reviewing SOS, or null once it is resolved
+      description: Poll every 30 s while an SOS is shown; `sos` null means the office resolved it (or the driver cancelled).
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The open SOS or null
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActiveDriverSosResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Driver role required
+
+  /drivers/me/sos/{id}/location:
+    post:
+      operationId: postSosLocation
+      tags: [incidents]
+      summary: Append a live-location point to the driver's open SOS
+      description: >-
+        Only while the SOS is open or reviewing; otherwise 409 SOS_CLOSED, and
+        the app stops sending (also on 404). An id that is no longer open is
+        applied to the driver's current open SOS. The point joins the trail
+        when it is at least 10 s (by capture time) from every stored point
+        (`stored`), and moves the latest position only when it is newer than
+        it. A retried point is a no-op. At most 120 posts a minute (429).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SosLocationBody"
+      responses:
+        "200":
+          description: Point accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SosLocationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No such SOS for this driver and no open SOS (SOS_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SosErrorResponse"
+        "409":
+          description: The SOS is resolved (SOS_CLOSED); stop sending
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SosClosedResponse"
+        "429":
+          description: More than 120 posts in a minute
+
+  /drivers/me/sos/{id}/cancel:
+    post:
+      operationId: cancelMySos
+      tags: [incidents]
+      summary: "\"I'm safe\": the driver cancels their SOS"
+      description: >-
+        Resolves the SOS with `cancelledByReporter` true. A repeat returns 200
+        with `idempotentReplay`. 409 SOS_CLOSED when the office already
+        resolved it. An id that is no longer open is applied to the current
+        open SOS.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelSosBody"
+      responses:
+        "200":
+          description: Cancelled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DriverSosResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: SOS_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SosErrorResponse"
+        "409":
+          description: Already resolved by the office (SOS_CLOSED)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SosClosedResponse"
+
+  /admin/sos/active:
+    get:
+      operationId: listActiveSos
+      tags: [incidents]
+      summary: Open and reviewing SOS, newest first (admin or municipal admin)
+      description: >-
+        For the dashboard banner (poll every 10 s). A municipal admin gets
+        only SOS of drivers of their own municipality (positions included),
+        and the view is audited as `municipal_admin.viewed_drivers` with list
+        `sos` (at most once per 10 minutes).
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Active SOS
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSosListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator or municipal admin role required
+
+  /admin/sos/{id}:
+    get:
+      operationId: getAdminSos
+      tags: [incidents]
+      summary: One SOS in any status (the push deep link)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: The SOS
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSosResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator or municipal admin role required
+        "404":
+          description: Not an SOS, or outside the admin's municipality (SOS_NOT_FOUND)
+
+  /admin/sos/{id}/trail:
+    get:
+      operationId: getAdminSosTrail
+      tags: [incidents]
+      summary: The SOS live-location trail, oldest first
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Trail points
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SosTrailResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator or municipal admin role required
+        "404":
+          description: Not an SOS, or outside the admin's municipality (SOS_NOT_FOUND)
+
+  /admin/sos/{id}/acknowledge:
+    post:
+      operationId: acknowledgeSos
+      tags: [incidents]
+      summary: Acknowledge an SOS (open -> reviewing; admin or municipal admin)
+      description: >-
+        Audited as `sos.acknowledged`. The same admin again returns 200 with
+        `idempotentReplay`. 409 SOS_ALREADY_ACKNOWLEDGED when another admin
+        acknowledged it first, 409 SOS_CLOSED when it is resolved (both carry
+        the current `sos`). Resolving uses PATCH /incidents/{id} (provincial
+        admins only).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSosResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator or municipal admin role required
+        "404":
+          description: Not an SOS, or outside the admin's municipality (SOS_NOT_FOUND)
+        "409":
+          description: SOS_ALREADY_ACKNOWLEDGED or SOS_CLOSED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSosConflictResponse"
+
   /drivers/me:
     get:
       operationId: getMyDriverProfile
@@ -3335,6 +3619,12 @@ paths:
       summary: List incidents
       security: [{ bearerAuth: [] }]
       parameters:
+        - name: type
+          in: query
+          required: false
+          description: Only incidents of this type (Part 17 adds `sos`). An unknown type is 400.
+          schema:
+            $ref: "#/components/schemas/IncidentType"
         - name: limit
           in: query
           schema:
@@ -3378,6 +3668,12 @@ paths:
       operationId: updateIncident
       tags: [incidents]
       summary: Update incident status (admin only)
+      description: >-
+        For an `sos` (Part 17) the status only moves forward: `reviewing`
+        acknowledges an open SOS (audited `sos.acknowledged`), `resolved`
+        resolves an open or reviewing one (audited `sos.resolved`). A resolved
+        SOS never reopens: 409 SOS_CLOSED. `reviewing` on an SOS another admin
+        acknowledged: 409 SOS_ALREADY_ACKNOWLEDGED. Provincial admins only.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -3398,6 +3694,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/IncidentResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: SOS only — SOS_CLOSED or SOS_ALREADY_ACKNOWLEDGED, with the current `report`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentSosConflictResponse"
 
   # ── Analytics ────────────────────────────────────────────────────────────────
 
@@ -7867,12 +8171,42 @@ components:
           nullable: true
         type:
           type: string
-          description: safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23).
-          enum: [accident, flood, fleet_issue, safety_report]
+          description: >-
+            safety_report is filed by the server when a trip is cancelled for
+            unsafe_passenger or safety_concern (Part 23). sos is a driver SOS
+            (Part 17), raised only through POST /drivers/me/sos. chat_report
+            is a reported chat message (Part 26).
+          enum: [accident, flood, fleet_issue, safety_report, chat_report, sos]
         lat:
           type: number
+          nullable: true
+          description: Null only for an SOS raised with no known position. For an SOS, the latest position.
         lon:
           type: number
+          nullable: true
+        fixedLoopRunId:
+          type: integer
+          nullable: true
+          description: SOS only — the e-jeep run the driver was on.
+        vehiclePlate:
+          type: string
+          nullable: true
+        lastLocationAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: SOS only — capture time of lat/lon.
+        acknowledgedBy:
+          type: string
+          format: uuid
+          nullable: true
+        acknowledgedAt:
+          type: string
+          format: date-time
+          nullable: true
+        cancelledByReporter:
+          type: boolean
+          description: SOS only — the driver cancelled it ("I'm safe").
         severity:
           type: string
           enum: [low, medium, high, critical]
@@ -7897,6 +8231,251 @@ components:
           type: string
           format: date-time
       required: [id, reporterId, type, lat, lon, severity, status, createdAt]
+
+    IncidentType:
+      type: string
+      enum: [accident, flood, fleet_issue, safety_report, chat_report, sos]
+
+    IncidentSosConflictResponse:
+      type: object
+      properties:
+        error: { type: string }
+        code:
+          type: string
+          enum: [SOS_CLOSED, SOS_ALREADY_ACKNOWLEDGED]
+        report:
+          $ref: "#/components/schemas/IncidentReport"
+      required: [error, code, report]
+
+    SosStatus:
+      type: string
+      enum: [open, reviewing, resolved]
+
+    DriverSos:
+      type: object
+      description: An SOS as the driver apps see it.
+      properties:
+        id: { type: integer }
+        status:
+          $ref: "#/components/schemas/SosStatus"
+        createdAt: { type: string, format: date-time }
+        acknowledged:
+          type: boolean
+          description: An admin acknowledged it (the office is on it).
+        acknowledgedAt: { type: string, format: date-time, nullable: true }
+        resolvedAt: { type: string, format: date-time, nullable: true }
+        cancelledByReporter: { type: boolean }
+        tripId: { type: integer, nullable: true }
+        fixedLoopRunId: { type: integer, nullable: true }
+        lat: { type: number, nullable: true }
+        lon: { type: number, nullable: true }
+        lastLocationAt: { type: string, format: date-time, nullable: true }
+      required: [id, status, createdAt, acknowledged, acknowledgedAt, resolvedAt, cancelledByReporter, tripId, fixedLoopRunId, lat, lon, lastLocationAt]
+
+    RaiseSosBody:
+      type: object
+      properties:
+        sosRequestId:
+          type: string
+          minLength: 8
+          maxLength: 120
+          description: A UUID made when the hold completes, persisted, and resent on every retry.
+        lat: { type: number, minimum: -90, maximum: 90 }
+        lon: { type: number, minimum: -180, maximum: 180 }
+        accuracyM: { type: number, minimum: 0 }
+        capturedAt:
+          type: string
+          format: date-time
+          description: Device time of the fix. Defaults to now.
+        sentAt:
+          type: string
+          format: date-time
+          description: Device time at send, for clock-skew correction.
+        note: { type: string, maxLength: 500 }
+      description: Send lat and lon together, or neither.
+
+    RaiseSosResponse:
+      type: object
+      properties:
+        sos:
+          $ref: "#/components/schemas/DriverSos"
+        outcome:
+          type: string
+          enum: [created, replay, reused]
+      required: [sos, outcome]
+
+    DriverSosResponse:
+      type: object
+      properties:
+        sos:
+          $ref: "#/components/schemas/DriverSos"
+        idempotentReplay: { type: boolean }
+      required: [sos]
+
+    ActiveDriverSosResponse:
+      type: object
+      properties:
+        sos:
+          allOf:
+            - $ref: "#/components/schemas/DriverSos"
+          nullable: true
+      required: [sos]
+
+    SosLocationBody:
+      type: object
+      properties:
+        lat: { type: number, minimum: -90, maximum: 90 }
+        lon: { type: number, minimum: -180, maximum: 180 }
+        accuracyM: { type: number, minimum: 0 }
+        capturedAt: { type: string, format: date-time }
+        sentAt:
+          type: string
+          format: date-time
+          description: Device time at send, for clock-skew correction.
+      required: [lat, lon, capturedAt]
+
+    SosLocationResponse:
+      type: object
+      properties:
+        sos:
+          $ref: "#/components/schemas/DriverSos"
+        stored:
+          type: boolean
+          description: The point joined the trail (false when within 10 s of a stored point, a retry, or the trail is full).
+      required: [sos, stored]
+
+    CancelSosBody:
+      type: object
+      properties:
+        note: { type: string, maxLength: 500 }
+
+    SosErrorResponse:
+      type: object
+      properties:
+        error: { type: string }
+        code:
+          type: string
+          enum: [SOS_NOT_FOUND, SOS_DRIVER_PROFILE_REQUIRED]
+      required: [error, code]
+
+    SosClosedResponse:
+      type: object
+      properties:
+        error: { type: string }
+        code:
+          type: string
+          enum: [SOS_CLOSED]
+        sos:
+          $ref: "#/components/schemas/DriverSos"
+      required: [error, code, sos]
+
+    AdminSosLocation:
+      type: object
+      properties:
+        lat: { type: number }
+        lon: { type: number }
+        capturedAt: { type: string, format: date-time, nullable: true }
+        ageSeconds: { type: integer, nullable: true }
+        stale:
+          type: boolean
+          description: Older than 2 minutes (or of unknown age).
+      required: [lat, lon, capturedAt, ageSeconds, stale]
+
+    AdminSos:
+      type: object
+      properties:
+        id: { type: integer }
+        status:
+          $ref: "#/components/schemas/SosStatus"
+        createdAt: { type: string, format: date-time }
+        note: { type: string, nullable: true }
+        driver:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string, nullable: true }
+            phone: { type: string, nullable: true }
+            municipality: { type: string, nullable: true }
+          required: [id, name, phone, municipality]
+        plate: { type: string, nullable: true }
+        trip:
+          type: object
+          nullable: true
+          properties:
+            id: { type: integer }
+            status: { type: string, nullable: true }
+          required: [id, status]
+        run:
+          type: object
+          nullable: true
+          properties:
+            id: { type: integer }
+            unitLabel: { type: string, nullable: true }
+            status: { type: string, nullable: true }
+          required: [id, unitLabel, status]
+        latestLocation:
+          allOf:
+            - $ref: "#/components/schemas/AdminSosLocation"
+          nullable: true
+        acknowledgedBy:
+          type: object
+          nullable: true
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string, nullable: true }
+          required: [id, name]
+        acknowledgedAt: { type: string, format: date-time, nullable: true }
+        resolvedAt: { type: string, format: date-time, nullable: true }
+        cancelledByReporter: { type: boolean }
+      required: [id, status, createdAt, note, driver, plate, trip, run, latestLocation, acknowledgedBy, acknowledgedAt, resolvedAt, cancelledByReporter]
+
+    AdminSosListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminSos"
+        serverTime: { type: string, format: date-time }
+      required: [items, serverTime]
+
+    AdminSosResponse:
+      type: object
+      properties:
+        sos:
+          $ref: "#/components/schemas/AdminSos"
+        idempotentReplay: { type: boolean }
+      required: [sos]
+
+    AdminSosConflictResponse:
+      type: object
+      properties:
+        error: { type: string }
+        code:
+          type: string
+          enum: [SOS_CLOSED, SOS_ALREADY_ACKNOWLEDGED]
+        sos:
+          $ref: "#/components/schemas/AdminSos"
+      required: [error, code, sos]
+
+    SosTrailPoint:
+      type: object
+      properties:
+        capturedAt: { type: string, format: date-time }
+        lat: { type: number }
+        lon: { type: number }
+        accuracyM: { type: number, nullable: true }
+      required: [capturedAt, lat, lon, accuracyM]
+
+    SosTrailResponse:
+      type: object
+      properties:
+        incidentId: { type: integer }
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/SosTrailPoint"
+      required: [incidentId, points]
 
     IncidentResponse:
       type: object

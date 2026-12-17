@@ -2749,7 +2749,7 @@ export interface ListFeedbackResponse {
 }
 
 /**
- * safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23).
+ * safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23). sos is a driver SOS (Part 17), raised only through POST /drivers/me/sos. chat_report is a reported chat message (Part 26).
  */
 export type IncidentReportType = typeof IncidentReportType[keyof typeof IncidentReportType];
 
@@ -2759,6 +2759,8 @@ export const IncidentReportType = {
   flood: 'flood',
   fleet_issue: 'fleet_issue',
   safety_report: 'safety_report',
+  chat_report: 'chat_report',
+  sos: 'sos',
 } as const;
 
 export type IncidentReportSeverity = typeof IncidentReportSeverity[keyof typeof IncidentReportSeverity];
@@ -2784,10 +2786,20 @@ export interface IncidentReport {
   id: number;
   reporterId: string;
   tripId?: number | null;
-  /** safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23). */
+  /** safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23). sos is a driver SOS (Part 17), raised only through POST /drivers/me/sos. chat_report is a reported chat message (Part 26). */
   type: IncidentReportType;
-  lat: number;
-  lon: number;
+  /** Null only for an SOS raised with no known position. For an SOS, the latest position. */
+  lat: number | null;
+  lon: number | null;
+  /** SOS only — the e-jeep run the driver was on. */
+  fixedLoopRunId?: number | null;
+  vehiclePlate?: string | null;
+  /** SOS only — capture time of lat/lon. */
+  lastLocationAt?: string | null;
+  acknowledgedBy?: string | null;
+  acknowledgedAt?: string | null;
+  /** SOS only — the driver cancelled it ("I'm safe"). */
+  cancelledByReporter?: boolean;
   severity: IncidentReportSeverity;
   description?: string | null;
   photoUrl?: string | null;
@@ -2795,6 +2807,252 @@ export interface IncidentReport {
   resolvedAt?: string | null;
   resolvedBy?: string | null;
   createdAt: string;
+}
+
+export type IncidentType = typeof IncidentType[keyof typeof IncidentType];
+
+
+export const IncidentType = {
+  accident: 'accident',
+  flood: 'flood',
+  fleet_issue: 'fleet_issue',
+  safety_report: 'safety_report',
+  chat_report: 'chat_report',
+  sos: 'sos',
+} as const;
+
+export type IncidentSosConflictResponseCode = typeof IncidentSosConflictResponseCode[keyof typeof IncidentSosConflictResponseCode];
+
+
+export const IncidentSosConflictResponseCode = {
+  SOS_CLOSED: 'SOS_CLOSED',
+  SOS_ALREADY_ACKNOWLEDGED: 'SOS_ALREADY_ACKNOWLEDGED',
+} as const;
+
+export interface IncidentSosConflictResponse {
+  error: string;
+  code: IncidentSosConflictResponseCode;
+  report: IncidentReport;
+}
+
+export type SosStatus = typeof SosStatus[keyof typeof SosStatus];
+
+
+export const SosStatus = {
+  open: 'open',
+  reviewing: 'reviewing',
+  resolved: 'resolved',
+} as const;
+
+/**
+ * An SOS as the driver apps see it.
+ */
+export interface DriverSos {
+  id: number;
+  status: SosStatus;
+  createdAt: string;
+  /** An admin acknowledged it (the office is on it). */
+  acknowledged: boolean;
+  acknowledgedAt: string | null;
+  resolvedAt: string | null;
+  cancelledByReporter: boolean;
+  tripId: number | null;
+  fixedLoopRunId: number | null;
+  lat: number | null;
+  lon: number | null;
+  lastLocationAt: string | null;
+}
+
+/**
+ * Send lat and lon together, or neither.
+ */
+export interface RaiseSosBody {
+  /**
+     * A UUID made when the hold completes, persisted, and resent on every retry.
+     * @minLength 8
+     * @maxLength 120
+     */
+  sosRequestId?: string;
+  /**
+     * @minimum -90
+     * @maximum 90
+     */
+  lat?: number;
+  /**
+     * @minimum -180
+     * @maximum 180
+     */
+  lon?: number;
+  /** @minimum 0 */
+  accuracyM?: number;
+  /** Device time of the fix. Defaults to now. */
+  capturedAt?: string;
+  /** Device time at send, for clock-skew correction. */
+  sentAt?: string;
+  /** @maxLength 500 */
+  note?: string;
+}
+
+export type RaiseSosResponseOutcome = typeof RaiseSosResponseOutcome[keyof typeof RaiseSosResponseOutcome];
+
+
+export const RaiseSosResponseOutcome = {
+  created: 'created',
+  replay: 'replay',
+  reused: 'reused',
+} as const;
+
+export interface RaiseSosResponse {
+  sos: DriverSos;
+  outcome: RaiseSosResponseOutcome;
+}
+
+export interface DriverSosResponse {
+  sos: DriverSos;
+  idempotentReplay?: boolean;
+}
+
+export interface ActiveDriverSosResponse {
+  sos: DriverSos | null;
+}
+
+export interface SosLocationBody {
+  /**
+     * @minimum -90
+     * @maximum 90
+     */
+  lat: number;
+  /**
+     * @minimum -180
+     * @maximum 180
+     */
+  lon: number;
+  /** @minimum 0 */
+  accuracyM?: number;
+  capturedAt: string;
+  /** Device time at send, for clock-skew correction. */
+  sentAt?: string;
+}
+
+export interface SosLocationResponse {
+  sos: DriverSos;
+  /** The point joined the trail (false when within 10 s of a stored point, a retry, or the trail is full). */
+  stored: boolean;
+}
+
+export interface CancelSosBody {
+  /** @maxLength 500 */
+  note?: string;
+}
+
+export type SosErrorResponseCode = typeof SosErrorResponseCode[keyof typeof SosErrorResponseCode];
+
+
+export const SosErrorResponseCode = {
+  SOS_NOT_FOUND: 'SOS_NOT_FOUND',
+  SOS_DRIVER_PROFILE_REQUIRED: 'SOS_DRIVER_PROFILE_REQUIRED',
+} as const;
+
+export interface SosErrorResponse {
+  error: string;
+  code: SosErrorResponseCode;
+}
+
+export type SosClosedResponseCode = typeof SosClosedResponseCode[keyof typeof SosClosedResponseCode];
+
+
+export const SosClosedResponseCode = {
+  SOS_CLOSED: 'SOS_CLOSED',
+} as const;
+
+export interface SosClosedResponse {
+  error: string;
+  code: SosClosedResponseCode;
+  sos: DriverSos;
+}
+
+export interface AdminSosLocation {
+  lat: number;
+  lon: number;
+  capturedAt: string | null;
+  ageSeconds: number | null;
+  /** Older than 2 minutes (or of unknown age). */
+  stale: boolean;
+}
+
+export type AdminSosDriver = {
+  id: string;
+  name: string | null;
+  phone: string | null;
+  municipality: string | null;
+};
+
+export type AdminSosTrip = {
+  id: number;
+  status: string | null;
+} | null;
+
+export type AdminSosRun = {
+  id: number;
+  unitLabel: string | null;
+  status: string | null;
+} | null;
+
+export type AdminSosAcknowledgedBy = {
+  id: string;
+  name: string | null;
+} | null;
+
+export interface AdminSos {
+  id: number;
+  status: SosStatus;
+  createdAt: string;
+  note: string | null;
+  driver: AdminSosDriver;
+  plate: string | null;
+  trip: AdminSosTrip;
+  run: AdminSosRun;
+  latestLocation: AdminSosLocation | null;
+  acknowledgedBy: AdminSosAcknowledgedBy;
+  acknowledgedAt: string | null;
+  resolvedAt: string | null;
+  cancelledByReporter: boolean;
+}
+
+export interface AdminSosListResponse {
+  items: AdminSos[];
+  serverTime: string;
+}
+
+export interface AdminSosResponse {
+  sos: AdminSos;
+  idempotentReplay?: boolean;
+}
+
+export type AdminSosConflictResponseCode = typeof AdminSosConflictResponseCode[keyof typeof AdminSosConflictResponseCode];
+
+
+export const AdminSosConflictResponseCode = {
+  SOS_CLOSED: 'SOS_CLOSED',
+  SOS_ALREADY_ACKNOWLEDGED: 'SOS_ALREADY_ACKNOWLEDGED',
+} as const;
+
+export interface AdminSosConflictResponse {
+  error: string;
+  code: AdminSosConflictResponseCode;
+  sos: AdminSos;
+}
+
+export interface SosTrailPoint {
+  capturedAt: string;
+  lat: number;
+  lon: number;
+  accuracyM: number | null;
+}
+
+export interface SosTrailResponse {
+  incidentId: number;
+  points: SosTrailPoint[];
 }
 
 export interface IncidentResponse {
@@ -3710,6 +3968,10 @@ export const ListFeedbackStatus = {
 } as const;
 
 export type ListIncidentsParams = {
+/**
+ * Only incidents of this type (Part 17 adds `sos`). An unknown type is 400.
+ */
+type?: IncidentType;
 limit?: number;
 offset?: number;
 };

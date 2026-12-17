@@ -691,11 +691,13 @@ router.patch(
  * Part 14 audit of a municipal admin's driver views. Provincial admins are not
  * audited here (unchanged behaviour). The list is polled by the dashboard, so
  * a list view is written at most once per 10 minutes per admin and list;
- * every detail open is written. Also used by the shift-check list (Part 15).
+ * every detail open is written. Also used by the shift-check list (Part 15)
+ * and the SOS views (Part 17: list `sos`, polled every 10 s, so the detail
+ * and trail views are throttled with it).
  */
 export async function auditMunicipalView(
   req: ScopedRequest,
-  view: { kind: "list"; list: "applications" | "live" | "shift_checks" } | { kind: "detail"; driverId: string },
+  view: { kind: "list"; list: "applications" | "live" | "shift_checks" | "sos" } | { kind: "detail"; driverId: string },
 ): Promise<void> {
   const scope = req.adminScope;
   if (scope.kind !== "municipality") return;

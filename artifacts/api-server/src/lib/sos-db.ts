@@ -1,0 +1,591 @@
+import { and, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import {
+  auditLogsTable,
+  db,
+  driverProfilesTable,
+  fixedLoopRunsTable,
+  incidentLocationUpdatesTable,
+  incidentReportsTable,
+  loopVehiclesTable,
+  tripsTable,
+  usersTable,
+  type IncidentReport,
+} from "@workspace/db";
+import { withDriverLock, type Transaction } from "./driver-lock";
+import { canActOnDriver, driverScopeCondition, scopeForAudit, type AdminScope } from "./admin-scope";
+import { correctCapture } from "./clock-skew";
+import { LIVE_POSITION_MAX_AGE_MS } from "./freshness";
+import { logger } from "./logger";
+import { sendPushToUser } from "./push";
+import { DRIVER_ACTIVE } from "./trip-status";
+import { RUN_ACTIVE } from "./run-status";
+import {
+  SOS_OPEN,
+  applySosLocation,
+  canRaiseSos,
+  clampCapture,
+  isSosOpen,
+  shouldWriteLocationAudit,
+  sosCreateOutcome,
+  sosPushMessage,
+  sosPushRecipients,
+  sosTransition,
+  trailPointDecision,
+} from "./sos";
+
+/**
+ * Part 17 driver SOS: database work (rules in lib/sos.ts, routes in
+ * routes/sos.ts). Every state change is one conditional UPDATE under a row
+ * lock (rule 1); pushes go out after commit, only from the request that
+ * inserted the SOS (rule 22). Nothing here touches a trip, run or walk-up
+ * (rule 13): an SOS during work leaves that work exactly as it was.
+ */
+
+export type SosRow = IncidentReport;
+type Point = { lat: number; lon: number; accuracyM?: number | null; capturedAt: Date };
+
+const isSos = eq(incidentReportsTable.type, "sos");
+const openStatus = inArray(incidentReportsTable.status, [...SOS_OPEN]);
+
+/** The SOS as the driver apps see it. */
+export function driverSosView(row: SosRow) {
+  return {
+    id: row.id,
+    status: row.status,
+    createdAt: row.createdAt.toISOString(),
+    acknowledged: row.acknowledgedAt != null,
+    acknowledgedAt: row.acknowledgedAt?.toISOString() ?? null,
+    resolvedAt: row.resolvedAt?.toISOString() ?? null,
+    cancelledByReporter: row.cancelledByReporter,
+    tripId: row.tripId,
+    fixedLoopRunId: row.fixedLoopRunId,
+    lat: row.lat,
+    lon: row.lon,
+    lastLocationAt: row.lastLocationAt?.toISOString() ?? null,
+  };
+}
+export type DriverSosView = ReturnType<typeof driverSosView>;
+
+/** Skew-corrected (C5) and clamped (rule 9) capture time of a posted point. */
+export function serverCaptureTime(capturedAt: string | undefined, sentAt: string | undefined, now: Date): Date {
+  if (!capturedAt) return now;
+  const corrected = correctCapture(new Date(capturedAt), sentAt ? new Date(sentAt) : null, now);
+  if (corrected.corrected) logger.info({ skewMs: corrected.skewMs }, "SOS location: corrected device clock skew");
+  return clampCapture(corrected.capturedAt, now);
+}
+
+/**
+ * Appends a point to an open SOS: into the trail when the sampling rules
+ * allow it (lib/sos.ts), and into the incident's latest position when it is
+ * newer (A9). Writes the throttled `sos.location` audit row. The caller
+ * holds the incident row lock, so the throttle and spacing reads are exact.
+ */
+async function appendSosPoint(trx: Transaction, sos: SosRow, point: Point, actorId: string) {
+  const { rows: [near] } = await trx.execute<{ count: number; gap_ms: number | null }>(sql`
+    select count(*)::int as count,
+           min(abs(extract(epoch from (captured_at - ${point.capturedAt.toISOString()}::timestamptz))) * 1000)::float8 as gap_ms
+      from incident_location_updates where incident_id = ${sos.id}`);
+  const decision = trailPointDecision({ nearestGapMs: near?.gap_ms ?? null, count: near?.count ?? 0 });
+  let stored = false;
+  if (decision === "store") {
+    const inserted = await trx
+      .insert(incidentLocationUpdatesTable)
+      .values({
+        incidentId: sos.id,
+        capturedAt: point.capturedAt,
+        position: { x: point.lon, y: point.lat },
+        accuracyM: point.accuracyM ?? null,
+      })
+      .onConflictDoNothing()
+      .returning({ id: incidentLocationUpdatesTable.id });
+    stored = inserted.length > 0;
+  }
+
+  let current = sos;
+  if (applySosLocation(sos, point).moved) {
+    // Conditional on the stored capture time (A9): never moves backwards.
+    const [moved] = await trx
+      .update(incidentReportsTable)
+      .set({ lat: point.lat, lon: point.lon, lastLocationAt: point.capturedAt })
+      .where(
+        and(
+          eq(incidentReportsTable.id, sos.id),
+          sql`(${incidentReportsTable.lastLocationAt} is null or ${incidentReportsTable.lastLocationAt} < ${point.capturedAt.toISOString()}::timestamptz)`,
+        ),
+      )
+      .returning();
+    if (moved) current = moved;
+  }
+
+  const { rows: [last] } = await trx.execute<{ last: string | null; now: string }>(sql`
+    select max(created_at)::text as last, now()::text as now from audit_logs
+     where actor_user_id = ${actorId} and action = 'sos.location' and metadata->>'incidentId' = ${String(sos.id)}`);
+  if (shouldWriteLocationAudit(last?.last ? new Date(last.last) : null, new Date(last!.now))) {
+    await trx.insert(auditLogsTable).values({
+      actorUserId: actorId,
+      targetUserId: sos.reporterId,
+      action: "sos.location",
+      metadata: { incidentId: sos.id, stored, trail: decision },
+    });
+  }
+  return { sos: current, stored, trail: decision };
+}
+
+type DriverContext = { id: string; role: string };
+
+export type RaiseResult =
+  | { kind: "forbidden" }
+  | { kind: "created"; sos: SosRow; notify: { driverName: string | null; plate: string | null; municipality: string | null } }
+  | { kind: "reused" | "replay"; sos: SosRow };
+
+/**
+ * POST /drivers/me/sos (A8). Under the driver lock (rule 4): a replay of the
+ * same sosRequestId returns that SOS; an open SOS (any age) is reused and
+ * gets the posted point; otherwise a new SOS is inserted with
+ * `ON CONFLICT DO NOTHING` against the one-open-SOS and request-id indexes.
+ */
+export async function raiseSos(
+  driver: DriverContext,
+  body: { sosRequestId?: string; lat?: number; lon?: number; accuracyM?: number; capturedAt?: string; sentAt?: string; note?: string },
+  ctx: { app: string | null; now?: Date },
+): Promise<RaiseResult> {
+  const now = ctx.now ?? new Date();
+  const requestId = body.sosRequestId ?? null;
+  return db.transaction(async (trx) => {
+    await withDriverLock(trx, driver.id);
+    const [profile] = await trx
+      .select({
+        approvalStatus: driverProfilesTable.approvalStatus,
+        plateNumber: driverProfilesTable.plateNumber,
+        currentLat: driverProfilesTable.currentLat,
+        currentLon: driverProfilesTable.currentLon,
+        lastLocationAt: driverProfilesTable.lastLocationAt,
+        municipality: driverProfilesTable.municipality,
+        fullName: usersTable.fullName,
+      })
+      .from(driverProfilesTable)
+      .innerJoin(usersTable, eq(usersTable.id, driverProfilesTable.userId))
+      .where(eq(driverProfilesTable.userId, driver.id));
+    if (!canRaiseSos(driver, profile ?? null)) return { kind: "forbidden" as const };
+
+    const posted: Point | null =
+      body.lat !== undefined && body.lon !== undefined
+        ? { lat: body.lat, lon: body.lon, accuracyM: body.accuracyM ?? null, capturedAt: serverCaptureTime(body.capturedAt, body.sentAt, now) }
+        : null;
+
+    // Every SOS of this driver that could decide the outcome, locked at once.
+    const candidates = await trx
+      .select()
+      .from(incidentReportsTable)
+      .where(
+        and(
+          eq(incidentReportsTable.reporterId, driver.id),
+          isSos,
+          or(openStatus, requestId ? eq(incidentReportsTable.clientRequestId, requestId) : sql`false`),
+        ),
+      )
+      .for("update");
+    const byRequest = requestId ? candidates.find((c) => c.clientRequestId === requestId) ?? null : null;
+    const open = candidates.find((c) => isSosOpen(c.status)) ?? null;
+    const [latest] = requestId
+      ? [null]
+      : await trx
+          .select()
+          .from(incidentReportsTable)
+          .where(and(eq(incidentReportsTable.reporterId, driver.id), isSos))
+          .orderBy(desc(incidentReportsTable.createdAt))
+          .limit(1);
+
+    const outcome = sosCreateOutcome({ sameRequestIdSeen: byRequest != null, openSos: open, latestSos: latest ?? null, hasRequestId: requestId != null, now });
+    if (outcome !== "create") {
+      const target = outcome === "replay" ? byRequest! : (open ?? latest!);
+      // A late retry adds its point only while the SOS is still open.
+      const sos = posted && isSosOpen(target.status) ? (await appendSosPoint(trx, target, posted, driver.id)).sos : target;
+      return { kind: outcome === "replay" ? ("replay" as const) : ("reused" as const), sos };
+    }
+
+    const [trip] = await trx
+      .select({ id: tripsTable.id })
+      .from(tripsTable)
+      .where(and(eq(tripsTable.driverId, driver.id), inArray(tripsTable.status, [...DRIVER_ACTIVE])))
+      .limit(1);
+    const [run] = await trx
+      .select({ id: fixedLoopRunsTable.id, unitLabel: fixedLoopRunsTable.unitLabel })
+      .from(fixedLoopRunsTable)
+      .innerJoin(loopVehiclesTable, eq(loopVehiclesTable.id, fixedLoopRunsTable.vehicleId))
+      .where(and(eq(loopVehiclesTable.driverId, driver.id), inArray(fixedLoopRunsTable.status, [...RUN_ACTIVE])))
+      .limit(1);
+
+    // Part 17: no position sent -> the driver's last known one; none -> null.
+    const fromProfile =
+      !posted && profile!.currentLat != null && profile!.currentLon != null
+        ? { lat: profile!.currentLat, lon: profile!.currentLon, capturedAt: profile!.lastLocationAt ?? now }
+        : null;
+    const start = posted ?? fromProfile;
+    const plate = profile!.plateNumber?.trim() || run?.unitLabel || null;
+
+    const [created] = await trx
+      .insert(incidentReportsTable)
+      .values({
+        reporterId: driver.id,
+        type: "sos",
+        severity: "critical",
+        status: "open",
+        lat: start?.lat ?? null,
+        lon: start?.lon ?? null,
+        lastLocationAt: start?.capturedAt ?? null,
+        description: body.note?.trim() || null,
+        tripId: trip?.id ?? null,
+        fixedLoopRunId: run?.id ?? null,
+        vehiclePlate: plate,
+        clientRequestId: requestId,
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (!created) {
+      // Another request won the one-open-SOS index (rule 3). Unreachable
+      // under the driver lock, kept as the invariant's fallback.
+      const [winner] = await trx
+        .select()
+        .from(incidentReportsTable)
+        .where(and(eq(incidentReportsTable.reporterId, driver.id), isSos, or(openStatus, requestId ? eq(incidentReportsTable.clientRequestId, requestId) : sql`false`)))
+        .limit(1);
+      return { kind: "reused" as const, sos: winner! };
+    }
+    if (start) {
+      await trx
+        .insert(incidentLocationUpdatesTable)
+        .values({
+          incidentId: created.id,
+          capturedAt: start.capturedAt,
+          position: { x: start.lon, y: start.lat },
+          accuracyM: posted?.accuracyM ?? null,
+        })
+        .onConflictDoNothing();
+    }
+    await trx.insert(auditLogsTable).values({
+      actorUserId: driver.id,
+      targetUserId: driver.id,
+      action: "sos.raised",
+      metadata: {
+        incidentId: created.id,
+        tripId: created.tripId,
+        fixedLoopRunId: created.fixedLoopRunId,
+        location: posted ? "sent" : fromProfile ? "profile" : "none",
+        app: ctx.app,
+      },
+    });
+    return {
+      kind: "created" as const,
+      sos: created,
+      notify: { driverName: profile!.fullName, plate, municipality: profile!.municipality },
+    };
+  });
+}
+
+/**
+ * Part 17 push to staff, after the SOS committed (rule 22), only from the
+ * request that created it. Every admin and superadmin plus the municipal
+ * admins of the driver's town. Never throws: a push failure never fails the
+ * SOS.
+ */
+export async function notifyStaffOfSos(
+  sosId: number,
+  notify: { driverName: string | null; plate: string | null; municipality: string | null },
+): Promise<void> {
+  try {
+    const staff = await db
+      .select({ id: usersTable.id, role: usersTable.role, municipality: usersTable.municipality })
+      .from(usersTable)
+      .where(and(inArray(usersTable.role, ["admin", "superadmin", "municipal_admin"]), eq(usersTable.isActive, true)));
+    const message = sosPushMessage({ driverName: notify.driverName, plate: notify.plate, incidentId: sosId });
+    await Promise.allSettled(sosPushRecipients(staff, notify.municipality).map((id) => sendPushToUser(id, message)));
+  } catch (err) {
+    logger.warn({ err, sosId }, "SOS push to staff failed (non-fatal)");
+  }
+}
+
+/**
+ * Locks the SOS rows a driver call may act on: the one named by `id` (if it
+ * is the driver's) and the driver's open SOS. A8: a call with a stale id
+ * (an SOS that is no longer open) is applied to the current open SOS.
+ */
+async function lockDriverTarget(trx: Transaction, driverId: string, id: number) {
+  // Lock order (as raise and account deletion): driver lock, then the
+  // incident rows, then (via the audit FKs) the users row. Deletion holds the
+  // users row FOR UPDATE while it closes the SOS, so taking the incident
+  // first here could deadlock with it.
+  await withDriverLock(trx, driverId);
+  const rows = await trx
+    .select()
+    .from(incidentReportsTable)
+    .where(and(eq(incidentReportsTable.reporterId, driverId), isSos, or(eq(incidentReportsTable.id, id), openStatus)))
+    .for("update");
+  const named = rows.find((r) => r.id === id) ?? null;
+  const open = rows.find((r) => isSosOpen(r.status)) ?? null;
+  if (named && isSosOpen(named.status)) return { target: named, named };
+  return { target: open ?? named, named };
+}
+
+export type DriverActionResult =
+  | { kind: "not_found" }
+  | { kind: "closed"; sos: SosRow }
+  | { kind: "ok"; sos: SosRow; stored?: boolean; replay?: boolean };
+
+/** POST /drivers/me/sos/:id/location (A9): only while open or reviewing. */
+export async function recordSosLocation(
+  driverId: string,
+  id: number,
+  body: { lat: number; lon: number; accuracyM?: number; capturedAt: string; sentAt?: string },
+  now = new Date(),
+): Promise<DriverActionResult> {
+  return db.transaction(async (trx) => {
+    const { target } = await lockDriverTarget(trx, driverId, id);
+    if (!target) return { kind: "not_found" as const };
+    if (sosTransition(target, "location", { sameActor: true }) !== "apply") return { kind: "closed" as const, sos: target };
+    const point = {
+      lat: body.lat,
+      lon: body.lon,
+      accuracyM: body.accuracyM ?? null,
+      capturedAt: serverCaptureTime(body.capturedAt, body.sentAt, now),
+    };
+    const result = await appendSosPoint(trx, target, point, driverId);
+    return { kind: "ok" as const, sos: result.sos, stored: result.stored };
+  });
+}
+
+/** POST /drivers/me/sos/:id/cancel: "I'm safe". Resolved with cancelled_by_reporter. */
+export async function cancelSos(driverId: string, id: number, note: string | undefined): Promise<DriverActionResult> {
+  return db.transaction(async (trx) => {
+    const { target } = await lockDriverTarget(trx, driverId, id);
+    if (!target) return { kind: "not_found" as const };
+    const transition = sosTransition(target, "cancel", { sameActor: true });
+    if (transition === "replay") return { kind: "ok" as const, sos: target, replay: true };
+    if (transition !== "apply") return { kind: "closed" as const, sos: target };
+    const cleanNote = note?.trim() || null;
+    const [updated] = await trx
+      .update(incidentReportsTable)
+      .set({
+        status: "resolved",
+        cancelledByReporter: true,
+        resolvedAt: sql`now()`,
+        resolvedBy: driverId,
+        ...(cleanNote
+          ? { description: sql`concat_ws(E'\n', ${incidentReportsTable.description}, ${`Driver cancelled: ${cleanNote}`}::text)` }
+          : {}),
+      })
+      .where(and(eq(incidentReportsTable.id, target.id), openStatus))
+      .returning();
+    await trx.insert(auditLogsTable).values({
+      actorUserId: driverId,
+      targetUserId: driverId,
+      action: "sos.cancelled",
+      metadata: { incidentId: target.id, note: cleanNote },
+    });
+    return { kind: "ok" as const, sos: updated! };
+  });
+}
+
+/** GET /drivers/me/sos/active: the driver's open SOS, or null once resolved. */
+export async function activeDriverSos(driverId: string): Promise<SosRow | null> {
+  const [row] = await db
+    .select()
+    .from(incidentReportsTable)
+    .where(and(eq(incidentReportsTable.reporterId, driverId), isSos, openStatus))
+    .limit(1);
+  return row ?? null;
+}
+
+// --- Admin -------------------------------------------------------------------------
+
+const acknowledger = alias(usersTable, "sos_acknowledger");
+
+const adminColumns = {
+  sos: incidentReportsTable,
+  driverName: usersTable.fullName,
+  driverPhone: usersTable.phone,
+  municipality: driverProfilesTable.municipality,
+  acknowledgedByName: acknowledger.fullName,
+  tripStatus: tripsTable.status,
+  runStatus: fixedLoopRunsTable.status,
+  runUnitLabel: fixedLoopRunsTable.unitLabel,
+};
+
+type AdminRow = {
+  sos: SosRow;
+  driverName: string | null;
+  driverPhone: string | null;
+  municipality: string | null;
+  acknowledgedByName: string | null;
+  tripStatus: string | null;
+  runStatus: string | null;
+  runUnitLabel: string | null;
+};
+
+/**
+ * The SOS as the dashboard sees it: explicit fields only (no password hash,
+ * no email). A municipal admin gets positions too: Part 17 scopes the SOS
+ * endpoints to their own town's drivers, and responding needs the location.
+ */
+export function adminSosView(row: AdminRow, now: Date) {
+  const s = row.sos;
+  const ageMs = s.lastLocationAt ? Math.max(0, now.getTime() - s.lastLocationAt.getTime()) : null;
+  return {
+    id: s.id,
+    status: s.status,
+    createdAt: s.createdAt.toISOString(),
+    note: s.description,
+    driver: { id: s.reporterId, name: row.driverName, phone: row.driverPhone, municipality: row.municipality },
+    plate: s.vehiclePlate,
+    trip: s.tripId != null ? { id: s.tripId, status: row.tripStatus } : null,
+    run: s.fixedLoopRunId != null ? { id: s.fixedLoopRunId, unitLabel: row.runUnitLabel, status: row.runStatus } : null,
+    latestLocation:
+      s.lat != null && s.lon != null
+        ? {
+            lat: s.lat,
+            lon: s.lon,
+            capturedAt: s.lastLocationAt?.toISOString() ?? null,
+            ageSeconds: ageMs != null ? Math.round(ageMs / 1000) : null,
+            stale: ageMs == null || ageMs > LIVE_POSITION_MAX_AGE_MS,
+          }
+        : null,
+    acknowledgedBy: s.acknowledgedBy ? { id: s.acknowledgedBy, name: row.acknowledgedByName } : null,
+    acknowledgedAt: s.acknowledgedAt?.toISOString() ?? null,
+    resolvedAt: s.resolvedAt?.toISOString() ?? null,
+    cancelledByReporter: s.cancelledByReporter,
+  };
+}
+export type AdminSosView = ReturnType<typeof adminSosView>;
+
+function adminQuery(scope: AdminScope, where: SQL | undefined) {
+  return db
+    .select(adminColumns)
+    .from(incidentReportsTable)
+    .innerJoin(usersTable, eq(usersTable.id, incidentReportsTable.reporterId))
+    .leftJoin(driverProfilesTable, eq(driverProfilesTable.userId, incidentReportsTable.reporterId))
+    .leftJoin(acknowledger, eq(acknowledger.id, incidentReportsTable.acknowledgedBy))
+    .leftJoin(tripsTable, eq(tripsTable.id, incidentReportsTable.tripId))
+    .leftJoin(fixedLoopRunsTable, eq(fixedLoopRunsTable.id, incidentReportsTable.fixedLoopRunId))
+    .where(and(isSos, where, driverScopeCondition(scope, driverProfilesTable.municipality)));
+}
+
+/** GET /admin/sos/active: open and reviewing, newest first, in scope. */
+export async function adminActiveSos(scope: AdminScope, now = new Date()): Promise<AdminSosView[]> {
+  const rows = await adminQuery(scope, openStatus).orderBy(desc(incidentReportsTable.createdAt)).limit(200);
+  return rows.map((r) => adminSosView(r, now));
+}
+
+/** GET /admin/sos/:id: one SOS in any status; null when missing or out of scope. */
+export async function adminSosById(scope: AdminScope, id: number, now = new Date()): Promise<AdminSosView | null> {
+  const [row] = await adminQuery(scope, eq(incidentReportsTable.id, id));
+  return row ? adminSosView(row, now) : null;
+}
+
+/** GET /admin/sos/:id/trail: the points by capture time; null when out of scope. */
+export async function adminSosTrail(scope: AdminScope, id: number) {
+  const visible = await adminSosById(scope, id);
+  if (!visible) return null;
+  const points = await db
+    .select({
+      capturedAt: incidentLocationUpdatesTable.capturedAt,
+      position: incidentLocationUpdatesTable.position,
+      accuracyM: incidentLocationUpdatesTable.accuracyM,
+    })
+    .from(incidentLocationUpdatesTable)
+    .where(eq(incidentLocationUpdatesTable.incidentId, id))
+    .orderBy(incidentLocationUpdatesTable.capturedAt);
+  return {
+    incidentId: id,
+    points: points.map((p) => ({
+      capturedAt: p.capturedAt.toISOString(),
+      lat: p.position.y,
+      lon: p.position.x,
+      accuracyM: p.accuracyM,
+    })),
+  };
+}
+
+export type AdminActionResult =
+  | { kind: "not_found" }
+  | { kind: "closed"; sos: SosRow }
+  | { kind: "conflict"; sos: SosRow }
+  | { kind: "ok"; sos: SosRow; replay: boolean };
+
+/**
+ * Acknowledge (open -> reviewing) and resolve (open | reviewing -> resolved)
+ * by an admin. The incident row is locked and the scope checked inside the
+ * transaction (rule 21); out of scope is 404. One conditional UPDATE each
+ * (A9). `via` names the route for the audit row.
+ */
+export async function adminSosAction(
+  trx: Transaction,
+  input: { scope: AdminScope; actorId: string; id: number; action: "acknowledge" | "resolve"; via: "sos" | "incident_patch" },
+): Promise<AdminActionResult> {
+  // Driver lock first, then the incident (the order of raise and account
+  // deletion; see lockDriverTarget). reporter_id never changes, so the
+  // unlocked read that finds it is safe.
+  const [peek] = await trx
+    .select({ reporterId: incidentReportsTable.reporterId })
+    .from(incidentReportsTable)
+    .where(and(eq(incidentReportsTable.id, input.id), isSos));
+  if (!peek) return { kind: "not_found" };
+  await withDriverLock(trx, peek.reporterId);
+  const [row] = await trx
+    .select({ sos: incidentReportsTable, municipality: driverProfilesTable.municipality })
+    .from(incidentReportsTable)
+    .leftJoin(driverProfilesTable, eq(driverProfilesTable.userId, incidentReportsTable.reporterId))
+    .where(and(eq(incidentReportsTable.id, input.id), isSos))
+    .for("update", { of: incidentReportsTable });
+  if (!row || !canActOnDriver(input.scope, row.municipality)) return { kind: "not_found" };
+  const transition = sosTransition(row.sos, input.action, { sameActor: row.sos.acknowledgedBy === input.actorId });
+  if (transition === "replay") return { kind: "ok", sos: row.sos, replay: true };
+  if (transition === "closed") return { kind: "closed", sos: row.sos };
+  if (transition === "conflict") return { kind: "conflict", sos: row.sos };
+
+  const [updated] =
+    input.action === "acknowledge"
+      ? await trx
+          .update(incidentReportsTable)
+          .set({ status: "reviewing", acknowledgedBy: input.actorId, acknowledgedAt: sql`now()` })
+          .where(and(eq(incidentReportsTable.id, input.id), eq(incidentReportsTable.status, "open")))
+          .returning()
+      : await trx
+          .update(incidentReportsTable)
+          .set({ status: "resolved", resolvedAt: sql`now()`, resolvedBy: input.actorId })
+          .where(and(eq(incidentReportsTable.id, input.id), openStatus))
+          .returning();
+  await trx.insert(auditLogsTable).values({
+    actorUserId: input.actorId,
+    targetUserId: row.sos.reporterId,
+    action: input.action === "acknowledge" ? "sos.acknowledged" : "sos.resolved",
+    metadata: { incidentId: input.id, previousStatus: row.sos.status, scope: scopeForAudit(input.scope), via: input.via },
+  });
+  return { kind: "ok", sos: updated!, replay: false };
+}
+
+/**
+ * Account deletion (C17, rule 23): the user's open SOS is closed as
+ * "resolved (account deleted)" by the admin completing the deletion. The
+ * incident and its trail stay as safety evidence, like every other incident
+ * report of the user (they count as retained history, which needs a
+ * documented retention reason). Called inside the deletion transaction,
+ * after the users row lock, so a concurrent location post (which locks the
+ * incident) either commits first or finds the SOS resolved.
+ */
+export async function closeSosForDeletedAccount(tx: Transaction, userId: string, actorId: string): Promise<number[]> {
+  const closed = await tx
+    .update(incidentReportsTable)
+    .set({ status: "resolved", resolvedAt: sql`now()`, resolvedBy: actorId })
+    .where(and(eq(incidentReportsTable.reporterId, userId), isSos, openStatus))
+    .returning({ id: incidentReportsTable.id });
+  for (const { id } of closed) {
+    await tx.insert(auditLogsTable).values({
+      actorUserId: actorId,
+      targetUserId: userId,
+      action: "sos.resolved",
+      metadata: { incidentId: id, reason: "account_deleted" },
+    });
+  }
+  return closed.map((c) => c.id);
+}

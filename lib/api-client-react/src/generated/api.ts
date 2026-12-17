@@ -22,8 +22,12 @@ import type {
 import type {
   AccountDeletionListResponse,
   AccountDeletionResponse,
+  ActiveDriverSosResponse,
   AdminDriverDetailResponse,
   AdminShiftChecksResponse,
+  AdminSosConflictResponse,
+  AdminSosListResponse,
+  AdminSosResponse,
   AdminTerminal,
   AdminTripChatTranscript,
   AnalyticsSummaryResponse,
@@ -34,6 +38,7 @@ import type {
   AvailabilityBody,
   BadRequestResponse,
   CancelFixedLoopReservationBody,
+  CancelSosBody,
   CancelTripBody,
   CancelTripError,
   CancelTripResponse,
@@ -74,6 +79,7 @@ import type {
   DriverQueueResponse,
   DriverServiceClassBody,
   DriverServiceClassResponse,
+  DriverSosResponse,
   DriverTerminal,
   DrivingRouteResponse,
   EarningsResponse,
@@ -118,6 +124,7 @@ import type {
   GisTrackCollection,
   HealthStatus,
   IncidentResponse,
+  IncidentSosConflictResponse,
   IngestGpsLocation202,
   InternalRunbooksResponse,
   LeaveTerminalQueueResponse,
@@ -171,6 +178,8 @@ import type {
   ProvisionGpsDevice201,
   ProvisionGpsDeviceBody,
   PublicTerminal,
+  RaiseSosBody,
+  RaiseSosResponse,
   RateTripBody,
   RecordConsentBody,
   RecordFixedLoopWalkInBody,
@@ -192,6 +201,11 @@ import type {
   ShiftCheckRequiredResponse,
   ShiftCheckResponse,
   ShiftCheckStatusResponse,
+  SosClosedResponse,
+  SosErrorResponse,
+  SosLocationBody,
+  SosLocationResponse,
+  SosTrailResponse,
   StartFixedLoopPickupSharing201,
   StartTripBody,
   StartWalkUpTripBody,
@@ -2407,6 +2421,602 @@ export function useListAdminShiftChecks<TData = Awaited<ReturnType<typeof listAd
 
 
 
+
+export const getRaiseSosUrl = () => {
+
+
+
+
+  return `/api/drivers/me/sos`
+}
+
+/**
+ * Never blocked by the app variant, shift, pre-shift check, consent, municipality or location gates. Make `sosRequestId` (a UUID) when the hold completes, persist it, and resend it on every retry. Outcomes: 201 `created` (the office is pushed); 200 `replay` (this sosRequestId was already accepted; that SOS is returned whatever its status); 200 `reused` (the driver already has an open or reviewing SOS, at any age, which is returned and gets the posted point). Without `sosRequestId`, a resolved SOS created in the last 10 minutes is returned instead of raising a new one. Missing coordinates come from the driver's last known position, or stay null. The SOS is linked to the driver's active trip or e-jeep run and never changes it. Send `sentAt` (device time at send) with `capturedAt` so the server can correct clock skew.
+ * @summary Raise an SOS (driver or driver_applicant, both apps)
+ */
+export const raiseSos = async (raiseSosBody?: RaiseSosBody, options?: RequestInit): Promise<RaiseSosResponse> => {
+
+  return customFetch<RaiseSosResponse>(getRaiseSosUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(raiseSosBody)
+  }
+);}
+
+
+
+
+export const getRaiseSosMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | SosErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof raiseSos>>, TError,{data?: BodyType<RaiseSosBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof raiseSos>>, TError,{data?: BodyType<RaiseSosBody>}, TContext> => {
+
+const mutationKey = ['raiseSos'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof raiseSos>>, {data?: BodyType<RaiseSosBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  raiseSos(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RaiseSosMutationResult = NonNullable<Awaited<ReturnType<typeof raiseSos>>>
+    export type RaiseSosMutationBody = BodyType<RaiseSosBody> | undefined
+    export type RaiseSosMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | SosErrorResponse>
+
+    /**
+ * @summary Raise an SOS (driver or driver_applicant, both apps)
+ */
+export const useRaiseSos = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | SosErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof raiseSos>>, TError,{data?: BodyType<RaiseSosBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof raiseSos>>,
+        TError,
+        {data?: BodyType<RaiseSosBody>},
+        TContext
+      > => {
+      return useMutation(getRaiseSosMutationOptions(options));
+    }
+
+export const getGetMyActiveSosUrl = () => {
+
+
+
+
+  return `/api/drivers/me/sos/active`
+}
+
+/**
+ * Poll every 30 s while an SOS is shown; `sos` null means the office resolved it (or the driver cancelled).
+ * @summary The driver's open or reviewing SOS, or null once it is resolved
+ */
+export const getMyActiveSos = async ( options?: RequestInit): Promise<ActiveDriverSosResponse> => {
+
+  return customFetch<ActiveDriverSosResponse>(getGetMyActiveSosUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyActiveSosQueryKey = () => {
+    return [
+    `/api/drivers/me/sos/active`
+    ] as const;
+    }
+
+
+export const getGetMyActiveSosQueryOptions = <TData = Awaited<ReturnType<typeof getMyActiveSos>>, TError = ErrorType<UnauthorizedResponse | void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyActiveSos>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyActiveSosQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyActiveSos>>> = ({ signal }) => getMyActiveSos({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyActiveSos>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMyActiveSosQueryResult = NonNullable<Awaited<ReturnType<typeof getMyActiveSos>>>
+export type GetMyActiveSosQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary The driver's open or reviewing SOS, or null once it is resolved
+ */
+
+export function useGetMyActiveSos<TData = Awaited<ReturnType<typeof getMyActiveSos>>, TError = ErrorType<UnauthorizedResponse | void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyActiveSos>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMyActiveSosQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getPostSosLocationUrl = (id: number,) => {
+
+
+
+
+  return `/api/drivers/me/sos/${id}/location`
+}
+
+/**
+ * Only while the SOS is open or reviewing; otherwise 409 SOS_CLOSED, and the app stops sending (also on 404). An id that is no longer open is applied to the driver's current open SOS. The point joins the trail when it is at least 10 s (by capture time) from every stored point (`stored`), and moves the latest position only when it is newer than it. A retried point is a no-op. At most 120 posts a minute (429).
+ * @summary Append a live-location point to the driver's open SOS
+ */
+export const postSosLocation = async (id: number,
+    sosLocationBody: SosLocationBody, options?: RequestInit): Promise<SosLocationResponse> => {
+
+  return customFetch<SosLocationResponse>(getPostSosLocationUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(sosLocationBody)
+  }
+);}
+
+
+
+
+export const getPostSosLocationMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | SosErrorResponse | SosClosedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postSosLocation>>, TError,{id: number;data: BodyType<SosLocationBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof postSosLocation>>, TError,{id: number;data: BodyType<SosLocationBody>}, TContext> => {
+
+const mutationKey = ['postSosLocation'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof postSosLocation>>, {id: number;data: BodyType<SosLocationBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  postSosLocation(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PostSosLocationMutationResult = NonNullable<Awaited<ReturnType<typeof postSosLocation>>>
+    export type PostSosLocationMutationBody = BodyType<SosLocationBody>
+    export type PostSosLocationMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | SosErrorResponse | SosClosedResponse | void>
+
+    /**
+ * @summary Append a live-location point to the driver's open SOS
+ */
+export const usePostSosLocation = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | SosErrorResponse | SosClosedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postSosLocation>>, TError,{id: number;data: BodyType<SosLocationBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof postSosLocation>>,
+        TError,
+        {id: number;data: BodyType<SosLocationBody>},
+        TContext
+      > => {
+      return useMutation(getPostSosLocationMutationOptions(options));
+    }
+
+export const getCancelMySosUrl = (id: number,) => {
+
+
+
+
+  return `/api/drivers/me/sos/${id}/cancel`
+}
+
+/**
+ * Resolves the SOS with `cancelledByReporter` true. A repeat returns 200 with `idempotentReplay`. 409 SOS_CLOSED when the office already resolved it. An id that is no longer open is applied to the current open SOS.
+ * @summary "I'm safe": the driver cancels their SOS
+ */
+export const cancelMySos = async (id: number,
+    cancelSosBody?: CancelSosBody, options?: RequestInit): Promise<DriverSosResponse> => {
+
+  return customFetch<DriverSosResponse>(getCancelMySosUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(cancelSosBody)
+  }
+);}
+
+
+
+
+export const getCancelMySosMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | SosErrorResponse | SosClosedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelMySos>>, TError,{id: number;data?: BodyType<CancelSosBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelMySos>>, TError,{id: number;data?: BodyType<CancelSosBody>}, TContext> => {
+
+const mutationKey = ['cancelMySos'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelMySos>>, {id: number;data?: BodyType<CancelSosBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  cancelMySos(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelMySosMutationResult = NonNullable<Awaited<ReturnType<typeof cancelMySos>>>
+    export type CancelMySosMutationBody = BodyType<CancelSosBody> | undefined
+    export type CancelMySosMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | SosErrorResponse | SosClosedResponse>
+
+    /**
+ * @summary "I'm safe": the driver cancels their SOS
+ */
+export const useCancelMySos = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | SosErrorResponse | SosClosedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelMySos>>, TError,{id: number;data?: BodyType<CancelSosBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof cancelMySos>>,
+        TError,
+        {id: number;data?: BodyType<CancelSosBody>},
+        TContext
+      > => {
+      return useMutation(getCancelMySosMutationOptions(options));
+    }
+
+export const getListActiveSosUrl = () => {
+
+
+
+
+  return `/api/admin/sos/active`
+}
+
+/**
+ * For the dashboard banner (poll every 10 s). A municipal admin gets only SOS of drivers of their own municipality (positions included), and the view is audited as `municipal_admin.viewed_drivers` with list `sos` (at most once per 10 minutes).
+ * @summary Open and reviewing SOS, newest first (admin or municipal admin)
+ */
+export const listActiveSos = async ( options?: RequestInit): Promise<AdminSosListResponse> => {
+
+  return customFetch<AdminSosListResponse>(getListActiveSosUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListActiveSosQueryKey = () => {
+    return [
+    `/api/admin/sos/active`
+    ] as const;
+    }
+
+
+export const getListActiveSosQueryOptions = <TData = Awaited<ReturnType<typeof listActiveSos>>, TError = ErrorType<UnauthorizedResponse | void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listActiveSos>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListActiveSosQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listActiveSos>>> = ({ signal }) => listActiveSos({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listActiveSos>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListActiveSosQueryResult = NonNullable<Awaited<ReturnType<typeof listActiveSos>>>
+export type ListActiveSosQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary Open and reviewing SOS, newest first (admin or municipal admin)
+ */
+
+export function useListActiveSos<TData = Awaited<ReturnType<typeof listActiveSos>>, TError = ErrorType<UnauthorizedResponse | void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listActiveSos>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListActiveSosQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAdminSosUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/sos/${id}`
+}
+
+/**
+ * @summary One SOS in any status (the push deep link)
+ */
+export const getAdminSos = async (id: number, options?: RequestInit): Promise<AdminSosResponse> => {
+
+  return customFetch<AdminSosResponse>(getGetAdminSosUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminSosQueryKey = (id: number,) => {
+    return [
+    `/api/admin/sos/${id}`
+    ] as const;
+    }
+
+
+export const getGetAdminSosQueryOptions = <TData = Awaited<ReturnType<typeof getAdminSos>>, TError = ErrorType<UnauthorizedResponse | void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminSos>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminSosQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminSos>>> = ({ signal }) => getAdminSos(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminSos>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAdminSosQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminSos>>>
+export type GetAdminSosQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary One SOS in any status (the push deep link)
+ */
+
+export function useGetAdminSos<TData = Awaited<ReturnType<typeof getAdminSos>>, TError = ErrorType<UnauthorizedResponse | void>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminSos>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAdminSosQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAdminSosTrailUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/sos/${id}/trail`
+}
+
+/**
+ * @summary The SOS live-location trail, oldest first
+ */
+export const getAdminSosTrail = async (id: number, options?: RequestInit): Promise<SosTrailResponse> => {
+
+  return customFetch<SosTrailResponse>(getGetAdminSosTrailUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminSosTrailQueryKey = (id: number,) => {
+    return [
+    `/api/admin/sos/${id}/trail`
+    ] as const;
+    }
+
+
+export const getGetAdminSosTrailQueryOptions = <TData = Awaited<ReturnType<typeof getAdminSosTrail>>, TError = ErrorType<UnauthorizedResponse | void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminSosTrail>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminSosTrailQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminSosTrail>>> = ({ signal }) => getAdminSosTrail(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminSosTrail>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAdminSosTrailQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminSosTrail>>>
+export type GetAdminSosTrailQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary The SOS live-location trail, oldest first
+ */
+
+export function useGetAdminSosTrail<TData = Awaited<ReturnType<typeof getAdminSosTrail>>, TError = ErrorType<UnauthorizedResponse | void>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminSosTrail>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAdminSosTrailQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getAcknowledgeSosUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/sos/${id}/acknowledge`
+}
+
+/**
+ * Audited as `sos.acknowledged`. The same admin again returns 200 with `idempotentReplay`. 409 SOS_ALREADY_ACKNOWLEDGED when another admin acknowledged it first, 409 SOS_CLOSED when it is resolved (both carry the current `sos`). Resolving uses PATCH /incidents/{id} (provincial admins only).
+ * @summary Acknowledge an SOS (open -> reviewing; admin or municipal admin)
+ */
+export const acknowledgeSos = async (id: number, options?: RequestInit): Promise<AdminSosResponse> => {
+
+  return customFetch<AdminSosResponse>(getAcknowledgeSosUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getAcknowledgeSosMutationOptions = <TError = ErrorType<UnauthorizedResponse | void | AdminSosConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acknowledgeSos>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof acknowledgeSos>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['acknowledgeSos'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof acknowledgeSos>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  acknowledgeSos(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AcknowledgeSosMutationResult = NonNullable<Awaited<ReturnType<typeof acknowledgeSos>>>
+
+    export type AcknowledgeSosMutationError = ErrorType<UnauthorizedResponse | void | AdminSosConflictResponse>
+
+    /**
+ * @summary Acknowledge an SOS (open -> reviewing; admin or municipal admin)
+ */
+export const useAcknowledgeSos = <TError = ErrorType<UnauthorizedResponse | void | AdminSosConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acknowledgeSos>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof acknowledgeSos>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getAcknowledgeSosMutationOptions(options));
+    }
 
 export const getGetMyDriverProfileUrl = () => {
 
@@ -8962,6 +9572,7 @@ export const getUpdateIncidentUrl = (id: number,) => {
 }
 
 /**
+ * For an `sos` (Part 17) the status only moves forward: `reviewing` acknowledges an open SOS (audited `sos.acknowledged`), `resolved` resolves an open or reviewing one (audited `sos.resolved`). A resolved SOS never reopens: 409 SOS_CLOSED. `reviewing` on an SOS another admin acknowledged: 409 SOS_ALREADY_ACKNOWLEDGED. Provincial admins only.
  * @summary Update incident status (admin only)
  */
 export const updateIncident = async (id: number,
@@ -8979,7 +9590,7 @@ export const updateIncident = async (id: number,
 
 
 
-export const getUpdateIncidentMutationOptions = <TError = ErrorType<unknown>,
+export const getUpdateIncidentMutationOptions = <TError = ErrorType<NotFoundResponse | IncidentSosConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateIncident>>, TError,{id: number;data: BodyType<UpdateIncidentBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof updateIncident>>, TError,{id: number;data: BodyType<UpdateIncidentBody>}, TContext> => {
 
@@ -9008,12 +9619,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type UpdateIncidentMutationResult = NonNullable<Awaited<ReturnType<typeof updateIncident>>>
     export type UpdateIncidentMutationBody = BodyType<UpdateIncidentBody>
-    export type UpdateIncidentMutationError = ErrorType<unknown>
+    export type UpdateIncidentMutationError = ErrorType<NotFoundResponse | IncidentSosConflictResponse>
 
     /**
  * @summary Update incident status (admin only)
  */
-export const useUpdateIncident = <TError = ErrorType<unknown>,
+export const useUpdateIncident = <TError = ErrorType<NotFoundResponse | IncidentSosConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateIncident>>, TError,{id: number;data: BodyType<UpdateIncidentBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof updateIncident>>,

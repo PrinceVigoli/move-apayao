@@ -178,6 +178,12 @@ const MUNICIPAL_ROUTES = [
   "PATCH /admin/drivers/:id/approval",
   // Part 15: a municipal admin sees their own town's shift checks.
   "GET /admin/shift-checks",
+  // Part 17: a municipal admin sees and acknowledges their own town's SOS.
+  // Resolving (PATCH /incidents/:id) stays provincial.
+  "GET /admin/sos/active",
+  "GET /admin/sos/:id",
+  "GET /admin/sos/:id/trail",
+  "POST /admin/sos/:id/acknowledge",
 ];
 
 type Layer = {
