@@ -30,8 +30,11 @@ function makeLimiter(
   windowMs: number,
   limit: number,
   byUser = false,
+  /** JSON body for the 429; omitted, the library's default text is kept. */
+  limitedBody?: Record<string, unknown>,
 ): RateLimitRequestHandler {
   return rateLimit({
+    ...(limitedBody ? { message: limitedBody } : {}),
     windowMs,
     limit,
     standardHeaders: true,
@@ -69,5 +72,10 @@ export const sensitiveActionLimiter = makeLimiter("sensitive", 60_000, 10, true)
 
 // Part 25: in-app navigation routes, 30 a minute per driver. A leg is
 // fetched once plus reroutes (at most one every 15 s), so this only stops
-// a client stuck in a loop from hammering OSRM.
-export const navigationRouteLimiter = makeLimiter("navigation-route", 60_000, 30, true);
+// a client stuck in a loop from hammering OSRM. The coded 429 tells the app
+// "keep the current route and retry later", not "navigation unavailable".
+export const NAV_RATE_LIMITED_BODY = {
+  error: "Too many route requests. Keep following the current route and try again shortly.",
+  code: "NAV_RATE_LIMITED",
+} as const;
+export const navigationRouteLimiter = makeLimiter("navigation-route", 60_000, 30, true, NAV_RATE_LIMITED_BODY);

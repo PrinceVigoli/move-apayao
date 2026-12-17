@@ -31,6 +31,12 @@ export const QUEUE_STALE_DROP_MS = DISPATCH_LOCATION_FRESH_MS;
 export const LIVE_POSITION_MAX_AGE_MS = 2 * 60_000;
 
 /**
+ * A stored fix dated more than this after the server's now is not trusted as
+ * fresh (Part 25 navigation origin); within it, it is ordinary clock skew.
+ */
+export const FUTURE_FIX_SKEW_MS = 30_000;
+
+/**
  * Part 23: a driver's `passenger_no_show` cancel needs a position captured
  * less than this long ago (the same age as a live position).
  */

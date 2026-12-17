@@ -1,4 +1,4 @@
-import { LIVE_POSITION_MAX_AGE_MS } from "./freshness";
+import { FUTURE_FIX_SKEW_MS, LIVE_POSITION_MAX_AGE_MS } from "./freshness";
 import { OUTSIDE_APAYAO_MESSAGE, isInsideApayao } from "./charging-stations";
 import { logger } from "./logger";
 import { OSRM_TIMEOUT_MS, OsrmError, fetchOsrmJson, osrmBaseUrl } from "./osrm-client";
@@ -131,7 +131,10 @@ export function pickOrigin(
 ): LatLon | null {
   if (client) return client;
   if (!server) return null;
-  if (now.getTime() - server.capturedAt.getTime() >= LIVE_POSITION_MAX_AGE_MS) return null;
+  const ageMs = now.getTime() - server.capturedAt.getTime();
+  if (ageMs >= LIVE_POSITION_MAX_AGE_MS) return null;
+  // A fix dated after now is not trusted beyond a small clock skew.
+  if (ageMs < -FUTURE_FIX_SKEW_MS) return null;
   if (!isInsideApayao(server.lat, server.lon)) return null;
   return { lat: server.lat, lon: server.lon };
 }
@@ -177,8 +180,8 @@ function side(modifier: string | null): "left" | "right" | null {
   return null;
 }
 
-/** "Turn left", "Turn slightly right", "Turn sharp left", "Go straight", "Make a U-turn". */
-function turnPhrase(modifier: string | null): string {
+/** "Turn left", "Turn slightly right", "Turn sharply left", "Go straight", "Make a U-turn"; null without a modifier. */
+function turnPhrase(modifier: string | null): string | null {
   switch (modifier) {
     case "uturn":
       return "Make a U-turn";
@@ -189,15 +192,15 @@ function turnPhrase(modifier: string | null): string {
     case "slight right":
       return "Turn slightly right";
     case "sharp left":
-      return "Turn sharp left";
+      return "Turn sharply left";
     case "sharp right":
-      return "Turn sharp right";
+      return "Turn sharply right";
     case "left":
       return "Turn left";
     case "right":
       return "Turn right";
     default:
-      return "Turn";
+      return null;
   }
 }
 
@@ -233,15 +236,25 @@ export function stepInstruction(step: NavStepInput, leg?: NavLeg): string {
   };
   const turnSide = side(modifier);
 
+  // No modifier: "Turn onto X" when the road is named, else plain "Continue".
+  const turn = (prefix = "") => {
+    const phrase = turnPhrase(modifier);
+    if (phrase) return `${prefix}${prefix ? lowerFirst(phrase) : phrase}${onto}`;
+    return label ? `${prefix}${prefix ? "turn" : "Turn"}${onto}` : "Continue";
+  };
+  // The road bends (continue / new name with a side): "Bear left", or "Turn sharply left".
+  const bear = () =>
+    !turnSide ? continueFor() : modifier?.startsWith("sharp ") ? `${turnPhrase(modifier)}${onto}` : `Bear ${turnSide}${onto}`;
+
   switch (type) {
     case "turn":
-      return `${turnPhrase(modifier)}${onto}`;
+      return turn();
     case "end of road":
-      return `At the end of the road, ${lowerFirst(turnPhrase(modifier))}${onto}`;
+      return turn("At the end of the road, ");
     case "continue":
-      return straightOn ? continueFor() : `Continue ${modifier}${onto}`.replace("slight ", "slightly ");
+      return straightOn ? continueFor() : bear();
     case "new name":
-      if (!straightOn) return `Continue ${modifier}${onto}`.replace("slight ", "slightly ");
+      if (!straightOn) return bear();
       return label ? `Continue onto ${label}` : continueFor();
     case "fork":
       return `${turnSide ? `Keep ${turnSide}` : "Keep straight"}${onto}`;
@@ -258,14 +271,16 @@ export function stepInstruction(step: NavStepInput, leg?: NavLeg): string {
       return exit !== null && exit > 0
         ? `At the roundabout, take the ${ordinal(exit)} exit${onto}`
         : `Enter the roundabout${onto}`;
-    case "roundabout turn":
-      return `At the roundabout, ${lowerFirst(turnPhrase(modifier))}${onto}`;
+    case "roundabout turn": {
+      const phrase = turnPhrase(modifier);
+      return phrase ? `At the roundabout, ${lowerFirst(phrase)}${onto}` : `Enter the roundabout${onto}`;
+    }
     case "exit roundabout":
     case "exit rotary":
       return `Exit the roundabout${onto}`;
     default:
       // notification and any type OSRM adds later.
-      return straightOn ? continueFor() : `${turnPhrase(modifier)}${onto}`;
+      return straightOn ? (modifier === null && label ? `Continue onto ${label}` : continueFor()) : turn();
   }
 }
 
@@ -340,6 +355,9 @@ export type NavigationResult =
   | { ok: true; route: NavRoute }
   | { ok: false; reason: "not_configured" | "osrm_failed" };
 
+/** "Not configured" is logged once per process, not on every request. */
+let loggedNotConfigured = false;
+
 /** Never throws: any OSRM problem is `{ ok: false }` (503 NAV_UNAVAILABLE), and is logged. */
 export async function fetchNavigationRoute(
   from: LatLon,
@@ -348,7 +366,10 @@ export async function fetchNavigationRoute(
 ): Promise<NavigationResult> {
   const baseUrl = osrmBaseUrl(options.osrmUrl);
   if (!baseUrl) {
-    logger.info("OSRM_URL not set; in-app navigation unavailable");
+    if (!loggedNotConfigured) {
+      loggedNotConfigured = true;
+      logger.info("OSRM_URL not set; in-app navigation unavailable");
+    }
     return { ok: false, reason: "not_configured" };
   }
   try {

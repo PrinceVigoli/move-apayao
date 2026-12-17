@@ -145,6 +145,7 @@ import type {
   MessageResponse,
   MySubscriptionResponse,
   NavigationConflictResponse,
+  NavigationRateLimitedResponse,
   NavigationRoute,
   NavigationUnavailableResponse,
   NearbyDriversResponse,
@@ -3395,7 +3396,7 @@ export const getGetMyNavigationRouteQueryKey = (params?: GetMyNavigationRoutePar
     }
 
 
-export const getGetMyNavigationRouteQueryOptions = <TData = Awaited<ReturnType<typeof getMyNavigationRoute>>, TError = ErrorType<ErrorResponse | UnauthorizedResponse | WrongServiceAppResponse | NavigationConflictResponse | void | NavigationUnavailableResponse>>(params: GetMyNavigationRouteParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyNavigationRoute>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetMyNavigationRouteQueryOptions = <TData = Awaited<ReturnType<typeof getMyNavigationRoute>>, TError = ErrorType<ErrorResponse | UnauthorizedResponse | WrongServiceAppResponse | NavigationConflictResponse | NavigationRateLimitedResponse | NavigationUnavailableResponse>>(params: GetMyNavigationRouteParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyNavigationRoute>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -3414,14 +3415,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetMyNavigationRouteQueryResult = NonNullable<Awaited<ReturnType<typeof getMyNavigationRoute>>>
-export type GetMyNavigationRouteQueryError = ErrorType<ErrorResponse | UnauthorizedResponse | WrongServiceAppResponse | NavigationConflictResponse | void | NavigationUnavailableResponse>
+export type GetMyNavigationRouteQueryError = ErrorType<ErrorResponse | UnauthorizedResponse | WrongServiceAppResponse | NavigationConflictResponse | NavigationRateLimitedResponse | NavigationUnavailableResponse>
 
 
 /**
  * @summary Turn-by-turn route for the current leg of the driver's own trip (Part 25)
  */
 
-export function useGetMyNavigationRoute<TData = Awaited<ReturnType<typeof getMyNavigationRoute>>, TError = ErrorType<ErrorResponse | UnauthorizedResponse | WrongServiceAppResponse | NavigationConflictResponse | void | NavigationUnavailableResponse>>(
+export function useGetMyNavigationRoute<TData = Awaited<ReturnType<typeof getMyNavigationRoute>>, TError = ErrorType<ErrorResponse | UnauthorizedResponse | WrongServiceAppResponse | NavigationConflictResponse | NavigationRateLimitedResponse | NavigationUnavailableResponse>>(
  params: GetMyNavigationRouteParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyNavigationRoute>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {

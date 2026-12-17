@@ -24,6 +24,11 @@ const router: IRouter = Router();
  */
 router.get(
   "/drivers/me/navigation/route",
+  // First, so 401/403/429 from the middleware below are no-store too.
+  (_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    next();
+  },
   requireAuth,
   requireRole("driver"),
   requireDriverApp("trike-driver"),
@@ -31,7 +36,6 @@ router.get(
   async (req, res): Promise<void> => {
     const authReq = req as AuthenticatedRequest;
     const driverId = authReq.user.id;
-    res.setHeader("Cache-Control", "no-store");
 
     const query = parseNavigationQuery(req.query as Record<string, unknown>);
     if (!query.ok) {

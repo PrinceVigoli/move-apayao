@@ -760,6 +760,18 @@ export interface NavigationUnavailableResponse {
   code: NavigationUnavailableResponseCode;
 }
 
+export type NavigationRateLimitedResponseCode = typeof NavigationRateLimitedResponseCode[keyof typeof NavigationRateLimitedResponseCode];
+
+
+export const NavigationRateLimitedResponseCode = {
+  NAV_RATE_LIMITED: 'NAV_RATE_LIMITED',
+} as const;
+
+export interface NavigationRateLimitedResponse {
+  error: string;
+  code: NavigationRateLimitedResponseCode;
+}
+
 export type WalkUpTripStatus = typeof WalkUpTripStatus[keyof typeof WalkUpTripStatus];
 
 

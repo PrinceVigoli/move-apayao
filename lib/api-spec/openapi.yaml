@@ -1197,7 +1197,14 @@ paths:
               schema:
                 $ref: "#/components/schemas/NavigationConflictResponse"
         "429":
-          description: More than 30 route requests in a minute
+          description: >
+            More than 30 route requests in a minute (`Retry-After` is set).
+            Keep the current route and retry later; this is not a reason to
+            fall back to Google Maps.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NavigationRateLimitedResponse"
         "503":
           description: OSRM not configured, failed or timed out
           content:
@@ -4672,6 +4679,16 @@ components:
         code:
           type: string
           enum: [NAV_UNAVAILABLE]
+      required: [error, code]
+
+    NavigationRateLimitedResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          enum: [NAV_RATE_LIMITED]
       required: [error, code]
 
     WalkUpTripStatus:

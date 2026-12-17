@@ -12,7 +12,7 @@ import {
   stepInstruction,
   type NavStepInput,
 } from "./navigation";
-import { LIVE_POSITION_MAX_AGE_MS } from "./freshness";
+import { FUTURE_FIX_SKEW_MS, LIVE_POSITION_MAX_AGE_MS } from "./freshness";
 import { NAVIGABLE, TRIP_STATUSES } from "./trip-status";
 
 /**
@@ -49,11 +49,22 @@ test("turns: each modifier, with and without a road name", () => {
   assert.equal(stepInstruction(step("turn", "right", { name: "Rizal St." })), "Turn right onto Rizal St.");
   assert.equal(stepInstruction(step("turn", "slight left")), "Turn slightly left");
   assert.equal(stepInstruction(step("turn", "slight right")), "Turn slightly right");
-  assert.equal(stepInstruction(step("turn", "sharp left")), "Turn sharp left");
-  assert.equal(stepInstruction(step("turn", "sharp right", { name: "Luna Rd" })), "Turn sharp right onto Luna Rd");
+  assert.equal(stepInstruction(step("turn", "sharp left")), "Turn sharply left");
+  assert.equal(stepInstruction(step("turn", "sharp right", { name: "Luna Rd" })), "Turn sharply right onto Luna Rd");
   assert.equal(stepInstruction(step("turn", "straight")), "Go straight");
   assert.equal(stepInstruction(step("turn", "uturn")), "Make a U-turn");
-  assert.equal(stepInstruction(step("turn", null)), "Turn");
+});
+
+test("no modifier: 'Turn onto X' / 'Continue onto X' when named, else plain 'Continue'", () => {
+  assert.equal(stepInstruction(step("turn", null)), "Continue");
+  assert.equal(stepInstruction(step("turn", null, { name: "Rizal St." })), "Turn onto Rizal St.");
+  assert.equal(stepInstruction(step("end of road", null)), "Continue");
+  assert.equal(
+    stepInstruction(step("end of road", null, { name: "Rizal St." })),
+    "At the end of the road, turn onto Rizal St.",
+  );
+  assert.equal(stepInstruction(step("notification", null, { name: "Rizal St." })), "Continue onto Rizal St.");
+  assert.equal(stepInstruction(step("roundabout turn", null)), "Enter the roundabout");
 });
 
 test("a blank name is treated as no name; the ref is used when there is no name", () => {
@@ -76,8 +87,10 @@ test("continue and new name: distance when unnamed", () => {
     stepInstruction(step("continue", "straight", { distanceM: 1234, name: "Rizal St." })),
     "Continue on Rizal St. for 1.2 km",
   );
-  assert.equal(stepInstruction(step("continue", "left")), "Continue left");
-  assert.equal(stepInstruction(step("continue", "slight right", { name: "Luna Rd" })), "Continue slightly right onto Luna Rd");
+  assert.equal(stepInstruction(step("continue", "left")), "Bear left");
+  assert.equal(stepInstruction(step("continue", "slight right", { name: "Luna Rd" })), "Bear right onto Luna Rd");
+  assert.equal(stepInstruction(step("continue", "sharp left")), "Turn sharply left");
+  assert.equal(stepInstruction(step("new name", "slight left", { name: "Luna Rd" })), "Bear left onto Luna Rd");
   assert.equal(stepInstruction(step("new name", "straight", { name: "Rizal St." })), "Continue onto Rizal St.");
   assert.equal(stepInstruction(step("new name", "straight", { distanceM: 850 })), "Continue for 850 m");
   assert.equal(stepInstruction(step("continue", "straight", { distanceM: 4 })), "Continue");
@@ -224,6 +237,12 @@ test("pickOrigin: the client's position first, else a fresh server fix inside Ap
   const fresh = { lat: 18.29, lon: 121.38, capturedAt: new Date(now.getTime() - 30_000) };
   assert.deepEqual(pickOrigin(client, fresh, now), client);
   assert.deepEqual(pickOrigin(null, fresh, now), { lat: 18.29, lon: 121.38 });
+  // Future-dated: within the skew allowance it is fresh, beyond it is not (M1).
+  const skewed = { ...fresh, capturedAt: new Date(now.getTime() + FUTURE_FIX_SKEW_MS) };
+  assert.deepEqual(pickOrigin(null, skewed, now), { lat: 18.29, lon: 121.38 });
+  const future = { ...fresh, capturedAt: new Date(now.getTime() + FUTURE_FIX_SKEW_MS + 1) };
+  assert.equal(pickOrigin(null, future, now), null);
+  assert.deepEqual(pickOrigin(client, future, now), client);
   const stale = { ...fresh, capturedAt: new Date(now.getTime() - LIVE_POSITION_MAX_AGE_MS) };
   assert.equal(pickOrigin(null, stale, now), null);
   assert.equal(pickOrigin(null, { ...fresh, lat: 14.6, lon: 121.0 }, now), null);
