@@ -1,0 +1,15 @@
+<resources>
+    <strings>
+        <string id="AppName">MOVE Wellness</string>
+        <string id="Sharing">Sharing</string>
+        <string id="NotLinked">Not linked</string>
+        <string id="GettingCode">Getting code...</string>
+        <string id="EnterCode">Type this code in the driver app</string>
+        <string id="NotAvailable">Not available. Will retry.</string>
+        <string id="NoConnection">Phone not reachable. Will retry.</string>
+        <string id="ServerNotSet">Server not set in this build</string>
+        <string id="LastSent">Last sent</string>
+        <string id="NotSentYet">Nothing sent yet</string>
+        <string id="ConfirmUnlink">Unlink this watch?</string>
+    </strings>
+</resources>

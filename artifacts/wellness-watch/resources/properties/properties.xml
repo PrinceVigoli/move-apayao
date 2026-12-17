@@ -1,0 +1,11 @@
+<resources>
+    <properties>
+        <!--
+          Build-time API base URL, including the /api prefix, e.g. https://<api host>/api
+          The committed value is a placeholder on the reserved .invalid domain. While it is
+          in place the app sends nothing and shows "Server not set in this build".
+          Set the real URL locally before building. Never commit a real server URL.
+        -->
+        <property id="ApiBaseUrl" type="string">https://api.example.invalid/api</property>
+    </properties>
+</resources>

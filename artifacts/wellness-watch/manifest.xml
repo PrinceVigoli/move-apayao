@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<!--
+  MOVE Wellness (Connect IQ watch app) for MOVE Apayao e-jeep drivers who opt in.
+  Target: Garmin Forerunner 55 (fr55), per Part 13 of the driver-app-split plan.
+  This folder is NOT part of the pnpm workspace (it has no package.json).
+-->
+<iq:manifest version="3" xmlns:iq="http://www.garmin.com/xml/connectiq">
+    <iq:application
+        id="ec09fcc933ed424c84c7a006b9c2adab"
+        type="watch-app"
+        name="@Strings.AppName"
+        entry="MoveWellnessApp"
+        launcherIcon="@Drawables.LauncherIcon"
+        minApiLevel="3.2.0"
+        version="0.1.0">
+        <iq:products>
+            <iq:product id="fr55"/>
+        </iq:products>
+        <iq:permissions>
+            <iq:uses-permission id="Background"/>
+            <iq:uses-permission id="SensorHistory"/>
+            <iq:uses-permission id="Communications"/>
+        </iq:permissions>
+        <iq:languages>
+            <iq:language>eng</iq:language>
+        </iq:languages>
+        <iq:barrels/>
+    </iq:application>
+</iq:manifest>
