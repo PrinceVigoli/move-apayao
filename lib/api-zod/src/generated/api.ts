@@ -5727,6 +5727,7 @@ export const CreateIncidentResponse = zod.object({
 
 
 /**
+ * Provincial admins: every report. A municipal admin: only `sos` rows whose driver is registered in their own municipality (the SOS routes' rule); any `type` other than `sos` gives an empty list, never that type, and their own reports are not included. Everyone else: their own reports.
  * @summary List incidents
  */
 export const listIncidentsQueryLimitDefault = 50;
@@ -5766,6 +5767,7 @@ export const ListIncidentsResponse = zod.object({
 
 
 /**
+ * A municipal admin gets an `sos` in their own municipality; anything else (another town, a driver with no town, any other type) is 404, never 403.
  * @summary Get incident details
  */
 export const GetIncidentParams = zod.object({

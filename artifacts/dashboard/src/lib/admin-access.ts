@@ -115,9 +115,12 @@ export interface NavOptions {
  * own town's SOS, positions included, but not resolve them. Reports (Task 35),
  * scoped to their town by the server. Fleet Map (owner ruling 2026-12-17):
  * their own town's drivers' live positions, in the provincial nav's order.
- * A path added here also needs its `Route` in App.tsx's municipal `Switch`.
+ * Incidents (owner ruling 2026-12-17, "Yes, own town"): `GET /incidents` and
+ * `GET /incidents/:id` give them only SOS in their own town (past alerts);
+ * the page opens filtered to SOS with no type filter and no resolve control
+ * (`incidentsViewFor` in lib/incidents-view.ts). A path added here also needs its `Route` in App.tsx's municipal `Switch`.
  */
-export const MUNICIPAL_PATHS = ["/drivers", "/shift-checks", "/fleet", "/sos", "/reports"] as const
+export const MUNICIPAL_PATHS = ["/drivers", "/shift-checks", "/fleet", "/incidents", "/sos", "/reports"] as const
 
 /** Strip the query, hash and trailing slash so "/drivers/" and "/drivers?x" match "/drivers". */
 export function normalisePath(path: string): string {

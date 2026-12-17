@@ -1,8 +1,12 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request, type Response } from "express";
 import { and, eq, desc } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { auditLogsTable, incidentReportsTable, tripsTable } from "@workspace/db";
-import { hasProvincialAdminAccess, requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
+import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
+import type { AdminScope, ScopedRequest } from "../lib/admin-scope";
+import { incidentVisibilityFor, townSosTypeMatches } from "../lib/incident-access";
+import { listTownSos, townSosById } from "../lib/incidents-read-db";
+import { auditMunicipalView } from "./drivers";
 import { parseIdParam, parsePagination } from "../lib/http";
 import { insertIncidentReport, notifyStaffOfIncident } from "../lib/incidents";
 import { blankPendingChatMessages } from "../lib/chat-db";
@@ -63,70 +67,144 @@ router.post("/incidents", requireAuth, async (req, res): Promise<void> => {
   res.status(201).json({ report });
 });
 
+type IncidentRow = typeof incidentReportsTable.$inferSelect;
+type IncidentType = (typeof INCIDENT_TYPES)[number];
+
+/** The reads behind GET /incidents and GET /incidents/:id; tests swap them. */
+export interface IncidentReadDeps {
+  listAll(type: IncidentType | undefined, limit: number, offset: number): Promise<IncidentRow[]>;
+  listOwn(userId: string, type: IncidentType | undefined, limit: number, offset: number): Promise<IncidentRow[]>;
+  listTownSos(scope: AdminScope, limit: number, offset: number): Promise<IncidentRow[]>;
+  byId(id: number): Promise<IncidentRow | null>;
+  townSosById(scope: AdminScope, id: number): Promise<IncidentRow | null>;
+  /** Records a municipal admin's view (no-op for anyone else). */
+  audit(req: ScopedRequest): Promise<void>;
+}
+
+const appReadDeps: IncidentReadDeps = {
+  async listAll(type, limit, offset) {
+    return db
+      .select()
+      .from(incidentReportsTable)
+      .where(type ? eq(incidentReportsTable.type, type) : undefined)
+      .orderBy(desc(incidentReportsTable.createdAt))
+      .limit(limit)
+      .offset(offset);
+  },
+  async listOwn(userId, type, limit, offset) {
+    return db
+      .select()
+      .from(incidentReportsTable)
+      .where(and(eq(incidentReportsTable.reporterId, userId), type ? eq(incidentReportsTable.type, type) : undefined))
+      .orderBy(desc(incidentReportsTable.createdAt))
+      .limit(limit)
+      .offset(offset);
+  },
+  listTownSos,
+  async byId(id) {
+    const [report] = await db.select().from(incidentReportsTable).where(eq(incidentReportsTable.id, id));
+    return report ?? null;
+  },
+  townSosById,
+  audit: (req) => auditMunicipalView(req, { kind: "list", list: "incidents" }),
+};
+
 /**
  * GET /api/incidents
+ *
+ * Province: every report. Municipal admin: only SOS in their own town (see
+ * lib/incident-access.ts), audited. Anyone else: their own reports. The
+ * `type` filter narrows a view, never widens it; the town comes from the
+ * account, never from the query.
  */
-router.get("/incidents", requireAuth, async (req, res): Promise<void> => {
-  const authReq = req as AuthenticatedRequest;
-  const { limit, offset } = parsePagination(req.query, { defaultLimit: 50, maxLimit: 100 });
-  // Part 17: the Incidents page filters by type, SOS included.
-  const type = IncidentTypeFilter.safeParse(req.query.type === "" ? undefined : req.query.type);
-  if (!type.success) {
-    res.status(400).json({ error: `type must be one of ${INCIDENT_TYPES.join(", ")}` });
-    return;
-  }
-  const byType = type.data ? eq(incidentReportsTable.type, type.data) : undefined;
+export function listIncidentsHandler(deps: IncidentReadDeps = appReadDeps) {
+  return async (req: Request, res: Response): Promise<void> => {
+    const authReq = req as AuthenticatedRequest;
+    const { limit, offset } = parsePagination(req.query, { defaultLimit: 50, maxLimit: 100 });
+    // Part 17: the Incidents page filters by type, SOS included.
+    const type = IncidentTypeFilter.safeParse(req.query.type === "" ? undefined : req.query.type);
+    if (!type.success) {
+      res.status(400).json({ error: `type must be one of ${INCIDENT_TYPES.join(", ")}` });
+      return;
+    }
 
-  const isAdmin = hasProvincialAdminAccess(authReq.user.role);
+    const view = incidentVisibilityFor(authReq.user);
+    let reports: IncidentRow[];
+    switch (view.kind) {
+      case "all":
+        reports = await deps.listAll(type.data, limit, offset);
+        break;
+      case "own":
+        reports = await deps.listOwn(authReq.user.id, type.data, limit, offset);
+        break;
+      case "town_sos": {
+        const scopedReq = authReq as ScopedRequest;
+        scopedReq.adminScope = view.scope;
+        // Any other type is an empty list, never another type's rows.
+        reports = townSosTypeMatches(type.data) ? await deps.listTownSos(view.scope, limit, offset) : [];
+        await deps.audit(scopedReq);
+        break;
+      }
+      case "none":
+        reports = [];
+        break;
+    }
 
-  const reports = isAdmin
-    ? await db
-        .select()
-        .from(incidentReportsTable)
-        .where(byType)
-        .orderBy(desc(incidentReportsTable.createdAt))
-        .limit(limit)
-        .offset(offset)
-    : await db
-        .select()
-        .from(incidentReportsTable)
-        .where(and(eq(incidentReportsTable.reporterId, authReq.user.id), byType))
-        .orderBy(desc(incidentReportsTable.createdAt))
-        .limit(limit)
-        .offset(offset);
-
-  res.json({ reports, limit, offset });
-});
+    res.json({ reports, limit, offset });
+  };
+}
 
 /**
  * GET /api/incidents/:id
+ *
+ * A municipal admin gets an SOS in their own town; anything else (another
+ * town, no town, a non-SOS type, a missing row) is 404, never 403, so they
+ * can't probe which ids exist (same as the SOS routes).
  */
-router.get("/incidents/:id", requireAuth, async (req, res): Promise<void> => {
-  const authReq = req as AuthenticatedRequest;
-  const incidentId = parseIdParam(req.params.id);
-  if (incidentId === null) {
-    res.status(400).json({ error: "Invalid incident ID" });
-    return;
-  }
+export function getIncidentHandler(deps: IncidentReadDeps = appReadDeps) {
+  return async (req: Request, res: Response): Promise<void> => {
+    const authReq = req as AuthenticatedRequest;
+    const incidentId = parseIdParam(req.params.id);
+    if (incidentId === null) {
+      res.status(400).json({ error: "Invalid incident ID" });
+      return;
+    }
 
-  const [report] = await db
-    .select()
-    .from(incidentReportsTable)
-    .where(eq(incidentReportsTable.id, incidentId));
+    const view = incidentVisibilityFor(authReq.user);
+    if (view.kind === "town_sos") {
+      const report = await deps.townSosById(view.scope, incidentId);
+      if (!report) {
+        res.status(404).json({ error: "Incident not found" });
+        return;
+      }
+      const scopedReq = authReq as ScopedRequest;
+      scopedReq.adminScope = view.scope;
+      await deps.audit(scopedReq);
+      res.json({ report });
+      return;
+    }
+    if (view.kind === "none") {
+      res.status(404).json({ error: "Incident not found" });
+      return;
+    }
 
-  if (!report) {
-    res.status(404).json({ error: "Incident not found" });
-    return;
-  }
+    const report = await deps.byId(incidentId);
+    if (!report) {
+      res.status(404).json({ error: "Incident not found" });
+      return;
+    }
 
-  const isOwner = report.reporterId === authReq.user.id;
-  if (!isOwner && !hasProvincialAdminAccess(authReq.user.role)) {
-    res.status(403).json({ error: "Forbidden" });
-    return;
-  }
+    if (view.kind === "own" && report.reporterId !== authReq.user.id) {
+      res.status(403).json({ error: "Forbidden" });
+      return;
+    }
 
-  res.json({ report });
-});
+    res.json({ report });
+  };
+}
+
+router.get("/incidents", requireAuth, listIncidentsHandler());
+router.get("/incidents/:id", requireAuth, getIncidentHandler());
 
 /**
  * PATCH /api/incidents/:id  (admin only)

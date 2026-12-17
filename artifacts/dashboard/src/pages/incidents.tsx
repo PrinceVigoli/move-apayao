@@ -9,6 +9,8 @@ import {
 } from "@workspace/api-client-react"
 import { useToast } from "@/hooks/use-toast"
 import { formatSosPosition, sosDetailPath, sosTime } from "@/lib/sos"
+import { useAuth } from "@/lib/auth-context"
+import { incidentsViewFor } from "@/lib/incidents-view"
 import { 
   Table, 
   TableBody, 
@@ -46,8 +48,14 @@ export default function Incidents() {
   const [typeFilter, setTypeFilter] = useState<IncidentType | "all">(() => typeFromSearch(search))
   const { toast } = useToast()
 
+  // A municipal admin sees only their own town's SOS history: the type is
+  // forced to SOS, with no type filter and no status controls (the server
+  // enforces the same; see lib/incidents-view).
+  const { user } = useAuth()
+  const view = incidentsViewFor(user?.role, typeFilter === "all" ? null : typeFilter)
+
   // The type filter is applied by the server (`GET /incidents?type=`).
-  const params: ListIncidentsParams = { limit: 50, offset: 0, ...(typeFilter === "all" ? {} : { type: typeFilter }) }
+  const params: ListIncidentsParams = { limit: 50, offset: 0, ...(view.type == null ? {} : { type: view.type as IncidentType }) }
   const { data, isLoading, refetch } = useListIncidents(params, {
     query: { queryKey: getListIncidentsQueryKey(params) },
   })
@@ -114,10 +122,10 @@ export default function Incidents() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight text-destructive flex items-center gap-2">
             <AlertTriangle className="h-8 w-8" />
-            Incidents
+            {view.title}
           </h1>
           <p className="text-muted-foreground mt-1">
-            Track and resolve reports from drivers and passengers.
+            {view.description}
           </p>
         </div>
       </div>
@@ -125,7 +133,7 @@ export default function Incidents() {
       <Card className="border-destructive/20">
         <CardHeader className="pb-3 border-b border-destructive/10 bg-destructive/5 rounded-t-xl">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="w-full sm:w-[200px]">
+            {view.showTypeFilter && <div className="w-full sm:w-[200px]">
               <Select value={typeFilter} onValueChange={(value) => setTypeFilter(value as IncidentType | "all")}>
                 <SelectTrigger aria-label="Filter by type" className="border-destructive/30 focus:ring-destructive/50">
                   <SelectValue placeholder="Filter by type" />
@@ -137,7 +145,7 @@ export default function Incidents() {
                   ))}
                 </SelectContent>
               </Select>
-            </div>
+            </div>}
             <div className="w-full sm:w-[200px]">
               <Select value={statusFilter} onValueChange={setStatusFilter}>
                 <SelectTrigger aria-label="Filter by status" className="border-destructive/30 focus:ring-destructive/50">
@@ -180,7 +188,7 @@ export default function Incidents() {
               ) : filtered.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className="h-32 text-center text-muted-foreground">
-                    No incidents reported matching the filter.
+                    {view.emptyText}
                   </TableCell>
                 </TableRow>
               ) : (
@@ -231,7 +239,7 @@ export default function Incidents() {
                         <Button asChild size="sm" variant="outline" className="h-8 w-[110px] text-xs">
                           <Link href={sosDetailPath(incident.id)}>Open SOS</Link>
                         </Button>
-                      ) : (
+                      ) : !view.canChangeStatus ? null : (
                       <Select
                         value={incident.status} 
                         onValueChange={(val: any) => handleStatusChange(incident.id, val)}

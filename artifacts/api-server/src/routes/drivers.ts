@@ -705,7 +705,7 @@ router.patch(
  */
 export async function auditMunicipalView(
   req: ScopedRequest,
-  view: { kind: "list"; list: "applications" | "live" | "shift_checks" | "sos" } | { kind: "detail"; driverId: string },
+  view: { kind: "list"; list: "applications" | "live" | "shift_checks" | "sos" | "incidents" } | { kind: "detail"; driverId: string },
 ): Promise<void> {
   const scope = req.adminScope;
   if (scope.kind !== "municipality") return;
