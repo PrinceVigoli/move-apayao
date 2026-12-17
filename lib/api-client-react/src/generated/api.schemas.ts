@@ -4039,6 +4039,10 @@ export interface WellnessSummaryBody {
   avgBpm: number;
   minBpm: number;
   maxBpm: number;
+  /**
+     * Readings in the window (at most 10 000; 0 is accepted but not stored, `implausible`).
+     * @maximum 10000
+     */
   sampleCount: number;
   /** The watch clock when it sent this body (C5 skew correction). Optional. */
   sentAt?: string;

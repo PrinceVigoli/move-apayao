@@ -274,6 +274,12 @@ test("full flow: consent, pair, ingest, reads with wellness access, every read a
       assert.equal(row.drivingTimes.onShiftMinutes, 120);
       assert.equal(row.drivingTimes.sinceLastBreakMinutes, 0, "two idle hours with no runs: on a break");
       assert.equal(await t.audits("wellness.viewed_list", admin.id), 1);
+      // M6: the same admin re-reading the same list within 60 s is one audit row.
+      assert.equal((await call("GET", "/admin/wellness/drivers", { token: admin.token })).status, 200);
+      assert.equal(await t.audits("wellness.viewed_list", admin.id), 1, "repeat within 60 s coalesced");
+      await t.db.execute(t.sql`update audit_logs set created_at = now() - interval '61 seconds' where actor_user_id = ${admin.id} and action = 'wellness.viewed_list'`);
+      assert.equal((await call("GET", "/admin/wellness/drivers", { token: admin.token })).status, 200);
+      assert.equal(await t.audits("wellness.viewed_list", admin.id), 2, "after 60 s it is audited again");
 
       const history = await call("GET", `/admin/wellness/drivers/${driver.id}/history`, { token: superadmin.token });
       assert.deepEqual([history.status, history.json.summaries.length, history.json.driver.name], [200, 2, "Juan Dela Cruz"]);
@@ -346,8 +352,13 @@ test("withdraw then late ingest → zero summaries; the watch token stops workin
       );
       assert.equal(active!.n, 0);
       assert.equal(await t.audits("wellness.withdrawn", driver.id), 1);
-      // Withdrawing again is fine.
+      // Withdrawing again is fine, from any driver app (M3: a driver moved to
+      // trike can still opt out from the Trike app).
       assert.equal((await call("DELETE", "/drivers/me/wellness", { token: driver.token, headers: EJEEP })).status, 200);
+      assert.equal(
+        (await call("DELETE", "/drivers/me/wellness", { token: driver.token, headers: { "x-move-app": "trike-driver" } })).status,
+        200,
+      );
     });
   } finally {
     await t.cleanup();

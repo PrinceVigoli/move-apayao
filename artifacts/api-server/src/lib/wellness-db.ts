@@ -626,17 +626,31 @@ export async function adminWellnessHistory(driverId: string): Promise<AdminWelln
   };
 }
 
-/** Every admin read is written to the audit log (Part 13). */
+/**
+ * Every admin read is written to the audit log (Part 13). A list read is
+ * coalesced (review M6): when the same admin already has a
+ * `wellness.viewed_list` row for the same drivers in the last 60 s (DB time),
+ * no new row is written, so a polling dashboard tab doesn't write a row a
+ * minute. A changed driver set is always a new row. Two exactly concurrent
+ * reads may both insert; that only over-audits.
+ */
 export async function auditWellnessRead(
   actorId: string,
   view: { kind: "list"; driverIds: string[] } | { kind: "driver"; driverId: string },
 ): Promise<void> {
   if (view.kind === "list") {
-    await db.insert(auditLogsTable).values({
-      actorUserId: actorId,
-      action: "wellness.viewed_list",
-      metadata: { driverIds: view.driverIds, count: view.driverIds.length },
-    });
+    const driverIds = [...view.driverIds].sort();
+    const metadata = { driverIds, count: driverIds.length };
+    await db.execute(sql`
+      insert into audit_logs (actor_user_id, action, metadata)
+      select ${actorId}::uuid, 'wellness.viewed_list', ${JSON.stringify(metadata)}::jsonb
+      where not exists (
+        select 1 from audit_logs
+        where actor_user_id = ${actorId}::uuid
+          and action = 'wellness.viewed_list'
+          and created_at > now() - interval '60 seconds'
+          and metadata -> 'driverIds' = ${JSON.stringify(driverIds)}::jsonb
+      )`);
     return;
   }
   await db.insert(auditLogsTable).values({
@@ -655,6 +669,16 @@ export async function auditWellnessRead(
  * stay in the audit log (their metadata is wiped by the deletion). The 0023
  * insert guards stop an in-flight ingest or link from writing afterwards.
  */
+export async function lockWellnessConsentForDeletion(tx: Transaction, uid: string): Promise<void> {
+  // Review M1, lock order: driver lock → wellness_consents → users. Ingest
+  // takes the consent row FOR SHARE and only then (in the 0023 BEFORE INSERT
+  // guard) the users row FOR SHARE. If the deletion locked users first and the
+  // consent row later, each side would wait on the other (deadlock). Taking
+  // the consent row FOR UPDATE before users makes an in-flight ingest finish
+  // first (or wait and then find no consent).
+  await tx.execute(sql`select 1 from wellness_consents where driver_id = ${uid} for update`);
+}
+
 export async function deleteWellnessDataForAccount(tx: Transaction, uid: string): Promise<void> {
   await tx.delete(wellnessSummariesTable).where(eq(wellnessSummariesTable.driverId, uid));
   await tx.delete(wellnessPairingsTable).where(eq(wellnessPairingsTable.driverId, uid));

@@ -9,7 +9,7 @@ import { withDriverLock } from "../lib/driver-lock";
 import { eraseAccountChat } from "../lib/chat-db";
 import { closeSosForDeletedAccount } from "../lib/sos-db";
 import { deleteShareLinksForAccount } from "../lib/trip-share-db";
-import { deleteWellnessDataForAccount } from "../lib/wellness-db";
+import { deleteWellnessDataForAccount, lockWellnessConsentForDeletion } from "../lib/wellness-db";
 import { z } from "zod";
 
 const router: IRouter = Router();
@@ -75,6 +75,9 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
     // The account id is only known from the request row, so the driver lock
     // comes right after it and before the users row (same order as approval).
     await withDriverLock(tx,request.userId);
+    // Part 13 (review M1): the wellness consent row is locked before the users
+    // row, the order an in-flight ingest takes them, so the two can't deadlock.
+    await lockWellnessConsentForDeletion(tx,request.userId);
     const [user] = await tx.select().from(usersTable).where(eq(usersTable.id,request.userId)).for("update");
     if (!user || !["passenger","driver","driver_applicant"].includes(user.role)) throw new DeletionError(409,"This account requires staff review outside the consumer deletion flow.");
     if (body.data.action === "review") {

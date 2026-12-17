@@ -3925,14 +3925,11 @@ export const GetMyWellnessResponse = zod.object({
  * Withdraws consent: ingest stops at once, the watch is revoked (its
  * token answers 401), pending pairings are dropped and every summary is
  * deleted, in one transaction. Idempotent. Allowed even while the
- * switch is off and whatever the driver's class, so a driver can always
- * delete their own data. Audited `wellness.withdrawn`.
+ * switch is off, whatever the driver's class and from either driver app
+ * (`X-Move-App` is not checked), so a driver can always delete their own
+ * data. Audited `wellness.withdrawn`.
  * @summary Turn off wellness sharing and delete my wellness data
  */
-export const WithdrawWellnessHeader = zod.object({
-  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
-})
-
 export const WithdrawWellnessResponse = zod.object({
   "enabled": zod.boolean().describe('The global switch. False → hide the \"Driver wellness\" row.'),
   "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-15\").'),
@@ -4110,13 +4107,17 @@ export const SubmitWellnessSummaryHeader = zod.object({
   "Authorization": zod.string().describe('Device <deviceToken>')
 })
 
+export const submitWellnessSummaryBodySampleCountMax = 10000;
+
+
+
 export const SubmitWellnessSummaryBody = zod.object({
   "windowStart": zod.coerce.date(),
   "windowEnd": zod.coerce.date(),
   "avgBpm": zod.number(),
   "minBpm": zod.number(),
   "maxBpm": zod.number(),
-  "sampleCount": zod.number(),
+  "sampleCount": zod.number().max(submitWellnessSummaryBodySampleCountMax).describe('Readings in the window (at most 10 000; 0 is accepted but not stored, `implausible`).'),
   "sentAt": zod.coerce.date().optional().describe('The watch clock when it sent this body (C5 skew correction). Optional.')
 })
 

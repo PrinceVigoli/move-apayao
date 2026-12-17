@@ -7591,8 +7591,9 @@ export const getWithdrawWellnessUrl = () => {
  * Withdraws consent: ingest stops at once, the watch is revoked (its
  * token answers 401), pending pairings are dropped and every summary is
  * deleted, in one transaction. Idempotent. Allowed even while the
- * switch is off and whatever the driver's class, so a driver can always
- * delete their own data. Audited `wellness.withdrawn`.
+ * switch is off, whatever the driver's class and from either driver app
+ * (`X-Move-App` is not checked), so a driver can always delete their own
+ * data. Audited `wellness.withdrawn`.
  * @summary Turn off wellness sharing and delete my wellness data
  */
 export const withdrawWellness = async ( options?: RequestInit): Promise<MyWellness> => {
@@ -7609,7 +7610,7 @@ export const withdrawWellness = async ( options?: RequestInit): Promise<MyWellne
 
 
 
-export const getWithdrawWellnessMutationOptions = <TError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>,
+export const getWithdrawWellnessMutationOptions = <TError = ErrorType<UnauthorizedResponse | ErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof withdrawWellness>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof withdrawWellness>>, TError,void, TContext> => {
 
@@ -7638,12 +7639,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type WithdrawWellnessMutationResult = NonNullable<Awaited<ReturnType<typeof withdrawWellness>>>
 
-    export type WithdrawWellnessMutationError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>
+    export type WithdrawWellnessMutationError = ErrorType<UnauthorizedResponse | ErrorResponse>
 
     /**
  * @summary Turn off wellness sharing and delete my wellness data
  */
-export const useWithdrawWellness = <TError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>,
+export const useWithdrawWellness = <TError = ErrorType<UnauthorizedResponse | ErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof withdrawWellness>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof withdrawWellness>>,

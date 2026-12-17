@@ -126,6 +126,12 @@ test("WellnessSummaryBody: the watch's JSON shape, with an optional sentAt", () 
   assert.equal(parsed.sentAt, undefined);
   assert.equal(WellnessSummaryBody.parse({ ...body, sentAt: "2026-12-16T01:59:01Z" }).sentAt?.toISOString(), "2026-12-16T01:59:01.000Z");
   assert.equal(WellnessSummaryBody.safeParse({ ...body, minBpm: "70" }).success, false);
+  // M2: sampleCount is an integer of at most 10 000, so a huge value is a 400,
+  // never an `integer out of range` 500 that logs the bpm parameters.
+  assert.equal(WellnessSummaryBody.safeParse({ ...body, sampleCount: 10_000 }).success, true);
+  assert.equal(WellnessSummaryBody.safeParse({ ...body, sampleCount: 10_001 }).success, false);
+  assert.equal(WellnessSummaryBody.safeParse({ ...body, sampleCount: 1e10 }).success, false);
+  assert.equal(WellnessSummaryBody.safeParse({ ...body, sampleCount: 2.5 }).success, false);
   assert.equal(WellnessSummaryBody.safeParse({ ...body, windowStart: "yesterday" }).success, false);
   assert.equal(WellnessSummaryBody.safeParse({ ...body, extra: 1 }).success, false, "strict: no extra fields");
 });
@@ -318,6 +324,16 @@ test("driver wellness routes are e-jeep app routes; admin reads need wellness ac
     const re = new RegExp(`"${path.replace(/\//g, "\\/")}",\\s*requireAuth,\\s*requireRole\\("driver"\\),\\s*requireDriverApp\\("ejeep-driver"\\)`);
     assert.match(src, re, path);
   }
+  // M3: withdrawal works from any driver app (no requireDriverApp on DELETE).
+  assert.match(src, /router\.delete\(\s*"\/drivers\/me\/wellness",\s*requireAuth,\s*requireRole\("driver"\),\s*async/);
+  // M1: account deletion locks the consent row right after the driver lock and
+  // before the users row, the order ingest uses (consent FOR SHARE, then the
+  // 0023 guard's users FOR SHARE), so the two can't deadlock.
+  const deletion = read("../routes/account-deletion.ts");
+  const driverLock = deletion.indexOf("await withDriverLock(tx,request.userId);");
+  const consentLock = deletion.indexOf("await lockWellnessConsentForDeletion(tx,request.userId);");
+  const usersLock = deletion.indexOf("tx.select().from(usersTable).where(eq(usersTable.id,request.userId)).for(\"update\")");
+  assert.ok(driverLock > 0 && driverLock < consentLock && consentLock < usersLock, "driver lock → consent → users");
   for (const path of ["/admin/wellness/drivers", "/admin/wellness/drivers/:id/history"]) {
     const re = new RegExp(`"${path.replace(/\//g, "\\/")}",\\s*requireAuth,\\s*requireRole\\("admin"\\),\\s*requireWellnessAccess`);
     assert.match(src, re, path);

@@ -3048,11 +3048,10 @@ paths:
         Withdraws consent: ingest stops at once, the watch is revoked (its
         token answers 401), pending pairings are dropped and every summary is
         deleted, in one transaction. Idempotent. Allowed even while the
-        switch is off and whatever the driver's class, so a driver can always
-        delete their own data. Audited `wellness.withdrawn`.
+        switch is off, whatever the driver's class and from either driver app
+        (`X-Move-App` is not checked), so a driver can always delete their own
+        data. Audited `wellness.withdrawn`.
       security: [{ bearerAuth: [] }]
-      parameters:
-        - $ref: "#/components/parameters/MoveApp"
       responses:
         "200":
           description: The new status (consented false, linked false, no summaries)
@@ -3063,7 +3062,11 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/WrongServiceApp"
+          description: Not a driver account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /drivers/me/wellness/consent:
     post:
@@ -10676,6 +10679,8 @@ components:
           type: number
         sampleCount:
           type: integer
+          maximum: 10000
+          description: Readings in the window (at most 10 000; 0 is accepted but not stored, `implausible`).
         sentAt:
           type: string
           format: date-time

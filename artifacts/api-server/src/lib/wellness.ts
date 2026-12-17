@@ -21,6 +21,8 @@ export const WELLNESS_HISTORY_HOURS = 24;
 export const BPM_MIN = 30;
 export const BPM_MAX = 220;
 export const MAX_WINDOW_MS = 10 * 60_000;
+/** At most 10 min at 1 Hz is 600; 10 000 is ample and fits the integer column (M2). */
+export const MAX_SAMPLE_COUNT = 10_000;
 /**
  * "Not in the future" allows the clock difference C5 leaves uncorrected
  * (`CLOCK_SKEW_TOLERANCE_MS`): larger skews are corrected with `sentAt`.
@@ -73,7 +75,7 @@ export function isPlausibleSummary(s: SummaryWindow, now: Date): boolean {
   if (end > now.getTime() + SUMMARY_FUTURE_TOLERANCE_MS) return false;
   if (!inBpmRange(s.minBpm) || !inBpmRange(s.maxBpm) || !inBpmRange(s.avgBpm)) return false;
   if (s.minBpm > s.maxBpm || s.avgBpm < s.minBpm || s.avgBpm > s.maxBpm) return false;
-  return Number.isInteger(s.sampleCount) && s.sampleCount >= 1;
+  return Number.isInteger(s.sampleCount) && s.sampleCount >= 1 && s.sampleCount <= MAX_SAMPLE_COUNT;
 }
 
 /** The watch's summary body (`POST /wellness/summaries`). Semantics: isPlausibleSummary. */
@@ -84,7 +86,9 @@ export const WellnessSummaryBody = z
     avgBpm: z.number(),
     minBpm: z.number(),
     maxBpm: z.number(),
-    sampleCount: z.number(),
+    // M2: bounded here so a huge value is a 400, never a cast error (500) whose
+    // logged parameters would include the bpm values.
+    sampleCount: z.number().int().max(MAX_SAMPLE_COUNT),
     /** The watch's clock when it sent the body (C5); optional. */
     sentAt: z.coerce.date().optional(),
   })

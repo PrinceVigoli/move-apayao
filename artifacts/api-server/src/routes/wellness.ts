@@ -137,13 +137,14 @@ router.post(
 /**
  * DELETE /api/drivers/me/wellness — withdraw consent: stops ingest at once,
  * revokes the watch and deletes every summary. Always allowed for the
- * driver's own data (even if the switch is off or their class changed).
+ * driver's own data (even if the switch is off or their class changed), and
+ * from either driver app: no requireDriverApp, so a driver moved to trike can
+ * still opt out from the Trike app (review M3).
  */
 router.delete(
   "/drivers/me/wellness",
   requireAuth,
   requireRole("driver"),
-  requireDriverApp("ejeep-driver"),
   async (req, res): Promise<void> => {
     await withdrawConsent(driverId(req));
     res.json(await driverWellnessView(driverId(req)));
