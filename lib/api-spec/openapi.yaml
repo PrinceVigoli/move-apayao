@@ -1475,7 +1475,8 @@ paths:
         waiting is released to the next driver; an open queue entry closes
         with `walk_up`. The driver is out of dispatch until the walk-up ends.
         Idempotent on `clientRequestId`: a retry returns the stored walk-up
-        with 200.
+        with 200. A shift held for the pre-shift check (Part 15: today's
+        latest check not passed) gets 409 `SHIFT_CHECK_REQUIRED`.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/MoveApp"
@@ -2229,6 +2230,10 @@ paths:
       operationId: acceptTrip
       tags: [trips]
       summary: Driver accepts a trip
+      description: >-
+        The driver must be on shift. A shift held for the pre-shift check
+        (Part 15: today's latest check not passed) gets 409
+        `SHIFT_CHECK_REQUIRED` and the offer is left to expire.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -2243,6 +2248,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TripResponse"
+        "409":
+          description: The shift is held for the pre-shift check
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShiftCheckRequiredResponse"
 
   /trips/{id}/decline:
     post:

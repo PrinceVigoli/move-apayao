@@ -1,4 +1,5 @@
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import type { Rematch } from "./dispatch";
 import {
   db,
   driverProfilesTable,
@@ -180,11 +181,18 @@ export async function afterDriverShiftEnded(driverId: string, result: EndShiftRe
   }
 }
 
-/** A trip in a driver-active status, an open walk-up, or an e-jeep run in progress. */
+/** Trip statuses that are work in hand: a pending offer (`matched`) is not. */
+const WORK_IN_HAND = DRIVER_BUSY_TRIP_STATUSES.filter((s) => s !== "matched");
+
+/**
+ * An accepted / arrived / in-progress trip, an open walk-up, or an e-jeep
+ * run in progress. A pending offer doesn't count: `stopNewWorkForCheck`
+ * releases it first.
+ */
 export async function hasActiveWork(trx: Transaction, driverId: string): Promise<boolean> {
   const { rows } = await trx.execute<{ busy: boolean }>(sql`select (
     exists (select 1 from ${tripsTable} where ${tripsTable.driverId} = ${driverId}
-      and ${inArray(tripsTable.status, [...DRIVER_BUSY_TRIP_STATUSES])})
+      and ${inArray(tripsTable.status, [...WORK_IN_HAND])})
     or exists (select 1 from ${walkUpTripsTable} where ${walkUpTripsTable.driverId} = ${driverId}
       and ${inArray(walkUpTripsTable.status, [...WALK_UP_OPEN])})
     or exists (select 1 from ${fixedLoopRunsTable}
@@ -195,13 +203,23 @@ export async function hasActiveWork(trx: Transaction, driverId: string): Promise
   return rows[0]?.busy === true;
 }
 
-export type CheckStop = { kind: "none" } | { kind: "ended"; result: EndShiftResult } | { kind: "held" };
+export type CheckStop = (
+  | { kind: "none" }
+  | { kind: "ended"; result: EndShiftResult }
+  | { kind: "held" }
+) & {
+  /** A pending offer released to the next driver (round 2 A); `after()` re-dispatches it. */
+  released?: Rematch;
+};
 
 /**
  * Takes a driver off new dispatch because they have no passing pre-shift
  * check for today: after a failed attempt (M3 ruling) or a refused
  * new-app go-online (I1). Runs inside `trx` under the driver lock.
- * - Off shift: nothing.
+ * - First, a pending offer (`matched`) is released through `rematchTrip`
+ *   (outcome `shift_check`), so the driver can't accept it; it never
+ *   counts as work in hand.
+ * - Off shift: nothing more.
  * - On shift and idle: the shift ends through `endDriverShift`, as if the
  *   driver went offline (which the server never blocks).
  * - On shift with active work: the work is untouched and finishes (rule 13).
@@ -212,6 +230,8 @@ export type CheckStop = { kind: "none" } | { kind: "ended"; result: EndShiftResu
  */
 export async function stopNewWorkForCheck(trx: Transaction, driverId: string): Promise<CheckStop> {
   await withDriverLock(trx, driverId);
+  const released = await releasePendingOffer(trx, driverId);
+  const extra = released ? { released } : {};
   const [profile] = await trx
     .select({ isOnShift: driverProfilesTable.isOnShift })
     .from(driverProfilesTable)
@@ -220,26 +240,44 @@ export async function stopNewWorkForCheck(trx: Transaction, driverId: string): P
     onShift: profile?.isOnShift === true,
     activeWork: profile?.isOnShift === true && (await hasActiveWork(trx, driverId)),
   });
-  if (action === "none") return { kind: "none" };
-  if (action === "end_shift") return { kind: "ended", result: await endDriverShift(trx, driverId) };
+  if (action === "none") return { kind: "none", ...extra };
+  if (action === "end_shift") return { kind: "ended", result: await endDriverShift(trx, driverId), ...extra };
   await trx
     .update(driverProfilesTable)
     .set({ isAvailable: false, shiftCheckDate: sql`${MANILA_TODAY_SQL}`, updatedAt: new Date() })
     .where(eq(driverProfilesTable.userId, driverId));
-  return { kind: "held" };
+  return { kind: "held", ...extra };
+}
+
+/** Releases this driver's pending offer, if any (one at most: trips_active_driver_unique_idx). */
+async function releasePendingOffer(trx: Transaction, driverId: string): Promise<Rematch | undefined> {
+  const [offer] = await trx
+    .select({ id: tripsTable.id })
+    .from(tripsTable)
+    .where(and(eq(tripsTable.driverId, driverId), eq(tripsTable.status, "matched")))
+    .limit(1);
+  if (!offer) return undefined;
+  // Loaded lazily: dispatch imports this module.
+  const { rematchTrip } = await import("./dispatch");
+  return (await rematchTrip(trx, offer.id, driverId, "shift_check")) ?? undefined;
 }
 
 /** Post-commit side effects of `stopNewWorkForCheck`. Never throws. */
 export async function afterCheckStop(driverId: string, stop: CheckStop): Promise<void> {
   if (stop.kind === "ended") {
     await afterDriverShiftEnded(driverId, stop.result);
-    return;
-  }
-  if (stop.kind === "held") {
+  } else if (stop.kind === "held") {
     try {
       await removeDriverGeo(driverId);
     } catch (err) {
       logger.warn({ err, driverId }, "Redis geo remove failed while holding a driver for the pre-shift check");
+    }
+  }
+  if (stop.released) {
+    try {
+      await stop.released.after({ reason: "shift_check" });
+    } catch (err) {
+      logger.error({ err, driverId, tripId: stop.released.released.id }, "Re-dispatch after a shift-check release failed");
     }
   }
 }

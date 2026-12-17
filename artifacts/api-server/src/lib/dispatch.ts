@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import {
   db,
+  driverProfilesTable,
   tripOfferAttemptsTable,
   tripsTable,
   trikeTerminalQueueTable,
@@ -13,7 +14,7 @@ import {
 } from "@workspace/db";
 import { claimDriver, publishTripUpdate } from "./redis";
 import { logger } from "./logger";
-import { getEligibleDriverProfiles } from "./driver-eligibility";
+import { getEligibleDriverProfiles, shiftCheckStillValid } from "./driver-eligibility";
 import { findNearestCandidates } from "./matching";
 import { markDriverAvailable, markDriverUnavailable } from "./driver-availability";
 import { withDriverLock, type Transaction } from "./driver-lock";
@@ -234,6 +235,13 @@ export async function commitOffer(
   try {
     return await db.transaction(async (trx): Promise<CommitOfferResult> => {
       await withDriverLock(trx, target.driverId);
+      // Round 2 (B): the candidate read ran before the lock; a shift ended or
+      // held for the pre-shift check meanwhile must not get the offer.
+      const [profile] = await trx
+        .select({ ok: sql<boolean>`(${driverProfilesTable.isOnShift} and ${shiftCheckStillValid})` })
+        .from(driverProfilesTable)
+        .where(eq(driverProfilesTable.userId, target.driverId));
+      if (profile?.ok !== true) return { kind: "driver_busy" };
       const [walkUp] = await trx
         .select({ id: walkUpTripsTable.id })
         .from(walkUpTripsTable)
@@ -384,13 +392,18 @@ export async function dispatchTrip(tripId: number): Promise<Trip | null> {
 /* Release and rematch (A2)                                            */
 /* ------------------------------------------------------------------ */
 
-export type ReleaseReason = "declined" | "expired" | "walk_up";
+/** `shift_check`: the driver lost today's pre-shift check (Part 15, round 2 A). */
+export type ReleaseReason = "declined" | "expired" | "walk_up" | "shift_check";
 
 const RELEASE_EVENT: Record<ReleaseReason, string> = {
   declined: "declined",
   expired: "offer_expired",
   walk_up: "offer_withdrawn",
+  shift_check: "offer_withdrawn",
 };
+
+/** Releases the driver didn't cause by missing the offer: no queue strike, no return to dispatch. */
+const WITHDRAWN: ReadonlySet<ReleaseReason> = new Set(["walk_up", "shift_check"]);
 
 export interface Rematch {
   /** The trip as released (`requested`, no driver). */
@@ -483,8 +496,10 @@ export async function rematchTrip(
       ),
     );
 
-  // A walk-up start closes the queue entry itself (`walk_up`).
-  const closedQueue = reason === "walk_up" ? null : await applyQueueOfferOutcome(trx, driverId, reason);
+  // A walk-up start closes the queue entry itself (`walk_up`); a shift-check
+  // stop ends the shift (closing it) or holds it (the sweeper closes it).
+  const closedQueue =
+    reason === "declined" || reason === "expired" ? await applyQueueOfferOutcome(trx, driverId, reason) : null;
 
   return {
     released,
@@ -492,7 +507,7 @@ export async function rematchTrip(
       if (closedQueue) await clearQueueOutMarks([closedQueue.driverId]);
       // The walk-up driver is busy now; everyone else is free again
       // (markDriverAvailable re-checks eligibility first).
-      if (reason !== "walk_up") await markDriverAvailable(driverId);
+      if (!WITHDRAWN.has(reason)) await markDriverAvailable(driverId);
       await safePublish(tripId, {
         event: RELEASE_EVENT[reason],
         trip: released,

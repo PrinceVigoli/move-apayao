@@ -239,8 +239,10 @@ export type OfferMode = (typeof OFFER_MODES)[number];
  * - declined: the driver declined.
  * - expired: the offer TTL ran out.
  * - walk_up: the driver started a walk-up trip, which released the offer (A5).
+ * - shift_check: the driver lost today's pre-shift check (Part 15), which
+ *   released the offer.
  */
-export const OFFER_OUTCOMES = ["accepted", "declined", "expired", "walk_up"] as const;
+export const OFFER_OUTCOMES = ["accepted", "declined", "expired", "walk_up", "shift_check"] as const;
 export type OfferOutcome = (typeof OFFER_OUTCOMES)[number];
 
 /**
@@ -280,7 +282,7 @@ export const tripOfferAttemptsTable = pgTable(
     ),
     outcomeCheck: check(
       "trip_offer_attempts_outcome_check",
-      sql`${table.outcome} is null or ${table.outcome} in ('accepted', 'declined', 'expired', 'walk_up')`,
+      sql`${table.outcome} is null or ${table.outcome} in ('accepted', 'declined', 'expired', 'walk_up', 'shift_check')`,
     ),
   }),
 );

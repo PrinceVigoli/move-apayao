@@ -19,6 +19,8 @@ import { publishTripUpdate } from "../lib/redis";
 import { REQUESTED_CLASSES } from "../lib/service-class";
 import { requireDriverApp } from "../lib/app-variant";
 import { markDriverAvailable } from "../lib/driver-availability";
+import { shiftCheckStillValid } from "../lib/driver-eligibility";
+import { shiftCheckRequiredBody } from "../lib/shift-check";
 import { withDriverLock } from "../lib/driver-lock";
 import { clearQueueOutMarks, closeOpenQueueEntry } from "../lib/terminal-queue-db";
 import {
@@ -524,8 +526,16 @@ router.post(
     // The accept and the queue close commit together (A4 b), under the
     // per-driver lock (rule 4), so a ghost queue entry can never survive an
     // accepted trip.
-    const { trip: updated, leftQueue } = await db.transaction(async (trx) => {
+    const { trip: updated, leftQueue, checkRequired } = await db.transaction(async (trx) => {
       await withDriverLock(trx, authReq.user.id);
+      // Round 2 (A): second guard behind the shift-check release. Only a
+      // driver on shift with a valid check may accept; read under the lock.
+      const [shift] = await trx
+        .select({ onShift: driverProfilesTable.isOnShift, checkValid: shiftCheckStillValid })
+        .from(driverProfilesTable)
+        .where(eq(driverProfilesTable.userId, authReq.user.id));
+      if (shift?.onShift !== true) return { trip: undefined, leftQueue: null, checkRequired: false };
+      if (shift.checkValid !== true) return { trip: undefined, leftQueue: null, checkRequired: true };
       const [trip] = await trx
         .update(tripsTable)
         .set({
@@ -549,7 +559,7 @@ router.post(
           ),
         )
         .returning();
-      if (!trip) return { trip: undefined, leftQueue: null };
+      if (!trip) return { trip: undefined, leftQueue: null, checkRequired: false };
       // A terminal-queue offer closes the entry with `accepted`; an ordinary
       // (nearest-driver) booking that claimed a queued driver with `trip` (C12).
       const mode = await offerModeFor(trx, tripId, authReq.user.id);
@@ -559,9 +569,13 @@ router.post(
         authReq.user.id,
         mode === "terminal" ? "accepted" : "trip",
       );
-      return { trip, leftQueue: closed };
+      return { trip, leftQueue: closed, checkRequired: false };
     });
 
+    if (checkRequired) {
+      res.status(409).json(shiftCheckRequiredBody());
+      return;
+    }
     if (!updated) {
       res.status(400).json({ error: "Trip not available to accept" });
       return;

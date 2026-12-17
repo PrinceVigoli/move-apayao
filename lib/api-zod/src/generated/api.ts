@@ -1474,7 +1474,7 @@ export const GetMyNavigationRouteResponse = zod.object({
 
 
 /**
- * A passenger without the app boards the trike. The driver must be on shift with no accepted ride and no open walk-up. A ride offer still waiting is released to the next driver; an open queue entry closes with `walk_up`. The driver is out of dispatch until the walk-up ends. Idempotent on `clientRequestId`: a retry returns the stored walk-up with 200.
+ * A passenger without the app boards the trike. The driver must be on shift with no accepted ride and no open walk-up. A ride offer still waiting is released to the next driver; an open queue entry closes with `walk_up`. The driver is out of dispatch until the walk-up ends. Idempotent on `clientRequestId`: a retry returns the stored walk-up with 200. A shift held for the pre-shift check (Part 15: today's latest check not passed) gets 409 `SHIFT_CHECK_REQUIRED`.
  * @summary Start a walk-up trip (trike drivers)
  */
 export const StartWalkUpTripHeader = zod.object({
@@ -2718,6 +2718,7 @@ export const GetAdminTripChatResponse = zod.object({
 
 
 /**
+ * The driver must be on shift. A shift held for the pre-shift check (Part 15: today's latest check not passed) gets 409 `SHIFT_CHECK_REQUIRED` and the offer is left to expire.
  * @summary Driver accepts a trip
  */
 export const AcceptTripParams = zod.object({

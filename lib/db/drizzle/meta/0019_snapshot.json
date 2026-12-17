@@ -1,5 +1,5 @@
 {
-  "id": "5085f435-6de3-4316-b0cf-8502f941c6aa",
+  "id": "165f885c-3bd1-47d3-844b-9ea01a5d9611",
   "prevId": "cd0993ca-5a75-483d-b30f-02acdda30a9c",
   "version": "7",
   "dialect": "postgresql",
@@ -754,7 +754,7 @@
         },
         "trip_offer_attempts_outcome_check": {
           "name": "trip_offer_attempts_outcome_check",
-          "value": "\"trip_offer_attempts\".\"outcome\" is null or \"trip_offer_attempts\".\"outcome\" in ('accepted', 'declined', 'expired', 'walk_up')"
+          "value": "\"trip_offer_attempts\".\"outcome\" is null or \"trip_offer_attempts\".\"outcome\" in ('accepted', 'declined', 'expired', 'walk_up', 'shift_check')"
         }
       },
       "isRLSEnabled": false
