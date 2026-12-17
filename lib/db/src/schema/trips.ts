@@ -74,6 +74,11 @@ export const tripsTable = pgTable(
     cancelReasonCode: text("cancel_reason_code"),
     cancelDetails: text("cancel_details"),
     cancelledBy: uuid("cancelled_by").references(() => usersTable.id),
+    // Part 23: who cancelled (passenger | driver | admin | system) and the
+    // status the trip was in at that moment. Counts are split by role so a
+    // driver is never marked down for a passenger-side cancel.
+    cancelledByRole: text("cancelled_by_role"),
+    cancelStage: text("cancel_stage"),
     pickupCode: text("pickup_code"),
     matchedAt: timestamp("matched_at", { withTimezone: true }),
     offerExpiresAt: timestamp("offer_expires_at", { withTimezone: true }),
@@ -145,6 +150,19 @@ export const tripsTable = pgTable(
     statusCheck: check(
       "trips_status_check",
       sql`${table.status} in ('requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled')`,
+    ),
+    cancelledByRoleCheck: check(
+      "trips_cancelled_by_role_check",
+      sql`${table.cancelledByRole} is null or ${table.cancelledByRole} in ('passenger', 'driver', 'admin', 'system')`,
+    ),
+    cancelStageCheck: check(
+      "trips_cancel_stage_check",
+      sql`${table.cancelStage} is null or ${table.cancelStage} in ('requested', 'matched', 'accepted', 'arrived', 'in_progress')`,
+    ),
+    // Every cancelled trip says who cancelled it (Part 23; backfilled by 0012).
+    cancelledHasRoleCheck: check(
+      "trips_cancelled_has_role_check",
+      sql`${table.status} <> 'cancelled' or ${table.cancelledByRole} is not null`,
     ),
   }),
 );
@@ -273,6 +291,8 @@ export const insertTripSchema = createInsertSchema(tripsTable).omit({
   cancelReasonCode: true,
   cancelDetails: true,
   cancelledBy: true,
+  cancelledByRole: true,
+  cancelStage: true,
 });
 export type InsertTrip = z.infer<typeof insertTripSchema>;
 export type Trip = typeof tripsTable.$inferSelect;

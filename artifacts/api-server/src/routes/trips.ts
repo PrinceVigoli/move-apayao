@@ -29,8 +29,9 @@ import {
   offerModeFor,
   rematchTrip,
 } from "../lib/dispatch";
+import { ADMIN_FORCE_CLOSE_REASON, DRIVER_OFFLINE_NOTICE, cancelFieldsForViewer } from "../lib/cancel-reasons";
+import { cancelTripAs } from "../lib/trip-cancel";
 import {
-  CANCELLABLE,
   FORCE_CLOSABLE,
   FORCE_COMPLETABLE,
   PASSENGER_ACTIVE,
@@ -408,9 +409,15 @@ router.get("/trips", requireAuth, async (req, res): Promise<void> => {
     .limit(limit)
     .offset(offset);
 
+  const viewer = hasProvincialAdminAccess(authReq.user.role)
+    ? "admin"
+    : authReq.user.role === "driver"
+      ? "driver"
+      : "passenger";
   res.json({
     trips: trips.map((trip) => ({
-      ...trip,
+      // The other party never sees free-text cancel details or blame (Part 23).
+      ...cancelFieldsForViewer(trip, viewer),
       pickupCode:
         authReq.user.role === "passenger" || hasProvincialAdminAccess(authReq.user.role)
           ? trip.pickupCode
@@ -465,9 +472,12 @@ router.get("/trips/:id", requireAuth, async (req, res): Promise<void> => {
 
   const participants = await getTripParticipants(trip);
 
+  const viewer =
+    trip.passengerId === authReq.user.id ? "passenger" : trip.driverId === authReq.user.id ? "driver" : "admin";
   res.json({
     trip: {
-      ...trip,
+      // The other party never sees free-text cancel details or blame (Part 23).
+      ...cancelFieldsForViewer(trip, viewer),
       // The pickup code is a passenger proof-of-presence. Drivers must enter
       // it and therefore must never receive it in a trip response.
       pickupCode:
@@ -864,18 +874,21 @@ router.post(
 
 /**
  * POST /api/trips/:id/cancel
+ *
+ * Actor-aware (Part 23): passengers cancel requested..arrived, drivers
+ * accepted or arrived (an offer is declined instead), admins any live
+ * status. The reason must belong to the caller's set for the trip's stage
+ * (lib/cancel-reasons.ts). A same-actor replay returns 200; a cancel that
+ * lost a race with accept, arrive, start or dispatch returns 409.
+ *
+ * `clientRequestId` marks a current build: without it (builds from before
+ * Part 23) the old single reason list is still accepted at any passenger
+ * stage. Idempotency itself is the same-actor replay (C18).
  */
 const CancelTripBody = z.object({
-  reason: z.enum([
-    "changed_mind",
-    "wrong_pickup",
-    "driver_taking_too_long",
-    "cannot_contact_driver",
-    "safety_concern",
-    "driver_emergency",
-    "other",
-  ]),
-  details: z.string().trim().max(300).optional(),
+  reason: z.string().trim().min(1).max(64),
+  details: z.string().max(1000).nullish(),
+  clientRequestId: z.string().trim().min(8).max(100).optional(),
 });
 
 router.post("/trips/:id/cancel", requireAuth, async (req, res): Promise<void> => {
@@ -888,64 +901,32 @@ router.post("/trips/:id/cancel", requireAuth, async (req, res): Promise<void> =>
 
   const parsedBody = CancelTripBody.safeParse(req.body ?? {});
   if (!parsedBody.success) {
-    res.status(400).json({ error: parsedBody.error.message });
+    res.status(400).json({ error: "Choose a reason for cancelling this trip" });
     return;
   }
 
-  const [trip] = await db.select().from(tripsTable).where(eq(tripsTable.id, tripId));
-  if (!trip) {
-    res.status(404).json({ error: "Trip not found" });
+  const result = await cancelTripAs({
+    tripId,
+    user: authReq.user,
+    reason: parsedBody.data.reason,
+    details: parsedBody.data.details,
+    legacy: parsedBody.data.clientRequestId === undefined,
+  });
+
+  if (result.kind === "error") {
+    res.status(result.status).json(result.body);
     return;
   }
-
-  const isInvolved = trip.passengerId === authReq.user.id || trip.driverId === authReq.user.id;
-  if (!isInvolved && !hasProvincialAdminAccess(authReq.user.role)) {
-    res.status(403).json({ error: "Forbidden" });
+  if (result.kind === "replay") {
+    res.json({ trip: cancelFieldsForViewer(result.trip, result.actor), idempotentReplay: true });
     return;
   }
-
-  const [updated] = await db
-    .update(tripsTable)
-    .set({
-      status: "cancelled",
-      cancelledAt: new Date(),
-      cancelReason: parsedBody.data.details
-        ? `${parsedBody.data.reason}: ${parsedBody.data.details}`
-        : parsedBody.data.reason,
-      cancelReasonCode: parsedBody.data.reason,
-      cancelDetails: parsedBody.data.details,
-      cancelledBy: authReq.user.id,
-      offerExpiresAt: null,
-    })
-    .where(
-      and(
-        eq(tripsTable.id, tripId),
-        inArray(tripsTable.status, [...CANCELLABLE]),
-      ),
-    )
-    .returning();
-
-  if (!updated) {
-    res.status(400).json({ error: "Trip cannot be cancelled at this stage" });
-    return;
-  }
-
-  // A cancel from "requested" has no driver attached yet; a cancel from
-  // "matched" does, and that driver is no longer tied up.
-  if (updated.driverId) {
-    await markDriverAvailable(updated.driverId);
-  }
-
-  await safePublishTripUpdate(tripId, { event: "cancelled", trip: updated });
-  const notifyUserId = authReq.user.id === updated.passengerId ? updated.driverId : updated.passengerId;
-  if (notifyUserId) {
-    void sendPushToUser(notifyUserId, {
-      title: "Trip cancelled",
-      body: "The booking was cancelled before pickup.",
-      data: { type: "trip_status", tripId, status: "cancelled" },
-    });
-  }
-  res.json({ trip: updated });
+  await result.after();
+  res.json({
+    trip: cancelFieldsForViewer(result.trip, result.actor),
+    driverOffline: result.driverOffline,
+    ...(result.driverOffline ? { notice: DRIVER_OFFLINE_NOTICE } : {}),
+  });
 });
 
 /**
@@ -1116,10 +1097,13 @@ router.post(
             : {
                 status: "cancelled",
                 cancelledAt: now,
-                cancelReason: `admin_force_close: ${reason}`,
-                cancelReasonCode: "admin_force_close",
+                cancelReason: `${ADMIN_FORCE_CLOSE_REASON}: ${reason}`,
+                cancelReasonCode: ADMIN_FORCE_CLOSE_REASON,
                 cancelDetails: reason,
                 cancelledBy: authReq.user.id,
+                cancelledByRole: "admin",
+                // The status this update replaces (SET reads the old row).
+                cancelStage: sql`${tripsTable.status}`,
                 offerExpiresAt: null,
               },
         )
@@ -1154,7 +1138,12 @@ router.post(
 
     if (closed.driverId) await markDriverAvailable(closed.driverId);
     if (outcome === "completed" && closed.startedAt) void recordTripDistance(tripId);
-    await safePublishTripUpdate(tripId, { event: outcome, trip: closed, forceClosed: true });
+    // Participants listen on this channel: never the admin's free-text reason.
+    await safePublishTripUpdate(tripId, {
+      event: outcome,
+      trip: cancelFieldsForViewer(closed, "passenger"),
+      forceClosed: true,
+    });
     res.json({ trip: closed });
   },
 );

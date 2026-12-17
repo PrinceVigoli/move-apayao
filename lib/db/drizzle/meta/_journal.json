@@ -85,6 +85,13 @@
       "when": 1797462505002,
       "tag": "0011_terminal_dispatch_walk_ups",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797465414449,
+      "tag": "0012_trip_cancel_reasons",
+      "breakpoints": true
     }
   ]
 }

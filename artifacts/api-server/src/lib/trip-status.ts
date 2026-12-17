@@ -36,6 +36,18 @@ export const PASSENGER_ACTIVE = [
 /** A participant may cancel; never once the ride is in progress. */
 export const CANCELLABLE = ["requested", "matched", "accepted", "arrived"] as const satisfies readonly TripStatus[];
 
+/** Part 23: a passenger cancels before pickup (requested..arrived). */
+export const PASSENGER_CANCELLABLE = CANCELLABLE;
+
+/** Part 23: passenger stages before a driver accepted (the pre-accept reason set). */
+export const PRE_ACCEPT = ["requested", "matched"] as const satisfies readonly TripStatus[];
+
+/** Part 23: a driver cancels only a ride they accepted; an offer is declined instead. */
+export const DRIVER_CANCELLABLE = ["accepted", "arrived"] as const satisfies readonly TripStatus[];
+
+/** Part 23: an admin may cancel any live (non-final) trip, in_progress included. */
+export const ADMIN_CANCELLABLE = PASSENGER_ACTIVE;
+
 /** A share link may be created only once a driver accepted (C1 overrides Part 21). */
 export const SHAREABLE = ["accepted", "arrived", "in_progress"] as const satisfies readonly TripStatus[];
 

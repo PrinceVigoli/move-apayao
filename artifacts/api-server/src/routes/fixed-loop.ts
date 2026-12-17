@@ -13,6 +13,7 @@ import { isIsoDate } from "../lib/iso-date";
 import { sendPushToUser } from "../lib/push";
 import { publishFixedLoopChange } from "../lib/fixed-loop-live";
 import { recordRunDistance, runDriverForStart } from "../lib/trail-distance-db";
+import { validateReservationCancel } from "../lib/cancel-reasons";
 
 const router: IRouter = Router();
 // Inventory, vehicle location and tickets must be refreshed from the server.
@@ -91,17 +92,26 @@ router.post("/fixed-loop/reservations/:id/cancel", requireAuth, safe(async (req,
   const id = idParam(req.params.id);
   const [original] = await db.select().from(reservations).where(eq(reservations.id, id));
   if (!original || original.passengerId !== req.user.id) throw new FixedLoopError(404, "Reservation not found.");
+  // Part 23: an optional reason; the e-jeep driver sees it on the manifest but doesn't act on it.
+  const body = z.object({ reason: z.string().max(64).nullish(), details: z.string().max(1000).nullish() }).safeParse(req.body ?? {});
+  const reason = body.success ? validateReservationCancel(body.data) : { ok: false as const, error: "Choose one of the listed reasons." };
+  if (!reason.ok) throw new FixedLoopError(400, reason.error);
   const result = await db.transaction(async tx => {
     const run = await lockRun(tx, original.runId);
     const [reservation] = await tx.select().from(reservations).where(eq(reservations.id, id));
     if (!reservation) throw new FixedLoopError(404, "Reservation not found.");
+    let cancelled = reservation;
     if (reservation.status !== "cancelled") {
       if (reservation.status !== "confirmed" || !runResponse(run).bookingOpen) throw new FixedLoopError(409, "This reservation can no longer be cancelled in the app. Contact the operator.");
       await releaseReservation(tx, id, "cancelled");
-      await tx.insert(auditLogsTable).values({ actorUserId: req.user.id, action: "fixed_loop.cancelled", metadata: { reservationId: id, runId: run.id } });
+      const [withReason] = await tx.update(reservations)
+        .set({ cancelReasonCode: reason.reasonCode, cancelDetails: reason.details })
+        .where(eq(reservations.id, id)).returning();
+      cancelled = withReason!;
+      await tx.insert(auditLogsTable).values({ actorUserId: req.user.id, action: "fixed_loop.cancelled", metadata: { reservationId: id, runId: run.id, reason: reason.reasonCode } });
     }
     const allocations = await tx.select().from(places).where(eq(places.reservationId, id));
-    return { ticket: ticketResponse({ ...reservation, status: "cancelled" }, run, allocations), serviceId: run.serviceId, runId: run.id };
+    return { ticket: ticketResponse({ ...cancelled, status: "cancelled" }, run, allocations), serviceId: run.serviceId, runId: run.id };
   });
   void publishFixedLoopChange(result.serviceId, result.runId);
   res.json({ reservation: result.ticket });

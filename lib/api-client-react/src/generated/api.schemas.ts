@@ -1124,6 +1124,30 @@ export const TripDistanceSource = {
   haversine_fallback: 'haversine_fallback',
 } as const;
 
+/**
+ * The status the trip was in when it was cancelled.
+ */
+export type TripCancelStage = typeof TripCancelStage[keyof typeof TripCancelStage] | null;
+
+
+export const TripCancelStage = {
+  requested: 'requested',
+  matched: 'matched',
+  accepted: 'accepted',
+  arrived: 'arrived',
+  in_progress: 'in_progress',
+} as const;
+
+export type CancelledByRole = typeof CancelledByRole[keyof typeof CancelledByRole];
+
+
+export const CancelledByRole = {
+  passenger: 'passenger',
+  driver: 'driver',
+  admin: 'admin',
+  system: 'system',
+} as const;
+
 export interface Trip {
   id: number;
   passengerId: string;
@@ -1163,8 +1187,14 @@ export interface Trip {
   distanceSource?: TripDistanceSource;
   cancelReason?: string | null;
   cancelReasonCode?: string | null;
+  /** Free text; only the canceller and admins see it. */
   cancelDetails?: string | null;
   cancelledBy?: string | null;
+  cancelledByRole?: CancelledByRole | null;
+  /** The status the trip was in when it was cancelled. */
+  cancelStage?: TripCancelStage;
+  /** Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details. */
+  cancelReasonLabel?: string | null;
   matchedAt?: string | null;
   offerExpiresAt?: string | null;
   acceptedAt?: string | null;
@@ -1533,23 +1563,140 @@ export interface StartTripBody {
   pickupCode: string;
 }
 
-export type CancelTripBodyReason = typeof CancelTripBodyReason[keyof typeof CancelTripBodyReason];
+/**
+ * Pre-accept (requested, matched) — changed_mind, wrong_pickup, found_other_ride, waited_too_long_for_match, other. After accept (accepted, arrived) — changed_mind, wrong_pickup, found_other_ride, driver_taking_too_long, driver_not_moving, cannot_contact_driver, driver_asked_to_cancel, safety_concern, other.
+ */
+export type PassengerCancelReason = typeof PassengerCancelReason[keyof typeof PassengerCancelReason];
 
 
-export const CancelTripBodyReason = {
+export const PassengerCancelReason = {
   changed_mind: 'changed_mind',
   wrong_pickup: 'wrong_pickup',
+  found_other_ride: 'found_other_ride',
+  waited_too_long_for_match: 'waited_too_long_for_match',
   driver_taking_too_long: 'driver_taking_too_long',
+  driver_not_moving: 'driver_not_moving',
   cannot_contact_driver: 'cannot_contact_driver',
+  driver_asked_to_cancel: 'driver_asked_to_cancel',
   safety_concern: 'safety_concern',
+  other: 'other',
+} as const;
+
+/**
+ * Accepted or arrived only. vehicle_problem and driver_emergency also take the driver offline; unsafe_passenger files a safety report.
+ */
+export type DriverCancelReason = typeof DriverCancelReason[keyof typeof DriverCancelReason];
+
+
+export const DriverCancelReason = {
+  passenger_no_show: 'passenger_no_show',
+  passenger_asked_to_cancel: 'passenger_asked_to_cancel',
+  cannot_reach_pickup: 'cannot_reach_pickup',
+  vehicle_problem: 'vehicle_problem',
+  unsafe_passenger: 'unsafe_passenger',
+  wrong_pickup_location: 'wrong_pickup_location',
   driver_emergency: 'driver_emergency',
   other: 'other',
 } as const;
 
+export type AdminCancelReason = typeof AdminCancelReason[keyof typeof AdminCancelReason];
+
+
+export const AdminCancelReason = {
+  admin_passenger_request: 'admin_passenger_request',
+  admin_driver_request: 'admin_driver_request',
+  admin_safety: 'admin_safety',
+  admin_duplicate_booking: 'admin_duplicate_booking',
+  admin_other: 'admin_other',
+} as const;
+
+export type SystemCancelReason = typeof SystemCancelReason[keyof typeof SystemCancelReason];
+
+
+export const SystemCancelReason = {
+  no_driver_found: 'no_driver_found',
+  offer_timeouts_exhausted: 'offer_timeouts_exhausted',
+} as const;
+
+export const CancelTripBodyReason = {...PassengerCancelReason,...DriverCancelReason,...AdminCancelReason,} as const
 export interface CancelTripBody {
-  reason: CancelTripBodyReason;
+  /** A reason from the caller's set for the trip's current stage. */
+  reason: typeof CancelTripBodyReason[keyof typeof CancelTripBodyReason];
+  /**
+     * Required (5–300 characters) for `other` and every admin reason. Never shown to the other party.
+     * @maxLength 300
+     */
+  details?: string | null;
+  /**
+     * Made when the user acts and kept until success (rule 6). Its presence marks a current build.
+     * @minLength 8
+     * @maxLength 100
+     */
+  clientRequestId?: string;
+}
+
+export interface CancelTripResponse {
+  trip: Trip;
+  idempotentReplay?: boolean;
+  /** The cancel (vehicle_problem or driver_emergency) ended the driver's shift. */
+  driverOffline?: boolean;
+  /** Toast copy for the caller, e.g. "You're offline. Go online when you're ready." */
+  notice?: string;
+}
+
+export interface CancelTripError {
+  error: string;
+  code?: string;
+  /** For NO_SHOW_WAIT, seconds until the no-show cancel is allowed. */
+  remainingSeconds?: number;
+}
+
+export type ReservationCancelReason = typeof ReservationCancelReason[keyof typeof ReservationCancelReason];
+
+
+export const ReservationCancelReason = {
+  changed_mind: 'changed_mind',
+  schedule_changed: 'schedule_changed',
+  found_other_ride: 'found_other_ride',
+  other: 'other',
+} as const;
+
+export interface CancelFixedLoopReservationBody {
+  reason?: ReservationCancelReason;
   /** @maxLength 300 */
-  details?: string;
+  details?: string | null;
+}
+
+export interface CancelReasonCount {
+  reason: string;
+  count: number;
+}
+
+export interface CancelReasonTally {
+  total: number;
+  byReason: CancelReasonCount[];
+}
+
+export interface DriverCancellationStats {
+  acceptedTrips: number;
+  driverCancellations: CancelReasonTally;
+  /** Driver cancels (no-shows excluded) over accepted trips, 0–1. */
+  driverCancelRate: number;
+  passengerNoShows: number;
+  /** Passenger cancellations on this driver's trips (not counted against the driver). */
+  passengerCancellations: CancelReasonTally;
+}
+
+export interface PassengerCancellationStats {
+  trips: number;
+  passengerCancellations: CancelReasonTally;
+  noShows: number;
+}
+
+export interface CancellationStatsResponse {
+  windowDays: number;
+  driver: DriverCancellationStats | null;
+  passenger: PassengerCancellationStats | null;
 }
 
 export interface TripRating {
@@ -1981,6 +2128,8 @@ export interface FixedLoopReservation {
   status: FixedLoopReservationStatus;
   source: FixedLoopReservationSource;
   createdAt: string;
+  /** The passenger's optional reason when they cancelled in the app. */
+  cancelReasonCode?: ReservationCancelReason | null;
   passengerName?: string | null;
 }
 
@@ -2187,6 +2336,9 @@ export interface ListFeedbackResponse {
   offset: number;
 }
 
+/**
+ * safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23).
+ */
 export type IncidentReportType = typeof IncidentReportType[keyof typeof IncidentReportType];
 
 
@@ -2194,6 +2346,7 @@ export const IncidentReportType = {
   accident: 'accident',
   flood: 'flood',
   fleet_issue: 'fleet_issue',
+  safety_report: 'safety_report',
 } as const;
 
 export type IncidentReportSeverity = typeof IncidentReportSeverity[keyof typeof IncidentReportSeverity];
@@ -2219,6 +2372,7 @@ export interface IncidentReport {
   id: number;
   reporterId: string;
   tripId?: number | null;
+  /** safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23). */
   type: IncidentReportType;
   lat: number;
   lon: number;
@@ -2687,6 +2841,19 @@ export type GetAllTripsParams = {
 limit?: number;
 offset?: number;
 status?: string;
+driverId?: string;
+passengerId?: string;
+/**
+ * Only trips cancelled by this side (Part 23).
+ */
+cancelledByRole?: CancelledByRole;
+/**
+ * Only trips cancelled with this reason code.
+ */
+cancelReasonCode?: string;
+};
+
+export type GetCancellationStatsParams = {
 driverId?: string;
 passengerId?: string;
 };

@@ -110,6 +110,10 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
     await tx.execute(sql`delete from driver_location_points where driver_id=${uid}`);
     await tx.execute(sql`update vehicle_location_points set driver_id=null where driver_id=${uid}`);
     await tx.execute(sql`update trip_ratings set comment=null,tags='[]'::jsonb where rater_id=${uid} or ratee_id=${uid}`);
+    // Part 23: the user's own cancel free text goes like rating comments; the
+    // reason codes and cancelled_by_role stay for the cancellation counts.
+    await tx.execute(sql`update trips set cancel_details=null,cancel_reason=cancel_reason_code where cancelled_by=${uid}`);
+    await tx.execute(sql`update fixed_loop_reservations set cancel_details=null where passenger_id=${uid} or booked_by_id=${uid}`);
     await tx.execute(sql`delete from subscriptions where user_id=${uid}`);
     // Ends the shift and closes any terminal queue place (C3). The queue rows
     // are where and when the driver waited, so they are erased like the

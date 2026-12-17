@@ -1,10 +1,10 @@
 import { Router, type IRouter } from "express";
-import { and, eq, desc, inArray } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 import { db } from "@workspace/db";
-import { auditLogsTable, incidentReportsTable, tripsTable, usersTable } from "@workspace/db";
+import { auditLogsTable, incidentReportsTable, tripsTable } from "@workspace/db";
 import { hasProvincialAdminAccess, requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
 import { parseIdParam, parsePagination } from "../lib/http";
-import { sendPushToUser } from "../lib/push";
+import { insertIncidentReport, notifyStaffOfIncident } from "../lib/incidents";
 import { z } from "zod";
 
 const router: IRouter = Router();
@@ -47,42 +47,10 @@ router.post("/incidents", requireAuth, async (req, res): Promise<void> => {
     }
   }
 
-  const report = await db.transaction(async (trx) => {
-    const [created] = await trx
-      .insert(incidentReportsTable)
-      .values({ reporterId: authReq.user.id, ...parsed.data })
-      .returning();
-    await trx.insert(auditLogsTable).values({
-      actorUserId: authReq.user.id,
-      action: "incident.reported",
-      metadata: {
-        incidentId: created!.id,
-        severity: created!.severity,
-        type: created!.type,
-        tripId: created!.tripId,
-      },
-    });
-    return created!;
-  });
-
-  if (["high", "critical"].includes(report.severity)) {
-    const staff = await db
-      .select({ id: usersTable.id })
-      .from(usersTable)
-      .where(
-        and(
-          inArray(usersTable.role, ["admin", "superadmin"]),
-          eq(usersTable.isActive, true),
-        ),
-      );
-    for (const member of staff) {
-      void sendPushToUser(member.id, {
-        title: `${report.severity === "critical" ? "Critical" : "High-priority"} incident`,
-        body: `${report.type.replace("_", " ")} reported${report.tripId ? ` on trip #${report.tripId}` : ""}.`,
-        data: { type: "incident", incidentId: report.id },
-      });
-    }
-  }
+  const report = await db.transaction((trx) =>
+    insertIncidentReport(trx, { reporterId: authReq.user.id, ...parsed.data }),
+  );
+  await notifyStaffOfIncident(report);
 
   req.log.info({ reportId: report.id, type: report.type, severity: report.severity }, "Incident reported");
   res.status(201).json({ report });

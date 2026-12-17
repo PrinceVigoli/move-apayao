@@ -10,6 +10,12 @@ import { MANILA_TIME_ZONE, manilaDateRange, manilaDaySql } from "../lib/manila-t
 import { walkUpTripsTable } from "@workspace/db";
 import { mergeEarningDays } from "../lib/earnings";
 import { WALK_UP_SERVICE_LABEL } from "../lib/walk-up";
+import { CANCEL_ACTORS } from "../lib/cancel-reasons";
+import {
+  CANCEL_STATS_WINDOW_DAYS,
+  summarizeDriverCancellations,
+  summarizePassengerCancellations,
+} from "../lib/cancel-stats";
 
 const router: IRouter = Router();
 
@@ -187,17 +193,28 @@ router.get(
       status: z.enum(["requested", "matched", "accepted", "arrived", "in_progress", "completed", "cancelled"]).optional(),
       driverId: z.string().uuid().optional(),
       passengerId: z.string().uuid().optional(),
+      // Part 23: who cancelled, and why.
+      cancelledByRole: z.enum(CANCEL_ACTORS).optional(),
+      cancelReasonCode: z.string().regex(/^[a-z_]{1,64}$/).optional(),
     }).safeParse(req.query);
     if (!parsedFilters.success) {
       res.status(400).json({ error: "Invalid analytics filter" });
       return;
     }
-    const { status: statusFilter, driverId: driverIdFilter, passengerId: passengerIdFilter } = parsedFilters.data;
+    const {
+      status: statusFilter,
+      driverId: driverIdFilter,
+      passengerId: passengerIdFilter,
+      cancelledByRole,
+      cancelReasonCode,
+    } = parsedFilters.data;
 
     const filters = [];
     if (statusFilter) filters.push(eq(tripsTable.status, statusFilter));
     if (driverIdFilter) filters.push(eq(tripsTable.driverId, driverIdFilter));
     if (passengerIdFilter) filters.push(eq(tripsTable.passengerId, passengerIdFilter));
+    if (cancelledByRole) filters.push(eq(tripsTable.cancelledByRole, cancelledByRole));
+    if (cancelReasonCode) filters.push(eq(tripsTable.cancelReasonCode, cancelReasonCode));
 
     const trips = await db
       .select()
@@ -208,6 +225,51 @@ router.get(
       .offset(offset);
 
     res.json({ trips, limit, offset });
+  },
+);
+
+/**
+ * GET /api/analytics/cancellations?driverId=… | ?passengerId=…
+ *
+ * Part 23, over the last 30 days (DB time): for a driver, their own cancels
+ * (count, rate over accepted trips, by reason), passenger no-shows, and the
+ * passenger cancels on their trips, kept separate and never counted against
+ * them; for a passenger, their own cancels. Information only: no flags, no
+ * penalties.
+ */
+router.get(
+  "/analytics/cancellations",
+  requireAuth,
+  requireRole("admin"),
+  async (req, res): Promise<void> => {
+    const parsed = z
+      .object({ driverId: z.string().uuid().optional(), passengerId: z.string().uuid().optional() })
+      .refine((q) => Boolean(q.driverId) !== Boolean(q.passengerId))
+      .safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Give exactly one of driverId or passengerId" });
+      return;
+    }
+    const { driverId, passengerId } = parsed.data;
+    const rows = await db
+      .select({
+        status: tripsTable.status,
+        acceptedAt: tripsTable.acceptedAt,
+        cancelledByRole: tripsTable.cancelledByRole,
+        cancelReasonCode: tripsTable.cancelReasonCode,
+      })
+      .from(tripsTable)
+      .where(
+        and(
+          driverId ? eq(tripsTable.driverId, driverId) : eq(tripsTable.passengerId, passengerId!),
+          gte(tripsTable.createdAt, sql`now() - make_interval(days => ${CANCEL_STATS_WINDOW_DAYS})`),
+        ),
+      );
+    res.json({
+      windowDays: CANCEL_STATS_WINDOW_DAYS,
+      driver: driverId ? summarizeDriverCancellations(rows) : null,
+      passenger: passengerId ? summarizePassengerCancellations(rows) : null,
+    });
   },
 );
 

@@ -1,9 +1,11 @@
-import { and, eq, lt, gte, or, isNull } from "drizzle-orm";
-import { db, tripsTable } from "@workspace/db";
+import { and, eq, lt, gte, inArray, or, isNull, sql } from "drizzle-orm";
+import { db, tripOfferAttemptsTable, tripsTable } from "@workspace/db";
 import { publishTripUpdate } from "./redis";
 import { logger } from "./logger";
 import { runExclusive } from "./sweeper-lock";
 import { OFFER_TTL_MS, dispatchTrip, rematchTrip } from "./dispatch";
+import { cancelNotice, systemCancelReason } from "./cancel-reasons";
+import { sendPushToUser } from "./push";
 
 /**
  * Background sweep that rescues trips stuck in `requested` or in an
@@ -17,8 +19,9 @@ import { OFFER_TTL_MS, dispatchTrip, rematchTrip } from "./dispatch";
  *      REQUEST_TTL_MS — a driver may have come online, joined the queue,
  *      finished a ride, or moved into range since the last attempt.
  *   2. Expire `requested` trips older than REQUEST_TTL_MS to `cancelled`
- *      (cancelReason: "no_driver_available") so the passenger gets a clear
- *      terminal answer instead of an indefinite wait, and can re-book.
+ *      by `system` (Part 23): `offer_timeouts_exhausted` when offers went
+ *      out and none was accepted, else `no_driver_found`. The passenger gets
+ *      a clear terminal answer instead of an indefinite wait, and can re-book.
  *
  * Every transition publishes a trip update on Redis pub/sub, which the
  * passenger's SSE tracking stream and query refreshes pick up.
@@ -99,24 +102,63 @@ async function sweepPass(): Promise<void> {
     }
 
     // --- 2. Expire requested trips past the TTL ----------------------------
-    const expired = await db
-      .update(tripsTable)
-      .set({
-        status: "cancelled",
-        cancelReason: "no_driver_available",
-        cancelReasonCode: "no_driver_available",
-        cancelledAt: new Date(),
-      })
-      .where(and(eq(tripsTable.status, "requested"), lt(tripsTable.createdAt, cutoff)))
-      .returning({ id: tripsTable.id });
-
-    for (const t of expired) {
-      logger.info({ tripId: t.id }, "Sweeper expired unmatched trip");
-      await publishTripUpdate(t.id, { event: "expired", reason: "no_driver_available" }).catch(() => {});
-    }
+    await expireUnmatchedTrips();
   } catch (err) {
     logger.error({ err }, "Trip sweeper pass failed");
   }
+}
+
+/**
+ * Step 2: cancels `requested` trips older than REQUEST_TTL_MS as `system`.
+ * DB time decides the age (rule 8). Each trip is its own conditional
+ * update, so a trip matched meanwhile is never cancelled (rule 13).
+ * `tripIds` narrows the pass (tests). Returns the expired trip ids.
+ */
+export async function expireUnmatchedTrips(tripIds?: number[]): Promise<number[]> {
+  const tooOld = sql`now() - make_interval(secs => ${REQUEST_TTL_MS / 1000})`;
+  const stale = await db
+    .select({
+      id: tripsTable.id,
+      attempts: sql<number>`(select count(*)::int from ${tripOfferAttemptsTable} where ${tripOfferAttemptsTable.tripId} = ${tripsTable.id})`,
+    })
+    .from(tripsTable)
+    .where(
+      and(
+        eq(tripsTable.status, "requested"),
+        lt(tripsTable.createdAt, tooOld),
+        tripIds ? inArray(tripsTable.id, tripIds) : undefined,
+      ),
+    )
+    .limit(50);
+
+  const expiredIds: number[] = [];
+  for (const candidate of stale) {
+    const reason = systemCancelReason(candidate.attempts);
+    const [expiredTrip] = await db
+      .update(tripsTable)
+      .set({
+        status: "cancelled",
+        cancelReason: reason,
+        cancelReasonCode: reason,
+        cancelledByRole: "system",
+        cancelStage: "requested",
+        cancelledAt: sql`now()`,
+      })
+      .where(and(eq(tripsTable.id, candidate.id), eq(tripsTable.status, "requested"), lt(tripsTable.createdAt, tooOld)))
+      .returning({ id: tripsTable.id, passengerId: tripsTable.passengerId });
+    if (!expiredTrip) continue;
+    expiredIds.push(expiredTrip.id);
+    logger.info({ tripId: expiredTrip.id, reason }, "Sweeper expired unmatched trip");
+    // After the update committed (rule 22).
+    await publishTripUpdate(expiredTrip.id, { event: "expired", reason }).catch(() => {});
+    const { title, body } = cancelNotice({ actor: "system", reasonCode: reason }, "passenger");
+    void sendPushToUser(expiredTrip.passengerId, {
+      title,
+      body,
+      data: { type: "trip_status", tripId: expiredTrip.id, status: "cancelled" },
+    });
+  }
+  return expiredIds;
 }
 
 export function startTripSweeper(): void {

@@ -1453,8 +1453,11 @@ export const ForceCloseTripResponse = zod.object({
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
   "cancelReasonCode": zod.string().nullish(),
-  "cancelDetails": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
   "matchedAt": zod.coerce.date().nullish(),
   "offerExpiresAt": zod.coerce.date().nullish(),
   "acceptedAt": zod.coerce.date().nullish(),
@@ -1600,8 +1603,11 @@ export const CreateTripResponse = zod.object({
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
   "cancelReasonCode": zod.string().nullish(),
-  "cancelDetails": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
   "matchedAt": zod.coerce.date().nullish(),
   "offerExpiresAt": zod.coerce.date().nullish(),
   "acceptedAt": zod.coerce.date().nullish(),
@@ -1680,8 +1686,11 @@ export const ListTripsResponse = zod.object({
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
   "cancelReasonCode": zod.string().nullish(),
-  "cancelDetails": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
   "matchedAt": zod.coerce.date().nullish(),
   "offerExpiresAt": zod.coerce.date().nullish(),
   "acceptedAt": zod.coerce.date().nullish(),
@@ -1822,8 +1831,11 @@ export const GetTripResponse = zod.object({
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
   "cancelReasonCode": zod.string().nullish(),
-  "cancelDetails": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
   "matchedAt": zod.coerce.date().nullish(),
   "offerExpiresAt": zod.coerce.date().nullish(),
   "acceptedAt": zod.coerce.date().nullish(),
@@ -1911,8 +1923,11 @@ export const AcceptTripResponse = zod.object({
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
   "cancelReasonCode": zod.string().nullish(),
-  "cancelDetails": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
   "matchedAt": zod.coerce.date().nullish(),
   "offerExpiresAt": zod.coerce.date().nullish(),
   "acceptedAt": zod.coerce.date().nullish(),
@@ -1991,8 +2006,11 @@ export const DeclineTripResponse = zod.object({
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
   "cancelReasonCode": zod.string().nullish(),
-  "cancelDetails": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
   "matchedAt": zod.coerce.date().nullish(),
   "offerExpiresAt": zod.coerce.date().nullish(),
   "acceptedAt": zod.coerce.date().nullish(),
@@ -2067,8 +2085,11 @@ export const ArriveTripResponse = zod.object({
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
   "cancelReasonCode": zod.string().nullish(),
-  "cancelDetails": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
   "matchedAt": zod.coerce.date().nullish(),
   "offerExpiresAt": zod.coerce.date().nullish(),
   "acceptedAt": zod.coerce.date().nullish(),
@@ -2150,8 +2171,11 @@ export const StartTripResponse = zod.object({
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
   "cancelReasonCode": zod.string().nullish(),
-  "cancelDetails": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
   "matchedAt": zod.coerce.date().nullish(),
   "offerExpiresAt": zod.coerce.date().nullish(),
   "acceptedAt": zod.coerce.date().nullish(),
@@ -2226,8 +2250,11 @@ export const CompleteTripResponse = zod.object({
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
   "cancelReasonCode": zod.string().nullish(),
-  "cancelDetails": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
   "matchedAt": zod.coerce.date().nullish(),
   "offerExpiresAt": zod.coerce.date().nullish(),
   "acceptedAt": zod.coerce.date().nullish(),
@@ -2264,6 +2291,15 @@ export const CompleteTripResponse = zod.object({
 
 
 /**
+ * Actor-aware (Part 23). Passengers cancel from requested, matched,
+ * accepted or arrived with a `PassengerCancelReason` valid for the
+ * stage; drivers from accepted or arrived with a `DriverCancelReason`
+ * (`passenger_no_show` only after 5 minutes arrived, within 150 m of
+ * the pickup with a fresh position); admins from any live status with
+ * an `AdminCancelReason` and details. `other` (and every admin reason)
+ * needs details of 5–300 characters. A same-actor replay returns 200
+ * with `idempotentReplay`. Requests without `clientRequestId` (builds
+ * from before Part 23) may still send the old single reason list.
  * @summary Cancel a trip
  */
 export const CancelTripParams = zod.object({
@@ -2272,11 +2308,15 @@ export const CancelTripParams = zod.object({
 
 export const cancelTripBodyDetailsMax = 300;
 
+export const cancelTripBodyClientRequestIdMin = 8;
+export const cancelTripBodyClientRequestIdMax = 100;
+
 
 
 export const CancelTripBody = zod.object({
-  "reason": zod.enum(['changed_mind', 'wrong_pickup', 'driver_taking_too_long', 'cannot_contact_driver', 'safety_concern', 'driver_emergency', 'other']),
-  "details": zod.string().max(cancelTripBodyDetailsMax).optional()
+  "reason": zod.union([zod.enum(['changed_mind', 'wrong_pickup', 'found_other_ride', 'waited_too_long_for_match', 'driver_taking_too_long', 'driver_not_moving', 'cannot_contact_driver', 'driver_asked_to_cancel', 'safety_concern', 'other']).describe('Pre-accept (requested, matched) — changed_mind, wrong_pickup, found_other_ride, waited_too_long_for_match, other. After accept (accepted, arrived) — changed_mind, wrong_pickup, found_other_ride, driver_taking_too_long, driver_not_moving, cannot_contact_driver, driver_asked_to_cancel, safety_concern, other.'),zod.enum(['passenger_no_show', 'passenger_asked_to_cancel', 'cannot_reach_pickup', 'vehicle_problem', 'unsafe_passenger', 'wrong_pickup_location', 'driver_emergency', 'other']).describe('Accepted or arrived only. vehicle_problem and driver_emergency also take the driver offline; unsafe_passenger files a safety report.'),zod.enum(['admin_passenger_request', 'admin_driver_request', 'admin_safety', 'admin_duplicate_booking', 'admin_other'])]).describe('A reason from the caller\'s set for the trip\'s current stage.'),
+  "details": zod.string().max(cancelTripBodyDetailsMax).nullish().describe('Required (5–300 characters) for `other` and every admin reason. Never shown to the other party.'),
+  "clientRequestId": zod.string().min(cancelTripBodyClientRequestIdMin).max(cancelTripBodyClientRequestIdMax).optional().describe('Made when the user acts and kept until success (rule 6). Its presence marks a current build.')
 })
 
 export const CancelTripResponse = zod.object({
@@ -2311,8 +2351,11 @@ export const CancelTripResponse = zod.object({
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
   "cancelReasonCode": zod.string().nullish(),
-  "cancelDetails": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
   "matchedAt": zod.coerce.date().nullish(),
   "offerExpiresAt": zod.coerce.date().nullish(),
   "acceptedAt": zod.coerce.date().nullish(),
@@ -2322,29 +2365,9 @@ export const CancelTripResponse = zod.object({
   "cancelledAt": zod.coerce.date().nullish(),
   "createdAt": zod.coerce.date()
 }),
-  "myRating": zod.object({
-  "rating": zod.number(),
-  "comment": zod.string().nullish(),
-  "tags": zod.array(zod.string()).optional()
-}).nullish().describe('The calling user\'s own rating for this trip, if already given.'),
-  "passenger": zod.object({
-  "id": zod.string().uuid(),
-  "fullName": zod.string().nullish(),
-  "phone": zod.string().nullish(),
-  "avatarUrl": zod.string().nullish()
-}).nullish(),
-  "driver": zod.object({
-  "id": zod.string().uuid(),
-  "fullName": zod.string().nullish(),
-  "phone": zod.string().nullish(),
-  "avatarUrl": zod.string().nullish(),
-  "vehicleType": zod.string(),
-  "vehicleColor": zod.string().nullish(),
-  "plateNumber": zod.string().nullish(),
-  "rating": zod.number(),
-  "totalTrips": zod.number()
-}).nullish(),
-  "idempotentReplay": zod.boolean().optional()
+  "idempotentReplay": zod.boolean().optional(),
+  "driverOffline": zod.boolean().optional().describe('The cancel (vehicle_problem or driver_emergency) ended the driver\'s shift.'),
+  "notice": zod.string().optional().describe('Toast copy for the caller, e.g. \"You\'re offline. Go online when you\'re ready.\"')
 })
 
 
@@ -2972,6 +2995,7 @@ export const CreateFixedLoopReservationResponse = zod.object({
   "status": zod.enum(['confirmed', 'boarded', 'completed', 'cancelled', 'no_show']),
   "source": zod.enum(['app', 'walk_in']),
   "createdAt": zod.coerce.date(),
+  "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
   "passengerName": zod.string().nullish()
 })
 })
@@ -3022,6 +3046,7 @@ export const ListMyFixedLoopReservationsResponse = zod.object({
   "status": zod.enum(['confirmed', 'boarded', 'completed', 'cancelled', 'no_show']),
   "source": zod.enum(['app', 'walk_in']),
   "createdAt": zod.coerce.date(),
+  "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
   "passengerName": zod.string().nullish()
 })),
   "limit": zod.number(),
@@ -3068,6 +3093,7 @@ export const GetFixedLoopReservationResponse = zod.object({
   "status": zod.enum(['confirmed', 'boarded', 'completed', 'cancelled', 'no_show']),
   "source": zod.enum(['app', 'walk_in']),
   "createdAt": zod.coerce.date(),
+  "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
   "passengerName": zod.string().nullish()
 })
 })
@@ -3078,6 +3104,15 @@ export const GetFixedLoopReservationResponse = zod.object({
 
 export const CancelFixedLoopReservationParams = zod.object({
   "id": zod.coerce.number().min(1)
+})
+
+export const cancelFixedLoopReservationBodyDetailsMax = 300;
+
+
+
+export const CancelFixedLoopReservationBody = zod.object({
+  "reason": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).optional(),
+  "details": zod.string().max(cancelFixedLoopReservationBodyDetailsMax).nullish()
 })
 
 export const CancelFixedLoopReservationResponse = zod.object({
@@ -3112,6 +3147,7 @@ export const CancelFixedLoopReservationResponse = zod.object({
   "status": zod.enum(['confirmed', 'boarded', 'completed', 'cancelled', 'no_show']),
   "source": zod.enum(['app', 'walk_in']),
   "createdAt": zod.coerce.date(),
+  "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
   "passengerName": zod.string().nullish()
 })
 })
@@ -3238,6 +3274,7 @@ export const GetFixedLoopManifestResponse = zod.object({
   "status": zod.enum(['confirmed', 'boarded', 'completed', 'cancelled', 'no_show']),
   "source": zod.enum(['app', 'walk_in']),
   "createdAt": zod.coerce.date(),
+  "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
   "passengerName": zod.string().nullish()
 }))
 })
@@ -3303,6 +3340,7 @@ export const RecordFixedLoopWalkInResponse = zod.object({
   "status": zod.enum(['confirmed', 'boarded', 'completed', 'cancelled', 'no_show']),
   "source": zod.enum(['app', 'walk_in']),
   "createdAt": zod.coerce.date(),
+  "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
   "passengerName": zod.string().nullish()
 })
 })
@@ -3351,6 +3389,7 @@ export const CheckInFixedLoopReservationResponse = zod.object({
   "status": zod.enum(['confirmed', 'boarded', 'completed', 'cancelled', 'no_show']),
   "source": zod.enum(['app', 'walk_in']),
   "createdAt": zod.coerce.date(),
+  "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
   "passengerName": zod.string().nullish()
 })
 })
@@ -3530,7 +3569,7 @@ export const CreateIncidentResponse = zod.object({
   "id": zod.number(),
   "reporterId": zod.string().uuid(),
   "tripId": zod.number().nullish(),
-  "type": zod.enum(['accident', 'flood', 'fleet_issue']),
+  "type": zod.enum(['accident', 'flood', 'fleet_issue', 'safety_report']).describe('safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23).'),
   "lat": zod.number(),
   "lon": zod.number(),
   "severity": zod.enum(['low', 'medium', 'high', 'critical']),
@@ -3560,7 +3599,7 @@ export const ListIncidentsResponse = zod.object({
   "id": zod.number(),
   "reporterId": zod.string().uuid(),
   "tripId": zod.number().nullish(),
-  "type": zod.enum(['accident', 'flood', 'fleet_issue']),
+  "type": zod.enum(['accident', 'flood', 'fleet_issue', 'safety_report']).describe('safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23).'),
   "lat": zod.number(),
   "lon": zod.number(),
   "severity": zod.enum(['low', 'medium', 'high', 'critical']),
@@ -3588,7 +3627,7 @@ export const GetIncidentResponse = zod.object({
   "id": zod.number(),
   "reporterId": zod.string().uuid(),
   "tripId": zod.number().nullish(),
-  "type": zod.enum(['accident', 'flood', 'fleet_issue']),
+  "type": zod.enum(['accident', 'flood', 'fleet_issue', 'safety_report']).describe('safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23).'),
   "lat": zod.number(),
   "lon": zod.number(),
   "severity": zod.enum(['low', 'medium', 'high', 'critical']),
@@ -3618,7 +3657,7 @@ export const UpdateIncidentResponse = zod.object({
   "id": zod.number(),
   "reporterId": zod.string().uuid(),
   "tripId": zod.number().nullish(),
-  "type": zod.enum(['accident', 'flood', 'fleet_issue']),
+  "type": zod.enum(['accident', 'flood', 'fleet_issue', 'safety_report']).describe('safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23).'),
   "lat": zod.number(),
   "lon": zod.number(),
   "severity": zod.enum(['low', 'medium', 'high', 'critical']),
@@ -3705,7 +3744,9 @@ export const GetAllTripsQueryParams = zod.object({
   "offset": zod.coerce.number().default(getAllTripsQueryOffsetDefault),
   "status": zod.coerce.string().optional(),
   "driverId": zod.coerce.string().optional(),
-  "passengerId": zod.coerce.string().optional()
+  "passengerId": zod.coerce.string().optional(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).optional().describe('Only trips cancelled by this side (Part 23).'),
+  "cancelReasonCode": zod.coerce.string().optional().describe('Only trips cancelled with this reason code.')
 })
 
 export const GetAllTripsResponse = zod.object({
@@ -3740,8 +3781,11 @@ export const GetAllTripsResponse = zod.object({
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
   "cancelReasonCode": zod.string().nullish(),
-  "cancelDetails": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
   "matchedAt": zod.coerce.date().nullish(),
   "offerExpiresAt": zod.coerce.date().nullish(),
   "acceptedAt": zod.coerce.date().nullish(),
@@ -3753,6 +3797,54 @@ export const GetAllTripsResponse = zod.object({
 })),
   "limit": zod.number(),
   "offset": zod.number()
+})
+
+
+/**
+ * Exactly one of driverId or passengerId. For a driver, their own
+ * cancels (count, rate over accepted trips, by reason; no-shows
+ * excluded), passenger no-shows, and the passenger cancellations on
+ * their trips, which are not counted against the driver. Information
+ * only; nothing is flagged or penalised automatically.
+ * @summary 30-day cancellation counts for one driver or one passenger (admin only)
+ */
+export const GetCancellationStatsQueryParams = zod.object({
+  "driverId": zod.coerce.string().uuid().optional(),
+  "passengerId": zod.coerce.string().uuid().optional()
+})
+
+export const GetCancellationStatsResponse = zod.object({
+  "windowDays": zod.number(),
+  "driver": zod.object({
+  "acceptedTrips": zod.number(),
+  "driverCancellations": zod.object({
+  "total": zod.number(),
+  "byReason": zod.array(zod.object({
+  "reason": zod.string(),
+  "count": zod.number()
+}))
+}),
+  "driverCancelRate": zod.number().describe('Driver cancels (no-shows excluded) over accepted trips, 0–1.'),
+  "passengerNoShows": zod.number(),
+  "passengerCancellations": zod.object({
+  "total": zod.number(),
+  "byReason": zod.array(zod.object({
+  "reason": zod.string(),
+  "count": zod.number()
+}))
+}).describe('Passenger cancellations on this driver\'s trips (not counted against the driver).')
+}).nullable(),
+  "passenger": zod.object({
+  "trips": zod.number(),
+  "passengerCancellations": zod.object({
+  "total": zod.number(),
+  "byReason": zod.array(zod.object({
+  "reason": zod.string(),
+  "count": zod.number()
+}))
+}),
+  "noShows": zod.number()
+}).nullable()
 })
 
 

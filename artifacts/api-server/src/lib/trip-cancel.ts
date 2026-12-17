@@ -1,0 +1,225 @@
+import { and, eq, isNull, lte, sql } from "drizzle-orm";
+import { auditLogsTable, db, tripsTable, type IncidentReport, type Trip } from "@workspace/db";
+import { hasProvincialAdminAccess } from "../middlewares/auth";
+import {
+  NO_SHOW_WAIT_MS,
+  SAFETY_REPORT_INCIDENT_TYPE,
+  SAFETY_REPORT_SEVERITY,
+  canCancelAsNoShow,
+  cancelFieldsForViewer,
+  cancelNotice,
+  cancelSideEffects,
+  validateCancel,
+  type CancelActor,
+} from "./cancel-reasons";
+import { afterDriverShiftEnded, endDriverShift, markDriverAvailable, type EndShiftResult } from "./driver-availability";
+import { withDriverLock } from "./driver-lock";
+import { insertIncidentReport, notifyStaffOfIncident } from "./incidents";
+import { logger } from "./logger";
+import { sendPushToUser } from "./push";
+import { publishTripUpdate } from "./redis";
+import { getBestDriverLocations } from "./vehicles";
+
+export type CancelViewer = "passenger" | "driver" | "admin";
+
+export type CancelTripResult =
+  | {
+      kind: "cancelled";
+      actor: Exclude<CancelActor, "system">;
+      trip: Trip;
+      driverOffline: boolean;
+      /** Post-commit side effects (rule 22): availability, publish, pushes. Never throws. */
+      after: () => Promise<void>;
+    }
+  | { kind: "replay"; actor: CancelViewer; trip: Trip }
+  | { kind: "error"; status: number; body: { error: string; code?: string; remainingSeconds?: number } };
+
+const TRIP_CHANGED = {
+  status: 409,
+  body: { error: "This trip already changed — refresh", code: "TRIP_CHANGED" },
+} as const;
+
+/** Who the caller is for this trip, or null when they may not cancel it. */
+function actorFor(trip: Trip, user: { id: string; role: string }): Exclude<CancelActor, "system"> | null {
+  if (trip.passengerId === user.id) return "passenger";
+  if (trip.driverId != null && trip.driverId === user.id) return "driver";
+  if (hasProvincialAdminAccess(user.role)) return "admin";
+  return null;
+}
+
+/** The same actor cancelled it already (rule 1 / C18): a replay, 200. */
+function isReplay(trip: Trip, userId: string): boolean {
+  return trip.status === "cancelled" && trip.cancelledBy === userId;
+}
+
+/**
+ * Cancels `tripId` as the calling user (Part 23). Actor-aware: the reason
+ * must belong to the caller's set for the trip's current status. One
+ * conditional `UPDATE … WHERE status = <stage> AND driver_id = <locked
+ * driver>` settles races with accept, arrive, start and dispatch; the loser
+ * gets 409, a same-actor replay 200.
+ *
+ * Inside the transaction, after the driver lock: the update, the shift end
+ * for `vehicle_problem` / `driver_emergency` (so the driver can't be
+ * dispatched between the cancel and going offline), and the `safety_report`
+ * incident (so a cancel never commits without its report). After commit:
+ * availability, the trip publish, the pushes.
+ */
+export async function cancelTripAs(input: {
+  tripId: number;
+  user: { id: string; role: string };
+  reason: string;
+  details?: string | null;
+  /** No clientRequestId: a build from before Part 23 (legacy reason codes accepted). */
+  legacy: boolean;
+}): Promise<CancelTripResult> {
+  const { tripId, user } = input;
+  const [trip] = await db.select().from(tripsTable).where(eq(tripsTable.id, tripId));
+  if (!trip) return { kind: "error", status: 404, body: { error: "Trip not found" } };
+
+  const actor = actorFor(trip, user);
+  if (!actor) {
+    // A driver released from this trip, or a stranger.
+    return { kind: "error", status: 403, body: { error: "Forbidden" } };
+  }
+  if (trip.status === "cancelled") {
+    return isReplay(trip, user.id) ? { kind: "replay", actor, trip } : { kind: "error", ...TRIP_CHANGED };
+  }
+
+  const validation = validateCancel({
+    actor,
+    stage: trip.status,
+    reason: input.reason,
+    details: input.details,
+    legacy: input.legacy,
+  });
+  if (!validation.ok) {
+    return { kind: "error", status: validation.status, body: { error: validation.error, code: validation.code } };
+  }
+  const { reasonCode, details } = validation;
+  const effects = cancelSideEffects(actor, reasonCode);
+  const noShow = actor === "driver" && reasonCode === "passenger_no_show";
+  const stage = trip.status;
+
+  const outcome = await db.transaction(async (trx) => {
+    // Driver lock first (rule 4); the update re-checks the driver it locked.
+    if (trip.driverId) await withDriverLock(trx, trip.driverId);
+
+    if (noShow) {
+      const { rows } = await trx.execute<{ now: Date | string }>(sql`select now() as now`);
+      const now = new Date(rows[0]!.now);
+      const position = (await getBestDriverLocations([user.id])).get(user.id) ?? null;
+      const check = canCancelAsNoShow(trip, position, now);
+      if (!check.ok) {
+        return {
+          kind: "refused" as const,
+          body: { error: check.error, code: check.code, remainingSeconds: check.remainingSeconds },
+        };
+      }
+    }
+
+    const [updated] = await trx
+      .update(tripsTable)
+      .set({
+        status: "cancelled",
+        cancelledAt: new Date(),
+        cancelReason: details ? `${reasonCode}: ${details}` : reasonCode,
+        cancelReasonCode: reasonCode,
+        cancelDetails: details,
+        cancelledBy: user.id,
+        cancelledByRole: actor,
+        cancelStage: stage,
+        offerExpiresAt: null,
+      })
+      .where(
+        and(
+          eq(tripsTable.id, tripId),
+          eq(tripsTable.status, stage),
+          trip.driverId ? eq(tripsTable.driverId, trip.driverId) : isNull(tripsTable.driverId),
+          // Server time decides the 5-minute wait (rule 9), re-checked in the update.
+          noShow ? lte(tripsTable.arrivedAt, sql`now() - make_interval(secs => ${NO_SHOW_WAIT_MS / 1000})`) : undefined,
+        ),
+      )
+      .returning();
+    if (!updated) return { kind: "lost" as const };
+
+    let shiftEnded: EndShiftResult | null = null;
+    if (effects.goOffline && updated.driverId) shiftEnded = await endDriverShift(trx, updated.driverId);
+
+    let report: IncidentReport | null = null;
+    if (effects.safetyReport) {
+      report = await insertIncidentReport(trx, {
+        reporterId: user.id,
+        tripId,
+        type: SAFETY_REPORT_INCIDENT_TYPE,
+        severity: SAFETY_REPORT_SEVERITY,
+        lat: trip.pickupLat,
+        lon: trip.pickupLon,
+        description: `Trip cancelled by the ${actor} (${reasonCode}) at ${stage}.${details ? ` Details: ${details}` : ""}`,
+      });
+    }
+
+    if (actor === "admin") {
+      await trx.insert(auditLogsTable).values({
+        actorUserId: user.id,
+        action: "trip.cancelled",
+        targetUserId: updated.driverId ?? updated.passengerId,
+        metadata: { tripId, from: stage, reason: reasonCode, details },
+      });
+    }
+    return { kind: "cancelled" as const, trip: updated, shiftEnded, report };
+  });
+
+  if (outcome.kind === "refused") return { kind: "error", status: 409, body: outcome.body };
+  if (outcome.kind === "lost") {
+    const [latest] = await db.select().from(tripsTable).where(eq(tripsTable.id, tripId));
+    if (latest && isReplay(latest, user.id)) return { kind: "replay", actor, trip: latest };
+    return { kind: "error", ...TRIP_CHANGED };
+  }
+
+  const cancelled = outcome.trip;
+  return {
+    kind: "cancelled",
+    actor,
+    trip: cancelled,
+    driverOffline: outcome.shiftEnded !== null,
+    after: () => afterTripCancelled(cancelled, actor, outcome.shiftEnded, outcome.report),
+  };
+}
+
+async function afterTripCancelled(
+  trip: Trip,
+  actor: Exclude<CancelActor, "system">,
+  shiftEnded: EndShiftResult | null,
+  report: IncidentReport | null,
+): Promise<void> {
+  try {
+    if (trip.driverId) {
+      // After commit: eligibility reads the committed trip, which no longer
+      // holds the driver (inside the transaction it still would).
+      if (shiftEnded) await afterDriverShiftEnded(trip.driverId, shiftEnded);
+      else await markDriverAvailable(trip.driverId);
+    }
+  } catch (err) {
+    logger.warn({ err, tripId: trip.id }, "Driver availability after cancel failed (non-fatal)");
+  }
+
+  // Both parties may be on the trip channel: publish what the other party may see.
+  const counterpart: CancelViewer = actor === "passenger" ? "driver" : "passenger";
+  await publishTripUpdate(trip.id, { event: "cancelled", trip: cancelFieldsForViewer(trip, counterpart) }).catch((err) =>
+    logger.warn({ err, tripId: trip.id }, "Redis publish failed (non-fatal)"),
+  );
+
+  const notify = (userId: string, audience: "passenger" | "driver") => {
+    const { title, body } = cancelNotice({ actor, reasonCode: trip.cancelReasonCode }, audience);
+    void sendPushToUser(userId, {
+      title,
+      body,
+      data: { type: "trip_status", tripId: trip.id, status: "cancelled" },
+    });
+  };
+  if (actor !== "passenger") notify(trip.passengerId, "passenger");
+  if (actor !== "driver" && trip.driverId) notify(trip.driverId, "driver");
+
+  if (report) await notifyStaffOfIncident(report);
+}

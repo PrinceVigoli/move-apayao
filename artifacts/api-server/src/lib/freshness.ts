@@ -31,6 +31,12 @@ export const QUEUE_STALE_DROP_MS = DISPATCH_LOCATION_FRESH_MS;
 export const LIVE_POSITION_MAX_AGE_MS = 2 * 60_000;
 
 /**
+ * Part 23: a driver's `passenger_no_show` cancel needs a position captured
+ * less than this long ago (the same age as a live position).
+ */
+export const NO_SHOW_LOCATION_FRESH_MS = LIVE_POSITION_MAX_AGE_MS;
+
+/**
  * An active trip or open walk-up older than this is listed for admins as
  * possibly stuck (D3), so it can be force-closed. Nothing closes it
  * automatically (rule 13).

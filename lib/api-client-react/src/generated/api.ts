@@ -30,7 +30,11 @@ import type {
   AssignLoopDriverBody,
   AvailabilityBody,
   BadRequestResponse,
+  CancelFixedLoopReservationBody,
   CancelTripBody,
+  CancelTripError,
+  CancelTripResponse,
+  CancellationStatsResponse,
   ChangePasswordBody,
   ChargingStation,
   ChargingStationInput,
@@ -87,6 +91,7 @@ import type {
   GenerateGisCandidatesBody,
   GenerateGisCandidatesResponse,
   GetAllTripsParams,
+  GetCancellationStatsParams,
   GetDailyAnalyticsParams,
   GetEarningsParams,
   GetFixedLoopAvailabilityParams,
@@ -4813,12 +4818,21 @@ export const getCancelTripUrl = (id: number,) => {
 }
 
 /**
+ * Actor-aware (Part 23). Passengers cancel from requested, matched,
+ * accepted or arrived with a `PassengerCancelReason` valid for the
+ * stage; drivers from accepted or arrived with a `DriverCancelReason`
+ * (`passenger_no_show` only after 5 minutes arrived, within 150 m of
+ * the pickup with a fresh position); admins from any live status with
+ * an `AdminCancelReason` and details. `other` (and every admin reason)
+ * needs details of 5–300 characters. A same-actor replay returns 200
+ * with `idempotentReplay`. Requests without `clientRequestId` (builds
+ * from before Part 23) may still send the old single reason list.
  * @summary Cancel a trip
  */
 export const cancelTrip = async (id: number,
-    cancelTripBody: CancelTripBody, options?: RequestInit): Promise<TripResponse> => {
+    cancelTripBody: CancelTripBody, options?: RequestInit): Promise<CancelTripResponse> => {
 
-  return customFetch<TripResponse>(getCancelTripUrl(id),
+  return customFetch<CancelTripResponse>(getCancelTripUrl(id),
   {
     ...options,
     method: 'POST',
@@ -4830,7 +4844,7 @@ export const cancelTrip = async (id: number,
 
 
 
-export const getCancelTripMutationOptions = <TError = ErrorType<unknown>,
+export const getCancelTripMutationOptions = <TError = ErrorType<CancelTripError | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelTrip>>, TError,{id: number;data: BodyType<CancelTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof cancelTrip>>, TError,{id: number;data: BodyType<CancelTripBody>}, TContext> => {
 
@@ -4859,12 +4873,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CancelTripMutationResult = NonNullable<Awaited<ReturnType<typeof cancelTrip>>>
     export type CancelTripMutationBody = BodyType<CancelTripBody>
-    export type CancelTripMutationError = ErrorType<unknown>
+    export type CancelTripMutationError = ErrorType<CancelTripError | void>
 
     /**
  * @summary Cancel a trip
  */
-export const useCancelTrip = <TError = ErrorType<unknown>,
+export const useCancelTrip = <TError = ErrorType<CancelTripError | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelTrip>>, TError,{id: number;data: BodyType<CancelTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof cancelTrip>>,
@@ -6689,14 +6703,15 @@ export const getCancelFixedLoopReservationUrl = (id: number,) => {
   return `/api/fixed-loop/reservations/${id}/cancel`
 }
 
-export const cancelFixedLoopReservation = async (id: number, options?: RequestInit): Promise<FixedLoopReservationResponse> => {
+export const cancelFixedLoopReservation = async (id: number,
+    cancelFixedLoopReservationBody?: CancelFixedLoopReservationBody, options?: RequestInit): Promise<FixedLoopReservationResponse> => {
 
   return customFetch<FixedLoopReservationResponse>(getCancelFixedLoopReservationUrl(id),
   {
     ...options,
-    method: 'POST'
-
-
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(cancelFixedLoopReservationBody)
   }
 );}
 
@@ -6704,8 +6719,8 @@ export const cancelFixedLoopReservation = async (id: number, options?: RequestIn
 
 
 export const getCancelFixedLoopReservationMutationOptions = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelFixedLoopReservation>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof cancelFixedLoopReservation>>, TError,{id: number}, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelFixedLoopReservation>>, TError,{id: number;data?: BodyType<CancelFixedLoopReservationBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelFixedLoopReservation>>, TError,{id: number;data?: BodyType<CancelFixedLoopReservationBody>}, TContext> => {
 
 const mutationKey = ['cancelFixedLoopReservation'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -6717,10 +6732,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelFixedLoopReservation>>, {id: number}> = (props) => {
-          const {id} = props ?? {};
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelFixedLoopReservation>>, {id: number;data?: BodyType<CancelFixedLoopReservationBody>}> = (props) => {
+          const {id,data} = props ?? {};
 
-          return  cancelFixedLoopReservation(id,requestOptions)
+          return  cancelFixedLoopReservation(id,data,requestOptions)
         }
 
 
@@ -6731,15 +6746,15 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type CancelFixedLoopReservationMutationResult = NonNullable<Awaited<ReturnType<typeof cancelFixedLoopReservation>>>
-
+    export type CancelFixedLoopReservationMutationBody = BodyType<CancelFixedLoopReservationBody> | undefined
     export type CancelFixedLoopReservationMutationError = ErrorType<void>
 
     export const useCancelFixedLoopReservation = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelFixedLoopReservation>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelFixedLoopReservation>>, TError,{id: number;data?: BodyType<CancelFixedLoopReservationBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof cancelFixedLoopReservation>>,
         TError,
-        {id: number},
+        {id: number;data?: BodyType<CancelFixedLoopReservationBody>},
         TContext
       > => {
       return useMutation(getCancelFixedLoopReservationMutationOptions(options));
@@ -7933,6 +7948,95 @@ export function useGetAllTrips<TData = Awaited<ReturnType<typeof getAllTrips>>, 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetAllTripsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetCancellationStatsUrl = (params?: GetCancellationStatsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/analytics/cancellations?${stringifiedParams}` : `/api/analytics/cancellations`
+}
+
+/**
+ * Exactly one of driverId or passengerId. For a driver, their own
+ * cancels (count, rate over accepted trips, by reason; no-shows
+ * excluded), passenger no-shows, and the passenger cancellations on
+ * their trips, which are not counted against the driver. Information
+ * only; nothing is flagged or penalised automatically.
+ * @summary 30-day cancellation counts for one driver or one passenger (admin only)
+ */
+export const getCancellationStats = async (params?: GetCancellationStatsParams, options?: RequestInit): Promise<CancellationStatsResponse> => {
+
+  return customFetch<CancellationStatsResponse>(getGetCancellationStatsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetCancellationStatsQueryKey = (params?: GetCancellationStatsParams,) => {
+    return [
+    `/api/analytics/cancellations`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetCancellationStatsQueryOptions = <TData = Awaited<ReturnType<typeof getCancellationStats>>, TError = ErrorType<void>>(params?: GetCancellationStatsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCancellationStats>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCancellationStatsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCancellationStats>>> = ({ signal }) => getCancellationStats(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCancellationStats>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetCancellationStatsQueryResult = NonNullable<Awaited<ReturnType<typeof getCancellationStats>>>
+export type GetCancellationStatsQueryError = ErrorType<void>
+
+
+/**
+ * @summary 30-day cancellation counts for one driver or one passenger (admin only)
+ */
+
+export function useGetCancellationStats<TData = Awaited<ReturnType<typeof getCancellationStats>>, TError = ErrorType<void>>(
+ params?: GetCancellationStatsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCancellationStats>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetCancellationStatsQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

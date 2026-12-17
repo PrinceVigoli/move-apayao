@@ -84,6 +84,8 @@ export function ticketResponse(reservation: Reservation, run: FixedRun, allocati
     seats: [...new Set(allocations.filter(p => p.placeType === "seated").map(p => p.placeNumber))].sort((a,b) => a-b),
     standing: [...new Set(allocations.filter(p => p.placeType === "standing").map(p => p.placeNumber))].sort((a,b) => a-b),
     status: reservation.status, source: reservation.source, createdAt: reservation.createdAt.toISOString(),
+    // Part 23: the passenger's optional cancel reason (code only; details stay with the office).
+    cancelReasonCode: reservation.cancelReasonCode ?? null,
     ...(passengerName !== undefined ? { passengerName } : {}),
   };
 }

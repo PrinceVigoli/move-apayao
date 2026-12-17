@@ -1614,6 +1614,16 @@ paths:
       operationId: cancelTrip
       tags: [trips]
       summary: Cancel a trip
+      description: |
+        Actor-aware (Part 23). Passengers cancel from requested, matched,
+        accepted or arrived with a `PassengerCancelReason` valid for the
+        stage; drivers from accepted or arrived with a `DriverCancelReason`
+        (`passenger_no_show` only after 5 minutes arrived, within 150 m of
+        the pickup with a fresh position); admins from any live status with
+        an `AdminCancelReason` and details. `other` (and every admin reason)
+        needs details of 5–300 characters. A same-actor replay returns 200
+        with `idempotentReplay`. Requests without `clientRequestId` (builds
+        from before Part 23) may still send the old single reason list.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -1629,11 +1639,32 @@ paths:
               $ref: "#/components/schemas/CancelTripBody"
       responses:
         "200":
-          description: Trip cancelled
+          description: Trip cancelled (or a same-actor replay)
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TripResponse"
+                $ref: "#/components/schemas/CancelTripResponse"
+        "400":
+          description: The reason is not valid for the caller and stage, or the details are missing or too long
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CancelTripError"
+        "403":
+          description: Not the trip's passenger, its driver, or an admin
+        "404":
+          description: Trip not found
+        "409":
+          description: |
+            The trip changed (`TRIP_CHANGED`), the caller can't cancel at this
+            stage (`CANCEL_NOT_ALLOWED`), or a no-show is not yet allowed
+            (`NO_SHOW_WAIT` with `remainingSeconds`, `NO_SHOW_TOO_FAR`,
+            `NO_SHOW_LOCATION_STALE`, `NO_SHOW_LOCATION_REQUIRED`,
+            `NO_SHOW_NOT_ARRIVED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CancelTripError"
 
   /trips/{id}/rate:
     post:
@@ -2245,6 +2276,12 @@ paths:
           schema:
             type: integer
             minimum: 1
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelFixedLoopReservationBody'
       responses:
         '200':
           description: FixedLoopReservationResponse
@@ -2689,6 +2726,16 @@ paths:
           in: query
           schema:
             type: string
+        - name: cancelledByRole
+          in: query
+          description: Only trips cancelled by this side (Part 23).
+          schema:
+            $ref: "#/components/schemas/CancelledByRole"
+        - name: cancelReasonCode
+          in: query
+          description: Only trips cancelled with this reason code.
+          schema:
+            type: string
       responses:
         "200":
           description: Trip list
@@ -2696,6 +2743,39 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ListTripsResponse"
+
+  /analytics/cancellations:
+    get:
+      operationId: getCancellationStats
+      tags: [analytics]
+      summary: 30-day cancellation counts for one driver or one passenger (admin only)
+      description: |
+        Exactly one of driverId or passengerId. For a driver, their own
+        cancels (count, rate over accepted trips, by reason; no-shows
+        excluded), passenger no-shows, and the passenger cancellations on
+        their trips, which are not counted against the driver. Information
+        only; nothing is flagged or penalised automatically.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: driverId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: passengerId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Cancellation counts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CancellationStatsResponse"
+        "400":
+          description: Neither or both of driverId and passengerId
 
   /analytics/earnings:
     get:
@@ -4989,10 +5069,24 @@ components:
         cancelDetails:
           type: string
           nullable: true
+          description: Free text; only the canceller and admins see it.
         cancelledBy:
           type: string
           format: uuid
           nullable: true
+        cancelledByRole:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/CancelledByRole"
+        cancelStage:
+          type: string
+          nullable: true
+          enum: [requested, matched, accepted, arrived, in_progress]
+          description: The status the trip was in when it was cancelled.
+        cancelReasonLabel:
+          type: string
+          nullable: true
+          description: Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.
         matchedAt:
           type: string
           format: date-time
@@ -5380,16 +5474,153 @@ components:
           pattern: '^\\d{4}$'
       required: [pickupCode]
 
+    PassengerCancelReason:
+      type: string
+      description: Pre-accept (requested, matched) — changed_mind, wrong_pickup, found_other_ride, waited_too_long_for_match, other. After accept (accepted, arrived) — changed_mind, wrong_pickup, found_other_ride, driver_taking_too_long, driver_not_moving, cannot_contact_driver, driver_asked_to_cancel, safety_concern, other.
+      enum: [changed_mind, wrong_pickup, found_other_ride, waited_too_long_for_match, driver_taking_too_long, driver_not_moving, cannot_contact_driver, driver_asked_to_cancel, safety_concern, other]
+
+    DriverCancelReason:
+      type: string
+      description: Accepted or arrived only. vehicle_problem and driver_emergency also take the driver offline; unsafe_passenger files a safety report.
+      enum: [passenger_no_show, passenger_asked_to_cancel, cannot_reach_pickup, vehicle_problem, unsafe_passenger, wrong_pickup_location, driver_emergency, other]
+
+    AdminCancelReason:
+      type: string
+      enum: [admin_passenger_request, admin_driver_request, admin_safety, admin_duplicate_booking, admin_other]
+
+    SystemCancelReason:
+      type: string
+      enum: [no_driver_found, offer_timeouts_exhausted]
+
+    CancelledByRole:
+      type: string
+      enum: [passenger, driver, admin, system]
+
     CancelTripBody:
       type: object
       properties:
         reason:
-          type: string
-          enum: [changed_mind, wrong_pickup, driver_taking_too_long, cannot_contact_driver, safety_concern, driver_emergency, other]
+          description: A reason from the caller's set for the trip's current stage.
+          anyOf:
+            - $ref: "#/components/schemas/PassengerCancelReason"
+            - $ref: "#/components/schemas/DriverCancelReason"
+            - $ref: "#/components/schemas/AdminCancelReason"
         details:
           type: string
+          nullable: true
           maxLength: 300
+          description: Required (5–300 characters) for `other` and every admin reason. Never shown to the other party.
+        clientRequestId:
+          type: string
+          minLength: 8
+          maxLength: 100
+          description: Made when the user acts and kept until success (rule 6). Its presence marks a current build.
       required: [reason]
+
+    CancelTripResponse:
+      type: object
+      properties:
+        trip:
+          $ref: "#/components/schemas/Trip"
+        idempotentReplay:
+          type: boolean
+        driverOffline:
+          type: boolean
+          description: The cancel (vehicle_problem or driver_emergency) ended the driver's shift.
+        notice:
+          type: string
+          description: Toast copy for the caller, e.g. "You're offline. Go online when you're ready."
+      required: [trip]
+
+    CancelTripError:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+        remainingSeconds:
+          type: integer
+          description: For NO_SHOW_WAIT, seconds until the no-show cancel is allowed.
+      required: [error]
+
+    ReservationCancelReason:
+      type: string
+      enum: [changed_mind, schedule_changed, found_other_ride, other]
+
+    CancelFixedLoopReservationBody:
+      type: object
+      properties:
+        reason:
+          $ref: "#/components/schemas/ReservationCancelReason"
+        details:
+          type: string
+          nullable: true
+          maxLength: 300
+
+    CancelReasonCount:
+      type: object
+      properties:
+        reason:
+          type: string
+        count:
+          type: integer
+      required: [reason, count]
+
+    CancelReasonTally:
+      type: object
+      properties:
+        total:
+          type: integer
+        byReason:
+          type: array
+          items:
+            $ref: "#/components/schemas/CancelReasonCount"
+      required: [total, byReason]
+
+    DriverCancellationStats:
+      type: object
+      properties:
+        acceptedTrips:
+          type: integer
+        driverCancellations:
+          $ref: "#/components/schemas/CancelReasonTally"
+        driverCancelRate:
+          type: number
+          description: Driver cancels (no-shows excluded) over accepted trips, 0–1.
+        passengerNoShows:
+          type: integer
+        passengerCancellations:
+          description: Passenger cancellations on this driver's trips (not counted against the driver).
+          allOf:
+            - $ref: "#/components/schemas/CancelReasonTally"
+      required: [acceptedTrips, driverCancellations, driverCancelRate, passengerNoShows, passengerCancellations]
+
+    PassengerCancellationStats:
+      type: object
+      properties:
+        trips:
+          type: integer
+        passengerCancellations:
+          $ref: "#/components/schemas/CancelReasonTally"
+        noShows:
+          type: integer
+      required: [trips, passengerCancellations, noShows]
+
+    CancellationStatsResponse:
+      type: object
+      properties:
+        windowDays:
+          type: integer
+        driver:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/DriverCancellationStats"
+        passenger:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/PassengerCancellationStats"
+      required: [windowDays, driver, passenger]
 
     TripRating:
       type: object
@@ -6098,6 +6329,11 @@ components:
         createdAt:
           type: string
           format: date-time
+        cancelReasonCode:
+          nullable: true
+          description: The passenger's optional reason when they cancelled in the app.
+          allOf:
+            - $ref: '#/components/schemas/ReservationCancelReason'
         passengerName:
           type: string
           nullable: true
@@ -6347,7 +6583,8 @@ components:
           nullable: true
         type:
           type: string
-          enum: [accident, flood, fleet_issue]
+          description: safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23).
+          enum: [accident, flood, fleet_issue, safety_report]
         lat:
           type: number
         lon:

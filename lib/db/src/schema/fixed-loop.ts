@@ -57,6 +57,9 @@ export const fixedLoopReservationsTable = pgTable("fixed_loop_reservations", {
   dropoffIndex: integer("dropoff_index").notNull(),
   source: text("source").notNull().default("app"),
   status: text("status").notNull().default("confirmed"),
+  // Part 23: the passenger's optional reason when they cancel in the app.
+  cancelReasonCode: text("cancel_reason_code"),
+  cancelDetails: text("cancel_details"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, table => [
   uniqueIndex("fixed_loop_reservation_run_id_idx").on(table.id, table.runId),
@@ -66,6 +69,7 @@ export const fixedLoopReservationsTable = pgTable("fixed_loop_reservations", {
   check("fixed_loop_reservation_stops_check", sql`${table.pickupIndex} >= 0 and ${table.dropoffIndex} > ${table.pickupIndex}`),
   check("fixed_loop_reservation_source_check", sql`(${table.source} = 'app' and ${table.passengerId} is not null) or (${table.source} = 'walk_in' and ${table.passengerId} is null)`),
   check("fixed_loop_reservation_status_check", sql`${table.status} in ('confirmed', 'boarded', 'completed', 'cancelled', 'no_show')`),
+  check("fixed_loop_reservation_cancel_reason_check", sql`${table.cancelReasonCode} is null or ${table.cancelReasonCode} in ('changed_mind', 'schedule_changed', 'found_other_ride', 'other')`),
 ]);
 
 export const fixedLoopPlacesTable = pgTable("fixed_loop_places", {
