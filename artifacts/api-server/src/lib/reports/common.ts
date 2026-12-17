@@ -11,6 +11,7 @@
  * decimals. No phone, email or full passenger id is ever put in a document.
  */
 
+import { DELETED_TRIP_COORD_DECIMALS } from "../account-deletion-erase";
 import type { ServiceClass } from "../service-class";
 
 export const SERVICE_CLASS_LABELS: Record<ServiceClass, string> = { ejeep: "E-Jeep", ctrike: "C-Trike", etrike: "E-Trike" };
@@ -107,22 +108,41 @@ export function personLabel(person: { role: string | null; fullName: string | nu
   return person.fullName?.trim() || "(no name)";
 }
 
-export function roundCoord(value: number): number {
-  const factor = 10 ** COORD_DECIMALS;
+export function roundCoord(value: number, decimals: number = COORD_DECIMALS): number {
+  const factor = 10 ** decimals;
   const rounded = Math.round(value * factor) / factor;
   return rounded === 0 ? 0 : rounded;
 }
 
-/** `"lat, lon"` rounded to 3 decimals (about 110 m), or null. */
-export function coordinateLabel(lat: number | null | undefined, lon: number | null | undefined): string | null {
+/** `"lat, lon"` rounded to 3 decimals (about 110 m) by default, or null. */
+export function coordinateLabel(
+  lat: number | null | undefined,
+  lon: number | null | undefined,
+  decimals: number = COORD_DECIMALS,
+): string | null {
   if (lat == null || lon == null) return null;
-  return `${roundCoord(lat)}, ${roundCoord(lon)}`;
+  return `${roundCoord(lat, decimals)}, ${roundCoord(lon, decimals)}`;
 }
 
-/** A place label where one exists, otherwise rounded coordinates (Part 9). */
-export function placeLabel(label: string | null | undefined, lat?: number | null, lon?: number | null): string | null {
-  const trimmed = label?.trim();
-  return trimmed ? trimmed : coordinateLabel(lat, lon);
+/**
+ * Trip and reservation places are rounded to 2 decimals (about 1 km), the
+ * same coarsening account deletion applies to a deleted passenger's trips.
+ */
+export const TRIP_PLACE_DECIMALS = DELETED_TRIP_COORD_DECIMALS;
+
+/**
+ * A trip's pickup or drop-off as a report shows it (Part 9): the terminal's
+ * name when there is one (a public, named place from the curated terminal
+ * list), otherwise the point rounded to 2 decimals. The stored address text
+ * is passenger-typed (it may be a home address), so it is never an input
+ * here and can never be exported.
+ */
+export function tripPlaceLabel(
+  terminalName: string | null | undefined,
+  lat: number | null | undefined,
+  lon: number | null | undefined,
+): string | null {
+  return terminalName?.trim() || coordinateLabel(lat, lon, TRIP_PLACE_DECIMALS);
 }
 
 // ---------------------------------------------------------------------------

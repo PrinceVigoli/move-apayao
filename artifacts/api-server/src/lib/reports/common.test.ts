@@ -7,8 +7,9 @@ import {
   loadCapped,
   passengerRef,
   personLabel,
-  placeLabel,
   roundCoord,
+  TRIP_PLACE_DECIMALS,
+  tripPlaceLabel,
   type CappedSource,
 } from "./common";
 
@@ -38,11 +39,23 @@ test("roundCoord and coordinateLabel round to 3 decimals", () => {
   assert.equal(coordinateLabel(18.1, undefined), null);
 });
 
-test("placeLabel: the stored place label first, otherwise rounded coordinates", () => {
-  assert.equal(placeLabel("  Luna Public Market ", 18.1, 121.1), "Luna Public Market");
-  assert.equal(placeLabel("", 18.123456, 121.654321), "18.123, 121.654");
-  assert.equal(placeLabel(null, 18.123456, 121.654321), "18.123, 121.654");
-  assert.equal(placeLabel(null, null, null), null);
+test("tripPlaceLabel: the terminal name wins, otherwise the point to 2 decimals, never an address", () => {
+  // Same coarsening as account deletion (about 1 km).
+  assert.equal(TRIP_PLACE_DECIMALS, 2);
+  assert.equal(tripPlaceLabel("  Luna Terminal ", 18.123456, 121.654321), "Luna Terminal");
+  assert.equal(tripPlaceLabel("", 18.123456, 121.654321), "18.12, 121.65");
+  assert.equal(tripPlaceLabel("   ", 18.126, 121.655), "18.13, 121.66");
+  assert.equal(tripPlaceLabel(null, 18.123456, 121.654321), "18.12, 121.65");
+  assert.equal(tripPlaceLabel(undefined, null, null), null);
+  // The helper takes no address: whatever a passenger typed cannot reach a
+  // report through it. Its only text input is the terminal name.
+  assert.equal(tripPlaceLabel.length, 3);
+  const typed = "Purok 3, Bgy. Centro, house of Maria";
+  for (const [terminal, lat, lon] of [[null, 18.3, 121.37], ["", 18.3, 121.37], [null, null, null]] as const) {
+    const label = tripPlaceLabel(terminal, lat, lon);
+    assert.notEqual(label, typed);
+    assert.ok(label == null || /^-?\d+(\.\d{1,2})?, -?\d+(\.\d{1,2})?$/.test(label), String(label));
+  }
 });
 
 test("formatManilaDateTime shows Manila wall time", () => {

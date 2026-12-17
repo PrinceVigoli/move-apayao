@@ -18,7 +18,7 @@ test("report loaders: KPIs match the rows, km are measured, passengers are maske
   const { manilaDateRange } = await import("../manila-time");
   const { loadTripsReport, tripsDocument } = await import("./trips");
   const { loadDriversReport, driversDocument } = await import("./drivers");
-  const { loadEjeepRunsReport } = await import("./ejeep-runs");
+  const { loadEjeepRunsReport, ejeepRunsDocument } = await import("./ejeep-runs");
   const { loadSafetyReport, safetyDocument } = await import("./safety");
 
   const run = randomUUID().slice(0, 8);
@@ -51,18 +51,28 @@ test("report loaders: KPIs match the rows, km are measured, passengers are maske
     }
 
     // Trike trips: a completed one (route 9.9 km, measured 4.25 km) and a passenger cancel.
+    // Passenger-typed address text (Part 9: never exported).
+    const typedPickup = `Purok 3 house of Maria ${run}`;
+    const typedDropoff = `Block 7 Lot 2 Centro ${run}`;
+    const [terminal] = await exec<{ id: number }>(sql`
+      insert into trike_terminals (name, position) values (${`Luna Terminal ${run}`}, ST_SetSRID(ST_MakePoint(121.37, 18.3), 4326))
+      returning id`);
+    cleanup.push(() => db.execute(sql`delete from trike_terminals where id = ${terminal!.id}`));
     const [done] = await exec<{ id: number }>(sql`
       insert into trips (passenger_id, driver_id, status, pickup_lat, pickup_lon, pickup_address, dropoff_lat, dropoff_lon,
-                         requested_class, vehicle_class, distance_km, travelled_km, travelled_km_source, fare_amount,
-                         accepted_at, completed_at, created_at)
-      values (${passenger}, ${trikeDriver}, 'completed', 18.3012345, 121.3712345, 'Luna Public Market', 18.2456789, 121.4123456,
-              'any', 'etrike', 9.9, 4.25, 'osrm_match', 60, '2032-07-01T01:05:00Z', '2032-07-01T01:30:00Z', '2032-07-01T01:00:00Z')
+                         dropoff_address, requested_class, vehicle_class, distance_km, travelled_km, travelled_km_source,
+                         fare_amount, accepted_at, completed_at, created_at)
+      values (${passenger}, ${trikeDriver}, 'completed', 18.3012345, 121.3712345, ${typedPickup}, 18.2456789, 121.4123456,
+              ${typedDropoff}, 'any', 'etrike', 9.9, 4.25, 'osrm_match', 60, '2032-07-01T01:05:00Z', '2032-07-01T01:30:00Z',
+              '2032-07-01T01:00:00Z')
       returning id`);
     const [cancelled] = await exec<{ id: number }>(sql`
-      insert into trips (passenger_id, driver_id, status, pickup_lat, pickup_lon, dropoff_lat, dropoff_lon, requested_class,
-                         vehicle_class, fare_amount, accepted_at, cancelled_at, cancelled_by_role, cancel_stage, cancel_reason_code, created_at)
-      values (${passenger}, ${trikeDriver}, 'cancelled', 18.3, 121.37, 18.24, 121.41, 'etrike', 'etrike', 55,
-              '2032-07-01T03:01:00Z', '2032-07-01T03:05:00Z', 'driver', 'arrived', 'passenger_no_show', '2032-07-01T03:00:00Z')
+      insert into trips (passenger_id, driver_id, status, pickup_lat, pickup_lon, pickup_address, dropoff_lat, dropoff_lon,
+                         dropoff_address, terminal_id, requested_class, vehicle_class, fare_amount, accepted_at, cancelled_at,
+                         cancelled_by_role, cancel_stage, cancel_reason_code, created_at)
+      values (${passenger}, ${trikeDriver}, 'cancelled', 18.3, 121.37, ${typedPickup}, 18.24, 121.41, ${typedDropoff},
+              ${terminal!.id}, 'etrike', 'etrike', 55, '2032-07-01T03:01:00Z', '2032-07-01T03:05:00Z', 'driver', 'arrived',
+              'passenger_no_show', '2032-07-01T03:00:00Z')
       returning id`);
     await db.execute(sql`
       insert into trip_ratings (trip_id, rater_id, ratee_id, rating, comment)
@@ -138,10 +148,14 @@ test("report loaders: KPIs match the rows, km are measured, passengers are maske
     assert.equal(completedRow.km, 4.25, "travelled_km, not the 9.9 km route (C8)");
     assert.equal(completedRow.farePhp, 60);
     assert.equal(completedRow.rating, 2);
-    assert.equal(completedRow.pickup, "Luna Public Market");
-    assert.equal(completedRow.dropoff, "18.246, 121.412");
+    // No terminal: the points to 2 decimals, never the typed address.
+    assert.equal(completedRow.pickup, "18.3, 121.37");
+    assert.equal(completedRow.dropoff, "18.25, 121.41");
     assert.equal(completedRow.plate, `ET-${run}`);
     const cancelledRow = mine.find((r) => r.reference === `T-${cancelled!.id}`)!;
+    // A terminal pickup shows the terminal; the drop-off still only the point.
+    assert.equal(cancelledRow.pickup, `Luna Terminal ${run}`);
+    assert.equal(cancelledRow.dropoff, "18.24, 121.41");
     assert.equal(cancelledRow.farePhp, null);
     assert.equal(cancelledRow.cancelReason, "passenger_no_show");
     assert.equal(mine.find((r) => r.reference === `EJ-${rode}`)!.pickup, "Pudtol Plaza");
@@ -180,17 +194,23 @@ test("report loaders: KPIs match the rows, km are measured, passengers are maske
     assert.equal(alert.durationMinutes, 90);
     assert.equal(alert.acknowledgedBy, "Office Admin");
 
-    // --- no passenger contact data or full id in any document
+    // --- no passenger contact data, full id or typed address anywhere in
+    // any document (sheets, Summary KPIs and top-N tables alike)
     const [phoneRow] = await exec<{ phone: string; email: string }>(sql`select phone, email from users where id = ${passenger}`);
     const docs = JSON.stringify([
-      tripsDocument(trips).sheets,
-      driversDocument(drivers).sheets,
-      safetyDocument(safety).sheets,
+      tripsDocument(trips),
+      driversDocument(drivers),
+      ejeepRunsDocument(runs),
+      safetyDocument(safety),
     ]);
     assert.equal(docs.includes(passenger), false);
     assert.equal(docs.includes(phoneRow!.phone), false);
     assert.equal(docs.includes(phoneRow!.email), false);
     assert.equal(docs.includes("Maria Santos"), false);
+    assert.equal(docs.includes(typedPickup), false, "pickup address text exported");
+    assert.equal(docs.includes(typedDropoff), false, "drop-off address text exported");
+    assert.equal(docs.includes("Purok 3"), false);
+    assert.equal(docs.includes("Block 7"), false);
   } finally {
     for (const step of cleanup) await step().catch(() => undefined);
   }

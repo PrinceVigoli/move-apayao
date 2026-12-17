@@ -41,10 +41,30 @@ export function resolveReportRequest(
   return { ok: true, definition, format, range: parsed.range };
 }
 
+/** Provincial admins (and superadmins, who inherit admin). */
+export const requireReportAdmin = requireRole("admin");
+
+/** The audit row every download writes (Part 9). */
+export function reportAuditValues(
+  actorUserId: string,
+  request: { definition: { key: string }; format: ReportFormat; range: ManilaRange },
+) {
+  return {
+    actorUserId,
+    action: "report.downloaded",
+    metadata: {
+      report: request.definition.key,
+      from: request.range.startDate,
+      to: request.range.endDate,
+      format: request.format,
+    },
+  };
+}
+
 router.get(
   "/admin/reports/:report",
   requireAuth,
-  requireRole("admin"),
+  requireReportAdmin,
   reportDownloadLimiter,
   async (req, res): Promise<void> => {
     const authReq = req as AuthenticatedRequest;
@@ -57,11 +77,7 @@ router.get(
     const { definition, format, range } = request;
     const doc = await definition.load(range, now);
 
-    await db.insert(auditLogsTable).values({
-      actorUserId: authReq.user.id,
-      action: "report.downloaded",
-      metadata: { report: definition.key, from: range.startDate, to: range.endDate, format },
-    });
+    await db.insert(auditLogsTable).values(reportAuditValues(authReq.user.id, request));
 
     const filename = reportFilename(definition.key, range, format);
     res.status(200);

@@ -25,10 +25,10 @@ import {
   capNote,
   loadCapped,
   passengerRef,
-  placeLabel,
   roundKm,
   roundMoney,
   topN,
+  tripPlaceLabel,
   type CappedSource,
   type KpiRow,
   type ReportColumn,
@@ -98,10 +98,8 @@ export interface TrikeTripSource {
   requestedClass: string;
   passengerId: string;
   terminalName: string | null;
-  pickupAddress: string | null;
   pickupLat: number;
   pickupLon: number;
-  dropoffAddress: string | null;
   dropoffLat: number;
   dropoffLon: number;
   driverName: string | null;
@@ -136,9 +134,9 @@ export function trikeTripRow(t: TrikeTripSource): TripReportRow {
     reference: `T-${t.id}`,
     passengerKey: t.passengerId,
     passengerRef: passengerRef(t.passengerId),
-    // A terminal pickup is shown as the terminal: a public, named place.
-    pickup: t.terminalName?.trim() || placeLabel(t.pickupAddress, t.pickupLat, t.pickupLon),
-    dropoff: placeLabel(t.dropoffAddress, t.dropoffLat, t.dropoffLon),
+    // The terminal, else the point to ~1 km. Never the typed address (Part 9).
+    pickup: tripPlaceLabel(t.terminalName, t.pickupLat, t.pickupLon),
+    dropoff: tripPlaceLabel(null, t.dropoffLat, t.dropoffLon),
     driver: t.driverName,
     plate: t.plate,
     km: completed ? measuredKm(t.travelledKm, t.travelledKmSource) : null,
@@ -226,8 +224,8 @@ export function walkUpRow(w: WalkUpSource): TripReportRow {
     // A walk-up passenger has no account.
     passengerKey: null,
     passengerRef: null,
-    pickup: w.terminalName?.trim() || placeLabel(null, w.startLat, w.startLon),
-    dropoff: placeLabel(null, w.endLat, w.endLon),
+    pickup: tripPlaceLabel(w.terminalName, w.startLat, w.startLon),
+    dropoff: tripPlaceLabel(null, w.endLat, w.endLon),
     driver: w.driverName,
     plate: w.plate,
     km: completed && w.distanceM != null ? measuredKm(w.distanceM / 1000, w.distanceSource) : null,
@@ -422,6 +420,7 @@ export function tripsDocument(data: TripsReportData): ReportDocument {
       "Recorded fares are the fares of completed trips and walk-ups. E-jeep fares are not recorded.",
       "Walk-up and e-jeep walk-in riders have no account and are not in unique passengers.",
       "Passengers are shown only as the first 8 characters of their account id.",
+      "Places are the trike terminal or e-jeep stop by name; otherwise the point rounded to 2 decimals (about 1 km). Typed addresses are never included.",
     ],
     kpiTables: [
       {
@@ -479,10 +478,9 @@ function trikeQuery(trx: Transaction, range: ManilaRange, extra?: SQL) {
       requestedClass: tripsTable.requestedClass,
       passengerId: tripsTable.passengerId,
       terminalName: trikeTerminalsTable.name,
-      pickupAddress: tripsTable.pickupAddress,
+      // pickup_address / dropoff_address are never read: passenger-typed text.
       pickupLat: tripsTable.pickupLat,
       pickupLon: tripsTable.pickupLon,
-      dropoffAddress: tripsTable.dropoffAddress,
       dropoffLat: tripsTable.dropoffLat,
       dropoffLon: tripsTable.dropoffLon,
       driverName: tripDriver.fullName,

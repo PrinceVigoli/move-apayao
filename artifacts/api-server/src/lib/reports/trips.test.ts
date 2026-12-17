@@ -25,10 +25,8 @@ function trike(over: Partial<TrikeTripSource> = {}): TrikeTripSource {
     requestedClass: "any",
     passengerId: P1,
     terminalName: null,
-    pickupAddress: "Luna Public Market",
     pickupLat: 18.3012345,
     pickupLon: 121.3712345,
-    dropoffAddress: null,
     dropoffLat: 18.2456789,
     dropoffLon: 121.4123456,
     driverName: "Juan Dela Cruz",
@@ -94,13 +92,19 @@ test("trikeTripRow: km is the measured travelled_km, never the fare route distan
   assert.equal(trikeTripRow(trike({ travelledKm: null, travelledKmSource: null })).km, null);
 });
 
-test("trikeTripRow: passenger masked, labels or rounded coordinates, fare only when completed", () => {
+test("trikeTripRow: passenger masked, terminal or 2-decimal coordinates, fare only when completed", () => {
   const row = trikeTripRow(trike());
   assert.equal(row.passengerRef, "11111111");
   assert.equal(row.reference, "T-1");
   assert.equal(row.serviceLabel, "E-Trike");
-  assert.equal(row.pickup, "Luna Public Market");
-  assert.equal(row.dropoff, "18.246, 121.412");
+  assert.equal(row.pickup, "18.3, 121.37");
+  assert.equal(row.dropoff, "18.25, 121.41");
+  // A stored (passenger-typed) address never reaches the row, even if a
+  // caller passes one along with the source.
+  const typed = { pickupAddress: "Purok 3, house of Maria", dropoffAddress: "Block 7 Lot 2, Centro" };
+  const withText = trikeTripRow({ ...trike(), ...typed } as TrikeTripSource);
+  assert.equal(JSON.stringify(withText).includes("Purok"), false);
+  assert.equal(JSON.stringify(withText).includes("Block 7"), false);
   assert.equal(row.farePhp, 60);
   // A terminal pickup shows the terminal name.
   assert.equal(trikeTripRow(trike({ terminalName: "Luna Terminal" })).pickup, "Luna Terminal");
@@ -233,7 +237,7 @@ test("summarizeTrips: busiest days are Manila days and pickups are counted by la
   assert.deepEqual(s.busiestDays[0], { date: "2027-03-02", trips: 7, completed: 4 });
   assert.deepEqual(s.busiestDays[1], { date: "2027-03-01", trips: 4, completed: 3 });
   assert.ok(s.busiestDays.length <= 10);
-  assert.equal(s.topPickups[0]!.pickup, "Luna Public Market");
+  assert.equal(s.topPickups[0]!.pickup, "18.3, 121.37");
   assert.equal(s.topPickups[0]!.trips, 5);
 });
 
