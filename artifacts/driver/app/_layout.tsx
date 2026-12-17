@@ -228,6 +228,7 @@ function RootLayoutNav() {
       <Stack.Screen name="trip/[id]/chat" options={{ headerShown: false }} />
       <Stack.Screen name="legal/[doc]" options={{ headerShown: false, presentation: "card" }} />
       <Stack.Screen name="account" options={{ headerShown: false }} />
+      <Stack.Screen name="wellness" options={{ headerShown: false }} />
       <Stack.Screen name="shift-check" options={{ headerShown: false, presentation: "modal" }} />
     </Stack>
     {/* Task 44 (C16): the shared SOS slot on screens without their own. */}

@@ -24,6 +24,7 @@ import { NAV_VOICE_ENGINE_AVAILABLE, useNavVoiceSettings } from "@/lib/nav-voice
 import { MUNICIPALITY_NOT_SET } from "@/lib/municipality";
 import { confirmSignOutWithSos } from "@/lib/sos-sign-out";
 import { WorkSummaryCard } from "@/components/WorkSummaryCard";
+import { WellnessProfileRow } from "@/components/WellnessProfileRow";
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
@@ -182,6 +183,10 @@ export default function ProfileScreen() {
             color={colors.mutedForeground}
           />
         </Pressable>
+        {/* Part 13: E-Jeep build, e-jeep driver, switch on (renders nothing otherwise). */}
+        <WellnessProfileRow
+          serviceClass={user?.role === "driver" ? dp?.serviceClass : undefined}
+        />
 
         <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
           Vehicle

@@ -422,7 +422,7 @@ test("I3: one SOS button per signed-in screen (shared slot or the screen's own)"
   for (const tab of ["trips", "earnings", "charging", "profile"]) {
     assert.equal(sosOverlayPlacement(["(tabs)", tab]), "tabs", tab);
   }
-  for (const s of [["account"], ["legal", "[doc]"], ["+not-found"]]) {
+  for (const s of [["account"], ["wellness"], ["legal", "[doc]"], ["+not-found"]]) {
     assert.equal(sosOverlayPlacement(s), "side", s.join("/"));
   }
 });

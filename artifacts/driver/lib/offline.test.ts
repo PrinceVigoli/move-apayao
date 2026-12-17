@@ -134,6 +134,19 @@ describe("shouldPersistQuery", () => {
     assert.equal(shouldPersistQuery(q(["/api/admin/drivers/abc/earnings"])), false);
   });
 
+  it("never persists driver wellness data (Part 13, Task 31)", () => {
+    for (const key of [
+      ["/api/drivers/me/wellness"],
+      ["/api/drivers/me/wellness/consent"],
+      ["/api/drivers/me/wellness/link"],
+      ["/api/wellness/pairings"],
+      ["/api/wellness/pairings/0b7c3a52-5f8e-4c1e-9a55-3c2a8f7d9e10"],
+    ]) {
+      assert.equal(shouldPersistQuery(q(key)), false, JSON.stringify(key));
+      assert.equal(isDeniedPersistPath(key[0] as string), true, key[0] as string);
+    }
+  });
+
   it("denies the trike walk-up and terminal list paths (rule 16)", () => {
     assert.equal(isDeniedPersistPath("/api/drivers/walk-up-trips/current"), true);
     assert.equal(isDeniedPersistPath("/api/drivers/walk-up-trips"), true);
