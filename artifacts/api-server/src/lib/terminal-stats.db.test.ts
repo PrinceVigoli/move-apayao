@@ -39,10 +39,10 @@ test("terminalDailyStats counts completed trips and walk-ups per Manila day", { 
     const a = await createTerminal("A");
     const b = await createTerminal("B");
 
-    const trip = (terminalId: number | null, status: string, completedAt: string | null) => db.execute(sql`
+    const trip = (terminalId: number | null, status: string, completedAt: string | null, pickupSource: string | null = null) => db.execute(sql`
       insert into trips (passenger_id, status, pickup_lat, pickup_lon, dropoff_lat, dropoff_lon, terminal_id, completed_at,
-                         cancelled_by_role, cancel_stage, cancel_reason_code)
-      values (${passenger}, ${status}, 18.2, 121.1, 18.21, 121.1, ${terminalId}, ${completedAt},
+                         pickup_source, cancelled_by_role, cancel_stage, cancel_reason_code)
+      values (${passenger}, ${status}, 18.2, 121.1, 18.21, 121.1, ${terminalId}, ${completedAt}, ${pickupSource},
               ${status === "cancelled" ? "system" : null}, ${status === "cancelled" ? "requested" : null},
               ${status === "cancelled" ? "no_driver_found" : null})`);
     let seq = 0;
@@ -58,7 +58,9 @@ test("terminalDailyStats counts completed trips and walk-ups per Manila day", { 
     await trip(a, "completed", "2031-03-08T16:00:00Z"); // Manila 03-09 00:00: first day
     await trip(a, "completed", "2031-03-10T15:59:59Z"); // Manila 03-10 23:59
     await trip(a, "completed", "2031-03-10T16:00:00Z"); // Manila 03-11 00:00: today
-    await trip(a, "completed", "2031-03-10T17:00:00Z"); // today
+    await trip(a, "completed", "2031-03-10T17:00:00Z", "terminal"); // today, terminal default
+    await trip(a, "completed", "2031-03-10T17:10:00Z", "gps"); //      today, plain gps: not a terminal pickup
+    await trip(a, "cancelled", null, "terminal"); //                   terminal default, not completed
     await trip(a, "cancelled", null); //                    not completed
     await trip(null, "completed", "2031-03-10T17:00:00Z"); // no terminal
     await trip(b, "completed", "2031-03-10T17:00:00Z");
@@ -74,11 +76,11 @@ test("terminalDailyStats counts completed trips and walk-ups per Manila day", { 
     const mine = stats.daily.filter((row) => terminalIds.includes(row.terminalId));
     const find = (date: string, terminalId: number) => mine.find((r) => r.date === date && r.terminalId === terminalId);
 
-    assert.deepEqual(find("2031-03-11", a), { date: "2031-03-11", terminalId: a, trips: 2, walkUps: 2 });
-    assert.deepEqual(find("2031-03-11", b), { date: "2031-03-11", terminalId: b, trips: 1, walkUps: 0 });
-    assert.deepEqual(find("2031-03-10", a), { date: "2031-03-10", terminalId: a, trips: 1, walkUps: 0 });
-    assert.deepEqual(find("2031-03-09", a), { date: "2031-03-09", terminalId: a, trips: 1, walkUps: 0 });
-    assert.deepEqual(find("2031-03-09", b), { date: "2031-03-09", terminalId: b, trips: 0, walkUps: 1 });
+    assert.deepEqual(find("2031-03-11", a), { date: "2031-03-11", terminalId: a, trips: 3, walkUps: 2, terminalPickups: 1 });
+    assert.deepEqual(find("2031-03-11", b), { date: "2031-03-11", terminalId: b, trips: 1, walkUps: 0, terminalPickups: 0 });
+    assert.deepEqual(find("2031-03-10", a), { date: "2031-03-10", terminalId: a, trips: 1, walkUps: 0, terminalPickups: 0 });
+    assert.deepEqual(find("2031-03-09", a), { date: "2031-03-09", terminalId: a, trips: 1, walkUps: 0, terminalPickups: 0 });
+    assert.deepEqual(find("2031-03-09", b), { date: "2031-03-09", terminalId: b, trips: 0, walkUps: 1, terminalPickups: 0 });
     assert.equal(mine.length, 5, "no other (date, terminal) pair, and nothing before the range");
     assert.equal(mine.some((r) => r.date < "2031-03-09"), false);
   } finally {

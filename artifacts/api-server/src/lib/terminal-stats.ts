@@ -13,6 +13,8 @@ export interface TerminalDailyStat {
   trips: number;
   /** Completed walk-up trips started at this terminal, by end day. */
   walkUps: number;
+  /** Of `trips`, those whose pickup the app defaulted to the nearest terminal. */
+  terminalPickups: number;
 }
 
 export interface TerminalStats {
@@ -33,16 +35,18 @@ export async function terminalDailyStats(days: number, now: Date = new Date()): 
   const tripDay = manilaDaySql(sql`completed_at`);
   const walkUpDay = manilaDaySql(sql`ended_at`);
 
-  const { rows } = await db.execute<{ date: string; terminal_id: number; trips: number; walk_ups: number }>(sql`
-    select date::text as date, terminal_id, sum(trips)::int as trips, sum(walk_ups)::int as walk_ups
+  const { rows } = await db.execute<{ date: string; terminal_id: number; trips: number; walk_ups: number; terminal_pickups: number }>(sql`
+    select date::text as date, terminal_id, sum(trips)::int as trips, sum(walk_ups)::int as walk_ups,
+           sum(terminal_pickups)::int as terminal_pickups
     from (
-      select ${tripDay} as date, terminal_id, count(*)::int as trips, 0 as walk_ups
+      select ${tripDay} as date, terminal_id, count(*)::int as trips, 0 as walk_ups,
+             (count(*) filter (where pickup_source = 'terminal'))::int as terminal_pickups
       from trips
       where terminal_id is not null and status = 'completed'
         and completed_at >= ${range.start} and completed_at < ${range.endExclusive}
       group by 1, 2
       union all
-      select ${walkUpDay} as date, terminal_id, 0 as trips, count(*)::int as walk_ups
+      select ${walkUpDay} as date, terminal_id, 0 as trips, count(*)::int as walk_ups, 0 as terminal_pickups
       from walk_up_trips
       where terminal_id is not null and status = 'completed'
         and ended_at >= ${range.start} and ended_at < ${range.endExclusive}
@@ -60,6 +64,7 @@ export async function terminalDailyStats(days: number, now: Date = new Date()): 
       terminalId: Number(row.terminal_id),
       trips: Number(row.trips),
       walkUps: Number(row.walk_ups),
+      terminalPickups: Number(row.terminal_pickups),
     })),
   };
 }

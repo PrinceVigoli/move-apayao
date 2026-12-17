@@ -6569,7 +6569,10 @@ components:
         walkUps:
           type: integer
           description: Completed walk-up trips at this terminal, by end day.
-      required: [date, terminalId, trips, walkUps]
+        terminalPickups:
+          type: integer
+          description: Of `trips`, those whose pickup the app defaulted to the nearest terminal (pickupSource terminal).
+      required: [date, terminalId, trips, walkUps, terminalPickups]
 
     TerminalStats:
       type: object
@@ -7442,9 +7445,9 @@ components:
           description: Accuracy in metres of the passenger's location fix when booking, if the app sent it.
         pickupSource:
           type: string
-          enum: [gps, pin_adjusted]
+          enum: [gps, pin_adjusted, terminal]
           nullable: true
-          description: gps = the device fix; pin_adjusted = the passenger dragged the map pin.
+          description: gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.
         clientRequestId:
           type: string
           nullable: true
@@ -7658,9 +7661,9 @@ components:
               description: Accuracy in metres of the best location fix behind the pickup (Part 24). Optional.
             pickupSource:
               type: string
-              enum: [gps, pin_adjusted]
+              enum: [gps, pin_adjusted, terminal]
               nullable: true
-              description: gps = the device fix; pin_adjusted = the passenger dragged the map pin. Optional.
+              description: gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal. Optional.
           required: [clientRequestId]
 
     CreateIotVehicleBody:

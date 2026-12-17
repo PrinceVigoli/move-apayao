@@ -135,7 +135,7 @@ export default function Terminals() {
 
   // Counts keyed "date|terminalId". Missing means zero.
   const counts = useMemo(() => {
-    const map = new Map<string, { trips: number; walkUps: number }>()
+    const map = new Map<string, { trips: number; walkUps: number; terminalPickups: number }>()
     for (const row of stats.data?.daily ?? []) map.set(`${row.date}|${row.terminalId}`, row)
     return map
   }, [stats.data])
@@ -249,6 +249,9 @@ export default function Terminals() {
                           <span className={cn(!cell?.trips && "text-muted-foreground")}>{cell?.trips ?? 0}</span>
                           {cell && cell.walkUps > 0 && (
                             <span className="block text-xs text-muted-foreground">+{cell.walkUps} walk-up{cell.walkUps === 1 ? "" : "s"}</span>
+                          )}
+                          {cell && cell.terminalPickups > 0 && (
+                            <span className="block text-xs text-muted-foreground">{cell.terminalPickups} from terminal default</span>
                           )}
                         </TableCell>
                       )

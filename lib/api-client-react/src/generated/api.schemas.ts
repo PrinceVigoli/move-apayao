@@ -843,6 +843,8 @@ export interface TerminalDailyStat {
   trips: number;
   /** Completed walk-up trips at this terminal, by end day. */
   walkUps: number;
+  /** Of `trips`, those whose pickup the app defaulted to the nearest terminal (pickupSource terminal). */
+  terminalPickups: number;
 }
 
 export interface TerminalStats {
@@ -1474,7 +1476,7 @@ export const TripTravelledKmSource = {
 } as const;
 
 /**
- * gps = the device fix; pin_adjusted = the passenger dragged the map pin.
+ * gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.
  */
 export type TripPickupSource = typeof TripPickupSource[keyof typeof TripPickupSource] | null;
 
@@ -1482,6 +1484,7 @@ export type TripPickupSource = typeof TripPickupSource[keyof typeof TripPickupSo
 export const TripPickupSource = {
   gps: 'gps',
   pin_adjusted: 'pin_adjusted',
+  terminal: 'terminal',
 } as const;
 
 export type TripStatus = typeof TripStatus[keyof typeof TripStatus];
@@ -1557,7 +1560,7 @@ export interface Trip {
   travelledPolyline?: string | null;
   /** Accuracy in metres of the passenger's location fix when booking, if the app sent it. */
   pickupAccuracyM?: number | null;
-  /** gps = the device fix; pin_adjusted = the passenger dragged the map pin. */
+  /** gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal. */
   pickupSource?: TripPickupSource;
   clientRequestId?: string | null;
   /** Passenger-only pickup verification PIN. */
@@ -1667,7 +1670,7 @@ export interface TripRouteBody {
 }
 
 /**
- * gps = the device fix; pin_adjusted = the passenger dragged the map pin. Optional.
+ * gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal. Optional.
  */
 export type CreateTripBodyPickupSource = typeof CreateTripBodyPickupSource[keyof typeof CreateTripBodyPickupSource] | null;
 
@@ -1675,6 +1678,7 @@ export type CreateTripBodyPickupSource = typeof CreateTripBodyPickupSource[keyof
 export const CreateTripBodyPickupSource = {
   gps: 'gps',
   pin_adjusted: 'pin_adjusted',
+  terminal: 'terminal',
 } as const;
 
 export type CreateTripBody = TripRouteBody & ({
@@ -1689,7 +1693,7 @@ export type CreateTripBody = TripRouteBody & ({
      * @maximum 10000
      */
   pickupAccuracyM?: number | null;
-  /** gps = the device fix; pin_adjusted = the passenger dragged the map pin. Optional. */
+  /** gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal. Optional. */
   pickupSource?: CreateTripBodyPickupSource;
 });
 

@@ -151,7 +151,7 @@ const CreateTripBody = TripRouteBodySchema.extend({
   clientRequestId: z.string().trim().min(8).max(120),
   // Part 24: how precise the pickup is. Optional; older apps send neither.
   pickupAccuracyM: z.number().min(0).max(10_000).nullish(),
-  pickupSource: z.enum(["gps", "pin_adjusted"]).nullish(),
+  pickupSource: z.enum(["gps", "pin_adjusted", "terminal"]).nullish(),
 });
 
 /**

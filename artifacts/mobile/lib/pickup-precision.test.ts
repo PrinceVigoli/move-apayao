@@ -40,11 +40,11 @@ test("fixWatchDeadline: wait up to 20 s for a first fix, then improve for 10 s f
   });
 });
 
-test("pickupSourceFor: the device fix and the terminal default are gps, a manual pick is pin_adjusted", () => {
+test("pickupSourceFor: gps is gps, the terminal default is terminal, a manual pick is pin_adjusted", () => {
   assert.equal(pickupSourceFor("gps"), "gps");
-  // The API enum has no terminal value; the terminal default is derived
-  // from the GPS fix with no passenger input, so it reports gps.
-  assert.equal(pickupSourceFor("terminal"), "gps");
+  // The terminal default is reported as its own value so reports can tell it
+  // apart from a plain device fix.
+  assert.equal(pickupSourceFor("terminal"), "terminal");
   assert.equal(pickupSourceFor("manual"), "pin_adjusted");
   assert.equal(pickupSourceFor(null), null);
 });

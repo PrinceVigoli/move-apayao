@@ -169,7 +169,7 @@ export const tripsTable = pgTable(
     ),
     pickupSourceCheck: check(
       "trips_pickup_source_check",
-      sql`${table.pickupSource} is null or ${table.pickupSource} in ('gps', 'pin_adjusted')`,
+      sql`${table.pickupSource} is null or ${table.pickupSource} in ('gps', 'pin_adjusted', 'terminal')`,
     ),
     pickupAccuracyCheck: check(
       "trips_pickup_accuracy_check",

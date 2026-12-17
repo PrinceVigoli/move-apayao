@@ -51,16 +51,17 @@ export const APPROXIMATE_LOCATION_COPY =
 export type PickupOrigin = "gps" | "terminal" | "manual" | null;
 
 /** The API's `pickupSource` values (openapi CreateTripBody). */
-export type PickupSource = "gps" | "pin_adjusted";
+export type PickupSource = "gps" | "pin_adjusted" | "terminal";
 
 /**
- * The `pickupSource` sent with the booking. The API has no terminal value:
- * the terminal default is chosen automatically from the GPS fix with no
- * passenger input, so it reports `gps`.
+ * The `pickupSource` sent with the booking. The terminal default (the app
+ * snapped the pickup to the nearest trike terminal) reports `terminal`, so
+ * reports can tell it apart from a plain device fix.
  */
 export function pickupSourceFor(origin: PickupOrigin): PickupSource | null {
   if (origin === null) return null;
-  return origin === "manual" ? "pin_adjusted" : "gps";
+  if (origin === "manual") return "pin_adjusted";
+  return origin === "terminal" ? "terminal" : "gps";
 }
 
 function knownAccuracy(m: number | null | undefined): m is number {
