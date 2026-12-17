@@ -5,6 +5,7 @@ import {
   usersTable,
   driverProfilesTable,
   fareWalletsTable,
+  APAYAO_MUNICIPALITIES,
   subscriptionsTable,
   passwordResetTokensTable,
   tripsTable,
@@ -45,7 +46,9 @@ const router: IRouter = Router();
 
 const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000; // 1 hour
 const DASHBOARD_REFRESH_COOKIE = "moveapayao_staff_refresh";
-const DASHBOARD_ROLES = new Set(["admin", "superadmin", "developer"]);
+// Part 14: a municipal admin signs in to the dashboard too; the API limits it
+// to requireAdminScope() routes (lib/admin-scope.ts).
+export const DASHBOARD_ROLES = new Set(["admin", "superadmin", "developer", "municipal_admin"]);
 
 function setDashboardRefreshCookie(res: Response, token: string): void {
   res.cookie(DASHBOARD_REFRESH_COOKIE, token, {
@@ -113,6 +116,9 @@ export const RegisterBody = z
     licenseNumber: z.string().trim().min(1).optional(),
     plateNumber: z.string().trim().min(1).optional(),
     vehicleColor: z.string().trim().min(1).optional(),
+    // Part 14: where a driver operates. Required from the new driver apps
+    // (X-Move-App, checked in the handler); ignored for a passenger.
+    municipality: z.enum(APAYAO_MUNICIPALITIES).optional(),
     acceptedTerms: z.literal(true, {
       message: "You must accept the Terms and Privacy Policy",
     }),
@@ -181,6 +187,12 @@ router.post("/auth/register", sensitiveActionLimiter, async (req, res): Promise<
     res.status(400).json({ error: "This vehicle type is not available in this app." });
     return;
   }
+  // The new driver apps must send a municipality. The installed app (no
+  // header) keeps working; its drivers choose one later in the new app.
+  if (callerApp && body.role === "driver_applicant" && !body.municipality) {
+    res.status(400).json({ error: "Choose the municipality where you operate." });
+    return;
+  }
 
   const email = normaliseEmail(body.email);
   const phone = body.phone ? normalisePhone(body.phone) : undefined;
@@ -226,6 +238,7 @@ router.post("/auth/register", sensitiveActionLimiter, async (req, res): Promise<
         licenseNumber: body.licenseNumber!,
         plateNumber: body.plateNumber!,
         vehicleColor: body.vehicleColor,
+        municipality: body.municipality ?? null,
         approvalStatus: "pending",
       });
     }
@@ -770,6 +783,7 @@ router.get("/auth/users", requireAuth, requireRole("admin"), async (req, res): P
       phone: usersTable.phone,
       fullName: usersTable.fullName,
       role: usersTable.role,
+      municipality: usersTable.municipality,
       avatarUrl: usersTable.avatarUrl,
       isActive: usersTable.isActive,
       lastLoginAt: usersTable.lastLoginAt,

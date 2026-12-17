@@ -201,8 +201,9 @@ export function chatWindow(trip: { status: string; completedAt: Date | null }, n
 
 // --- Who sees what ------------------------------------------------------------
 
-/** Part 14 admin scope. Province: admin and superadmin. Municipality: municipal_admin. */
-export type AdminScope = { kind: "province" } | { kind: "municipality"; municipality: string };
+/** Part 14 admin scope, defined once in lib/admin-scope.ts. */
+import type { AdminScope } from "./admin-scope";
+export type { AdminScope };
 
 export type ChatViewer = { userId: string; role: string; adminScope: AdminScope | null };
 

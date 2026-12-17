@@ -10,7 +10,7 @@ import {
   type IncidentReport,
   type TripMessage,
 } from "@workspace/db";
-import { hasProvincialAdminAccess } from "../middlewares/auth";
+import { scopeFor } from "./admin-scope";
 import {
   CHAT_RATE_PER_MINUTE,
   CHAT_RATE_WINDOW_MS,
@@ -60,12 +60,15 @@ export type ChatError = {
 export const CHAT_LOCK_NAMESPACE = 0x43484154;
 
 /**
- * The admin scope of a user. Part 14 (municipal_admin, tasks 34–37) replaces
- * this with lib/admin-scope.ts `scopeFor(user)`; until then only provincial
- * admins have one.
+ * The chat-reading admin scope of a user, from lib/admin-scope.ts `scopeFor`.
+ * Part 14 grants a municipal admin view (drivers), approve and reports only,
+ * not trip chats, so a municipality scope stays fail-closed here (null): a
+ * municipal admin is an ordinary non-participant. Province scope only.
+ * (GET /admin/trips/:id/chat is also requireRole("admin"), which refuses it.)
  */
 export function chatAdminScope(user: ChatUser): AdminScope | null {
-  return hasProvincialAdminAccess(user.role) ? { kind: "province" } : null;
+  const scope = scopeFor(user);
+  return scope?.kind === "province" ? scope : null;
 }
 
 const err = (status: number, error: string, extra: Omit<ChatError["body"], "error"> = {}): ChatError => ({

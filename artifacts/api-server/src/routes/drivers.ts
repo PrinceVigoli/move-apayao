@@ -11,9 +11,21 @@ import {
   driverLocationPointsTable,
   fleetVehiclesTable,
   vehicleDriverAssignmentsTable,
+  walkUpTripsTable,
+  tripRatingsTable,
   TERMINAL_QUEUE_CLASSES,
+  APAYAO_MUNICIPALITIES,
 } from "@workspace/db";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
+import {
+  canActOnDriver,
+  driverScopeCondition,
+  municipalitySetOutcome,
+  requireAdminScope,
+  scopeForAudit,
+  type ScopedRequest,
+} from "../lib/admin-scope";
+import { WALK_UP_OPEN } from "../lib/walk-up";
 import {
   updateDriverGeo,
   removeDriverGeo,
@@ -547,6 +559,158 @@ router.get(
   },
 );
 
+const MunicipalityBody = z.object({ municipality: z.enum(APAYAO_MUNICIPALITIES) });
+
+export const MUNICIPALITY_LOCKED_MESSAGE = "Ask the MOVE Apayao office to change your municipality.";
+
+/**
+ * PATCH /api/drivers/me/municipality
+ *
+ * Part 14: a driver (or applicant) sets their municipality once, while it is
+ * null. One conditional UPDATE (A12): a double-tapped Save or a retry with
+ * the same town is a 200; any other value after it is set is a 409, and only
+ * the provincial office can change it (PATCH /admin/drivers/:id/municipality).
+ */
+router.patch(
+  "/drivers/me/municipality",
+  requireAuth,
+  requireRole("driver", "driver_applicant"),
+  async (req, res): Promise<void> => {
+    const authReq = req as AuthenticatedRequest;
+    const parsed = MunicipalityBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Choose one of the municipalities of Apayao." });
+      return;
+    }
+    const { municipality } = parsed.data;
+    const [updated] = await db
+      .update(driverProfilesTable)
+      .set({ municipality, updatedAt: new Date() })
+      .where(and(eq(driverProfilesTable.userId, authReq.user.id), isNull(driverProfilesTable.municipality)))
+      .returning();
+    if (updated) {
+      res.json({ profile: updated });
+      return;
+    }
+    const [current] = await db
+      .select()
+      .from(driverProfilesTable)
+      .where(eq(driverProfilesTable.userId, authReq.user.id));
+    if (!current) {
+      res.status(404).json({ error: "Driver profile not found" });
+      return;
+    }
+    // The UPDATE matched nothing, so it is set: the same town is a retry (200),
+    // anything else a conflict. Nothing ever clears it back to null.
+    if (municipalitySetOutcome(current.municipality, municipality) === "unchanged") {
+      res.json({ profile: current });
+      return;
+    }
+    res.status(409).json({ error: MUNICIPALITY_LOCKED_MESSAGE, code: "MUNICIPALITY_LOCKED" });
+  },
+);
+
+/**
+ * PATCH /api/admin/drivers/:id/municipality
+ *
+ * Provincial admins only. Takes the driver lock and then the profile row lock,
+ * the same order as approval, so a municipal approval and this change
+ * serialise and the approval's scope check sees the committed town (A13).
+ * Audits the before and after values read under the lock.
+ */
+router.patch(
+  "/admin/drivers/:id/municipality",
+  requireAuth,
+  requireRole("admin"),
+  async (req, res): Promise<void> => {
+    const authReq = req as AuthenticatedRequest;
+    const userId = String(req.params.id ?? "");
+    if (!z.string().uuid().safeParse(userId).success) {
+      res.status(400).json({ error: "Invalid driver ID" });
+      return;
+    }
+    const parsed = MunicipalityBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Choose one of the municipalities of Apayao." });
+      return;
+    }
+    const to = parsed.data.municipality;
+
+    const result = await db.transaction(async (trx) => {
+      await withDriverLock(trx, userId);
+      const [profile] = await trx
+        .select({ municipality: driverProfilesTable.municipality })
+        .from(driverProfilesTable)
+        .where(eq(driverProfilesTable.userId, userId))
+        .for("update");
+      if (!profile) return null;
+      // The deleted-account guard trigger rejects writes to a deleted user's profile.
+      const [account] = await trx
+        .select({ deletedAt: usersTable.deletedAt })
+        .from(usersTable)
+        .where(eq(usersTable.id, userId))
+        .limit(1);
+      if (!account || account.deletedAt) return null;
+
+      const from = profile.municipality;
+      if (from !== to) {
+        await trx
+          .update(driverProfilesTable)
+          .set({ municipality: to, updatedAt: new Date() })
+          .where(eq(driverProfilesTable.userId, userId));
+        await trx.insert(auditLogsTable).values({
+          actorUserId: authReq.user.id,
+          action: "driver.municipality_changed",
+          targetUserId: userId,
+          metadata: { driverId: userId, from, to },
+        });
+      }
+      return { municipality: to };
+    });
+
+    if (!result) {
+      res.status(404).json({ error: "Driver not found" });
+      return;
+    }
+    res.json({ userId, municipality: result.municipality });
+  },
+);
+
+/**
+ * Part 14 audit of a municipal admin's driver views. Provincial admins are not
+ * audited here (unchanged behaviour). The list is polled by the dashboard, so
+ * a list view is written at most once per 10 minutes per admin and list;
+ * every detail open is written.
+ */
+async function auditMunicipalView(
+  req: ScopedRequest,
+  view: { kind: "list"; list: "applications" | "live" } | { kind: "detail"; driverId: string },
+): Promise<void> {
+  const scope = req.adminScope;
+  if (scope.kind !== "municipality") return;
+  const actor = req.user.id;
+  if (view.kind === "detail") {
+    await db.insert(auditLogsTable).values({
+      actorUserId: actor,
+      action: "municipal_admin.viewed_driver",
+      targetUserId: view.driverId,
+      metadata: { municipality: scope.municipality },
+    });
+    return;
+  }
+  const metadata = JSON.stringify({ municipality: scope.municipality, list: view.list });
+  await db.execute(sql`
+    insert into audit_logs (actor_user_id, action, metadata)
+    select ${actor}, 'municipal_admin.viewed_drivers', ${metadata}::jsonb
+    where not exists (
+      select 1 from audit_logs
+      where actor_user_id = ${actor}
+        and action = 'municipal_admin.viewed_drivers'
+        and metadata->>'list' = ${view.list}
+        and created_at > now() - interval '10 minutes'
+    )`);
+}
+
 /**
  * PATCH /api/admin/drivers/:id/approval
  *
@@ -574,12 +738,16 @@ const DriverApprovalBody = z
  * Admin review queue and history. The dashboard filters this response into
  * pending / approved / rejected / revoked views without needing to join public user
  * data and private driver-profile data in the browser.
+ *
+ * Part 14: a municipal admin gets only drivers of their own municipality
+ * (counts included); a provincial admin gets everyone.
  */
 router.get(
   "/admin/drivers/applications",
   requireAuth,
-  requireRole("admin"),
-  async (_req, res): Promise<void> => {
+  requireAdminScope(),
+  async (req, res): Promise<void> => {
+    const scopedReq = req as ScopedRequest;
     const applications = await db
       .select({
         userId: driverProfilesTable.userId,
@@ -595,6 +763,7 @@ router.get(
         licenseNumber: driverProfilesTable.licenseNumber,
         approvalStatus: driverProfilesTable.approvalStatus,
         serviceClass: driverProfilesTable.serviceClass,
+        municipality: driverProfilesTable.municipality,
         reviewReason: driverProfilesTable.reviewReason,
         reviewedBy: driverProfilesTable.reviewedBy,
         reviewedAt: driverProfilesTable.reviewedAt,
@@ -603,6 +772,7 @@ router.get(
       })
       .from(driverProfilesTable)
       .innerJoin(usersTable, eq(usersTable.id, driverProfilesTable.userId))
+      .where(driverScopeCondition(scopedReq.adminScope, driverProfilesTable.municipality))
       .orderBy(desc(driverProfilesTable.createdAt));
 
     const counts = applications.reduce(
@@ -616,6 +786,7 @@ router.get(
       { pending: 0, approved: 0, rejected: 0, revoked: 0 },
     );
 
+    await auditMunicipalView(scopedReq, { kind: "list", list: "applications" });
     res.json({ applications, counts });
   },
 );
@@ -623,9 +794,10 @@ router.get(
 router.patch(
   "/admin/drivers/:id/approval",
   requireAuth,
-  requireRole("admin"),
+  requireAdminScope(),
   async (req, res): Promise<void> => {
-    const authReq = req as AuthenticatedRequest;
+    const authReq = req as ScopedRequest;
+    const scope = authReq.adminScope;
     const userId = String(req.params.id ?? "");
     if (!z.string().uuid().safeParse(userId).success) {
       res.status(400).json({ error: "Invalid driver ID" });
@@ -648,6 +820,11 @@ router.patch(
         .where(eq(driverProfilesTable.userId, userId))
         .for("update");
       if (!profile) return null;
+      // Scope is checked on the row read under the lock (rule 21, A13): a
+      // concurrent municipality change has either committed (and is seen
+      // here) or waits behind this transaction. Out of scope looks like
+      // not found, so a municipal admin can't probe other towns.
+      if (!canActOnDriver(scope, profile.municipality)) return null;
 
       if (parsed.data.status === profile.approvalStatus) {
         return { kind: "invalid" as const, message: `Driver is already ${parsed.data.status}` };
@@ -680,6 +857,21 @@ router.patch(
             kind: "active_trip" as const,
             tripId: activeTrip.id,
           };
+        }
+        // An open walk-up is active work too (A13, rule 13): it is never
+        // ended by a revoke, so the revoke waits for it instead.
+        const [openWalkUp] = await trx
+          .select({ id: walkUpTripsTable.id })
+          .from(walkUpTripsTable)
+          .where(
+            and(
+              eq(walkUpTripsTable.driverId, userId),
+              inArray(walkUpTripsTable.status, [...WALK_UP_OPEN]),
+            ),
+          )
+          .limit(1);
+        if (openWalkUp) {
+          return { kind: "active_walk_up" as const, walkUpId: openWalkUp.id };
         }
       }
 
@@ -757,6 +949,7 @@ router.patch(
           previousStatus: profile.approvalStatus,
           newStatus: parsed.data.status,
           reason: parsed.data.reason ?? null,
+          scope: scopeForAudit(scope),
         },
       });
 
@@ -775,6 +968,13 @@ router.patch(
       res.status(409).json({
         error: "Driver access cannot be revoked during an active trip. Resolve or cancel the trip first.",
         activeTripId: result.tripId,
+      });
+      return;
+    }
+    if (result.kind === "active_walk_up") {
+      res.status(409).json({
+        error: "Driver access cannot be revoked during an open walk-up trip. Wait for it to end or force-close it first.",
+        activeWalkUpId: result.walkUpId,
       });
       return;
     }
@@ -928,12 +1128,19 @@ router.patch(
  * last-known position, availability, how stale the last GPS ping is, and the
  * driver's current active trip if they're mid-ride, so the dashboard map can
  * distinguish idle-available / busy-on-trip / offline at a glance.
+ *
+ * Part 14: this is also the Drivers page list. A municipal admin gets only
+ * their own town's drivers, and without positions: the fleet map stays
+ * provincial, so lat/lon and an active trip's drop-off are null for that
+ * scope (status and last-seen times are kept).
  */
 router.get(
   "/admin/drivers/live",
   requireAuth,
-  requireRole("admin"),
-  async (_req, res): Promise<void> => {
+  requireAdminScope(),
+  async (req, res): Promise<void> => {
+    const scopedReq = req as ScopedRequest;
+    const withPositions = scopedReq.adminScope.kind === "province";
     const rows = await db
       .select({
         userId: driverProfilesTable.userId,
@@ -943,6 +1150,7 @@ router.get(
         capacity: driverProfilesTable.capacity,
         plateNumber: driverProfilesTable.plateNumber,
         serviceClass: driverProfilesTable.serviceClass,
+        municipality: driverProfilesTable.municipality,
         isOnShift: driverProfilesTable.isOnShift,
         isAvailable: driverProfilesTable.isAvailable,
         currentLat: driverProfilesTable.currentLat,
@@ -982,6 +1190,7 @@ router.get(
         and(
           eq(driverProfilesTable.approvalStatus, "approved"),
           eq(usersTable.role, "driver"),
+          driverScopeCondition(scopedReq.adminScope, driverProfilesTable.municipality),
         ),
       );
 
@@ -1015,11 +1224,12 @@ router.get(
         capacity: r.capacity,
         plateNumber: r.plateNumber,
         serviceClass: r.serviceClass,
+        municipality: r.municipality,
         rating: r.rating,
         totalTrips: r.totalTrips,
         vehicleId: r.vehicleId,
-        lat: hasIotPosition ? r.vehicleLat : r.currentLat,
-        lon: hasIotPosition ? r.vehicleLon : r.currentLon,
+        lat: !withPositions ? null : hasIotPosition ? r.vehicleLat : r.currentLat,
+        lon: !withPositions ? null : hasIotPosition ? r.vehicleLon : r.currentLon,
         lastLocationAt: displayedAt,
         lastSeenSecondsAgo:
           displayedLastSeenMs != null ? Math.round(displayedLastSeenMs / 1000) : null,
@@ -1033,12 +1243,125 @@ router.get(
           smartphoneLastSeenMs != null ? Math.round(smartphoneLastSeenMs / 1000) : null,
         status,
         activeTrip: r.activeTripId
-          ? { id: r.activeTripId, status: r.activeTripStatus, dropoffAddress: r.activeTripDropoff }
+          ? {
+              id: r.activeTripId,
+              status: r.activeTripStatus,
+              // A passenger's destination is a position too.
+              dropoffAddress: withPositions ? r.activeTripDropoff : null,
+            }
           : null,
       };
     });
 
+    await auditMunicipalView(scopedReq, { kind: "list", list: "live" });
     res.json({ drivers, generatedAt: new Date().toISOString() });
+  },
+);
+
+/**
+ * GET /api/admin/drivers/:id
+ *
+ * Part 14 driver detail for the Drivers page: the profile, the rating
+ * summary and the latest trips with the passenger's rating of the driver.
+ * Passengers are never identified here. Out of scope (or not a driver
+ * profile) is 404. Every open by a municipal admin is audited.
+ */
+export const DRIVER_DETAIL_TRIP_LIMIT = 50;
+
+router.get(
+  "/admin/drivers/:id",
+  requireAuth,
+  requireAdminScope(),
+  async (req, res): Promise<void> => {
+    const scopedReq = req as ScopedRequest;
+    const userId = String(req.params.id ?? "");
+    if (!z.string().uuid().safeParse(userId).success) {
+      res.status(400).json({ error: "Invalid driver ID" });
+      return;
+    }
+    const [driver] = await db
+      .select({
+        userId: driverProfilesTable.userId,
+        fullName: usersTable.fullName,
+        email: usersTable.email,
+        phone: usersTable.phone,
+        avatarUrl: usersTable.avatarUrl,
+        role: usersTable.role,
+        isActive: usersTable.isActive,
+        vehicleType: driverProfilesTable.vehicleType,
+        vehicleColor: driverProfilesTable.vehicleColor,
+        capacity: driverProfilesTable.capacity,
+        plateNumber: driverProfilesTable.plateNumber,
+        licenseNumber: driverProfilesTable.licenseNumber,
+        serviceClass: driverProfilesTable.serviceClass,
+        municipality: driverProfilesTable.municipality,
+        approvalStatus: driverProfilesTable.approvalStatus,
+        reviewReason: driverProfilesTable.reviewReason,
+        reviewedAt: driverProfilesTable.reviewedAt,
+        isOnShift: driverProfilesTable.isOnShift,
+        isAvailable: driverProfilesTable.isAvailable,
+        rating: driverProfilesTable.rating,
+        totalTrips: driverProfilesTable.totalTrips,
+        createdAt: driverProfilesTable.createdAt,
+      })
+      .from(driverProfilesTable)
+      .innerJoin(usersTable, eq(usersTable.id, driverProfilesTable.userId))
+      .where(eq(driverProfilesTable.userId, userId));
+    if (!driver || !canActOnDriver(scopedReq.adminScope, driver.municipality)) {
+      res.status(404).json({ error: "Driver not found" });
+      return;
+    }
+
+    const passengerRating = and(
+      eq(tripRatingsTable.tripId, tripsTable.id),
+      eq(tripRatingsTable.raterId, tripsTable.passengerId),
+      eq(tripRatingsTable.rateeId, userId),
+    );
+    const [trips, [ratings]] = await Promise.all([
+      db
+        .select({
+          id: tripsTable.id,
+          status: tripsTable.status,
+          vehicleClass: tripsTable.vehicleClass,
+          fareAmount: tripsTable.fareAmount,
+          distanceKm: tripsTable.distanceKm,
+          travelledKm: tripsTable.travelledKm,
+          createdAt: tripsTable.createdAt,
+          completedAt: tripsTable.completedAt,
+          cancelledAt: tripsTable.cancelledAt,
+          cancelledByRole: tripsTable.cancelledByRole,
+          cancelReasonCode: tripsTable.cancelReasonCode,
+          rating: tripRatingsTable.rating,
+          ratingComment: tripRatingsTable.comment,
+          ratingTags: tripRatingsTable.tags,
+        })
+        .from(tripsTable)
+        .leftJoin(tripRatingsTable, passengerRating)
+        .where(eq(tripsTable.driverId, userId))
+        .orderBy(desc(tripsTable.createdAt), desc(tripsTable.id))
+        .limit(DRIVER_DETAIL_TRIP_LIMIT),
+      db
+        .select({
+          count: sql<number>`count(*)::int`,
+          average: sql<number | null>`avg(${tripRatingsTable.rating})::float8`,
+        })
+        .from(tripRatingsTable)
+        .innerJoin(tripsTable, eq(tripsTable.id, tripRatingsTable.tripId))
+        .where(
+          and(
+            eq(tripRatingsTable.rateeId, userId),
+            eq(tripsTable.driverId, userId),
+            eq(tripRatingsTable.raterId, tripsTable.passengerId),
+          ),
+        ),
+    ]);
+
+    await auditMunicipalView(scopedReq, { kind: "detail", driverId: userId });
+    res.json({
+      driver,
+      ratings: { count: ratings?.count ?? 0, average: ratings?.average ?? null },
+      trips,
+    });
   },
 );
 

@@ -127,6 +127,13 @@
       "when": 1797477295519,
       "tag": "0017_report_range_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797477783687,
+      "tag": "0018_municipal_admin",
+      "breakpoints": true
     }
   ]
 }

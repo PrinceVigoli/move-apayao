@@ -1,6 +1,7 @@
 import { pgTable, text, uuid, timestamp, boolean, index, check } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
+import { municipalityCheck } from "./municipalities";
 import { z } from "zod/v4";
 
 export const usersTable = pgTable(
@@ -18,6 +19,9 @@ export const usersTable = pgTable(
     passwordHash: text("password_hash"),
     fullName: text("full_name"),
     role: text("role").notNull().default("passenger"),
+    // Part 14: the town a municipal_admin is bound to (required for that role,
+    // see the check below). Null for every other role.
+    municipality: text("municipality"),
     avatarUrl: text("avatar_url"),
     isActive: boolean("is_active").notNull().default(true),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
@@ -38,7 +42,12 @@ export const usersTable = pgTable(
     deletedAccountCheck: check("users_deleted_account_check", sql`${table.deletedAt} is null or (${table.isActive} = false and ${table.passwordHash} is null and ${table.phone} is null and ${table.fullName} is null and ${table.avatarUrl} is null)`),
     roleCheck: check(
       "users_role_check",
-      sql`${table.role} in ('passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer')`,
+      sql`${table.role} in ('passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer', 'municipal_admin')`,
+    ),
+    municipalityCheck: check("users_municipality_check", municipalityCheck(table.municipality)),
+    municipalAdminMunicipalityCheck: check(
+      "users_municipal_admin_municipality_check",
+      sql`${table.role} <> 'municipal_admin' or ${table.municipality} is not null`,
     ),
   }),
 );

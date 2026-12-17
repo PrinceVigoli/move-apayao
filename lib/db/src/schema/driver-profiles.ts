@@ -8,11 +8,13 @@ import {
   timestamp,
   integer,
   check,
+  index,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { usersTable } from "./users";
+import { municipalityCheck } from "./municipalities";
 
 export const driverProfilesTable = pgTable(
   "driver_profiles",
@@ -31,6 +33,12 @@ export const driverProfilesTable = pgTable(
     // Which service this driver's vehicle belongs to: ejeep (fixed-loop
     // e-jeep), ctrike or etrike. Trike matching filters on this.
     serviceClass: text("service_class").notNull().default("etrike"),
+    // Part 14: the town where the driver operates, chosen at sign-up. Null for
+    // drivers who registered before it existed; they set it once in the app.
+    // A municipal admin sees and acts only on drivers of their own town.
+    // Account deletion keeps it: it is where the work happened, not personal
+    // data, and town-scoped reports still need it.
+    municipality: text("municipality"),
     licenseNumber: text("license_number"),
     plateNumber: text("plate_number"),
     vehicleColor: text("vehicle_color"),
@@ -57,6 +65,8 @@ export const driverProfilesTable = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
+    municipalityIdx: index("driver_profiles_municipality_idx").on(table.municipality),
+    municipalityCheck: check("driver_profiles_municipality_check", municipalityCheck(table.municipality)),
     capacityPositiveCheck: check(
       "driver_profiles_capacity_positive_check",
       sql`${table.capacity} > 0`,

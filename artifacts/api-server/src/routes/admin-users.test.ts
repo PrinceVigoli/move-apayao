@@ -6,9 +6,17 @@ import { requireRole } from "../middlewares/auth";
 
 const valid = { fullName: "Operations Admin", email: "operations@example.com", password: "A strong admin password!" };
 
-test("admin creation validates identity and password without accepting a supplied role", () => {
+test("admin creation validates identity and password and accepts only admin or municipal_admin", () => {
   assert.deepEqual(CreateAdminBody.parse({ ...valid, email: " Operations@Example.com " }).email, valid.email);
-  for (const role of ["admin", "superadmin", "developer", "passenger"]) {
+  // Part 14: the role defaults to admin; municipal_admin needs a municipality.
+  assert.equal(CreateAdminBody.parse(valid).role, "admin");
+  assert.equal(CreateAdminBody.parse({ ...valid, role: "admin" }).role, "admin");
+  const municipal = CreateAdminBody.parse({ ...valid, role: "municipal_admin", municipality: "Luna" });
+  assert.deepEqual([municipal.role, municipal.municipality], ["municipal_admin", "Luna"]);
+  assert.equal(CreateAdminBody.safeParse({ ...valid, role: "municipal_admin" }).success, false);
+  assert.equal(CreateAdminBody.safeParse({ ...valid, role: "municipal_admin", municipality: "Manila" }).success, false);
+  assert.equal(CreateAdminBody.safeParse({ ...valid, municipality: "Luna" }).success, false, "an admin has no municipality");
+  for (const role of ["superadmin", "developer", "passenger", "driver"]) {
     assert.equal(CreateAdminBody.safeParse({ ...valid, role }).success, false);
   }
   for (const patch of [{ password: "short" }, { email: "invalid" }, { fullName: "  " }, { isActive: false }]) {

@@ -22,6 +22,7 @@ import type {
 import type {
   AccountDeletionListResponse,
   AccountDeletionResponse,
+  AdminDriverDetailResponse,
   AdminTerminal,
   AdminTripChatTranscript,
   AnalyticsSummaryResponse,
@@ -67,6 +68,7 @@ import type {
   DriverChargingStation,
   DriverLocationBatchBody,
   DriverLocationBatchResult,
+  DriverMunicipalityResponse,
   DriverProfileResponse,
   DriverQueueResponse,
   DriverServiceClassBody,
@@ -151,6 +153,7 @@ import type {
   LoopVehiclesResponse,
   MarkTripChatReadBody,
   MessageResponse,
+  MunicipalityBody,
   MySubscriptionResponse,
   NavigationConflictResponse,
   NavigationRateLimitedResponse,
@@ -1343,7 +1346,8 @@ export const getCreateAdminUrl = () => {
 }
 
 /**
- * @summary Create a regular admin (superadmin only; no GIS access)
+ * `role` defaults to `admin` (provincial). A `municipal_admin` needs a `municipality` and can only view and approve that town's drivers and download its reports. A municipality is refused for `admin`.
+ * @summary Create a provincial admin or a municipal admin (superadmin only; no GIS access)
  */
 export const createAdmin = async (createAdminBody: CreateAdminBody, options?: RequestInit): Promise<CreateAdmin201> => {
 
@@ -1391,7 +1395,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateAdminMutationError = ErrorType<void>
 
     /**
- * @summary Create a regular admin (superadmin only; no GIS access)
+ * @summary Create a provincial admin or a municipal admin (superadmin only; no GIS access)
  */
 export const useCreateAdmin = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAdmin>>, TError,{data: BodyType<CreateAdminBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -2238,6 +2242,227 @@ export function useGetMyDriverProfile<TData = Awaited<ReturnType<typeof getMyDri
 
 
 
+export const getSetMyMunicipalityUrl = () => {
+
+
+
+
+  return `/api/drivers/me/municipality`
+}
+
+/**
+ * Allowed only while the profile's municipality is null. Sending the value already stored returns 200 (an idempotent retry). Any other value after it is set returns 409; only the provincial office can change it.
+ * @summary Set own municipality, once (driver or applicant)
+ */
+export const setMyMunicipality = async (municipalityBody: MunicipalityBody, options?: RequestInit): Promise<DriverProfileResponse> => {
+
+  return customFetch<DriverProfileResponse>(getSetMyMunicipalityUrl(),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(municipalityBody)
+  }
+);}
+
+
+
+
+export const getSetMyMunicipalityMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setMyMunicipality>>, TError,{data: BodyType<MunicipalityBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setMyMunicipality>>, TError,{data: BodyType<MunicipalityBody>}, TContext> => {
+
+const mutationKey = ['setMyMunicipality'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setMyMunicipality>>, {data: BodyType<MunicipalityBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  setMyMunicipality(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetMyMunicipalityMutationResult = NonNullable<Awaited<ReturnType<typeof setMyMunicipality>>>
+    export type SetMyMunicipalityMutationBody = BodyType<MunicipalityBody>
+    export type SetMyMunicipalityMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
+
+    /**
+ * @summary Set own municipality, once (driver or applicant)
+ */
+export const useSetMyMunicipality = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setMyMunicipality>>, TError,{data: BodyType<MunicipalityBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof setMyMunicipality>>,
+        TError,
+        {data: BodyType<MunicipalityBody>},
+        TContext
+      > => {
+      return useMutation(getSetMyMunicipalityMutationOptions(options));
+    }
+
+export const getGetAdminDriverUrl = (id: string,) => {
+
+
+
+
+  return `/api/admin/drivers/${id}`
+}
+
+/**
+ * A municipal admin gets only drivers of their own municipality; any other driver is 404. Each open by a municipal admin is audited as `municipal_admin.viewed_driver`.
+ * @summary Driver detail with ratings and latest trips (admin or municipal admin)
+ */
+export const getAdminDriver = async (id: string, options?: RequestInit): Promise<AdminDriverDetailResponse> => {
+
+  return customFetch<AdminDriverDetailResponse>(getGetAdminDriverUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminDriverQueryKey = (id: string,) => {
+    return [
+    `/api/admin/drivers/${id}`
+    ] as const;
+    }
+
+
+export const getGetAdminDriverQueryOptions = <TData = Awaited<ReturnType<typeof getAdminDriver>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminDriver>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminDriverQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminDriver>>> = ({ signal }) => getAdminDriver(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminDriver>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAdminDriverQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminDriver>>>
+export type GetAdminDriverQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
+
+
+/**
+ * @summary Driver detail with ratings and latest trips (admin or municipal admin)
+ */
+
+export function useGetAdminDriver<TData = Awaited<ReturnType<typeof getAdminDriver>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(
+ id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminDriver>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAdminDriverQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateDriverMunicipalityUrl = (id: string,) => {
+
+
+
+
+  return `/api/admin/drivers/${id}/municipality`
+}
+
+/**
+ * Audited as `driver.municipality_changed` with the before and after values.
+ * @summary Change a driver's municipality (provincial admin only)
+ */
+export const updateDriverMunicipality = async (id: string,
+    municipalityBody: MunicipalityBody, options?: RequestInit): Promise<DriverMunicipalityResponse> => {
+
+  return customFetch<DriverMunicipalityResponse>(getUpdateDriverMunicipalityUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(municipalityBody)
+  }
+);}
+
+
+
+
+export const getUpdateDriverMunicipalityMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDriverMunicipality>>, TError,{id: string;data: BodyType<MunicipalityBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateDriverMunicipality>>, TError,{id: string;data: BodyType<MunicipalityBody>}, TContext> => {
+
+const mutationKey = ['updateDriverMunicipality'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateDriverMunicipality>>, {id: string;data: BodyType<MunicipalityBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateDriverMunicipality(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateDriverMunicipalityMutationResult = NonNullable<Awaited<ReturnType<typeof updateDriverMunicipality>>>
+    export type UpdateDriverMunicipalityMutationBody = BodyType<MunicipalityBody>
+    export type UpdateDriverMunicipalityMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
+
+    /**
+ * @summary Change a driver's municipality (provincial admin only)
+ */
+export const useUpdateDriverMunicipality = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDriverMunicipality>>, TError,{id: string;data: BodyType<MunicipalityBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateDriverMunicipality>>,
+        TError,
+        {id: string;data: BodyType<MunicipalityBody>},
+        TContext
+      > => {
+      return useMutation(getUpdateDriverMunicipalityMutationOptions(options));
+    }
+
 export const getUpdateDriverApprovalUrl = (id: string,) => {
 
 
@@ -2247,7 +2472,8 @@ export const getUpdateDriverApprovalUrl = (id: string,) => {
 }
 
 /**
- * @summary Approve or reject a driver application (admin only)
+ * A municipal admin acts only on drivers of their own municipality; any other driver (including one with no municipality) is 404. Revoking is refused while the driver has an active trip or an open walk-up.
+ * @summary Approve, reject, revoke or reinstate a driver (admin or municipal admin)
  */
 export const updateDriverApproval = async (id: string,
     driverApprovalBody: DriverApprovalBody, options?: RequestInit): Promise<DriverApprovalResponse> => {
@@ -2296,7 +2522,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateDriverApprovalMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
 
     /**
- * @summary Approve or reject a driver application (admin only)
+ * @summary Approve, reject, revoke or reinstate a driver (admin or municipal admin)
  */
 export const useUpdateDriverApproval = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDriverApproval>>, TError,{id: string;data: BodyType<DriverApprovalBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -3975,7 +4201,8 @@ export const getListDriverApplicationsUrl = () => {
 }
 
 /**
- * @summary List driver applications and review counts (admin only)
+ * A municipal admin gets only drivers of their own municipality, and the counts cover only them.
+ * @summary List driver applications and review counts (admin or municipal admin)
  */
 export const listDriverApplications = async ( options?: RequestInit): Promise<DriverApplicationsResponse> => {
 
@@ -4022,7 +4249,7 @@ export type ListDriverApplicationsQueryError = ErrorType<UnauthorizedResponse | 
 
 
 /**
- * @summary List driver applications and review counts (admin only)
+ * @summary List driver applications and review counts (admin or municipal admin)
  */
 
 export function useListDriverApplications<TData = Awaited<ReturnType<typeof listDriverApplications>>, TError = ErrorType<UnauthorizedResponse | void>>(

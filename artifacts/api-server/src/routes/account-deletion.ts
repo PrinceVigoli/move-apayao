@@ -139,6 +139,10 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
     // data and go like the location points. trip_offer_attempts hold no
     // location or contact data and stay, pointing at the anonymised user.
     await tx.execute(sql`update walk_up_trips set start_position=null,end_position=null where driver_id=${uid}`);
+    // Part 14: driver_profiles.municipality stays. It is where the work
+    // happened, not contact data, and municipality-scoped reports still need
+    // it. users.municipality belongs only to municipal admins, who are staff
+    // and rejected above.
     await tx.execute(sql`update driver_profiles set license_number=null,plate_number=null,vehicle_color=null,review_reason=null,current_lat=null,current_lon=null,last_location_at=null,approval_status='revoked',updated_at=now() where user_id=${uid}`);
     await tx.execute(sql`update loop_vehicles set status='off_duty',current_lat=null,current_lon=null,updated_at=now() where driver_id=${uid}`);
     await tx.execute(sql`update vehicle_driver_assignments set unassigned_at=coalesce(unassigned_at,now()) where driver_id=${uid}`);

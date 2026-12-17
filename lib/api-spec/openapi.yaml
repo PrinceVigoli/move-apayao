@@ -371,7 +371,11 @@ paths:
     post:
       operationId: createAdmin
       tags: [auth]
-      summary: Create a regular admin (superadmin only; no GIS access)
+      summary: Create a provincial admin or a municipal admin (superadmin only; no GIS access)
+      description: >-
+        `role` defaults to `admin` (provincial). A `municipal_admin` needs a
+        `municipality` and can only view and approve that town's drivers and
+        download its reports. A municipality is refused for `admin`.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -385,9 +389,15 @@ paths:
                 fullName: { type: string, minLength: 1, maxLength: 100 }
                 email: { type: string, format: email, maxLength: 254 }
                 password: { type: string, minLength: 12, maxLength: 200, writeOnly: true }
+                role:
+                  type: string
+                  enum: [admin, municipal_admin]
+                  default: admin
+                municipality:
+                  $ref: "#/components/schemas/Municipality"
       responses:
         "201":
-          description: Regular admin created; returns public user fields only
+          description: Admin created; returns public user fields only
           content:
             application/json:
               schema:
@@ -396,16 +406,20 @@ paths:
                 properties:
                   user:
                     type: object
-                    required: [id, email, fullName, role, isActive, createdAt]
+                    required: [id, email, fullName, role, municipality, isActive, createdAt]
                     properties:
                       id: { type: string, format: uuid }
                       email: { type: string, format: email }
                       fullName: { type: string }
-                      role: { type: string, enum: [admin] }
+                      role: { type: string, enum: [admin, municipal_admin] }
+                      municipality:
+                        type: string
+                        nullable: true
+                        description: A Municipality value for a municipal_admin; null for an admin.
                       isActive: { type: boolean }
                       createdAt: { type: string, format: date-time }
         "400":
-          description: Invalid input or unexpected fields
+          description: Invalid input, unexpected fields, or a role and municipality that don't match
         "401":
           description: Authentication required
         "403":
@@ -673,11 +687,118 @@ paths:
               schema:
                 $ref: "#/components/schemas/DriverProfileResponse"
 
+  /drivers/me/municipality:
+    patch:
+      operationId: setMyMunicipality
+      tags: [drivers]
+      summary: Set own municipality, once (driver or applicant)
+      description: >-
+        Allowed only while the profile's municipality is null. Sending the
+        value already stored returns 200 (an idempotent retry). Any other value
+        after it is set returns 409; only the provincial office can change it.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MunicipalityBody"
+      responses:
+        "200":
+          description: Municipality stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DriverProfileResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Driver or driver applicant role required
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: 'Already set to another municipality: `{ error: "Ask the MOVE Apayao office to change your municipality.", code: "MUNICIPALITY_LOCKED" }`'
+
+  /admin/drivers/{id}:
+    get:
+      operationId: getAdminDriver
+      tags: [drivers]
+      summary: Driver detail with ratings and latest trips (admin or municipal admin)
+      description: >-
+        A municipal admin gets only drivers of their own municipality; any
+        other driver is 404. Each open by a municipal admin is audited as
+        `municipal_admin.viewed_driver`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Driver detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminDriverDetailResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator or municipal admin role required
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/drivers/{id}/municipality:
+    patch:
+      operationId: updateDriverMunicipality
+      tags: [drivers]
+      summary: Change a driver's municipality (provincial admin only)
+      description: Audited as `driver.municipality_changed` with the before and after values.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MunicipalityBody"
+      responses:
+        "200":
+          description: Municipality updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DriverMunicipalityResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator role required
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /admin/drivers/{id}/approval:
     patch:
       operationId: updateDriverApproval
       tags: [drivers]
-      summary: Approve or reject a driver application (admin only)
+      summary: Approve, reject, revoke or reinstate a driver (admin or municipal admin)
+      description: >-
+        A municipal admin acts only on drivers of their own municipality; any
+        other driver (including one with no municipality) is 404. Revoking is
+        refused while the driver has an active trip or an open walk-up.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -1436,7 +1557,8 @@ paths:
     get:
       operationId: listDriverApplications
       tags: [drivers]
-      summary: List driver applications and review counts (admin only)
+      summary: List driver applications and review counts (admin or municipal admin)
+      description: A municipal admin gets only drivers of their own municipality, and the counts cover only them.
       security: [{ bearerAuth: [] }]
       responses:
         "200":
@@ -1448,7 +1570,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Administrator role required
+          description: Administrator or municipal admin role required
 
   # ── Trips ────────────────────────────────────────────────────────────────────
 
@@ -4245,7 +4367,11 @@ components:
           nullable: true
         role:
           type: string
-          enum: [passenger, driver_applicant, driver, admin, superadmin, developer]
+          enum: [passenger, driver_applicant, driver, admin, superadmin, developer, municipal_admin]
+        municipality:
+          type: string
+          nullable: true
+          description: A Municipality value. Set only for a municipal_admin (the town it is bound to); null otherwise.
         avatarUrl:
           type: string
           nullable: true
@@ -4311,6 +4437,9 @@ components:
           type: string
         vehicleColor:
           type: string
+        municipality:
+          $ref: "#/components/schemas/Municipality"
+          description: Where the driver operates. Required for a driver_applicant from the new driver apps (X-Move-App); ignored for a passenger.
         acceptedTerms:
           type: boolean
           const: true
@@ -4516,6 +4645,10 @@ components:
           enum: [pending, approved, rejected, revoked]
         serviceClass:
           $ref: "#/components/schemas/DriverServiceClass"
+        municipality:
+          type: string
+          nullable: true
+          description: A Municipality value where the driver operates. Null until the driver chooses one (PATCH /drivers/me/municipality).
         reviewReason:
           type: string
           nullable: true
@@ -4575,6 +4708,106 @@ components:
     DriverServiceClass:
       type: string
       enum: [ejeep, ctrike, etrike]
+
+    Municipality:
+      type: string
+      description: A municipality of Apayao (Part 14). The code is the display name.
+      enum: [Calanasan, Conner, Flora, Kabugao, Luna, Pudtol, Santa Marcela]
+
+    MunicipalityBody:
+      type: object
+      additionalProperties: false
+      properties:
+        municipality:
+          $ref: "#/components/schemas/Municipality"
+      required: [municipality]
+
+    DriverMunicipalityResponse:
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+        municipality:
+          $ref: "#/components/schemas/Municipality"
+      required: [userId, municipality]
+
+    AdminDriverDetail:
+      type: object
+      properties:
+        userId: { type: string, format: uuid }
+        fullName: { type: string, nullable: true }
+        email: { type: string }
+        phone: { type: string, nullable: true }
+        avatarUrl: { type: string, nullable: true }
+        role: { type: string }
+        isActive: { type: boolean }
+        vehicleType: { type: string }
+        vehicleColor: { type: string, nullable: true }
+        capacity: { type: integer }
+        plateNumber: { type: string, nullable: true }
+        licenseNumber: { type: string, nullable: true }
+        serviceClass:
+          $ref: "#/components/schemas/DriverServiceClass"
+        municipality:
+          type: string
+          nullable: true
+          description: A Municipality value, or null until the driver chooses one.
+        approvalStatus:
+          type: string
+          enum: [pending, approved, rejected, revoked]
+        reviewReason: { type: string, nullable: true }
+        reviewedAt: { type: string, format: date-time, nullable: true }
+        isOnShift: { type: boolean }
+        isAvailable: { type: boolean }
+        rating: { type: number }
+        totalTrips: { type: integer }
+        createdAt: { type: string, format: date-time }
+      required: [userId, email, role, isActive, vehicleType, capacity, serviceClass, municipality, approvalStatus, isOnShift, isAvailable, rating, totalTrips, createdAt]
+
+    AdminDriverTrip:
+      type: object
+      description: One of the driver's trips. The passenger is never identified.
+      properties:
+        id: { type: integer }
+        status: { type: string }
+        vehicleClass: { type: string, nullable: true }
+        fareAmount: { type: number, nullable: true }
+        distanceKm: { type: number, nullable: true }
+        travelledKm: { type: number, nullable: true }
+        createdAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time, nullable: true }
+        cancelledAt: { type: string, format: date-time, nullable: true }
+        cancelledByRole: { type: string, nullable: true }
+        cancelReasonCode: { type: string, nullable: true }
+        rating:
+          type: integer
+          nullable: true
+          description: The passenger's rating of the driver for this trip, if given.
+        ratingComment: { type: string, nullable: true }
+        ratingTags:
+          type: array
+          nullable: true
+          items: { type: string }
+      required: [id, status, createdAt]
+
+    AdminDriverDetailResponse:
+      type: object
+      properties:
+        driver:
+          $ref: "#/components/schemas/AdminDriverDetail"
+        ratings:
+          type: object
+          properties:
+            count: { type: integer }
+            average: { type: number, nullable: true }
+          required: [count, average]
+        trips:
+          type: array
+          description: The latest 50 trips, newest first.
+          items:
+            $ref: "#/components/schemas/AdminDriverTrip"
+      required: [driver, ratings, trips]
 
     DriverServiceClassBody:
       type: object
@@ -5300,6 +5533,12 @@ components:
         approvalStatus:
           type: string
           enum: [pending, approved, rejected, revoked]
+        serviceClass:
+          $ref: "#/components/schemas/DriverServiceClass"
+        municipality:
+          type: string
+          nullable: true
+          description: A Municipality value, or null until the driver chooses one.
         reviewReason:
           type: string
           nullable: true

@@ -64,6 +64,7 @@ export const RegisterUserBody = zod.object({
   "licenseNumber": zod.string().optional(),
   "plateNumber": zod.string().optional(),
   "vehicleColor": zod.string().optional(),
+  "municipality": zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).optional().describe('Where the driver operates. Required for a driver_applicant from the new driver apps (X-Move-App); ignored for a passenger.'),
   "acceptedTerms": zod.boolean(),
   "termsVersion": zod.string().default(registerUserBodyTermsVersionDefault),
   "acceptedPrivacy": zod.boolean().optional().describe('Send true together with privacyVersion after the user agrees to the Privacy Notice. Older apps omit it; their privacy consent stays unrecorded and they are asked again.'),
@@ -77,7 +78,8 @@ export const RegisterUserResponse = zod.object({
   "email": zod.string(),
   "fullName": zod.string().nullish(),
   "phone": zod.string().nullish(),
-  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer']),
+  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer', 'municipal_admin']),
+  "municipality": zod.string().nullish().describe('A Municipality value. Set only for a municipal_admin (the town it is bound to); null otherwise.'),
   "avatarUrl": zod.string().nullish(),
   "isActive": zod.boolean(),
   "driverApplicationStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']).optional(),
@@ -115,7 +117,8 @@ export const LoginResponse = zod.object({
   "email": zod.string(),
   "fullName": zod.string().nullish(),
   "phone": zod.string().nullish(),
-  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer']),
+  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer', 'municipal_admin']),
+  "municipality": zod.string().nullish().describe('A Municipality value. Set only for a municipal_admin (the town it is bound to); null otherwise.'),
   "avatarUrl": zod.string().nullish(),
   "isActive": zod.boolean(),
   "driverApplicationStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']).optional(),
@@ -225,7 +228,8 @@ export const GetProfileResponse = zod.object({
   "email": zod.string(),
   "fullName": zod.string().nullish(),
   "phone": zod.string().nullish(),
-  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer']),
+  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer', 'municipal_admin']),
+  "municipality": zod.string().nullish().describe('A Municipality value. Set only for a municipal_admin (the town it is bound to); null otherwise.'),
   "avatarUrl": zod.string().nullish(),
   "isActive": zod.boolean(),
   "driverApplicationStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']).optional(),
@@ -263,6 +267,7 @@ export const GetProfileResponse = zod.object({
   "vehicleColor": zod.string().nullish(),
   "approvalStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']),
   "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']).optional(),
+  "municipality": zod.string().nullish().describe('A Municipality value where the driver operates. Null until the driver chooses one (PATCH \/drivers\/me\/municipality).'),
   "reviewReason": zod.string().nullish(),
   "reviewedBy": zod.string().uuid().nullish(),
   "reviewedAt": zod.coerce.date().nullish(),
@@ -295,7 +300,8 @@ export const UpdateProfileResponse = zod.object({
   "email": zod.string(),
   "fullName": zod.string().nullish(),
   "phone": zod.string().nullish(),
-  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer']),
+  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer', 'municipal_admin']),
+  "municipality": zod.string().nullish().describe('A Municipality value. Set only for a municipal_admin (the town it is bound to); null otherwise.'),
   "avatarUrl": zod.string().nullish(),
   "isActive": zod.boolean(),
   "driverApplicationStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']).optional(),
@@ -329,7 +335,8 @@ export const RecordConsentResponse = zod.object({
   "email": zod.string(),
   "fullName": zod.string().nullish(),
   "phone": zod.string().nullish(),
-  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer']),
+  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer', 'municipal_admin']),
+  "municipality": zod.string().nullish().describe('A Municipality value. Set only for a municipal_admin (the town it is bound to); null otherwise.'),
   "avatarUrl": zod.string().nullish(),
   "isActive": zod.boolean(),
   "driverApplicationStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']).optional(),
@@ -363,7 +370,8 @@ export const DeactivateAccountResponse = zod.object({
 
 
 /**
- * @summary Create a regular admin (superadmin only; no GIS access)
+ * `role` defaults to `admin` (provincial). A `municipal_admin` needs a `municipality` and can only view and approve that town's drivers and download its reports. A municipality is refused for `admin`.
+ * @summary Create a provincial admin or a municipal admin (superadmin only; no GIS access)
  */
 export const createAdminBodyFullNameMax = 100;
 
@@ -372,12 +380,14 @@ export const createAdminBodyEmailMax = 254;
 export const createAdminBodyPasswordMin = 12;
 export const createAdminBodyPasswordMax = 200;
 
-
+export const createAdminBodyRoleDefault = `admin`;
 
 export const CreateAdminBody = zod.object({
   "fullName": zod.string().min(1).max(createAdminBodyFullNameMax),
   "email": zod.string().email().max(createAdminBodyEmailMax),
-  "password": zod.string().min(createAdminBodyPasswordMin).max(createAdminBodyPasswordMax)
+  "password": zod.string().min(createAdminBodyPasswordMin).max(createAdminBodyPasswordMax),
+  "role": zod.enum(['admin', 'municipal_admin']).default(createAdminBodyRoleDefault),
+  "municipality": zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).optional().describe('A municipality of Apayao (Part 14). The code is the display name.')
 })
 
 export const CreateAdminResponse = zod.object({
@@ -385,7 +395,8 @@ export const CreateAdminResponse = zod.object({
   "id": zod.string().uuid(),
   "email": zod.string().email(),
   "fullName": zod.string(),
-  "role": zod.enum(['admin']),
+  "role": zod.enum(['admin', 'municipal_admin']),
+  "municipality": zod.string().nullable().describe('A Municipality value for a municipal_admin; null for an admin.'),
   "isActive": zod.boolean(),
   "createdAt": zod.coerce.date()
 })
@@ -409,7 +420,8 @@ export const ListUsersResponse = zod.object({
   "email": zod.string(),
   "fullName": zod.string().nullish(),
   "phone": zod.string().nullish(),
-  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer']),
+  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer', 'municipal_admin']),
+  "municipality": zod.string().nullish().describe('A Municipality value. Set only for a municipal_admin (the town it is bound to); null otherwise.'),
   "avatarUrl": zod.string().nullish(),
   "isActive": zod.boolean(),
   "driverApplicationStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']).optional(),
@@ -673,6 +685,7 @@ export const UpdateDriverAvailabilityResponse = zod.object({
   "vehicleColor": zod.string().nullish(),
   "approvalStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']),
   "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']).optional(),
+  "municipality": zod.string().nullish().describe('A Municipality value where the driver operates. Null until the driver chooses one (PATCH \/drivers\/me\/municipality).'),
   "reviewReason": zod.string().nullish(),
   "reviewedBy": zod.string().uuid().nullish(),
   "reviewedAt": zod.coerce.date().nullish(),
@@ -700,6 +713,7 @@ export const GetMyDriverProfileResponse = zod.object({
   "vehicleColor": zod.string().nullish(),
   "approvalStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']),
   "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']).optional(),
+  "municipality": zod.string().nullish().describe('A Municipality value where the driver operates. Null until the driver chooses one (PATCH \/drivers\/me\/municipality).'),
   "reviewReason": zod.string().nullish(),
   "reviewedBy": zod.string().uuid().nullish(),
   "reviewedAt": zod.coerce.date().nullish(),
@@ -714,7 +728,115 @@ export const GetMyDriverProfileResponse = zod.object({
 
 
 /**
- * @summary Approve or reject a driver application (admin only)
+ * Allowed only while the profile's municipality is null. Sending the value already stored returns 200 (an idempotent retry). Any other value after it is set returns 409; only the provincial office can change it.
+ * @summary Set own municipality, once (driver or applicant)
+ */
+export const SetMyMunicipalityBody = zod.object({
+  "municipality": zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('A municipality of Apayao (Part 14). The code is the display name.')
+})
+
+export const SetMyMunicipalityResponse = zod.object({
+  "profile": zod.object({
+  "id": zod.number(),
+  "userId": zod.string().uuid(),
+  "vehicleType": zod.string(),
+  "capacity": zod.number().describe('Total passenger seats this vehicle can carry.'),
+  "licenseNumber": zod.string().nullish(),
+  "plateNumber": zod.string().nullish(),
+  "vehicleColor": zod.string().nullish(),
+  "approvalStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']),
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']).optional(),
+  "municipality": zod.string().nullish().describe('A Municipality value where the driver operates. Null until the driver chooses one (PATCH \/drivers\/me\/municipality).'),
+  "reviewReason": zod.string().nullish(),
+  "reviewedBy": zod.string().uuid().nullish(),
+  "reviewedAt": zod.coerce.date().nullish(),
+  "isAvailable": zod.boolean(),
+  "isOnShift": zod.boolean(),
+  "currentLat": zod.number().nullish(),
+  "currentLon": zod.number().nullish(),
+  "rating": zod.number(),
+  "totalTrips": zod.number()
+})
+})
+
+
+/**
+ * A municipal admin gets only drivers of their own municipality; any other driver is 404. Each open by a municipal admin is audited as `municipal_admin.viewed_driver`.
+ * @summary Driver detail with ratings and latest trips (admin or municipal admin)
+ */
+export const GetAdminDriverParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const GetAdminDriverResponse = zod.object({
+  "driver": zod.object({
+  "userId": zod.string().uuid(),
+  "fullName": zod.string().nullish(),
+  "email": zod.string(),
+  "phone": zod.string().nullish(),
+  "avatarUrl": zod.string().nullish(),
+  "role": zod.string(),
+  "isActive": zod.boolean(),
+  "vehicleType": zod.string(),
+  "vehicleColor": zod.string().nullish(),
+  "capacity": zod.number(),
+  "plateNumber": zod.string().nullish(),
+  "licenseNumber": zod.string().nullish(),
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']),
+  "municipality": zod.string().nullable().describe('A Municipality value, or null until the driver chooses one.'),
+  "approvalStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']),
+  "reviewReason": zod.string().nullish(),
+  "reviewedAt": zod.coerce.date().nullish(),
+  "isOnShift": zod.boolean(),
+  "isAvailable": zod.boolean(),
+  "rating": zod.number(),
+  "totalTrips": zod.number(),
+  "createdAt": zod.coerce.date()
+}),
+  "ratings": zod.object({
+  "count": zod.number(),
+  "average": zod.number().nullable()
+}),
+  "trips": zod.array(zod.object({
+  "id": zod.number(),
+  "status": zod.string(),
+  "vehicleClass": zod.string().nullish(),
+  "fareAmount": zod.number().nullish(),
+  "distanceKm": zod.number().nullish(),
+  "travelledKm": zod.number().nullish(),
+  "createdAt": zod.coerce.date(),
+  "completedAt": zod.coerce.date().nullish(),
+  "cancelledAt": zod.coerce.date().nullish(),
+  "cancelledByRole": zod.string().nullish(),
+  "cancelReasonCode": zod.string().nullish(),
+  "rating": zod.number().nullish().describe('The passenger\'s rating of the driver for this trip, if given.'),
+  "ratingComment": zod.string().nullish(),
+  "ratingTags": zod.array(zod.string()).nullish()
+}).describe('One of the driver\'s trips. The passenger is never identified.')).describe('The latest 50 trips, newest first.')
+})
+
+
+/**
+ * Audited as `driver.municipality_changed` with the before and after values.
+ * @summary Change a driver's municipality (provincial admin only)
+ */
+export const UpdateDriverMunicipalityParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const UpdateDriverMunicipalityBody = zod.object({
+  "municipality": zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('A municipality of Apayao (Part 14). The code is the display name.')
+})
+
+export const UpdateDriverMunicipalityResponse = zod.object({
+  "userId": zod.string().uuid(),
+  "municipality": zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('A municipality of Apayao (Part 14). The code is the display name.')
+})
+
+
+/**
+ * A municipal admin acts only on drivers of their own municipality; any other driver (including one with no municipality) is 404. Revoking is refused while the driver has an active trip or an open walk-up.
+ * @summary Approve, reject, revoke or reinstate a driver (admin or municipal admin)
  */
 export const UpdateDriverApprovalParams = zod.object({
   "id": zod.coerce.string().uuid()
@@ -736,7 +858,8 @@ export const UpdateDriverApprovalResponse = zod.object({
   "email": zod.string(),
   "fullName": zod.string().nullish(),
   "phone": zod.string().nullish(),
-  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer']),
+  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer', 'municipal_admin']),
+  "municipality": zod.string().nullish().describe('A Municipality value. Set only for a municipal_admin (the town it is bound to); null otherwise.'),
   "avatarUrl": zod.string().nullish(),
   "isActive": zod.boolean(),
   "driverApplicationStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']).optional(),
@@ -759,6 +882,7 @@ export const UpdateDriverApprovalResponse = zod.object({
   "vehicleColor": zod.string().nullish(),
   "approvalStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']),
   "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']).optional(),
+  "municipality": zod.string().nullish().describe('A Municipality value where the driver operates. Null until the driver chooses one (PATCH \/drivers\/me\/municipality).'),
   "reviewReason": zod.string().nullish(),
   "reviewedBy": zod.string().uuid().nullish(),
   "reviewedAt": zod.coerce.date().nullish(),
@@ -1565,7 +1689,8 @@ export const ListStuckTripsResponse = zod.object({
 
 
 /**
- * @summary List driver applications and review counts (admin only)
+ * A municipal admin gets only drivers of their own municipality, and the counts cover only them.
+ * @summary List driver applications and review counts (admin or municipal admin)
  */
 export const ListDriverApplicationsResponse = zod.object({
   "applications": zod.array(zod.object({
@@ -1581,6 +1706,8 @@ export const ListDriverApplicationsResponse = zod.object({
   "plateNumber": zod.string().nullish(),
   "licenseNumber": zod.string().nullish(),
   "approvalStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']),
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']),
+  "municipality": zod.string().nullish().describe('A Municipality value, or null until the driver chooses one.'),
   "reviewReason": zod.string().nullish(),
   "reviewedBy": zod.string().uuid().nullish(),
   "reviewedAt": zod.coerce.date().nullish(),

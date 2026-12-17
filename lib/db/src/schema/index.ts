@@ -1,3 +1,4 @@
+export * from "./municipalities";
 export * from "./users";
 export * from "./auth-tokens";
 export * from "./driver-profiles";

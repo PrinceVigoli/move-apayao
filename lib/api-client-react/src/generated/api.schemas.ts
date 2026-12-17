@@ -183,6 +183,7 @@ export const UserRole = {
   admin: 'admin',
   superadmin: 'superadmin',
   developer: 'developer',
+  municipal_admin: 'municipal_admin',
 } as const;
 
 export type UserDriverApplicationStatus = typeof UserDriverApplicationStatus[keyof typeof UserDriverApplicationStatus];
@@ -201,6 +202,8 @@ export interface User {
   fullName?: string | null;
   phone?: string | null;
   role: UserRole;
+  /** A Municipality value. Set only for a municipal_admin (the town it is bound to); null otherwise. */
+  municipality?: string | null;
   avatarUrl?: string | null;
   isActive: boolean;
   driverApplicationStatus?: UserDriverApplicationStatus;
@@ -228,6 +231,22 @@ export const RegisterUserBodyRole = {
   driver_applicant: 'driver_applicant',
 } as const;
 
+/**
+ * A municipality of Apayao (Part 14). The code is the display name.
+ */
+export type Municipality = typeof Municipality[keyof typeof Municipality];
+
+
+export const Municipality = {
+  Calanasan: 'Calanasan',
+  Conner: 'Conner',
+  Flora: 'Flora',
+  Kabugao: 'Kabugao',
+  Luna: 'Luna',
+  Pudtol: 'Pudtol',
+  Santa_Marcela: 'Santa Marcela',
+} as const;
+
 export interface RegisterUserBody {
   email: string;
   /** @minLength 8 */
@@ -240,6 +259,8 @@ export interface RegisterUserBody {
   licenseNumber?: string;
   plateNumber?: string;
   vehicleColor?: string;
+  /** Where the driver operates. Required for a driver_applicant from the new driver apps (X-Move-App); ignored for a passenger. */
+  municipality?: Municipality;
   acceptedTerms: true;
   termsVersion?: string;
   /** Send true together with privacyVersion after the user agrees to the Privacy Notice. Older apps omit it; their privacy consent stays unrecorded and they are asked again. */
@@ -380,6 +401,8 @@ export interface DriverProfile {
   vehicleColor?: string | null;
   approvalStatus: DriverProfileApprovalStatus;
   serviceClass?: DriverServiceClass;
+  /** A Municipality value where the driver operates. Null until the driver chooses one (PATCH /drivers/me/municipality). */
+  municipality?: string | null;
   reviewReason?: string | null;
   reviewedBy?: string | null;
   reviewedAt?: string | null;
@@ -444,6 +467,84 @@ export interface DriverApprovalBody {
 export interface DriverApprovalResponse {
   user: User;
   profile: DriverProfile;
+}
+
+export interface MunicipalityBody {
+  municipality: Municipality;
+}
+
+export interface DriverMunicipalityResponse {
+  userId: string;
+  municipality: Municipality;
+}
+
+export type AdminDriverDetailApprovalStatus = typeof AdminDriverDetailApprovalStatus[keyof typeof AdminDriverDetailApprovalStatus];
+
+
+export const AdminDriverDetailApprovalStatus = {
+  pending: 'pending',
+  approved: 'approved',
+  rejected: 'rejected',
+  revoked: 'revoked',
+} as const;
+
+export interface AdminDriverDetail {
+  userId: string;
+  fullName?: string | null;
+  email: string;
+  phone?: string | null;
+  avatarUrl?: string | null;
+  role: string;
+  isActive: boolean;
+  vehicleType: string;
+  vehicleColor?: string | null;
+  capacity: number;
+  plateNumber?: string | null;
+  licenseNumber?: string | null;
+  serviceClass: DriverServiceClass;
+  /** A Municipality value, or null until the driver chooses one. */
+  municipality: string | null;
+  approvalStatus: AdminDriverDetailApprovalStatus;
+  reviewReason?: string | null;
+  reviewedAt?: string | null;
+  isOnShift: boolean;
+  isAvailable: boolean;
+  rating: number;
+  totalTrips: number;
+  createdAt: string;
+}
+
+/**
+ * One of the driver's trips. The passenger is never identified.
+ */
+export interface AdminDriverTrip {
+  id: number;
+  status: string;
+  vehicleClass?: string | null;
+  fareAmount?: number | null;
+  distanceKm?: number | null;
+  travelledKm?: number | null;
+  createdAt: string;
+  completedAt?: string | null;
+  cancelledAt?: string | null;
+  cancelledByRole?: string | null;
+  cancelReasonCode?: string | null;
+  /** The passenger's rating of the driver for this trip, if given. */
+  rating?: number | null;
+  ratingComment?: string | null;
+  ratingTags?: string[] | null;
+}
+
+export type AdminDriverDetailResponseRatings = {
+  count: number;
+  average: number | null;
+};
+
+export interface AdminDriverDetailResponse {
+  driver: AdminDriverDetail;
+  ratings: AdminDriverDetailResponseRatings;
+  /** The latest 50 trips, newest first. */
+  trips: AdminDriverTrip[];
 }
 
 export interface DriverServiceClassBody {
@@ -943,6 +1044,9 @@ export interface DriverApplication {
   plateNumber?: string | null;
   licenseNumber?: string | null;
   approvalStatus: DriverApplicationApprovalStatus;
+  serviceClass: DriverServiceClass;
+  /** A Municipality value, or null until the driver chooses one. */
+  municipality?: string | null;
   reviewReason?: string | null;
   reviewedBy?: string | null;
   reviewedAt?: string | null;
@@ -3192,6 +3296,14 @@ export const MoveAppParameter = {
   'trike-driver': 'trike-driver',
 } as const;
 
+export type CreateAdminBodyRole = typeof CreateAdminBodyRole[keyof typeof CreateAdminBodyRole];
+
+
+export const CreateAdminBodyRole = {
+  admin: 'admin',
+  municipal_admin: 'municipal_admin',
+} as const;
+
 export type CreateAdminBody = {
   /**
      * @minLength 1
@@ -3205,6 +3317,8 @@ export type CreateAdminBody = {
      * @maxLength 200
      */
   password: string;
+  role?: CreateAdminBodyRole;
+  municipality?: Municipality;
 };
 
 export type CreateAdmin201UserRole = typeof CreateAdmin201UserRole[keyof typeof CreateAdmin201UserRole];
@@ -3212,6 +3326,7 @@ export type CreateAdmin201UserRole = typeof CreateAdmin201UserRole[keyof typeof 
 
 export const CreateAdmin201UserRole = {
   admin: 'admin',
+  municipal_admin: 'municipal_admin',
 } as const;
 
 export type CreateAdmin201User = {
@@ -3219,6 +3334,8 @@ export type CreateAdmin201User = {
   email: string;
   fullName: string;
   role: CreateAdmin201UserRole;
+  /** A Municipality value for a municipal_admin; null for an admin. */
+  municipality: string | null;
   isActive: boolean;
   createdAt: string;
 };
