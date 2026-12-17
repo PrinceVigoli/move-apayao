@@ -5,6 +5,7 @@ import { shouldPersistQuery } from "./query-persist-rules";
 import {
   RECEIPT_BLANK,
   RECEIPT_PDF_OFFLINE_MESSAGE,
+  SHARE_FOLDER_TTL_MS,
   failureFromError,
   formatReceiptDay,
   formatReceiptDistance,
@@ -15,6 +16,8 @@ import {
   receiptPdfFilename,
   receiptPdfUrl,
   reservationReceiptView,
+  shareFolderName,
+  staleShareFolders,
   tripReceiptView,
 } from "./receipt-view";
 
@@ -217,6 +220,33 @@ describe("receiptErrorMessage", () => {
   it("confirms the email with the masked address", () => {
     assert.equal(receiptEmailSentMessage("ju***@gmail.com"), "Receipt sent to ju***@gmail.com");
     assert.equal(receiptEmailSentMessage(""), "Receipt sent to your email");
+  });
+});
+
+describe("per-share folders", () => {
+  const NOW = 1_800_000_000_000;
+  it("names a folder per share, unique by time and random part", () => {
+    assert.equal(shareFolderName(NOW, "AbC9"), `share-${NOW}-abc9`);
+    assert.notEqual(shareFolderName(NOW, "aaaa"), shareFolderName(NOW, "bbbb"));
+    assert.equal(shareFolderName(NOW, "!!"), `share-${NOW}-x`);
+  });
+
+  it("sweeps only folders older than the delay, never one in flight", () => {
+    const old = shareFolderName(NOW - SHARE_FOLDER_TTL_MS - 1, "a1");
+    const edge = shareFolderName(NOW - SHARE_FOLDER_TTL_MS, "a2");
+    const young = shareFolderName(NOW - 30_000, "a3");
+    const current = shareFolderName(NOW, "a4");
+    const future = shareFolderName(NOW + 5_000, "a5");
+    assert.deepEqual(staleShareFolders([old, edge, young, current, future], NOW), [old]);
+  });
+
+  it("also sweeps leftovers that are not share folders, and tolerates a trailing slash", () => {
+    const young = shareFolderName(NOW - 1_000, "b1");
+    assert.deepEqual(staleShareFolders(["move-receipt-MA-T-000042.pdf", "download-1.tmp", `${young}/`], NOW), [
+      "move-receipt-MA-T-000042.pdf",
+      "download-1.tmp",
+    ]);
+    assert.deepEqual(staleShareFolders([], NOW), []);
   });
 });
 

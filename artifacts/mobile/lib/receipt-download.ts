@@ -4,10 +4,13 @@ import { API_BASE_URL } from "@/lib/api-config";
 import { isDeviceOffline, isOfflineFailure } from "@/lib/offline-errors";
 import {
   RECEIPT_SHARE_UNAVAILABLE_MESSAGE,
+  SHARE_FOLDER_TTL_MS,
   type ReceiptKind,
   receiptErrorMessage,
   receiptPdfFilename,
   receiptPdfUrl,
+  shareFolderName,
+  staleShareFolders,
 } from "@/lib/receipt-view";
 import { getAccessToken } from "@/lib/session";
 
@@ -16,8 +19,6 @@ export class ReceiptShareError extends Error {}
 
 /** Receipts live in their own cache folder so they can be cleared in one go. */
 const RECEIPT_DIR_NAME = "move-receipts/";
-/** How long a shared PDF stays in the cache before it is removed (the share target may still be reading it). */
-const SHARED_FILE_TTL_MS = 2 * 60 * 1000;
 
 function parseErrorBody(text: string | null): unknown {
   if (!text) return null;
@@ -60,10 +61,16 @@ export async function downloadAndShareReceiptPdf(
   }
   if (!token) throw new ReceiptShareError(receiptErrorMessage("pdf", { status: 401 }));
 
-  // Clear receipts shared earlier, then start from an empty folder.
-  const dir = `${cacheDir}${RECEIPT_DIR_NAME}`;
+  // Each share gets its own folder, so no timer or sweep can delete a file
+  // another share is still using. Sweep only folders older than the delay
+  // (this also clears what a killed app left behind).
+  const root = `${cacheDir}${RECEIPT_DIR_NAME}`;
+  const now = Date.now();
+  const dir = `${root}${shareFolderName(now, Math.random().toString(36).slice(2, 10))}/`;
   try {
-    await remove(dir);
+    await FileSystem.makeDirectoryAsync(root, { intermediates: true });
+    const names = await FileSystem.readDirectoryAsync(root).catch(() => [] as string[]);
+    await Promise.all(staleShareFolders(names, now).map((name) => remove(`${root}${name}`)));
     await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
   } catch {
     throw new ReceiptShareError(receiptErrorMessage("pdf", {}));
@@ -71,10 +78,10 @@ export async function downloadAndShareReceiptPdf(
 
   // Download under a temp name first: a failed answer must not leave a file
   // that looks like a receipt.
-  const tempUri = `${dir}download-${Date.now()}.tmp`;
+  const tempUri = `${dir}download.tmp`;
   const finalUri = `${dir}${receiptPdfFilename(number)}`;
-  // Whatever happens below, the temp file never outlives this call, and a
-  // failed run leaves no final file.
+  // Whatever happens below, this share's folder is removed on failure (the
+  // temp file included, even when moveAsync throws).
   let keepFinal = false;
   try {
     let result: FileSystem.FileSystemDownloadResult;
@@ -113,8 +120,7 @@ export async function downloadAndShareReceiptPdf(
       UTI: "com.adobe.pdf",
     });
   } finally {
-    await remove(tempUri);
-    if (!keepFinal) await remove(finalUri);
-    else setTimeout(() => void remove(finalUri), SHARED_FILE_TTL_MS);
+    if (!keepFinal) await remove(dir);
+    else setTimeout(() => void remove(dir), SHARE_FOLDER_TTL_MS);
   }
 }
