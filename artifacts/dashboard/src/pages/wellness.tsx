@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   getGetWellnessDriverHistoryQueryKey,
@@ -34,6 +34,7 @@ import { useAuth } from "@/lib/auth-context"
 import { cn } from "@/lib/utils"
 import {
   OFF_MESSAGE,
+  WELLNESS_DIALOG_PROPS,
   WELLNESS_QUERY_OPTIONS,
   chartSummaryText,
   formatAvgBpm,
@@ -46,6 +47,7 @@ import {
   listViewState,
   minutesAgoLabel,
   mutationErrorMessage,
+  refreshCooldownSeconds,
   onShiftLabel,
   sinceBreakLabel,
   switchConfirmCopy,
@@ -76,7 +78,26 @@ function WellnessPage({ isSuperadmin }: { isSuperadmin: boolean }) {
   const list = useListWellnessDrivers({
     query: { queryKey: getListWellnessDriversQueryKey(), ...WELLNESS_QUERY_OPTIONS },
   })
-  const state = listViewState({ isLoading: list.isLoading, error: list.error, data: list.data })
+  // After any failure (a 403 on revoked access included) the earlier data is
+  // neither shown nor used, even though the query still holds it until unmount.
+  const data = list.error ? undefined : list.data
+  const state = listViewState({ isLoading: list.isLoading, error: list.error, data })
+
+  // Refresh at most once a minute (each read is audited). The clock only
+  // ticks while a cooldown is running.
+  const lastFetchAt = Math.max(list.dataUpdatedAt, list.errorUpdatedAt)
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  const cooldown = refreshCooldownSeconds(lastFetchAt, nowMs)
+  useEffect(() => {
+    setNowMs(Date.now())
+    if (refreshCooldownSeconds(lastFetchAt, Date.now()) === 0) return
+    const timer = setInterval(() => {
+      const now = Date.now()
+      setNowMs(now)
+      if (refreshCooldownSeconds(lastFetchAt, now) === 0) clearInterval(timer)
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [lastFetchAt])
 
   return (
     // `print:hidden`: health data is never part of a printed page.
@@ -93,20 +114,21 @@ function WellnessPage({ isSuperadmin }: { isSuperadmin: boolean }) {
           </p>
         </div>
         <div className="flex items-center gap-3">
-          {list.data && (
+          {data && (
             <span role="status" className="text-xs text-muted-foreground">
-              Updated {formatManilaDateTime(list.data.generatedAt)}
+              Updated {formatManilaDateTime(data.generatedAt)}
             </span>
           )}
           <Button
             variant="outline"
             size="sm"
             onClick={() => void list.refetch()}
-            disabled={list.isFetching}
-            aria-label="Refresh driver wellness"
+            disabled={list.isFetching || cooldown > 0}
+            title={cooldown > 0 ? `You can refresh again in ${cooldown} s` : undefined}
+            aria-label={cooldown > 0 ? `Refresh driver wellness, available in ${cooldown} seconds` : "Refresh driver wellness"}
           >
             <RefreshCw className={cn("mr-2 h-4 w-4", list.isFetching && "animate-spin")} aria-hidden="true" />
-            Refresh
+            {cooldown > 0 ? `Refresh (${cooldown} s)` : "Refresh"}
           </Button>
         </div>
       </div>
@@ -135,13 +157,13 @@ function WellnessPage({ isSuperadmin }: { isSuperadmin: boolean }) {
         </Card>
       )}
 
-      {state.kind === "ready" && list.data && (
+      {state.kind === "ready" && data && (
         <Card>
           <CardHeader>
             <CardTitle>On shift now</CardTitle>
             <CardDescription>
-              Select a driver's name to see the last 24 hours. A time in grey means the last summary arrived more than{" "}
-              {list.data.staleAfterMinutes} minutes ago.
+              Select a driver to see the last 24 hours. A time in grey italics means the last summary arrived more than{" "}
+              {data.staleAfterMinutes} minutes ago.
             </CardDescription>
           </CardHeader>
           <CardContent className="p-0">
@@ -158,11 +180,12 @@ function WellnessPage({ isSuperadmin }: { isSuperadmin: boolean }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {list.data.drivers.map((driver) => (
+                {data.drivers.map((driver) => (
                   <DriverRow
                     key={driver.driverId}
                     driver={driver}
-                    staleAfter={list.data!.staleAfterMinutes}
+                    staleAfter={data.staleAfterMinutes}
+                    now={data.generatedAt}
                     onOpen={() => setSelected({ id: driver.driverId, name: driver.name ?? "Driver" })}
                   />
                 ))}
@@ -173,7 +196,7 @@ function WellnessPage({ isSuperadmin }: { isSuperadmin: boolean }) {
       )}
 
       <Dialog open={selected !== null} onOpenChange={(open) => !open && setSelected(null)}>
-        <DialogContent className="max-w-3xl">
+        <DialogContent {...WELLNESS_DIALOG_PROPS}>
           <DialogHeader>
             <DialogTitle>{selected?.name ?? "Driver"}: last 24 hours</DialogTitle>
             <DialogDescription>Heart rate summaries, one every 5 minutes while on shift. Times are Manila time.</DialogDescription>
@@ -201,28 +224,31 @@ function LoadingRows() {
 function DriverRow({
   driver,
   staleAfter,
+  now,
   onOpen,
 }: {
   driver: WellnessDriver
   staleAfter: number
+  now: string
   onOpen: () => void
 }) {
   const stale = isStale(driver.minutesSinceLatest, staleAfter)
   return (
-    <TableRow>
+    // The whole row opens the history with the mouse; the name is the keyboard and screen reader button.
+    <TableRow className="cursor-pointer" onClick={onOpen}>
       <TableCell>
-        <Button variant="link" className="h-auto p-0 font-semibold" onClick={onOpen}>
+        <Button variant="link" className="h-auto p-0 font-semibold">
           {driver.name ?? "Unnamed driver"}
           <span className="sr-only">: open the last 24 hours</span>
         </Button>
       </TableCell>
       <TableCell className="text-right tabular-nums">{formatAvgBpm(driver.latest)}</TableCell>
       <TableCell className="text-right tabular-nums">{formatBpmRange(driver.latest)}</TableCell>
-      <TableCell className={cn("tabular-nums", stale && "text-muted-foreground/60")}>
+      <TableCell className={cn("tabular-nums", stale && "italic text-slate-500")}>
         {minutesAgoLabel(driver.minutesSinceLatest)}
         {stale && driver.minutesSinceLatest != null && <span className="sr-only"> (older than {staleAfter} minutes)</span>}
       </TableCell>
-      <TableCell>{onShiftLabel(driver.shiftStartedAt, driver.drivingTimes.onShiftMinutes)}</TableCell>
+      <TableCell>{onShiftLabel(driver.shiftStartedAt, driver.drivingTimes.onShiftMinutes, now)}</TableCell>
       <TableCell>{sinceBreakLabel(driver.shiftStartedAt, driver.drivingTimes.sinceLastBreakMinutes)}</TableCell>
       <TableCell>
         <Sparkline summaries={driver.shiftSummaries} />

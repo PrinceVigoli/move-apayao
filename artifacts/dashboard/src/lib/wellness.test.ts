@@ -11,7 +11,9 @@ import {
   NOT_ON_SHIFT,
   NO_DRIVERS_MESSAGE,
   OFF_MESSAGE,
+  WELLNESS_DIALOG_PROPS,
   WELLNESS_QUERY_OPTIONS,
+  refreshCooldownSeconds,
   accessConfirmCopy,
   chartSummaryText,
   errorMessage,
@@ -245,4 +247,60 @@ test("wellness page uses only neutral colours: no red, amber or green classes or
 test("every wellness query on the page uses the shared never-persist options", () => {
   assert.match(pageSource, /WELLNESS_QUERY_OPTIONS/)
   assert.doesNotMatch(pageSource, /refetchInterval:\s*[1-9]/)
+})
+
+test("the history dialog (a portal outside the page wrapper) is print-hidden itself", () => {
+  // The dialog is built from exactly these props, and its content is what reaches the print.
+  assert.match(pageSource, /<DialogContent \{\.\.\.WELLNESS_DIALOG_PROPS\}>/)
+  assert.equal(WELLNESS_DIALOG_PROPS["data-wellness"], "")
+  assert.match(WELLNESS_DIALOG_PROPS.className, /(^|\s)print:hidden(\s|$)/)
+  // The overlay and portal container are hidden by the global print rule keyed on the marker.
+  const css = readFileSync(new URL("../index.css", here), "utf8")
+  const rule = /@media print\s*{([^}]*)}/.exec(css)?.[1] ?? ""
+  assert.match(rule, /\[data-wellness\]/)
+  assert.match(rule, /body > \*:has\(\[data-wellness\]\)/)
+  assert.match(rule, /display:\s*none\s*!important/)
+})
+
+test("manual refresh is throttled to once a minute with a visible countdown", () => {
+  const t0 = 1_000_000
+  assert.equal(refreshCooldownSeconds(null, t0), 0)
+  assert.equal(refreshCooldownSeconds(0, t0), 0)
+  assert.equal(refreshCooldownSeconds(t0, t0), 60)
+  assert.equal(refreshCooldownSeconds(t0, t0 + 1), 60)
+  assert.equal(refreshCooldownSeconds(t0, t0 + 30_000), 30)
+  assert.equal(refreshCooldownSeconds(t0, t0 + 59_001), 1)
+  assert.equal(refreshCooldownSeconds(t0, t0 + 60_000), 0)
+  assert.equal(refreshCooldownSeconds(t0, t0 - 5_000), 60, "a clock set back never exceeds 60")
+  assert.match(pageSource, /refreshCooldownSeconds/)
+  assert.match(pageSource, /disabled=\{list\.isFetching \|\| cooldown > 0\}/)
+})
+
+test("a failed read hides the earlier data and the Updated line", () => {
+  assert.match(pageSource, /const data = list\.error \? undefined : list\.data/)
+  assert.doesNotMatch(pageSource, /list\.data\./)
+})
+
+test("a long or overnight shift shows its start instead of a bare duration", () => {
+  const now = "2026-12-17T07:00:00Z" // 3:00 PM Manila, Dec 17
+  assert.equal(onShiftLabel("2026-12-17T01:00:00Z", 360, now), "6 h", "same Manila day, under 16 h")
+  assert.equal(
+    onShiftLabel("2026-12-16T14:00:00Z", 1020, now),
+    "17 h (since Dec 16, 10:00 PM)",
+    "started the previous Manila day and over 16 h",
+  )
+  assert.equal(
+    onShiftLabel("2026-12-16T16:30:00Z", 390, now),
+    "6 h 30 min",
+    "starts at 12:30 AM Manila: same Manila day as now, so not flagged",
+  )
+  assert.equal(
+    onShiftLabel("2026-12-16T15:30:00Z", 450, now),
+    "7 h 30 min (since Dec 16, 11:30 PM)",
+    "spans Manila midnight",
+  )
+  assert.equal(onShiftLabel("2026-12-17T01:00:00Z", 1000, now), "16 h 40 min (since Dec 17, 9:00 AM)", "over 16 h")
+  assert.equal(onShiftLabel("2026-12-16T16:00:00Z", 960, now), "16 h", "exactly 16 h, same Manila day")
+  assert.equal(onShiftLabel(null, 500, now), "Not on shift")
+  assert.equal(onShiftLabel("2026-12-16T15:30:00Z", 450), "7 h 30 min", "no clock given, no flag")
 })

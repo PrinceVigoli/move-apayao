@@ -25,6 +25,24 @@ export const NOT_ON_SHIFT = "Not on shift"
 /** Wellness reads are audited on the server: refresh by hand, never faster than this. */
 export const MIN_REFRESH_MS = 60_000
 
+/** Whole seconds left before Refresh may be used again (0 = ready). `lastFetchAt` is epoch ms. */
+export function refreshCooldownSeconds(lastFetchAt: number | null | undefined, nowMs: number): number {
+  if (!lastFetchAt || !Number.isFinite(lastFetchAt)) return 0
+  const left = MIN_REFRESH_MS - (nowMs - lastFetchAt)
+  if (left <= 0) return 0
+  return Math.min(Math.ceil(left / 1000), MIN_REFRESH_MS / 1000)
+}
+
+/**
+ * Props for the history dialog. It renders through a portal outside the
+ * page's `print:hidden` wrapper, so it carries its own print rule and the
+ * `data-wellness` marker that index.css hides (with its overlay) when printing.
+ */
+export const WELLNESS_DIALOG_PROPS = {
+  "data-wellness": "",
+  className: "max-w-3xl print:hidden",
+} as const
+
 /**
  * Query options shared by every wellness read. Health data must never outlive
  * the page: `gcTime: 0` drops it from memory on unmount (the app has no query
@@ -95,13 +113,33 @@ export function formatDuration(minutes: number | null | undefined): string {
   return m === 0 ? `${h} h` : `${h} h ${m} min`
 }
 
-/** "On shift" column: null `shiftStartedAt` means the driver is not online. */
+/** A shift longer than this is flagged with its start (likely left online). */
+export const LONG_SHIFT_MINUTES = 16 * 60
+
+const MANILA_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: MANILA, year: "numeric", month: "2-digit", day: "2-digit" })
+
+function manilaDay(d: Date): string {
+  return MANILA_DAY.format(d)
+}
+
+/**
+ * "On shift" column: null `shiftStartedAt` means the driver is not online.
+ * With `now`, a shift that began on an earlier Manila day or has run over 16 h
+ * is shown as "<duration> (since Dec 16, 10:00 PM)" instead of a bare number.
+ */
 export function onShiftLabel(
   shiftStartedAt: string | null | undefined,
   onShiftMinutes: number | null | undefined,
+  now?: Date | string | null,
 ): string {
   if (!shiftStartedAt) return NOT_ON_SHIFT
-  return formatDuration(onShiftMinutes)
+  const base = formatDuration(onShiftMinutes)
+  const start = parseTime(shiftStartedAt)
+  const at = now == null ? null : now instanceof Date ? now : parseTime(now)
+  if (!start || !at || Number.isNaN(at.getTime())) return base
+  const long = onShiftMinutes != null && onShiftMinutes > LONG_SHIFT_MINUTES
+  if (long || manilaDay(start) !== manilaDay(at)) return `${base} (since ${formatManilaDateTime(shiftStartedAt)})`
+  return base
 }
 
 /** "Since last break" column; also "Not on shift" while the driver is offline. */

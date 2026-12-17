@@ -248,3 +248,13 @@
     background-color: var(--elevate-2);
   }
 }
+
+/* Driver wellness is health data: never printed. The history dialog renders
+   through a portal (outside the page's print:hidden wrapper), so hide the
+   marked element and the portal container that holds it and its overlay. */
+@media print {
+  [data-wellness],
+  body > *:has([data-wellness]) {
+    display: none !important;
+  }
+}
