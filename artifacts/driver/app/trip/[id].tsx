@@ -473,6 +473,8 @@ export default function DriverTripScreen() {
     return (
       <View style={[styles.center, { backgroundColor: colors.background }]}>
         <Text style={{ color: colors.mutedForeground }}>Loading trip…</Text>
+        {/* Task 44 (C16): this route gets no shared slot, so its own SOS. */}
+        <SosButton style={{ position: "absolute", left: 16 + 44 + 12, top: insets.top + 8 }} />
       </View>
     );
   }

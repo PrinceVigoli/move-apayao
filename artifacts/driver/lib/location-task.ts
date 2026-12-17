@@ -11,6 +11,8 @@ import {
   locationTaskShouldRun,
   needsLocationRestart,
   taskTickAction,
+  sosNoticeKey,
+  type SosNoticeKey,
   type LocationCadence,
   type LocationMode,
   type LocationReason,
@@ -214,7 +216,9 @@ function applyMode(): Promise<void> {
     // I4): Android 12+ restricts starting a foreground service from the
     // background, and a failed restart would leave an online driver with no
     // task. The new text waits for the next foreground (listener below).
-    const noticeChanged = noticeRestartWanted({
+    // Fix round 3: while an SOS is open its text wins, so a navigation leg
+    // change never restarts the foreground service.
+    const noticeChanged = !reasons.has("sos") && noticeRestartWanted({
       running,
       startedLeg: startedNavigationLeg,
       desiredLeg: navigationLeg,
@@ -277,7 +281,9 @@ let foregroundListener: { remove(): void } | null = null;
 function listenForForeground(): void {
   if (foregroundListener) return;
   foregroundListener = AppState.addEventListener("change", (state) => {
-    if (state === "active" && (startedNavigationLeg !== navigationLeg || noticeStale())) {
+    // While an SOS is open its text wins: a leg change alters nothing.
+    const legChanged = !reasons.has("sos") && startedNavigationLeg !== navigationLeg;
+    if (state === "active" && (legChanged || noticeStale())) {
       applyMode().catch((e: unknown) =>
         console.warn("[bg-location] notice restart failed:", e instanceof Error ? e.message : e),
       );
@@ -290,16 +296,17 @@ listenForForeground();
 // when no reason is left, so going offline (or a gate) never cuts an open
 // SOS trail, and closing the SOS never ends an online shift.
 const reasons = new Set<LocationReason>();
-// Whether the running task shows the SOS-only text; null when this runtime
-// did not start it (unknown) or it is stopped.
-let startedSosOnly: boolean | null = null;
+// Which SOS text the running task shows; null when this runtime did not
+// start it (unknown) or it is stopped.
+let startedSosOnly: SosNoticeKey | null = null;
 
 /**
- * The notification should read "MOVE SOS active": an SOS is open, on shift
- * or not, and it wins over the shift and navigation texts (fix round 2).
+ * The SOS text wanted now (lib/location-mode sosNoticeKey): "MOVE SOS
+ * active" wins over the shift and navigation texts, and its body depends on
+ * the shift (fix round 3: a shift change restarts it).
  */
-function sosOnlyNotice(): boolean {
-  return reasons.has("sos");
+function sosOnlyNotice(): SosNoticeKey {
+  return sosNoticeKey({ sos: reasons.has("sos"), shift: reasons.has("shift") });
 }
 
 /** A running task (started here) shows the other reason's text. */
@@ -385,10 +392,10 @@ async function startUpdates(): Promise<void> {
   const options = locationOptionsFor(mode);
   const leg = navigationLeg;
   const sosOnly = sosOnlyNotice();
-  const notice = sosOnly
+  const notice = sosOnly !== "none"
     ? {
         title: "MOVE SOS active",
-        body: reasons.has("shift")
+        body: sosOnly === "sos_shift"
           ? "Sharing your location with the MOVE Apayao office (and passengers while online)."
           : "Sharing your location with the MOVE Apayao office.",
       }

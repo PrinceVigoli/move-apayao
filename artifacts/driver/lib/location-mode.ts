@@ -77,6 +77,19 @@ export function locationTaskShouldRun(reasons: { shift: boolean; activeWork: boo
   return reasons.shift || reasons.activeWork || reasons.sos;
 }
 
+export type SosNoticeKey = "none" | "sos" | "sos_shift";
+
+/**
+ * Which SOS notification text the task should show (Task 44 fix round 3):
+ * "none" (shift or navigation text), "sos" (SOS, off shift) or "sos_shift"
+ * (SOS on shift; its body also mentions passengers). A change of key means a
+ * restart (foreground only); a navigation leg change under an SOS is not one.
+ */
+export function sosNoticeKey(reasons: { sos: boolean; shift: boolean }): SosNoticeKey {
+  if (!reasons.sos) return "none";
+  return reasons.shift ? "sos_shift" : "sos";
+}
+
 /**
  * What one background task tick does (review I2). The task runs in whatever
  * JS runtime the OS gives it (the app's, or a headless one after a kill),

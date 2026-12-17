@@ -244,7 +244,8 @@ export function mergeStickyCancel(stored: SosLocalState | null, next: SosLocalSt
 /**
  * Whose SOS this is (fix round 2). A session restored at startup has no
  * `user` in AuthContext, so the stored session user id (no network: works
- * with no signal) is used first. Null while auth loads or signed out.
+ * with no signal) is the fallback; `user.id` wins when present (fix round
+ * 3). Null while auth loads or signed out.
  */
 export function sosOwnerFrom(input: {
   isLoading: boolean;
@@ -253,7 +254,9 @@ export function sosOwnerFrom(input: {
   userId: string | null;
 }): string | null {
   if (input.isLoading || !input.isAuthenticated) return null;
-  return input.sessionUserId ?? input.userId ?? null;
+  // Fix round 3: the signed-in user when known; the stored session key only
+  // for a restored session, which has no `user`.
+  return input.userId ?? input.sessionUserId ?? null;
 }
 
 /**

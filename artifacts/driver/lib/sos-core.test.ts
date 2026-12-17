@@ -45,7 +45,7 @@ import {
   type SosHttpResult,
   type SosLocalState,
 } from "./sos-core";
-import { locationTaskShouldRun, taskTickAction } from "./location-mode";
+import { locationTaskShouldRun, sosNoticeKey, taskTickAction } from "./location-mode";
 import { NO_ACTIVE_WORK, resolveDriverGate, withSosWork } from "./driver-gates";
 
 const T0 = 1_800_000_000_000;
@@ -387,6 +387,14 @@ test("active poll: a late answer never reopens a cleared SOS (M1 tombstone)", ()
   assert.equal(other.state?.sosId, 50);
 });
 
+test("round 3: the SOS notice key changes with the shift, and only then", () => {
+  assert.equal(sosNoticeKey({ sos: false, shift: true }), "none");
+  assert.equal(sosNoticeKey({ sos: false, shift: false }), "none");
+  // Going online or offline during an SOS changes the body: a restart.
+  assert.equal(sosNoticeKey({ sos: true, shift: false }), "sos");
+  assert.equal(sosNoticeKey({ sos: true, shift: true }), "sos_shift");
+});
+
 test("I2: the task tick stops when neither an SOS nor a shift needs it", () => {
   assert.equal(taskTickAction({ sosOpen: false, shiftSaved: false, shiftHeldHere: false }), "stop");
   assert.equal(taskTickAction({ sosOpen: true, shiftSaved: false, shiftHeldHere: false }), "sos_only");
@@ -422,8 +430,9 @@ test("I3: one SOS button per signed-in screen (shared slot or the screen's own)"
 test("round 2: a restored session (no `user`) still has an SOS owner", () => {
   // Cold start: AuthContext restores the session without setting `user`.
   assert.equal(sosOwnerFrom({ isLoading: false, isAuthenticated: true, sessionUserId: OWNER, userId: null }), OWNER);
-  // Fresh sign-in: either source works.
+  // Fresh sign-in: either source works; `user.id` wins over a stale key.
   assert.equal(sosOwnerFrom({ isLoading: false, isAuthenticated: true, sessionUserId: null, userId: OWNER }), OWNER);
+  assert.equal(sosOwnerFrom({ isLoading: false, isAuthenticated: true, sessionUserId: "stale", userId: OWNER }), OWNER);
   // Loading or signed out: none.
   assert.equal(sosOwnerFrom({ isLoading: true, isAuthenticated: false, sessionUserId: OWNER, userId: null }), null);
   assert.equal(sosOwnerFrom({ isLoading: false, isAuthenticated: false, sessionUserId: OWNER, userId: null }), null);
