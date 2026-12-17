@@ -18,12 +18,13 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useDriverGate } from "@/contexts/DriverGateContext";
 import {
   lastBackgroundFixAtMs,
-  setLocationPrecision,
+  setPreciseLocation,
   startBackgroundLocation,
   stopBackgroundLocation,
 } from "@/lib/location-task";
 import {
-  locationPrecisionFor,
+  keepaliveFixMaySend,
+  preciseLocationWanted,
   stationaryKeepaliveDue,
 } from "@/lib/location-mode";
 import { flushLocationQueue } from "@/lib/location-queue";
@@ -297,48 +298,54 @@ export function DriverStatusProvider({
 
   useEffect(() => stopBroadcasting, [stopBroadcasting]);
 
-  // Part 24: while moving with work (trip accepted or in_progress, a run
-  // boarding or on_route) the location task uses BestForNavigation with a
-  // 10 m distance interval plus the 5 s cadence; while a trip is `arrived`
-  // (waiting at the pickup) it keeps BestForNavigation on the 5 s timer with
-  // no distance interval, so the position stays fresh. It reverts when the
-  // work ends, the driver goes offline or signs out. This only restarts a
-  // running task through the one start/stop/restart path in
-  // location-task.ts; it never starts or stops broadcasting (rule 15).
-  const precision = locationPrecisionFor({
+  // Part 24: during active work (a trip accepted, arrived or in_progress, a
+  // run boarding or on_route) the location task uses BestForNavigation on
+  // the 5 s timer with no distance interval, so a stationary vehicle keeps
+  // reporting (fix round 1). It reverts when the work ends, the driver goes
+  // offline or signs out. This only restarts a running task through the one
+  // start/stop/restart path in location-task.ts; it never starts or stops
+  // broadcasting (rule 15).
+  const precise = preciseLocationWanted({
     signedIn: isAuthenticated,
     online: isOnline,
     work: gate.activeWork,
-    tripArrived: gate.tripArrived,
   });
-  const precise = precision !== "off";
   useEffect(() => {
-    setLocationPrecision(precision).catch((e: unknown) =>
+    setPreciseLocation(precise).catch((e: unknown) =>
       console.warn(
         "[bg-location] precision change failed:",
         e instanceof Error ? e.message : e,
       ),
     );
-  }, [precision]);
+  }, [precise]);
   // Unmount: back to the normal cadence.
   useEffect(
     () => () => {
-      setLocationPrecision("off").catch(() => undefined);
+      setPreciseLocation(false).catch(() => undefined);
     },
     [],
   );
 
-  // Backstop: the 10 m distance interval stops updates while the vehicle
-  // stands still (e.g. stopped before tapping Arrived). While precise, send a
-  // one-off fix when none was sent for 45 s. Runs while the app's JS is
-  // alive.
+  // Backstop: while precise, if the OS sent no fix for 45 s, send a one-off
+  // fix so the arrival and no-show checks see a fresh position. Runs while
+  // the app's JS is alive. A fix that lands after going offline, signing
+  // out or the work ending is dropped (latches read at send time).
   const updateLocationRef = useRef(updateLocation.mutate);
   updateLocationRef.current = updateLocation.mutate;
+  const signedInRef = useRef(isAuthenticated);
+  signedInRef.current = isAuthenticated;
+  const onlineRef = useRef(isOnline);
+  onlineRef.current = isOnline;
+  const deviceOfflineRef = useRef(deviceOffline);
+  deviceOfflineRef.current = deviceOffline;
   useEffect(() => {
     if (!precise) return;
     let inFlight = false;
+    let cancelled = false;
     const timer = setInterval(() => {
       if (inFlight) return;
+      // No signal: the point would not be queued, so it would be lost.
+      if (deviceOfflineRef.current) return;
       const sent = [lastBackgroundFixAtMs(), lastForegroundSentAtRef.current]
         .filter((t): t is number => t !== null);
       const lastFixAtMs = sent.length ? Math.max(...sent) : null;
@@ -348,6 +355,14 @@ export function DriverStatusProvider({
         accuracy: Location.Accuracy.BestForNavigation,
       })
         .then((pos) => {
+          if (
+            !keepaliveFixMaySend({
+              cancelled,
+              signedIn: signedInRef.current,
+              online: onlineRef.current,
+            })
+          )
+            return;
           const c = { lat: pos.coords.latitude, lon: pos.coords.longitude };
           latestCoords.current = c;
           setLocation(c);
@@ -375,7 +390,10 @@ export function DriverStatusProvider({
           inFlight = false;
         });
     }, 15_000);
-    return () => clearInterval(timer);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, [precise]);
 
   // Upload queued GPS points whenever the app returns to the foreground.

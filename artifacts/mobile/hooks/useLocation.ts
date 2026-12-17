@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { Platform } from "react-native";
 import * as Location from "expo-location";
-import { betterFix, FIX_WATCH_MS, type Fix } from "@/lib/pickup-precision";
+import { betterFix, fixWatchDeadline, type Fix } from "@/lib/pickup-precision";
 
 // Apayao provincial center — used as a safe fallback when the device has not
 // yet returned a fix or the user denied the location permission. Keeps the UI
@@ -46,9 +46,10 @@ function fixFrom(pos: Location.LocationObject): Fix {
  * rest of the screen still has usable coordinates.
  *
  * `precise` (pickup and booking, Part 24): `Accuracy.High` (`BestForNavigation`
- * on iOS), watched for up to 10 s, keeping the best fix. Each improvement is
- * published, so the pickup pin and the accuracy circle tighten as the GPS
- * settles. Other screens keep the cheaper single `Balanced` fix.
+ * on iOS), watched for 10 s from the first fix, keeping the best fix. Each
+ * improvement is published, so the pickup pin and the accuracy circle
+ * tighten as the GPS settles. With no fix in 20 s it falls back to one
+ * `getCurrentPositionAsync`; if that fails too, `error` is set. Other screens keep the cheaper single `Balanced` fix.
  */
 export function useLocation(options: { precise?: boolean } = {}): LocationState {
   const precise = options.precise === true;
@@ -78,27 +79,40 @@ export function useLocation(options: { precise?: boolean } = {}): LocationState 
     setIsFallback(false);
   }, []);
 
-  // Watches for FIX_WATCH_MS and publishes every better fix. Resolves when
-  // the window ends or the watch is stopped; never rejects.
+  // Waits up to FIRST_FIX_TIMEOUT_MS for a first fix, then keeps the best fix
+  // for FIX_WATCH_MS from that first fix, publishing each improvement
+  // (fixWatchDeadline). Never rejects. Resolves with:
+  // - "fix": at least one fix was published;
+  // - "no_fix": the first-fix wait timed out or the watch failed;
+  // - "stopped": a refresh or unmount stopped it.
   const watchBestFix = useCallback(
     () =>
-      new Promise<void>((resolve) => {
+      new Promise<"fix" | "no_fix" | "stopped">((resolve) => {
         let best: Fix | null = null;
         let done = false;
         let sub: Location.LocationSubscription | null = null;
-        const handle = {
-          stop: () => {
-            if (done) return;
-            done = true;
-            clearTimeout(timer);
-            sub?.remove();
-            sub = null;
-            if (watchRef.current === handle) watchRef.current = null;
-            resolve();
-          },
+        const startedAtMs = Date.now();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const finish = (result: "fix" | "no_fix" | "stopped") => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          sub?.remove();
+          sub = null;
+          if (watchRef.current === handle) watchRef.current = null;
+          resolve(result);
         };
+        const handle = { stop: () => finish("stopped") };
         watchRef.current = handle;
-        const timer = setTimeout(handle.stop, FIX_WATCH_MS);
+        const schedule = (firstFixAtMs: number | null) => {
+          clearTimeout(timer);
+          const deadline = fixWatchDeadline({ startedAtMs, firstFixAtMs });
+          timer = setTimeout(
+            () => finish(deadline.kind === "window_end" ? "fix" : "no_fix"),
+            Math.max(0, deadline.atMs - Date.now()),
+          );
+        };
+        schedule(null);
         Location.watchPositionAsync(
           {
             accuracy:
@@ -110,6 +124,8 @@ export function useLocation(options: { precise?: boolean } = {}): LocationState 
           },
           (pos) => {
             if (done || !mountedRef.current) return;
+            // The improvement window starts at the first fix.
+            if (best === null) schedule(Date.now());
             const next = betterFix(best, fixFrom(pos));
             if (next === best) return;
             best = next;
@@ -122,14 +138,7 @@ export function useLocation(options: { precise?: boolean } = {}): LocationState 
             if (done) s.remove();
             else sub = s;
           })
-          .catch((e: unknown) => {
-            if (!done && best === null && mountedRef.current) {
-              setError(
-                e instanceof Error ? e.message : "Could not determine your location.",
-              );
-            }
-            handle.stop();
-          });
+          .catch(() => finish(best === null ? "no_fix" : "fix"));
       }),
     [applyFix],
   );
@@ -151,12 +160,15 @@ export function useLocation(options: { precise?: boolean } = {}): LocationState 
       }
 
       if (precise) {
-        await watchBestFix();
-        return;
+        const result = await watchBestFix();
+        if (result !== "no_fix" || !mountedRef.current) return;
+        // No fix in 20 s (or the watch failed): one plain request, as before
+        // Part 24. If it throws, the catch below sets `error`, so the screen
+        // shows why and can retry via refresh().
       }
 
       const pos = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
+        accuracy: precise ? Location.Accuracy.High : Location.Accuracy.Balanced,
       });
       if (!mountedRef.current) return;
       applyFix(fixFrom(pos));

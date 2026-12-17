@@ -10,8 +10,30 @@ export const STREET_ZOOM_DELTA = 0.003;
 /** A best fix worse than this is "approximate": the pin must be confirmed. */
 export const APPROXIMATE_ACCURACY_M = 50;
 
-/** How long the location is watched for a better fix. */
+/** How long the location is watched for a better fix, from the first fix. */
 export const FIX_WATCH_MS = 10_000;
+
+/**
+ * How long to wait for the FIRST fix before falling back to a one-off
+ * `getCurrentPositionAsync` (a cold GPS start in rural Apayao can be slow).
+ */
+export const FIRST_FIX_TIMEOUT_MS = 20_000;
+
+/**
+ * When the precise watch must next act (fix round 1, I2): with no fix yet,
+ * at `startedAtMs + FIRST_FIX_TIMEOUT_MS` it gives up waiting and falls back;
+ * once the first fix arrived, the 10 s improvement window runs from that
+ * fix, not from the start of the watch.
+ */
+export function fixWatchDeadline(state: {
+  startedAtMs: number;
+  firstFixAtMs: number | null;
+}): { atMs: number; kind: "first_fix_timeout" | "window_end" } {
+  if (state.firstFixAtMs === null) {
+    return { atMs: state.startedAtMs + FIRST_FIX_TIMEOUT_MS, kind: "first_fix_timeout" };
+  }
+  return { atMs: state.firstFixAtMs + FIX_WATCH_MS, kind: "window_end" };
+}
 
 /** The API's upper bound for `pickupAccuracyM`. */
 export const MAX_PICKUP_ACCURACY_M = 10_000;

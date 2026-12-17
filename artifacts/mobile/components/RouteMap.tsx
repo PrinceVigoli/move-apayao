@@ -337,11 +337,8 @@ export function RouteMap({
           >
             {/* A 48 pt hit area around the visible pin, so it is easy to
                 grab and drag (accessibility). */}
-            <View
-              accessible
-              accessibilityLabel={pickupAccessibilityLabel ?? "Pickup"}
-              style={onPickupDragEnd ? styles.pinHit : undefined}
-            >
+            {/* The label lives on the Marker only (one announcement). */}
+            <View style={onPickupDragEnd ? styles.pinHit : undefined}>
               <View style={[styles.pin, { backgroundColor: colors.success }]}>
                 <Feather
                   name="navigation"

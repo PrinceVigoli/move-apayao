@@ -11,7 +11,6 @@ import {
   needsLocationRestart,
   type LocationCadence,
   type LocationMode,
-  type LocationPrecision,
 } from "@/lib/location-mode";
 
 /**
@@ -111,7 +110,7 @@ export type { LocationCadence } from "@/lib/location-mode";
 // driver has no run boarding or on the road. During active work the precise
 // mode applies on top (Part 24, lib/location-mode.ts).
 let cadence: LocationCadence = "run";
-let precision: LocationPrecision = "off";
+let precise = false;
 let startedMode: LocationMode | null = null;
 // When this JS runtime last received a fix from the task (for the
 // stationary keepalive in DriverStatusContext).
@@ -137,7 +136,7 @@ export function lastBackgroundFixAtMs(): number | null {
 function applyMode(): Promise<void> {
   return serialised(async () => {
     const running = await Location.hasStartedLocationUpdatesAsync(BACKGROUND_LOCATION_TASK).catch(() => false);
-    const desired = locationModeFor({ cadence, precision });
+    const desired = locationModeFor({ cadence, precise });
     if (!needsLocationRestart({ running, startedMode, desired })) return;
     await Location.stopLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
     startedMode = null;
@@ -162,13 +161,13 @@ export function setLocationCadence(next: LocationCadence): Promise<void> {
 }
 
 /**
- * Sets the trip-time precise mode: `moving` (BestForNavigation, 10 m plus
- * 5 s), `arrived` (BestForNavigation, 5 s, no distance interval) or `off`.
- * Owned by DriverStatusContext, which derives it from active work; it never
- * starts or stops the task (rule 15), it only restarts a running one.
+ * Turns the active-work precise mode (BestForNavigation on the 5 s timer, no
+ * distance interval) on or off. Owned by DriverStatusContext, which derives
+ * it from active work; it never starts or stops the task (rule 15), it only
+ * restarts a running one.
  */
-export function setLocationPrecision(next: LocationPrecision): Promise<void> {
-  precision = next;
+export function setPreciseLocation(next: boolean): Promise<void> {
+  precise = next;
   return applyMode();
 }
 
@@ -186,15 +185,16 @@ export function startBackgroundLocation(): Promise<void> {
 }
 
 async function startUpdates(): Promise<void> {
-  const mode = locationModeFor({ cadence, precision });
+  const mode = locationModeFor({ cadence, precise });
   const options = locationOptionsFor(mode);
   await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK, {
     accuracy:
       options.accuracy === "bestForNavigation"
         ? Location.Accuracy.BestForNavigation
         : Location.Accuracy.High,
-    // Idle and online-without-trip: on a timer, not on movement (see
-    // lib/location-mode.ts). Precise adds a 10 m distance interval.
+    // Every mode reports on a timer, not on movement, so a stationary
+    // vehicle stays fresh (see lib/location-mode.ts). Precise only raises
+    // the accuracy.
     timeInterval: options.timeInterval,
     distanceInterval: options.distanceInterval,
     pausesUpdatesAutomatically: false,

@@ -109,6 +109,7 @@ export default function BookRideScreen() {
     fixedAtMs,
     loading: locLoading,
     permission,
+    error: locError,
     refresh,
   } = useLocation({ precise: true });
 
@@ -444,6 +445,9 @@ export default function BookRideScreen() {
     }
     if (pinConfirmNeeded) {
       // Part 24: an approximate fix must not silently become the pickup.
+      // Freeze the pin while the passenger decides, so a later GPS fix can
+      // never move it away from what they are confirming (review M3).
+      pinTouchedRef.current = true;
       const key = pinKey;
       Alert.alert("Confirm your pickup spot", `${APPROXIMATE_LOCATION_COPY}.`, [
         {
@@ -611,7 +615,7 @@ export default function BookRideScreen() {
         userLocation={{ latitude: lat, longitude: lon }}
         userLocationIsFallback={isFallback}
         userAccuracyM={isFallback ? null : accuracyM}
-        pickupAccessibilityLabel="Pickup pin. Press and hold, then drag it to your exact pickup spot."
+        pickupAccessibilityLabel="Pickup pin. Press and hold, then drag it to your exact pickup spot, or tap the map in pickup mode, or search for your pickup spot in the pickup field below."
         nearbyDrivers={bothSet ? undefined : driverPins}
         terminals={terminalPins}
         onMapPress={handleMapPress}
@@ -713,6 +717,43 @@ export default function BookRideScreen() {
           >
             Finding your location…
           </Text>
+        </View>
+      )}
+
+      {/* No fix at all (slow GPS and the one-off request failed): say so and
+          offer a retry instead of silently showing the province centre. */}
+      {!locLoading && !permissionDenied && isFallback && !!locError && (
+        <View
+          style={[
+            styles.permBanner,
+            {
+              top: insets.top + 108,
+              backgroundColor: colors.card,
+              borderColor: colors.warning,
+            },
+          ]}
+        >
+          <Feather name="map-pin" size={15} color={colors.warning} />
+          <Text
+            accessibilityLiveRegion="polite"
+            style={[styles.permText, { color: colors.foreground }]}
+          >
+            Could not find your location. Tap the map or search to set your
+            pickup.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Retry finding your location"
+            onPress={() => void refresh()}
+            hitSlop={12}
+            style={styles.retryBtn}
+          >
+            <Text
+              style={{ color: colors.primary, fontFamily: "Inter_600SemiBold" }}
+            >
+              Retry
+            </Text>
+          </Pressable>
         </View>
       )}
 
@@ -941,6 +982,9 @@ export default function BookRideScreen() {
                       accessibilityLabel="Confirm the pickup pin is at the right spot"
                       onPress={() => {
                         Haptics.selectionAsync();
+                        // Confirmed: later GPS fixes no longer move the pin
+                        // (which would also silently clear this confirm).
+                        pinTouchedRef.current = true;
                         setConfirmedPinKey(pinKey);
                       }}
                       style={[
@@ -1354,6 +1398,12 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_500Medium",
     flex: 1,
     lineHeight: 17,
+  },
+  retryBtn: {
+    minHeight: 44,
+    minWidth: 56,
+    alignItems: "center",
+    justifyContent: "center",
   },
   locating: {
     position: "absolute",

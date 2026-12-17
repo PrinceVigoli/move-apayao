@@ -2,7 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   APPROXIMATE_ACCURACY_M,
+  FIRST_FIX_TIMEOUT_MS,
   FIX_WATCH_MS,
+  fixWatchDeadline,
   MAX_PICKUP_ACCURACY_M,
   STREET_ZOOM_DELTA,
   betterFix,
@@ -18,6 +20,24 @@ test("Part 24 values", () => {
   assert.equal(APPROXIMATE_ACCURACY_M, 50);
   assert.equal(FIX_WATCH_MS, 10_000);
   assert.equal(MAX_PICKUP_ACCURACY_M, 10_000);
+});
+
+test("fixWatchDeadline: wait up to 20 s for a first fix, then improve for 10 s from it", () => {
+  assert.equal(FIRST_FIX_TIMEOUT_MS, 20_000);
+  const start = 1_000_000;
+  assert.deepEqual(fixWatchDeadline({ startedAtMs: start, firstFixAtMs: null }), {
+    atMs: start + 20_000,
+    kind: "first_fix_timeout",
+  });
+  // A slow cold start: a first fix at 14 s still gets its full 10 s window.
+  assert.deepEqual(fixWatchDeadline({ startedAtMs: start, firstFixAtMs: start + 14_000 }), {
+    atMs: start + 24_000,
+    kind: "window_end",
+  });
+  assert.deepEqual(fixWatchDeadline({ startedAtMs: start, firstFixAtMs: start + 500 }), {
+    atMs: start + 10_500,
+    kind: "window_end",
+  });
 });
 
 test("pickupSourceFor: the device fix and the terminal default are gps, a manual pick is pin_adjusted", () => {

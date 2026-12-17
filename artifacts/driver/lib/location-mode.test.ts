@@ -1,30 +1,30 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  activeTripArrived,
   KEEPALIVE_AFTER_MS,
+  keepaliveFixMaySend,
   locationModeFor,
   locationOptionsFor,
   needsLocationRestart,
-  locationPrecisionFor,
+  preciseLocationWanted,
   stationaryKeepaliveDue,
 } from "./location-mode";
 import { NO_ACTIVE_WORK } from "./driver-gates";
 
-test("locationOptionsFor: precise is BestForNavigation, 10 m plus the 5 s cadence (Part 24)", () => {
+test("locationOptionsFor: precise is BestForNavigation on the 5 s timer with no distance interval", () => {
+  // Fix round 1 (I1): a distance interval would stop updates while a vehicle
+  // stands still (e-jeep boarding, long stops, a trike waiting at pickup).
   assert.deepEqual(locationOptionsFor("precise"), {
-    accuracy: "bestForNavigation",
-    timeInterval: 5000,
-    distanceInterval: 10,
-  });
-});
-
-test("locationOptionsFor: arrived keeps BestForNavigation on the 5 s timer with no distance interval", () => {
-  assert.deepEqual(locationOptionsFor("precise_arrived"), {
     accuracy: "bestForNavigation",
     timeInterval: 5000,
     distanceInterval: 0,
   });
+});
+
+test("locationOptionsFor: every mode reports on a timer (stationary vehicles stay fresh)", () => {
+  for (const mode of ["precise", "run", "idle"] as const) {
+    assert.equal(locationOptionsFor(mode).distanceInterval, 0, mode);
+  }
 });
 
 test("locationOptionsFor: normal cadences are unchanged (battery)", () => {
@@ -32,53 +32,30 @@ test("locationOptionsFor: normal cadences are unchanged (battery)", () => {
   assert.deepEqual(locationOptionsFor("idle"), { accuracy: "high", timeInterval: 15000, distanceInterval: 0 });
 });
 
-test("locationModeFor: precision wins over the cadence, otherwise the cadence", () => {
-  assert.equal(locationModeFor({ cadence: "run", precision: "moving" }), "precise");
-  assert.equal(locationModeFor({ cadence: "idle", precision: "moving" }), "precise");
-  assert.equal(locationModeFor({ cadence: "run", precision: "arrived" }), "precise_arrived");
-  assert.equal(locationModeFor({ cadence: "run", precision: "off" }), "run");
-  assert.equal(locationModeFor({ cadence: "idle", precision: "off" }), "idle");
+test("locationModeFor: precise wins over the cadence, otherwise the cadence", () => {
+  assert.equal(locationModeFor({ cadence: "run", precise: true }), "precise");
+  assert.equal(locationModeFor({ cadence: "idle", precise: true }), "precise");
+  assert.equal(locationModeFor({ cadence: "run", precise: false }), "run");
+  assert.equal(locationModeFor({ cadence: "idle", precise: false }), "idle");
 });
 
-test("locationPrecisionFor: only signed in with active work known from this session", () => {
-  const on = { signedIn: true, online: true, tripArrived: false };
+test("preciseLocationWanted: only signed in and online, with active work known from this session", () => {
+  const on = { signedIn: true, online: true };
   const trip = { ...NO_ACTIVE_WORK, trip: true };
-  assert.equal(locationPrecisionFor({ ...on, work: trip }), "moving", "trip accepted / in_progress");
-  assert.equal(locationPrecisionFor({ ...on, work: { ...NO_ACTIVE_WORK, run: true } }), "moving", "run boarding/on_route");
-  assert.equal(locationPrecisionFor({ ...on, work: { ...NO_ACTIVE_WORK, walkUp: true } }), "moving", "open walk-up");
-  assert.equal(locationPrecisionFor({ ...on, work: { ...NO_ACTIVE_WORK, sos: true } }), "off", "SOS alone keeps the normal cadence");
-  assert.equal(locationPrecisionFor({ ...on, work: NO_ACTIVE_WORK }), "off", "online without a trip");
-  assert.equal(locationPrecisionFor({ ...on, work: "unknown" }), "off", "never on a guess");
-  assert.equal(locationPrecisionFor({ ...on, signedIn: false, work: trip }), "off", "signed out");
-  assert.equal(locationPrecisionFor({ ...on, online: false, work: trip }), "off", "offline");
-});
-
-test("locationPrecisionFor: a trip in arrived is stationary (freshness over distance)", () => {
-  const on = { signedIn: true, online: true, tripArrived: true };
-  assert.equal(locationPrecisionFor({ ...on, work: { ...NO_ACTIVE_WORK, trip: true } }), "arrived");
-  assert.equal(locationPrecisionFor({ ...on, work: NO_ACTIVE_WORK }), "off", "arrived flag without a trip");
-  assert.equal(locationPrecisionFor({ ...on, work: "unknown" }), "off");
-  assert.equal(locationPrecisionFor({ ...on, online: false, work: { ...NO_ACTIVE_WORK, trip: true } }), "off");
-  // Moving again (in_progress) returns to the 10 m interval.
-  assert.equal(locationPrecisionFor({ ...on, tripArrived: false, work: { ...NO_ACTIVE_WORK, trip: true } }), "moving");
-  assert.equal(locationModeFor({ cadence: "run", precision: "arrived" }), "precise_arrived");
-});
-
-test("activeTripArrived: only a trip in arrived; unknown list is not arrived", () => {
-  assert.equal(activeTripArrived([{ status: "completed" }, { status: "arrived" }]), true);
-  for (const s of ["accepted", "in_progress", "matched", "completed", "cancelled"]) {
-    assert.equal(activeTripArrived([{ status: s }]), false, s);
-  }
-  assert.equal(activeTripArrived(undefined), false);
+  assert.equal(preciseLocationWanted({ ...on, work: trip }), true, "trip accepted, arrived or in_progress");
+  assert.equal(preciseLocationWanted({ ...on, work: { ...NO_ACTIVE_WORK, run: true } }), true, "run boarding/on_route");
+  assert.equal(preciseLocationWanted({ ...on, work: { ...NO_ACTIVE_WORK, walkUp: true } }), true, "open walk-up");
+  assert.equal(preciseLocationWanted({ ...on, work: { ...NO_ACTIVE_WORK, sos: true } }), false, "SOS alone keeps the normal cadence");
+  assert.equal(preciseLocationWanted({ ...on, work: NO_ACTIVE_WORK }), false, "online without a trip");
+  assert.equal(preciseLocationWanted({ ...on, work: "unknown" }), false, "never on a guess");
+  assert.equal(preciseLocationWanted({ ...on, signedIn: false, work: trip }), false, "signed out");
+  assert.equal(preciseLocationWanted({ ...on, online: false, work: trip }), false, "offline");
 });
 
 test("needsLocationRestart: only a running task in another mode restarts (idempotent)", () => {
   assert.equal(needsLocationRestart({ running: false, startedMode: null, desired: "precise" }), false, "never starts on its own");
   assert.equal(needsLocationRestart({ running: true, startedMode: "precise", desired: "precise" }), false);
   assert.equal(needsLocationRestart({ running: true, startedMode: "run", desired: "precise" }), true);
-  assert.equal(needsLocationRestart({ running: true, startedMode: "precise", desired: "precise_arrived" }), true, "arrive");
-  assert.equal(needsLocationRestart({ running: true, startedMode: "precise_arrived", desired: "precise" }), true, "start trip");
-  assert.equal(needsLocationRestart({ running: true, startedMode: "precise_arrived", desired: "precise_arrived" }), false);
   assert.equal(needsLocationRestart({ running: true, startedMode: "precise", desired: "run" }), true);
   assert.equal(needsLocationRestart({ running: true, startedMode: "idle", desired: "run" }), true);
   // Running but started by an earlier process (mode unknown): restart once so
@@ -93,4 +70,11 @@ test("stationaryKeepaliveDue: only in precise mode, after 45 s without a fix", (
   assert.equal(stationaryKeepaliveDue({ precise: true, lastFixAtMs: now - 10_000, nowMs: now }), false);
   assert.equal(stationaryKeepaliveDue({ precise: true, lastFixAtMs: null, nowMs: now }), true);
   assert.equal(stationaryKeepaliveDue({ precise: false, lastFixAtMs: null, nowMs: now }), false);
+});
+
+test("keepaliveFixMaySend: a fix landing after offline, sign-out or cleanup is dropped", () => {
+  assert.equal(keepaliveFixMaySend({ cancelled: false, signedIn: true, online: true }), true);
+  assert.equal(keepaliveFixMaySend({ cancelled: true, signedIn: true, online: true }), false, "precise ended / unmounted");
+  assert.equal(keepaliveFixMaySend({ cancelled: false, signedIn: false, online: true }), false, "signed out");
+  assert.equal(keepaliveFixMaySend({ cancelled: false, signedIn: true, online: false }), false, "went offline");
 });
