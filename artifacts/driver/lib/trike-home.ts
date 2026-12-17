@@ -112,6 +112,15 @@ export function queueDropNotice(args: {
   return `You're no longer in the queue at ${before.terminal.name}.`;
 }
 
+/**
+ * Why the Go offline toggle is blocked: the trip wording for a trip (alone or
+ * with a walk-up), the walk-up wording when only a walk-up is open.
+ */
+export function offlineBlockedMessage(work: { trip: boolean; walkUp: boolean }): string {
+  if (!work.trip && work.walkUp) return "Finish the walk-up trip before going offline.";
+  return "Finish your active trip before going offline.";
+}
+
 export function formatDistance(meters: number | null): string {
   if (meters === null || !Number.isFinite(meters)) return "Distance unknown";
   if (meters < 1000) return `${Math.round(meters)} m`;

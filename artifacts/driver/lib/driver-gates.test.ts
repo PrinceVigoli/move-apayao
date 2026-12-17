@@ -102,7 +102,12 @@ test("client run set mirrors the server RUN_ACTIVE", async () => {
 test("deriveActiveWork", () => {
   assert.deepEqual(deriveActiveWork({ isDriver: false, variant: "trike" }), NO_ACTIVE_WORK);
   assert.equal(deriveActiveWork({ isDriver: true, variant: "trike" }), "unknown");
-  const trip = deriveActiveWork({ isDriver: true, variant: "trike", trips: [{ status: "in_progress" }] });
+  const trip = deriveActiveWork({
+    isDriver: true,
+    variant: "trike",
+    trips: [{ status: "in_progress" }],
+    walkUp: { walkUp: null },
+  });
   assert.equal(trip !== "unknown" && trip.trip, true);
   assert.equal(deriveActiveWork({ isDriver: true, variant: "ejeep", runLists: [[], undefined] }), "unknown");
   // A run from yesterday's service date still on the road after midnight.
@@ -114,6 +119,45 @@ test("deriveActiveWork", () => {
   assert.equal(overnight !== "unknown" && overnight.run, true);
 });
 
+// Q24 / final review B-I1: an open walk-up is active work for the trike app.
+test("deriveActiveWork: the trike walk-up", () => {
+  const trike = { isDriver: true, variant: "trike" as const };
+  // Never a gate on a guess: both the trips and the walk-up must be known.
+  assert.equal(deriveActiveWork({ ...trike, trips: [] }), "unknown");
+  assert.equal(deriveActiveWork({ ...trike, walkUp: { walkUp: null } }), "unknown");
+  assert.deepEqual(deriveActiveWork({ ...trike, trips: [], walkUp: { walkUp: null } }), NO_ACTIVE_WORK);
+  const open = deriveActiveWork({ ...trike, trips: [], walkUp: { walkUp: { id: 7 } } });
+  assert.equal(open !== "unknown" && open.walkUp, true);
+  assert.equal(open !== "unknown" && open.trip, false);
+  assert.equal(hasActiveWork(open), true);
+  const both = deriveActiveWork({
+    ...trike,
+    trips: [{ status: "in_progress" }],
+    walkUp: { walkUp: { id: 7 } },
+  });
+  assert.equal(both !== "unknown" && both.trip, true);
+  assert.equal(both !== "unknown" && both.walkUp, true);
+  // E-jeep has no walk-up: a value passed is ignored.
+  const ejeep = deriveActiveWork({
+    isDriver: true,
+    variant: "ejeep",
+    runLists: [[], []],
+    walkUp: { walkUp: { id: 7 } },
+  });
+  assert.deepEqual(ejeep, NO_ACTIVE_WORK);
+  assert.deepEqual(
+    deriveActiveWork({ isDriver: false, variant: "trike", trips: [], walkUp: { walkUp: { id: 7 } } }),
+    NO_ACTIVE_WORK,
+  );
+});
+
+test("wiring: the gate provider feeds the current walk-up into the active work", () => {
+  const src = readFileSync(new URL("../contexts/DriverGateContext.tsx", import.meta.url), "utf8");
+  assert.match(src, /useGetCurrentWalkUpTrip/);
+  assert.match(src, /getGetCurrentWalkUpTripQueryKey\(\)/);
+  assert.match(src, /walkUp: walkUpData/);
+});
+
 test("a failed refetch after success keeps the re-consent gate up (latched inputs)", () => {
   const profile = { user: { termsVersion: "2026-10-30", privacyVersion: null } };
   const trips = { trips: [{ status: "completed" }] };
@@ -121,9 +165,12 @@ test("a failed refetch after success keeps the re-consent gate up (latched input
   const failed = { isFetchedAfterMount: true, isSuccess: false };
   let profileLatch = false;
   let tripsLatch = false;
+  let walkUpLatch = false;
+  const walkUp = { walkUp: null };
   const gateFor = (p: typeof ok, t: typeof ok) => {
     profileLatch = nextSessionLatch(profileLatch, { ...p, data: profile }, true);
     tripsLatch = nextSessionLatch(tripsLatch, { ...t, data: trips }, true);
+    walkUpLatch = nextSessionLatch(walkUpLatch, { ...t, data: walkUp }, true);
     const user = sessionData(profileLatch, { ...p, data: profile })?.user;
     return resolveDriverGate({
       wrongApp: false,
@@ -132,6 +179,7 @@ test("a failed refetch after success keeps the re-consent gate up (latched input
         isDriver: true,
         variant: "trike",
         trips: sessionData(tripsLatch, { ...t, data: trips })?.trips,
+        walkUp: sessionData(walkUpLatch, { ...t, data: walkUp }),
       }),
     });
   };

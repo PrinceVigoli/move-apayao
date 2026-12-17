@@ -1,9 +1,11 @@
 import React, { createContext, useContext, useMemo } from "react";
 import {
+  getGetCurrentWalkUpTripQueryKey,
   getGetProfileQueryKey,
   getListFixedLoopOperatorRunsQueryKey,
   getListTripsQueryKey,
   getManilaDate,
+  useGetCurrentWalkUpTrip,
   useGetProfile,
   useListFixedLoopOperatorRuns,
   useListTrips,
@@ -109,6 +111,16 @@ function useDriverActiveWork(enabled: boolean, isDriver: boolean): DriverActiveW
       },
     },
   );
+  // Q24 / B-I1: an open walk-up is active work. Same key as the Home panel,
+  // so its cache is shared and an optimistic start shows at once.
+  const walkUp = useGetCurrentWalkUpTrip({
+    query: {
+      queryKey: getGetCurrentWalkUpTripQueryKey(),
+      enabled: tripsOn,
+      refetchInterval: ACTIVE_WORK_POLL_MS,
+    },
+  });
+  const walkUpData = useSessionData(walkUp, tripsOn);
   const tripData = useSessionData(trips, tripsOn);
   const todayData = useSessionData(runsToday, runsOn);
   const yesterdayData = useSessionData(runsYesterday, runsOn);
@@ -117,6 +129,7 @@ function useDriverActiveWork(enabled: boolean, isDriver: boolean): DriverActiveW
     isDriver,
     variant: isTrike ? "trike" : "ejeep",
     trips: tripData?.trips,
+    walkUp: walkUpData,
     runLists: [todayData?.runs, yesterdayData?.runs],
   });
 }

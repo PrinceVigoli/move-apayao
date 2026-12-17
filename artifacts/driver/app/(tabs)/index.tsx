@@ -38,6 +38,7 @@ import { TrikeTerminalPanel } from "@/components/TrikeTerminalPanel";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
 import { useShiftCheckStatus } from "@/hooks/useShiftCheckStatus";
 import { SHIFT_CHECK_DONE_LINE, showDoneLine } from "@/lib/shift-check";
+import { offlineBlockedMessage } from "@/lib/trike-home";
 
 export default function DriveScreen() {
   const offlineMap = useOfflineMapPrompt();
@@ -296,7 +297,10 @@ function OnDemandDriveScreen() {
         </Pressable>
         {offlineBlocked && (
           <Text style={[styles.checkDone, { color: colors.mutedForeground }]}>
-            Finish your active trip before going offline.
+            {offlineBlockedMessage({
+              trip: !!active || (work !== "unknown" && work.trip),
+              walkUp: work !== "unknown" && work.walkUp,
+            })}
           </Text>
         )}
         {checkDone && (

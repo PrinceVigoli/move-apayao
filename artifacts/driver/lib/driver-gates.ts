@@ -91,11 +91,14 @@ export function deriveActiveWork(input: {
   isDriver: boolean;
   variant: "trike" | "ejeep";
   trips?: readonly { status: string }[];
+  /** The trike's current walk-up (undefined until fetched this session). E-jeep ignores it. */
+  walkUp?: { walkUp: unknown | null };
   runLists?: readonly (readonly { status: string }[] | undefined)[];
 }): DriverActiveWork | "unknown" {
   if (!input.isDriver) return NO_ACTIVE_WORK;
   if (input.variant === "trike") {
-    return input.trips === undefined ? "unknown" : activeWorkFrom({ trips: input.trips });
+    if (input.trips === undefined || input.walkUp === undefined) return "unknown";
+    return { ...activeWorkFrom({ trips: input.trips }), walkUp: input.walkUp.walkUp != null };
   }
   const lists = input.runLists ?? [];
   if (lists.length === 0 || lists.some((l) => l === undefined)) return "unknown";

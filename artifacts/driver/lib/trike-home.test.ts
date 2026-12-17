@@ -7,6 +7,7 @@ import {
   formatDistance,
   formatElapsed,
   httpStatus,
+  offlineBlockedMessage,
   offerSecondsLeft,
   parseFare,
   queueCardState,
@@ -269,5 +270,19 @@ describe("createSingleFlight", () => {
       throw new Error("boom");
     }));
     assert.equal(flight.isRunning("finish"), false);
+  });
+});
+
+describe("offlineBlockedMessage", () => {
+  it("names the walk-up when only a walk-up is open", () => {
+    assert.equal(
+      offlineBlockedMessage({ trip: false, walkUp: true }),
+      "Finish the walk-up trip before going offline.",
+    );
+  });
+
+  it("keeps the trip wording for a trip, alone or with a walk-up", () => {
+    assert.equal(offlineBlockedMessage({ trip: true, walkUp: false }), "Finish your active trip before going offline.");
+    assert.equal(offlineBlockedMessage({ trip: true, walkUp: true }), "Finish your active trip before going offline.");
   });
 });
