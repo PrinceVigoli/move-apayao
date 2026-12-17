@@ -18,6 +18,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { setBaseUrl, setDefaultHeaders } from "@workspace/api-client-react";
 import { WrongAppGate } from "@/components/WrongAppGate";
 import { ReconsentGate } from "@/components/ReconsentGate";
+import { MunicipalityGate } from "@/components/MunicipalityGate";
 import { NO_CONSENT, type ConsentChoices } from "@/components/ConsentBlock";
 import { DeferredGateBanner } from "@/components/DeferredGateBanner";
 import { DriverGateProvider, useDriverGate } from "@/contexts/DriverGateContext";
@@ -157,8 +158,10 @@ function RootLayoutNav() {
             onSignOut={() => void signOut()}
           />
         );
+      case "municipality":
+        return <MunicipalityGate onSignOut={() => void signOut()} />;
       default:
-        // Tasks 36 and 41 render their gates here.
+        // Task 41 renders its gate here.
         break;
     }
   }

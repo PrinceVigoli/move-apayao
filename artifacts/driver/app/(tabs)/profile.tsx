@@ -21,6 +21,7 @@ import { openSupportEmail } from "@/lib/legal";
 import { OfflineMapSetupSheet, useOfflineMapPrompt } from "@/components/OfflineMapSetupSheet";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { NAV_VOICE_ENGINE_AVAILABLE, useNavVoiceSettings } from "@/lib/nav-voice";
+import { MUNICIPALITY_NOT_SET } from "@/lib/municipality";
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
@@ -153,6 +154,12 @@ export default function ProfileScreen() {
         <Card style={styles.infoCard}>
           <Row icon="mail" label="Email" value={user?.email || "—"} />
           <Row icon="phone" label="Phone" value={user?.phone || "—"} />
+          {/* Part 14: read-only; only the MOVE Apayao office can change it. */}
+          <Row
+            icon="map-pin"
+            label="Municipality"
+            value={dp ? dp.municipality || MUNICIPALITY_NOT_SET : "—"}
+          />
         </Card>
         <Pressable
           onPress={() => router.push("/account" as never)}

@@ -19,6 +19,7 @@ import {
   type DriverGateDecision,
 } from "@/lib/driver-gates";
 import { needsAgeConfirmation, needsReconsent } from "@/lib/legal";
+import { needsMunicipalityChoice } from "@/lib/municipality";
 import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
 import { isWrongAppError } from "@/lib/wrong-app";
 
@@ -116,8 +117,12 @@ export function DriverGateProvider({ children }: { children: React.ReactNode }) 
   });
   // Never gate on a profile from an earlier session (rule 16), and keep the
   // last good profile if a refetch fails.
-  const user = useSessionData(profile, isAuthenticated)?.user;
+  const profileData = useSessionData(profile, isAuthenticated);
+  const user = profileData?.user;
   const reconsent = isAuthenticated && !!user && needsReconsent(user);
+  // Part 14 / Task 36: re-checked from this session's profile on every app
+  // start and sign-in; gone for good once the server has a town.
+  const municipality = isAuthenticated && needsMunicipalityChoice(profileData);
   const activeWork = useDriverActiveWork(isAuthenticated && !!user && !wrongApp, user?.role === "driver");
   // A stable key, so the context value changes only when the answer does.
   const workKey = activeWork === "unknown" ? "unknown" : JSON.stringify(activeWork);
@@ -126,7 +131,12 @@ export function DriverGateProvider({ children }: { children: React.ReactNode }) 
   const value = useMemo<DriverGateValue>(() => {
     const work: DriverActiveWork | "unknown" =
       workKey === "unknown" ? "unknown" : (JSON.parse(workKey) as DriverActiveWork);
-    const decision = resolveDriverGate({ wrongApp, needsReconsent: reconsent, activeWork: work });
+    const decision = resolveDriverGate({
+      wrongApp,
+      needsReconsent: reconsent,
+      needsMunicipality: municipality,
+      activeWork: work,
+    });
     return {
       ...decision,
       decided: wrongAppDecided && !(decision.deferred && work === "unknown"),
@@ -134,7 +144,7 @@ export function DriverGateProvider({ children }: { children: React.ReactNode }) 
       activeWork: work,
       reconsentNeedsAge: needsAge,
     };
-  }, [wrongApp, wrongAppDecided, reconsent, workKey, needsAge]);
+  }, [wrongApp, wrongAppDecided, reconsent, municipality, workKey, needsAge]);
 
   return <DriverGateContext.Provider value={value}>{children}</DriverGateContext.Provider>;
 }

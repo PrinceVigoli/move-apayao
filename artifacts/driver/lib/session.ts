@@ -279,6 +279,8 @@ export interface SignUpDetails {
   licenseNumber?: string;
   plateNumber?: string;
   vehicleColor?: string;
+  /** Part 14: required by the server for a driver-app sign-up (X-Move-App). */
+  municipality?: string;
   acceptedTerms: true;
   termsVersion: string;
   /** Separate from the Terms (Data Privacy Act consent). */

@@ -24,6 +24,9 @@ import {
   consentComplete,
 } from "@/components/ConsentBlock";
 import { APP_VARIANT } from "@/lib/app-variant";
+import type { Municipality } from "@workspace/api-client-react";
+import { MUNICIPALITY_OPTIONS, MunicipalityPicker } from "@/components/MunicipalityPicker";
+import { MUNICIPALITY_REQUIRED_MESSAGE, isMunicipalityChoice } from "@/lib/municipality";
 
 const VEHICLES =
   APP_VARIANT === "trike"
@@ -49,6 +52,8 @@ export default function DriverSignupScreen() {
   const [plateNumber, setPlateNumber] = useState("");
   const [vehicleColor, setVehicleColor] = useState("");
   const [licenseNumber, setLicenseNumber] = useState("");
+  // Required, no default: the driver must pick their own town (Part 14).
+  const [municipality, setMunicipality] = useState<Municipality | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -68,6 +73,8 @@ export default function DriverSignupScreen() {
     setError(null);
     if (!plateNumber.trim() || !licenseNumber.trim())
       return setError("Plate number and licence number are required.");
+    if (!isMunicipalityChoice(municipality, MUNICIPALITY_OPTIONS))
+      return setError(MUNICIPALITY_REQUIRED_MESSAGE);
     if (!consentComplete(consent, false))
       return setError(CONSENT_INCOMPLETE_MESSAGE);
     inFlight.current = true;
@@ -82,6 +89,7 @@ export default function DriverSignupScreen() {
         plateNumber: plateNumber.trim(),
         vehicleColor: vehicleColor.trim() || undefined,
         licenseNumber: licenseNumber.trim(),
+        municipality,
         acceptedTerms: true,
         termsVersion: TERMS_VERSION,
         acceptedPrivacy: true,
@@ -299,6 +307,13 @@ export default function DriverSignupScreen() {
                 value={vehicleColor}
                 onChangeText={setVehicleColor}
                 placeholder="Vehicle color (optional)"
+              />
+            </View>
+            <View style={{ marginTop: 18 }}>
+              <MunicipalityPicker
+                value={municipality}
+                onChange={setMunicipality}
+                disabled={loading}
               />
             </View>
             <View

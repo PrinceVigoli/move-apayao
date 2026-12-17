@@ -14,6 +14,10 @@ const DEFERRED_COPY: Partial<Record<DriverGate, { work: string; unknown: string 
     work: "We've updated our terms and privacy notice. You can review them when this trip or run ends.",
     unknown: "We've updated our terms and privacy notice. Please review them when you're free.",
   },
+  municipality: {
+    work: "Choose your municipality when this trip or run ends.",
+    unknown: "Please choose your municipality when you're free.",
+  },
 };
 
 /**
