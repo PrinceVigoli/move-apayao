@@ -26,8 +26,11 @@ import {
   canRaiseSos,
   clampCapture,
   isSosOpen,
+  SOS_PUSH_WINDOW_MS,
   shouldWriteLocationAudit,
   sosCreateOutcome,
+  sosPointAcceptance,
+  sosPushAllowed,
   sosPushMessage,
   sosPushRecipients,
   sosTransition,
@@ -136,8 +139,14 @@ type DriverContext = { id: string; role: string };
 
 export type RaiseResult =
   | { kind: "forbidden" }
-  | { kind: "created"; sos: SosRow; notify: { driverName: string | null; plate: string | null; municipality: string | null } }
-  | { kind: "reused" | "replay"; sos: SosRow };
+  | { kind: "inactive" }
+  | {
+      kind: "created";
+      sos: SosRow;
+      /** I3: null when the per-driver push throttle skipped the push. */
+      notify: { driverName: string | null; plate: string | null; municipality: string | null } | null;
+    }
+  | { kind: "reused" | "replay"; sos: SosRow; currentOpen: SosRow | null };
 
 /**
  * POST /drivers/me/sos (A8). Under the driver lock (rule 4): a replay of the
@@ -163,10 +172,15 @@ export async function raiseSos(
         lastLocationAt: driverProfilesTable.lastLocationAt,
         municipality: driverProfilesTable.municipality,
         fullName: usersTable.fullName,
+        isActive: usersTable.isActive,
+        deletedAt: usersTable.deletedAt,
       })
       .from(driverProfilesTable)
       .innerJoin(usersTable, eq(usersTable.id, driverProfilesTable.userId))
       .where(eq(driverProfilesTable.userId, driver.id));
+    // M1: re-checked under the driver lock, so a raise that waited behind an
+    // account deletion or deactivation never creates an SOS for it.
+    if (profile && (!profile.isActive || profile.deletedAt != null)) return { kind: "inactive" as const };
     if (!canRaiseSos(driver, profile ?? null)) return { kind: "forbidden" as const };
 
     const posted: Point | null =
@@ -188,21 +202,22 @@ export async function raiseSos(
       .for("update");
     const byRequest = requestId ? candidates.find((c) => c.clientRequestId === requestId) ?? null : null;
     const open = candidates.find((c) => isSosOpen(c.status)) ?? null;
-    const [latest] = requestId
-      ? [null]
-      : await trx
-          .select()
-          .from(incidentReportsTable)
-          .where(and(eq(incidentReportsTable.reporterId, driver.id), isSos))
-          .orderBy(desc(incidentReportsTable.createdAt))
-          .limit(1);
 
-    const outcome = sosCreateOutcome({ sameRequestIdSeen: byRequest != null, openSos: open, latestSos: latest ?? null, hasRequestId: requestId != null, now });
+    // I1: a keyless raise with no open SOS always creates.
+    const outcome = sosCreateOutcome({ sameRequestIdSeen: byRequest != null, openSos: open, now });
     if (outcome !== "create") {
-      const target = outcome === "replay" ? byRequest! : (open ?? latest!);
-      // A late retry adds its point only while the SOS is still open.
-      const sos = posted && isSosOpen(target.status) ? (await appendSosPoint(trx, target, posted, driver.id)).sos : target;
-      return { kind: outcome === "replay" ? ("replay" as const) : ("reused" as const), sos };
+      const target = outcome === "replay" ? byRequest! : open!;
+      // A late retry adds its point only while the SOS is still open, and
+      // only if it was captured for this SOS (I2).
+      const sos =
+        posted && isSosOpen(target.status) && sosPointAcceptance(target, posted.capturedAt, false) === "accept"
+          ? (await appendSosPoint(trx, target, posted, driver.id)).sos
+          : target;
+      // M2: a replay of an old key also names the driver's open SOS, so the
+      // app never clears a live SOS because an old one is resolved.
+      return outcome === "replay"
+        ? { kind: "replay" as const, sos, currentOpen: open && open.id !== sos.id ? open : null }
+        : { kind: "reused" as const, sos, currentOpen: null };
     }
 
     const [trip] = await trx
@@ -244,14 +259,19 @@ export async function raiseSos(
       .onConflictDoNothing()
       .returning();
     if (!created) {
-      // Another request won the one-open-SOS index (rule 3). Unreachable
-      // under the driver lock, kept as the invariant's fallback.
-      const [winner] = await trx
+      // Another request won the one-open-SOS or request-id index (rule 3).
+      // Unreachable under the driver lock, kept as the invariant's fallback
+      // (M5): prefer the same request id, then the open SOS; never undefined.
+      const winners = await trx
         .select()
         .from(incidentReportsTable)
-        .where(and(eq(incidentReportsTable.reporterId, driver.id), isSos, or(openStatus, requestId ? eq(incidentReportsTable.clientRequestId, requestId) : sql`false`)))
-        .limit(1);
-      return { kind: "reused" as const, sos: winner! };
+        .where(and(eq(incidentReportsTable.reporterId, driver.id), isSos, or(openStatus, requestId ? eq(incidentReportsTable.clientRequestId, requestId) : sql`false`)));
+      const sameKey = requestId ? winners.find((w) => w.clientRequestId === requestId) : undefined;
+      const winner = sameKey ?? winners.find((w) => isSosOpen(w.status));
+      if (!winner) throw new Error(`SOS insert for ${driver.id} conflicted but no conflicting SOS was found`);
+      return sameKey
+        ? { kind: "replay" as const, sos: winner, currentOpen: null }
+        : { kind: "reused" as const, sos: winner, currentOpen: null };
     }
     if (start) {
       await trx
@@ -276,10 +296,27 @@ export async function raiseSos(
         app: ctx.app,
       },
     });
+
+    // I3: per-driver push throttle, counted under the driver lock and
+    // including this SOS, so the first press always pages staff.
+    const { rows: [recent] } = await trx.execute<{ count: number }>(sql`
+      select count(*)::int as count from incident_reports
+       where reporter_id = ${driver.id} and type = 'sos'
+         and created_at > now() - make_interval(secs => ${SOS_PUSH_WINDOW_MS / 1000})`);
+    const createdInWindow = recent?.count ?? 1;
+    const push = sosPushAllowed(createdInWindow);
+    if (!push) {
+      await trx.insert(auditLogsTable).values({
+        actorUserId: driver.id,
+        targetUserId: driver.id,
+        action: "sos.push_throttled",
+        metadata: { incidentId: created.id, createdInWindow, windowMinutes: SOS_PUSH_WINDOW_MS / 60_000 },
+      });
+    }
     return {
       kind: "created" as const,
       sos: created,
-      notify: { driverName: profile!.fullName, plate, municipality: profile!.municipality },
+      notify: push ? { driverName: profile!.fullName, plate, municipality: profile!.municipality } : null,
     };
   });
 }
@@ -308,8 +345,10 @@ export async function notifyStaffOfSos(
 
 /**
  * Locks the SOS rows a driver call may act on: the one named by `id` (if it
- * is the driver's) and the driver's open SOS. A8: a call with a stale id
- * (an SOS that is no longer open) is applied to the current open SOS.
+ * is the driver's) and the driver's open SOS. A8: a location call with a
+ * stale id (an SOS that is no longer open) is applied to the current open
+ * SOS (`redirected`), subject to sosPointAcceptance (I2). Cancel never uses
+ * the redirect (C1): it reads `named` only.
  */
 async function lockDriverTarget(trx: Transaction, driverId: string, id: number) {
   // Lock order (as raise and account deletion): driver lock, then the
@@ -324,8 +363,8 @@ async function lockDriverTarget(trx: Transaction, driverId: string, id: number) 
     .for("update");
   const named = rows.find((r) => r.id === id) ?? null;
   const open = rows.find((r) => isSosOpen(r.status)) ?? null;
-  if (named && isSosOpen(named.status)) return { target: named, named };
-  return { target: open ?? named, named };
+  if (named && isSosOpen(named.status)) return { target: named, named, redirected: false };
+  return { target: open ?? named, named, redirected: open != null && named != null };
 }
 
 export type DriverActionResult =
@@ -341,8 +380,9 @@ export async function recordSosLocation(
   now = new Date(),
 ): Promise<DriverActionResult> {
   return db.transaction(async (trx) => {
-    const { target } = await lockDriverTarget(trx, driverId, id);
-    if (!target) return { kind: "not_found" as const };
+    const { target, named, redirected } = await lockDriverTarget(trx, driverId, id);
+    // A redirect needs the named id to be the driver's (unknown id -> 404).
+    if (!target || !named) return { kind: "not_found" as const };
     if (sosTransition(target, "location", { sameActor: true }) !== "apply") return { kind: "closed" as const, sos: target };
     const point = {
       lat: body.lat,
@@ -350,15 +390,24 @@ export async function recordSosLocation(
       accuracyM: body.accuracyM ?? null,
       capturedAt: serverCaptureTime(body.capturedAt, body.sentAt, now),
     };
+    const acceptance = sosPointAcceptance(target, point.capturedAt, redirected);
+    // I2: an old point for a closed SOS stays out of the new one's trail.
+    if (acceptance === "stale_redirect") return { kind: "closed" as const, sos: named };
+    if (acceptance === "too_old") return { kind: "ok" as const, sos: target, stored: false };
     const result = await appendSosPoint(trx, target, point, driverId);
     return { kind: "ok" as const, sos: result.sos, stored: result.stored };
   });
 }
 
-/** POST /drivers/me/sos/:id/cancel: "I'm safe". Resolved with cancelled_by_reporter. */
+/**
+ * POST /drivers/me/sos/:id/cancel: "I'm safe". Resolved with
+ * cancelled_by_reporter. C1: acts only on the SOS it names, never on a newer
+ * open one: already cancelled by the driver -> replay; closed any other way
+ * -> SOS_CLOSED; not the driver's -> not found.
+ */
 export async function cancelSos(driverId: string, id: number, note: string | undefined): Promise<DriverActionResult> {
   return db.transaction(async (trx) => {
-    const { target } = await lockDriverTarget(trx, driverId, id);
+    const { named: target } = await lockDriverTarget(trx, driverId, id);
     if (!target) return { kind: "not_found" as const };
     const transition = sosTransition(target, "cancel", { sameActor: true });
     if (transition === "replay") return { kind: "ok" as const, sos: target, replay: true };
@@ -538,7 +587,9 @@ export async function adminSosAction(
     .where(and(eq(incidentReportsTable.id, input.id), isSos))
     .for("update", { of: incidentReportsTable });
   if (!row || !canActOnDriver(input.scope, row.municipality)) return { kind: "not_found" };
-  const transition = sosTransition(row.sos, input.action, { sameActor: row.sos.acknowledgedBy === input.actorId });
+  const transition = sosTransition(row.sos, input.action, {
+    sameActor: (input.action === "resolve" ? row.sos.resolvedBy : row.sos.acknowledgedBy) === input.actorId,
+  });
   if (transition === "replay") return { kind: "ok", sos: row.sos, replay: true };
   if (transition === "closed") return { kind: "closed", sos: row.sos };
   if (transition === "conflict") return { kind: "conflict", sos: row.sos };

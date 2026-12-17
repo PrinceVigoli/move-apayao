@@ -54,8 +54,10 @@ const NOT_FOUND_BODY = { error: "SOS not found.", code: SOS_NOT_FOUND };
 
 /**
  * POST /api/drivers/me/sos — `{ sosRequestId?, lat?, lon?, accuracyM?, capturedAt?, sentAt?, note? }`.
- * 201 a new SOS (staff are pushed after commit); 200 an open SOS reused,
- * or a replay of the same sosRequestId (A8).
+ * 201 a new SOS (staff are pushed after commit, at most 3 pushes per driver
+ * per 10 min); 200 an open SOS reused, or a replay of the same sosRequestId
+ * (A8). Without a key and with no open SOS it always creates (I1). Not behind
+ * the API-wide per-IP limiter (I4).
  */
 router.post("/drivers/me/sos", requireAuth, requireRole(...DRIVER_ROLES), async (req, res): Promise<void> => {
   noStore(res);
@@ -70,14 +72,27 @@ router.post("/drivers/me/sos", requireAuth, requireRole(...DRIVER_ROLES), async 
     res.status(403).json({ error: "SOS needs a driver account.", code: SOS_DRIVER_PROFILE_REQUIRED });
     return;
   }
+  if (result.kind === "inactive") {
+    res.status(401).json({ error: "This account is no longer active." });
+    return;
+  }
   if (result.kind === "created") {
-    // After commit, only from the request that inserted it (rule 22).
-    void notifyStaffOfSos(result.sos.id, result.notify);
-    req.log.warn({ sosId: result.sos.id, tripId: result.sos.tripId, runId: result.sos.fixedLoopRunId }, "Driver SOS raised");
+    // After commit, only from the request that inserted it (rule 22); not
+    // when the per-driver push throttle skipped it (I3, audited).
+    if (result.notify) void notifyStaffOfSos(result.sos.id, result.notify);
+    req.log.warn(
+      { sosId: result.sos.id, tripId: result.sos.tripId, runId: result.sos.fixedLoopRunId, pushed: result.notify != null },
+      "Driver SOS raised",
+    );
     res.status(201).json({ sos: driverSosView(result.sos), outcome: "created" });
     return;
   }
-  res.status(200).json({ sos: driverSosView(result.sos), outcome: result.kind });
+  res.status(200).json({
+    sos: driverSosView(result.sos),
+    outcome: result.kind,
+    // M2: on a replay of an old key, the driver's current open SOS (if a different one).
+    currentOpen: result.currentOpen ? driverSosView(result.currentOpen) : null,
+  });
 });
 
 /** GET /api/drivers/me/sos/active — the open SOS, or `{ sos: null }` once resolved. */
@@ -91,7 +106,11 @@ router.get("/drivers/me/sos/active", requireAuth, requireRole(...DRIVER_ROLES), 
 /**
  * POST /api/drivers/me/sos/:id/location — `{ lat, lon, accuracyM?, capturedAt, sentAt? }`.
  * Only while open or reviewing (409 SOS_CLOSED otherwise; the app stops). A
- * stale id is applied to the driver's current open SOS (A8).
+ * stale id is applied to the driver's current open SOS (A8), but only for a
+ * point captured no earlier than 60 s before that SOS was created; an older
+ * one gets 409 SOS_CLOSED for the stale id (I2). A point captured more than
+ * 10 min before its SOS was created is ignored (200, stored false).
+ * No API-wide per-IP limit (I4); sosLocationLimiter, 120/min per driver.
  */
 router.post(
   "/drivers/me/sos/:id/location",
@@ -121,8 +140,10 @@ router.post(
 );
 
 /**
- * POST /api/drivers/me/sos/:id/cancel — `{ note? }`: "I'm safe". 200, also on
- * a replay; 409 SOS_CLOSED when the office already resolved it.
+ * POST /api/drivers/me/sos/:id/cancel — `{ note? }`: "I'm safe". Acts only on
+ * the named SOS, never on a newer one (C1). 200, also on a replay
+ * (`idempotentReplay` when the driver already cancelled it); 409 SOS_CLOSED
+ * when it was closed any other way.
  */
 router.post("/drivers/me/sos/:id/cancel", requireAuth, requireRole(...DRIVER_ROLES), async (req, res): Promise<void> => {
   noStore(res);

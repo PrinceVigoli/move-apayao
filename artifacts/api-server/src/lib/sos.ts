@@ -20,14 +20,27 @@ export function isSosOpen(status: string): boolean {
 }
 
 /**
- * Part 17 / Part 22 (A8): an open SOS is reused at any age. This window only
- * covers a re-raise after a resolve, for a request that carries no
- * `sosRequestId`: within it, the retry gets the just-resolved SOS back
- * (so a lost-response retry never raises a second alert); after it, a new
- * SOS is created. A request with a new `sosRequestId` is a new press and is
- * never swallowed by a resolved SOS.
+ * I3 (controller ruling): at most this many created-SOS push waves per
+ * driver in SOS_PUSH_WINDOW_MS. The SOS itself is always created and shows
+ * on the dashboard; only the push is skipped (and audited). The first SOS is
+ * never suppressed.
  */
-export const SOS_REUSE_WINDOW_MS = 10 * 60_000;
+export const SOS_PUSH_MAX_PER_WINDOW = 3;
+export const SOS_PUSH_WINDOW_MS = 10 * 60_000;
+
+/**
+ * I2: a trail point captured more than this before the SOS was created is
+ * not part of the emergency and is ignored. Part 17 sets no limit on how
+ * long points may wait offline, so the bound is the incident's creation,
+ * not server time: a backlog sent after a long no-signal stretch is kept.
+ */
+export const SOS_POINT_LOOKBACK_MS = 10 * 60_000;
+
+/**
+ * I2: a point posted to a closed SOS id is moved to the driver's open SOS
+ * only when it was captured no earlier than this before that SOS existed.
+ */
+export const SOS_REDIRECT_GRACE_MS = 60_000;
 
 /** `sos.location` audit rows: at most one a minute per incident (Part 17, A9). */
 export const SOS_AUDIT_THROTTLE_MS = 60_000;
@@ -50,31 +63,64 @@ export const SOS_DRIVER_PROFILE_REQUIRED = "SOS_DRIVER_PROFILE_REQUIRED";
 
 type SosLike = { status: string; createdAt: Date };
 
-/** Whether the driver's latest SOS stands in for a new one (see SOS_REUSE_WINDOW_MS). */
-export function shouldReuseOpenSos(existing: SosLike | null, now: Date): boolean {
-  if (!existing) return false;
-  if (isSosOpen(existing.status)) return true;
-  return now.getTime() - existing.createdAt.getTime() < SOS_REUSE_WINDOW_MS;
+/**
+ * Whether the driver's SOS stands in for a new raise: only an open or
+ * reviewing one, at any age (A8). I1 (controller ruling): a resolved SOS is
+ * never reused, whatever its age; a missed emergency costs more than a
+ * duplicate incident.
+ */
+export function shouldReuseOpenSos(existing: SosLike | null, _now: Date): boolean {
+  return existing != null && isSosOpen(existing.status);
 }
 
 /**
  * A8: what `POST /drivers/me/sos` does.
  *  - replay: this sosRequestId was already used; return that incident.
- *  - reuse: the driver has an open SOS (any age), or, without a request id,
- *    a resolved one inside the window; return it.
- *  - create: insert a new SOS.
+ *  - reuse: the driver has an open SOS (any age); return it.
+ *  - create: insert a new SOS (keyless included).
  */
 export function sosCreateOutcome(input: {
   sameRequestIdSeen: boolean;
   openSos: SosLike | null;
-  latestSos: SosLike | null;
-  hasRequestId: boolean;
   now: Date;
 }): "replay" | "reuse" | "create" {
   if (input.sameRequestIdSeen) return "replay";
-  if (input.openSos && isSosOpen(input.openSos.status)) return "reuse";
-  if (!input.hasRequestId && shouldReuseOpenSos(input.latestSos, input.now)) return "reuse";
+  if (shouldReuseOpenSos(input.openSos, input.now)) return "reuse";
   return "create";
+}
+
+/**
+ * I3: push for a newly created SOS only while the driver created at most
+ * SOS_PUSH_MAX_PER_WINDOW in the window. `createdInWindow` counts the new one
+ * too, so the first is always pushed.
+ */
+export function sosPushAllowed(createdInWindow: number): boolean {
+  return createdInWindow <= SOS_PUSH_MAX_PER_WINDOW;
+}
+
+/**
+ * I2: whether a location point may be stored on `target`. `redirected` is
+ * true when it was posted to another (closed) SOS id of the driver.
+ *  - accept: append it.
+ *  - stale_redirect: captured before the open SOS existed; answer 409
+ *    SOS_CLOSED for the named id so the app stops sending for it.
+ *  - too_old: captured long before this SOS; ignored (200, stored false).
+ */
+export function sosPointAcceptance(
+  target: { createdAt: Date },
+  capturedAt: Date,
+  redirected: boolean,
+): "accept" | "stale_redirect" | "too_old" {
+  if (redirected && capturedAt.getTime() < target.createdAt.getTime() - SOS_REDIRECT_GRACE_MS) return "stale_redirect";
+  if (capturedAt.getTime() < target.createdAt.getTime() - SOS_POINT_LOOKBACK_MS) return "too_old";
+  return "accept";
+}
+
+/** I4: the SOS driver routes that skip the API-wide per-IP limiter. */
+export function isSosLimiterExempt(method: string, url: string): boolean {
+  if (method !== "POST") return false;
+  const path = url.split("?")[0]!.replace(/\/+$/, "");
+  return /^(\/api)?\/drivers\/me\/sos(\/\d+\/(location|cancel))?$/.test(path);
 }
 
 /**
@@ -172,6 +218,8 @@ export function sosTransition(
   }
   if (isSosOpen(sos.status)) return "apply";
   if (action === "cancel" && sos.cancelledByReporter) return "replay";
+  // M3: the same admin resolving again (ctx.sameActor = resolved_by is them).
+  if (action === "resolve" && ctx.sameActor && !sos.cancelledByReporter) return "replay";
   return "closed";
 }
 

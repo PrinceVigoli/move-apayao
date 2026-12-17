@@ -187,38 +187,117 @@ test("idempotent create: concurrent double taps and a retry make one SOS and one
   }
 });
 
-test("an open SOS is reused at any age; without a request id the 10-minute window covers a resolved one", { skip }, async () => {
+test("an open SOS is reused at any age; a keyless raise after a resolve always creates (I1)", { skip }, async () => {
   const t = await setup();
   try {
     const driver = await t.createDriver();
     await withApi(async (call) => {
-      const first = await call("POST", "/drivers/me/sos", driver.token, { sosRequestId: randomUUID() });
+      const firstKey = randomUUID();
+      const first = await call("POST", "/drivers/me/sos", driver.token, { sosRequestId: firstKey });
       assert.equal(first.status, 201);
       const id = first.json.sos.id as number;
       await t.db.execute(t.sql`update incident_reports set created_at = now() - interval '3 hours' where id = ${id}`);
       const late = await call("POST", "/drivers/me/sos", driver.token, { sosRequestId: randomUUID(), lat: 18.3, lon: 121.3, capturedAt: iso(0) });
       assert.equal(late.status, 200);
+      assert.equal(late.json.outcome, "reused");
       assert.equal(late.json.sos.id, id, "three hours old and still open: reused");
       assert.equal(late.json.sos.lat, 18.3, "the retry's point moved the latest position");
 
-      // Resolved by the driver; a keyless retry inside the window gets it back.
+      // Cancelled by the driver; a keyless raise right after is a new SOS.
       assert.equal((await call("POST", `/drivers/me/sos/${id}/cancel`, driver.token, {})).status, 200);
-      await t.db.execute(t.sql`update incident_reports set created_at = now() - interval '5 minutes' where id = ${id}`);
+      await t.db.execute(t.sql`update incident_reports set created_at = now() - interval '1 minute' where id = ${id}`);
       const keyless = await call("POST", "/drivers/me/sos", driver.token, {});
-      assert.equal(keyless.status, 200);
-      assert.equal(keyless.json.sos.id, id);
-      assert.equal(keyless.json.sos.status, "resolved");
-      // After the window a keyless raise is a new SOS.
-      await t.db.execute(t.sql`update incident_reports set created_at = now() - interval '11 minutes' where id = ${id}`);
-      const fresh = await call("POST", "/drivers/me/sos", driver.token, {});
-      assert.equal(fresh.status, 201);
-      assert.notEqual(fresh.json.sos.id, id);
+      assert.equal(keyless.status, 201);
+      assert.equal(keyless.json.outcome, "created");
+      assert.notEqual(keyless.json.sos.id, id);
+      assert.equal(keyless.json.sos.status, "open");
+
+      // M2: replaying the first (resolved) key names the open SOS too.
+      const replay = await call("POST", "/drivers/me/sos", driver.token, { sosRequestId: firstKey });
+      assert.equal(replay.status, 200);
+      assert.equal(replay.json.outcome, "replay");
+      assert.equal(replay.json.sos.id, id);
+      assert.equal(replay.json.sos.status, "resolved");
+      assert.equal(replay.json.currentOpen.id, keyless.json.sos.id);
+
       // A new request id is a new press even right after a resolve.
-      await call("POST", `/drivers/me/sos/${fresh.json.sos.id}/cancel`, driver.token, {});
+      await call("POST", `/drivers/me/sos/${keyless.json.sos.id}/cancel`, driver.token, {});
       const again = await call("POST", "/drivers/me/sos", driver.token, { sosRequestId: randomUUID() });
       assert.equal(again.status, 201);
+      assert.equal(again.json.currentOpen, undefined, "currentOpen is only on 200 responses");
       assert.equal((await t.sosRows(driver.id)).length, 3);
     });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("C1: a replayed cancel for SOS A never resolves the newer SOS B", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver();
+    const admin = await t.createUser("admin");
+    await withApi(async (call) => {
+      const a = await call("POST", "/drivers/me/sos", driver.token, { sosRequestId: randomUUID() });
+      const aId = a.json.sos.id as number;
+      assert.equal((await call("POST", `/drivers/me/sos/${aId}/cancel`, driver.token, {})).status, 200);
+      const b = await call("POST", "/drivers/me/sos", driver.token, { sosRequestId: randomUUID() });
+      assert.equal(b.status, 201);
+      const bId = b.json.sos.id as number;
+
+      // The lost-response retry of A's cancel arrives after B was raised.
+      const replay = await call("POST", `/drivers/me/sos/${aId}/cancel`, driver.token, {});
+      assert.equal(replay.status, 200);
+      assert.equal(replay.json.idempotentReplay, true);
+      assert.equal(replay.json.sos.id, aId, "the answer is about A");
+      const rows = await t.sosRows(driver.id);
+      assert.equal(rows.find((r) => r.id === bId)!.status, "open", "B stays open");
+      assert.equal((await call("GET", "/drivers/me/sos/active", driver.token)).json.sos.id, bId);
+      assert.equal(await t.audits(driver.id, "sos.cancelled"), 1);
+
+      // The office resolved C; a late cancel for C while D is open: 409, D untouched.
+      const resolveB = await call("PATCH", `/incidents/${bId}`, admin.token, { status: "resolved" });
+      assert.equal(resolveB.status, 200);
+      const d = await call("POST", "/drivers/me/sos", driver.token, { sosRequestId: randomUUID() });
+      const lateCancel = await call("POST", `/drivers/me/sos/${bId}/cancel`, driver.token, {});
+      assert.equal(lateCancel.status, 409);
+      assert.equal(lateCancel.json.code, "SOS_CLOSED");
+      assert.equal(lateCancel.json.sos.id, bId);
+      assert.equal((await t.sosRows(driver.id)).find((r) => r.id === d.json.sos.id)!.status, "open", "D stays open");
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("I3: at most 3 pushed SOS per driver per 10 minutes; the rest are created, not pushed, and audited", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver(null, { role: "driver_applicant", approval: "pending" });
+    await withApi(async (call) => {
+      for (let i = 0; i < 5; i++) {
+        const raised = await call("POST", "/drivers/me/sos", driver.token, { sosRequestId: randomUUID() });
+        assert.equal(raised.status, 201, `press ${i + 1} always creates`);
+        assert.equal((await call("POST", `/drivers/me/sos/${raised.json.sos.id}/cancel`, driver.token, {})).status, 200);
+      }
+      assert.equal((await t.sosRows(driver.id)).length, 5);
+      assert.equal(await t.audits(driver.id, "sos.raised"), 5);
+      assert.equal(await t.audits(driver.id, "sos.push_throttled"), 2, "presses 4 and 5 were not pushed");
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("M1: a deactivated or deleted account cannot raise an SOS", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver();
+    await t.db.execute(t.sql`update users set is_active = false where id = ${driver.id}`);
+    const { raiseSos } = await import("./sos-db");
+    const result = await raiseSos({ id: driver.id, role: "driver" }, { sosRequestId: randomUUID() }, { app: null });
+    assert.equal(result.kind, "inactive");
+    assert.equal((await t.sosRows(driver.id)).length, 0);
   } finally {
     await t.cleanup();
   }
@@ -302,9 +381,23 @@ test("trail: spacing, out-of-order points, skew correction, audit throttle, stal
       assert.equal(closed.status, 409);
       assert.equal(closed.json.code, "SOS_CLOSED");
       const second = await call("POST", "/drivers/me/sos", driver.token, { sosRequestId: randomUUID() });
+      const secondId = second.json.sos.id as number;
+      // I2: a point captured before B existed, posted with A's id, stays out of B.
+      const queued = await post({ lat: 17.5, lon: 120.5, capturedAt: iso(5 * 60_000) }, id);
+      assert.equal(queued.status, 409);
+      assert.equal(queued.json.code, "SOS_CLOSED");
+      assert.equal(queued.json.sos.id, id);
+      assert.equal((await t.trail(secondId)).length, 0, "not in B's trail");
+      assert.equal((await t.sosRows(driver.id)).find((r) => r.id === secondId)!.lat, null, "B's position not moved");
+      // A fresh point with the stale id moves to the open SOS (A8).
       const stale = await post({ lat: 18.4, lon: 121.4, capturedAt: iso(0) }, id);
       assert.equal(stale.status, 200);
-      assert.equal(stale.json.sos.id, second.json.sos.id, "stale id resolved to the open SOS (A8)");
+      assert.equal(stale.json.sos.id, secondId, "stale id resolved to the open SOS (A8)");
+      // I2: a point captured long before its own SOS is ignored.
+      const ancient = await post({ lat: 10, lon: 120, capturedAt: iso(3 * 60 * 60_000) }, secondId);
+      assert.equal(ancient.status, 200);
+      assert.equal(ancient.json.stored, false);
+      assert.equal((await t.trail(secondId)).length, 1);
       // Someone else's or a missing id with no open SOS: 404.
       const other = await t.createDriver();
       const foreign = await call("POST", `/drivers/me/sos/${id}/location`, other.token, { lat: 1, lon: 1, capturedAt: iso(0) });
@@ -335,6 +428,9 @@ test("cancel is idempotent; after the office resolves it the driver gets 409 SOS
       const resolved = await call("PATCH", `/incidents/${b.json.sos.id}`, admin.token, { status: "resolved" });
       assert.equal(resolved.status, 200);
       assert.equal(resolved.json.report.status, "resolved");
+      // M3: the same admin resolving again is a 200 replay.
+      const again = await call("PATCH", `/incidents/${b.json.sos.id}`, admin.token, { status: "resolved" });
+      assert.equal(again.status, 200, JSON.stringify(again.json));
       const late = await call("POST", `/drivers/me/sos/${b.json.sos.id}/cancel`, driver.token, {});
       assert.equal(late.status, 409);
       assert.equal(late.json.code, "SOS_CLOSED");

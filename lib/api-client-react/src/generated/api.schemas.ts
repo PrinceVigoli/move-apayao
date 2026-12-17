@@ -2905,6 +2905,8 @@ export const RaiseSosResponseOutcome = {
 export interface RaiseSosResponse {
   sos: DriverSos;
   outcome: RaiseSosResponseOutcome;
+  /** 200 only: on a `replay` of an older key, the driver's open SOS when it is a different one; otherwise null. */
+  currentOpen?: DriverSos | null;
 }
 
 export interface DriverSosResponse {

@@ -2431,7 +2431,7 @@ export const getRaiseSosUrl = () => {
 }
 
 /**
- * Never blocked by the app variant, shift, pre-shift check, consent, municipality or location gates. Make `sosRequestId` (a UUID) when the hold completes, persist it, and resend it on every retry. Outcomes: 201 `created` (the office is pushed); 200 `replay` (this sosRequestId was already accepted; that SOS is returned whatever its status); 200 `reused` (the driver already has an open or reviewing SOS, at any age, which is returned and gets the posted point). Without `sosRequestId`, a resolved SOS created in the last 10 minutes is returned instead of raising a new one. Missing coordinates come from the driver's last known position, or stay null. The SOS is linked to the driver's active trip or e-jeep run and never changes it. Send `sentAt` (device time at send) with `capturedAt` so the server can correct clock skew.
+ * Never blocked by the app variant, shift, pre-shift check, consent, municipality or location gates. Make `sosRequestId` (a UUID) when the hold completes, persist it, and resend it on every retry. Outcomes: 201 `created` (the office is pushed); 200 `replay` (this sosRequestId was already accepted; that SOS is returned whatever its status; `currentOpen` is the driver's open SOS when that is a different one, so clear the local SOS only when the returned id is the local id); 200 `reused` (the driver already has an open or reviewing SOS, at any age, which is returned and gets the posted point). With no open SOS a raise always creates, with or without `sosRequestId`; a resolved SOS is never returned as `reused`. The office is pushed for at most 3 created SOS per driver per 10 minutes; later ones are still created and shown on the dashboard. Missing coordinates come from the driver's last known position, or stay null. The SOS is linked to the driver's active trip or e-jeep run and never changes it. Send `sentAt` (device time at this send, regenerated on every retry) with `capturedAt` so the server can correct clock skew. Not behind the API-wide per-IP rate limit.
  * @summary Raise an SOS (driver or driver_applicant, both apps)
  */
 export const raiseSos = async (raiseSosBody?: RaiseSosBody, options?: RequestInit): Promise<RaiseSosResponse> => {
@@ -2448,7 +2448,7 @@ export const raiseSos = async (raiseSosBody?: RaiseSosBody, options?: RequestIni
 
 
 
-export const getRaiseSosMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | SosErrorResponse>,
+export const getRaiseSosMutationOptions = <TError = ErrorType<BadRequestResponse | void | SosErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof raiseSos>>, TError,{data?: BodyType<RaiseSosBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof raiseSos>>, TError,{data?: BodyType<RaiseSosBody>}, TContext> => {
 
@@ -2477,12 +2477,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type RaiseSosMutationResult = NonNullable<Awaited<ReturnType<typeof raiseSos>>>
     export type RaiseSosMutationBody = BodyType<RaiseSosBody> | undefined
-    export type RaiseSosMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | SosErrorResponse>
+    export type RaiseSosMutationError = ErrorType<BadRequestResponse | void | SosErrorResponse>
 
     /**
  * @summary Raise an SOS (driver or driver_applicant, both apps)
  */
-export const useRaiseSos = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | SosErrorResponse>,
+export const useRaiseSos = <TError = ErrorType<BadRequestResponse | void | SosErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof raiseSos>>, TError,{data?: BodyType<RaiseSosBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof raiseSos>>,
@@ -2580,7 +2580,7 @@ export const getPostSosLocationUrl = (id: number,) => {
 }
 
 /**
- * Only while the SOS is open or reviewing; otherwise 409 SOS_CLOSED, and the app stops sending (also on 404). An id that is no longer open is applied to the driver's current open SOS. The point joins the trail when it is at least 10 s (by capture time) from every stored point (`stored`), and moves the latest position only when it is newer than it. A retried point is a no-op. At most 120 posts a minute (429).
+ * Only while the SOS is open or reviewing; otherwise 409 SOS_CLOSED, and the app stops sending for that id (also on 404). An id of the driver's that is no longer open is applied to the driver's current open SOS, but only for a point captured no earlier than 60 s before that SOS was created; an older point gets 409 SOS_CLOSED (with the named, closed SOS). A point captured more than 10 minutes before its SOS was created is ignored (200, `stored` false). The point joins the trail when it is at least 10 s (by capture time) from every stored point (`stored`), and moves the latest position only when it is newer than it. A retried point is a no-op. At most 120 posts a minute per driver (429); not behind the API-wide per-IP limit.
  * @summary Append a live-location point to the driver's open SOS
  */
 export const postSosLocation = async (id: number,
@@ -2652,7 +2652,7 @@ export const getCancelMySosUrl = (id: number,) => {
 }
 
 /**
- * Resolves the SOS with `cancelledByReporter` true. A repeat returns 200 with `idempotentReplay`. 409 SOS_CLOSED when the office already resolved it. An id that is no longer open is applied to the current open SOS.
+ * Resolves the SOS with `cancelledByReporter` true. Acts only on the SOS it names, never on a newer open one. A repeat (the driver already cancelled it) returns 200 with `idempotentReplay`; 409 SOS_CLOSED when it was closed any other way. Not behind the API-wide per-IP rate limit.
  * @summary "I'm safe": the driver cancels their SOS
  */
 export const cancelMySos = async (id: number,

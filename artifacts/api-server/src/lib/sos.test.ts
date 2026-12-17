@@ -4,15 +4,21 @@ import test from "node:test";
 import {
   SOS_AUDIT_THROTTLE_MS,
   SOS_OPEN,
-  SOS_REUSE_WINDOW_MS,
+  SOS_POINT_LOOKBACK_MS,
+  SOS_PUSH_MAX_PER_WINDOW,
+  SOS_PUSH_WINDOW_MS,
+  SOS_REDIRECT_GRACE_MS,
   SOS_TRAIL_MAX_POINTS,
   SOS_TRAIL_MIN_SPACING_MS,
   applySosLocation,
   canRaiseSos,
   clampCapture,
+  isSosLimiterExempt,
   shouldReuseOpenSos,
   shouldWriteLocationAudit,
   sosCreateOutcome,
+  sosPointAcceptance,
+  sosPushAllowed,
   sosPushMessage,
   sosPushRecipients,
   sosReportColumns,
@@ -54,28 +60,67 @@ test("shouldReuseOpenSos: an open or reviewing SOS is reused at any age (A8 ruli
   assert.equal(shouldReuseOpenSos({ status: "reviewing", createdAt: ago(24 * 60 * 60_000) }, NOW), true);
 });
 
-test("shouldReuseOpenSos: a resolved SOS is reused only inside the 10-minute window", () => {
-  assert.equal(SOS_REUSE_WINDOW_MS, 10 * 60_000);
-  assert.equal(shouldReuseOpenSos({ status: "resolved", createdAt: ago(SOS_REUSE_WINDOW_MS - 1) }, NOW), true);
-  assert.equal(shouldReuseOpenSos({ status: "resolved", createdAt: ago(SOS_REUSE_WINDOW_MS) }, NOW), false);
+test("shouldReuseOpenSos: a resolved SOS is never reused, however recent (I1 ruling)", () => {
+  assert.equal(shouldReuseOpenSos({ status: "resolved", createdAt: ago(1_000) }, NOW), false);
   assert.equal(shouldReuseOpenSos({ status: "resolved", createdAt: ago(60 * 60_000) }, NOW), false);
 });
 
-test("sosCreateOutcome: replay, reuse, or create (A8)", () => {
+test("sosCreateOutcome: replay, reuse, or create (A8, I1)", () => {
   const open = { status: "open", createdAt: ago(30 * 60_000) };
-  const resolvedRecent = { status: "resolved", createdAt: ago(2 * 60_000) };
-  const resolvedOld = { status: "resolved", createdAt: ago(20 * 60_000) };
   // The same sosRequestId seen before: always that incident, whatever its state.
-  assert.equal(sosCreateOutcome({ sameRequestIdSeen: true, openSos: null, latestSos: resolvedOld, hasRequestId: true, now: NOW }), "replay");
+  assert.equal(sosCreateOutcome({ sameRequestIdSeen: true, openSos: null, now: NOW }), "replay");
   // An open SOS: reuse at any age, with or without a request id.
-  assert.equal(sosCreateOutcome({ sameRequestIdSeen: false, openSos: open, latestSos: open, hasRequestId: true, now: NOW }), "reuse");
-  assert.equal(sosCreateOutcome({ sameRequestIdSeen: false, openSos: open, latestSos: open, hasRequestId: false, now: NOW }), "reuse");
-  // A new request id is a new press: a resolved SOS never swallows it.
-  assert.equal(sosCreateOutcome({ sameRequestIdSeen: false, openSos: null, latestSos: resolvedRecent, hasRequestId: true, now: NOW }), "create");
-  // Without a request id, the 10-minute window stands in for the key.
-  assert.equal(sosCreateOutcome({ sameRequestIdSeen: false, openSos: null, latestSos: resolvedRecent, hasRequestId: false, now: NOW }), "reuse");
-  assert.equal(sosCreateOutcome({ sameRequestIdSeen: false, openSos: null, latestSos: resolvedOld, hasRequestId: false, now: NOW }), "create");
-  assert.equal(sosCreateOutcome({ sameRequestIdSeen: false, openSos: null, latestSos: null, hasRequestId: true, now: NOW }), "create");
+  assert.equal(sosCreateOutcome({ sameRequestIdSeen: false, openSos: open, now: NOW }), "reuse");
+  // No open SOS: create, keyed or keyless.
+  assert.equal(sosCreateOutcome({ sameRequestIdSeen: false, openSos: null, now: NOW }), "create");
+});
+
+test("sosPushAllowed (I3): at most 3 created-SOS pushes per driver per 10 minutes; the first always", () => {
+  assert.equal(SOS_PUSH_MAX_PER_WINDOW, 3);
+  assert.equal(SOS_PUSH_WINDOW_MS, 10 * 60_000);
+  assert.equal(sosPushAllowed(1), true, "the first SOS is never suppressed");
+  assert.equal(sosPushAllowed(3), true);
+  assert.equal(sosPushAllowed(4), false);
+  assert.equal(sosPushAllowed(40), false);
+});
+
+test("sosPointAcceptance (I2): redirect grace of 60 s, lookback of 10 min", () => {
+  const target = { createdAt: NOW };
+  assert.equal(SOS_REDIRECT_GRACE_MS, 60_000);
+  assert.equal(SOS_POINT_LOOKBACK_MS, 10 * 60_000);
+  // Redirected from a closed id.
+  assert.equal(sosPointAcceptance(target, ago(SOS_REDIRECT_GRACE_MS), true), "accept");
+  assert.equal(sosPointAcceptance(target, ago(SOS_REDIRECT_GRACE_MS + 1), true), "stale_redirect");
+  assert.equal(sosPointAcceptance(target, new Date(NOW.getTime() + 5_000), true), "accept");
+  // Posted to its own SOS: a short offline backlog from before the press is kept.
+  assert.equal(sosPointAcceptance(target, ago(5 * 60_000), false), "accept");
+  assert.equal(sosPointAcceptance(target, ago(SOS_POINT_LOOKBACK_MS), false), "accept");
+  assert.equal(sosPointAcceptance(target, ago(SOS_POINT_LOOKBACK_MS + 1), false), "too_old");
+});
+
+test("isSosLimiterExempt (I4): only SOS raise, cancel and location POSTs skip the per-IP limiter", () => {
+  assert.equal(isSosLimiterExempt("POST", "/api/drivers/me/sos"), true);
+  assert.equal(isSosLimiterExempt("POST", "/api/drivers/me/sos/"), true);
+  assert.equal(isSosLimiterExempt("POST", "/api/drivers/me/sos/12/cancel"), true);
+  assert.equal(isSosLimiterExempt("POST", "/api/drivers/me/sos/12/location?x=1"), true);
+  assert.equal(isSosLimiterExempt("GET", "/api/drivers/me/sos/active"), false);
+  assert.equal(isSosLimiterExempt("POST", "/api/drivers/me/sos/12/other"), false);
+  assert.equal(isSosLimiterExempt("POST", "/api/drivers/me/sosx"), false);
+  assert.equal(isSosLimiterExempt("POST", "/api/admin/sos/12/acknowledge"), false);
+  assert.equal(isSosLimiterExempt("POST", "/api/drivers/me/location"), false);
+});
+
+test("generalLimiter skips the SOS routes (I4)", async () => {
+  const { generalLimiter } = await import("./rate-limit");
+  const src = readFileSync(new URL("./rate-limit.ts", import.meta.url), "utf8");
+  assert.match(src, /generalLimiter = makeLimiter\("general"[^;]*isSosLimiterExempt\(req\.method, req\.originalUrl\)/);
+  // A skipped request passes straight through without touching the store.
+  let nextCalled = false;
+  const req = { method: "POST", originalUrl: "/api/drivers/me/sos", ip: "1.2.3.4", headers: {}, app: { get: () => false } };
+  await generalLimiter(req as never, { setHeader() {}, getHeader() {} } as never, () => {
+    nextCalled = true;
+  });
+  assert.equal(nextCalled, true);
 });
 
 test("canRaiseSos (C16): driver or driver_applicant with a driver profile, nothing else", () => {
@@ -168,7 +213,11 @@ test("sosTransition: acknowledge, cancel, resolve and location by state (A9, rul
   // resolve (office): open | reviewing -> resolved
   assert.equal(sosTransition({ status: "open" }, "resolve", { sameActor: true }), "apply");
   assert.equal(sosTransition({ status: "reviewing" }, "resolve", { sameActor: true }), "apply");
-  assert.equal(sosTransition({ status: "resolved" }, "resolve", { sameActor: true }), "closed");
+  // M3: the same admin resolving again is a replay; anyone else, or a
+  // driver-cancelled SOS, is closed.
+  assert.equal(sosTransition({ status: "resolved", cancelledByReporter: false }, "resolve", { sameActor: true }), "replay");
+  assert.equal(sosTransition({ status: "resolved", cancelledByReporter: false }, "resolve", { sameActor: false }), "closed");
+  assert.equal(sosTransition({ status: "resolved", cancelledByReporter: true }, "resolve", { sameActor: true }), "closed");
   // location: appends only while open or reviewing
   assert.equal(sosTransition({ status: "open" }, "location", { sameActor: true }), "apply");
   assert.equal(sosTransition({ status: "reviewing" }, "location", { sameActor: true }), "apply");

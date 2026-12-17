@@ -4,6 +4,7 @@ import { getRedis } from "./redis";
 import { logger } from "./logger";
 import type { AuthenticatedRequest } from "../middlewares/auth";
 import type { Request } from "express";
+import { isSosLimiterExempt } from "./sos";
 
 // Only back the limiter with Redis if Redis is actually configured. Without
 // this check, getRedis() returns a no-op stub (see lib/redis.ts) whose calls
@@ -32,9 +33,12 @@ function makeLimiter(
   byUser = false,
   /** JSON body for the 429; omitted, the library's default text is kept. */
   limitedBody?: Record<string, unknown>,
+  /** Requests this limiter never counts or blocks. */
+  skip?: (req: Request) => boolean,
 ): RateLimitRequestHandler {
   return rateLimit({
     ...(limitedBody ? { message: limitedBody } : {}),
+    ...(skip ? { skip } : {}),
     windowMs,
     limit,
     standardHeaders: true,
@@ -58,7 +62,12 @@ function makeLimiter(
 // General ceiling applied to the whole API.
 // High enough for several drivers sharing carrier NAT while endpoint-specific
 // limiters still protect expensive/sensitive operations.
-export const generalLimiter = makeLimiter("general", 60_000, 600);
+// Driver SOS raise, cancel and location skip it (Part 17 / C16, review I4):
+// an SOS must never get a 429 because other phones share the carrier NAT IP.
+// The per-driver push throttle (lib/sos.ts) and sosLocationLimiter guard them.
+export const generalLimiter = makeLimiter("general", 60_000, 600, false, undefined, (req) =>
+  isSosLimiterExempt(req.method, req.originalUrl),
+);
 
 // Authenticated map/search reads are limited per account, not only per shared
 // mobile IP, which avoids both location scraping and carrier-NAT false blocks.
