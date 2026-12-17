@@ -25,6 +25,7 @@ describe("shouldPersistQuery", () => {
       ["/api/loops/3"],
       ["/api/fixed-loop/service"],
       ["/api/fixed-loop/runs", { date: "2026-12-15" }],
+      ["/api/trips/12/messages"],
     ]) {
       assert.equal(shouldPersistQuery(q(key)), true, JSON.stringify(key));
     }
@@ -41,6 +42,8 @@ describe("shouldPersistQuery", () => {
       ["/api/admin/fare-policy"],
       ["/api/passenger/pending-rating"],
       ["/api/weather"],
+      ["/api/trips/12/messages/read"],
+      ["/api/trips/12/chat/ticket"],
       ["nearby-drivers", 1, 2],
       [],
     ]) {

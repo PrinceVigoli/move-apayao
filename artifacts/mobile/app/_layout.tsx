@@ -17,7 +17,12 @@ import {
 } from "@expo-google-fonts/inter";
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { setBaseUrl } from "@workspace/api-client-react";
+import {
+  getGetProfileQueryKey,
+  setBaseUrl,
+  useGetProfile,
+} from "@workspace/api-client-react";
+import { useChatOutboxRunner } from "@/lib/chat-outbox";
 import { API_BASE_URL } from "@/lib/api-config";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { FixedLoopLiveProvider } from "@/hooks/useFixedLoopLive";
@@ -114,6 +119,11 @@ function RootLayoutNav() {
   }, [isAuthenticated]);
   useAuthGuard();
   usePushNotifications(isAuthenticated);
+  // The trip chat outbox sends as the signed-in passenger only (Part 26).
+  const profile = useGetProfile({
+    query: { queryKey: getGetProfileQueryKey(), enabled: isAuthenticated },
+  });
+  useChatOutboxRunner(isAuthenticated ? (profile.data?.user.id ?? null) : null);
   const bannerStatus = useOfflineBannerStatus();
   const showBanner =
     isAuthenticated && !inAuthGroup && bannerStatus !== "hidden";
@@ -166,6 +176,7 @@ function RootLayoutNav() {
       />
       <Stack.Screen name="trip/[id]" options={{ presentation: "modal" }} />
       <Stack.Screen name="trip/[id]/track" options={{ headerShown: false }} />
+      <Stack.Screen name="trip/[id]/chat" options={{ headerShown: false }} />
       <Stack.Screen name="route/[id]" options={{ presentation: "card" }} />
     </Stack>
     {/* Overlay below the status bar; it never changes any screen's layout. */}

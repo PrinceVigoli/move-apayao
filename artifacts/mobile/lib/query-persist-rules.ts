@@ -11,6 +11,9 @@
 const ALLOWED_PATHS: RegExp[] = [
   /^\/api\/auth\/profile$/, // the user's own profile
   /^\/api\/trips(\/\d+)?$/, // trips and trip details
+  // Trip chat history, shown offline (Part 26). Display only: sending waits
+  // for a fetch this session (rule 16).
+  /^\/api\/trips\/\d+\/messages$/,
   /^\/api\/fixed-loop\/reservations(\/\d+)?$/, // reservations and tickets
   /^\/api\/loops(\/\d+)?$/, // loop routes
   /^\/api\/fixed-loop\/service$/, // fixed-loop service and schedule

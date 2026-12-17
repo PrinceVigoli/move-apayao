@@ -47,6 +47,14 @@ import {
   uuidV4,
 } from "@/lib/cancel-reasons";
 import type { PassengerCancelReason } from "@workspace/api-client-react";
+import { useTripChatQuery } from "@/hooks/useTripChat";
+import {
+  CHAT_ACTIVE_STATUSES,
+  CHAT_POLL_MS,
+  CHAT_QUERY_STATUSES,
+  chatEntryVisible,
+  unreadCount,
+} from "@/lib/chat-core";
 
 function openInMaps(lat: number, lon: number, label: string) {
   const encodedLabel = encodeURIComponent(label);
@@ -250,6 +258,22 @@ export default function TripDetailScreen() {
     !!trip?.driverId &&
     ["matched", "accepted", "arrived", "in_progress"].includes(trip?.status ?? "");
 
+  // Driver chat (Part 26, trike trips only): the button and its unread badge.
+  // While the trip is live the chat is re-read every 15 s (a push refreshes
+  // it sooner).
+  const chatQuery = useTripChatQuery(tripId, {
+    enabled: !!tripId && !!trip?.driverId && CHAT_QUERY_STATUSES.includes(trip?.status ?? ""),
+    refetchInterval: CHAT_ACTIVE_STATUSES.includes(trip?.status ?? "") ? CHAT_POLL_MS : false,
+  });
+  const chat = chatQuery.data;
+  const showChat = chatEntryVisible({
+    status: trip?.status,
+    hasDriver: !!trip?.driverId,
+    messageCount: chat?.messages.length ?? 0,
+    chatOpen: chat?.chatOpen ?? false,
+  });
+  const unread = chat ? unreadCount(chat.messages, chat.myLastReadId) : 0;
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.modalHeader}>
@@ -398,6 +422,33 @@ export default function TripDetailScreen() {
                   </Pressable>
                 )}
               </Card>
+            )}
+
+            {showChat && (
+              <Pressable
+                onPress={() => router.push(`/trip/${tripId}/chat`)}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  unread > 0
+                    ? `Chat with your driver, ${unread} unread ${unread === 1 ? "message" : "messages"}`
+                    : "Chat with your driver"
+                }
+                style={({ pressed }) => [
+                  styles.chatRow,
+                  { backgroundColor: colors.card, borderColor: colors.border, opacity: pressed ? 0.85 : 1 },
+                ]}
+              >
+                <Feather name="message-circle" size={20} color={colors.primary} />
+                <Text style={[styles.chatRowText, { color: colors.foreground }]}>
+                  {CHAT_ACTIVE_STATUSES.includes(trip.status) ? "Message your driver" : "View chat"}
+                </Text>
+                {unread > 0 && (
+                  <View style={[styles.unreadBadge, { backgroundColor: colors.destructive }]}>
+                    <Text style={styles.unreadText}>{unread > 9 ? "9+" : String(unread)}</Text>
+                  </View>
+                )}
+                <Feather name="chevron-right" size={18} color={colors.mutedForeground} />
+              </Pressable>
             )}
 
             {trip.pickupCode && ["accepted", "arrived"].includes(trip.status) && (
@@ -922,10 +973,30 @@ const styles = StyleSheet.create({
   identityInitial: { fontFamily: "Inter_700Bold", fontSize: 18 },
   identityName: { fontFamily: "Inter_700Bold", fontSize: 15 },
   identityMeta: { fontFamily: "Inter_400Regular", fontSize: 11, marginTop: 3 },
+  chatRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    minHeight: 52,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginBottom: 14,
+  },
+  chatRowText: { flex: 1, fontFamily: "Inter_600SemiBold", fontSize: 15 },
+  unreadBadge: {
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    paddingHorizontal: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  unreadText: { color: "#FFFFFF", fontFamily: "Inter_700Bold", fontSize: 12 },
   callButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",

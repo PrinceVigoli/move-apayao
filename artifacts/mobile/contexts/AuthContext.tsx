@@ -8,6 +8,7 @@ import React, {
 import { useQueryClient } from "@tanstack/react-query";
 import { setAuthTokenGetter } from "@workspace/api-client-react";
 import { clearPersistedCache } from "@/lib/query-persist";
+import { clearChatOutbox } from "@/lib/chat-outbox";
 import {
   getAccessToken,
   loadStoredSession,
@@ -111,6 +112,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
       sendPasswordReset: requestPasswordReset,
       async signOut() {
+        // Explicit sign-out forgets unsent chat messages. An involuntary one
+        // (the session died) keeps them, owner-tagged (rule 18).
+        clearChatOutbox();
         await apiSignOut();
         // Clear both the in-memory cache and the copy saved on the device.
         queryClient.clear();

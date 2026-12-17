@@ -1,0 +1,129 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  FIX_MAX_AGE_MS,
+  LOCATION_APPROXIMATE_M,
+  LOCATION_UNUSABLE_M,
+  PASSENGER_QUICK_REPLIES,
+  SHARE_LOCATION_CODE,
+  bubbleAccessibilityLabel,
+  closedReasonText,
+  locationShareDecision,
+  messageText,
+  quickReplyLabel,
+  splitLinks,
+} from "./chat-copy";
+
+describe("quick replies", () => {
+  it("lists the passenger codes from the spec, with English labels", () => {
+    assert.deepEqual(
+      PASSENGER_QUICK_REPLIES.map((q) => [q.code, q.label]),
+      [
+        ["coming_out", "I'm coming out now"],
+        ["at_pickup", "I'm at the pickup point"],
+        ["wait_2_min", "Please wait 2 minutes"],
+        ["where_are_you", "Where are you?"],
+      ],
+    );
+    assert.equal(SHARE_LOCATION_CODE, "share_location");
+  });
+
+  it("labels the driver's codes too, falling back to the stored text", () => {
+    assert.equal(quickReplyLabel("on_my_way", null), "I'm on my way");
+    assert.equal(quickReplyLabel("cant_find_you", null), "I can't find you — where exactly are you?");
+    assert.equal(quickReplyLabel("future_code", "Stored text"), "Stored text");
+    assert.equal(quickReplyLabel("toString", null), "Quick reply", "no prototype lookups");
+  });
+});
+
+describe("messageText", () => {
+  const base = { kind: "text", body: "hi", quickReplyCode: null } as const;
+  it("shows the text, the quick reply, a location or a removed message", () => {
+    assert.equal(messageText(base), "hi");
+    assert.equal(messageText({ kind: "quick_reply", body: "x", quickReplyCode: "arrived" }), "I've arrived at the pickup");
+    assert.equal(messageText({ kind: "location", body: null, quickReplyCode: null }), "Shared a location");
+    assert.equal(messageText({ kind: "deleted", body: null, quickReplyCode: null }), "Message removed");
+  });
+});
+
+describe("closedReasonText", () => {
+  it("explains each reason", () => {
+    assert.match(closedReasonText("cancelled"), /cancelled/);
+    assert.match(closedReasonText("expired"), /30 minutes/);
+    assert.match(closedReasonText("not_started"), /accept/);
+    assert.match(closedReasonText("reassigned"), /another driver/);
+    assert.match(closedReasonText(null), /closed/i);
+  });
+});
+
+describe("splitLinks", () => {
+  it("finds http(s) and www links, leaving punctuation outside", () => {
+    assert.deepEqual(splitLinks("See https://maps.app/x?y=1. ok"), [
+      { text: "See ", url: null },
+      { text: "https://maps.app/x?y=1", url: "https://maps.app/x?y=1" },
+      { text: ". ok", url: null },
+    ]);
+    assert.deepEqual(splitLinks("www.example.com"), [{ text: "www.example.com", url: "https://www.example.com" }]);
+  });
+
+  it("returns plain text as one segment, and never links other schemes", () => {
+    assert.deepEqual(splitLinks("call 0917 123 4567"), [{ text: "call 0917 123 4567", url: null }]);
+    assert.deepEqual(splitLinks("javascript:alert(1)"), [{ text: "javascript:alert(1)", url: null }]);
+    assert.deepEqual(splitLinks(""), []);
+  });
+
+  it("drops a closing parenthesis that isn't part of the link", () => {
+    assert.deepEqual(splitLinks("(https://a.ph/b)"), [
+      { text: "(", url: null },
+      { text: "https://a.ph/b", url: "https://a.ph/b" },
+      { text: ")", url: null },
+    ]);
+  });
+});
+
+describe("locationShareDecision", () => {
+  const now = 1_000_000;
+  const fix = (over: Partial<{ lat: number; lon: number; accuracyM: number | null; fixedAtMs: number }> = {}) => ({
+    lat: 18.0,
+    lon: 121.2,
+    accuracyM: 12,
+    fixedAtMs: now - 1000,
+    ...over,
+  });
+
+  it("an accurate, fresh fix inside Apayao is shared as is", () => {
+    assert.deepEqual(locationShareDecision(fix(), now), { kind: "ok", accuracyM: 12 });
+  });
+
+  it("asks again when the fix is approximate or its accuracy unknown", () => {
+    assert.deepEqual(locationShareDecision(fix({ accuracyM: LOCATION_APPROXIMATE_M + 1 }), now), {
+      kind: "approximate",
+      accuracyM: LOCATION_APPROXIMATE_M + 1,
+    });
+    assert.deepEqual(locationShareDecision(fix({ accuracyM: null }), now), { kind: "approximate", accuracyM: null });
+  });
+
+  it("refuses a stale fix, a useless one and one outside Apayao", () => {
+    assert.equal(locationShareDecision(fix({ fixedAtMs: now - FIX_MAX_AGE_MS - 1 }), now).kind, "stale");
+    assert.equal(locationShareDecision(fix({ accuracyM: LOCATION_UNUSABLE_M + 1 }), now).kind, "too_imprecise");
+    assert.equal(locationShareDecision(fix({ lat: 14.6, lon: 121.0 }), now).kind, "outside_area");
+    assert.equal(locationShareDecision(fix({ lat: Number.NaN }), now).kind, "outside_area");
+  });
+
+  it("a fix stamped slightly in the future (clock skew) still counts as fresh", () => {
+    assert.equal(locationShareDecision(fix({ fixedAtMs: now + 2000 }), now).kind, "ok");
+  });
+});
+
+describe("bubbleAccessibilityLabel", () => {
+  it("names the sender, the time, the text and the state", () => {
+    assert.equal(
+      bubbleAccessibilityLabel({ sender: "Driver Ana", time: "3:05 PM", text: "On my way", state: null }),
+      "Driver Ana, 3:05 PM: On my way",
+    );
+    assert.equal(
+      bubbleAccessibilityLabel({ sender: "You", time: "3:06 PM", text: "ok", state: "Seen" }),
+      "You, 3:06 PM: ok. Seen",
+    );
+  });
+});
