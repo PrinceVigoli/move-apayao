@@ -15,6 +15,7 @@ import { useColors } from "@/hooks/useColors";
 import { RouteMap } from "@/components/RouteMap";
 import { useGetTrip, getGetTripQueryKey } from "@workspace/api-client-react";
 import { useTripTracking } from "@/hooks/useTripTracking";
+import { TripShareControl } from "@/components/TripShareControl";
 
 export default function TrackDriverScreen() {
   const { id } = useLocalSearchParams();
@@ -24,7 +25,7 @@ export default function TrackDriverScreen() {
   const colors = useColors();
   // Keeps the map's recenter button above the bottom sheet.
   const [sheetHeight, setSheetHeight] = useState(0);
-  const { data, isLoading } = useGetTrip(tripId, {
+  const { data, isLoading, isFetchedAfterMount } = useGetTrip(tripId, {
     query: { queryKey: getGetTripQueryKey(tripId), enabled: !!tripId },
   });
   const trip = data?.trip;
@@ -255,6 +256,13 @@ export default function TrackDriverScreen() {
             <Text style={styles.emergencyText}>Emergency</Text>
           </Pressable>
         </View>
+        <TripShareControl
+          tripId={trip.id}
+          passengerId={trip.passengerId}
+          status={status}
+          vehicleClass={trip.vehicleClass}
+          tripFresh={isFetchedAfterMount || tripStatus != null}
+        />
         <View style={styles.connection}>
           <View
             style={[
