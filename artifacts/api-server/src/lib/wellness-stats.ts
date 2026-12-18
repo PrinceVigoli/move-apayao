@@ -5,8 +5,9 @@
  * The unit is a (Manila day, cell) pair, where a cell is a time-of-day band
  * or an hour of the driver's working day. A day-cell is kept only if at least
  * STATS_MIN_DRIVERS drivers each contributed STATS_MIN_DRIVER_SECONDS of
- * windows to it; then all of its windows count (from every driver), and only
- * sums are kept: no driver ID, device ID or timestamp ever leaves this module.
+ * windows to it (the union of their windows, so overlaps count once); then
+ * all of its windows count (from every driver), and only sums are kept: no
+ * driver ID, device ID or timestamp ever leaves this module.
  * Otherwise nothing from the day-cell is returned. The database side is
  * wellness-stats-db.ts.
  */
@@ -68,7 +69,10 @@ export interface StatsInputRow {
 /** What a kept day-cell, and a month cell, stores: sums only. */
 export interface StatsCellSums {
   windowCount: number;
-  /** Sum of window lengths, in whole seconds. */
+  /**
+   * Time covered, in whole seconds: for each driver the length of the union
+   * of their windows (overlaps count once), added up over drivers.
+   */
   coveredSeconds: number;
   /** Sum and sum of squares of the windows' average bpm. */
   sumAvg: number;
@@ -90,23 +94,55 @@ function histogramBucket(avgBpm: number): number {
   return Math.min(STATS_HIST_BUCKETS - 1, Math.max(0, bucket));
 }
 
-const windowMs = (row: StatsInputRow) => Math.max(0, row.windowEnd.getTime() - row.windowStart.getTime());
+/**
+ * The length of the union of one driver's windows, in ms: overlapping or
+ * repeated windows count once. Ingest can store the same window twice under
+ * slightly different starts (a retried POST whose clock skew was measured
+ * again), so a plain sum could let a driver reach 30 minutes with 15.
+ */
+function unionMs(rows: readonly StatsInputRow[]): number {
+  const spans = rows
+    .map((row) => [row.windowStart.getTime(), row.windowEnd.getTime()] as const)
+    .filter(([start, end]) => end > start)
+    .sort((a, b) => a[0] - b[0]);
+  let total = 0;
+  let runStart = 0;
+  let runEnd = -Infinity;
+  for (const [start, end] of spans) {
+    if (start > runEnd) {
+      if (runEnd > runStart) total += runEnd - runStart;
+      runStart = start;
+      runEnd = end;
+    } else if (end > runEnd) {
+      runEnd = end;
+    }
+  }
+  if (runEnd > runStart) total += runEnd - runStart;
+  return total;
+}
 
 /** The 3-driver / 30-minute rule, then sums of every window in the cell. */
 function keptSums(rows: readonly StatsInputRow[]): StatsCellSums | null {
-  const msByDriver = new Map<string, number>();
-  for (const row of rows) msByDriver.set(row.driverId, (msByDriver.get(row.driverId) ?? 0) + windowMs(row));
+  const rowsByDriver = new Map<string, StatsInputRow[]>();
+  for (const row of rows) {
+    const driverRows = rowsByDriver.get(row.driverId);
+    if (driverRows) driverRows.push(row);
+    else rowsByDriver.set(row.driverId, [row]);
+  }
   let counting = 0;
-  for (const ms of msByDriver.values()) if (ms >= STATS_MIN_DRIVER_SECONDS * 1000) counting++;
+  let coveredMs = 0;
+  for (const driverRows of rowsByDriver.values()) {
+    const ms = unionMs(driverRows);
+    coveredMs += ms;
+    if (ms >= STATS_MIN_DRIVER_SECONDS * 1000) counting++;
+  }
   if (counting < STATS_MIN_DRIVERS) return null;
 
   const histogram = new Array<number>(STATS_HIST_BUCKETS).fill(0);
-  let coveredMs = 0;
   let sumAvg = 0;
   let sumAvgSq = 0;
   let highCount = 0;
   for (const row of rows) {
-    coveredMs += windowMs(row);
     sumAvg += row.avgBpm;
     sumAvgSq += row.avgBpm * row.avgBpm;
     if (row.maxBpm >= STATS_HIGH_BPM) highCount++;

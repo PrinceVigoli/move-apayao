@@ -150,6 +150,32 @@ test("a driver just under 30 minutes does not count (29 min 59 s)", () => {
   assert.deepEqual(keptDayCells(rows), []);
 });
 
+test("overlapping windows count once toward a driver's 30 minutes (stored retries): discarded", () => {
+  // C: three 5-minute windows (15 min), each stored again 1 s later, as a
+  // retried POST with a re-measured clock skew can do: 30 min by sum, 15 min by union.
+  const once = windows(DRIVER_C, manila(7), 3);
+  const again = once.map((row) => ({
+    ...row,
+    windowStart: new Date(row.windowStart.getTime() + 1000),
+    windowEnd: new Date(row.windowEnd.getTime() + 1000),
+  }));
+  const rows = [...windows(DRIVER_A, manila(6), 6), ...windows(DRIVER_B, manila(6), 6), ...once, ...again];
+  assert.deepEqual(keptDayCells(rows), []);
+});
+
+test("hours covered count a driver's overlapping windows once; other drivers' windows add up", () => {
+  const rows = [
+    ...windows(DRIVER_A, manila(6), 6),
+    ...windows(DRIVER_A, manila(6), 6), // the same 30 minutes stored twice
+    ...windows(DRIVER_B, manila(6), 6), // the same clock time, but another driver
+    ...windows(DRIVER_C, manila(6), 6),
+  ];
+  const kept = keptDayCells(rows);
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0]!.sums.windowCount, 24);
+  assert.equal(kept[0]!.sums.coveredSeconds, 5400);
+});
+
 test("a fourth driver under 30 minutes: the cell is kept and their windows are included", () => {
   const rows = [
     ...windows(DRIVER_A, manila(6), 6),
