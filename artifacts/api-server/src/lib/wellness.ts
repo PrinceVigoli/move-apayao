@@ -78,6 +78,16 @@ export function isPlausibleSummary(s: SummaryWindow, now: Date): boolean {
   return Number.isInteger(s.sampleCount) && s.sampleCount >= 1 && s.sampleCount <= MAX_SAMPLE_COUNT;
 }
 
+/**
+ * Collection is promised only while the driver is online (privacy notice,
+ * spec "only while online"), so the whole window must lie inside the shift:
+ * it may not start before `shiftStartedAt`, even if it ends after. The ingest
+ * INSERT … SELECT and the admin "this shift" list apply the same rule in SQL.
+ */
+export function isWindowInShift(windowStart: Date, shiftStartedAt: Date | null): boolean {
+  return shiftStartedAt !== null && windowStart.getTime() >= shiftStartedAt.getTime();
+}
+
 /** The watch's summary body (`POST /wellness/summaries`). Semantics: isPlausibleSummary. */
 export const WellnessSummaryBody = z
   .object({

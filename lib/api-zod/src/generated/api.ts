@@ -4350,7 +4350,7 @@ export const SetWellnessSettingResponse = zod.object({
 
 
 /**
- * Superadmin only. Works on admin and superadmin accounts only (409 `WELLNESS_ACCESS_ADMINS_ONLY` otherwise). Superadmins can always view, whatever the flag. Audited `user.wellness_access_changed`.
+ * Superadmin only. Granting (`canViewWellness: true`) works on admin and superadmin accounts only (409 `WELLNESS_ACCESS_ADMINS_ONLY` otherwise). Removal (`false`) works on any account, so a grant left on a demoted account can be cleared. Superadmins can always view, whatever the flag. Audited `user.wellness_access_changed` when the value changes.
  * @summary Grant or remove wellness access for an admin account (superadmin)
  */
 export const SetUserWellnessAccessParams = zod.object({

@@ -164,9 +164,11 @@ async function main() {
           isNull(passwordResetTokensTable.usedAt),
         ),
       );
+    // Ending the shift clears its start too, as endDriverShift does, so the
+    // next go-online starts a fresh shift (wellness reads use it).
     await trx
       .update(driverProfilesTable)
-      .set({ isOnShift: false, isAvailable: false, updatedAt: now })
+      .set({ isOnShift: false, isAvailable: false, shiftStartedAt: null, updatedAt: now })
       .where(eq(driverProfilesTable.userId, user.id));
 
     return account;

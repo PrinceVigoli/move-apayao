@@ -28,6 +28,7 @@ import {
   drivingTimes,
   hashWellnessSecret,
   isPlausibleSummary,
+  isWindowInShift,
   newPairingCode,
   newPollSecret,
   newWellnessDeviceToken,
@@ -103,7 +104,11 @@ export type WellnessAccessResult =
   | { kind: "not_found" }
   | { kind: "not_admin" };
 
-/** Superadmin grant or removal, audited as `user.wellness_access_changed`. Admin and superadmin accounts only. */
+/**
+ * Superadmin grant or removal, audited as `user.wellness_access_changed`.
+ * Granting is for admin and superadmin accounts only; removal works on any
+ * account, so a grant left on a demoted account can be cleared.
+ */
 export async function setWellnessAccess(actorId: string, targetId: string, canView: boolean): Promise<WellnessAccessResult> {
   return db.transaction(async (tx) => {
     const [target] = await tx
@@ -112,7 +117,7 @@ export async function setWellnessAccess(actorId: string, targetId: string, canVi
       .where(eq(usersTable.id, targetId))
       .for("update");
     if (!target || target.deletedAt) return { kind: "not_found" as const };
-    if (target.role !== "admin" && target.role !== "superadmin") return { kind: "not_admin" as const };
+    if (canView && target.role !== "admin" && target.role !== "superadmin") return { kind: "not_admin" as const };
     if (target.canViewWellness !== canView) {
       await tx.update(usersTable).set({ canViewWellness: canView, updatedAt: new Date() }).where(eq(usersTable.id, targetId));
       await tx.insert(auditLogsTable).values({
@@ -491,17 +496,19 @@ export async function ingestSummary(token: string, body: WellnessSummaryInput, s
       and p.service_class = 'ejeep'
       and p.is_on_shift
       and p.shift_started_at is not null
-      and ${window.windowEnd}::timestamptz >= p.shift_started_at
+      -- The whole window lies inside the shift (isWindowInShift): collection
+      -- is promised only while online, so a window may not start before it.
+      and ${window.windowStart}::timestamptz >= p.shift_started_at
       and exists (select 1 from system_settings s where s.key = ${WELLNESS_SETTING_KEY} and s.value = 'true'::jsonb)
     for share of c
     on conflict (driver_id, window_start) do nothing
     returning id`);
   if (rows.length > 0) return { kind: "stored" };
-  return { kind: "ignored", reason: await whyNotStored(device.id, device.driverId, window.windowEnd) };
+  return { kind: "ignored", reason: await whyNotStored(device.id, device.driverId, window.windowStart) };
 }
 
 /** Explains a summary the insert skipped, in the order the driver can act on. */
-async function whyNotStored(deviceId: string, driverId: string, windowEnd: Date): Promise<IngestRejection> {
+async function whyNotStored(deviceId: string, driverId: string, windowStart: Date): Promise<IngestRejection> {
   if (!(await isWellnessEnabled())) return "disabled";
   const [consent] = await db.select().from(wellnessConsentsTable).where(eq(wellnessConsentsTable.driverId, driverId));
   const [device] = await db.select({ revokedAt: wellnessDevicesTable.revokedAt }).from(wellnessDevicesTable).where(eq(wellnessDevicesTable.id, deviceId));
@@ -515,7 +522,10 @@ async function whyNotStored(deviceId: string, driverId: string, windowEnd: Date)
     .from(driverProfilesTable)
     .where(eq(driverProfilesTable.userId, driverId));
   if (!profile || profile.serviceClass !== "ejeep") return "not_eligible";
-  if (!profile.isOnShift || !profile.shiftStartedAt || windowEnd < profile.shiftStartedAt) return "offline";
+  // A window that began before the shift is "offline" too: the watch already
+  // backs off while offline, and the 202 still advances its lastWindowEnd, so
+  // its next window starts inside the shift and is stored.
+  if (!profile.isOnShift || !isWindowInShift(windowStart, profile.shiftStartedAt)) return "offline";
   return "duplicate";
 }
 
@@ -564,7 +574,7 @@ export async function adminWellnessDrivers(): Promise<{ generatedAt: string; dri
     .where(
       and(
         sql`${wellnessSummariesTable.driverId} in (${ids})`,
-        sql`${wellnessSummariesTable.windowEnd} >= ${driverProfilesTable.shiftStartedAt}`,
+        sql`${wellnessSummariesTable.windowStart} >= ${driverProfilesTable.shiftStartedAt}`,
       ),
     )
     .orderBy(wellnessSummariesTable.windowStart);

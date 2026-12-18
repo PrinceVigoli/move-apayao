@@ -3691,6 +3691,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Too many attempts
 
   /admin/users/{id}/wellness-access:
     patch:
@@ -3698,9 +3700,12 @@ paths:
       tags: [wellness]
       summary: Grant or remove wellness access for an admin account (superadmin)
       description: >-
-        Superadmin only. Works on admin and superadmin accounts only (409
-        `WELLNESS_ACCESS_ADMINS_ONLY` otherwise). Superadmins can always
-        view, whatever the flag. Audited `user.wellness_access_changed`.
+        Superadmin only. Granting (`canViewWellness: true`) works on admin
+        and superadmin accounts only (409 `WELLNESS_ACCESS_ADMINS_ONLY`
+        otherwise). Removal (`false`) works on any account, so a grant left
+        on a demoted account can be cleared. Superadmins can always view,
+        whatever the flag. Audited `user.wellness_access_changed` when the
+        value changes.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -3735,11 +3740,13 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: Not an admin or superadmin account
+          description: Granting to an account that is not admin or superadmin
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/WellnessError"
+        "429":
+          description: Too many attempts
 
   /admin/wellness/drivers:
     get:

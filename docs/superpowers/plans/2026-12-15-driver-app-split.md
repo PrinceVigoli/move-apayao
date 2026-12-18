@@ -961,13 +961,15 @@ Summary of the binding points:
   - A background service runs every 5 minutes and sends a summary: avg, min and max bpm and the sample count for the window.
   - Plausibility rules: 30–220 bpm, window ≤ 10 min, not in the future.
   - Only while the driver is online and consented. Missed summaries are not backed up.
+  - A summary window must start at or after `shift_started_at`; one that starts before the shift is rejected as `offline`. With the watch's 15-minute offline backoff, the first summary of a shift can arrive up to about 20 minutes after going online.
 
 Constraints for tasks 30–33:
 - **Settings and permissions:**
   - A new table `system_settings` (`key` text primary key, `value` jsonb, `updated_by`, `updated_at`) with the key `wellness_monitoring_enabled`. It defaults to false when the row is absent.
   - `GET /admin/settings/wellness` is for admins with wellness access or superadmins. `PUT` is superadmin-only and writes the audit action `settings.wellness_toggled`.
   - A new column `users.can_view_wellness` (boolean, default false). Superadmins can always view.
-  - `PATCH /admin/users/:id/wellness-access` (superadmin-only, audited) sets the column. It works on admin and superadmin accounts only.
+  - `PATCH /admin/users/:id/wellness-access` (superadmin-only, audited) sets the column. Granting works on admin and superadmin accounts only; removal works on any account. Both superadmin writes use `sensitiveActionLimiter`.
+  - A role change to anything but admin or superadmin (`scripts/src/set-staff-role.ts`) clears `can_view_wellness`, audited `user.wellness_access_changed`.
 - **Shift:** `driver_profiles.shift_started_at` is set when the driver goes online and cleared when they go offline.
   - "Since last break" is the time since the last gap of at least 15 minutes with no run in status `on_route`.
   - Put this in the pure helper `lib/wellness.ts` as `drivingTimes(shiftStartedAt, runIntervals, now)`, with tests. Also put `isPlausibleSummary` there.

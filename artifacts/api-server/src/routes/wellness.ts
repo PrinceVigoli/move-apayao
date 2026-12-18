@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
 import { requireDriverApp } from "../lib/app-variant";
 import {
+  sensitiveActionLimiter,
   wellnessIngestLimiter,
   wellnessLinkLimiter,
   wellnessPairingCreateLimiter,
@@ -287,6 +288,7 @@ router.put(
   "/admin/settings/wellness",
   requireAuth,
   requireRole("superadmin"),
+  sensitiveActionLimiter,
   async (req, res): Promise<void> => {
     const parsed = SettingBody.safeParse(req.body ?? {});
     if (!parsed.success) {
@@ -299,11 +301,15 @@ router.put(
 
 const AccessBody = z.object({ canViewWellness: z.boolean() }).strict();
 
-/** PATCH /api/admin/users/:id/wellness-access — `{ canViewWellness }`, superadmin only, admin/superadmin targets only. */
+/**
+ * PATCH /api/admin/users/:id/wellness-access — `{ canViewWellness }`, superadmin only.
+ * Granting needs an admin/superadmin target; removal works on any account.
+ */
 router.patch(
   "/admin/users/:id/wellness-access",
   requireAuth,
   requireRole("superadmin"),
+  sensitiveActionLimiter,
   async (req, res): Promise<void> => {
     const id = z.string().uuid().safeParse(req.params.id);
     const body = AccessBody.safeParse(req.body ?? {});

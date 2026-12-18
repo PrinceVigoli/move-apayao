@@ -8669,7 +8669,7 @@ export const setWellnessSetting = async (wellnessSettingBody: WellnessSettingBod
 
 
 
-export const getSetWellnessSettingMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse>,
+export const getSetWellnessSettingMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setWellnessSetting>>, TError,{data: BodyType<WellnessSettingBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof setWellnessSetting>>, TError,{data: BodyType<WellnessSettingBody>}, TContext> => {
 
@@ -8698,12 +8698,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type SetWellnessSettingMutationResult = NonNullable<Awaited<ReturnType<typeof setWellnessSetting>>>
     export type SetWellnessSettingMutationBody = BodyType<WellnessSettingBody>
-    export type SetWellnessSettingMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse>
+    export type SetWellnessSettingMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | void>
 
     /**
  * @summary Turn driver wellness monitoring on or off (superadmin)
  */
-export const useSetWellnessSetting = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse>,
+export const useSetWellnessSetting = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setWellnessSetting>>, TError,{data: BodyType<WellnessSettingBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof setWellnessSetting>>,
@@ -8723,7 +8723,7 @@ export const getSetUserWellnessAccessUrl = (id: string,) => {
 }
 
 /**
- * Superadmin only. Works on admin and superadmin accounts only (409 `WELLNESS_ACCESS_ADMINS_ONLY` otherwise). Superadmins can always view, whatever the flag. Audited `user.wellness_access_changed`.
+ * Superadmin only. Granting (`canViewWellness: true`) works on admin and superadmin accounts only (409 `WELLNESS_ACCESS_ADMINS_ONLY` otherwise). Removal (`false`) works on any account, so a grant left on a demoted account can be cleared. Superadmins can always view, whatever the flag. Audited `user.wellness_access_changed` when the value changes.
  * @summary Grant or remove wellness access for an admin account (superadmin)
  */
 export const setUserWellnessAccess = async (id: string,
@@ -8741,7 +8741,7 @@ export const setUserWellnessAccess = async (id: string,
 
 
 
-export const getSetUserWellnessAccessMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | NotFoundResponse | WellnessError>,
+export const getSetUserWellnessAccessMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | NotFoundResponse | WellnessError | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setUserWellnessAccess>>, TError,{id: string;data: BodyType<WellnessAccessBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof setUserWellnessAccess>>, TError,{id: string;data: BodyType<WellnessAccessBody>}, TContext> => {
 
@@ -8770,12 +8770,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type SetUserWellnessAccessMutationResult = NonNullable<Awaited<ReturnType<typeof setUserWellnessAccess>>>
     export type SetUserWellnessAccessMutationBody = BodyType<WellnessAccessBody>
-    export type SetUserWellnessAccessMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | NotFoundResponse | WellnessError>
+    export type SetUserWellnessAccessMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | NotFoundResponse | WellnessError | void>
 
     /**
  * @summary Grant or remove wellness access for an admin account (superadmin)
  */
-export const useSetUserWellnessAccess = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | NotFoundResponse | WellnessError>,
+export const useSetUserWellnessAccess = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | NotFoundResponse | WellnessError | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setUserWellnessAccess>>, TError,{id: string;data: BodyType<WellnessAccessBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof setUserWellnessAccess>>,

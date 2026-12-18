@@ -318,6 +318,8 @@ async function main() {
       licenseNumber: d.license,
       isOnShift: d.available,
       isAvailable: d.available,
+      // As startDriverShift / endDriverShift: kept while on shift, cleared off it.
+      shiftStartedAt: d.available ? (existingProfile?.shiftStartedAt ?? new Date()) : null,
       currentLat: coord.lat,
       currentLon: coord.lon,
       lastLocationAt: new Date(),

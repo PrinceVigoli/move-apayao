@@ -91,7 +91,13 @@ async function withApi<T>(fn: (call: Call) => Promise<T>): Promise<T> {
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     });
     const text = await res.text();
-    return { status: res.status, json: text ? JSON.parse(text) : null, headers: res.headers };
+    let json: any = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      json = text; // e.g. the rate limiter's plain-text 429
+    }
+    return { status: res.status, json, headers: res.headers };
   };
   try {
     return await fn(call);
@@ -445,6 +451,165 @@ test("account deletion deletes all wellness data (rule 23)", { skip }, async () 
     for (const table of ["wellness_summaries", "wellness_pairings", "wellness_devices", "wellness_consents"]) {
       assert.equal(await t.count(table, driver.id), 0, table);
     }
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("a window that began before the shift is not stored or listed; one starting at the shift start is (gap 1)", { skip }, async () => {
+  const t = await setup();
+  try {
+    await t.cleanup();
+    const superadmin = await t.createUser("superadmin", "Super");
+    const driver = await t.createDriver("Straddle Driver");
+    await withApi(async (call) => {
+      await call("PUT", "/admin/settings/wellness", { token: superadmin.token, body: { enabled: true } });
+      const device = { authorization: `Device ${await pairedDriver(call, driver, t)}` };
+      // The shift started 2 minutes ago, on a whole millisecond so JS dates compare exactly.
+      const { rows: [shift] } = await t.db.execute<{ at: string }>(t.sql`
+        update driver_profiles set shift_started_at = date_trunc('milliseconds', now()) - interval '2 minutes' where user_id = ${driver.id}
+        returning to_char(shift_started_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as at`);
+      const shiftStart = Date.parse(shift!.at);
+      const window = (startOffsetMs: number, endOffsetMs: number) => ({
+        ...summaryBody(),
+        windowStart: new Date(shiftStart + startOffsetMs).toISOString(),
+        windowEnd: new Date(shiftStart + endOffsetMs).toISOString(),
+      });
+
+      // Ends inside the shift but holds a minute of pre-shift heart rate: "offline".
+      const straddling = await call("POST", "/wellness/summaries", { body: window(-60_000, 60_000), headers: device });
+      assert.deepEqual([straddling.status, straddling.json], [202, { stored: false, reason: "offline" }]);
+      assert.equal((await call("POST", "/wellness/summaries", { body: window(-1, 60_000), headers: device })).json.reason, "offline", "1 ms early");
+      assert.equal(await t.count("wellness_summaries", driver.id), 0);
+      // Starting exactly at the shift start is stored.
+      const atStart = await call("POST", "/wellness/summaries", { body: window(0, 90_000), headers: device });
+      assert.deepEqual([atStart.status, atStart.json], [201, { stored: true }]);
+
+      // A straddling row already in the table (stored under the old rule) is left out of "this shift".
+      await t.db.execute(t.sql`
+        insert into wellness_summaries (driver_id, window_start, window_end, avg_bpm, min_bpm, max_bpm, sample_count)
+        values (${driver.id}, ${new Date(shiftStart - 4 * 60_000).toISOString()}::timestamptz, ${new Date(shiftStart + 30_000).toISOString()}::timestamptz, 80, 70, 90, 10)`);
+      const list = await call("GET", "/admin/wellness/drivers", { token: superadmin.token });
+      const row = list.json.drivers.find((d: { driverId: string }) => d.driverId === driver.id);
+      assert.ok(row, "listed");
+      assert.deepEqual(
+        row.shiftSummaries.map((s: { windowStart: string }) => s.windowStart),
+        [new Date(shiftStart).toISOString()],
+      );
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("removing a stale wellness grant works on any account, granting stays admins-only; both superadmin writes are rate-limited (gaps 2, 23)", { skip }, async () => {
+  const t = await setup();
+  try {
+    await t.cleanup();
+    const superadmin = await t.createUser("superadmin", "Super");
+    const developer = await t.createUser("developer", "Demoted Admin");
+    const driver = await t.createDriver("Stale Grant");
+    // Grants left over from before these accounts stopped being admins.
+    await t.db.execute(t.sql`update users set can_view_wellness = true where id in (${developer.id}, ${driver.id})`);
+    const column = async (id: string) => {
+      const { rows: [row] } = await t.db.execute<{ can_view_wellness: boolean }>(t.sql`select can_view_wellness from users where id = ${id}`);
+      return row!.can_view_wellness;
+    };
+    await withApi(async (call) => {
+      const path = (id: string) => `/admin/users/${id}/wellness-access`;
+      const grant = await call("PATCH", path(developer.id), { token: superadmin.token, body: { canViewWellness: true } });
+      assert.deepEqual([grant.status, grant.json.code], [409, "WELLNESS_ACCESS_ADMINS_ONLY"]);
+      for (const target of [developer, driver]) {
+        const removed = await call("PATCH", path(target.id), { token: superadmin.token, body: { canViewWellness: false } });
+        assert.deepEqual([removed.status, removed.json.user.canViewWellness], [200, false]);
+        assert.equal(await column(target.id), false);
+      }
+      assert.equal(await t.audits("user.wellness_access_changed", superadmin.id), 2, "each removal audited");
+      assert.equal((await call("PATCH", path(developer.id), { token: superadmin.token, body: { canViewWellness: false } })).status, 200);
+      assert.equal(await t.audits("user.wellness_access_changed", superadmin.id), 2, "no change, no audit row");
+
+      // Gap 2: sensitiveActionLimiter, 10 a minute per superadmin, shared by the two writes.
+      // Four were used above (the 409 counts too); six more pass, the eleventh is refused.
+      for (let i = 0; i < 6; i++) {
+        assert.equal((await call("PUT", "/admin/settings/wellness", { token: superadmin.token, body: { enabled: i % 2 === 0 } })).status, 200, `call ${i + 5}`);
+      }
+      assert.equal((await call("PATCH", path(developer.id), { token: superadmin.token, body: { canViewWellness: false } })).status, 429);
+      assert.equal((await call("PUT", "/admin/settings/wellness", { token: superadmin.token, body: { enabled: true } })).status, 429);
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("pairing expiry, withdrawal before the token is collected, and list audits record whose data was shown (gap 22)", { skip }, async () => {
+  const t = await setup();
+  try {
+    await t.cleanup();
+    const superadmin = await t.createUser("superadmin", "Super");
+    const driver = await t.createDriver("Expiry Driver");
+    const lastListAudit = async () => {
+      const { rows: [row] } = await t.db.execute<{ metadata: { driverIds: string[]; count: number } }>(t.sql`
+        select metadata from audit_logs where actor_user_id = ${superadmin.id} and action = 'wellness.viewed_list'
+        order by id desc limit 1`);
+      return row!.metadata;
+    };
+    const activeDevices = async () => {
+      const { rows: [row] } = await t.db.execute<{ n: number }>(
+        t.sql`select count(*)::int as n from wellness_devices where driver_id = ${driver.id} and revoked_at is null`,
+      );
+      return row!.n;
+    };
+    const ids = (list: Result) => list.json.drivers.map((d: { driverId: string }) => d.driverId).sort();
+    await withApi(async (call) => {
+      await call("PUT", "/admin/settings/wellness", { token: superadmin.token, body: { enabled: true } });
+
+      // The list audit records exactly the driver ids shown, even when none of ours are.
+      const before = await call("GET", "/admin/wellness/drivers", { token: superadmin.token });
+      assert.equal(before.status, 200);
+      assert.ok(!ids(before).includes(driver.id));
+      assert.deepEqual(await lastListAudit(), { driverIds: ids(before), count: ids(before).length });
+
+      const consent = { token: driver.token, body: { consentVersion: "2026-12-15" }, headers: EJEEP };
+      assert.equal((await call("POST", "/drivers/me/wellness/consent", consent)).status, 200);
+
+      // Expired: the code no longer links and the watch is told to start again.
+      const expired = await call("POST", "/wellness/pairings");
+      await t.db.execute(t.sql`update wellness_pairings set expires_at = now() - interval '1 second' where id = ${expired.json.pairingId}`);
+      const late = await call("POST", "/drivers/me/wellness/link", { token: driver.token, body: { code: expired.json.code }, headers: EJEEP });
+      assert.deepEqual([late.status, late.json.code], [404, "PAIRING_CODE_INVALID"]);
+      const expiredPoll = await call("GET", `/wellness/pairings/${expired.json.pairingId}`, { headers: { "x-poll-secret": expired.json.pollSecret } });
+      assert.deepEqual([expiredPoll.status, expiredPoll.json], [200, { status: "expired" }]);
+      const { rows: [unclaimed] } = await t.db.execute<{ driver_id: string | null }>(
+        t.sql`select driver_id from wellness_pairings where id = ${expired.json.pairingId}`,
+      );
+      assert.equal(unclaimed!.driver_id, null, "an expired code is never claimed");
+
+      // Linked, then withdrawn before the watch collected its token: the pairing is gone, no token.
+      const withdrawn = await call("POST", "/wellness/pairings");
+      const linked = await call("POST", "/drivers/me/wellness/link", { token: driver.token, body: { code: withdrawn.json.code }, headers: EJEEP });
+      assert.deepEqual([linked.status, linked.json.pairingPending], [200, true]);
+      assert.equal((await call("DELETE", "/drivers/me/wellness", { token: driver.token, headers: EJEEP })).status, 200);
+      const afterWithdraw = await call("GET", `/wellness/pairings/${withdrawn.json.pairingId}`, { headers: { "x-poll-secret": withdrawn.json.pollSecret } });
+      assert.equal(afterWithdraw.status, 404);
+      assert.equal(afterWithdraw.json.deviceToken, undefined);
+      assert.equal(await activeDevices(), 0);
+
+      // Linked, then the consent stops being current before collection: no token either.
+      assert.equal((await call("POST", "/drivers/me/wellness/consent", consent)).status, 200);
+      const outdated = await call("POST", "/wellness/pairings");
+      assert.equal((await call("POST", "/drivers/me/wellness/link", { token: driver.token, body: { code: outdated.json.code }, headers: EJEEP })).status, 200);
+      await t.db.execute(t.sql`update wellness_consents set consent_version = '2026-01-01' where driver_id = ${driver.id}`);
+      const outdatedPoll = await call("GET", `/wellness/pairings/${outdated.json.pairingId}`, { headers: { "x-poll-secret": outdated.json.pollSecret } });
+      assert.deepEqual(outdatedPoll.json, { status: "linked_elsewhere_or_used" });
+      assert.equal(await activeDevices(), 0);
+      await t.db.execute(t.sql`update wellness_consents set consent_version = '2026-12-15' where driver_id = ${driver.id}`);
+
+      // Online and paired: the next list audit names this driver among those shown.
+      await pairedDriver(call, driver, t);
+      const after = await call("GET", "/admin/wellness/drivers", { token: superadmin.token });
+      assert.ok(ids(after).includes(driver.id));
+      assert.deepEqual(await lastListAudit(), { driverIds: ids(after), count: ids(after).length });
+    });
   } finally {
     await t.cleanup();
   }

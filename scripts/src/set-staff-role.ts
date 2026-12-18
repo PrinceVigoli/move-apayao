@@ -25,28 +25,50 @@ async function main() {
     throw new Error("Use --role=admin, --role=superadmin, or --role=developer");
   }
 
-  const [{ eq }, { db, refreshTokensTable, usersTable }] = await Promise.all([
+  const [{ eq }, { auditLogsTable, db, refreshTokensTable, usersTable }] = await Promise.all([
     import("drizzle-orm"),
     import("@workspace/db"),
   ]);
 
   const result = await db.transaction(async (trx) => {
-    const [existing] = await trx.select().from(usersTable).where(eq(usersTable.email, email));
+    // Locked, so a wellness grant can't land between this read and the role change.
+    const [existing] = await trx.select().from(usersTable).where(eq(usersTable.email, email)).for("update");
     if (!existing) return null;
     if (!existing.isActive) throw new Error("The target account is inactive");
+    // Part 13: a wellness grant is for admin and superadmin accounts only. A
+    // role without it loses the grant now, so a later promotion back needs a
+    // fresh, audited grant instead of silently reviving the old one.
+    const clearWellness = role !== "admin" && role !== "superadmin" && existing.canViewWellness;
     const [updated] = await trx
       .update(usersTable)
-      .set({ role: role!, updatedAt: new Date() })
+      .set({ role: role!, ...(clearWellness ? { canViewWellness: false } : {}), updatedAt: new Date() })
       .where(eq(usersTable.id, existing.id))
       .returning({ email: usersTable.email, role: usersTable.role });
+    if (clearWellness) {
+      // No signed-in actor here: the account itself, with the script named, as configure-fixed-loop does.
+      await trx.insert(auditLogsTable).values({
+        actorUserId: existing.id,
+        targetUserId: existing.id,
+        action: "user.wellness_access_changed",
+        metadata: {
+          canViewWellness: false,
+          previous: true,
+          reason: "role_changed",
+          from: existing.role,
+          to: role,
+          provisioningScript: "set-staff-role",
+        },
+      });
+    }
     await trx.delete(refreshTokensTable).where(eq(refreshTokensTable.userId, existing.id));
-    return { previousRole: existing.role, updated: updated! };
+    return { previousRole: existing.role, updated: updated!, clearedWellness: clearWellness };
   });
 
   if (!result) throw new Error(`No account exists for ${email}`);
   console.log(
     `Role changed for ${result.updated.email}: ${result.previousRole} -> ${result.updated.role}. Existing sessions were revoked.`,
   );
+  if (result.clearedWellness) console.log("Wellness access was cleared (audited user.wellness_access_changed).");
 }
 
 main()
