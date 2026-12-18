@@ -50,7 +50,8 @@ class WellnessServiceDelegate extends System.ServiceDelegate {
 
     // 201 stored -> back to the 5-minute interval if backed off.
     // 202 not stored (disabled, no_consent, not_eligible, offline, implausible, duplicate):
-    //     "offline" -> back off to 15 minutes; otherwise nothing to do.
+    //     an idle reason (offline, disabled, no_consent, not_eligible; WellnessApi.isIdleReason)
+    //     -> back off to 15 minutes; implausible / duplicate -> nothing to do.
     // 401 -> the link is gone: clear the token and stop the temporal event; the watch shows
     //     "Not linked" and pairs again when the driver opens the app.
     // Anything else (403, 429, 5xx, negative BLE codes): drop this summary, keep the token.
@@ -69,7 +70,7 @@ class WellnessServiceDelegate extends System.ServiceDelegate {
             result = "stored";
         } else if (responseCode == 202) {
             var reason = (data instanceof Dictionary) ? data["reason"] : null;
-            if (WellnessApi.REASON_OFFLINE.equals(reason)
+            if (WellnessApi.isIdleReason(reason)
                     && WellnessApi.wantedInterval() != WellnessApi.BACKOFF_INTERVAL_SEC) {
                 WellnessApi.applyInterval(WellnessApi.BACKOFF_INTERVAL_SEC);
             }

@@ -102,7 +102,7 @@ class WellnessController {
     }
 
     // The temporal event runs only while the watch is linked and a server is set, at the wanted
-    // interval (5 min, or 15 min after a 202 "offline"). Runs at every foreground start-up, so it
+    // interval (5 min, or 15 min after a 202 idle reason). Runs at every foreground start-up, so it
     // also cleans up after a background 401 and applies a back-off the background could not.
     function syncTemporalEvent() as Void {
         var wanted = WellnessApi.baseUrl() != null && WellnessApi.getToken() != null;

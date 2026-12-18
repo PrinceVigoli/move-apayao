@@ -174,12 +174,21 @@ Content-Type: application/json
   the driver has consented, and the driver is **online (on shift)** in the driver app;
   otherwise it answers 202 "not stored" and the watch carries on. Kept summaries are
   deleted after 30 days.
-- **Off-shift back-off:** when the server answers 202 with reason `offline` (driver not on
-  shift), the watch re-registers its background event at **15 minutes**, and goes back to
-  5 minutes after the next summary the server stores (201). The background tries to
-  re-register itself; the app also re-applies the stored interval every time it is opened.
-  So while off shift a summary still leaves the watch every 15 minutes and is discarded by
-  the server; unlink the watch to stop it completely.
+- **Idle back-off:** when the server answers 202 with one of these reasons, the watch
+  re-registers its background event at **15 minutes**:
+  - `disabled`: a superadmin switched wellness monitoring off;
+  - `no_consent`: the driver's consent is missing or out of date (e.g. after a new consent
+    version);
+  - `not_eligible`: the driver is not an e-jeep driver;
+  - `offline`: the driver is not on shift.
+
+  It goes back to 5 minutes after the next summary the server stores (201), so sharing
+  resumes within about 15 minutes of the switch going back on, the driver agreeing again or
+  going online. `implausible` and `duplicate` concern a single summary and keep the
+  5-minute interval. The background tries to re-register itself; the app also re-applies
+  the stored interval every time it is opened. So while idle a summary still leaves the
+  watch every 15 minutes and is discarded by the server; unlink the watch to stop it
+  completely.
 - The screen's "Last sent" time is the last summary the server actually stored.
 
 During pairing the watch also sends `POST <ApiBaseUrl>/wellness/pairings` (empty JSON body)
@@ -195,7 +204,11 @@ All endpoint paths are in `source/WellnessApi.mc`.
   Forerunner 55 outside an activity, and how many (it may record less often than once a minute).
 - The background service can write to `Application.Storage` (API 3.2+) on the watch's firmware.
 - The temporal event keeps firing with the app closed, and battery use over a full shift.
-- `Background.registerForTemporalEvent` (15-minute back-off and return to 5 minutes) and
+- `Background.registerForTemporalEvent` (15-minute idle back-off and return to 5 minutes) and
   `Background.deleteTemporalEvent` (after a 401) work when called from the background
   process. If not, the foreground start-up sync applies both the next time the app opens.
+- Idle back-off: with the watch linked and the driver online, have a superadmin switch
+  wellness monitoring off. Requests from the watch (server log) should go from every 5 to
+  every 15 minutes. Switch it back on: after the next stored summary (201) they return to
+  every 5 minutes.
 - The two-line hints fit the round 208x208 screen.
