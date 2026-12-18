@@ -180,3 +180,16 @@
 - [ ] **Step 1:** Add a short subsection: how statistics are made (nightly, before the 30-day deletion, 3 drivers × 30 minutes per day-cell), how to check on a disposable database (seed three drivers' summaries two days back, delete the `sweeper_runs` row `wellness-retention`, restart the API, check `wellness_stats_monthly` and `wellness_stats_days`), that the report hides the current month, and that existing drivers must agree to the new consent before their data counts.
 - [ ] **Step 2: Full verification:** `pnpm run typecheck`; `pnpm run test`; database tests: start a throwaway `postgis/postgis:16-3.5` container on port 55432, `pnpm --filter @workspace/db run migrate`, then `cd artifacts/api-server && TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/move_dbtest npx tsx --test "src/**/*.db.test.ts"` — all PASS; remove the container.
 - [ ] **Step 3: Commit** `docs(wellness): validation notes for anonymous statistics`.
+
+---
+
+## Changes made during the build (rulings from the final review)
+
+These supersede the task text above where they differ; code and tests follow them.
+
+- **Rows with no working-day hour count in neither grouping** (Task 2's interface said they feed the time-of-day bands). Both groupings now start from the same rows, so subtracting one grouping's totals from the other cannot isolate a small group.
+- **`wellness_stats_monthly` has no `updated_at`** (dropped by migration `0030_wellness_stats_drop_updated_at`): it dated each month's last kept day.
+- **A month is shown only once it can no longer change:** besides the 3-day lag, every day from max(month start, today − 28) to the month's last day must be marked in `wellness_stats_days`. Held-back months are named in the notes.
+- **Each driver's 30 minutes is the union of their windows,** not the plain sum, so overlapping duplicate windows cannot push a driver over the floor.
+- **Hours covered are shown in whole hours.**
+- **Statistics DB tests share an advisory lock** (`src/lib/fixtures/wellness-stats-lock.ts`) because the identifier-free tables and the retention job state are global.

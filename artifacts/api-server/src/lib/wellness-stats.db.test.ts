@@ -334,8 +334,9 @@ statsTest("the report holds a finished month back until the nightly step can no 
     shown.rows.map((row) => [row.month, row.dimension, row.cell, row.keptDays, row.windowCount]),
     [["2020-01", "time_of_day", "morning", 3, 10]],
   );
-  // Days older than the catch-up window can never be processed again: an
-  // unmarked one does not hold its month back.
-  await t.db.execute(t.sql`delete from wellness_stats_days where manila_date < date '2020-01-13'`);
-  assert.deepEqual((await loadWellnessStatsReport(range, now)).months, ["2020-01"]);
+  // Days older than the catch-up window can never be processed again:
+  // 2020-01-01..12 were never marked, and the month is still shown above.
+  // An unmarked day inside the window does hold it back again.
+  await t.db.execute(t.sql`delete from wellness_stats_days where manila_date = date '2020-01-20'`);
+  assert.deepEqual((await loadWellnessStatsReport(range, now)).unprocessed, ["2020-01"]);
 });
