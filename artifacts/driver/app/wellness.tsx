@@ -14,9 +14,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  getGetMyWellnessLeftoverQueryKey,
   getGetMyWellnessQueryKey,
   getGetProfileQueryKey,
   useGetMyWellness,
+  useGetMyWellnessLeftover,
   useGiveWellnessConsent,
   useLinkWellnessWatch,
   useWithdrawWellness,
@@ -33,6 +35,9 @@ import { isWrongAppError } from "@/lib/wrong-app";
 import {
   PAIRING_CODE_LENGTH,
   PAIRING_EXPIRED_MESSAGE,
+  TRIKE_WELLNESS_CONFIRM,
+  TRIKE_WELLNESS_INTRO,
+  TRIKE_WELLNESS_NO_DATA,
   WELLNESS_CONSENT_NOTE,
   WELLNESS_DELETED_ITEMS,
   formatPairingCode,
@@ -42,6 +47,7 @@ import {
   pairingCodeA11yLabel,
   pairingCodeProblem,
   pairingOutcome,
+  trikeWellnessScreenState,
   wellnessErrorView,
   wellnessOffMessage,
   wellnessHourRows,
@@ -51,7 +57,9 @@ import {
 } from "@/lib/wellness-view";
 
 /**
- * Profile → Driver wellness (Part 13, Task 31). E-Jeep Driver app only.
+ * Profile → Driver wellness (Part 13, Task 31). The E-Jeep Driver app has
+ * the full screen below; the Trike app only deletes data left from e-jeep
+ * driving (TrikeWellnessBody).
  *
  * States: consent note → link the watch with its code → waiting for the
  * watch → sharing (last 24 h), and "Turn off and delete my wellness data"
@@ -87,13 +95,173 @@ export default function WellnessScreen() {
       {APP_VARIANT === "ejeep" ? (
         <WellnessBody bottomInset={insets.bottom} />
       ) : (
-        <View style={styles.body}>
-          <Text style={[styles.p, { color: colors.mutedForeground }]}>
-            Driver wellness is for e-jeep drivers in MOVE E-Jeep Driver.
-          </Text>
-        </View>
+        <TrikeWellnessBody bottomInset={insets.bottom} />
       )}
     </View>
+  );
+}
+
+/**
+ * Trike build: delete only, for a driver moved from e-jeep who still has
+ * wellness data (owner decision: delete in the app, not on reclass). Reads
+ * the yes/no leftover check (this session, never persisted) and sends the
+ * same DELETE as "Turn off and delete". One request at a time (rule 7).
+ */
+function TrikeWellnessBody({ bottomInset }: { bottomInset: number }) {
+  const colors = useColors();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { isAuthenticated } = useAuth();
+  const leftoverKey = getGetMyWellnessLeftoverQueryKey();
+
+  const query = useGetMyWellnessLeftover({
+    query: { queryKey: leftoverKey, enabled: isAuthenticated, retry: (count) => count < 2 },
+  });
+  const leftover = useSessionData(query, isAuthenticated);
+
+  // At the hook level (as M3 above), so the Profile row follows even if
+  // this screen closes before the answer arrives.
+  const withdraw = useWithdrawWellness({
+    mutation: {
+      onSuccess: () => {
+        queryClient.setQueryData(leftoverKey, { hasData: false });
+      },
+      onSettled: () => queryClient.invalidateQueries({ queryKey: leftoverKey }),
+    },
+  });
+
+  const [deleted, setDeleted] = useState(false);
+  const confirmOpen = useRef(false);
+  const inFlight = useRef(false);
+
+  const runDelete = () => {
+    if (inFlight.current || withdraw.isPending) return;
+    inFlight.current = true;
+    withdraw.mutate(undefined, {
+      onSuccess: () => setDeleted(true),
+      onError: (e) => {
+        const view = wellnessErrorView(e, "delete");
+        Alert.alert(view.title, view.message);
+      },
+      onSettled: () => {
+        inFlight.current = false;
+      },
+    });
+  };
+
+  const confirmDelete = () => {
+    if (withdraw.isPending || inFlight.current || confirmOpen.current) return;
+    confirmOpen.current = true;
+    Alert.alert(
+      TRIKE_WELLNESS_CONFIRM.title,
+      TRIKE_WELLNESS_CONFIRM.message,
+      [
+        {
+          text: TRIKE_WELLNESS_CONFIRM.cancel,
+          style: "cancel",
+          onPress: () => {
+            confirmOpen.current = false;
+          },
+        },
+        {
+          text: TRIKE_WELLNESS_CONFIRM.confirm,
+          style: "destructive",
+          onPress: () => {
+            confirmOpen.current = false;
+            runDelete();
+          },
+        },
+      ],
+      {
+        cancelable: true,
+        onDismiss: () => {
+          confirmOpen.current = false;
+        },
+      },
+    );
+  };
+
+  const state = trikeWellnessScreenState({ leftover, loadFailed: query.isError, deleted });
+  const deletedList = WELLNESS_DELETED_ITEMS.map((item) => (
+    <Text key={item} style={[styles.bullet, { color: colors.foreground }]}>
+      {"•"} {item}
+    </Text>
+  ));
+
+  let content: React.ReactNode;
+  switch (state.kind) {
+    case "loading":
+      content = (
+        <View accessibilityLabel="Loading driver wellness" accessible>
+          <Skeleton style={{ height: 140 }} />
+        </View>
+      );
+      break;
+    case "error": {
+      const view = wellnessErrorView(query.error, "load");
+      content = (
+        <Card style={styles.card}>
+          <Text style={[styles.h2, { color: colors.foreground }]} accessibilityRole="header">
+            {view.title}
+          </Text>
+          <Text style={[styles.p, { color: colors.mutedForeground }]}>{view.message}</Text>
+          <Button title="Try again" variant="outline" onPress={() => void query.refetch()} loading={query.isFetching} />
+        </Card>
+      );
+      break;
+    }
+    case "none":
+      content = (
+        <Card style={styles.card}>
+          <Text style={[styles.p, { color: colors.foreground }]}>{TRIKE_WELLNESS_NO_DATA}</Text>
+        </Card>
+      );
+      break;
+    case "delete":
+      content = (
+        <>
+          <Card style={styles.card}>
+            <Text style={[styles.p, { color: colors.foreground }]}>{TRIKE_WELLNESS_INTRO}</Text>
+            <Text style={[styles.p, { color: colors.mutedForeground }]}>This deletes:</Text>
+            {deletedList}
+          </Card>
+          <View style={styles.deleteBlock}>
+            <Button
+              title="Delete my wellness data"
+              variant="destructive"
+              onPress={confirmDelete}
+              loading={withdraw.isPending}
+              accessibilityHint="Asks you to confirm, then deletes your wellness data"
+              wrap
+            />
+          </View>
+        </>
+      );
+      break;
+    case "deleted":
+      content = (
+        <Card style={styles.card}>
+          <View style={styles.iconLine}>
+            <Feather name="check-circle" size={20} color={colors.primaryStrong} />
+            <Text
+              style={[styles.h2, { color: colors.foreground }]}
+              accessibilityRole="header"
+              accessibilityLiveRegion="polite"
+            >
+              Deleted
+            </Text>
+          </View>
+          <Text style={[styles.p, { color: colors.mutedForeground }]}>We deleted:</Text>
+          {deletedList}
+          <Text style={[styles.p, { color: colors.mutedForeground }]}>You can remove MOVE Wellness from your watch.</Text>
+          <Button title="Done" onPress={() => router.back()} wrap />
+        </Card>
+      );
+      break;
+  }
+
+  return (
+    <ScrollView contentContainerStyle={[styles.body, { paddingBottom: bottomInset + 40 }]}>{content}</ScrollView>
   );
 }
 

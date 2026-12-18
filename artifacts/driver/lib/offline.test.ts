@@ -137,6 +137,7 @@ describe("shouldPersistQuery", () => {
   it("never persists driver wellness data (Part 13, Task 31)", () => {
     for (const key of [
       ["/api/drivers/me/wellness"],
+      ["/api/drivers/me/wellness/leftover"], // the Trike app's yes/no check
       ["/api/drivers/me/wellness/consent"],
       ["/api/drivers/me/wellness/link"],
       ["/api/wellness/pairings"],

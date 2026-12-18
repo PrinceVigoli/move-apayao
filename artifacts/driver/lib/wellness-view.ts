@@ -1,7 +1,8 @@
 /**
  * Pure rules for the E-Jeep Driver "Driver wellness" screen (Part 13,
  * Task 31): which state to show, the consent note, pairing-code input and
- * formatting, error copy and the last-24-hours list. Kept free of React
+ * formatting, error copy and the last-24-hours list; and the Trike build's
+ * delete-only row and screen for data left from e-jeep driving. Kept free of React
  * Native imports so it can be unit tested with node:test.
  *
  * Monitoring only: nothing here (or on the screen) judges the numbers. No
@@ -234,7 +235,8 @@ export function pairingCodeA11yLabel(code: string): string {
 
 // --- Errors -----------------------------------------------------------------------
 
-export type WellnessAction = "consent" | "link" | "withdraw" | "load";
+/** "delete": the Trike build's "Delete my wellness data" (the same DELETE as "withdraw"). */
+export type WellnessAction = "consent" | "link" | "withdraw" | "delete" | "load";
 
 export interface WellnessErrorView {
   title: string;
@@ -270,6 +272,7 @@ const TRY_AGAIN: Record<WellnessAction, string> = {
   consent: "Could not turn on sharing",
   link: "Could not link your watch",
   withdraw: "Could not turn off sharing",
+  delete: "Could not delete your wellness data",
   load: "Could not load driver wellness",
 };
 
@@ -323,6 +326,71 @@ export const WELLNESS_DELETED_ITEMS: readonly string[] = [
   "Any watch code you had entered",
   "Your agreement to share",
 ];
+
+// --- Trike build: data left from e-jeep driving ---------------------------------------
+
+/**
+ * A driver moved from e-jeep to trike keeps their wellness data until they
+ * delete it (owner decision: delete in the app, not on reclass). The Trike
+ * build reads only the yes/no GET /drivers/me/wellness/leftover, fetched
+ * each app session and never saved to disk (lib/query-persist-rules.ts), and
+ * offers the same DELETE /drivers/me/wellness as "Turn off and delete".
+ */
+export interface WellnessLeftoverLike {
+  hasData: boolean;
+}
+
+/** The Trike Profile row's status text. */
+export const TRIKE_WELLNESS_ROW_STATUS = "Data from e-jeep driving — tap to delete";
+
+/** The Trike screen's one line above the list of what is deleted. */
+export const TRIKE_WELLNESS_INTRO =
+  "Wellness sharing is only for MOVE E-Jeep Driver. You can delete the wellness data from your earlier e-jeep driving here.";
+
+export const TRIKE_WELLNESS_NO_DATA = "You have no wellness data stored.";
+
+export const TRIKE_WELLNESS_CONFIRM = {
+  title: "Delete my wellness data?",
+  message:
+    "Your heart-rate summaries are deleted, your watch is disconnected and your agreement is withdrawn. This can't be undone.",
+  cancel: "Keep it",
+  confirm: "Delete",
+} as const;
+
+/**
+ * The Trike build's Profile row: only when this session's leftover check
+ * says there is data. Hidden before it answers, when it fails and when it
+ * says no. The E-Jeep build keeps its own row (showWellnessProfileRow).
+ */
+export function showTrikeWellnessRow(input: { appVariant: string; leftover: WellnessLeftoverLike | undefined }): boolean {
+  return input.appVariant === "trike" && input.leftover?.hasData === true;
+}
+
+export type TrikeWellnessScreenState =
+  | { kind: "loading" }
+  /** The first check failed: the error and "Try again". */
+  | { kind: "error" }
+  /** Nothing stored: say so, no button. */
+  | { kind: "none" }
+  /** Data stored: the line, the list and "Delete my wellness data". */
+  | { kind: "delete" }
+  /** Deleted this session: the confirmation. */
+  | { kind: "deleted" };
+
+/**
+ * Which state the Trike screen shows. `leftover` is this session's answer
+ * (kept through a later failed refetch); `deleted` wins once the delete
+ * succeeded, so the confirmation stays while the check refetches.
+ */
+export function trikeWellnessScreenState(input: {
+  leftover: WellnessLeftoverLike | undefined;
+  loadFailed: boolean;
+  deleted: boolean;
+}): TrikeWellnessScreenState {
+  if (input.deleted) return { kind: "deleted" };
+  if (!input.leftover) return input.loadFailed ? { kind: "error" } : { kind: "loading" };
+  return input.leftover.hasData ? { kind: "delete" } : { kind: "none" };
+}
 
 // --- Last 24 hours ----------------------------------------------------------------
 

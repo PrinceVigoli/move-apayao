@@ -52,7 +52,8 @@ const DENIED_PATHS: RegExp[] = [
   /\/walk-ups?(-trips?)?(\/|$)/, // includes /api/drivers/walk-up-trips/current
   /^\/api\/drivers\/terminals$/, // its insideRadius gates Join
   /\/offers?(\/|$)/,
-  // Part 13 wellness (health data, Task 31): never on disk under any path.
+  // Part 13 wellness (health data, Task 31): never on disk under any path,
+  // including the Trike build's yes/no /drivers/me/wellness/leftover.
   // The /drivers/me rule already covers it; this keeps it out even if a
   // later carve-out or allowlist entry would match.
   /\/wellness(\/|$)/,

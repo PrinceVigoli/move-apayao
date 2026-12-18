@@ -470,6 +470,17 @@ Record the date, server (staging or local), watch firmware, phone model and OS,
 app build and the result of each step here when the run is done. Keep the
 feature switched off in production until every step passes.
 
+### Driver moved to trike (not yet run)
+
+A driver moved from e-jeep to trike keeps their wellness data until they
+delete it in the Trike app (no auto-delete on reclass). Give a test e-jeep
+driver consent and a summary (steps 2-4), set their
+`driver_profiles.service_class` to `'etrike'` and sign in to the Trike build.
+Pass: Profile shows "Driver wellness", "Data from e-jeep driving — tap to
+delete" (switch on or off). Open it -> "Delete my wellness data" -> "Delete".
+Pass: "Deleted"; the driver's `wellness_summaries` rows are gone; the Profile
+row is gone and `GET /api/drivers/me/wellness/leftover` says `hasData: false`.
+
 ### Anonymous statistics
 
 Added on December 18, 2026, **not yet validated end to end**. The design is in

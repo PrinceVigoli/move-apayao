@@ -10,6 +10,10 @@ import {
   WELLNESS_OFF_MESSAGE_NO_DATA,
   WELLNESS_PENDING_POLL_MS,
   WELLNESS_POLL_MAX_FAILURES,
+  TRIKE_WELLNESS_CONFIRM,
+  TRIKE_WELLNESS_INTRO,
+  TRIKE_WELLNESS_NO_DATA,
+  TRIKE_WELLNESS_ROW_STATUS,
   formatPairingCode,
   isCompletePairingCode,
   lastSummaryAgo,
@@ -17,7 +21,9 @@ import {
   pairingCodeA11yLabel,
   pairingCodeProblem,
   pairingOutcome,
+  showTrikeWellnessRow,
   showWellnessProfileRow,
+  trikeWellnessScreenState,
   wellnessErrorView,
   wellnessHourRows,
   wellnessOffMessage,
@@ -416,5 +422,50 @@ describe("lastSummaryAgo", () => {
     assert.equal(lastSummaryAgo([summary("2026-12-16T01:59:00Z", 80, 70, 90)], now), "Last summary 1 hour ago");
     // A receivedAt slightly ahead of the device clock reads "just now".
     assert.equal(lastSummaryAgo([summary("2026-12-16T03:01:00Z", 80, 70, 90)], now), "Last summary just now");
+  });
+});
+
+describe("Trike build: wellness data left from e-jeep driving", () => {
+  it("the Profile row shows only in the Trike build when this session's check says there is data", () => {
+    assert.equal(showTrikeWellnessRow({ appVariant: "trike", leftover: { hasData: true } }), true);
+    assert.equal(showTrikeWellnessRow({ appVariant: "trike", leftover: { hasData: false } }), false);
+    // Not answered yet, or the check failed: hidden.
+    assert.equal(showTrikeWellnessRow({ appVariant: "trike", leftover: undefined }), false);
+    // The E-Jeep build keeps its own row.
+    assert.equal(showTrikeWellnessRow({ appVariant: "ejeep", leftover: { hasData: true } }), false);
+    assert.equal(TRIKE_WELLNESS_ROW_STATUS, "Data from e-jeep driving — tap to delete");
+  });
+
+  it("screen state: loading, error, none, delete, then deleted", () => {
+    assert.deepEqual(trikeWellnessScreenState({ leftover: undefined, loadFailed: false, deleted: false }), { kind: "loading" });
+    assert.deepEqual(trikeWellnessScreenState({ leftover: undefined, loadFailed: true, deleted: false }), { kind: "error" });
+    assert.deepEqual(trikeWellnessScreenState({ leftover: { hasData: false }, loadFailed: false, deleted: false }), { kind: "none" });
+    assert.deepEqual(trikeWellnessScreenState({ leftover: { hasData: true }, loadFailed: false, deleted: false }), { kind: "delete" });
+    // A later failed refetch keeps the answer already shown.
+    assert.deepEqual(trikeWellnessScreenState({ leftover: { hasData: true }, loadFailed: true, deleted: false }), { kind: "delete" });
+    // After a delete this session: the confirmation, even once the check says no.
+    for (const leftover of [undefined, { hasData: true }, { hasData: false }]) {
+      assert.deepEqual(trikeWellnessScreenState({ leftover, loadFailed: false, deleted: true }), { kind: "deleted" });
+    }
+  });
+
+  it("copy: e-jeep only, deletable here, can't be undone; no data line", () => {
+    assert.match(TRIKE_WELLNESS_INTRO, /only for MOVE E-Jeep Driver/);
+    assert.match(TRIKE_WELLNESS_INTRO, /delete/);
+    assert.equal(TRIKE_WELLNESS_NO_DATA, "You have no wellness data stored.");
+    assert.match(TRIKE_WELLNESS_CONFIRM.message, /This can't be undone\./);
+    assert.match(TRIKE_WELLNESS_CONFIRM.confirm, /Delete/);
+  });
+
+  it("a failed delete has its own title", () => {
+    const v = wellnessErrorView({ status: 500, data: { error: "x" } }, "delete");
+    assert.equal(v.title, "Could not delete your wellness data");
+    assert.equal(v.message, "Something went wrong. Please try again.");
+    setDeviceOffline(true);
+    try {
+      assert.match(wellnessErrorView(new TypeError("Network request failed"), "delete").message, /offline/);
+    } finally {
+      setDeviceOffline(false);
+    }
   });
 });
