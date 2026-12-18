@@ -265,9 +265,11 @@ picker and image manipulator remain linked for the requested profile-photo flow.
 ## Driver wellness (Part 13): rollout notes and end-to-end check
 
 Status on December 18, 2026: built, **not switched on anywhere** and **not
-validated end to end**. The wellness database tests have only been typechecked,
-and the watch app in `artifacts/wellness-watch` has never been compiled (no
-Connect IQ SDK on the development PC). The design is in
+validated end to end**. All server unit and database tests (including every
+wellness and statistics database test) pass on a disposable PostGIS database;
+the apps have not been run on a device with this feature, and the watch app in
+`artifacts/wellness-watch` has never been compiled (no Connect IQ SDK on the
+development PC). The design is in
 `docs/superpowers/specs/2026-12-14-driver-wellness-design.md`; the deploy order
 is in `docs/superpowers/2026-12-17-driver-app-split-rulings.md`.
 
@@ -283,6 +285,15 @@ It is monitoring only: nothing sends alerts or changes runs.
   migrations, HOSTING_GUIDE.md section 6). It inserts **no**
   `system_settings` row, and a missing `wellness_monitoring_enabled` row means
   off, so the feature ships off. `users.can_view_wellness` defaults to false.
+- Migrations `0028_wellness_workday_hour.sql` (working-day start and hour,
+  nullable, safe on existing rows), `0029_wellness_statistics.sql` (the two
+  anonymous statistics tables) and `0030_wellness_stats_drop_updated_at.sql`.
+  Apply them in order with the others; none of them switches anything on.
+- Dashboard Reports: "Wellness statistics (anonymous)", shown only to
+  superadmins and admins with wellness access (see "Anonymous statistics").
+- Trike Driver app: a driver moved off e-jeep who still has wellness data sees
+  Profile -> "Driver wellness" and can delete it (see "Driver moved to trike").
+  This needs a new Trike Driver build as well as the E-Jeep Driver build.
 - API routes in `artifacts/api-server/src/routes/wellness.ts`, all
   `Cache-Control: no-store`. A daily retention pass
   (`startWellnessRetentionSweeper`, started from
