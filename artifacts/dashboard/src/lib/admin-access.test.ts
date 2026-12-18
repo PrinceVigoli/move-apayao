@@ -21,9 +21,12 @@ import {
   returnPathAfterLogin,
   navPathsFor,
   normalisePath,
+  PROFILE_RECHECK_MIN_GAP_MS,
+  profileChanged,
   profileErrorEndsSession,
   roleLabel,
   shouldClearQueryCache,
+  shouldRecheckProfile,
 } from "./admin-access"
 
 test("a deep link survives sign-in; only same-dashboard paths are followed", () => {
@@ -324,6 +327,35 @@ test("query cache is cleared whenever the identity or scope changes", () => {
   assert.equal(shouldClearQueryCache(a, { ...a, role: "municipal_admin", municipality: "Luna" }), true, "demoted")
   const luna = { id: "u3", role: "municipal_admin", municipality: "Luna" }
   assert.equal(shouldClearQueryCache(luna, { ...luna, municipality: "Pudtol" }), true, "moved town")
+})
+
+test("the in-session profile re-check runs at most once a minute", () => {
+  assert.equal(PROFILE_RECHECK_MIN_GAP_MS, 60_000)
+  const t = 1_800_000_000_000
+  assert.equal(shouldRecheckProfile(0, t), true, "never read")
+  assert.equal(shouldRecheckProfile(t, t), false, "just read")
+  assert.equal(shouldRecheckProfile(t, t + 59_999), false, "one ms short")
+  assert.equal(shouldRecheckProfile(t, t + 60_000), true, "exactly a minute")
+  assert.equal(shouldRecheckProfile(t, t + 5_000, 5_000), true, "custom gap")
+  assert.equal(shouldRecheckProfile(t, t + 4_999, 5_000), false)
+})
+
+test("a re-read profile counts as changed only when something shown or gated on differs", () => {
+  const a = { id: "u1", email: "a@x.ph", fullName: "Ana", role: "admin", municipality: null, canViewWellness: false }
+  assert.equal(profileChanged(a, { ...a }), false, "same data, no update")
+  assert.equal(profileChanged(a, { ...a, municipality: undefined, canViewWellness: undefined }), false, "missing equals null/false")
+  assert.equal(profileChanged(a, { ...a, canViewWellness: true }), true, "granted")
+  assert.equal(profileChanged({ ...a, canViewWellness: true }, a), true, "revoked")
+  assert.equal(profileChanged(a, { ...a, role: "superadmin" }), true, "role")
+  assert.equal(profileChanged(a, { ...a, role: "municipal_admin", municipality: "Luna" }), true, "town")
+  assert.equal(profileChanged(a, { ...a, id: "u2" }), true, "account")
+  assert.equal(profileChanged(a, { ...a, fullName: "Ana Cruz" }), true, "name")
+  assert.equal(profileChanged(a, { ...a, fullName: undefined }), true, "name removed")
+  assert.equal(profileChanged({ ...a, fullName: null }, { ...a, fullName: undefined }), false)
+  assert.equal(profileChanged(a, { ...a, email: "ana@x.ph" }), true, "email")
+  assert.equal(profileChanged(null, undefined), false)
+  assert.equal(profileChanged(a, null), true)
+  assert.equal(profileChanged(null, a), true)
 })
 
 test("a 401 or 404 from the profile call ends the session; other errors don't", () => {

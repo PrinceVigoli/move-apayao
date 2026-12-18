@@ -278,6 +278,47 @@ export function shouldClearQueryCache(
 }
 
 /**
+ * The shortest gap between two in-session re-reads of `GET /auth/profile`.
+ * The dashboard re-reads the signed-in account when the tab comes back into
+ * view, so a wellness grant or revoke (or a role or town change) reaches the
+ * nav and the route guard without a reload; switching tabs back and forth
+ * must not spam the server.
+ */
+export const PROFILE_RECHECK_MIN_GAP_MS = 60_000
+
+/** Whether enough time has passed since the last profile read to read it again. */
+export function shouldRecheckProfile(
+  lastAt: number,
+  now: number,
+  minGapMs: number = PROFILE_RECHECK_MIN_GAP_MS,
+): boolean {
+  return now - lastAt >= minGapMs
+}
+
+/**
+ * Whether a re-read profile differs from the cached one in anything the
+ * dashboard shows or gates on. An unchanged profile is not re-stored, so the
+ * re-check does not re-render the whole app.
+ */
+export function profileChanged(
+  prev:
+    | { id: string; email?: string; fullName?: string | null; role: string; municipality?: string | null; canViewWellness?: boolean | null }
+    | null
+    | undefined,
+  next:
+    | { id: string; email?: string; fullName?: string | null; role: string; municipality?: string | null; canViewWellness?: boolean | null }
+    | null
+    | undefined,
+): boolean {
+  if (!prev || !next) return !prev !== !next
+  return (
+    shouldClearQueryCache(prev, next) ||
+    (prev.email ?? null) !== (next.email ?? null) ||
+    (prev.fullName ?? null) !== (next.fullName ?? null)
+  )
+}
+
+/**
  * Whether a failed `GET /auth/profile` means the session is gone (401, or 404
  * for a deleted account) rather than a transient or offline error.
  */

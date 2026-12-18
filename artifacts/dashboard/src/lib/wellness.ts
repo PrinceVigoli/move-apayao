@@ -375,7 +375,8 @@ export function accessConfirmCopy(next: boolean, name: string): ConfirmCopy {
         title: `Give ${who} wellness access?`,
         description:
           "They will be able to open Driver wellness and see drivers' heart rate summaries. " +
-          "Every view is written to the audit log.",
+          "Every view is written to the audit log. If their dashboard is already open, Driver wellness " +
+          "appears the next time they switch back to it (checked at most once a minute) or reload it.",
         confirm: "Give access",
       }
     : {
