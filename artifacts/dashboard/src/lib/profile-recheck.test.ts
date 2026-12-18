@@ -89,11 +89,15 @@ test("without a session nothing is requested", async () => {
   assert.deepEqual(r.calls, [])
 })
 
-test("a sign-out during the request is never undone", async () => {
+test("a session gone during the request signs this tab out and is never undone", async () => {
+  // A failed refresh clears the stored session before the 401 comes back, and
+  // a sign-out in another tab clears it too: either way this tab signs out
+  // rather than keep showing the dashboard, and the user is never re-applied.
   for (const fetched of [{ ...cachedUser, canViewWellness: true }, null, undefined]) {
     const r = recorder({ fetched, storedAfter: null })
-    assert.equal(await runProfileRecheck(r.steps), "stale")
-    assert.deepEqual(r.calls, ["fetch"], String(fetched))
+    assert.equal(await runProfileRecheck(r.steps), "signed-out")
+    assert.deepEqual(r.calls, ["fetch", "signOut"], String(fetched))
+    assert.deepEqual(r.applied, [])
   }
 })
 

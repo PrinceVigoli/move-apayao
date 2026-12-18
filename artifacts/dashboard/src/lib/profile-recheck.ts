@@ -11,9 +11,12 @@ import type { AdminUser } from "./session"
  *
  * Order and guards:
  *  - nothing happens without a session;
- *  - after the request, nothing is applied unless the same account is still
- *    signed in, so a sign-out (or another account's sign-in in another tab)
- *    during the request is never undone or overwritten;
+ *  - if the session is gone once the request returns (a failed refresh
+ *    clears it before the 401 arrives, or another tab signed out), this tab
+ *    signs out too, through the same idempotent order, so it never keeps
+ *    showing the dashboard with a dead session and never re-applies the user;
+ *  - if another account is stored once the request returns (a sign-in in
+ *    another tab), nothing is applied, so that sign-in is never overwritten;
  *  - a transient or offline error (`undefined`) keeps everything as is;
  *  - an ended session or lost dashboard access (`null`) signs out through
  *    the normal sign-out order (lib/sign-out.ts);
@@ -39,7 +42,11 @@ export async function runProfileRecheck(steps: ProfileRecheckSteps): Promise<Pro
   const cached = steps.getStoredUser()
   if (!cached) return "no-session"
   const current = await steps.fetchCurrentUser()
-  if (!steps.hasSession() || steps.getStoredUser()?.id !== cached.id) return "stale"
+  if (!steps.hasSession()) {
+    await steps.signOut()
+    return "signed-out"
+  }
+  if (steps.getStoredUser()?.id !== cached.id) return "stale"
   if (current === undefined) return "kept"
   if (current === null) {
     await steps.signOut()
