@@ -384,12 +384,21 @@ Pass criteria, on the dashboard and with direct API calls:
 - An admin **without** the grant: no nav item; opening `/wellness` directly
   shows "Not available for your role"; `GET /api/admin/wellness/drivers` and
   `GET /api/admin/settings/wellness` return 403.
-- A municipal admin and a developer: the same, 403 from the API.
+- A municipal admin: no nav item; opening `/wellness` shows "Not available for
+  your role"; both GETs above return 403.
+- A developer: opening `/wellness` redirects to GIS Intelligence (the only page
+  a developer gets); both GETs above return 403.
 - `PUT /api/admin/settings/wellness` and
   `PATCH /api/admin/users/:id/wellness-access` return 403 for an admin, granted
   or not.
 - Print preview of the page, and of an open history dialog, shows no health
   data.
+- Reads are audited (check `audit_logs`): opening the list as a granted admin
+  writes one `wellness.viewed_list` row whose `metadata.driverIds` holds the
+  on-shift drivers; a second Refresh within 60 seconds with the same drivers
+  writes no new row; opening a driver's history writes `wellness.viewed_driver`
+  with `target_user_id` set to that driver; a refused (403) read by an admin
+  without the grant writes nothing.
 - Removing an admin's grant while their Driver wellness page is open: their
   next Refresh shows "You don't have access to driver wellness. Ask a
   superadmin to grant it to your account." and no earlier data.
@@ -435,8 +444,12 @@ a superadmin, and an admin with wellness access. Watch the API log for
    deleted; the driver's `wellness_summaries` rows are gone, `withdrawn_at` is
    set and the watch's `wellness_devices` row is revoked; audit
    `wellness.withdrawn`; the driver leaves the dashboard list; the watch's next
-   send gets 401 and the watch shows **Not linked**. Repeat once with the feature
-   switched off: the "Paused" row still offers the deletion and it works.
+   send gets 401 and the watch shows **Not linked**. Then repeat the withdrawal
+   with the feature off: with the feature on, consent again (step 2); have the
+   superadmin turn it off; pass: the driver's Profile shows the "Paused" row,
+   and "Turn off and delete" from there works as above. Turn the feature on
+   again before step 10. (With nothing consented or linked, the row is hidden
+   while the feature is off, so the order matters.)
 9. **Access.** Run the dashboard access checks above.
 10. **Relink.** Consent and link again, then choose "Link a different watch" and
     enter a code from a second watch (or after reinstalling the app). Pass: the
