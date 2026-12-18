@@ -261,3 +261,197 @@ resizable MainActivity and absence of the development launcher, ML Kit barcode
 scanning activity and broad gallery/storage permissions. EAS uses a release-only
 post-install hook to configure package-level autolinking exclusions; the image
 picker and image manipulator remain linked for the requested profile-photo flow.
+
+## Driver wellness (Part 13): rollout notes and end-to-end check
+
+Status on December 18, 2026: built, **not switched on anywhere** and **not
+validated end to end**. The wellness database tests have only been typechecked,
+and the watch app in `artifacts/wellness-watch` has never been compiled (no
+Connect IQ SDK on the development PC). The design is in
+`docs/superpowers/specs/2026-12-14-driver-wellness-design.md`; the deploy order
+is in `docs/superpowers/2026-12-17-driver-app-split-rulings.md`.
+
+Opted-in e-jeep drivers share a heart-rate summary (average, lowest, highest,
+number of readings) about every 5 minutes from a Garmin Forerunner 55, through
+the phone. Summaries are stored only while the driver is online. Superadmins,
+and admins a superadmin has given wellness access, see them on the dashboard.
+It is monitoring only: nothing sends alerts or changes runs.
+
+### What ships
+
+- Migration `lib/db/drizzle/0023_driver_wellness.sql` (applied with the other
+  migrations, HOSTING_GUIDE.md section 6). It inserts **no**
+  `system_settings` row, and a missing `wellness_monitoring_enabled` row means
+  off, so the feature ships off. `users.can_view_wellness` defaults to false.
+- API routes in `artifacts/api-server/src/routes/wellness.ts`, all
+  `Cache-Control: no-store`. A daily retention pass
+  (`startWellnessRetentionSweeper`, started from
+  `artifacts/api-server/src/index.ts`) deletes summaries received more than 30
+  days ago and expired pairing codes. It runs whether the feature is on or off.
+- Dashboard: "Driver wellness" page at `/wellness`, the superadmin on/off switch
+  on that page, and a "Wellness access" column on the Users page.
+- E-Jeep Driver app: Profile -> "Driver wellness" (`artifacts/driver/app/wellness.tsx`).
+  The row appears for e-jeep drivers while the feature is on. While it is off,
+  the row still appears, with the status "Paused", for a driver who has a
+  consent, a linked watch or a pending code, so they can still delete.
+- Watch app `artifacts/wellness-watch` (sideloaded, no store listing). Its API
+  base URL is set at build time in `resources/properties/properties.xml`; see
+  the watch README, section 1. A watch must be linked again after installing a
+  build that points at a different server.
+
+### Before switching it on
+
+1. The project team signs off the consent wording (rulings Q21 and "Before you
+   deploy" item 7). The version is `2026-12-15`: `WELLNESS_CONSENT_VERSION` in
+   `artifacts/api-server/src/lib/wellness.ts` and in
+   `artifacts/driver/lib/wellness-view.ts` must be equal. If the wording
+   changes, change the note, bump both, update the privacy notice
+   (`lib/legal-content/src/privacy.ts`, "Driver wellness") if it is affected,
+   and ship a new E-Jeep Driver build. Drivers then consent again; an older app
+   shows "Update the app to continue". Stored summaries stop until they do.
+2. Back up the database, then apply the migrations
+   (`docker compose --env-file deploy/.env.production -f compose.production.yml --profile tools run --rm migrate`).
+   Confirm the feature is still off:
+   `select value from system_settings where key = 'wellness_monitoring_enabled'`
+   returns no row (or `false`).
+3. Run `artifacts/api-server/src/lib/wellness.db.test.ts` once with
+   `TEST_DATABASE_URL` set to a disposable database (rulings item 2).
+4. Build and sideload the watch app and run its first-device procedures
+   (`artifacts/wellness-watch/README.md`, "Things to check on the first real
+   device test"). Then run the checks below on staging or a local stack.
+
+### Granting access
+
+- Only a superadmin can grant or remove access. Dashboard -> Users, "Wellness
+  access" column (shown to superadmins only). Each admin has a switch behind a
+  confirm dialog ("Give access" / "Remove access"). Superadmins show "Always
+  (superadmin)" and need no grant. Every other role shows "-"; the server
+  refuses a grant to anything but an admin or superadmin account (409).
+- API: `PATCH /api/admin/users/:id/wellness-access` with
+  `{ "canViewWellness": true | false }`, superadmin only, audited
+  `user.wellness_access_changed`. It shares the 10-a-minute sensitive-action
+  limit with the switch.
+- Municipal admins and developers can never see wellness data, whatever the
+  column says.
+- A newly granted admin whose dashboard is already open sees "Driver wellness"
+  in the nav the next time they return to the tab (the profile is re-read at
+  most once a minute) or after a reload. A removal takes effect on the server
+  at their next request.
+- `pnpm staff:set-role` clears the grant (audited, reason `role_changed`) when
+  the new role is not `admin`, superadmin included. A later change back to
+  admin needs a fresh grant.
+
+### Switching on and off (kill switch)
+
+- A superadmin opens Driver wellness and uses the "Driver wellness monitoring"
+  switch, behind a "Turn on" / "Turn off" confirm. API:
+  `PUT /api/admin/settings/wellness` with `{ "enabled": true | false }`,
+  superadmin only, audited `settings.wellness_toggled` (only when the value
+  changes).
+- Off means: new summaries are answered 202 `disabled` and not stored; new
+  pairing codes, consent and linking are refused (409 `WELLNESS_DISABLED`); the
+  dashboard shows "Driver wellness monitoring is turned off."; the driver app
+  shows "Driver wellness is paused" and no summaries. Consents and watch links
+  are kept, withdrawal still works, and the 30-day deletion keeps running.
+  Linked watches back off to one request every 15 minutes.
+- Switching back on needs no re-consent or re-linking: sharing resumes within
+  about 15 minutes (the next stored summary returns the watch to every 5
+  minutes).
+- If the dashboard is unreachable, the same switch is the database row:
+  `update system_settings set value = 'false'::jsonb where key = 'wellness_monitoring_enabled'`
+  takes effect on the next request. It writes no audit row, so record who did
+  it and when.
+
+### What is audited
+
+- Each dashboard list read writes `wellness.viewed_list` with the IDs of the
+  drivers shown (a repeat read of the same drivers by the same admin within
+  60 seconds is not written again). Each history read writes
+  `wellness.viewed_driver` with the driver. This is why the page refreshes only
+  by hand, at most once a minute.
+- Driver actions: `wellness.consented`, `wellness.watch_linked`,
+  `wellness.device_issued`, `wellness.withdrawn` (with the number of summaries
+  deleted).
+- The page and the history dialog are excluded from printing; nothing exports
+  wellness data.
+
+### Dashboard access checks
+
+Pass criteria, on the dashboard and with direct API calls:
+
+- A superadmin sees "Driver wellness" in the nav, the switch card, and the list.
+- An admin **with** the grant sees the nav item and the list, but no switch.
+- An admin **without** the grant: no nav item; opening `/wellness` directly
+  shows "Not available for your role"; `GET /api/admin/wellness/drivers` and
+  `GET /api/admin/settings/wellness` return 403.
+- A municipal admin and a developer: the same, 403 from the API.
+- `PUT /api/admin/settings/wellness` and
+  `PATCH /api/admin/users/:id/wellness-access` return 403 for an admin, granted
+  or not.
+- Print preview of the page, and of an open history dialog, shows no health
+  data.
+- Removing an admin's grant while their Driver wellness page is open: their
+  next Refresh shows "You don't have access to driver wellness. Ask a
+  superadmin to grant it to your account." and no earlier data.
+
+### End-to-end check (not yet run)
+
+Run on staging or a local stack (never production data) with a Forerunner 55
+paired to a phone running the E-Jeep Driver app. Use an e-jeep driver account,
+a superadmin, and an admin with wellness access. Watch the API log for
+`/api/wellness/summaries` requests.
+
+1. **Switch on.** Superadmin, Driver wellness page, "Turn on".
+   Pass: the switch card says "On, changed ..."; an audit row
+   `settings.wellness_toggled` exists.
+2. **Consent.** Driver app: Profile -> Driver wellness -> read the note ->
+   "Turn on wellness sharing". Pass: the screen moves to "Link your Garmin
+   watch"; `wellness_consents` has the driver's row with
+   `consent_version = '2026-12-15'` and no `withdrawn_at`; audit
+   `wellness.consented`.
+3. **Link the watch.** Open MOVE Wellness on the watch, type its 6-character
+   code in the driver app within 10 minutes. Pass: the watch shows **Sharing**
+   within a few seconds and the driver app shows "Sharing". The same code typed
+   from another driver account, or an expired code, is refused ("That code
+   didn't work..."). Then close the watch app with Back.
+4. **First summary.** Go online in the driver app. Pass: within about 10
+   minutes the driver appears under "On shift now" on the dashboard with a last
+   summary and plausible average, lowest and highest values, and the driver's
+   own screen shows that hour under "Last 24 hours".
+5. **Next summary.** Wait 5 more minutes. Pass: a second summary appears; the
+   driver's history dialog shows no duplicate or overlapping window.
+6. **Offline.** Go offline in the driver app and wait at least 30 minutes.
+   Pass: no new rows in `wellness_summaries` for the driver; the API answers 202
+   `offline`; after the first such answer the watch's requests drop to one every
+   15 minutes; the watch shows no error. Go online again. Pass: summaries are
+   stored again within about 20 minutes, then every 5 minutes.
+7. **Kill switch.** Superadmin turns the feature off. Pass: the dashboard shows
+   "Driver wellness monitoring is turned off."; the driver's row says "Paused"
+   and the screen says "Driver wellness is paused"; the API answers 202
+   `disabled` and stores nothing. Turn it on again. Pass: without re-consenting
+   or re-linking, summaries are stored again within about 15 minutes.
+8. **Withdraw.** Driver app: "Turn off and delete my wellness data" -> "Turn off
+   and delete". Pass: the screen shows "Wellness sharing is off" and what was
+   deleted; the driver's `wellness_summaries` rows are gone, `withdrawn_at` is
+   set and the watch's `wellness_devices` row is revoked; audit
+   `wellness.withdrawn`; the driver leaves the dashboard list; the watch's next
+   send gets 401 and the watch shows **Not linked**. Repeat once with the feature
+   switched off: the "Paused" row still offers the deletion and it works.
+9. **Access.** Run the dashboard access checks above.
+10. **Relink.** Consent and link again, then choose "Link a different watch" and
+    enter a code from a second watch (or after reinstalling the app). Pass: the
+    new watch shows **Sharing**; the previous watch gets 401 on its next send
+    and shows **Not linked**; audit `wellness.watch_linked` and
+    `wellness.device_issued`.
+11. **Retention.** On a disposable database only: set one summary's
+    `received_at` to 31 days ago, delete the `sweeper_runs` row named
+    `wellness-retention`, restart the API. Pass: that row is gone and the log
+    shows "Wellness retention removed old data"; newer rows remain.
+
+The watch's clock does not need to be exact: the API corrects a skew of more
+than 60 seconds using the summary's `sentAt` and logs "Wellness summary window
+corrected for watch clock skew".
+
+Record the date, server (staging or local), watch firmware, phone model and OS,
+app build and the result of each step here when the run is done. Keep the
+feature switched off in production until every step passes.
