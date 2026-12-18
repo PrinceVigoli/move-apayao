@@ -4,12 +4,15 @@ import test from "node:test";
 
 /**
  * Anonymous wellness statistics (spec 2026-12-18-wellness-statistics-design)
- * against a real Postgres with the migrated schema (0029). Skipped unless
+ * against a real Postgres with the migrated schema (0030). Skipped unless
  * TEST_DATABASE_URL points at a disposable database.
  *
  * The statistics tables hold no identifiers, so a test cannot remove only
  * its own rows: every test empties both tables before and after it runs
  * (the database is disposable). Every test removes the users it created.
+ * Each test holds withWellnessStatsLock throughout, so the other test files
+ * that touch this global state (the retention test in wellness.db.test.ts,
+ * the report test in reports/reports.db.test.ts) never run alongside it.
  */
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 const skip = TEST_DATABASE_URL ? false : "TEST_DATABASE_URL is not set";
@@ -71,7 +74,7 @@ async function setup() {
       select ${driverId},
              ((${date}::date + ${time}::time) at time zone 'Asia/Manila') + make_interval(mins => 5 * i),
              ((${date}::date + ${time}::time) at time zone 'Asia/Manila') + make_interval(mins => 5 * i + 5),
-             ${avg}, 60, ${max}, 60, ${opts.workdayHour ?? null}, ${received}
+             ${avg}, 60, ${max}, 60, ${opts.workdayHour === undefined ? 1 : opts.workdayHour}, ${received}
       from generate_series(0, ${count - 1}::int) as i`);
   };
 
@@ -120,207 +123,219 @@ async function setup() {
   return { db, sql, today, daysAgo, createDriver, seedWindows, monthly, processedDays, summaryCount, cleanup, aggregateWellnessStats };
 }
 
-test("a morning with three drivers × 40 minutes becomes one month row with no identifiers", { skip }, async () => {
-  const t = await setup();
-  try {
-    await t.cleanup();
-    const day = await t.daysAgo(2);
-    const drivers = [await t.createDriver(), await t.createDriver(), await t.createDriver()];
-    for (const driver of drivers) await t.seedWindows(driver, day, "06:00", 8, { workdayHour: 2 });
+type Setup = Awaited<ReturnType<typeof setup>>;
 
-    const result = await t.aggregateWellnessStats();
-    assert.equal(result.days, 26, "today − 27 … today − 2");
-    assert.equal(result.keptCells, 2, "morning and working-day hour 2");
+/** A test that holds the wellness statistics lock and starts and ends with empty statistics tables. */
+function statsTest(name: string, fn: (t: Setup) => Promise<void>): void {
+  test(name, { skip }, async () => {
+    const t = await setup();
+    const { withWellnessStatsLock } = await import("./fixtures/wellness-stats-lock");
+    await withWellnessStatsLock(async () => {
+      try {
+        await t.cleanup();
+        await fn(t);
+      } finally {
+        await t.cleanup();
+      }
+    });
+  });
+}
 
-    const rows = await t.monthly();
-    const morning = rows.find((row) => row.dimension === "time_of_day" && row.cell === "morning");
-    assert.ok(morning, "the morning row exists");
-    assert.equal(morning.month, day.slice(0, 7));
-    assert.equal(morning.kept_days, 1);
-    assert.equal(morning.window_count, 24);
-    assert.equal(morning.covered_seconds, 3 * 40 * 60);
-    assert.equal(morning.sum_avg, 24 * 80);
-    assert.equal(morning.sum_avg_sq, 24 * 80 * 80);
-    assert.equal(morning.high_count, 0);
-    assert.equal(morning.histogram.length, 19);
-    assert.equal(morning.histogram[5], 24, "80 bpm is bucket 5 ([80, 90))");
-    const hour = rows.find((row) => row.dimension === "workday_hour" && row.cell === "2");
-    assert.ok(hour, "the working-day hour 2 row exists");
-    assert.equal(hour.window_count, 24);
-    assert.equal(rows.length, 2);
-    assert.ok((await t.processedDays()).includes(day));
+statsTest("a morning with three drivers × 40 minutes becomes one month row with no identifiers", async (t) => {
+  const day = await t.daysAgo(2);
+  const drivers = [await t.createDriver(), await t.createDriver(), await t.createDriver()];
+  for (const driver of drivers) await t.seedWindows(driver, day, "06:00", 8, { workdayHour: 2 });
 
-    const { rows: columns } = await t.db.execute<{ table_name: string; column_name: string }>(t.sql`
-      select table_name, column_name from information_schema.columns
-      where table_schema = 'public' and table_name in ('wellness_stats_monthly', 'wellness_stats_days')
-      order by table_name, ordinal_position`);
-    assert.deepEqual(
-      columns.filter((c) => c.table_name === "wellness_stats_days").map((c) => c.column_name),
-      ["manila_date", "processed_at"],
-    );
-    assert.deepEqual(
-      columns.filter((c) => c.table_name === "wellness_stats_monthly").map((c) => c.column_name),
-      ["month", "dimension", "cell", "kept_days", "window_count", "covered_seconds", "sum_avg", "sum_avg_sq", "high_count", "histogram", "updated_at"],
-    );
-    const stored = JSON.stringify(rows);
-    for (const driver of drivers) assert.ok(!stored.includes(driver), "no driver id is stored");
-  } finally {
-    await t.cleanup();
-  }
+  const result = await t.aggregateWellnessStats();
+  assert.equal(result.days, 26, "today − 27 … today − 2");
+  assert.equal(result.keptCells, 2, "morning and working-day hour 2");
+
+  const rows = await t.monthly();
+  const morning = rows.find((row) => row.dimension === "time_of_day" && row.cell === "morning");
+  assert.ok(morning, "the morning row exists");
+  assert.equal(morning.month, day.slice(0, 7));
+  assert.equal(morning.kept_days, 1);
+  assert.equal(morning.window_count, 24);
+  assert.equal(morning.covered_seconds, 3 * 40 * 60);
+  assert.equal(morning.sum_avg, 24 * 80);
+  assert.equal(morning.sum_avg_sq, 24 * 80 * 80);
+  assert.equal(morning.high_count, 0);
+  assert.equal(morning.histogram.length, 19);
+  assert.equal(morning.histogram[5], 24, "80 bpm is bucket 5 ([80, 90))");
+  const hour = rows.find((row) => row.dimension === "workday_hour" && row.cell === "2");
+  assert.ok(hour, "the working-day hour 2 row exists");
+  assert.equal(hour.window_count, 24);
+  assert.equal(rows.length, 2);
+  assert.ok((await t.processedDays()).includes(day));
+
+  const { rows: columns } = await t.db.execute<{ table_name: string; column_name: string }>(t.sql`
+    select table_name, column_name from information_schema.columns
+    where table_schema = 'public' and table_name in ('wellness_stats_monthly', 'wellness_stats_days')
+    order by table_name, ordinal_position`);
+  assert.deepEqual(
+    columns.filter((c) => c.table_name === "wellness_stats_days").map((c) => c.column_name),
+    ["manila_date", "processed_at"],
+  );
+  assert.deepEqual(
+    columns.filter((c) => c.table_name === "wellness_stats_monthly").map((c) => c.column_name),
+    // No write time either: it would date a month's last kept day.
+    ["month", "dimension", "cell", "kept_days", "window_count", "covered_seconds", "sum_avg", "sum_avg_sq", "high_count", "histogram"],
+  );
+  const stored = JSON.stringify(rows);
+  for (const driver of drivers) assert.ok(!stored.includes(driver), "no driver id is stored");
 });
 
-test("two drivers only: the day is marked processed and no month row changes", { skip }, async () => {
-  const t = await setup();
-  try {
-    await t.cleanup();
-    const day = await t.daysAgo(3);
-    for (let i = 0; i < 2; i++) await t.seedWindows(await t.createDriver(), day, "06:00", 24);
-    const result = await t.aggregateWellnessStats();
-    assert.equal(result.keptCells, 0);
-    assert.deepEqual(await t.monthly(), []);
-    assert.ok((await t.processedDays()).includes(day));
-  } finally {
-    await t.cleanup();
-  }
+statsTest("two drivers only: the day is marked processed and no month row changes", async (t) => {
+  const day = await t.daysAgo(3);
+  for (let i = 0; i < 2; i++) await t.seedWindows(await t.createDriver(), day, "06:00", 24);
+  const result = await t.aggregateWellnessStats();
+  assert.equal(result.keptCells, 0);
+  assert.deepEqual(await t.monthly(), []);
+  assert.ok((await t.processedDays()).includes(day));
 });
 
-test("a rerun, or two runs at once, counts a day once (Review Focus 3)", { skip }, async () => {
-  const t = await setup();
-  try {
-    await t.cleanup();
-    const day = await t.daysAgo(4);
-    for (let i = 0; i < 3; i++) await t.seedWindows(await t.createDriver(), day, "11:00", 8);
+statsTest("a rerun, or two runs at once, counts a day once (Review Focus 3)", async (t) => {
+  const day = await t.daysAgo(4);
+  for (let i = 0; i < 3; i++) await t.seedWindows(await t.createDriver(), day, "11:00", 8);
 
-    const both = await Promise.all([t.aggregateWellnessStats(), t.aggregateWellnessStats()]);
-    assert.equal(both[0].keptCells + both[1].keptCells, 1, "the midday cell is kept by exactly one run");
-    assert.equal(both[0].days + both[1].days, 26, "each day is processed by exactly one run");
-    const afterBoth = await t.monthly();
-    assert.equal(afterBoth.length, 1);
-    assert.equal(afterBoth[0]!.cell, "midday");
-    assert.equal(afterBoth[0]!.kept_days, 1);
-    assert.equal(afterBoth[0]!.window_count, 24);
+  const both = await Promise.all([t.aggregateWellnessStats(), t.aggregateWellnessStats()]);
+  assert.equal(both[0].keptCells + both[1].keptCells, 2, "midday and working-day hour 1, each kept by exactly one run");
+  assert.equal(both[0].days + both[1].days, 26, "each day is processed by exactly one run");
+  const afterBoth = await t.monthly();
+  assert.deepEqual(
+    afterBoth.map((row) => [row.dimension, row.cell, row.kept_days, row.window_count]),
+    [
+      ["time_of_day", "midday", 1, 24],
+      ["workday_hour", "1", 1, 24],
+    ],
+  );
 
-    assert.deepEqual(await t.aggregateWellnessStats(), { days: 0, keptCells: 0 }, "a second run adds nothing");
-    assert.deepEqual(await t.monthly(), afterBoth);
-  } finally {
-    await t.cleanup();
-  }
+  assert.deepEqual(await t.aggregateWellnessStats(), { days: 0, keptCells: 0 }, "a second run adds nothing");
+  assert.deepEqual(await t.monthly(), afterBoth);
 });
 
-test("only days from today − 27 to today − 2 are processed", { skip }, async () => {
-  const t = await setup();
-  try {
-    await t.cleanup();
-    const drivers = [await t.createDriver(), await t.createDriver(), await t.createDriver()];
-    const yesterday = await t.daysAgo(1);
-    const tooOld = await t.daysAgo(28);
-    for (const driver of drivers) {
-      await t.seedWindows(driver, t.today, "00:10", 8);
-      await t.seedWindows(driver, yesterday, "06:00", 8);
-      await t.seedWindows(driver, tooOld, "06:00", 8);
-    }
-    const result = await t.aggregateWellnessStats();
-    assert.equal(result.days, 26);
-    assert.equal(result.keptCells, 0);
-    assert.deepEqual(await t.monthly(), []);
-    const days = await t.processedDays();
-    assert.equal(days.length, 26);
-    assert.equal(days[0], await t.daysAgo(27));
-    assert.equal(days[days.length - 1], await t.daysAgo(2));
-    for (const day of [t.today, yesterday, tooOld]) assert.ok(!days.includes(day), `${day} is not processed`);
-  } finally {
-    await t.cleanup();
+statsTest("only days from today − 27 to today − 2 are processed", async (t) => {
+  const drivers = [await t.createDriver(), await t.createDriver(), await t.createDriver()];
+  const yesterday = await t.daysAgo(1);
+  const tooOld = await t.daysAgo(28);
+  for (const driver of drivers) {
+    await t.seedWindows(driver, t.today, "00:10", 8);
+    await t.seedWindows(driver, yesterday, "06:00", 8);
+    await t.seedWindows(driver, tooOld, "06:00", 8);
   }
+  const result = await t.aggregateWellnessStats();
+  assert.equal(result.days, 26);
+  assert.equal(result.keptCells, 0);
+  assert.deepEqual(await t.monthly(), []);
+  const days = await t.processedDays();
+  assert.equal(days.length, 26);
+  assert.equal(days[0], await t.daysAgo(27));
+  assert.equal(days[days.length - 1], await t.daysAgo(2));
+  for (const day of [t.today, yesterday, tooOld]) assert.ok(!days.includes(day), `${day} is not processed`);
 });
 
-test("days missed while the API was down are all processed by the next run (Review Focus 2)", { skip }, async () => {
-  const t = await setup();
-  try {
-    await t.cleanup();
-    const drivers = [await t.createDriver(), await t.createDriver(), await t.createDriver()];
-    const days = [await t.daysAgo(2), await t.daysAgo(6), await t.daysAgo(12)];
-    for (const driver of drivers) for (const day of days) await t.seedWindows(driver, day, "15:00", 6);
+statsTest("days missed while the API was down are all processed by the next run (Review Focus 2)", async (t) => {
+  const drivers = [await t.createDriver(), await t.createDriver(), await t.createDriver()];
+  const days = [await t.daysAgo(2), await t.daysAgo(6), await t.daysAgo(12)];
+  for (const driver of drivers) for (const day of days) await t.seedWindows(driver, day, "15:00", 6);
 
-    const result = await t.aggregateWellnessStats();
-    assert.equal(result.keptCells, 3);
-    const afternoon = (await t.monthly()).filter((row) => row.cell === "afternoon");
-    assert.equal(afternoon.reduce((total, row) => total + row.kept_days, 0), 3);
-    assert.equal(afternoon.reduce((total, row) => total + row.window_count, 0), 3 * 3 * 6);
-    // Days in the same month are added into one row: histograms element-wise.
-    assert.equal(afternoon.reduce((total, row) => total + row.histogram[5]!, 0), 3 * 3 * 6);
-    for (const row of afternoon) {
-      assert.equal(row.histogram.length, 19);
-      assert.equal(row.histogram.reduce((total, n) => total + n, 0), row.window_count);
-    }
-    const processed = await t.processedDays();
-    for (const day of days) assert.ok(processed.includes(day));
-  } finally {
-    await t.cleanup();
+  const result = await t.aggregateWellnessStats();
+  assert.equal(result.keptCells, 6, "the afternoon and working-day hour 1 of each day");
+  const afternoon = (await t.monthly()).filter((row) => row.cell === "afternoon");
+  assert.equal(afternoon.reduce((total, row) => total + row.kept_days, 0), 3);
+  assert.equal(afternoon.reduce((total, row) => total + row.window_count, 0), 3 * 3 * 6);
+  // Days in the same month are added into one row: histograms element-wise.
+  assert.equal(afternoon.reduce((total, row) => total + row.histogram[5]!, 0), 3 * 3 * 6);
+  for (const row of afternoon) {
+    assert.equal(row.histogram.length, 19);
+    assert.equal(row.histogram.reduce((total, n) => total + n, 0), row.window_count);
   }
+  const processed = await t.processedDays();
+  for (const day of days) assert.ok(processed.includes(day));
 });
 
-test("summaries under an older consent version, or from before the consent, are left out", { skip }, async () => {
-  const t = await setup();
-  try {
-    await t.cleanup();
-    const oldVersionDay = await t.daysAgo(3);
-    const beforeConsentDay = await t.daysAgo(5);
-    const a = await t.createDriver();
-    const b = await t.createDriver();
-    const oldVersion = await t.createDriver({ version: "2026-12-15" });
-    const { rows: [late] } = await t.db.execute<{ at: string }>(
-      t.sql`select to_char((${beforeConsentDay}::date + time '12:00') at time zone 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at`,
-    );
-    const consentedLate = await t.createDriver({ consentedAt: late!.at });
-    for (const driver of [a, b, oldVersion]) await t.seedWindows(driver, oldVersionDay, "06:00", 8);
-    for (const driver of [a, b, consentedLate]) await t.seedWindows(driver, beforeConsentDay, "06:00", 8);
+statsTest("summaries under an older consent version, or from before the consent, are left out", async (t) => {
+  const oldVersionDay = await t.daysAgo(3);
+  const beforeConsentDay = await t.daysAgo(5);
+  const a = await t.createDriver();
+  const b = await t.createDriver();
+  const oldVersion = await t.createDriver({ version: "2026-12-15" });
+  const { rows: [late] } = await t.db.execute<{ at: string }>(
+    t.sql`select to_char((${beforeConsentDay}::date + time '12:00') at time zone 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at`,
+  );
+  const consentedLate = await t.createDriver({ consentedAt: late!.at });
+  for (const driver of [a, b, oldVersion]) await t.seedWindows(driver, oldVersionDay, "06:00", 8);
+  for (const driver of [a, b, consentedLate]) await t.seedWindows(driver, beforeConsentDay, "06:00", 8);
 
-    const result = await t.aggregateWellnessStats();
-    assert.equal(result.keptCells, 0, "each morning has only two counting drivers");
-    assert.deepEqual(await t.monthly(), []);
-    const processed = await t.processedDays();
-    assert.ok(processed.includes(oldVersionDay) && processed.includes(beforeConsentDay));
-  } finally {
-    await t.cleanup();
-  }
+  const result = await t.aggregateWellnessStats();
+  assert.equal(result.keptCells, 0, "each morning has only two counting drivers");
+  assert.deepEqual(await t.monthly(), []);
+  const processed = await t.processedDays();
+  assert.ok(processed.includes(oldVersionDay) && processed.includes(beforeConsentDay));
 });
 
-test("withdrawn consent: the driver's summaries are left out", { skip }, async () => {
-  const t = await setup();
-  try {
-    await t.cleanup();
-    const day = await t.daysAgo(3);
-    const drivers = [await t.createDriver(), await t.createDriver(), await t.createDriver()];
-    for (const driver of drivers) await t.seedWindows(driver, day, "19:00", 8);
-    await t.db.execute(t.sql`update wellness_consents set withdrawn_at = now() where driver_id = ${drivers[2]!}`);
-    assert.equal((await t.aggregateWellnessStats()).keptCells, 0);
-    assert.deepEqual(await t.monthly(), []);
-  } finally {
-    await t.cleanup();
-  }
+statsTest("withdrawn consent: the driver's summaries are left out", async (t) => {
+  const day = await t.daysAgo(3);
+  const drivers = [await t.createDriver(), await t.createDriver(), await t.createDriver()];
+  for (const driver of drivers) await t.seedWindows(driver, day, "19:00", 8);
+  await t.db.execute(t.sql`update wellness_consents set withdrawn_at = now() where driver_id = ${drivers[2]!}`);
+  assert.equal((await t.aggregateWellnessStats()).keptCells, 0);
+  assert.deepEqual(await t.monthly(), []);
 });
 
-test("runWellnessRetention aggregates before it purges", { skip }, async () => {
-  const t = await setup();
-  try {
-    await t.cleanup();
-    const day = await t.daysAgo(5);
-    const drivers = [await t.createDriver(), await t.createDriver(), await t.createDriver()];
-    // Received 31 days ago (a delayed upload's clock, seeded directly): the
-    // purge in this same run deletes these rows, so the statistics can only
-    // hold them if the aggregation ran first.
-    for (const driver of drivers) await t.seedWindows(driver, day, "06:00", 8, { receivedDaysAgo: 31 });
+statsTest("runWellnessRetention aggregates before it purges", async (t) => {
+  const day = await t.daysAgo(5);
+  const drivers = [await t.createDriver(), await t.createDriver(), await t.createDriver()];
+  // Received 31 days ago (a delayed upload's clock, seeded directly): the
+  // purge in this same run deletes these rows, so the statistics can only
+  // hold them if the aggregation ran first.
+  for (const driver of drivers) await t.seedWindows(driver, day, "06:00", 8, { receivedDaysAgo: 31 });
 
-    const { runWellnessRetention } = await import("./wellness-db");
-    const totals = await runWellnessRetention();
-    assert.ok(totals && totals.summaries >= 24, "the 31-day-old rows were purged");
-    assert.equal(await t.summaryCount(drivers), 0);
-    const morning = (await t.monthly()).find((row) => row.cell === "morning");
-    assert.ok(morning, "the day was aggregated before the purge");
-    assert.equal(morning.kept_days, 1);
-    assert.equal(morning.window_count, 24);
-    assert.ok((await t.processedDays()).includes(day));
-  } finally {
-    await t.cleanup();
-  }
+  const { runWellnessRetention } = await import("./wellness-db");
+  const totals = await runWellnessRetention();
+  assert.ok(totals && totals.summaries >= 24, "the 31-day-old rows were purged");
+  assert.equal(await t.summaryCount(drivers), 0);
+  const morning = (await t.monthly()).find((row) => row.cell === "morning");
+  assert.ok(morning, "the day was aggregated before the purge");
+  assert.equal(morning.kept_days, 1);
+  assert.equal(morning.window_count, 24);
+  assert.ok((await t.processedDays()).includes(day));
+});
+
+statsTest("the report holds a finished month back until the nightly step can no longer change it", async (t) => {
+  const { loadWellnessStatsReport } = await import("./reports/wellness-stats");
+  const { manilaDateRange } = await import("./manila-time");
+  // A fixed past month and a "now" ten days after it, so the catch-up window
+  // reaches into it; the nightly step itself (database clock) never touches
+  // these dates.
+  const range = manilaDateRange("2020-01-01", "2020-01-31");
+  const now = new Date("2020-02-10T04:00:00Z"); // 12:00 Manila
+  const histogram = `{${Array.from({ length: 19 }, (_, i) => (i === 5 ? 10 : 0)).join(",")}}`;
+  await t.db.execute(t.sql`
+    insert into wellness_stats_monthly (month, dimension, cell, kept_days, window_count, covered_seconds, sum_avg, sum_avg_sq, high_count, histogram)
+    values ('2020-01', 'time_of_day', 'morning', 3, 10, 3000, 800, 64000, 0, ${histogram}::int[])`);
+  // Processed: every day the step could still process (from 2020-01-13,
+  // today − 27 − 1 day of margin) except the month's last day, as when the
+  // API was down on the day it would have been processed.
+  await t.db.execute(t.sql`
+    insert into wellness_stats_days (manila_date)
+    select d::date from generate_series(date '2020-01-13', date '2020-01-30', interval '1 day') as d`);
+
+  const held = await loadWellnessStatsReport(range, now);
+  assert.deepEqual(held.months, [], "a month that can still change is not shown");
+  assert.deepEqual(held.unprocessed, ["2020-01"]);
+  assert.deepEqual(held.rows, []);
+
+  await t.db.execute(t.sql`insert into wellness_stats_days (manila_date) values (date '2020-01-31')`);
+  const shown = await loadWellnessStatsReport(range, now);
+  assert.deepEqual(shown.months, ["2020-01"], "every day that could change it is in: shown");
+  assert.deepEqual(shown.unprocessed, []);
+  assert.deepEqual(
+    shown.rows.map((row) => [row.month, row.dimension, row.cell, row.keptDays, row.windowCount]),
+    [["2020-01", "time_of_day", "morning", 3, 10]],
+  );
+  // Days older than the catch-up window can never be processed again: an
+  // unmarked one does not hold its month back.
+  await t.db.execute(t.sql`delete from wellness_stats_days where manila_date < date '2020-01-13'`);
+  assert.deepEqual((await loadWellnessStatsReport(range, now)).months, ["2020-01"]);
 });

@@ -3,7 +3,7 @@ import { PassThrough } from "node:stream";
 import test from "node:test";
 import ExcelJS from "exceljs";
 import type { AdminScope } from "../admin-scope";
-import { manilaDateRange } from "../manila-time";
+import { addDays, manilaDateRange } from "../manila-time";
 import { STATS_HIST_BUCKETS } from "../wellness-stats";
 import { REPORT_KEYS, canDownloadReport } from "./index";
 import { writeReportPdf } from "./render-pdf";
@@ -11,6 +11,7 @@ import { writeReportXlsx } from "./render-xlsx";
 import {
   WELLNESS_STATS_REPORT,
   reportableMonths,
+  unprocessedMonths,
   wellnessStatsDocument,
   type MonthlyStatsRow,
 } from "./wellness-stats";
@@ -51,6 +52,31 @@ test("reportableMonths: across a year end, and a one-day range", () => {
     included: [],
     excluded: ["2027-01"],
   });
+});
+
+/** Every date from `from` to `to`, inclusive. */
+function datesFrom(from: string, to: string): string[] {
+  const dates: string[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
+  return dates;
+}
+
+test("unprocessedMonths: a finished month with an unmarked day the nightly step may still process is held back", () => {
+  // Today 2027-02-10: the nightly step can still process days from 2027-01-14
+  // (today − 27); one more day of margin makes 2027-01-13 the first one checked.
+  const all = new Set(datesFrom("2027-01-13", "2027-02-08"));
+  assert.deepEqual(unprocessedMonths(["2027-01"], "2027-02-10", all), []);
+  for (const missing of ["2027-01-13", "2027-01-20", "2027-01-31"]) {
+    const marked = new Set([...all].filter((d) => d !== missing));
+    assert.deepEqual(unprocessedMonths(["2027-01"], "2027-02-10", marked), ["2027-01"], missing);
+  }
+  // Older days can never be processed again: a gap there does not hold the month back.
+  assert.deepEqual(unprocessedMonths(["2027-01"], "2027-02-10", new Set(datesFrom("2027-01-13", "2027-01-31"))), []);
+});
+
+test("unprocessedMonths: a month that ended before the catch-up window is settled whatever is marked", () => {
+  assert.deepEqual(unprocessedMonths(["2026-11", "2026-12"], "2027-02-10", new Set()), []);
+  assert.deepEqual(unprocessedMonths(["2026-12", "2027-01"], "2027-02-10", new Set()), ["2027-01"]);
 });
 
 // ---------------------------------------------------------------------------
@@ -193,6 +219,38 @@ test("document: the method note, and the months left out are named", () => {
   assert.match(notes, /2027-01, 2027-02/);
   const none = wellnessStatsDocument({ range, months: ["2027-01"], excluded: [], rows: [] });
   assert.doesNotMatch(none.notes.join("\n"), /[Ll]eft out/);
+});
+
+test("document: months not yet fully processed are left out and named on their own", () => {
+  const doc = wellnessStatsDocument({
+    range,
+    months: ["2027-01"],
+    excluded: ["2027-03"],
+    unprocessed: ["2027-02"],
+    rows: [row("2027-02", "time_of_day", "morning")],
+  });
+  const notes = doc.notes.join("\n");
+  assert.match(notes, /Months shown: 2027-01\./);
+  assert.match(notes, /not yet fully processed[^\n]*: 2027-02\./);
+  assert.match(notes, /Left out \(partial or not yet finished[^\n]*: 2027-03\./);
+  assert.ok(doc.sheets[0]!.rows.every((r) => r.month === "2027-01"));
+
+  const none = wellnessStatsDocument({ range, months: [], excluded: ["2027-03"], unprocessed: ["2027-02"], rows: [] });
+  assert.equal(none.notes.length, 1);
+  assert.match(none.notes[0]!, /^No finished months in the selected range/);
+  assert.match(none.notes[0]!, /Left out: 2027-03\./);
+  assert.match(none.notes[0]!, /not yet fully processed[^\n]*: 2027-02\./);
+});
+
+test("document: hours covered are shown in whole hours", () => {
+  const doc = wellnessStatsDocument({
+    range,
+    months: ["2027-01"],
+    excluded: [],
+    rows: [row("2027-01", "time_of_day", "morning", { coveredSeconds: 3 * 3600 + 1700 })],
+  });
+  assert.equal(doc.sheets[0]!.rows[0]!.hoursCovered, 3);
+  assert.equal(doc.sheets[0]!.columns.find((c) => c.key === "hoursCovered")!.type, "int");
 });
 
 test("document: no finished month in the range gives one note and empty sheets (still downloadable)", () => {

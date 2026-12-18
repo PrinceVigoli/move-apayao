@@ -180,8 +180,8 @@ export const wellnessSummariesTable = pgTable(
  * of its kept day-cells. A day-cell is kept only if at least 3 drivers each
  * contributed 30 minutes to it (the API server's lib/wellness-stats.ts).
  *
- * No identifier of any kind: no driver, device, name, hashed ID, reading
- * timestamp or per-day figure. Kept indefinitely: retention and consent
+ * No identifier of any kind: no driver, device, name, hashed ID, reading or
+ * write timestamp, or per-day figure. Kept indefinitely: retention and consent
  * withdrawal do not touch it. Written only by the nightly statistics step
  * (lib/wellness-stats-db.ts), which runs before the retention purge.
  */
@@ -200,7 +200,9 @@ export const wellnessStatsMonthlyTable = pgTable(
     highCount: integer("high_count").notNull(),
     /** Window counts by average bpm: STATS_HIST_BUCKETS buckets of 10 bpm from 30. */
     histogram: integer("histogram").array().notNull(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    // No updated_at: the time of the last write would date the last kept day
+    // (about two days after it), so a single-day figure could be traced to
+    // the drivers on duty that day.
   },
   (table) => ({
     pk: primaryKey({ columns: [table.month, table.dimension, table.cell] }),

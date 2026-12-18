@@ -1,5 +1,5 @@
-import { inArray } from "drizzle-orm";
-import { db, wellnessStatsMonthlyTable } from "@workspace/db";
+import { gte, inArray } from "drizzle-orm";
+import { db, wellnessStatsDaysTable, wellnessStatsMonthlyTable } from "@workspace/db";
 import { addDays, manilaDate, manilaMonthRange, type ManilaRange } from "../manila-time";
 import {
   STATS_HIGH_BPM,
@@ -14,6 +14,7 @@ import {
   type StatsDimension,
   type TimeOfDayBand,
 } from "../wellness-stats";
+import { STATS_FIRST_DAY_AGO } from "../wellness-stats-db";
 import { REPORT_SNAPSHOT, type KpiRow, type KpiTable, type ReportColumn, type ReportDatabase, type ReportDocument, type ReportRow } from "./common";
 
 /**
@@ -25,9 +26,11 @@ import { REPORT_SNAPSHOT, type KpiRow, type KpiTable, type ReportColumn, type Re
  * summaries, drivers or devices.
  *
  * Only whole Manila months inside the requested range that ended at least
- * STATS_REPORT_LAG_DAYS days ago are shown, so two downloads a day apart can
- * never be subtracted to reveal a single day. The notes name the months left
- * out. A month cell with no stored row shows "Too few drivers".
+ * STATS_REPORT_LAG_DAYS days ago, and whose days the nightly step has all
+ * processed (or can no longer process), are shown: a month is shown only once
+ * it can no longer change, so two downloads a day apart can never be
+ * subtracted to reveal a single day. The notes name the months left out. A
+ * month cell with no stored row shows "Too few drivers".
  *
  * Province-wide only, for superadmins and admins with wellness access
  * (canDownloadReport in ./index.ts; the route checks it before loading).
@@ -55,6 +58,8 @@ export interface WellnessStatsInput {
   months: string[];
   /** `YYYY-MM`, months the range touches that are partial or not yet finished. */
   excluded: string[];
+  /** `YYYY-MM`, finished months held back until the nightly step has processed all their days. */
+  unprocessed?: string[];
   rows: MonthlyStatsRow[];
 }
 
@@ -81,40 +86,77 @@ export function reportableMonths(
 }
 
 /**
+ * The oldest day whose processing can still hold a month back: the nightly
+ * step (wellness-stats-db.ts) processes days from today − STATS_FIRST_DAY_AGO
+ * on, by the database's clock; one more day covers a difference between the
+ * API's and the database's date around midnight.
+ */
+export function oldestUnsettledDay(today: string): string {
+  return addDays(today, -(STATS_FIRST_DAY_AGO + 1));
+}
+
+/**
+ * The months among `months` (finished, `YYYY-MM`) that the nightly step could
+ * still change: some day from max(month start, oldestUnsettledDay(today)) to
+ * the month's last day is not in `processed` (the dates in
+ * `wellness_stats_days`). A day older than that can never be processed, so it
+ * does not hold its month back. Showing a month only once it is settled means
+ * two downloads can never differ by a single late-processed day.
+ */
+export function unprocessedMonths(months: readonly string[], today: string, processed: ReadonlySet<string>): string[] {
+  const oldest = oldestUnsettledDay(today);
+  return months.filter((month) => {
+    const { startDate, endDate } = manilaMonthRange(`${month}-01`);
+    for (let day = startDate > oldest ? startDate : oldest; day <= endDate; day = addDays(day, 1)) {
+      if (!processed.has(day)) return true;
+    }
+    return false;
+  });
+}
+
+/**
  * Reads the month rows of the months the range shows, in one read-only
- * snapshot (rule 19). `now` decides which months have finished.
+ * snapshot (rule 19). `now` decides which months have finished; in the same
+ * snapshot, a finished month whose days the nightly step has not all
+ * processed yet is held back (`unprocessed`).
  */
 export async function loadWellnessStatsReport(
   range: ManilaRange,
   now: Date,
   database: ReportDatabase = db,
 ): Promise<WellnessStatsInput> {
-  const { included, excluded } = reportableMonths(range, manilaDate(now));
-  if (included.length === 0) return { range, months: included, excluded, rows: [] };
+  const today = manilaDate(now);
+  const { included: finished, excluded } = reportableMonths(range, today);
+  if (finished.length === 0) return { range, months: [], excluded, unprocessed: [], rows: [] };
   const m = wellnessStatsMonthlyTable;
-  const rows = await database.transaction(
-    (tx) =>
-      tx
-        .select({
-          month: m.month,
-          dimension: m.dimension,
-          cell: m.cell,
-          keptDays: m.keptDays,
-          windowCount: m.windowCount,
-          coveredSeconds: m.coveredSeconds,
-          sumAvg: m.sumAvg,
-          sumAvgSq: m.sumAvgSq,
-          highCount: m.highCount,
-          histogram: m.histogram,
-        })
-        .from(m)
-        .where(inArray(m.month, included)),
-    REPORT_SNAPSHOT,
-  );
+  const d = wellnessStatsDaysTable;
+  const { months, unprocessed, rows } = await database.transaction(async (tx) => {
+    const marked = await tx.select({ day: d.manilaDate }).from(d).where(gte(d.manilaDate, oldestUnsettledDay(today)));
+    const unprocessed = unprocessedMonths(finished, today, new Set(marked.map((row) => row.day)));
+    const months = finished.filter((month) => !unprocessed.includes(month));
+    if (months.length === 0) return { months, unprocessed, rows: [] };
+    const rows = await tx
+      .select({
+        month: m.month,
+        dimension: m.dimension,
+        cell: m.cell,
+        keptDays: m.keptDays,
+        windowCount: m.windowCount,
+        coveredSeconds: m.coveredSeconds,
+        sumAvg: m.sumAvg,
+        sumAvgSq: m.sumAvgSq,
+        highCount: m.highCount,
+        histogram: m.histogram,
+      })
+      .from(m)
+      .where(inArray(m.month, months));
+    return { months, unprocessed, rows };
+  }, REPORT_SNAPSHOT);
   return {
     range,
-    months: included,
+    months,
     excluded,
+    unprocessed,
     rows: rows.map((row) => ({ ...row, dimension: row.dimension as StatsDimension })),
   };
 }
@@ -162,7 +204,6 @@ interface CellLine {
 }
 
 const round1 = (value: number): number => Math.round(value * 10) / 10;
-const round2 = (value: number): number => Math.round(value * 100) / 100;
 const round4 = (value: number): number => Math.round(value * 10_000) / 10_000;
 
 function cellLine(row: MonthlyStatsRow | undefined): CellLine {
@@ -172,7 +213,8 @@ function cellLine(row: MonthlyStatsRow | undefined): CellLine {
   }
   return {
     keptDays: row.keptDays,
-    hoursCovered: round2(figures.hoursCovered),
+    // Whole hours: a finer figure, with the average, would give each cell's sum.
+    hoursCovered: Math.round(figures.hoursCovered),
     avgBpm: round1(figures.avgBpm),
     p10Bpm: round1(figures.p10Bpm),
     p90Bpm: round1(figures.p90Bpm),
@@ -184,7 +226,7 @@ function cellLine(row: MonthlyStatsRow | undefined): CellLine {
 /** The figure columns: the Excel header, and a label the PDF's standard fonts can draw. */
 const FIGURES: { key: keyof CellLine; header: string; label: string; type: ReportColumn["type"]; width: number }[] = [
   { key: "keptDays", header: "Days with enough drivers", label: "Days with enough drivers", type: "int", width: 12 },
-  { key: "hoursCovered", header: "Hours covered", label: "Hours covered", type: "number", width: 10 },
+  { key: "hoursCovered", header: "Hours covered", label: "Hours covered", type: "int", width: 10 },
   { key: "avgBpm", header: "Average bpm", label: "Average bpm", type: "number", width: 10 },
   { key: "p10Bpm", header: "Typical low (10th pct)", label: "Typical low (10th pct)", type: "number", width: 12 },
   { key: "p90Bpm", header: "Typical high (90th pct)", label: "Typical high (90th pct)", type: "number", width: 12 },
@@ -218,21 +260,28 @@ const METHOD_NOTES = [
   `Average bpm is the mean of the 5-minute averages. The typical range is their 10th to 90th percentile, estimated ` +
     `from 10-bpm groups. A high reading is a 5-minute period whose highest reading was ${STATS_HIGH_BPM} bpm or more. ` +
     `Hours of the working day count from the driver's first going online that Manila day; hour ` +
-    `${WORKDAY_HOURS.at(-1)}+ is the ${WORKDAY_HOURS.at(-1)}th hour and later. Hours covered add up each driver's watch time.`,
+    `${WORKDAY_HOURS.at(-1)}+ is the ${WORKDAY_HOURS.at(-1)}th hour and later. Hours covered add up each driver's watch time, in whole hours.`,
 ];
 
 const lagNote = `a month is shown only when it lies wholly inside the selected range and ended at least ${STATS_REPORT_LAG_DAYS} days ago (Asia/Manila)`;
 
+/** The note on finished months held back, or "" when there are none. */
+const unprocessedNote = (months: readonly string[]): string =>
+  months.length
+    ? `Finished, but not yet fully processed by the nightly statistics step (shown once every day of the month is in, so the figures never change after they first appear): ${months.join(", ")}.`
+    : "";
+
 export function wellnessStatsDocument(input: WellnessStatsInput): ReportDocument {
   const period = { from: input.range.startDate, to: input.range.endDate };
   const emptySheets = GROUPINGS.map((g) => ({ name: g.sheet, columns: COLUMNS, rows: [] as ReportRow[] }));
+  const unprocessed = unprocessedNote(input.unprocessed ?? []);
   if (input.months.length === 0) {
     const left = input.excluded.length ? ` Left out: ${input.excluded.join(", ")}.` : "";
     return {
       key: WELLNESS_STATS_REPORT.key,
       title: WELLNESS_STATS_REPORT.title,
       period,
-      notes: [`No finished months in the selected range: ${lagNote}.${left}`],
+      notes: [`No finished months in the selected range: ${lagNote}.${left}${unprocessed ? ` ${unprocessed}` : ""}`],
       kpiTables: [],
       sheets: emptySheets,
       tops: [],
@@ -280,6 +329,7 @@ export function wellnessStatsDocument(input: WellnessStatsInput): ReportDocument
       ...(input.excluded.length
         ? [`Left out (partial or not yet finished; ${lagNote}): ${input.excluded.join(", ")}.`]
         : []),
+      ...(unprocessed ? [unprocessed] : []),
     ],
     kpiTables,
     sheets,

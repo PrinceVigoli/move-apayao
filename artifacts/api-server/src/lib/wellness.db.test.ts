@@ -413,6 +413,15 @@ test("one active device per driver; concurrent polls issue the token once (A16 b
 
 test("retention: summaries older than 30 days and expired pairings go, once a day (A18)", { skip }, async () => {
   const t = await setup();
+  // The job's sweeper_runs row and lock, and the statistics step it now runs
+  // first, are shared with wellness-stats.db.test.ts: never alongside it.
+  const { withWellnessStatsLock } = await import("./fixtures/wellness-stats-lock");
+  await withWellnessStatsLock(() => retentionTest(t));
+});
+
+async function retentionTest(t: Awaited<ReturnType<typeof setup>>): Promise<void> {
+  // The statistics step marks the days it processes; remove the marks this test adds.
+  const { rows: before } = await t.db.execute<{ d: string }>(t.sql`select manila_date::text as d from wellness_stats_days`);
   try {
     await t.cleanup();
     const driver = await t.createDriver("Old Data");
@@ -432,8 +441,14 @@ test("retention: summaries older than 30 days and expired pairings go, once a da
     assert.equal(await runWellnessRetention(), null, "already ran today");
   } finally {
     await t.cleanup();
+    const kept = before.map((row) => row.d);
+    await t.db.execute(
+      kept.length
+        ? t.sql`delete from wellness_stats_days where manila_date::text not in (${t.sql.join(kept.map((d) => t.sql`${d}`), t.sql`, `)})`
+        : t.sql`delete from wellness_stats_days`,
+    );
   }
-});
+}
 
 test("account deletion deletes all wellness data (rule 23)", { skip }, async () => {
   const t = await setup();

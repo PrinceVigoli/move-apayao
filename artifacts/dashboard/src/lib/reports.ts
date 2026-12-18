@@ -50,7 +50,7 @@ export const REPORTS: readonly ReportCard[] = [
     key: "wellness-stats",
     title: "Wellness statistics (anonymous)",
     description:
-      "Monthly heart-rate statistics across e-jeep drivers, for DOST reporting. Whole, finished months only; groups with fewer than 3 drivers are hidden.",
+      "Monthly heart-rate statistics across e-jeep drivers, for DOST reporting. Whole, finished months only, so choose Last month or a custom range that covers one; groups with fewer than 3 drivers are hidden.",
   },
 ]
 
@@ -181,7 +181,8 @@ export function reportScopeLine(user: { role?: string | null; municipality?: str
 
 /**
  * The toast text for a failed download. The server's own 400 message is
- * shown as is; a 429 and a 403 get fixed wording; anything else is generic.
+ * shown as is; a 429 and a 403 get fixed wording (a 403 for wellness
+ * statistics says the wellness access was removed); anything else is generic.
  */
 export function reportErrorMessage(status: number | null, body: unknown): string {
   const serverMessage =
@@ -190,6 +191,7 @@ export function reportErrorMessage(status: number | null, body: unknown): string
       : null
   if (status === null) return "Could not reach the server. Check your connection and try again."
   if (status === 429) return serverMessage ?? "Too many report downloads. Wait a minute and try again."
+  if (status === 403 && serverMessage === "WELLNESS_ACCESS_REQUIRED") return "Your account no longer has wellness access."
   if (status === 403) return "Your account can't download reports."
   if (status === 400) return serverMessage ?? "Those dates can't be used for a report."
   if (status === 401) return "Your session has ended. Sign in again."

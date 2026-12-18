@@ -16,6 +16,7 @@ import {
 } from "../lib/reports/range";
 import { writeReportPdf } from "../lib/reports/render-pdf";
 import { writeReportXlsx, type RenderMeta } from "../lib/reports/render-xlsx";
+import { WELLNESS_ACCESS_REQUIRED } from "../lib/wellness";
 
 /**
  * GET /admin/reports/:report?from=YYYY-MM-DD&to=YYYY-MM-DD&format=xlsx|pdf
@@ -124,7 +125,7 @@ export function reportHandler(deps: ReportDeps = appDeps) {
     }
     const { definition, format } = request;
     if (!canDownloadReport(definition.key, scopedReq.user, scope)) {
-      res.status(403).json({ error: "WELLNESS_ACCESS_REQUIRED" });
+      res.status(403).json({ error: WELLNESS_ACCESS_REQUIRED });
       return;
     }
     const doc = await deps.load(definition, request.range, now, scope);

@@ -476,7 +476,8 @@ Added on December 18, 2026, **not yet validated end to end**. The design is in
 `docs/superpowers/specs/2026-12-18-wellness-statistics-design.md`. For the
 project's DOST reporting the API keeps anonymous, grouped monthly heart-rate
 statistics that outlive the 30-day deletion of the raw summaries. Migrations
-`0028_wellness_workday_hour.sql` and `0029_wellness_statistics.sql`.
+`0028_wellness_workday_hour.sql`, `0029_wellness_statistics.sql` and
+`0030_wellness_stats_drop_updated_at.sql`.
 
 - **How they are made.** The first going-online of a Manila day sets the
   driver's working-day start (`driver_profiles.workday_started_at`, kept
@@ -490,8 +491,11 @@ statistics that outlive the 30-day deletion of the raw summaries. Migrations
   (window count, covered seconds, sum and sum of squares of average bpm,
   windows whose highest reading was 120 bpm or more, a 10-bpm histogram) are
   then added to its month's row in `wellness_stats_monthly`. Every other
-  day-cell is discarded and stored nowhere. Neither table holds a driver,
-  device, timestamp or per-day figure, and retention never deletes them. The
+  day-cell is discarded and stored nowhere. Summaries with no working-day
+  hour (stored before the working-day start existed) count in neither
+  dimension. Neither table holds a driver, device, reading timestamp or
+  per-day figure (`wellness_stats_days` only lists the processed dates, and
+  the month rows carry no write time), and retention never deletes them. The
   day is marked in `wellness_stats_days` in the same transaction, so a rerun
   or a second instance never counts a day twice, and days missed while the API
   was down are caught up on the next run while their raw data remains. If the
@@ -508,9 +512,25 @@ statistics that outlive the 30-day deletion of the raw summaries. Migrations
   `GET /api/admin/reports/wellness-stats` returns 403 for them. The report
   shows only whole Manila months inside the chosen range that ended at least 3
   days ago: **the current month is never shown** (December 2026 first appears
-  on January 3, 2027). The notes name the months left out; a range with no
+  on January 3, 2027). A finished month is also held back while any of its
+  days that the nightly step can still process (27 days back, plus one day of
+  margin) is missing from `wellness_stats_days`, for example after the API was
+  down on the day after the month ended; it appears once that day is
+  processed, so a month's figures never change after they first appear. The
+  notes name the months left out, and the ones held back; a range with no
   finished month still downloads, with a note saying so. A group with no kept
-  day shows "Too few drivers". Downloads are audited `report.downloaded`.
+  day shows "Too few drivers". Hours covered are whole hours. Downloads are
+  audited `report.downloaded`. The page opens on "This month", which never
+  has a finished month: choose "Last month" or a custom range.
+- **For the DPO: residual risk from differencing.** Every published figure
+  comes from 3 or more drivers, but a month's time-of-day groups and its
+  working-day-hour groups are kept or discarded day by day on their own, so
+  they can hold slightly different sets of summaries. Subtracting one set of
+  totals from the other (average times hours covered) could in principle
+  leave the figures of a small group, at worst one driver on one day. Both
+  dimensions start from the same summaries, and hours covered are shown in
+  whole hours only, which keeps such a subtraction rough; the risk is not
+  zero. The DPO may decide to publish only one of the two groupings.
 
 **Check on a disposable database only.** Statistics rows hold no IDs, so test
 rows can never be told apart from real ones or removed later. Never run this

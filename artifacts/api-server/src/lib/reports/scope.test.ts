@@ -259,8 +259,13 @@ test("wellness-stats: a town's load is refused before any query; the province's 
   assert.equal(doc.municipality, null);
   assert.match(province.queries[0]!.text, /^begin isolation level repeatable read read only/i);
   const data = province.queries.filter((q) => !isControl(q));
-  assert.equal(data.length, 1);
-  assert.match(data[0]!.text, /from "wellness_stats_monthly"/);
-  assert.doesNotMatch(data[0]!.text, /wellness_summaries|driver|device|users/);
-  assert.deepEqual(data[0]!.params, ["2027-01", "2027-02"]);
+  assert.equal(data.length, 2);
+  // First the processed-day marks (no day is marked here), in the same snapshot.
+  assert.match(data[0]!.text, /from "wellness_stats_days"/);
+  assert.deepEqual(data[0]!.params, ["2027-02-10"]);
+  // 2027-02 is held back (its last days may still be processed); 2027-01 is settled.
+  assert.match(data[1]!.text, /from "wellness_stats_monthly"/);
+  assert.deepEqual(data[1]!.params, ["2027-01"]);
+  for (const q of data) assert.doesNotMatch(q.text, /wellness_summaries|driver|device|users/);
+  assert.match(doc.notes.join("\n"), /not yet fully processed[^\n]*: 2027-02\./);
 });

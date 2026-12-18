@@ -32,8 +32,8 @@ const DRIVER_C = "33333333-cccc-4ccc-8ccc-cccccccccccc";
 const DRIVER_D = "44444444-dddd-4ddd-8ddd-dddddddddddd";
 
 /**
- * `count` back-to-back 5-minute windows for one driver, starting at `start`.
- * Optional per-window overrides (bpm, working-day hour).
+ * `count` back-to-back 5-minute windows for one driver, starting at `start`,
+ * in working-day hour 1. Optional per-window overrides (bpm, working-day hour).
  */
 function windows(
   driverId: string,
@@ -49,11 +49,14 @@ function windows(
       windowEnd: new Date(windowStart.getTime() + 5 * MIN_MS),
       avgBpm: 80,
       maxBpm: 100,
-      workdayHour: null,
+      workdayHour: 1,
       ...overrides,
     };
   });
 }
+
+/** The kept time-of-day cells only (the band rules below; hours are tested apart). */
+const bandCells = (rows: readonly StatsInputRow[]) => keptDayCells(rows).filter((k) => k.dimension === "time_of_day");
 
 const emptySums = (): StatsCellSums => ({
   windowCount: 0,
@@ -104,7 +107,7 @@ test("three drivers with 30 minutes each in the morning: one kept cell, no drive
     ...windows(DRIVER_B, manila(6), 6),
     ...windows(DRIVER_C, manila(7), 6),
   ];
-  const kept = keptDayCells(rows);
+  const kept = bandCells(rows);
   assert.equal(kept.length, 1);
   const [cell] = kept;
   assert.equal(cell!.dimension, "time_of_day");
@@ -114,7 +117,7 @@ test("three drivers with 30 minutes each in the morning: one kept cell, no drive
   assert.equal(cell!.sums.sumAvg, 18 * 80);
   assert.equal(cell!.sums.sumAvgSq, 18 * 80 * 80);
   assert.equal(cell!.sums.histogram.length, STATS_HIST_BUCKETS);
-  const json = JSON.stringify(kept);
+  const json = JSON.stringify(keptDayCells(rows));
   for (const id of [DRIVER_A, DRIVER_B, DRIVER_C]) assert.ok(!json.includes(id), `result leaks ${id}`);
   // Nothing that could identify a driver or a moment: only the cell keys and sums.
   assert.deepEqual(Object.keys(cell!).sort(), ["cell", "dimension", "sums"]);
@@ -170,7 +173,7 @@ test("hours covered count a driver's overlapping windows once; other drivers' wi
     ...windows(DRIVER_B, manila(6), 6), // the same clock time, but another driver
     ...windows(DRIVER_C, manila(6), 6),
   ];
-  const kept = keptDayCells(rows);
+  const kept = bandCells(rows);
   assert.equal(kept.length, 1);
   assert.equal(kept[0]!.sums.windowCount, 24);
   assert.equal(kept[0]!.sums.coveredSeconds, 5400);
@@ -183,7 +186,7 @@ test("a fourth driver under 30 minutes: the cell is kept and their windows are i
     ...windows(DRIVER_C, manila(6), 6),
     ...windows(DRIVER_D, manila(8), 2), // 10 min
   ];
-  const kept = keptDayCells(rows);
+  const kept = bandCells(rows);
   assert.equal(kept.length, 1);
   assert.equal(kept[0]!.cell, "morning");
   assert.equal(kept[0]!.sums.windowCount, 20);
@@ -196,10 +199,12 @@ test("bands are judged separately: a driver's minutes in one band do not count i
     ...windows(DRIVER_B, manila(6), 6),
     ...windows(DRIVER_C, manila(9, 45), 6), // 15 min morning, 15 min midday
   ];
-  assert.deepEqual(keptDayCells(rows), []);
+  assert.deepEqual(bandCells(rows), []);
 });
 
-test("working-day hour cells: kept with three drivers; null hours feed only the bands", () => {
+test("working-day hour cells: kept with three drivers; rows with no working-day hour feed neither dimension", () => {
+  // Both dimensions start from the same rows, so a month's band totals minus
+  // its hour totals cannot isolate the rows that have no hour.
   const rows = [
     ...windows(DRIVER_A, manila(6), 6, { workdayHour: 1 }),
     ...windows(DRIVER_B, manila(6), 6, { workdayHour: 1 }),
@@ -207,11 +212,12 @@ test("working-day hour cells: kept with three drivers; null hours feed only the 
     ...windows(DRIVER_A, manila(11), 6, { workdayHour: null }),
     ...windows(DRIVER_B, manila(11), 6, { workdayHour: null }),
     ...windows(DRIVER_C, manila(11), 6, { workdayHour: null }),
+    ...windows(DRIVER_A, manila(7), 2, { workdayHour: null }),
   ];
   const kept = keptDayCells(rows);
   assert.deepEqual(
     kept.map((k) => `${k.dimension}/${k.cell}/${k.sums.windowCount}`),
-    ["time_of_day/morning/18", "time_of_day/midday/18", "workday_hour/1/18"],
+    ["time_of_day/morning/18", "workday_hour/1/18"],
   );
 });
 

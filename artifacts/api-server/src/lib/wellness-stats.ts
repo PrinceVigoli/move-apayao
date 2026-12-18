@@ -62,7 +62,7 @@ export interface StatsInputRow {
   windowEnd: Date;
   avgBpm: number;
   maxBpm: number;
-  /** 1–6 (6 = "6th and later"), or null when the working-day start was unknown. */
+  /** 1–6 (6 = "6th and later"), or null when the working-day start was unknown (the row is left out). */
   workdayHour: number | null;
 }
 
@@ -154,9 +154,10 @@ function keptSums(rows: readonly StatsInputRow[]): StatsCellSums | null {
 /**
  * One Manila day's summaries (the caller selects the day and the consent
  * rule) to the day-cells that pass the 3-driver / 30-minute rule: bands in
- * TIME_OF_DAY_BANDS order, then working-day hours 1–6. Rows with a null
- * working-day hour feed only the band dimension. The result holds no driver
- * IDs and no timestamps.
+ * TIME_OF_DAY_BANDS order, then working-day hours 1–6. Rows with no valid
+ * working-day hour feed neither dimension, so both start from the same rows
+ * (a month's band totals minus its hour totals cannot isolate those rows).
+ * The result holds no driver IDs and no timestamps.
  */
 export function keptDayCells(rows: readonly StatsInputRow[]): KeptDayCell[] {
   const byBand = new Map<string, StatsInputRow[]>();
@@ -167,10 +168,9 @@ export function keptDayCells(rows: readonly StatsInputRow[]): KeptDayCell[] {
     else groups.set(key, [row]);
   };
   for (const row of rows) {
+    if (row.workdayHour === null || !Number.isInteger(row.workdayHour) || row.workdayHour < 1) continue;
     add(byBand, timeOfDayBand(row.windowStart), row);
-    if (row.workdayHour !== null && Number.isInteger(row.workdayHour) && row.workdayHour >= 1) {
-      add(byHour, String(Math.min(row.workdayHour, WORKDAY_HOURS.length)), row);
-    }
+    add(byHour, String(Math.min(row.workdayHour, WORKDAY_HOURS.length)), row);
   }
 
   const kept: KeptDayCell[] = [];

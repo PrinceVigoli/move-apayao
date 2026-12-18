@@ -230,6 +230,12 @@ test("report loaders: KPIs match the rows, km are measured, passengers are maske
 test("GET /admin/reports/wellness-stats: the figures of a finished month for wellness viewers; 403 for anyone else", { skip }, async () => {
   process.env.DATABASE_URL = TEST_DATABASE_URL;
   process.env.JWT_SECRET ??= "test-secret-that-is-at-least-32-characters-long";
+  // wellness-stats.db.test.ts empties the statistics tables: never alongside it.
+  const { withWellnessStatsLock } = await import("../fixtures/wellness-stats-lock");
+  await withWellnessStatsLock(wellnessStatsReportTest);
+});
+
+async function wellnessStatsReportTest(): Promise<void> {
   const { sql } = await import("drizzle-orm");
   const { db } = await import("@workspace/db");
   const { addDays, manilaDate, manilaMonthRange } = await import("../manila-time");
@@ -328,4 +334,4 @@ test("GET /admin/reports/wellness-stats: the figures of a finished month for wel
       await db.execute(sql`delete from users where id in (${list})`).catch(() => undefined);
     }
   }
-});
+}

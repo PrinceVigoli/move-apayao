@@ -123,7 +123,6 @@ export async function aggregateWellnessStats(database: typeof db = db): Promise<
                 select coalesce(a, 0) + coalesce(b, 0)
                 from unnest(${m.histogram}, excluded.histogram) with ordinality as h(a, b, i)
                 order by i)`,
-              updatedAt: sql`now()`,
             },
           });
       }
