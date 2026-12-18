@@ -88,6 +88,23 @@ export function isWindowInShift(windowStart: Date, shiftStartedAt: Date | null):
   return shiftStartedAt !== null && windowStart.getTime() >= shiftStartedAt.getTime();
 }
 
+/** The last working-day hour; it stands for "6th and later". */
+export const WORKDAY_HOUR_MAX = 6;
+const HOUR_MS = 60 * 60_000;
+
+/**
+ * Wellness statistics: the hour of the driver's working day a window starts
+ * in, `floor((windowStart − workdayStartedAt) / 1 h) + 1`, capped at 6
+ * ("6th and later"). Null when the working-day start is unknown or after the
+ * window. The ingest INSERT … SELECT computes the same in SQL (workday_hour).
+ */
+export function workdayHour(windowStart: Date, workdayStartedAt: Date | null): number | null {
+  if (workdayStartedAt === null) return null;
+  const elapsed = windowStart.getTime() - workdayStartedAt.getTime();
+  if (!Number.isFinite(elapsed) || elapsed < 0) return null;
+  return Math.min(WORKDAY_HOUR_MAX, Math.floor(elapsed / HOUR_MS) + 1);
+}
+
 /** The watch's summary body (`POST /wellness/summaries`). Semantics: isPlausibleSummary. */
 export const WellnessSummaryBody = z
   .object({

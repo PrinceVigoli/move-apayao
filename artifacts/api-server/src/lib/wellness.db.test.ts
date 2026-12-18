@@ -617,3 +617,93 @@ test("pairing expiry, withdrawal before the token is collected, and list audits 
     await t.cleanup();
   }
 });
+
+test("working-day start: kept through an offline break on the same Manila day, reset by the next day's first going-online (Review Focus 1)", { skip }, async () => {
+  const t = await setup();
+  try {
+    await t.cleanup();
+    const driver = await t.createDriver("Workday Driver");
+    const workday = async () => {
+      const { rows: [row] } = await t.db.execute<{ at: string | null; fresh: boolean | null; today: boolean | null }>(t.sql`
+        select workday_started_at::text as at,
+               workday_started_at >= now() - interval '1 minute' as fresh,
+               (workday_started_at at time zone 'Asia/Manila')::date = (now() at time zone 'Asia/Manila')::date as today
+        from driver_profiles where user_id = ${driver.id}`);
+      return row!;
+    };
+    // 00:00 Manila today, as an instant: the same Manila date as now, but clearly not "now".
+    const manilaMidnight = t.sql`(date_trunc('day', now() at time zone 'Asia/Manila') at time zone 'Asia/Manila')`;
+    await withApi(async (call) => {
+      const online = async () => assert.equal((await call("PUT", "/drivers/availability", { token: driver.token, body: { isAvailable: true } })).status, 200);
+      const offline = async () => assert.equal((await call("PUT", "/drivers/availability", { token: driver.token, body: { isAvailable: false } })).status, 200);
+
+      assert.equal((await workday()).at, null, "never online");
+      await online();
+      assert.deepEqual([(await workday()).fresh, (await workday()).today], [true, true], "the first going-online sets it to now");
+
+      // (a) Online earlier today, then offline (a break) and online again: the first start stays.
+      await t.db.execute(t.sql`update driver_profiles set workday_started_at = ${manilaMidnight} where user_id = ${driver.id}`);
+      const earlier = (await workday()).at;
+      await offline();
+      assert.equal((await workday()).at, earlier, "going offline keeps it");
+      await online();
+      assert.equal((await workday()).at, earlier, "going online again the same Manila day keeps it");
+      await online();
+      assert.equal((await workday()).at, earlier, "a restore or double tap keeps it");
+
+      // (b) Online since 23:30 yesterday (Manila), still online after midnight, then offline and online again.
+      await t.db.execute(t.sql`update driver_profiles set workday_started_at = ${manilaMidnight} - interval '30 minutes' where user_id = ${driver.id}`);
+      const yesterday = (await workday()).at;
+      assert.equal((await workday()).today, false);
+      await offline();
+      assert.equal((await workday()).at, yesterday, "going offline after midnight keeps it");
+      await online();
+      const reset = await workday();
+      assert.notEqual(reset.at, yesterday);
+      assert.deepEqual([reset.fresh, reset.today], [true, true], "the new day's first going-online sets it to now");
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("each stored summary records its hour of the working day: 2 h 10 min in is hour 3; unknown or later start is null", { skip }, async () => {
+  const t = await setup();
+  try {
+    await t.cleanup();
+    const superadmin = await t.createUser("superadmin", "Super");
+    const driver = await t.createDriver("Hour Driver");
+    await withApi(async (call) => {
+      await call("PUT", "/admin/settings/wellness", { token: superadmin.token, body: { enabled: true } });
+      const device = { authorization: `Device ${await pairedDriver(call, driver, t)}` };
+      const hourOf = async (windowStart: string) => {
+        const { rows: [row] } = await t.db.execute<{ workday_hour: number | null }>(
+          t.sql`select workday_hour from wellness_summaries where driver_id = ${driver.id} and window_start = ${windowStart}::timestamptz`,
+        );
+        assert.ok(row, `stored ${windowStart}`);
+        return row.workday_hour;
+      };
+
+      // (c) The window starts 2 h 10 min after the working-day start.
+      const third = summaryBody(1);
+      await t.db.execute(t.sql`
+        update driver_profiles set workday_started_at = ${third.windowStart}::timestamptz - interval '2 hours 10 minutes' where user_id = ${driver.id}`);
+      assert.equal((await call("POST", "/wellness/summaries", { body: third, headers: device })).status, 201);
+      assert.equal(await hourOf(third.windowStart), 3);
+
+      // No working-day start (a shift from before the column existed): stored, hour unknown.
+      await t.db.execute(t.sql`update driver_profiles set workday_started_at = null where user_id = ${driver.id}`);
+      const unknown = summaryBody(7);
+      assert.equal((await call("POST", "/wellness/summaries", { body: unknown, headers: device })).status, 201);
+      assert.equal(await hourOf(unknown.windowStart), null);
+
+      // A working-day start after the window (reset after midnight while the shift start was kept): hour unknown.
+      await t.db.execute(t.sql`update driver_profiles set workday_started_at = now() - interval '3 minutes' where user_id = ${driver.id}`);
+      const before = summaryBody(13);
+      assert.equal((await call("POST", "/wellness/summaries", { body: before, headers: device })).status, 201);
+      assert.equal(await hourOf(before.windowStart), null);
+    });
+  } finally {
+    await t.cleanup();
+  }
+});

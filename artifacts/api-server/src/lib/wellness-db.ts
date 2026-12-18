@@ -24,6 +24,7 @@ import {
   WELLNESS_HISTORY_HOURS,
   WELLNESS_RETENTION_DAYS,
   WELLNESS_SETTING_KEY,
+  WORKDAY_HOUR_MAX,
   consentIsCurrent,
   drivingTimes,
   hashWellnessSecret,
@@ -482,10 +483,17 @@ export async function ingestSummary(token: string, body: WellnessSummaryInput, s
   if (!isPlausibleSummary(window, serverNow)) return { kind: "ignored", reason: "implausible" };
 
   const { rows } = await db.execute<{ id: number }>(sql`
-    insert into wellness_summaries (driver_id, device_id, window_start, window_end, avg_bpm, min_bpm, max_bpm, sample_count)
+    insert into wellness_summaries (driver_id, device_id, window_start, window_end, avg_bpm, min_bpm, max_bpm, sample_count, workday_hour)
     select d.driver_id, d.id, ${window.windowStart}::timestamptz, ${window.windowEnd}::timestamptz,
            ${window.avgBpm}::double precision, ${window.minBpm}::double precision, ${window.maxBpm}::double precision,
-           ${window.sampleCount}::integer
+           ${window.sampleCount}::integer,
+           -- The hour of the working day the window starts in (workdayHour):
+           -- 1..6, null when the start is unknown or after the window.
+           case
+             when p.workday_started_at is null or ${window.windowStart}::timestamptz < p.workday_started_at then null
+             else least(${WORKDAY_HOUR_MAX}::integer,
+                        floor(extract(epoch from (${window.windowStart}::timestamptz - p.workday_started_at)) / 3600)::integer + 1)
+           end::smallint
     from wellness_devices d
     join wellness_consents c on c.driver_id = d.driver_id
     join driver_profiles p on p.user_id = d.driver_id

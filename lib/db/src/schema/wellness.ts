@@ -6,6 +6,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -144,6 +145,14 @@ export const wellnessSummariesTable = pgTable(
     minBpm: doublePrecision("min_bpm").notNull(),
     maxBpm: doublePrecision("max_bpm").notNull(),
     sampleCount: integer("sample_count").notNull(),
+    /**
+     * Wellness statistics: the hour of the driver's working day the window
+     * starts in, 1–6 (6 = "6th and later"), from
+     * `driver_profiles.workday_started_at` at ingest (`workdayHour` in the API
+     * server's lib/wellness.ts). Null when the start is unknown or after the
+     * window. Deleted with the row.
+     */
+    workdayHour: smallint("workday_hour"),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
@@ -158,6 +167,7 @@ export const wellnessSummariesTable = pgTable(
       sql`${table.windowEnd} > ${table.windowStart} and ${table.windowEnd} - ${table.windowStart} <= interval '10 minutes'`,
     ),
     sampleCountCheck: check("wellness_summaries_sample_count_check", sql`${table.sampleCount} > 0`),
+    workdayHourCheck: check("wellness_summaries_workday_hour_check", sql`${table.workdayHour} between 1 and 6`),
   }),
 );
 

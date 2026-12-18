@@ -30,6 +30,7 @@ import {
   normalisePairingCode,
   readWellnessDeviceAuthorization,
   wellnessIngestRateKey,
+  workdayHour,
   type SummaryWindow,
 } from "./wellness";
 
@@ -144,6 +145,20 @@ test("isWindowInShift: the whole window lies inside the shift; one starting befo
   assert.equal(isWindowInShift(shiftStart, shiftStart), true, "exactly at the shift start");
   assert.equal(isWindowInShift(ago(min(1)), shiftStart), true);
   assert.equal(isWindowInShift(ago(min(1)), null), false, "no shift");
+});
+
+test("workdayHour: hours into the working day, 1 to 6 (6 = 6th and later), null when unknown", () => {
+  const start = new Date("2026-12-16T22:00:00.000Z"); // 06:00 Manila
+  const after = (ms: number) => new Date(start.getTime() + ms);
+  assert.equal(workdayHour(start, null), null, "no working-day start");
+  assert.equal(workdayHour(start, start), 1, "at the start");
+  assert.equal(workdayHour(after(min(60) - 1_000), start), 1, "59 min 59 s");
+  assert.equal(workdayHour(after(min(60)), start), 2, "exactly 60 min");
+  assert.equal(workdayHour(after(min(130)), start), 3, "2 h 10 min");
+  assert.equal(workdayHour(after(min(5 * 60)), start), 6, "5 h");
+  assert.equal(workdayHour(after(min(9 * 60)), start), 6, "9 h");
+  assert.equal(workdayHour(after(min(20 * 60)), start), 6, "20 h");
+  assert.equal(workdayHour(new Date(start.getTime() - 1), start), null, "before the start");
 });
 
 // ---- drivingTimes ------------------------------------------------------------
@@ -326,6 +341,22 @@ test("shift_started_at: set once by startDriverShift, cleared by endDriverShift 
   for (const file of ["../routes/drivers.ts", "../routes/auth.ts", "../routes/account-deletion.ts", "./wellness-db.ts"]) {
     assert.doesNotMatch(read(file), /shiftStartedAt:\s*(null|sql|new Date)/, file);
   }
+});
+
+test("workday_started_at: only startDriverShift writes it, on a new Manila day; ingest stores the working-day hour", () => {
+  const src = read("./driver-availability.ts");
+  const start = src.slice(src.indexOf("export async function startDriverShift"), src.indexOf("export interface EndShiftResult"));
+  assert.match(start, /workdayStartedAt: sql`case/);
+  assert.match(start, /\$\{MANILA_TODAY_SQL\}/);
+  const end = src.slice(src.indexOf("export async function endDriverShift"), src.indexOf("export async function afterDriverShiftEnded"));
+  assert.doesNotMatch(end, /workdayStartedAt/, "going offline keeps the working-day start");
+  for (const file of ["../routes/drivers.ts", "../routes/auth.ts", "../routes/account-deletion.ts", "./wellness-db.ts"]) {
+    assert.doesNotMatch(read(file), /workdayStartedAt:/, file);
+  }
+  const db = read("./wellness-db.ts");
+  const ingest = db.slice(db.indexOf("export async function ingestSummary"), db.indexOf("// ---- admin reads"));
+  assert.match(ingest, /insert into wellness_summaries \([^)]*workday_hour\)/);
+  assert.match(ingest, /p\.workday_started_at/);
 });
 
 test("scripts that end a shift clear shift_started_at too, as endDriverShift does (gap 17)", () => {

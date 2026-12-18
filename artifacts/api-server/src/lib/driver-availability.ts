@@ -14,7 +14,7 @@ import { DRIVER_BUSY_TRIP_STATUSES, getEligibleDriverProfile } from "./driver-el
 import { withDriverLock, type Transaction } from "./driver-lock";
 import { clearQueueOutMarks, closeOpenQueueEntry } from "./terminal-queue-db";
 import type { DriverApp } from "./app-variant";
-import { MANILA_TODAY_SQL } from "./manila-time";
+import { MANILA_TODAY_SQL, manilaDaySql } from "./manila-time";
 import { RUN_ACTIVE } from "./run-status";
 import { WALK_UP_OPEN } from "./walk-up";
 import { SHIFT_CHECK_REQUIRED_CODE, checkStopAction, goOnlineDecision } from "./shift-check";
@@ -130,6 +130,9 @@ export function shiftTransition(state: ShiftState, event: ShiftEvent): ShiftOutc
  * caller runs `markDriverAvailable` after commit; `goOnline` does both.
  * `shift_started_at` (Part 13) is set once, `coalesce(shift_started_at,
  * now())`, so a restore or double tap keeps the original start.
+ * `workday_started_at` (wellness statistics) is set to now() only when it is
+ * null or falls on an earlier Manila date than today (DB clock), so a break
+ * (offline, then online again the same day) keeps the working day's start.
  *
  * `checkDate` (C2) is the Manila date of the pre-shift check a new app went
  * online with, or null for an old build; dispatch stops offering work once
@@ -148,6 +151,12 @@ export async function startDriverShift(
       isAvailable: false,
       shiftCheckDate: checkDate,
       shiftStartedAt: sql`coalesce(${driverProfilesTable.shiftStartedAt}, now())`,
+      workdayStartedAt: sql`case
+        when ${driverProfilesTable.workdayStartedAt} is null
+          or ${manilaDaySql(driverProfilesTable.workdayStartedAt)} <> ${MANILA_TODAY_SQL}
+        then now()
+        else ${driverProfilesTable.workdayStartedAt}
+      end`,
       updatedAt: new Date(),
     })
     .where(eq(driverProfilesTable.userId, driverId));
@@ -161,7 +170,7 @@ export interface EndShiftResult {
 /**
  * Ends the driver's shift inside `trx`: closes any open terminal queue entry
  * (reason `offline`) and clears `is_on_shift`, `is_available` and
- * `shift_started_at`. The caller
+ * `shift_started_at` (`workday_started_at` is kept). The caller
  * runs `afterDriverShiftEnded` after commit (geo removal, Redis mark).
  * Never touches an active trip, run or walk-up (rule 13).
  */
