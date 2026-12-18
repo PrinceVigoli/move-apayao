@@ -94,7 +94,8 @@ test("a municipal admin lists and opens only their own town's SOS; province and 
     const noTown = await t.createDriver(null);
     const noProfile = await t.createDriver(null, false);
     const lunaAdmin = await t.createUser("municipal_admin", "Luna");
-    const noTownAdmin = await t.createUser("municipal_admin", null);
+    // No municipal admin without a town: users_municipal_admin_municipality_check forbids that row.
+    // The null-town scope stays covered by admin-scope.test.ts.
     const admin = await t.createUser("admin");
     const passenger = await t.createUser("passenger");
 
@@ -144,10 +145,6 @@ test("a municipal admin lists and opens only their own town's SOS; province and 
       for (const id of [sosPudtol, sosNoTown, sosNoProfile, floodLuna, accidentLuna, ownReport, passengerReport]) {
         assert.equal((await call("GET", `/incidents/${id}`, lunaAdmin.token)).status, 404, String(id));
       }
-
-      // A municipal admin without a town sees nothing.
-      assert.deepEqual((await call("GET", "/incidents?limit=100", noTownAdmin.token)).json.reports, []);
-      assert.equal((await call("GET", `/incidents/${sosLuna}`, noTownAdmin.token)).status, 404);
 
       // Resolving stays provincial.
       assert.equal((await call("PATCH", `/incidents/${sosLuna}`, lunaAdmin.token, { status: "resolved" })).status, 403);

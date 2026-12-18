@@ -128,7 +128,7 @@ test("the matched route is never written for a deleted passenger's trip, even by
   try {
     const trip = await h.completedTrip();
     const startedBeforeDeletion = new Date();
-    await h.db.execute(h.sql`update users set deleted_at = now() where id = ${trip.passengerId}`);
+    await h.db.execute(h.sql`update users set deleted_at = now(), is_active = false where id = ${trip.passengerId}`);
     assert.equal(
       await h.distance.writeTripDistance(
         trip.id,

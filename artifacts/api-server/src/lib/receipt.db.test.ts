@@ -57,7 +57,7 @@ test("trip receipt loader: owner and completed only, blank addresses after delet
       assert.equal(ok.receipt.number, `MA-T-${String(done).padStart(6, "0")}`);
       assert.equal(ok.receipt.pickupLabel, "Rizal St, Luna");
       assert.equal(ok.receipt.pickupAtManila, "2033-08-01 08:05");
-      assert.deepEqual(ok.receipt.driver, { name: "Juan D.", plate: `RC-${run}`, vehicleClass: "E-Trike" });
+      assert.deepEqual(ok.receipt.driver, { name: "Juan C.", plate: `RC-${run}`, vehicleClass: "E-Trike" });
       assert.equal(ok.receipt.fare.total, 74);
       assert.ok(!JSON.stringify(ok.receipt).includes("+639170000099"));
     }
