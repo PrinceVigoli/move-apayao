@@ -302,7 +302,8 @@ It is monitoring only: nothing sends alerts or changes runs.
 ### Before switching it on
 
 1. The project team signs off the consent wording (rulings Q21 and "Before you
-   deploy" item 7). The version is `2026-12-15`: `WELLNESS_CONSENT_VERSION` in
+   deploy" item 7). The version is `2026-12-18` (it adds the anonymous
+   statistics line, see "Anonymous statistics" below): `WELLNESS_CONSENT_VERSION` in
    `artifacts/api-server/src/lib/wellness.ts` and in
    `artifacts/driver/lib/wellness-view.ts` must be equal. If the wording
    changes, change the note, bump both, update the privacy notice
@@ -416,7 +417,7 @@ a superadmin, and an admin with wellness access. Watch the API log for
 2. **Consent.** Driver app: Profile -> Driver wellness -> read the note ->
    "Turn on wellness sharing". Pass: the screen moves to "Link your Garmin
    watch"; `wellness_consents` has the driver's row with
-   `consent_version = '2026-12-15'` and no `withdrawn_at`; audit
+   `consent_version = '2026-12-18'` and no `withdrawn_at`; audit
    `wellness.consented`.
 3. **Link the watch.** Open MOVE Wellness on the watch, type its 6-character
    code in the driver app within 10 minutes. Pass: the watch shows **Sharing**
@@ -468,3 +469,96 @@ corrected for watch clock skew".
 Record the date, server (staging or local), watch firmware, phone model and OS,
 app build and the result of each step here when the run is done. Keep the
 feature switched off in production until every step passes.
+
+### Anonymous statistics
+
+Added on December 18, 2026, **not yet validated end to end**. The design is in
+`docs/superpowers/specs/2026-12-18-wellness-statistics-design.md`. For the
+project's DOST reporting the API keeps anonymous, grouped monthly heart-rate
+statistics that outlive the 30-day deletion of the raw summaries. Migrations
+`0028_wellness_workday_hour.sql` and `0029_wellness_statistics.sql`.
+
+- **How they are made.** The first going-online of a Manila day sets the
+  driver's working-day start (`driver_profiles.workday_started_at`, kept
+  through breaks and offline toggles), and each summary stores its hour of the
+  working day (`wellness_summaries.workday_hour`, 1 to 6, 6 meaning "6th and
+  later"). The daily retention pass first aggregates every finished Manila day
+  from 2 to 27 days back that is not yet in `wellness_stats_days`, **then**
+  runs the 30-day deletion. Each day is split into day-cells: the five
+  time-of-day bands and the six working-day hours. A day-cell is kept only if
+  at least **3 drivers each have 30 minutes** of summaries in it; its sums
+  (window count, covered seconds, sum and sum of squares of average bpm,
+  windows whose highest reading was 120 bpm or more, a 10-bpm histogram) are
+  then added to its month's row in `wellness_stats_monthly`. Every other
+  day-cell is discarded and stored nowhere. Neither table holds a driver,
+  device, timestamp or per-day figure, and retention never deletes them. The
+  day is marked in `wellness_stats_days` in the same transaction, so a rerun
+  or a second instance never counts a day twice, and days missed while the API
+  was down are caught up on the next run while their raw data remains. If the
+  statistics step fails, the log says "Wellness statistics failed; the
+  retention purge goes ahead" and the deletion still runs.
+- **Consent.** Only summaries from drivers whose consent is version
+  `2026-12-18` (or later), not withdrawn, and recorded after they agreed,
+  count. Existing drivers must agree to the new consent in the E-Jeep Driver
+  app first: their sharing pauses until they do, and nothing they shared
+  before counts. Ship the new driver build with the API.
+- **Report.** Reports page, "Wellness statistics (anonymous)", Excel and PDF,
+  for superadmins and admins with wellness access only (province-wide).
+  Municipal admins, developers and admins without the grant see no card, and
+  `GET /api/admin/reports/wellness-stats` returns 403 for them. The report
+  shows only whole Manila months inside the chosen range that ended at least 3
+  days ago: **the current month is never shown** (December 2026 first appears
+  on January 3, 2027). The notes name the months left out; a range with no
+  finished month still downloads, with a note saying so. A group with no kept
+  day shows "Too few drivers". Downloads are audited `report.downloaded`.
+
+**Check on a disposable database only.** Statistics rows hold no IDs, so test
+rows can never be told apart from real ones or removed later. Never run this
+against production or staging data that will feed DOST reporting.
+
+1. Pick three e-jeep driver accounts and give them a new-version consent from
+   five days ago (replace `<d1>`, `<d2>`, `<d3>` with their user IDs):
+
+   ```sql
+   insert into wellness_consents (driver_id, consented_at, consent_version)
+   select id, now() - interval '5 days', '2026-12-18' from users
+   where id in ('<d1>', '<d2>', '<d3>')
+   on conflict (driver_id) do update set consented_at = excluded.consented_at,
+     consent_version = excluded.consent_version, withdrawn_at = null;
+   ```
+
+2. Seed 40 minutes of summaries for each of them two days back, 07:00 to
+   07:40 Manila, in the first hour of their working day:
+
+   ```sql
+   insert into wellness_summaries
+     (driver_id, window_start, window_end, avg_bpm, min_bpm, max_bpm, sample_count, workday_hour)
+   select c.driver_id, w, w + interval '5 minutes', 85, 70, 100, 60, 1
+   from wellness_consents c,
+     generate_series(
+       ((now() at time zone 'Asia/Manila')::date - 2 + time '07:00') at time zone 'Asia/Manila',
+       ((now() at time zone 'Asia/Manila')::date - 2 + time '07:35') at time zone 'Asia/Manila',
+       interval '5 minutes') as w
+   where c.driver_id in ('<d1>', '<d2>', '<d3>');
+   ```
+
+3. If the API has already run today, that day is already marked: run
+   `delete from wellness_stats_days where manila_date = (now() at time zone 'Asia/Manila')::date - 2`.
+   Then delete the `sweeper_runs` row named `wellness-retention` and restart
+   the API. Pass: the log shows "Wellness statistics aggregated" with
+   `keptCells: 2`; `wellness_stats_days` has that date; `wellness_stats_monthly`
+   has, for that month, a row (`time_of_day`, `morning`) and a row
+   (`workday_hour`, `1`), each with `kept_days = 1`, `window_count = 24`,
+   `covered_seconds = 7200` and `high_count = 0`. The log lines carry counts
+   only, no driver.
+4. Delete the `sweeper_runs` row again and restart. Pass: the two month rows
+   are unchanged (the day is not counted twice).
+5. Repeat steps 2 and 3 for three days back (`- 3` in place of `- 2`, in both
+   the seed and the `delete from wellness_stats_days`, since the run in step 3
+   marked that day too) with only two of the drivers. Pass: that date is back
+   in `wellness_stats_days`, and no month row changed (too few drivers,
+   nothing stored).
+6. Download the report as a superadmin for a range covering that month. Pass:
+   the file downloads, shows no figures for the month (it has not ended 3 days
+   ago yet) and its notes list the month as left out. As an admin without
+   wellness access, the same download returns 403.
