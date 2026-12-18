@@ -6,7 +6,7 @@ shows alerts, prompts or verdicts, and never vibrates.
 
 > **Status: untested.** The Connect IQ SDK was not installed on the machine this was
 > written on (`monkeyc` is not on PATH), so this project has **never been compiled, run in
-> the simulator, or run on a watch**. Treat the first build as a review step: expect to
+> the simulator, or run on a watch**, and its unit tests have never been run. Treat the first build as a review step: expect to
 > fix compiler warnings or errors. Device testing on the pilot Forerunner 55 is a follow-up.
 
 - Target device: Garmin Forerunner 55 (`fr55`). Minimum Connect IQ API level 3.2.0.
@@ -22,6 +22,7 @@ shows alerts, prompts or verdicts, and never vibrates.
 | `monkey.jungle` | Build file for the SDK |
 | `source/WellnessApi.mc` | **All server endpoint paths, header names, storage keys and limits** (one place; the server contract is under review) |
 | `source/WellnessSummary.mc` | Reads the last 5 minutes of `SensorHistory` heart rate and builds the summary |
+| `source/WellnessSummaryTest.mc` | `(:test)` unit tests for the summary maths (only compiled with `-t`; see §3) |
 | `source/WellnessServiceDelegate.mc` | Background service: runs every 5 minutes, sends one summary |
 | `source/WellnessController.mc` | Foreground state and the pairing flow |
 | `source/MoveWellnessView.mc`, `source/MoveWellnessDelegate.mc` | The single screen and its buttons |
@@ -84,14 +85,30 @@ Keep the key safe and reuse it: a sideloaded app can only be updated with the sa
 
 1. Install the Connect IQ SDK Manager from Garmin's developer site, install a current SDK,
    and download the **Forerunner 55** device in the SDK Manager.
-2. Build from this folder:
+2. Run the unit tests in the simulator. `source/WellnessSummaryTest.mc` holds `(:test)`
+   functions for the summary maths (`WellnessSummary.windowStartSec` and
+   `WellnessSummary.aggregate`: sample filter, window bounds, rounding, ISO times, the seven
+   body fields). From this folder:
 
    ```
-   monkeyc -f monkey.jungle -d fr55 -o bin/MoveWellness.prg -y <path to developer_key.der>
+   monkeyc -f monkey.jungle -d fr55 -o bin/MoveWellnessTest.prg -y <path to developer_key.der> -t
+   connectiq
+   monkeydo bin/MoveWellnessTest.prg fr55 -t
    ```
 
-   or in VS Code: "Monkey C: Build for Device" and pick `fr55`.
-3. Optional: try it in the simulator (`connectiq`, then `monkeydo bin/MoveWellness.prg fr55`).
+   (`connectiq` starts the simulator; leave it running.) Expected: all tests PASS. Like the
+   rest of this app the tests have **never been run**; if the first SDK build reports
+   compile errors, fix those before trusting the results.
+3. Build the release app from this folder:
+
+   ```
+   monkeyc -f monkey.jungle -d fr55 -o bin/MoveWellness.prg -y <path to developer_key.der> -r
+   ```
+
+   or in VS Code: "Monkey C: Build for Device" and pick `fr55`. `-r` makes a release build
+   (debug information stripped). The tests are not in it
+   either way: `(:test)` code is only compiled with `-t`.
+4. Optional: try it in the simulator (`connectiq`, then `monkeydo bin/MoveWellness.prg fr55`).
    The simulator can trigger the background temporal event and fake heart-rate history.
 
 `bin/` and `*.prg` are ignored by Git.
