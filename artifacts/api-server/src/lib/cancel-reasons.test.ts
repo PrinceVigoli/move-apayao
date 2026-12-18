@@ -412,7 +412,8 @@ test("e-jeep reservation cancel: optional reason from its own set", () => {
 });
 
 test("the OpenAPI reason enums are exactly the lists in cancel-reasons.ts", () => {
-  const spec = readFileSync(new URL("../../../../lib/api-spec/openapi.yaml", import.meta.url), "utf8");
+  // Normalize CRLF: a Windows checkout with core.autocrlf rewrites the spec's line endings.
+  const spec = readFileSync(new URL("../../../../lib/api-spec/openapi.yaml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const enumOf = (schema: string): string[] => {
     const start = spec.indexOf(`\n    ${schema}:\n`);
     assert.ok(start >= 0, `${schema} missing`);

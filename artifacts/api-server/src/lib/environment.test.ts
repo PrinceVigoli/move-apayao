@@ -417,10 +417,13 @@ test("the summary response is labelled estimated and lists the sets applied to t
 
 /** The jsonb literals of the 0016 seed and the 0027 update, plus 0027's source note (unescaped). */
 function migrationLiterals() {
-  const seedFile = readFileSync(new URL("../../../../lib/db/drizzle/0016_environmental_factor_sets.sql", import.meta.url), "utf8");
+  // Normalize CRLF: a Windows checkout with core.autocrlf rewrites the .sql line endings.
+  const readSql = (name: string) =>
+    readFileSync(new URL(`../../../../lib/db/drizzle/${name}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const seedFile = readSql("0016_environmental_factor_sets.sql");
   const insert = seedFile.split("\n").find((line) => line.startsWith('INSERT INTO "environmental_factor_sets"'))!;
   const [, , seedJson] = insert.match(/VALUES \('2020-01-01', '([^']+)', NULL, '([^']+)'::jsonb\)/)!;
-  const file = readFileSync(new URL("../../../../lib/db/drizzle/0027_environmental_factor_defaults.sql", import.meta.url), "utf8");
+  const file = readSql("0027_environmental_factor_defaults.sql");
   const [, newJson] = file.match(/"factors" = '([^']+)'::jsonb/)!;
   const [, noteLiteral] = file.match(/"source_note" = '((?:[^']|'')*)'\n/)!;
   const [, guardJson] = file.match(/AND "factors" = '([^']+)'::jsonb/)!;
