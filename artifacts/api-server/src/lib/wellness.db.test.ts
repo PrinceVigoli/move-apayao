@@ -371,6 +371,99 @@ test("withdraw then late ingest → zero summaries; the watch token stops workin
   }
 });
 
+test("leftover check: a driver moved to trike sees yes/no from the Trike app, deletes there, then sees no", { skip }, async () => {
+  const t = await setup();
+  try {
+    await t.cleanup();
+    const superadmin = await t.createUser("superadmin", "Super");
+    const admin = await t.createUser("admin", "Admin");
+    const moved = await t.createDriver("Moved Driver");
+    const empty = await t.createDriver("Empty Driver", "etrike");
+    const withdrawnOnly = await t.createDriver("Withdrawn Driver", "etrike");
+    const TRIKE = { "x-move-app": "trike-driver" };
+    await withApi(async (call) => {
+      const leftover = (driver: { token: string }, headers: Record<string, string> = TRIKE) =>
+        call("GET", "/drivers/me/wellness/leftover", { token: driver.token, headers });
+
+      await call("PUT", "/admin/settings/wellness", { token: superadmin.token, body: { enabled: true } });
+      const token = await pairedDriver(call, moved, t);
+      assert.equal((await call("POST", "/wellness/summaries", { body: summaryBody(0.5), headers: { authorization: `Device ${token}` } })).status, 201);
+
+      // Reclassed to trike, switch still on: yes, from either app, no figures.
+      await t.db.execute(t.sql`update driver_profiles set service_class = 'etrike', vehicle_type = 'e-trike' where user_id = ${moved.id}`);
+      const on = await leftover(moved);
+      assert.deepEqual([on.status, on.json], [200, { hasData: true }]);
+      assert.equal(on.headers.get("cache-control"), "no-store");
+      assert.deepEqual((await leftover(moved, EJEEP)).json, { hasData: true });
+
+      // Switch off, and only the summaries remain (consent withdrawn and the
+      // watch revoked outside the app): still yes until they are deleted.
+      await call("PUT", "/admin/settings/wellness", { token: superadmin.token, body: { enabled: false } });
+      await t.db.execute(t.sql`update wellness_consents set withdrawn_at = now() where driver_id = ${moved.id}`);
+      await t.db.execute(t.sql`update wellness_devices set revoked_at = now() where driver_id = ${moved.id}`);
+      assert.ok((await t.count("wellness_summaries", moved.id)) > 0);
+      assert.deepEqual((await leftover(moved)).json, { hasData: true });
+
+      // Delete from the Trike app: everything goes, and the check says no.
+      assert.equal((await call("DELETE", "/drivers/me/wellness", { token: moved.token, headers: TRIKE })).status, 200);
+      assert.equal(await t.count("wellness_summaries", moved.id), 0);
+      assert.deepEqual((await leftover(moved)).json, { hasData: false });
+
+      // A driver with nothing, and one with only a withdrawn consent: no.
+      assert.deepEqual((await leftover(empty)).json, { hasData: false });
+      await t.db.execute(t.sql`
+        insert into wellness_consents (driver_id, consented_at, withdrawn_at, consent_version)
+        values (${withdrawnOnly.id}, now() - interval '2 days', now() - interval '1 day', '2026-12-18')`);
+      assert.deepEqual((await leftover(withdrawnOnly)).json, { hasData: false });
+
+      // Drivers only; signed in.
+      assert.equal((await call("GET", "/drivers/me/wellness/leftover", { token: admin.token })).status, 403);
+      assert.equal((await call("GET", "/drivers/me/wellness/leftover", { headers: TRIKE })).status, 401);
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("hasWellnessLeftover: an active consent, an unrevoked watch, a pending code or a summary each count", { skip }, async () => {
+  const t = await setup();
+  try {
+    await t.cleanup();
+    const { hasWellnessLeftover } = await import("./wellness-db");
+    const driver = await t.createDriver("Each Kind", "etrike");
+    const hex = (c: string) => c.repeat(64);
+    assert.equal(await hasWellnessLeftover(driver.id), false);
+
+    await t.db.execute(t.sql`
+      insert into wellness_consents (driver_id, consented_at, consent_version) values (${driver.id}, now(), '2026-12-18')`);
+    assert.equal(await hasWellnessLeftover(driver.id), true, "active consent");
+    await t.db.execute(t.sql`update wellness_consents set withdrawn_at = now() where driver_id = ${driver.id}`);
+    assert.equal(await hasWellnessLeftover(driver.id), false, "withdrawn consent");
+
+    const { rows: [device] } = await t.db.execute<{ id: string }>(t.sql`
+      insert into wellness_devices (driver_id, token_hash) values (${driver.id}, ${hex("a")}) returning id`);
+    assert.equal(await hasWellnessLeftover(driver.id), true, "linked watch");
+    await t.db.execute(t.sql`update wellness_devices set revoked_at = now() where id = ${device!.id}`);
+    assert.equal(await hasWellnessLeftover(driver.id), false, "revoked watch");
+
+    await t.db.execute(t.sql`
+      insert into wellness_pairings (code_hash, poll_secret_hash, expires_at, driver_id, linked_at)
+      values (${hex("b")}, ${hex("c")}, now() + interval '5 minutes', ${driver.id}, now())`);
+    assert.equal(await hasWellnessLeftover(driver.id), true, "pending code");
+    await t.db.execute(t.sql`
+      update wellness_pairings set created_at = now() - interval '20 minutes', expires_at = now() - interval '10 minutes'
+      where driver_id = ${driver.id}`);
+    assert.equal(await hasWellnessLeftover(driver.id), false, "expired code");
+
+    await t.db.execute(t.sql`
+      insert into wellness_summaries (driver_id, window_start, window_end, avg_bpm, min_bpm, max_bpm, sample_count)
+      values (${driver.id}, now() - interval '10 days 5 minutes', now() - interval '10 days', 80, 70, 90, 60)`);
+    assert.equal(await hasWellnessLeftover(driver.id), true, "a summary");
+  } finally {
+    await t.cleanup();
+  }
+});
+
 test("one active device per driver; concurrent polls issue the token once (A16 b, d)", { skip }, async () => {
   const t = await setup();
   try {

@@ -272,6 +272,7 @@ import type {
   WellnessDriverList,
   WellnessError,
   WellnessIngestResult,
+  WellnessLeftover,
   WellnessLinkBody,
   WellnessPairing,
   WellnessPairingPoll,
@@ -8179,6 +8180,90 @@ export const useWithdrawWellness = <TError = ErrorType<UnauthorizedResponse | Er
       > => {
       return useMutation(getWithdrawWellnessMutationOptions(options));
     }
+
+export const getGetMyWellnessLeftoverUrl = () => {
+
+
+
+
+  return `/api/drivers/me/wellness/leftover`
+}
+
+/**
+ * `hasData` is true while the driver has an active (not withdrawn)
+ * consent, a linked watch, a code waiting for the watch, or any stored
+ * summary. Yes/no only, no figures. Any service class, whether the
+ * switch is on or off, and from either driver app (`X-Move-App` is not
+ * checked): the Trike app uses it to offer "Delete my wellness data"
+ * (DELETE /drivers/me/wellness) to a driver moved from e-jeep to trike.
+ * `no-store`.
+ * @summary Whether I still have wellness data to delete (either driver app)
+ */
+export const getMyWellnessLeftover = async ( options?: RequestInit): Promise<WellnessLeftover> => {
+
+  return customFetch<WellnessLeftover>(getGetMyWellnessLeftoverUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyWellnessLeftoverQueryKey = () => {
+    return [
+    `/api/drivers/me/wellness/leftover`
+    ] as const;
+    }
+
+
+export const getGetMyWellnessLeftoverQueryOptions = <TData = Awaited<ReturnType<typeof getMyWellnessLeftover>>, TError = ErrorType<UnauthorizedResponse | ErrorResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyWellnessLeftover>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyWellnessLeftoverQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyWellnessLeftover>>> = ({ signal }) => getMyWellnessLeftover({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyWellnessLeftover>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMyWellnessLeftoverQueryResult = NonNullable<Awaited<ReturnType<typeof getMyWellnessLeftover>>>
+export type GetMyWellnessLeftoverQueryError = ErrorType<UnauthorizedResponse | ErrorResponse>
+
+
+/**
+ * @summary Whether I still have wellness data to delete (either driver app)
+ */
+
+export function useGetMyWellnessLeftover<TData = Awaited<ReturnType<typeof getMyWellnessLeftover>>, TError = ErrorType<UnauthorizedResponse | ErrorResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyWellnessLeftover>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMyWellnessLeftoverQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGiveWellnessConsentUrl = () => {
 

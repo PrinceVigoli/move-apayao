@@ -228,6 +228,36 @@ export async function driverWellnessView(driverId: string): Promise<DriverWellne
 }
 
 /**
+ * Whether the driver still has wellness data to delete: an active (not
+ * withdrawn) consent, an unrevoked watch, a code waiting for the watch, or
+ * any summary (they stay until the 30-day retention). Yes/no only, never a
+ * figure; any service class, switch on or off. A driver moved from e-jeep to
+ * trike keeps their data until they delete it, and the Trike app uses this
+ * to offer DELETE /drivers/me/wellness (review M3, owner decision: delete in
+ * the app, not on reclass).
+ */
+export async function hasWellnessLeftover(driverId: string): Promise<boolean> {
+  const { rows: [row] } = await db.execute<{ hasData: boolean }>(sql`
+    select (
+      exists (
+        select 1 from ${wellnessConsentsTable}
+        where ${wellnessConsentsTable.driverId} = ${driverId} and ${wellnessConsentsTable.withdrawnAt} is null
+      )
+      or exists (
+        select 1 from ${wellnessDevicesTable}
+        where ${wellnessDevicesTable.driverId} = ${driverId} and ${wellnessDevicesTable.revokedAt} is null
+      )
+      or exists (
+        select 1 from ${wellnessPairingsTable}
+        where ${wellnessPairingsTable.driverId} = ${driverId} and ${wellnessPairingsTable.deviceId} is null
+          and ${wellnessPairingsTable.expiresAt} > now()
+      )
+      or exists (select 1 from ${wellnessSummariesTable} where ${wellnessSummariesTable.driverId} = ${driverId})
+    ) as "hasData"`);
+  return row?.hasData === true;
+}
+
+/**
  * Records explicit consent to the current version. Idempotent: an active
  * consent of this version is left as it is (no new audit row).
  */

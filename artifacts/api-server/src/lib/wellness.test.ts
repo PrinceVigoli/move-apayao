@@ -414,6 +414,8 @@ test("driver wellness routes are e-jeep app routes; admin reads need wellness ac
   }
   // M3: withdrawal works from any driver app (no requireDriverApp on DELETE).
   assert.match(src, /router\.delete\(\s*"\/drivers\/me\/wellness",\s*requireAuth,\s*requireRole\("driver"\),\s*async/);
+  // ...and so does the yes/no leftover check the Trike app uses to offer it.
+  assert.match(src, /router\.get\(\s*"\/drivers\/me\/wellness\/leftover",\s*requireAuth,\s*requireRole\("driver"\),\s*async/);
   // M1: account deletion locks the consent row right after the driver lock and
   // before the users row, the order ingest uses (consent FOR SHARE, then the
   // 0023 guard's users FOR SHARE), so the two can't deadlock.

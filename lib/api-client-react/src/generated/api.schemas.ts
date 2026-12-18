@@ -4104,6 +4104,11 @@ export interface MyWellness {
   summaries: WellnessSummary[];
 }
 
+export interface WellnessLeftover {
+  /** Consent, a linked watch, a pending code or summaries are still stored. */
+  hasData: boolean;
+}
+
 export interface WellnessConsentBody {
   consentVersion: string;
 }

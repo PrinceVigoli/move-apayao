@@ -4162,6 +4162,21 @@ export const WithdrawWellnessResponse = zod.object({
 
 
 /**
+ * `hasData` is true while the driver has an active (not withdrawn)
+ * consent, a linked watch, a code waiting for the watch, or any stored
+ * summary. Yes/no only, no figures. Any service class, whether the
+ * switch is on or off, and from either driver app (`X-Move-App` is not
+ * checked): the Trike app uses it to offer "Delete my wellness data"
+ * (DELETE /drivers/me/wellness) to a driver moved from e-jeep to trike.
+ * `no-store`.
+ * @summary Whether I still have wellness data to delete (either driver app)
+ */
+export const GetMyWellnessLeftoverResponse = zod.object({
+  "hasData": zod.boolean().describe('Consent, a linked watch, a pending code or summaries are still stored.')
+})
+
+
+/**
  * `consentVersion` must equal the current version (`MyWellness.consentVersion`,
  * today "2026-12-18"); otherwise 409 `WELLNESS_CONSENT_OUTDATED` with the
  * current version. 409 `WELLNESS_DISABLED` while the switch is off.
