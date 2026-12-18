@@ -220,6 +220,11 @@ All endpoint paths are in `source/WellnessApi.mc`.
 - `SensorHistory.getHeartRateHistory` returns readings for the last 5 minutes on the
   Forerunner 55 outside an activity, and how many (it may record less often than once a minute).
 - The background service can write to `Application.Storage` (API 3.2+) on the watch's firmware.
+  As a safeguard the background also passes its result to `Background.exit` (the last-sent
+  time after a 201, the cleared token after a 401), and the app applies it in
+  `onBackgroundData`, so the screen's "Last sent" and "Not linked" stay right even if the
+  foreground does not see the background's writes. Check with the app open and with it
+  closed: after a 201 "Last sent" updates; after a 401 the screen shows "Not linked".
 - The temporal event keeps firing with the app closed, and battery use over a full shift.
 - `Background.registerForTemporalEvent` (15-minute idle back-off and return to 5 minutes) and
   `Background.deleteTemporalEvent` (after a 401) work when called from the background

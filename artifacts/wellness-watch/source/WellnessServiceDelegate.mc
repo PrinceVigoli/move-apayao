@@ -55,15 +55,23 @@ class WellnessServiceDelegate extends System.ServiceDelegate {
     // 401 -> the link is gone: clear the token and stop the temporal event; the watch shows
     //     "Not linked" and pairs again when the driver opens the app.
     // Anything else (403, 429, 5xx, negative BLE codes): drop this summary, keep the token.
+    //
+    // The exit data mirrors what was written to Storage, so the foreground can apply it too
+    // (MoveWellnessApp.onBackgroundData): "at" + "tok" after a 201 (lastSent and the token it
+    // was sent with), "cleared" (the token) after a 401 cleared the link.
     function onSummaryResponse(responseCode, data) as Void {
         var result = "dropped";
+        var exitData = {} as Dictionary;
         if (responseCode == 201 || responseCode == 202) {
             if (_windowEndSec != null) {
                 Application.Storage.setValue(WellnessApi.KEY_LAST_WINDOW_END, _windowEndSec);
             }
         }
         if (responseCode == 201) {
-            Application.Storage.setValue(WellnessApi.KEY_LAST_SENT, Time.now().value());
+            var sentSec = Time.now().value();
+            Application.Storage.setValue(WellnessApi.KEY_LAST_SENT, sentSec);
+            exitData["at"] = sentSec;
+            exitData["tok"] = _token;
             if (WellnessApi.wantedInterval() != WellnessApi.TEMPORAL_INTERVAL_SEC) {
                 WellnessApi.applyInterval(WellnessApi.TEMPORAL_INTERVAL_SEC);
             }
@@ -80,6 +88,7 @@ class WellnessServiceDelegate extends System.ServiceDelegate {
             var current = WellnessApi.getToken();
             if (current != null && _token != null && current.equals(_token)) {
                 WellnessApi.clearLink();
+                exitData["cleared"] = _token;
                 // NEEDS DEVICE CHECK: deleteTemporalEvent() from the background process is
                 // believed to be allowed. If it is not, the event keeps firing (each run exits at
                 // once because there is no token) until the foreground start-up sync deletes it.
@@ -87,6 +96,7 @@ class WellnessServiceDelegate extends System.ServiceDelegate {
             }
             result = "unlinked";
         }
-        Background.exit({ "result" => result });
+        exitData["result"] = result;
+        Background.exit(exitData);
     }
 }
