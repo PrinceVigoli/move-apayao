@@ -1,13 +1,37 @@
 const base = require("./app.json").expo;
 
+const VARIANTS = {
+  ejeep: {
+    name: "MOVE E-Jeep Driver",
+    scheme: "moveapayaodriver",
+    id: "com.moveapayao.driver",
+  },
+  trike: {
+    name: "MOVE Trike Driver",
+    scheme: "moveapayaotrike",
+    id: "com.moveapayao.trike",
+  },
+};
+
 module.exports = () => {
+  const appVariant = process.env.APP_VARIANT || "ejeep";
+  const variant = Object.prototype.hasOwnProperty.call(VARIANTS, appVariant)
+    ? VARIANTS[appVariant]
+    : undefined;
+  if (!variant) {
+    throw new Error(`Unknown APP_VARIANT "${appVariant}". Use "ejeep" or "trike".`);
+  }
+
   const androidKey = process.env.GOOGLE_MAPS_ANDROID_API_KEY;
   const iosKey = process.env.GOOGLE_MAPS_IOS_API_KEY;
   const googleServicesFile = process.env.GOOGLE_SERVICES_JSON ?? "./google-services.json";
   const apiUrl = process.env.EXPO_PUBLIC_API_URL;
   const releaseBuild =
     process.env.EAS_BUILD === "true" &&
-    ["preview", "production"].includes(process.env.EAS_BUILD_PROFILE ?? "");
+    // The pilot APKs talk to the real API too (final review B minor 8).
+    ["preview", "production", "pilot", "preview-trike", "production-trike", "pilot-trike"].includes(
+      process.env.EAS_BUILD_PROFILE ?? "",
+    );
 
   if (
     process.env.EAS_BUILD === "true" &&
@@ -43,12 +67,17 @@ module.exports = () => {
 
   return {
     ...base,
+    name: variant.name,
+    scheme: variant.scheme,
+    extra: { ...base.extra, appVariant },
     ios: {
       ...base.ios,
+      bundleIdentifier: variant.id,
       ...(iosKey ? { config: { googleMapsApiKey: iosKey } } : {}),
     },
     android: {
       ...base.android,
+      package: variant.id,
       googleServicesFile,
       ...(androidKey ? { config: { googleMaps: { apiKey: androidKey } } } : {}),
     },

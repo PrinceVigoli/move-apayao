@@ -7,7 +7,7 @@ import { usersTable } from "@workspace/db";
 import { getRedisSub } from "../lib/redis";
 import { parseIdParam } from "../lib/http";
 import { logger } from "../lib/logger";
-import { hasProvincialAdminAccess } from "../middlewares/auth";
+import { canWatchTripStream } from "../lib/fleet-live";
 import { requireAuth, type AuthenticatedRequest } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -20,7 +20,18 @@ const IOT_PRIMARY_TTL_MS = Number.isFinite(configuredIotPrimaryTtlMs)
   ? Math.min(5 * 60_000, Math.max(10_000, configuredIotPrimaryTtlMs))
   : 45_000;
 
-async function getBestTripLocation(driverId: string, vehicleId: string | null) {
+/** The trip's vehicle position: fresh IoT first, then the driver's phone (the SSE payload). */
+export async function getBestTripLocation(driverId: string, vehicleId: string | null) {
+  return (await getTripPosition(driverId, vehicleId))?.location ?? null;
+}
+
+/**
+ * The same position plus the stored fix time, which is null when the row has
+ * none. The SSE stream keeps its `ts` fallback to now; the share page (Part 21,
+ * review M3) uses `capturedAt` so an untimed fix shows as of unknown age,
+ * never as fresh.
+ */
+export async function getTripPosition(driverId: string, vehicleId: string | null) {
   const [driverRows, vehicleRows] = await Promise.all([
     db
       .select({
@@ -53,33 +64,42 @@ async function getBestTripLocation(driverId: string, vehicleId: string | null) {
 
   if (iotIsFresh) {
     return {
-      driverId,
-      vehicleId,
-      lat: vehicle.lat!,
-      lon: vehicle.lon!,
-      ts: vehicleTs,
-      source: "iot_gps" as const,
+      location: {
+        driverId,
+        vehicleId,
+        lat: vehicle.lat!,
+        lon: vehicle.lon!,
+        ts: vehicleTs,
+        source: "iot_gps" as const,
+      },
+      capturedAt: vehicle.capturedAt,
     };
   }
   if (phone?.lat != null && phone?.lon != null) {
     return {
-      driverId,
-      vehicleId,
-      lat: phone.lat,
-      lon: phone.lon,
-      ts: phone.capturedAt?.getTime() ?? Date.now(),
-      source: "smartphone_gps" as const,
+      location: {
+        driverId,
+        vehicleId,
+        lat: phone.lat,
+        lon: phone.lon,
+        ts: phone.capturedAt?.getTime() ?? Date.now(),
+        source: "smartphone_gps" as const,
+      },
+      capturedAt: phone.capturedAt,
     };
   }
   if (vehicle?.lat != null && vehicle?.lon != null) {
     return {
-      driverId,
-      vehicleId,
-      lat: vehicle.lat,
-      lon: vehicle.lon,
-      ts: vehicleTs || Date.now(),
-      source: "iot_gps" as const,
-      stale: true,
+      location: {
+        driverId,
+        vehicleId,
+        lat: vehicle.lat,
+        lon: vehicle.lon,
+        ts: vehicleTs || Date.now(),
+        source: "iot_gps" as const,
+        stale: true,
+      },
+      capturedAt: vehicle.capturedAt,
     };
   }
   return null;
@@ -97,12 +117,13 @@ router.post("/trips/:id/track/ticket", requireAuth, async (req, res): Promise<vo
     res.status(404).json({ error: "Trip not found" });
     return;
   }
-  const involved = trip.passengerId === authReq.user.id || trip.driverId === authReq.user.id;
-  if (!involved && !hasProvincialAdminAccess(authReq.user.role)) {
+  // A municipal admin is refused even for their own town's driver: the
+  // stream follows a passenger's ride (lib/fleet-live.ts).
+  if (!canWatchTripStream(authReq.user, trip)) {
     res.status(403).json({ error: "Forbidden" });
     return;
   }
-  res.json({ ticket: await signTrackingTicket(authReq.user.id, tripId), expiresIn: 120 });
+  res.json({ ticket:await signTrackingTicket(authReq.user.id, tripId), expiresIn: 120 });
 });
 
 /**
@@ -139,6 +160,17 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
     return;
   }
 
+  // The close handler exists before the first await: a client that leaves
+  // while the ticket or trip is being checked must not leave the heartbeat,
+  // the DB poll or a Redis connection running (Task 66 review I1).
+  let clientGone = false;
+  let teardown: () => void = () => {};
+  res.on("close", () => {
+    clientGone = true;
+    teardown();
+  });
+  const gone = () => clientGone || res.destroyed || req.socket.destroyed;
+
   // --- Authenticate ---------------------------------------------------------
   let userId: string;
   let role: string;
@@ -149,6 +181,7 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
       .select()
       .from(usersTable)
       .where(eq(usersTable.id, claims.userId));
+    if (gone()) return;
     if (!user || !user.isActive) {
       res.status(401).json({ error: "User not found or inactive" });
       return;
@@ -156,18 +189,19 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
     userId = user.id;
     role = user.role;
   } catch {
+    if (gone()) return;
     res.status(401).json({ error: "Unauthorized" });
     return;
   }
 
   // --- Authorize against this trip -----------------------------------------
   const [trip] = await db.select().from(tripsTable).where(eq(tripsTable.id, tripId));
+  if (gone()) return;
   if (!trip) {
     res.status(404).json({ error: "Trip not found" });
     return;
   }
-  const involved = trip.passengerId === userId || trip.driverId === userId;
-  if (!involved && !hasProvincialAdminAccess(role)) {
+  if (!canWatchTripStream({ id: userId, role }, trip)) {
     res.status(403).json({ error: "Forbidden" });
     return;
   }
@@ -206,6 +240,7 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
       send("location", location);
     }
   }
+  if (gone()) return;
 
   // --- Heartbeat ------------------------------------------------------------
   const heartbeat = setInterval(() => {
@@ -301,7 +336,13 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
     }
   }
 
+  teardown = cleanup;
   await switchRedisSources(currentDriverId, currentVehicleId);
+  if (gone()) {
+    // Left during the subscribe: drop the heartbeat and the subscriber.
+    cleanup();
+    return;
+  }
 
   // Always poll assignment and status. A stream may be opened while a trip is
   // still requested, and an offered driver may decline or time out later.

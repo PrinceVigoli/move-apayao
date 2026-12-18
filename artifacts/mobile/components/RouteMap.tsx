@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
-import { StyleSheet, View, Platform, Pressable } from "react-native";
+import { StyleSheet, View, Text, Platform, Pressable } from "react-native";
 import MapView, {
+  Circle,
   Marker,
   Polyline,
   PROVIDER_GOOGLE,
@@ -9,6 +10,7 @@ import MapView, {
 import { useColors } from "@/hooks/useColors";
 import { Feather } from "@expo/vector-icons";
 import { decodeRoutePolyline } from "@workspace/api-client-react";
+import { STREET_ZOOM_DELTA } from "@/lib/pickup-precision";
 
 type LatLng = { latitude: number; longitude: number };
 
@@ -19,9 +21,21 @@ export type NearbyDriverPin = {
   label?: string;
 };
 
-// Grab-style tight zoom for "here's where you are" — roughly a few blocks
-// across, not the wide province-level view used as a loading fallback.
-const USER_ZOOM_DELTA = 0.01;
+export type TerminalPin = {
+  id: number;
+  name: string;
+  latitude: number;
+  longitude: number;
+  /** Visible badge text, e.g. "3 trikes waiting". */
+  waitingLabel: string;
+  /** Spoken label, e.g. "Luna Plaza terminal, 3 trikes waiting". */
+  accessibilityLabel: string;
+};
+
+// Street-level zoom (Part 24) for "here's where you are" and for following a
+// vehicle: about zoom 17-18, so the passenger can pick the exact gate or
+// corner. Not the wide province-level view used as a loading fallback.
+const USER_ZOOM_DELTA = STREET_ZOOM_DELTA;
 
 interface RouteMapProps {
   /** Trip mode: draws a pickup->dropoff route line. */
@@ -33,6 +47,8 @@ interface RouteMapProps {
   driver?: LatLng | null;
   /** Nearby-available-drivers mode: multiple pins, no route line. */
   nearbyDrivers?: NearbyDriverPin[];
+  /** Open trike terminals with a "<n> trikes waiting" label (counts only). */
+  terminals?: TerminalPin[];
   /** The passenger's/driver's own location (blue dot style pin). */
   userLocation?: LatLng | null;
   /**
@@ -41,10 +57,22 @@ interface RouteMapProps {
    * will NOT auto-zoom there — it waits for a real fix.
    */
   userLocationIsFallback?: boolean;
-  /** Recenter to keep the tracked driver in view as they move. */
+  /**
+   * Accuracy (m) of the user's real fix, drawn as a circle around
+   * userLocation. Ignored while the location is the fallback.
+   */
+  userAccuracyM?: number | null;
+  /** Spoken label for the pickup pin (e.g. how to drag it). */
+  pickupAccessibilityLabel?: string;
+  /**
+   * Follow the tracked driver at street level as they move. Panning the map
+   * pauses following; the recenter button resumes it.
+   */
   followDriver?: boolean;
   /** Show a Grab-style floating button to snap back to the user's location. */
   showRecenterButton?: boolean;
+  /** Lifts the recenter button above an overlay (e.g. a bottom sheet). */
+  recenterInsetBottom?: number;
   style?: any;
   interactive?: boolean;
   onDriverPress?: (id: string) => void;
@@ -115,10 +143,14 @@ export function RouteMap({
   routePolyline,
   driver,
   nearbyDrivers,
+  terminals,
   userLocation,
   userLocationIsFallback = false,
+  userAccuracyM,
+  pickupAccessibilityLabel,
   followDriver = false,
   showRecenterButton,
+  recenterInsetBottom = 0,
   style,
   interactive = true,
   onDriverPress,
@@ -131,6 +163,9 @@ export function RouteMap({
   const hasAutoCenteredRef = useRef(false);
   const lastFramedRef = useRef<string>("");
   const [mapReady, setMapReady] = useState(false);
+  // Following pauses when the user pans, so it never fights them; the
+  // recenter button turns it back on.
+  const [following, setFollowing] = useState(true);
 
   const isRouteMode = !!(pickup && dropoff);
   const routeCoordinates =
@@ -151,22 +186,22 @@ export function RouteMap({
     })),
   ];
 
-  const initialRegion = regionFor(
-    isRouteMode ? [pickup!, dropoff!] : framePoints,
-    userLocation ?? undefined,
-  );
+  const initialRegion =
+    followDriver && driver
+      ? userRegion(driver)
+      : regionFor(
+          isRouteMode ? [pickup!, dropoff!] : framePoints,
+          userLocation ?? undefined,
+        );
 
-  // Keep the tracked driver in view as they move (trip tracking screen).
+  // Follow the tracked vehicle at street level as it moves (trip tracking,
+  // Part 24), until the user pans away.
   useEffect(() => {
-    if (!followDriver || !driver || !mapRef.current || !mapReady) return;
-    const pts = [
-      driver,
-      ...(pickup ? [pickup] : []),
-      ...(dropoff ? [dropoff] : []),
-    ];
-    mapRef.current.animateToRegion(regionFor(pts), 600);
+    if (!followDriver || !following || !driver || !mapRef.current || !mapReady)
+      return;
+    mapRef.current.animateToRegion(userRegion(driver), 600);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [driver?.latitude, driver?.longitude, followDriver, mapReady]);
+  }, [driver?.latitude, driver?.longitude, followDriver, following, mapReady]);
 
   // Grab-style auto-center: the very first time a REAL (non-fallback) user
   // location shows up in "my location" / "nearby drivers" mode (i.e. no
@@ -189,7 +224,13 @@ export function RouteMap({
   ]);
 
   const handleRecenter = () => {
-    if (!userLocation || !mapRef.current) return;
+    if (!mapRef.current) return;
+    if (followDriver && driver) {
+      setFollowing(true);
+      mapRef.current.animateToRegion(userRegion(driver), 400);
+      return;
+    }
+    if (!userLocation) return;
     mapRef.current.animateToRegion(userRegion(userLocation), 400);
   };
 
@@ -221,7 +262,14 @@ export function RouteMap({
 
   const shouldShowRecenter =
     showRecenterButton ??
-    (!!userLocation && !userLocationIsFallback && !isRouteMode);
+    ((followDriver && !!driver) ||
+      (!!userLocation && !userLocationIsFallback && !isRouteMode));
+  const showAccuracy =
+    !!userLocation &&
+    !userLocationIsFallback &&
+    typeof userAccuracyM === "number" &&
+    Number.isFinite(userAccuracyM) &&
+    userAccuracyM > 0;
 
   return (
     <View style={[styles.wrap, { backgroundColor: colors.muted }, style]}>
@@ -231,6 +279,9 @@ export function RouteMap({
         style={StyleSheet.absoluteFill}
         initialRegion={initialRegion}
         onMapReady={() => setMapReady(true)}
+        onPanDrag={
+          followDriver && following ? () => setFollowing(false) : undefined
+        }
         onPress={
           onMapPress ? (e) => onMapPress(e.nativeEvent.coordinate) : undefined
         }
@@ -259,24 +310,42 @@ export function RouteMap({
           />
         )}
 
+        {showAccuracy && (
+          <Circle
+            center={userLocation!}
+            radius={userAccuracyM!}
+            strokeWidth={1}
+            strokeColor="rgba(37, 99, 235, 0.55)"
+            fillColor="rgba(37, 99, 235, 0.12)"
+            zIndex={0}
+          />
+        )}
+
         {pickup && (
           <Marker
             coordinate={pickup}
             title="Pickup"
+            zIndex={10}
             anchor={{ x: 0.5, y: 0.5 }}
             draggable={!!onPickupDragEnd}
+            accessibilityLabel={pickupAccessibilityLabel ?? "Pickup"}
             onDragEnd={
               onPickupDragEnd
                 ? (e) => onPickupDragEnd(e.nativeEvent.coordinate)
                 : undefined
             }
           >
-            <View style={[styles.pin, { backgroundColor: colors.success }]}>
-              <Feather
-                name="navigation"
-                size={14}
-                color={colors.successForeground}
-              />
+            {/* A 48 pt hit area around the visible pin, so it is easy to
+                grab and drag (accessibility). */}
+            {/* The label lives on the Marker only (one announcement). */}
+            <View style={onPickupDragEnd ? styles.pinHit : undefined}>
+              <View style={[styles.pin, { backgroundColor: colors.success }]}>
+                <Feather
+                  name="navigation"
+                  size={14}
+                  color={colors.successForeground}
+                />
+              </View>
             </View>
           </Marker>
         )}
@@ -285,6 +354,7 @@ export function RouteMap({
           <Marker
             coordinate={dropoff}
             title="Dropoff"
+            zIndex={5}
             anchor={{ x: 0.5, y: 0.5 }}
             draggable={!!onDropoffDragEnd}
             onDragEnd={
@@ -303,6 +373,7 @@ export function RouteMap({
           <Marker
             coordinate={driver}
             title="Driver"
+            zIndex={5}
             anchor={{ x: 0.5, y: 0.5 }}
             flat
           >
@@ -315,6 +386,40 @@ export function RouteMap({
             </View>
           </Marker>
         )}
+
+        {(terminals ?? []).map((t) => (
+          <Marker
+            key={`terminal-${t.id}`}
+            zIndex={1}
+            coordinate={{ latitude: t.latitude, longitude: t.longitude }}
+            title={t.name}
+            description={t.waitingLabel}
+            anchor={{ x: 0.5, y: 1 }}
+            accessibilityLabel={t.accessibilityLabel}
+          >
+            <View
+              accessible
+              accessibilityLabel={t.accessibilityLabel}
+              style={styles.terminalWrap}
+            >
+              <View
+                style={[styles.terminalBadge, { backgroundColor: colors.card }]}
+              >
+                <Text
+                  style={[styles.terminalText, { color: colors.foreground }]}
+                  numberOfLines={1}
+                >
+                  {t.waitingLabel}
+                </Text>
+              </View>
+              <View
+                style={[styles.terminalDot, { backgroundColor: colors.accent }]}
+              >
+                <Feather name="flag" size={12} color="#fff" />
+              </View>
+            </View>
+          </Marker>
+        ))}
 
         {(nearbyDrivers ?? []).map((d) => (
           <Marker
@@ -346,8 +451,15 @@ export function RouteMap({
       {shouldShowRecenter && (
         <Pressable
           onPress={handleRecenter}
-          style={[styles.recenterBtn, { backgroundColor: colors.card }]}
+          style={[
+            styles.recenterBtn,
+            { backgroundColor: colors.card, bottom: 16 + recenterInsetBottom },
+          ]}
           hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={
+            followDriver && driver ? "Follow the vehicle" : "Center on my location"
+          }
         >
           <Feather name="crosshair" size={20} color={colors.primary} />
         </Pressable>
@@ -378,6 +490,12 @@ const styles = StyleSheet.create({
       },
     }),
   },
+  pinHit: {
+    width: 48,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   driverPin: { alignItems: "center", justifyContent: "center" },
   driverInner: {
     width: 34,
@@ -396,6 +514,25 @@ const styles = StyleSheet.create({
         shadowOffset: { width: 0, height: 2 },
       },
     }),
+  },
+  terminalWrap: { alignItems: "center" },
+  terminalBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    marginBottom: 2,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "#999",
+  },
+  terminalText: { fontSize: 11, fontWeight: "600" },
+  terminalDot: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 2,
+    borderColor: "#fff",
   },
   etrikePin: { alignItems: "center", justifyContent: "center" },
   etrikeInner: {

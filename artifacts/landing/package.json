@@ -8,7 +8,8 @@
     "build": "vite build && node scripts/generate-static-routes.mjs",
     "build:production": "node scripts/validate-production.mjs && vite build --mode production && node scripts/generate-static-routes.mjs",
     "serve": "vite preview --host 0.0.0.0",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsx --test \"src/**/*.test.ts\""
   },
   "devDependencies": {
     "@tailwindcss/vite": "catalog:",
@@ -16,12 +17,14 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
+    "@workspace/legal-content": "workspace:*",
     "clsx": "catalog:",
     "lucide-react": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "tailwind-merge": "catalog:",
     "tailwindcss": "catalog:",
+    "tsx": "catalog:",
     "vite": "catalog:"
   },
   "dependencies": {

@@ -4,6 +4,8 @@
  * and others silently forwarded NaN/negative values to the database.
  */
 
+import { manilaDate } from "./manila-time";
+
 /**
  * Parse a route param (e.g. `:id`) as a positive integer.
  * Returns null for anything that isn't a valid positive integer, so callers
@@ -29,15 +31,20 @@ export interface DateRange {
  */
 export function parseDateRange(
   query: Record<string, unknown>,
-  { defaultDays = 30, maxDays = 366 }: { defaultDays?: number; maxDays?: number } = {},
+  {
+    defaultDays = 30,
+    maxDays = 366,
+    now = new Date(),
+  }: { defaultDays?: number; maxDays?: number; now?: Date } = {},
 ): DateRange {
-  const end = query.endDate
-    ? new Date(String(query.endDate))
-    : new Date();
-  const defaultStart = new Date(end.getTime() - defaultDays * 86_400_000);
+  // The default end is today's Manila date (C6), held as UTC midnight so the
+  // date arithmetic below stays time-zone independent.
+  const today = new Date(`${manilaDate(now)}T00:00:00Z`);
+  const end = query.endDate ? new Date(String(query.endDate)) : today;
+  const validEnd = Number.isNaN(end.getTime()) ? today : end;
+  const defaultStart = new Date(validEnd.getTime() - defaultDays * 86_400_000);
   const start = query.startDate ? new Date(String(query.startDate)) : defaultStart;
 
-  const validEnd = Number.isNaN(end.getTime()) ? new Date() : end;
   const parsedStart = Number.isNaN(start.getTime()) ? defaultStart : start;
   const validStart = parsedStart > validEnd ? defaultStart : parsedStart;
 

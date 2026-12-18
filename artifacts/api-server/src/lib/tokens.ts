@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
-import { and, eq, isNull, lt } from "drizzle-orm";
+import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { db, refreshTokensTable } from "@workspace/db";
 import { logger } from "./logger";
 
@@ -17,7 +17,9 @@ import { logger } from "./logger";
  * stolen token is detectable. If a token that has already been revoked is
  * presented, that means two parties hold it — the legitimate client and an
  * attacker — so every session for that user is killed rather than guessing
- * which one is genuine.
+ * which one is genuine. The one exception is a retry within REFRESH_GRACE_MS
+ * of the rotation whose successor is still unused: that is a lost response,
+ * not theft (see classifyRefresh).
  */
 
 const ACCESS_TOKEN_TTL_SECONDS = 15 * 60; // 15 minutes
@@ -95,6 +97,61 @@ export async function verifyTrackingTicket(
   return { userId: payload.sub, tripId: payload.tripId };
 }
 
+/**
+ * Two-minute ticket for one trip's chat stream (Part 26). Its own audience,
+ * type and scope claim, so a tracking ticket can never open a chat and a chat
+ * ticket can never open tracking.
+ */
+export async function signChatTicket(userId: string, tripId: number): Promise<string> {
+  return new SignJWT({ type: "chat", scope: "chat", tripId })
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject(userId)
+    .setIssuer(ISSUER)
+    .setAudience("trip-chat")
+    .setIssuedAt()
+    .setExpirationTime("2m")
+    .sign(getSecret());
+}
+
+export async function verifyChatTicket(token: string): Promise<{ userId: string; tripId: number }> {
+  const { payload } = await jwtVerify(token, getSecret(), {
+    issuer: ISSUER,
+    audience: "trip-chat",
+  });
+  if (
+    payload.type !== "chat" ||
+    payload.scope !== "chat" ||
+    typeof payload.sub !== "string" ||
+    typeof payload.tripId !== "number"
+  ) {
+    throw new Error("Malformed chat ticket");
+  }
+  return { userId: payload.sub, tripId: payload.tripId };
+}
+
+/** Two-minute ticket for the e-jeep live stream (EventSource can't send headers). */
+export async function signFixedLoopTicket(userId: string): Promise<string> {
+  return new SignJWT({ type: "fixed-loop-live" })
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject(userId)
+    .setIssuer(ISSUER)
+    .setAudience("fixed-loop-live")
+    .setIssuedAt()
+    .setExpirationTime("2m")
+    .sign(getSecret());
+}
+
+export async function verifyFixedLoopTicket(token: string): Promise<{ userId: string }> {
+  const { payload } = await jwtVerify(token, getSecret(), {
+    issuer: ISSUER,
+    audience: "fixed-loop-live",
+  });
+  if (payload.type !== "fixed-loop-live" || typeof payload.sub !== "string") {
+    throw new Error("Malformed fixed-loop ticket");
+  }
+  return { userId: payload.sub };
+}
+
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
@@ -129,6 +186,38 @@ export async function issueSession(
   return { accessToken, refreshToken, expiresIn: ACCESS_TOKEN_TTL_SECONDS };
 }
 
+/**
+ * How long after a rotation the OLD token may be presented again and still be
+ * treated as a lost-response retry rather than theft. A phone in a dead zone
+ * often sends /auth/refresh, the server rotates and commits, and the response
+ * never arrives; the phone then retries with the token it still holds.
+ */
+export const REFRESH_GRACE_MS = 60_000;
+
+export type RefreshClassification = "rotate" | "grace_reissue" | "replay";
+
+/**
+ * What presenting this refresh token means:
+ *  - rotate: it is unused; exchange it as normal.
+ *  - grace_reissue: it was rotated (it has a successor) at most `graceMs` ago,
+ *    so this is a retry after a lost response. Revoke the successor and issue
+ *    a fresh pair; no one is signed out or taken off shift.
+ *  - replay: rotated longer ago, or revoked without a successor (sign-out,
+ *    revoke-all). Treated as theft: every session is revoked.
+ * The window is symmetric: a revocation stamped slightly in the future
+ * (another instance's clock) counts as within it, but one more than
+ * `graceMs` ahead does not, so clock skew can never grant unbounded grace.
+ */
+export function classifyRefresh(
+  token: { revokedAt: Date | null; replacedBy: string | null },
+  now: Date,
+  graceMs: number = REFRESH_GRACE_MS,
+): RefreshClassification {
+  if (!token.revokedAt) return "rotate";
+  if (!token.replacedBy) return "replay";
+  return Math.abs(now.getTime() - token.revokedAt.getTime()) <= graceMs ? "grace_reissue" : "replay";
+}
+
 export class RefreshTokenError extends Error {
   constructor(message: string, readonly userId?: string) {
     super(message);
@@ -144,6 +233,7 @@ export async function rotateRefreshToken(
   rawToken: string,
   lookupUser: (userId: string) => Promise<{ id: string; email: string; role: string; isActive: boolean } | undefined>,
   userAgent?: string,
+  ip?: string,
 ): Promise<IssuedSession> {
   const tokenHash = hashToken(rawToken);
 
@@ -158,20 +248,44 @@ export async function rotateRefreshToken(
 
     if (!row) return { kind: "invalid" as const };
 
-    if (row.revokedAt) {
-      // Return instead of throwing so the revocation commits with the
-      // transaction; throwing here would roll it back.
+    // Return instead of throwing so the revocation commits with the
+    // transaction; throwing here would roll it back.
+    const revokeEverySession = async () => {
       await trx
         .update(refreshTokensTable)
         .set({ revokedAt: new Date() })
         .where(and(eq(refreshTokensTable.userId, row.userId), isNull(refreshTokensTable.revokedAt)));
       return { kind: "replayed" as const, userId: row.userId };
-    }
+    };
+
+    const classification = classifyRefresh(row, new Date());
+    if (classification === "replay") return revokeEverySession();
 
     if (row.expiresAt.getTime() < Date.now()) return { kind: "expired" as const };
 
     const user = await lookupUser(row.userId);
     if (!user || !user.isActive) return { kind: "inactive" as const };
+
+    if (classification === "grace_reissue") {
+      // The successor must still be unused. If the phone already redeemed it,
+      // the response was not lost and this old token is a genuine replay.
+      // Concurrent retries of the same old token are serialised by the row
+      // lock above: each one revokes the successor the previous one minted
+      // and repoints replacedBy, so at most one successor is ever live, and
+      // the window still closes REFRESH_GRACE_MS after the original rotation.
+      const [superseded] = await trx
+        .update(refreshTokensTable)
+        .set({ revokedAt: new Date() })
+        .where(
+          and(
+            eq(refreshTokensTable.tokenHash, row.replacedBy!),
+            eq(refreshTokensTable.userId, row.userId),
+            isNull(refreshTokensTable.revokedAt),
+          ),
+        )
+        .returning({ id: refreshTokensTable.id });
+      if (!superseded) return revokeEverySession();
+    }
 
     const newRaw = randomBytes(REFRESH_TOKEN_BYTES).toString("base64url");
     const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000);
@@ -181,6 +295,15 @@ export async function rotateRefreshToken(
       expiresAt,
       userAgent: userAgent?.slice(0, 200),
     });
+
+    if (classification === "grace_reissue") {
+      // Keep the original revokedAt so the grace window is not extended.
+      await trx
+        .update(refreshTokensTable)
+        .set({ replacedBy: hashToken(newRaw) })
+        .where(eq(refreshTokensTable.id, row.id));
+      return { kind: "reissued" as const, user, newRaw, tokenRowId: row.id, previousUserAgent: row.userAgent };
+    }
 
     const [claimed] = await trx
       .update(refreshTokensTable)
@@ -196,7 +319,22 @@ export async function rotateRefreshToken(
     logger.warn({ userId: result.userId }, "Refresh token replay detected; revoking all sessions");
     throw new RefreshTokenError("Refresh token already used", result.userId);
   }
-  if (result.kind !== "rotated") {
+  if (result.kind === "reissued") {
+    // Not a sign-out: the driver stays on shift and keeps their other sessions.
+    // Warn level: benign for a lost response, but it is also what a thief
+    // using a freshly rotated token looks like. No token values are logged.
+    logger.warn(
+      {
+        userId: result.user.id,
+        tokenRowId: result.tokenRowId,
+        previousUserAgent: result.previousUserAgent,
+        userAgent: userAgent?.slice(0, 200),
+        ip,
+      },
+      "Refresh token retried within the grace window; reissued",
+    );
+  }
+  if (result.kind !== "rotated" && result.kind !== "reissued") {
     throw new RefreshTokenError(
       result.kind === "expired" ? "Refresh token expired" : "Invalid refresh token",
     );
@@ -211,18 +349,34 @@ export async function rotateRefreshToken(
   return { accessToken, refreshToken: result.newRaw, expiresIn: ACCESS_TOKEN_TTL_SECONDS };
 }
 
+/** Rotations followed from a signed-out token; a real chain is far shorter. */
+export const LOGOUT_FAMILY_MAX_HOPS = 1000;
+
+/**
+ * Signs out the session this token belongs to: the token itself and every
+ * token rotated from it (its family, followed through `replaced_by`), so a
+ * refresh that rotated the cookie while sign-out was in flight is revoked too
+ * (final review D-I1). Other sessions of the user (other devices) are kept.
+ * Returns the user id when anything was revoked, else null.
+ */
 export async function revokeRefreshToken(rawToken: string): Promise<string | null> {
-  const [revoked] = await db
-    .update(refreshTokensTable)
-    .set({ revokedAt: new Date() })
-    .where(
-      and(
-        eq(refreshTokensTable.tokenHash, hashToken(rawToken)),
-        isNull(refreshTokensTable.revokedAt),
-      ),
+  const { rows } = await db.execute<{ user_id: string }>(sql`
+    with recursive family as (
+      select id, user_id, replaced_by, 0 as hops
+        from refresh_tokens
+       where token_hash = ${hashToken(rawToken)}
+      union all
+      select r.id, r.user_id, r.replaced_by, f.hops + 1
+        from refresh_tokens r
+        join family f on r.token_hash = f.replaced_by and r.user_id = f.user_id
+       where f.hops < ${LOGOUT_FAMILY_MAX_HOPS}
     )
-    .returning({ userId: refreshTokensTable.userId });
-  return revoked?.userId ?? null;
+    update refresh_tokens t
+       set revoked_at = now()
+      from family f
+     where t.id = f.id and t.revoked_at is null
+    returning t.user_id`);
+  return rows[0]?.user_id ?? null;
 }
 
 export async function revokeAllUserSessions(userId: string): Promise<void> {

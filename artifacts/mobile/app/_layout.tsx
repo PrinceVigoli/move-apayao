@@ -1,10 +1,13 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { View, ActivityIndicator } from "react-native";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { AdaptiveAppFrame } from "@/components/AdaptiveAppFrame";
+import { StatusBar } from "expo-status-bar";
 import {
   Inter_400Regular,
   Inter_500Medium,
@@ -14,11 +17,35 @@ import {
 } from "@expo-google-fonts/inter";
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { setBaseUrl } from "@workspace/api-client-react";
+import {
+  getGetProfileQueryKey,
+  setBaseUrl,
+  useGetProfile,
+} from "@workspace/api-client-react";
+import { useChatOutboxRunner } from "@/lib/chat-outbox";
 import { API_BASE_URL } from "@/lib/api-config";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
+import { FixedLoopLiveProvider } from "@/hooks/useFixedLoopLive";
 import { useColors } from "@/hooks/useColors";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
+import { RequiredRatingPrompt } from "@/components/RequiredRatingPrompt";
+import { ReconsentGate } from "@/components/ReconsentGate";
+import { DeferredReconsentBanner } from "@/components/DeferredReconsentBanner";
+import { NO_CONSENT, type ConsentChoices } from "@/components/ConsentBlock";
+import { usePendingRating } from "@/hooks/usePendingRating";
+import { useReconsent } from "@/hooks/useReconsent";
+import { resolvePassengerGate } from "@/lib/passenger-gates";
+import {
+  OfflineBanner,
+  useOfflineBannerStatus,
+} from "@/components/OfflineBanner";
+import { startNetworkMonitoring } from "@/lib/network";
+import {
+  CACHE_BUSTER,
+  CACHE_MAX_AGE_MS,
+  queryPersister,
+  shouldPersistQuery,
+} from "@/lib/query-persist";
 
 // Initialize API Base URL.
 // Set EXPO_PUBLIC_API_URL to the API server's address. On a physical device
@@ -29,7 +56,20 @@ setBaseUrl(API_BASE_URL);
 
 SplashScreen.preventAutoHideAsync();
 
-const queryClient = new QueryClient();
+// Pause queries while offline and refetch when signal returns.
+startNetworkMonitoring();
+
+// gcTime matches the persisted maxAge so restored entries are not collected
+// right after they load. Cleared on sign-out (see AuthProvider).
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { gcTime: CACHE_MAX_AGE_MS },
+    // Offline, a mutation must fail (so the offline message shows) instead of
+    // pausing and firing later on reconnect, which could book a ride the
+    // passenger already gave up on.
+    mutations: { networkMode: "always" },
+  },
+});
 
 /**
  * Redirects between the (auth) group and the rest of the app based on
@@ -44,8 +84,10 @@ function useAuthGuard() {
     if (isLoading) return;
 
     const inAuthGroup = segments[0] === "(auth)";
+    // The Terms and Privacy are readable signed out: sign-up links to them.
+    const inLegal = segments[0] === "legal";
 
-    if (!isAuthenticated && !inAuthGroup) {
+    if (!isAuthenticated && !inAuthGroup && !inLegal) {
       router.replace("/(auth)/login");
     } else if (isAuthenticated && inAuthGroup) {
       router.replace("/(tabs)");
@@ -54,10 +96,37 @@ function useAuthGuard() {
 }
 
 function RootLayoutNav() {
-  const { isLoading, isAuthenticated } = useAuth();
+  const { isLoading, isAuthenticated, signOut } = useAuth();
   const colors = useColors();
+  const segments = useSegments();
+  const inAuthGroup = segments[0] === "(auth)";
+  const reconsent = useReconsent();
+  const { item: pendingRating } = usePendingRating();
+  // Both gates are full screen; the order is decided in one place (B9).
+  const decision =
+    isAuthenticated && !inAuthGroup
+      ? resolvePassengerGate({
+          needsReconsent: reconsent.needed,
+          hasPendingRating: pendingRating !== null,
+          activeRide: reconsent.activeRide,
+        })
+      : { gate: null, deferred: false };
+  // Ticks live here, not in the gate, so a remount keeps them. Cleared on
+  // sign-out so the next account starts unticked.
+  const [consent, setConsent] = useState<ConsentChoices>(NO_CONSENT);
+  useEffect(() => {
+    if (!isAuthenticated) setConsent(NO_CONSENT);
+  }, [isAuthenticated]);
   useAuthGuard();
   usePushNotifications(isAuthenticated);
+  // The trip chat outbox sends as the signed-in passenger only (Part 26).
+  const profile = useGetProfile({
+    query: { queryKey: getGetProfileQueryKey(), enabled: isAuthenticated },
+  });
+  useChatOutboxRunner(isAuthenticated ? (profile.data?.user.id ?? null) : null);
+  const bannerStatus = useOfflineBannerStatus();
+  const showBanner =
+    isAuthenticated && !inAuthGroup && bannerStatus !== "hidden";
 
   if (isLoading) {
     return (
@@ -75,6 +144,8 @@ function RootLayoutNav() {
   }
 
   return (
+    <FixedLoopLiveProvider enabled={isAuthenticated}>
+    <View style={{ flex: 1 }}>
     <Stack screenOptions={{ headerBackTitle: "Back", headerShown: false }}>
       <Stack.Screen name="(auth)" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -86,11 +157,56 @@ function RootLayoutNav() {
         name="history"
         options={{ headerShown: false, presentation: "card" }}
       />
-      <Stack.Screen name="account" options={{ headerShown: false, presentation: "card" }} />
+      <Stack.Screen name="legal/[doc]" options={{ headerShown: false, presentation: "card" }} />
+      <Stack.Screen
+        name="account"
+        options={{ headerShown: false, presentation: "card" }}
+      />
+      <Stack.Screen
+        name="feedback"
+        options={{ headerShown: false, presentation: "card" }}
+      />
+      <Stack.Screen
+        name="reservations"
+        options={{ headerShown: false, presentation: "card" }}
+      />
+      <Stack.Screen
+        name="reservation/[id]"
+        options={{ headerShown: false, presentation: "card" }}
+      />
       <Stack.Screen name="trip/[id]" options={{ presentation: "modal" }} />
       <Stack.Screen name="trip/[id]/track" options={{ headerShown: false }} />
+      <Stack.Screen name="trip/[id]/chat" options={{ headerShown: false }} />
+      <Stack.Screen name="trip/[id]/receipt" options={{ headerShown: false }} />
+      <Stack.Screen
+        name="reservation/[id]/receipt"
+        options={{ headerShown: false, presentation: "card" }}
+      />
       <Stack.Screen name="route/[id]" options={{ presentation: "card" }} />
     </Stack>
+    {/* Overlay below the status bar; it never changes any screen's layout. */}
+    {showBanner && <OfflineBanner status={bannerStatus} />}
+    {decision.gate === "reconsent" && decision.deferred && (
+      <DeferredReconsentBanner
+        rideActive={reconsent.activeRide === true}
+        belowOfflineBanner={showBanner}
+      />
+    )}
+    </View>
+    {/* Each gate mounts only when resolvePassengerGate picks it without
+        deferral, so the re-consent screen always comes before the required
+        rating prompt and never covers a ride in progress. The offline banner
+        is not a gate; it renders above the Stack. */}
+    {decision.gate === "reconsent" && !decision.deferred && (
+      <ReconsentGate
+        showAge={reconsent.showAge}
+        consent={consent}
+        onConsentChange={setConsent}
+        onSignOut={() => void signOut()}
+      />
+    )}
+    {decision.gate === "rating" && <RequiredRatingPrompt />}
+    </FixedLoopLiveProvider>
   );
 }
 
@@ -112,16 +228,32 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
+      <StatusBar style="dark" />
       <ErrorBoundary>
-        <QueryClientProvider client={queryClient}>
+        <PersistQueryClientProvider
+          client={queryClient}
+          persistOptions={{
+            persister: queryPersister,
+            maxAge: CACHE_MAX_AGE_MS,
+            buster: CACHE_BUSTER,
+            dehydrateOptions: {
+              shouldDehydrateQuery: shouldPersistQuery,
+              // Never save mutations: their variables hold pickup and
+              // drop-off locations.
+              shouldDehydrateMutation: () => false,
+            },
+          }}
+        >
           <GestureHandlerRootView style={{ flex: 1 }}>
             <KeyboardProvider>
               <AuthProvider>
-                <RootLayoutNav />
+                <AdaptiveAppFrame>
+                  <RootLayoutNav />
+                </AdaptiveAppFrame>
               </AuthProvider>
             </KeyboardProvider>
           </GestureHandlerRootView>
-        </QueryClientProvider>
+        </PersistQueryClientProvider>
       </ErrorBoundary>
     </SafeAreaProvider>
   );

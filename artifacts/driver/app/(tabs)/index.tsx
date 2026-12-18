@@ -1,3 +1,5 @@
+import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
+import { getListFixedLoopOperatorRunsQueryKey } from "@workspace/api-client-react";
 import React, { useMemo } from "react";
 import {
   View,
@@ -7,13 +9,18 @@ import {
   ScrollView,
   RefreshControl,
   ActivityIndicator,
+  Platform,
 } from "react-native";
+import { LocationSettingsChip } from "@/components/LocationSettingsChip";
+import { SosButton } from "@/components/SosButton";
+import { driverTabBarHeight } from "@/lib/tab-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { RouteMap } from "@/components/RouteMap";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
+import { useDriverGate } from "@/contexts/DriverGateContext";
 import {
   useGetEarnings,
   useGetProfile,
@@ -21,14 +28,68 @@ import {
   getListTripsQueryKey,
 } from "@workspace/api-client-react";
 import * as Haptics from "expo-haptics";
+import { getManilaDate, useListFixedLoopOperatorRuns } from "@workspace/api-client-react";
+import FixedLoopOperatorPanel from "@/components/FixedLoopOperatorPanel";
+import { Button } from "@/components/ui/Button";
+import { APP_VARIANT } from "@/lib/app-variant";
+import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
+import { OfflineMapSetupSheet, useOfflineMapPrompt } from "@/components/OfflineMapSetupSheet";
+import { TrikeTerminalPanel } from "@/components/TrikeTerminalPanel";
+import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
+import { useShiftCheckStatus } from "@/hooks/useShiftCheckStatus";
+import { SHIFT_CHECK_DONE_LINE, showDoneLine } from "@/lib/shift-check";
+import { offlineBlockedMessage } from "@/lib/trike-home";
 
 export default function DriveScreen() {
+  const offlineMap = useOfflineMapPrompt();
+  const insets = useSafeAreaInsets();
+  // Task 41 (I1): the location settings chip sits just above the floating
+  // tab bar, centred, over the scroll content's bottom padding (Home 110,
+  // Runs 120 above the inset; the chip's top edge is at 116). It covers no
+  // control on the Home or Runs tab, and shows only during active work with
+  // location off.
+  const chipBottom = driverTabBarHeight(insets.bottom, Platform.OS === "web") + 8;
+  return (
+    <View style={{ flex: 1 }}>
+      <DriveContent />
+      <View pointerEvents="box-none" style={[styles.chipWrap, { bottom: chipBottom }]}>
+        <LocationSettingsChip style={{ alignSelf: "center" }} />
+      </View>
+      <OfflineMapSetupSheet
+        visible={offlineMap.visible}
+        onDone={offlineMap.markDone}
+        onLater={offlineMap.remindLater}
+      />
+    </View>
+  );
+}
+
+function DriveContent() {
+  const colors = useColors();
+  const profile = useGetProfile();
+  const isEjeep = APP_VARIANT === "ejeep";
+  // Only the E-Jeep build ever calls the operator endpoints.
+  const assignment = useListFixedLoopOperatorRuns({ date: getManilaDate() }, { query: { queryKey: getListFixedLoopOperatorRunsQueryKey({ date: getManilaDate() }), enabled: isEjeep && profile.data?.user.role === "driver", refetchInterval: useFixedLoopPoll(15_000) } });
+  if (!isEjeep) return <OnDemandDriveScreen />;
+  // Task 44: the SOS button stays reachable in every Runs state (Part 17).
+  if (profile.isLoading || assignment.isLoading) return <View style={{ flex: 1, justifyContent: "center", gap: 24, backgroundColor: colors.background }}><SosButton style={{ alignSelf: "center" }} /><ActivityIndicator color={colors.primary} /></View>;
+  if (profile.isError || assignment.isError) return <View style={{ flex: 1, justifyContent: "center", padding: 24, gap: 16, backgroundColor: colors.background }}><SosButton style={{ alignSelf: "center" }} /><Text style={{ color: colors.foreground }}>Could not load your service assignment.</Text><Button title="Retry" onPress={() => { profile.refetch(); assignment.refetch(); }} /></View>;
+  const service = assignment.data?.service;
+  // Always the operator view; the panel needs a service, so an unassigned driver gets a notice.
+  if (!service) return <View style={{ flex: 1, justifyContent: "center", padding: 24, gap: 12, backgroundColor: colors.background }}><SosButton style={{ alignSelf: "center", marginBottom: 12 }} /><Text style={{ color: colors.foreground, fontFamily: "Inter_700Bold", fontSize: 18, textAlign: "center" }}>No service assigned yet</Text><Text style={{ color: colors.mutedForeground, textAlign: "center" }}>An administrator has not assigned you to an e-jeep service. Pull to refresh or check back soon.</Text><Button title="Refresh" variant="outline" onPress={() => { assignment.refetch(); }} /></View>;
+  return <FixedLoopOperatorPanel service={service} />;
+}
+
+function OnDemandDriveScreen() {
   const insets = useSafeAreaInsets();
   const colors = useColors();
   const router = useRouter();
-  const { isOnline, location, toggling, error, goOnline, goOffline } =
+  const { isOnline, location, toggling: switching, restoring, error, goOnline, goOffline } =
     useDriverStatus();
-  const today = new Date().toISOString().slice(0, 10);
+  // No tap while a saved shift is being restored either (review M2).
+  const toggling = switching || restoring;
+  // Manila day (final review B minor 4): the UTC date is yesterday before 08:00.
+  const today = getManilaDate();
   const { data: profile } = useGetProfile();
   const { data: earnings } = useGetEarnings({
     startDate: today,
@@ -38,7 +99,10 @@ export default function DriveScreen() {
     { limit: 10 },
     {
       query: {
-        queryKey: getListTripsQueryKey({ limit: 10 }),
+        // This poll is how trip offers ("matched" trips) reach the driver, so
+        // it is tagged live and never saved to the device. The tag keeps the
+        // key prefix, so invalidating the trips list still reaches it.
+        queryKey: [...getListTripsQueryKey({ limit: 10 }), LIVE_QUERY_TAG],
         refetchInterval: isOnline ? 5000 : false,
         enabled: isOnline,
       },
@@ -55,12 +119,21 @@ export default function DriveScreen() {
       ),
     [data],
   );
+  const offerSeconds = useOfferSecondsLeft(incoming);
+  const shiftCheck = useShiftCheckStatus();
+  const checkDone = showDoneLine(shiftCheck?.today, Date.now());
   const todayRow = earnings?.earnings?.[0];
-  const firstName = profile?.user?.fullName?.split(" ")[0] || "Joel";
+  const firstName = profile?.user?.fullName?.split(" ")[0] || "Driver";
   const coord = location
     ? { latitude: location.lat, longitude: location.lon }
     : null;
+  // Final review B-I1: no go-offline while a trip or walk-up is active, as
+  // the E-Jeep panel does for a run. The trail would otherwise stop mid-trip.
+  const work = useDriverGate().activeWork;
+  const hasActiveWork = !!active || (work !== "unknown" && (work.trip || work.walkUp));
+  const offlineBlocked = isOnline && hasActiveWork;
   const toggle = () => {
+    if (offlineBlocked) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     isOnline ? goOffline() : goOnline();
   };
@@ -124,9 +197,13 @@ export default function DriveScreen() {
               </View>
             </View>
           </View>
-          <Pressable style={[styles.bell, { backgroundColor: colors.card }]}>
-            <Feather name="bell" size={20} color={colors.foreground} />
-          </Pressable>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            {/* Task 44: hold-to-send SOS (Part 17). */}
+            <SosButton />
+            <Pressable style={[styles.bell, { backgroundColor: colors.card }]}>
+              <Feather name="bell" size={20} color={colors.foreground} />
+            </Pressable>
+          </View>
         </View>
         <View style={styles.metrics}>
           <View
@@ -175,7 +252,9 @@ export default function DriveScreen() {
         </View>
         <Pressable
           onPress={toggle}
-          disabled={toggling}
+          disabled={toggling || offlineBlocked}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: isOnline, disabled: toggling || offlineBlocked }}
           style={[
             styles.onlineSwitch,
             {
@@ -216,12 +295,24 @@ export default function DriveScreen() {
             ]}
           />
         </Pressable>
+        {offlineBlocked && (
+          <Text style={[styles.checkDone, { color: colors.mutedForeground }]}>
+            {offlineBlockedMessage({
+              trip: !!active || (work !== "unknown" && work.trip),
+              walkUp: work !== "unknown" && work.walkUp,
+            })}
+          </Text>
+        )}
+        {checkDone && (
+          <Text style={[styles.checkDone, { color: colors.success }]}>{SHIFT_CHECK_DONE_LINE}</Text>
+        )}
         {error && (
           <View style={[styles.error, { borderColor: colors.destructive }]}>
             <Feather name="alert-circle" size={17} color={colors.destructive} />
             <Text style={{ color: colors.destructive, flex: 1 }}>{error}</Text>
           </View>
         )}
+        <TrikeTerminalPanel hasActiveTrip={!!active} hasOffer={!!incoming} />
         <View
           style={[
             styles.mapCard,
@@ -331,6 +422,12 @@ export default function DriveScreen() {
                 <Text style={[styles.fareValue, { color: colors.foreground }]}>
                   ₱{incoming.fareAmount?.toFixed(0) ?? "--"}
                 </Text>
+                <Text
+                  style={[styles.offerTimer, { color: colors.accent }]}
+                  accessibilityLabel={`${offerSeconds} seconds left to respond`}
+                >
+                  {offerSeconds} s
+                </Text>
                 <Feather name="chevron-right" size={20} color={colors.accent} />
               </View>
             </Pressable>
@@ -382,6 +479,7 @@ export default function DriveScreen() {
 }
 const styles = StyleSheet.create({
   page: { flex: 1 },
+  chipWrap: { position: "absolute", left: 0, right: 0, alignItems: "center" },
   header: {
     paddingHorizontal: 18,
     flexDirection: "row",
@@ -457,6 +555,7 @@ const styles = StyleSheet.create({
     marginLeft: 14,
   },
   knob: { width: 42, height: 42, borderRadius: 21 },
+  checkDone: { marginHorizontal: 22, marginTop: 8, fontFamily: "Inter_600SemiBold", fontSize: 13 },
   error: {
     marginHorizontal: 18,
     marginTop: 12,
@@ -493,6 +592,7 @@ const styles = StyleSheet.create({
   routeAddress: { fontFamily: "Inter_600SemiBold", fontSize: 13, marginTop: 2 },
   fare: { justifyContent: "center", alignItems: "flex-end" },
   fareValue: { fontFamily: "Inter_700Bold", fontSize: 18 },
+  offerTimer: { fontFamily: "Inter_700Bold", fontSize: 13, marginTop: 2 },
   continue: {
     margin: 12,
     borderRadius: 14,

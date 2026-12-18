@@ -10,9 +10,21 @@ export interface AuthenticatedRequest extends Request {
     email: string;
     role: string;
     fullName: string | null;
+    /** Part 14: the town of a municipal_admin; null for every other role. */
+    municipality: string | null;
+    /**
+     * Part 13: `users.can_view_wellness`, read fresh on every request, so a
+     * revoked grant takes effect at once. Only meaningful for an admin
+     * (lib/wellness.ts hasWellnessAccess).
+     */
+    canViewWellness?: boolean;
   };
 }
 
+/**
+ * Provincial (whole-province) admin roles. `municipal_admin` is deliberately
+ * not one: it reaches only requireAdminScope() routes (lib/admin-scope.ts).
+ */
 export function hasProvincialAdminAccess(role: string): boolean {
   return role === "admin" || role === "superadmin";
 }
@@ -60,6 +72,8 @@ export async function requireAuth(
       email: user.email,
       role: user.role,
       fullName: user.fullName,
+      municipality: user.municipality,
+      canViewWellness: user.canViewWellness,
     };
     next();
   } catch {

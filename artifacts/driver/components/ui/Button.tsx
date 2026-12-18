@@ -20,6 +20,8 @@ interface ButtonProps {
   icon?: React.ReactNode;
   style?: any;
   accessibilityHint?: string;
+  /** Let a long label wrap instead of truncating (large font sizes). */
+  wrap?: boolean;
 }
 
 /**
@@ -45,6 +47,7 @@ export function Button({
   icon,
   style,
   accessibilityHint,
+  wrap = false,
 }: ButtonProps) {
   const colors = useColors();
   const scale = useRef(new Animated.Value(1)).current;
@@ -68,7 +71,7 @@ export function Button({
 
   const backgroundColor =
     variant === "default"
-      ? colors.primary
+      ? colors.accent
       : variant === "secondary"
         ? colors.secondary
         : variant === "destructive"
@@ -77,7 +80,7 @@ export function Button({
 
   const textColor =
     variant === "default"
-      ? colors.primaryForeground
+      ? colors.accentForeground
       : variant === "secondary"
         ? colors.secondaryForeground
         : variant === "destructive"
@@ -106,7 +109,10 @@ export function Button({
             backgroundColor,
             borderColor: variant === "outline" ? colors.input : "transparent",
             borderWidth: variant === "outline" ? 1.5 : 0,
-            height,
+            // minHeight, not height: at large font scales the label grows
+            // the button instead of being clipped.
+            minHeight: height,
+            paddingVertical: 6,
             borderRadius: colors.radius,
             opacity: disabled ? 0.45 : 1,
           },
@@ -120,7 +126,7 @@ export function Button({
             {icon && <View style={styles.iconContainer}>{icon}</View>}
             <Text
               style={[styles.text, { color: textColor, fontSize }]}
-              numberOfLines={1}
+              numberOfLines={wrap ? undefined : 1}
             >
               {title}
             </Text>

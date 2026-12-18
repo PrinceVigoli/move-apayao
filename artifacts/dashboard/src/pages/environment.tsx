@@ -1,0 +1,460 @@
+import { useEffect, useRef, useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { Leaf } from "lucide-react"
+import {
+  getListEnvironmentalFactorSetsQueryKey,
+  useCreateEnvironmentalFactorSet,
+  useListEnvironmentalFactorSets,
+  type EnvironmentalFactorSet,
+} from "@workspace/api-client-react"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Textarea } from "@/components/ui/textarea"
+import { useToast } from "@/hooks/use-toast"
+import { manilaDate } from "@/lib/cancellation"
+import {
+  CLASS_LABEL,
+  ESTIMATED_LABEL,
+  FACTOR_MAX,
+  FUELS,
+  FUEL_LABEL,
+  SERVICE_CLASSES,
+  SOURCE_NOTE_MAX,
+  factorGaps,
+  factorLabel,
+  fieldId,
+  formatFactor,
+  initialForm,
+  isPastEffectiveDate,
+  saveErrorMessage,
+  validateFactorForm,
+  type FactorFormState,
+  type FormErrors,
+  type ServiceClass,
+} from "@/lib/environment"
+
+const SELECT_CLASS =
+  "flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+
+function fuelText(fuel: string | null | undefined) {
+  return fuel === "gasoline" || fuel === "diesel" ? FUEL_LABEL[fuel] : "Not set"
+}
+
+function CurrentSet({ set }: { set: EnvironmentalFactorSet }) {
+  const gaps = factorGaps(set.factors)
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Current factor set</CardTitle>
+        <CardDescription>
+          In effect since {set.effectiveFrom}. Source: {set.sourceNote}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {gaps.length > 0 && (
+          <Alert>
+            <AlertTitle>Estimates are incomplete</AlertTitle>
+            <AlertDescription>
+              Not set yet: {gaps.map(factorLabel).join("; ")}. Anything that needs these shows "Not available" and is
+              never counted as 0.
+            </AlertDescription>
+          </Alert>
+        )}
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Class</TableHead>
+              <TableHead className="text-right">kWh per km</TableHead>
+              <TableHead>Baseline fuel</TableHead>
+              <TableHead className="text-right">Baseline L per km</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {SERVICE_CLASSES.map((cls) => {
+              const c = set.factors.classes[cls]
+              return (
+                <TableRow key={cls}>
+                  <TableCell className="font-medium">{CLASS_LABEL[cls]}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatFactor(c.kwhPerKm)}</TableCell>
+                  <TableCell>{fuelText(c.baselineFuel)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatFactor(c.baselineLitresPerKm)}</TableCell>
+                </TableRow>
+              )
+            })}
+          </TableBody>
+        </Table>
+        <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+          <div>
+            <dt className="text-muted-foreground">Gasoline emission (kg CO₂ per L)</dt>
+            <dd className="font-medium tabular-nums">{formatFactor(set.factors.fuelEmissionKgPerLitre.gasoline)}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Diesel emission (kg CO₂ per L)</dt>
+            <dd className="font-medium tabular-nums">{formatFactor(set.factors.fuelEmissionKgPerLitre.diesel)}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Grid emission (kg CO₂ per kWh)</dt>
+            <dd className="font-medium tabular-nums">{formatFactor(set.factors.gridEmissionKgPerKwh)}</dd>
+          </div>
+        </dl>
+      </CardContent>
+    </Card>
+  )
+}
+
+function History({ sets, currentId }: { sets: EnvironmentalFactorSet[]; currentId: number | null }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>History</CardTitle>
+        <CardDescription>
+          Newest first. A day is calculated with the set in effect on that day. A past set is never edited; add a new
+          one instead.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Effective from</TableHead>
+              <TableHead>Source note</TableHead>
+              <TableHead>Entered by</TableHead>
+              <TableHead>Entered on</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {sets.map((s) => (
+              <TableRow key={s.id}>
+                <TableCell className="whitespace-nowrap">
+                  {s.effectiveFrom}{" "}
+                  {s.id === currentId && <Badge variant="secondary">Current</Badge>}
+                </TableCell>
+                <TableCell className="max-w-md whitespace-pre-wrap break-words">{s.sourceNote}</TableCell>
+                <TableCell>{s.createdByName ?? "System (seed)"}</TableCell>
+                <TableCell className="whitespace-nowrap">{manilaDate(new Date(s.createdAt))}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  )
+}
+
+function FieldError({ id, message }: { id: string; message?: string }) {
+  if (!message) return null
+  return (
+    <p id={`${id}-error`} className="text-sm text-destructive">
+      {message}
+    </p>
+  )
+}
+
+function NumberField({
+  name,
+  label,
+  help,
+  value,
+  max,
+  error,
+  onChange,
+}: {
+  name: string
+  label: string
+  help?: string
+  value: string
+  max: number
+  error?: string
+  onChange: (v: string) => void
+}) {
+  const id = fieldId(name)
+  const describedBy = [help ? `${id}-help` : null, error ? `${id}-error` : null].filter(Boolean).join(" ") || undefined
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Input
+        id={id}
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
+        value={value}
+        placeholder="Not set"
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <p id={`${id}-help`} className="text-xs text-muted-foreground">
+        {help ? `${help} ` : ""}0 to {max}. Leave blank if not known yet.
+      </p>
+      <FieldError id={id} message={error} />
+    </div>
+  )
+}
+
+function AddFactorSet({ today, current }: { today: string; current: EnvironmentalFactorSet | null }) {
+  const { toast } = useToast()
+  const queryClient = useQueryClient()
+  const create = useCreateEnvironmentalFactorSet()
+  const [form, setForm] = useState<FactorFormState>(() => initialForm(today, current?.factors))
+  const [errors, setErrors] = useState<FormErrors>({})
+  // Single flight: a second click or Enter before the first request settles is ignored.
+  const inFlight = useRef(false)
+  const seeded = useRef(current !== null)
+
+  // The current set can arrive after first render; seed the form once from it.
+  useEffect(() => {
+    if (!seeded.current && current) {
+      seeded.current = true
+      setForm((f) => (f.sourceNote === "" ? initialForm(f.effectiveFrom, current.factors) : f))
+    }
+  }, [current])
+
+  const past = isPastEffectiveDate(form.effectiveFrom, today)
+  const pending = create.isPending
+
+  const setClass = (cls: ServiceClass, patch: Partial<FactorFormState["classes"][ServiceClass]>) =>
+    setForm((f) => ({ ...f, classes: { ...f.classes, [cls]: { ...f.classes[cls], ...patch } } }))
+
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault()
+    if (inFlight.current) return
+    const result = validateFactorForm(form, today)
+    if (!result.ok) {
+      setErrors(result.errors)
+      // Move focus to the first invalid field so keyboard and screen-reader users land on it.
+      const first = Object.keys(result.errors)[0]
+      requestAnimationFrame(() => document.getElementById(fieldId(first))?.focus())
+      return
+    }
+    setErrors({})
+    inFlight.current = true
+    create.mutate(
+      { data: result.body },
+      {
+        onSuccess: (res) => {
+          void queryClient.invalidateQueries({ queryKey: getListEnvironmentalFactorSetsQueryKey() })
+          void queryClient.invalidateQueries({ queryKey: ["/api/admin/environment/summary"] })
+          setForm(initialForm(today, res.set.factors))
+          toast({
+            title: result.isCorrection ? "Correction saved" : "Factor set added",
+            description: `Effective from ${res.set.effectiveFrom}.`,
+          })
+        },
+        onError: (error) =>
+          toast({ title: "Could not save", description: saveErrorMessage(error), variant: "destructive" }),
+        onSettled: () => {
+          inFlight.current = false
+        },
+      },
+    )
+  }
+
+  const noteId = fieldId("sourceNote")
+  const dateId = fieldId("effectiveFrom")
+  const corrId = fieldId("correction")
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Add new factor set</CardTitle>
+        <CardDescription>
+          A new set applies from its effective date. It starts from the current values, so change only what the
+          source says. Leave a value blank if it is not known yet; it is then never treated as 0.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={submit} noValidate className="space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label htmlFor={dateId}>Effective from</Label>
+              <Input
+                id={dateId}
+                type="date"
+                value={form.effectiveFrom}
+                aria-invalid={errors.effectiveFrom ? true : undefined}
+                aria-describedby={errors.effectiveFrom ? `${dateId}-error` : undefined}
+                onChange={(e) => setForm((f) => ({ ...f, effectiveFrom: e.target.value, correctionConfirmed: false }))}
+              />
+              <FieldError id={dateId} message={errors.effectiveFrom} />
+            </div>
+          </div>
+
+          {past && (
+            <div className="rounded-md border border-amber-300 bg-amber-50 p-3 space-y-2">
+              <p className="text-sm text-amber-900">
+                {form.effectiveFrom} is before today ({today}). Saving it changes the estimates for days that have
+                already passed. The correction is written to the audit log.
+              </p>
+              <div className="flex items-start gap-2">
+                <Checkbox
+                  id={corrId}
+                  checked={form.correctionConfirmed}
+                  aria-invalid={errors.correction ? true : undefined}
+                  aria-describedby={errors.correction ? `${corrId}-error` : undefined}
+                  onCheckedChange={(v) => setForm((f) => ({ ...f, correctionConfirmed: v === true }))}
+                />
+                <Label htmlFor={corrId} className="text-sm leading-snug">
+                  This is a correction. Apply these factors from {form.effectiveFrom}.
+                </Label>
+              </div>
+              <FieldError id={corrId} message={errors.correction} />
+            </div>
+          )}
+
+          {SERVICE_CLASSES.map((cls) => {
+            const f = form.classes[cls]
+            const fuelId = fieldId(`${cls}.baselineFuel`)
+            return (
+              <fieldset key={cls} className="space-y-3 rounded-md border p-4">
+                <legend className="px-1 text-sm font-semibold">{CLASS_LABEL[cls]}</legend>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <NumberField
+                    name={`${cls}.kwhPerKm`}
+                    label="Energy use (kWh per km)"
+                    value={f.kwhPerKm}
+                    max={FACTOR_MAX.kwhPerKm}
+                    error={errors[`${cls}.kwhPerKm`]}
+                    onChange={(v) => setClass(cls, { kwhPerKm: v })}
+                  />
+                  <div className="space-y-1.5">
+                    <Label htmlFor={fuelId}>Baseline fuel</Label>
+                    <select
+                      id={fuelId}
+                      className={SELECT_CLASS}
+                      value={f.baselineFuel}
+                      onChange={(e) => setClass(cls, { baselineFuel: e.target.value as "" | "gasoline" | "diesel" })}
+                    >
+                      <option value="">Not set</option>
+                      {FUELS.map((fuel) => (
+                        <option key={fuel} value={fuel}>
+                          {FUEL_LABEL[fuel]}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-xs text-muted-foreground">The fuel the vehicle this class replaces would burn.</p>
+                  </div>
+                  <NumberField
+                    name={`${cls}.baselineLitresPerKm`}
+                    label="Baseline fuel use (L per km)"
+                    value={f.baselineLitresPerKm}
+                    max={FACTOR_MAX.baselineLitresPerKm}
+                    error={errors[`${cls}.baselineLitresPerKm`]}
+                    onChange={(v) => setClass(cls, { baselineLitresPerKm: v })}
+                  />
+                </div>
+              </fieldset>
+            )
+          })}
+
+          <fieldset className="space-y-3 rounded-md border p-4">
+            <legend className="px-1 text-sm font-semibold">Emission factors</legend>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <NumberField
+                name="fuelEmissionKgPerLitre.gasoline"
+                label="Gasoline (kg CO₂ per L)"
+                help="Standard IPCC-based value for DOST to confirm."
+                value={form.gasoline}
+                max={FACTOR_MAX.fuelEmissionKgPerLitre}
+                error={errors["fuelEmissionKgPerLitre.gasoline"]}
+                onChange={(v) => setForm((s) => ({ ...s, gasoline: v }))}
+              />
+              <NumberField
+                name="fuelEmissionKgPerLitre.diesel"
+                label="Diesel (kg CO₂ per L)"
+                help="Standard IPCC-based value for DOST to confirm."
+                value={form.diesel}
+                max={FACTOR_MAX.fuelEmissionKgPerLitre}
+                error={errors["fuelEmissionKgPerLitre.diesel"]}
+                onChange={(v) => setForm((s) => ({ ...s, diesel: v }))}
+              />
+              <NumberField
+                name="gridEmissionKgPerKwh"
+                label="Grid (kg CO₂ per kWh)"
+                help="Published default 0.8173 (DOE 2019-2021 grid); enter the figure the project adopts."
+                value={form.grid}
+                max={FACTOR_MAX.gridEmissionKgPerKwh}
+                error={errors.gridEmissionKgPerKwh}
+                onChange={(v) => setForm((s) => ({ ...s, grid: v }))}
+              />
+            </div>
+          </fieldset>
+
+          <div className="space-y-1.5">
+            <Label htmlFor={noteId}>Source note (required)</Label>
+            <Textarea
+              id={noteId}
+              value={form.sourceNote}
+              maxLength={SOURCE_NOTE_MAX}
+              required
+              aria-required="true"
+              aria-invalid={errors.sourceNote ? true : undefined}
+              aria-describedby={errors.sourceNote ? `${noteId}-error` : `${noteId}-help`}
+              placeholder="e.g. DOST memo no. …, page …"
+              onChange={(e) => setForm((f) => ({ ...f, sourceNote: e.target.value }))}
+            />
+            <p id={`${noteId}-help`} className="text-xs text-muted-foreground">
+              Where these numbers come from. It is kept with the set and shown in reports.
+            </p>
+            <FieldError id={noteId} message={errors.sourceNote} />
+          </div>
+
+          <Button type="submit" disabled={pending}>
+            {pending ? "Saving…" : past ? "Save correction" : "Add factor set"}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  )
+}
+
+export default function EnvironmentPage() {
+  const { data, isLoading, isError } = useListEnvironmentalFactorSets()
+  const current = data ? (data.sets.find((s) => s.id === data.currentId) ?? null) : null
+  // Manila "today": the server's clock when we have it, else the browser's Manila date.
+  const today = data?.today ?? manilaDate(new Date())
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="flex items-center gap-2 text-3xl font-bold tracking-tight">
+          <Leaf className="h-7 w-7 text-primary" aria-hidden="true" />
+          Environmental factors
+        </h1>
+        <p className="text-muted-foreground mt-1">
+          The conversion factors behind the estimated energy, fuel and CO₂ figures. {ESTIMATED_LABEL}.
+        </p>
+      </div>
+
+      {isLoading ? (
+        <div className="space-y-4">
+          <Skeleton className="h-56 w-full" />
+          <Skeleton className="h-40 w-full" />
+        </div>
+      ) : isError || !data ? (
+        <p role="alert" className="text-sm text-destructive">
+          The factor sets could not be loaded.
+        </p>
+      ) : (
+        <>
+          {current ? (
+            <CurrentSet set={current} />
+          ) : (
+            <Alert>
+              <AlertTitle>No factor set is in effect today</AlertTitle>
+              <AlertDescription>Add one below. Until then every estimate shows "Not available".</AlertDescription>
+            </Alert>
+          )}
+          <AddFactorSet key={data.sets[0]?.id ?? "none"} today={today} current={current} />
+          <History sets={data.sets} currentId={data.currentId} />
+        </>
+      )}
+    </div>
+  )
+}

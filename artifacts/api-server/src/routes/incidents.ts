@@ -1,13 +1,24 @@
-import { Router, type IRouter } from "express";
-import { and, eq, desc, inArray } from "drizzle-orm";
+import { Router, type IRouter, type Request, type Response } from "express";
+import { and, eq, desc } from "drizzle-orm";
 import { db } from "@workspace/db";
-import { auditLogsTable, incidentReportsTable, tripsTable, usersTable } from "@workspace/db";
-import { hasProvincialAdminAccess, requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
+import { auditLogsTable, incidentReportsTable, tripsTable } from "@workspace/db";
+import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
+import type { AdminScope, ScopedRequest } from "../lib/admin-scope";
+import { incidentVisibilityFor, townSosTypeMatches } from "../lib/incident-access";
+import { listTownSos, townSosById } from "../lib/incidents-read-db";
+import { auditMunicipalView } from "./drivers";
 import { parseIdParam, parsePagination } from "../lib/http";
-import { sendPushToUser } from "../lib/push";
+import { insertIncidentReport, notifyStaffOfIncident } from "../lib/incidents";
+import { blankPendingChatMessages } from "../lib/chat-db";
+import { adminSosAction } from "../lib/sos-db";
+import { SOS_ALREADY_ACKNOWLEDGED, SOS_CLOSED } from "../lib/sos";
 import { z } from "zod";
 
 const router: IRouter = Router();
+
+/** Every incident type. `sos` is raised only through POST /drivers/me/sos (Part 17). */
+const INCIDENT_TYPES = ["accident", "flood", "fleet_issue", "safety_report", "chat_report", "sos"] as const;
+const IncidentTypeFilter = z.enum(INCIDENT_TYPES).optional();
 
 const CreateIncidentBody = z.object({
   type: z.enum(["accident", "flood", "fleet_issue"]),
@@ -47,103 +58,153 @@ router.post("/incidents", requireAuth, async (req, res): Promise<void> => {
     }
   }
 
-  const report = await db.transaction(async (trx) => {
-    const [created] = await trx
-      .insert(incidentReportsTable)
-      .values({ reporterId: authReq.user.id, ...parsed.data })
-      .returning();
-    await trx.insert(auditLogsTable).values({
-      actorUserId: authReq.user.id,
-      action: "incident.reported",
-      metadata: {
-        incidentId: created!.id,
-        severity: created!.severity,
-        type: created!.type,
-        tripId: created!.tripId,
-      },
-    });
-    return created!;
-  });
-
-  if (["high", "critical"].includes(report.severity)) {
-    const staff = await db
-      .select({ id: usersTable.id })
-      .from(usersTable)
-      .where(
-        and(
-          inArray(usersTable.role, ["admin", "superadmin"]),
-          eq(usersTable.isActive, true),
-        ),
-      );
-    for (const member of staff) {
-      void sendPushToUser(member.id, {
-        title: `${report.severity === "critical" ? "Critical" : "High-priority"} incident`,
-        body: `${report.type.replace("_", " ")} reported${report.tripId ? ` on trip #${report.tripId}` : ""}.`,
-        data: { type: "incident", incidentId: report.id },
-      });
-    }
-  }
+  const report = await db.transaction((trx) =>
+    insertIncidentReport(trx, { reporterId: authReq.user.id, ...parsed.data }),
+  );
+  await notifyStaffOfIncident(report);
 
   req.log.info({ reportId: report.id, type: report.type, severity: report.severity }, "Incident reported");
   res.status(201).json({ report });
 });
 
+type IncidentRow = typeof incidentReportsTable.$inferSelect;
+type IncidentType = (typeof INCIDENT_TYPES)[number];
+
+/** The reads behind GET /incidents and GET /incidents/:id; tests swap them. */
+export interface IncidentReadDeps {
+  listAll(type: IncidentType | undefined, limit: number, offset: number): Promise<IncidentRow[]>;
+  listOwn(userId: string, type: IncidentType | undefined, limit: number, offset: number): Promise<IncidentRow[]>;
+  listTownSos(scope: AdminScope, limit: number, offset: number): Promise<IncidentRow[]>;
+  byId(id: number): Promise<IncidentRow | null>;
+  townSosById(scope: AdminScope, id: number): Promise<IncidentRow | null>;
+  /** Records a municipal admin's view (no-op for anyone else). */
+  audit(req: ScopedRequest): Promise<void>;
+}
+
+const appReadDeps: IncidentReadDeps = {
+  async listAll(type, limit, offset) {
+    return db
+      .select()
+      .from(incidentReportsTable)
+      .where(type ? eq(incidentReportsTable.type, type) : undefined)
+      .orderBy(desc(incidentReportsTable.createdAt))
+      .limit(limit)
+      .offset(offset);
+  },
+  async listOwn(userId, type, limit, offset) {
+    return db
+      .select()
+      .from(incidentReportsTable)
+      .where(and(eq(incidentReportsTable.reporterId, userId), type ? eq(incidentReportsTable.type, type) : undefined))
+      .orderBy(desc(incidentReportsTable.createdAt))
+      .limit(limit)
+      .offset(offset);
+  },
+  listTownSos,
+  async byId(id) {
+    const [report] = await db.select().from(incidentReportsTable).where(eq(incidentReportsTable.id, id));
+    return report ?? null;
+  },
+  townSosById,
+  audit: (req) => auditMunicipalView(req, { kind: "list", list: "incidents" }),
+};
+
 /**
  * GET /api/incidents
+ *
+ * Province: every report. Municipal admin: only SOS in their own town (see
+ * lib/incident-access.ts), audited. Anyone else: their own reports. The
+ * `type` filter narrows a view, never widens it; the town comes from the
+ * account, never from the query.
  */
-router.get("/incidents", requireAuth, async (req, res): Promise<void> => {
-  const authReq = req as AuthenticatedRequest;
-  const { limit, offset } = parsePagination(req.query, { defaultLimit: 50, maxLimit: 100 });
+export function listIncidentsHandler(deps: IncidentReadDeps = appReadDeps) {
+  return async (req: Request, res: Response): Promise<void> => {
+    const authReq = req as AuthenticatedRequest;
+    const { limit, offset } = parsePagination(req.query, { defaultLimit: 50, maxLimit: 100 });
+    // Part 17: the Incidents page filters by type, SOS included.
+    const type = IncidentTypeFilter.safeParse(req.query.type === "" ? undefined : req.query.type);
+    if (!type.success) {
+      res.status(400).json({ error: `type must be one of ${INCIDENT_TYPES.join(", ")}` });
+      return;
+    }
 
-  const isAdmin = hasProvincialAdminAccess(authReq.user.role);
+    const view = incidentVisibilityFor(authReq.user);
+    let reports: IncidentRow[];
+    switch (view.kind) {
+      case "all":
+        reports = await deps.listAll(type.data, limit, offset);
+        break;
+      case "own":
+        reports = await deps.listOwn(authReq.user.id, type.data, limit, offset);
+        break;
+      case "town_sos": {
+        const scopedReq = authReq as ScopedRequest;
+        scopedReq.adminScope = view.scope;
+        // Any other type is an empty list, never another type's rows.
+        reports = townSosTypeMatches(type.data) ? await deps.listTownSos(view.scope, limit, offset) : [];
+        await deps.audit(scopedReq);
+        break;
+      }
+      case "none":
+        reports = [];
+        break;
+    }
 
-  const reports = isAdmin
-    ? await db
-        .select()
-        .from(incidentReportsTable)
-        .orderBy(desc(incidentReportsTable.createdAt))
-        .limit(limit)
-        .offset(offset)
-    : await db
-        .select()
-        .from(incidentReportsTable)
-        .where(eq(incidentReportsTable.reporterId, authReq.user.id))
-        .orderBy(desc(incidentReportsTable.createdAt))
-        .limit(limit)
-        .offset(offset);
-
-  res.json({ reports, limit, offset });
-});
+    res.json({ reports, limit, offset });
+  };
+}
 
 /**
  * GET /api/incidents/:id
+ *
+ * A municipal admin gets an SOS in their own town; anything else (another
+ * town, no town, a non-SOS type, a missing row) is 404, never 403, so they
+ * can't probe which ids exist (same as the SOS routes).
  */
-router.get("/incidents/:id", requireAuth, async (req, res): Promise<void> => {
-  const authReq = req as AuthenticatedRequest;
-  const incidentId = parseIdParam(req.params.id);
-  if (incidentId === null) {
-    res.status(400).json({ error: "Invalid incident ID" });
-    return;
-  }
+export function getIncidentHandler(deps: IncidentReadDeps = appReadDeps) {
+  return async (req: Request, res: Response): Promise<void> => {
+    const authReq = req as AuthenticatedRequest;
+    const incidentId = parseIdParam(req.params.id);
+    if (incidentId === null) {
+      res.status(400).json({ error: "Invalid incident ID" });
+      return;
+    }
 
-  const [report] = await db
-    .select()
-    .from(incidentReportsTable)
-    .where(eq(incidentReportsTable.id, incidentId));
+    const view = incidentVisibilityFor(authReq.user);
+    if (view.kind === "town_sos") {
+      const report = await deps.townSosById(view.scope, incidentId);
+      if (!report) {
+        res.status(404).json({ error: "Incident not found" });
+        return;
+      }
+      const scopedReq = authReq as ScopedRequest;
+      scopedReq.adminScope = view.scope;
+      await deps.audit(scopedReq);
+      res.json({ report });
+      return;
+    }
+    if (view.kind === "none") {
+      res.status(404).json({ error: "Incident not found" });
+      return;
+    }
 
-  if (!report) {
-    res.status(404).json({ error: "Incident not found" });
-    return;
-  }
+    const report = await deps.byId(incidentId);
+    if (!report) {
+      res.status(404).json({ error: "Incident not found" });
+      return;
+    }
 
-  const isOwner = report.reporterId === authReq.user.id;
-  if (!isOwner && !hasProvincialAdminAccess(authReq.user.role)) {
-    res.status(403).json({ error: "Forbidden" });
-    return;
-  }
+    if (view.kind === "own" && report.reporterId !== authReq.user.id) {
+      res.status(403).json({ error: "Forbidden" });
+      return;
+    }
 
-  res.json({ report });
-});
+    res.json({ report });
+  };
+}
+
+router.get("/incidents", requireAuth, listIncidentsHandler());
+router.get("/incidents/:id", requireAuth, getIncidentHandler());
 
 /**
  * PATCH /api/incidents/:id  (admin only)
@@ -170,13 +231,43 @@ router.patch(
       return;
     }
 
-    const report = await db.transaction(async (trx) => {
+    type Outcome =
+      | { kind: "ok"; report: typeof incidentReportsTable.$inferSelect }
+      | { kind: "not_found" }
+      | { kind: "sos_closed" | "sos_conflict"; report: typeof incidentReportsTable.$inferSelect };
+    const outcome = await db.transaction(async (trx): Promise<Outcome> => {
+      // The type never changes, so it is read before any lock: an SOS takes
+      // the driver lock before its row (lib/sos-db.ts lock order).
+      const [kind] = await trx
+        .select({ type: incidentReportsTable.type, tripId: incidentReportsTable.tripId })
+        .from(incidentReportsTable)
+        .where(eq(incidentReportsTable.id, incidentId));
+      if (!kind) return { kind: "not_found" };
+      if (kind.type === "sos") {
+        // Part 17 / A9: an SOS moves only forward, by conditional UPDATE.
+        // `reviewing` is an acknowledge; `resolved` resolves an open or
+        // reviewing SOS; a resolved SOS never reopens (409 SOS_CLOSED).
+        const result = await adminSosAction(trx, {
+          scope: { kind: "province" },
+          actorId: authReq.user.id,
+          id: incidentId,
+          action: parsed.data.status === "resolved" ? "resolve" : "acknowledge",
+          via: "incident_patch",
+        });
+        if (result.kind === "not_found") return { kind: "not_found" };
+        if (result.kind === "closed") return { kind: "sos_closed", report: result.sos };
+        if (result.kind === "conflict") return { kind: "sos_conflict", report: result.sos };
+        if (!result.replay && parsed.data.status === "resolved" && kind.tripId != null) {
+          await blankPendingChatMessages(trx, kind.tripId);
+        }
+        return { kind: "ok", report: result.sos };
+      }
       const [existing] = await trx
         .select()
         .from(incidentReportsTable)
         .where(eq(incidentReportsTable.id, incidentId))
         .for("update");
-      if (!existing) return null;
+      if (!existing) return { kind: "not_found" };
       const [updated] = await trx
         .update(incidentReportsTable)
         .set({
@@ -196,15 +287,28 @@ router.patch(
           newStatus: parsed.data.status,
         },
       });
-      return updated!;
+      // Part 26 (review m12): a deleted account's chat kept as evidence for
+      // this trip is blanked once its last open incident is resolved.
+      if (parsed.data.status === "resolved" && existing.tripId != null) {
+        await blankPendingChatMessages(trx, existing.tripId);
+      }
+      return { kind: "ok", report: updated! };
     });
 
-    if (!report) {
+    if (outcome.kind === "not_found") {
       res.status(404).json({ error: "Incident not found" });
       return;
     }
+    if (outcome.kind === "sos_closed") {
+      res.status(409).json({ error: "This SOS is already resolved.", code: SOS_CLOSED, report: outcome.report });
+      return;
+    }
+    if (outcome.kind === "sos_conflict") {
+      res.status(409).json({ error: "Another admin already acknowledged this SOS.", code: SOS_ALREADY_ACKNOWLEDGED, report: outcome.report });
+      return;
+    }
 
-    res.json({ report });
+    res.json({ report: outcome.report });
   },
 );
 

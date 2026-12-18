@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parsePublicSiteOrigin } from "./trip-share";
 
 const nonLocalHttpsUrl = z
   .string()
@@ -32,6 +33,20 @@ const productionSchema = z.object({
   PASSWORD_RESET_URL_BASE: nonLocalHttpsUrl,
   GIS_SERVICE_URL: z.string().url(),
   GIS_SERVICE_TOKEN: z.string().min(32),
+  // Optional self-hosted OSRM (infra/osrm). Empty or unset: travelled km comes
+  // from GPS points only. A value that is set must be a URL, so a typo fails
+  // the boot instead of silently disabling road matching.
+  OSRM_URL: z.union([z.literal(""), z.string().url()]).optional(),
+  // Part 21: the website origin for trip share links (<origin>/t/<token>) and
+  // the only CORS origin of the public share read. Optional so a deploy
+  // without it still boots (sharing then answers 503), but a value that is
+  // set must be a permanent HTTPS origin with no path.
+  PUBLIC_SITE_ORIGIN: z
+    .union([
+      z.literal(""),
+      nonLocalHttpsUrl.refine((value) => parsePublicSiteOrigin(value) !== null, "must be an origin with no path"),
+    ])
+    .optional(),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10),
   TRIP_PROXIMITY_ENFORCEMENT: z.literal("true"),
   TRIP_LOCATION_MAX_AGE_MS: z.coerce.number().int().min(30_000).max(900_000),
@@ -39,6 +54,9 @@ const productionSchema = z.object({
   TRIP_DROPOFF_RADIUS_M: z.coerce.number().int().min(100).max(10_000),
   TRIP_MIN_DURATION_SECONDS: z.coerce.number().int().min(0).max(900),
   PILOT_BOOKING_MODE: z.literal("point_to_point"),
+  // Legacy guards: reporting no longer reads these (lib/manila-time.ts is the
+  // single source of Manila time). Kept so a deploy env that sets anything
+  // else fails loudly instead of being silently ignored.
   REPORTING_TIME_ZONE: z.literal("Asia/Manila"),
   REPORTING_UTC_OFFSET: z.literal("+08:00"),
 });

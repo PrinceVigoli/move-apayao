@@ -13,6 +13,9 @@ import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useLiveDrivers, formatLastSeen, type FleetDriver, type FleetDriverStatus } from "@/lib/fleet"
 import { googleMapsBrowserKey } from "@/lib/google-maps"
+import { useAuth } from "@/lib/auth-context"
+import { isProvincialAdmin } from "@/lib/admin-access"
+import { activeTripLine, fleetScopeLine } from "@/lib/fleet-display"
 import { Search, Truck, Star, MapPinned, KeyRound } from "lucide-react"
 
 const DEFAULT_CENTER: [number, number] = [18.05, 121.13]
@@ -62,6 +65,13 @@ function FitFleetBounds({ drivers }: { drivers: FleetDriver[] }) {
 }
 
 export default function FleetMapPage() {
+  // The page loads only GET /admin/drivers/live, which the server scopes: a
+  // municipal admin gets their own town's drivers (positions included) and
+  // never a passenger's drop-off. No provincial-only feed (trackers, loops)
+  // is loaded here, so nothing else needs hiding for them.
+  const { user } = useAuth()
+  const provincial = isProvincialAdmin(user?.role)
+  const scopeLine = fleetScopeLine(user)
   const { data, isLoading, dataUpdatedAt } = useLiveDrivers({ pollMs: FLEET_REFRESH_MS })
   const [filter, setFilter] = useState<Filter>("all")
   const [search, setSearch] = useState("")
@@ -99,6 +109,7 @@ export default function FleetMapPage() {
             </span>
             Live - updated <LiveClock since={dataUpdatedAt} /> - vehicle data every 15s
           </p>
+          {scopeLine && <p className="text-sm text-muted-foreground">{scopeLine}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
           {([
@@ -167,7 +178,7 @@ export default function FleetMapPage() {
                     position={{ lat: selectedDriver.lat, lng: selectedDriver.lon }}
                     onCloseClick={() => setSelectedDriver(null)}
                   >
-                    <DriverPopup driver={selectedDriver} />
+                    <DriverPopup driver={selectedDriver} provincial={provincial} />
                   </InfoWindow>
                 )}
               </GoogleMap>
@@ -200,8 +211,9 @@ function MissingGoogleMap() {
   )
 }
 
-function DriverPopup({ driver }: { driver: FleetDriver }) {
+function DriverPopup({ driver, provincial }: { driver: FleetDriver; provincial: boolean }) {
   const meta = STATUS_META[driver.status]
+  const tripLine = activeTripLine(driver.activeTrip, { provincial })
   return (
     <div className="min-w-44 space-y-1 text-sm">
       <div className="font-semibold">{driver.fullName ?? "Driver"}</div>
@@ -220,8 +232,11 @@ function DriverPopup({ driver }: { driver: FleetDriver }) {
           Open street-level view
         </a>
       )}
-      {driver.activeTrip && (
-        <div className="text-xs">Trip #{driver.activeTrip.id} to {driver.activeTrip.dropoffAddress ?? "destination"} <Link href="/trips" className="text-blue-600 underline">view trips</Link></div>
+      {tripLine && (
+        <div className="text-xs">
+          {tripLine.text}{" "}
+          {tripLine.showTripsLink && <Link href="/trips" className="text-blue-600 underline">view trips</Link>}
+        </div>
       )}
     </div>
   )

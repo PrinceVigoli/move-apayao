@@ -93,6 +93,31 @@ export async function sendPasswordResetEmail(to: string, resetUrl: string): Prom
   });
 }
 
+/**
+ * Part 20: a trip or reservation receipt, with the PDF attached. `to` is
+ * always the signed-in account's own address (read from the account, never
+ * from a request). Throws if there is no transport or the send fails; the
+ * route checks `isMailConfigured()` first and answers 503.
+ */
+export async function sendTripReceiptEmail(
+  to: string,
+  receipt: { number: string; summary: string; filename: string; pdf: Buffer },
+): Promise<void> {
+  const transport = getTransport();
+  if (!transport) throw new Error("SMTP not configured");
+  await transport.sendMail({
+    from: process.env.SMTP_FROM ?? process.env.SMTP_USER!,
+    to,
+    subject: `Your MOVE Apayao trip receipt ${receipt.number}`,
+    text: [
+      `Your trip receipt ${receipt.number} is attached as a PDF.`,
+      receipt.summary,
+      "This is a trip receipt from MOVE Apayao, not an official receipt. Fare paid in cash to the driver.",
+    ].join("\n\n"),
+    attachments: [{ filename: receipt.filename, content: receipt.pdf, contentType: "application/pdf" }],
+  });
+}
+
 export async function sendDriverApplicationDecisionEmail(
   to: string,
   status: "approved" | "rejected" | "revoked",

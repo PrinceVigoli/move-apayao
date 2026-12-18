@@ -1,0 +1,735 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  CHAT_BODY_MAX_CHARS,
+  OUTBOX_MAX_AGE_MS,
+  OUTBOX_MAX_AUTO_ATTEMPTS,
+  OUTBOX_MAX_PER_TRIP,
+  RATE_LIMIT_FALLBACK_MS,
+  applyChatPatch,
+  applySendFailure,
+  buildTimeline,
+  chatEntryVisible,
+  chatPushTripId,
+  notificationRoute,
+  classifyChatError,
+  closeTripOutbox,
+  composerState,
+  counterAnnouncement,
+  noticeAnnouncement,
+  enqueue,
+  jwtSubject,
+  markSent,
+  mergeChatSnapshot,
+  mergeMessages,
+  newOutboxItem,
+  nextDue,
+  parseStoredOutbox,
+  persistableOutbox,
+  readPointerToSend,
+  reconcileOutbox,
+  reconnectDelayMs,
+  removeItem,
+  resumeNow,
+  retainOwner,
+  retryDelayMs,
+  retryItem,
+  seenMarkerId,
+  streamOpenOutcome,
+  tripOutbox,
+  unreadCount,
+  type ChatMessage,
+  type ChatSnapshot,
+  type OutboxItem,
+} from "./chat-core";
+import { MOVING_LOCK_TEXT } from "./chat-copy";
+
+const A = "user-a";
+const B = "user-b";
+const CID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+// The driver app's view: "mine" is the driver, the other side the passenger.
+function msg(id: number, over: Partial<ChatMessage> = {}): ChatMessage {
+  return {
+    id,
+    tripId: 7,
+    driverId: "driver-1",
+    senderRole: "passenger",
+    mine: false,
+    kind: "text",
+    body: `m${id}`,
+    quickReplyCode: null,
+    lat: null,
+    lon: null,
+    clientMessageId: null,
+    createdAt: new Date(1_700_000_000_000 + id * 1000).toISOString(),
+    ...over,
+  };
+}
+
+function mine(id: number, cid: number, over: Partial<ChatMessage> = {}): ChatMessage {
+  return msg(id, { mine: true, senderRole: "driver", clientMessageId: CID(cid), ...over });
+}
+
+function item(n: number, over: Partial<OutboxItem> = {}): OutboxItem {
+  return {
+    ...newOutboxItem({
+      ownerId: A,
+      tripId: 7,
+      kind: "text",
+      body: `hello ${n}`,
+      clientMessageId: CID(n),
+      nowMs: 1000 * n,
+    }),
+    ...over,
+  };
+}
+
+function snap(messages: ChatMessage[], over: Partial<ChatSnapshot> = {}): ChatSnapshot {
+  return {
+    messages,
+    myLastReadId: 0,
+    otherLastReadId: 0,
+    chatOpen: true,
+    closesAt: null,
+    closedReason: null,
+    ...over,
+  };
+}
+
+describe("outbox: enqueue and owner stamp", () => {
+  it("stamps owner, trip and a pending state, due immediately", () => {
+    const it0 = newOutboxItem({ ownerId: A, tripId: 7, kind: "text", body: "hi", clientMessageId: CID(1), nowMs: 5000 });
+    assert.equal(it0.ownerId, A);
+    assert.equal(it0.tripId, 7);
+    assert.equal(it0.status, "pending");
+    assert.equal(it0.attempts, 0);
+    assert.equal(it0.nextAttemptAtMs, 5000);
+    assert.equal(it0.createdAtMs, 5000);
+    assert.equal(it0.failure, null);
+  });
+
+  it("keeps the client message id and refuses a duplicate", () => {
+    const first = enqueue([], item(1));
+    assert.ok(first.ok);
+    const again = enqueue(first.items, item(1));
+    assert.deepEqual(again, { ok: false, reason: "duplicate" });
+  });
+
+  it("refuses past the per-trip cap of unsent messages, per owner and trip", () => {
+    let items: OutboxItem[] = [];
+    for (let n = 1; n <= OUTBOX_MAX_PER_TRIP; n++) {
+      const r = enqueue(items, item(n));
+      assert.ok(r.ok);
+      items = r.items;
+    }
+    assert.deepEqual(enqueue(items, item(999)), { ok: false, reason: "full" });
+    // Another trip, or another owner, is not affected.
+    assert.ok(enqueue(items, item(1000, { tripId: 8 })).ok);
+    assert.ok(enqueue(items, item(1001, { ownerId: B })).ok);
+  });
+
+  it("does not count failed messages toward the cap", () => {
+    let items: OutboxItem[] = [];
+    for (let n = 1; n <= OUTBOX_MAX_PER_TRIP; n++) items.push(item(n, { status: "failed", failure: "gave_up" }));
+    assert.ok(enqueue(items, item(500)).ok);
+  });
+
+  it("retainOwner drops every other user's messages (the user changed)", () => {
+    const items = [item(1), item(2, { ownerId: B }), item(3)];
+    assert.deepEqual(retainOwner(items, A).map((i) => i.clientMessageId), [CID(1), CID(3)]);
+    assert.deepEqual(retainOwner(items, B).map((i) => i.clientMessageId), [CID(2)]);
+  });
+
+  it("tripOutbox lists one owner's messages for one trip in creation order", () => {
+    const items = [item(3), item(1), item(2, { tripId: 8 }), item(4, { ownerId: B })];
+    assert.deepEqual(tripOutbox(items, A, 7).map((i) => i.clientMessageId), [CID(1), CID(3)]);
+  });
+});
+
+describe("outbox: retry schedule", () => {
+  it("backs off 2, 4, 8, 16, 32 s, then caps at 60 s", () => {
+    assert.deepEqual(
+      [1, 2, 3, 4, 5, 6, 7, 20].map(retryDelayMs),
+      [2000, 4000, 8000, 16000, 32000, 60000, 60000, 60000],
+    );
+  });
+
+  it("a network failure counts an attempt and schedules the next one", () => {
+    const items = applySendFailure([item(1)], CID(1), { kind: "network" }, 10_000);
+    assert.equal(items[0]!.status, "pending");
+    assert.equal(items[0]!.attempts, 1);
+    assert.equal(items[0]!.nextAttemptAtMs, 12_000);
+    const again = applySendFailure(items, CID(1), { kind: "server" }, 12_000);
+    assert.equal(again[0]!.attempts, 2);
+    assert.equal(again[0]!.nextAttemptAtMs, 16_000);
+  });
+
+  it("gives up after the automatic attempts, then a tap retries from scratch", () => {
+    let items = [item(1)];
+    for (let n = 0; n < OUTBOX_MAX_AUTO_ATTEMPTS; n++) items = applySendFailure(items, CID(1), { kind: "network" }, 0);
+    assert.equal(items[0]!.status, "failed");
+    assert.equal(items[0]!.failure, "gave_up");
+    const retried = retryItem(items, CID(1), 99_000);
+    assert.equal(retried[0]!.status, "pending");
+    assert.equal(retried[0]!.attempts, 0);
+    assert.equal(retried[0]!.nextAttemptAtMs, 99_000);
+    assert.equal(retried[0]!.failure, null);
+  });
+
+  it("a tap does not retry a message that can never be sent", () => {
+    for (const failure of ["closed", "forbidden", "trip_limit", "invalid"] as const) {
+      const items = [item(1, { status: "failed", failure })];
+      assert.deepEqual(retryItem(items, CID(1), 5), items, failure);
+    }
+  });
+
+  it("a reconnect makes every pending message due now, without counting an attempt", () => {
+    const items = applySendFailure([item(1), item(2)], CID(1), { kind: "network" }, 10_000);
+    const resumed = resumeNow(items, 11_000);
+    assert.equal(resumed[0]!.nextAttemptAtMs, 11_000);
+    assert.equal(resumed[0]!.attempts, 1);
+    assert.equal(resumed[1]!.nextAttemptAtMs, 11_000);
+  });
+
+  it("a reconnect does not cut a server rate-limit wait short", () => {
+    const items = applySendFailure([item(1)], CID(1), { kind: "rate_limited", retryAfterMs: 20_000, fromServer: true }, 10_000);
+    assert.equal(resumeNow(items, 11_000)[0]!.nextAttemptAtMs, 30_000);
+  });
+
+  it("a rate limit delays every pending message of the trip until retryAfter, with no attempt counted", () => {
+    const items = applySendFailure(
+      [item(1), item(2), item(3, { tripId: 8 })],
+      CID(1),
+      { kind: "rate_limited", retryAfterMs: 7_000, fromServer: true },
+      10_000,
+    );
+    assert.equal(items[0]!.nextAttemptAtMs, 17_000);
+    assert.equal(items[0]!.attempts, 0);
+    assert.equal(items[0]!.lastError, "rate_limited");
+    assert.equal(items[1]!.nextAttemptAtMs, 17_000);
+    assert.equal(items[2]!.nextAttemptAtMs, 3000, "another trip is untouched");
+  });
+
+  it("the trip limit fails every pending message of the trip, never retried", () => {
+    const items = applySendFailure([item(1), item(2), item(3, { tripId: 8 })], CID(1), { kind: "trip_limit" }, 0);
+    assert.deepEqual(items.map((i) => i.failure), ["trip_limit", "trip_limit", null]);
+    assert.equal(nextDue(items.slice(0, 2), A, 1e12), null);
+  });
+
+  it("an invalid message fails alone", () => {
+    const items = applySendFailure([item(1), item(2)], CID(1), { kind: "invalid", message: "Type a message first." }, 0);
+    assert.equal(items[0]!.failure, "invalid");
+    assert.equal(items[0]!.failureMessage, "Type a message first.");
+    assert.equal(items[1]!.status, "pending");
+  });
+
+  it("nextDue sends each trip's oldest pending message first and waits for it", () => {
+    const items = [item(2), item(1, { nextAttemptAtMs: 50_000 })];
+    // The oldest (1) is not due yet: 2 must wait behind it (order is kept).
+    assert.deepEqual(nextDue(items, A, 10_000), { waitMs: 40_000 });
+    const due = nextDue(items, A, 50_000);
+    assert.ok(due && "item" in due);
+    assert.equal(due.item.clientMessageId, CID(1));
+  });
+
+  it("nextDue skips failed messages and other owners", () => {
+    const items = [item(1, { status: "failed", failure: "gave_up" }), item(2), item(3, { ownerId: B })];
+    const due = nextDue(items, A, 1e9);
+    assert.ok(due && "item" in due);
+    assert.equal(due.item.clientMessageId, CID(2));
+    assert.equal(nextDue([item(3, { ownerId: B })], A, 1e9), null);
+  });
+
+  it("markSent removes the message; removeItem deletes one", () => {
+    assert.deepEqual(markSent([item(1), item(2)], CID(1)).map((i) => i.clientMessageId), [CID(2)]);
+    assert.deepEqual(removeItem([item(1), item(2)], CID(2)).map((i) => i.clientMessageId), [CID(1)]);
+  });
+});
+
+describe("outbox: chat closed, forbidden and persistence", () => {
+  it("CHAT_CLOSED marks every pending message of the trip failed with the reason", () => {
+    const items = applySendFailure(
+      [item(1), item(2), item(3, { tripId: 8 })],
+      CID(1),
+      { kind: "closed", reason: "cancelled" },
+      0,
+    );
+    assert.deepEqual(items.map((i) => i.failure), ["closed", "closed", null]);
+    assert.equal(items[0]!.failureMessage, "cancelled");
+  });
+
+  it("a 403 marks the trip's messages forbidden; a 404 too", () => {
+    for (const kind of ["forbidden", "not_found"] as const) {
+      const items = applySendFailure([item(1), item(2)], CID(2), { kind }, 0);
+      assert.deepEqual(items.map((i) => i.failure), ["forbidden", "forbidden"], kind);
+    }
+  });
+
+  it("closeTripOutbox leaves failed-for-another-reason messages alone", () => {
+    const items = closeTripOutbox([item(1, { status: "failed", failure: "invalid" }), item(2)], 7, "closed", "expired");
+    assert.deepEqual(items.map((i) => i.failure), ["invalid", "closed"]);
+  });
+
+  it("persists pending and retryable messages, drops closed, forbidden and old ones", () => {
+    const now = 10 * OUTBOX_MAX_AGE_MS;
+    const items = [
+      item(1, { createdAtMs: now }),
+      item(2, { createdAtMs: now, status: "failed", failure: "gave_up" }),
+      item(3, { createdAtMs: now, status: "failed", failure: "closed" }),
+      item(4, { createdAtMs: now, status: "failed", failure: "forbidden" }),
+      item(5, { createdAtMs: now - OUTBOX_MAX_AGE_MS - 1 }),
+    ];
+    assert.deepEqual(persistableOutbox(items, now).map((i) => i.clientMessageId), [CID(1), CID(2)]);
+  });
+
+  it("parseStoredOutbox survives garbage and keeps only well-formed items", () => {
+    assert.deepEqual(parseStoredOutbox(null), []);
+    assert.deepEqual(parseStoredOutbox("nope"), []);
+    assert.deepEqual(parseStoredOutbox({ v: 1, items: [{ junk: true }, 4] }), []);
+    const good = item(1);
+    assert.deepEqual(parseStoredOutbox({ v: 1, items: [good, { ...good, tripId: "x" }] }), [good]);
+    assert.deepEqual(parseStoredOutbox({ v: 2, items: [good] }), [], "unknown version");
+  });
+
+  it("reconcileOutbox drops messages whose echo arrived (case-insensitive id)", () => {
+    const items = [item(1), item(2)];
+    const echo = mine(40, 1, { clientMessageId: CID(1).toUpperCase() });
+    assert.deepEqual(reconcileOutbox(items, [echo, msg(41)]).map((i) => i.clientMessageId), [CID(2)]);
+  });
+});
+
+describe("merge and order", () => {
+  it("sorts by server id and de-duplicates by id (the newer copy wins)", () => {
+    const merged = mergeMessages([msg(3), msg(1)], [msg(2), msg(3, { body: "edited" }), msg(1)]);
+    assert.deepEqual(merged.map((m) => m.id), [1, 2, 3]);
+    assert.equal(merged[2]!.body, "edited");
+  });
+
+  it("orders by id even when created times disagree", () => {
+    const merged = mergeMessages([], [msg(2, { createdAt: "2026-01-01T00:00:00Z" }), msg(1, { createdAt: "2027-01-01T00:00:00Z" })]);
+    assert.deepEqual(merged.map((m) => m.id), [1, 2]);
+  });
+
+  it("keeps pending messages after every server message, in creation order", () => {
+    const rows = buildTimeline(snap([msg(1), msg(5)]), [item(9), item(8)]);
+    assert.deepEqual(
+      rows.map((r) => (r.type === "message" ? `s${r.message.id}` : r.type === "pending" ? `p${r.item.body}` : r.type)),
+      ["s1", "s5", "phello 8", "phello 9"],
+    );
+  });
+
+  it("the server echo replaces its pending copy: nothing duplicates or jumps", () => {
+    const pending = [item(1), item(2)];
+    const before = buildTimeline(snap([msg(10)]), pending);
+    assert.equal(before.filter((r) => r.type === "pending").length, 2);
+    const after = buildTimeline(snap([msg(10), mine(11, 1)]), pending);
+    assert.deepEqual(
+      after.map((r) => (r.type === "message" ? `s${r.message.id}` : r.type === "pending" ? `p${r.item.clientMessageId}` : r.type)),
+      ["s10", "s11", `p${CID(2)}`],
+    );
+  });
+
+  it("a divider marks a new driver between messages", () => {
+    const rows = buildTimeline(snap([msg(1), msg(2), msg(3, { driverId: "driver-2" })]), []);
+    assert.deepEqual(rows.map((r) => r.type), ["message", "message", "divider", "message"]);
+  });
+
+  it("mergeChatSnapshot unions pages, keeps cursors monotonic and takes the fresh state", () => {
+    const old = snap([msg(1), msg(2)], { myLastReadId: 5, otherLastReadId: 9, chatOpen: true });
+    const fresh = snap([msg(2), msg(3)], { myLastReadId: 3, otherLastReadId: 4, chatOpen: true, closesAt: "x" });
+    const merged = mergeChatSnapshot(old, fresh);
+    assert.deepEqual(merged.messages.map((m) => m.id), [1, 2, 3]);
+    assert.equal(merged.myLastReadId, 5);
+    assert.equal(merged.otherLastReadId, 9);
+    assert.equal(merged.closesAt, "x");
+    assert.deepEqual(mergeChatSnapshot(undefined, fresh), fresh);
+  });
+
+  it("a cancelled or expired chat never reopens from a stale response", () => {
+    const closed = snap([], { chatOpen: false, closedReason: "cancelled" });
+    const stale = snap([], { chatOpen: true, closedReason: null });
+    const merged = mergeChatSnapshot(closed, stale);
+    assert.equal(merged.chatOpen, false);
+    assert.equal(merged.closedReason, "cancelled");
+    // not_started is not final: the chat opens when the driver accepts.
+    const opened = mergeChatSnapshot(snap([], { chatOpen: false, closedReason: "not_started" }), stale);
+    assert.equal(opened.chatOpen, true);
+    assert.equal(opened.closedReason, null);
+  });
+
+  it("applyChatPatch adds streamed messages, the read cursor and the close", () => {
+    const base = snap([msg(1)]);
+    const next = applyChatPatch(base, {
+      messages: [msg(2), msg(1)],
+      otherLastReadId: 2,
+      closed: { reason: "expired", closesAt: "t" },
+    })!;
+    assert.deepEqual(next.messages.map((m) => m.id), [1, 2]);
+    assert.equal(next.otherLastReadId, 2);
+    assert.equal(next.chatOpen, false);
+    assert.equal(next.closedReason, "expired");
+    assert.equal(applyChatPatch(next, { otherLastReadId: 1 })!.otherLastReadId, 2, "never lower");
+    assert.equal(applyChatPatch(next, { myLastReadId: 1 })!.myLastReadId, 1);
+    assert.equal(applyChatPatch(undefined, { messages: [msg(1)] }), undefined, "nothing to patch");
+  });
+});
+
+describe("seen marker, unread and the read pointer", () => {
+  const messages = [mine(1, 1), msg(2), mine(3, 3), mine(4, 4), msg(5)];
+
+  it("Seen goes under my newest message the other side has read", () => {
+    assert.equal(seenMarkerId(messages, 0), null);
+    assert.equal(seenMarkerId(messages, 2), 1);
+    assert.equal(seenMarkerId(messages, 3), 3);
+    assert.equal(seenMarkerId(messages, 99), 4);
+    const rows = buildTimeline(snap(messages, { otherLastReadId: 3 }), []);
+    const seen = rows.filter((r) => r.type === "message" && r.seen).map((r) => (r.type === "message" ? r.message.id : 0));
+    assert.deepEqual(seen, [3]);
+  });
+
+  it("counts unread messages from the other side past my cursor", () => {
+    assert.equal(unreadCount(messages, 0), 2);
+    assert.equal(unreadCount(messages, 2), 1);
+    assert.equal(unreadCount(messages, 5), 0);
+    assert.equal(unreadCount([msg(9, { kind: "deleted", body: null })], 0), 0, "a removed message is not unread");
+  });
+
+  it("sends the newest id only when an unread message from the other side is visible", () => {
+    assert.equal(readPointerToSend({ messages, serverMyLastReadId: 0, sentMax: 0 }), 5);
+    assert.equal(readPointerToSend({ messages, serverMyLastReadId: 5, sentMax: 0 }), null);
+    assert.equal(readPointerToSend({ messages, serverMyLastReadId: 0, sentMax: 5 }), null, "already sent");
+    assert.equal(readPointerToSend({ messages: [msg(2), mine(3, 3)], serverMyLastReadId: 2, sentMax: 0 }), null, "only mine is new");
+    assert.equal(readPointerToSend({ messages: [], serverMyLastReadId: 0, sentMax: 0 }), null);
+  });
+
+  it("the pointer is monotonic: a lower server cursor never lowers what was sent", () => {
+    assert.equal(readPointerToSend({ messages: [msg(2), msg(6)], serverMyLastReadId: 1, sentMax: 6 }), null);
+    assert.equal(readPointerToSend({ messages: [msg(2), msg(6), msg(8)], serverMyLastReadId: 1, sentMax: 6 }), 8);
+  });
+});
+
+describe("classifyChatError", () => {
+  const api = (status: number, data: unknown) => ({ status, data });
+
+  it("409 CHAT_CLOSED is closed, with the reason", () => {
+    assert.deepEqual(classifyChatError(api(409, { error: "closed", code: "CHAT_CLOSED", reason: "expired" })), {
+      kind: "closed",
+      reason: "expired",
+    });
+    assert.deepEqual(classifyChatError(api(409, { code: "CHAT_CLOSED" })), { kind: "closed", reason: null });
+  });
+
+  it("429 with retryAfter waits that long", () => {
+    assert.deepEqual(classifyChatError(api(429, { code: "CHAT_RATE_LIMITED", retryAfter: 12 })), {
+      kind: "rate_limited",
+      retryAfterMs: 12_000,
+      fromServer: true,
+    });
+    assert.deepEqual(classifyChatError(api(429, { code: "CHAT_RATE_LIMITED", retryAfter: 0.2 })), {
+      kind: "rate_limited",
+      retryAfterMs: 1000,
+      fromServer: true,
+    });
+  });
+
+  it("429 without retryAfter falls back to a fixed wait", () => {
+    for (const data of [{ code: "CHAT_RATE_LIMITED" }, { code: "CHAT_RATE_LIMITED", retryAfter: null }, {}, null]) {
+      assert.deepEqual(
+        classifyChatError(api(429, data)),
+        { kind: "rate_limited", retryAfterMs: RATE_LIMIT_FALLBACK_MS, fromServer: false },
+        JSON.stringify(data),
+      );
+    }
+  });
+
+  it("CHAT_TRIP_LIMIT (retryAfter null) is never retried", () => {
+    assert.deepEqual(classifyChatError(api(429, { code: "CHAT_TRIP_LIMIT", retryAfter: null })), { kind: "trip_limit" });
+  });
+
+  it("403 is forbidden (no longer on the trip), 404 not found", () => {
+    assert.deepEqual(classifyChatError(api(403, { code: "CHAT_FORBIDDEN" })), { kind: "forbidden" });
+    assert.deepEqual(classifyChatError(api(403, { error: "This account is no longer active" })), { kind: "forbidden" });
+    assert.deepEqual(classifyChatError(api(404, { error: "Trip not found" })), { kind: "not_found" });
+  });
+
+  it("400 is invalid, with the server's message", () => {
+    assert.deepEqual(classifyChatError(api(400, { error: "Type a message first.", code: "EMPTY_MESSAGE" })), {
+      kind: "invalid",
+      message: "Type a message first.",
+    });
+    assert.deepEqual(classifyChatError(api(409, { code: "CHAT_REPORT_OWN_MESSAGE", error: "x" })), {
+      kind: "invalid",
+      message: "x",
+    });
+  });
+
+  it("no response is network; 5xx is server; 401 is auth", () => {
+    assert.deepEqual(classifyChatError(new TypeError("Network request failed")), { kind: "network" });
+    assert.deepEqual(classifyChatError(undefined), { kind: "network" });
+    assert.deepEqual(classifyChatError(api(503, null)), { kind: "server" });
+    assert.deepEqual(classifyChatError(api(500, { error: "x" })), { kind: "server" });
+    assert.deepEqual(classifyChatError(api(401, { error: "Unauthorized" })), { kind: "auth" });
+  });
+});
+
+describe("composerState", () => {
+  const base = {
+    latched: true,
+    offline: false,
+    chatOpen: true,
+    closedReason: null,
+    forbidden: false,
+    tripItems: [] as OutboxItem[],
+    nowMs: 0,
+    text: "hello",
+    movingLocked: false,
+  };
+
+  it("open: text and quick replies work (the driver never shares a location)", () => {
+    const s = composerState(base);
+    assert.equal(s.mode, "open");
+    assert.equal(s.canType, true);
+    assert.equal(s.canSend, true);
+    assert.equal(s.canQuickReply, true);
+    assert.equal("canShareLocation" in s, false);
+    assert.equal(s.notice, null);
+    assert.equal(s.remaining, CHAT_BODY_MAX_CHARS - 5);
+  });
+
+  it("moving: the text box locks with the spec notice, quick replies stay one tap", () => {
+    const s = composerState({ ...base, movingLocked: true });
+    assert.equal(s.mode, "open");
+    assert.equal(s.canType, false);
+    assert.equal(s.canSend, false, "typed text waits until the driver pulls over");
+    assert.equal(s.canQuickReply, true);
+    assert.equal(s.notice, "Pull over to type — quick replies still work");
+    // The moving notice wins over the offline one: it explains the lock.
+    assert.equal(composerState({ ...base, movingLocked: true, offline: true }).notice, s.notice);
+  });
+
+  it("moving never unlocks a closed, forbidden or unfetched chat", () => {
+    for (const over of [
+      { chatOpen: false, closedReason: "cancelled" },
+      { forbidden: true },
+      { latched: false },
+    ]) {
+      const s = composerState({ ...base, ...over, movingLocked: true });
+      assert.equal(s.canQuickReply || s.canSend || s.canType, false, JSON.stringify(over));
+      assert.notEqual(s.mode, "open");
+    }
+  });
+
+  it("moving keeps the trip-limit and full-outbox stops", () => {
+    const limit = composerState({ ...base, movingLocked: true, tripItems: [item(1, { status: "failed", failure: "trip_limit" })] });
+    assert.equal(limit.canQuickReply, false);
+    const tripItems = Array.from({ length: OUTBOX_MAX_PER_TRIP }, (_, n) => item(n + 1));
+    const full = composerState({ ...base, movingLocked: true, tripItems });
+    assert.equal(full.canQuickReply || full.canType, false);
+  });
+
+  it("an empty, blank or too-long text cannot be sent, but quick replies can", () => {
+    for (const text of ["", "   \n ", "x".repeat(CHAT_BODY_MAX_CHARS + 1)]) {
+      const s = composerState({ ...base, text });
+      assert.equal(s.canSend, false, JSON.stringify(text.slice(0, 5)));
+      assert.equal(s.canQuickReply, true);
+    }
+    // Code points, not UTF-16 units: 500 emoji fit.
+    assert.equal(composerState({ ...base, text: "😀".repeat(CHAT_BODY_MAX_CHARS) }).canSend, true);
+  });
+
+  it("rule 16: nothing is sent from saved data until the chat is fetched this session", () => {
+    const offline = composerState({ ...base, latched: false, offline: true });
+    assert.equal(offline.mode, "saved");
+    assert.equal(offline.canSend || offline.canQuickReply || offline.canType, false);
+    assert.match(offline.notice ?? "", /reconnect/i);
+    assert.equal(composerState({ ...base, latched: false }).mode, "loading");
+  });
+
+  it("offline after a fetch this session: still sends (queued), with a notice", () => {
+    const s = composerState({ ...base, offline: true });
+    assert.equal(s.canSend, true);
+    assert.match(s.notice ?? "", /offline/i);
+  });
+
+  it("closed: read-only with the reason", () => {
+    const s = composerState({ ...base, chatOpen: false, closedReason: "cancelled" });
+    assert.equal(s.mode, "closed");
+    assert.equal(s.canSend || s.canQuickReply || s.canType, false);
+    assert.match(s.notice ?? "", /cancelled/i);
+    assert.match(composerState({ ...base, chatOpen: false, closedReason: "expired" }).notice ?? "", /30 minutes/);
+    assert.match(composerState({ ...base, chatOpen: false, closedReason: "not_started" }).notice ?? "", /accept/i);
+  });
+
+  it("a CHAT_CLOSED answer on a send closes the composer before the next fetch", () => {
+    const s = composerState({ ...base, tripItems: [item(1, { status: "failed", failure: "closed", failureMessage: "expired" })] });
+    assert.equal(s.mode, "closed");
+    assert.match(s.notice ?? "", /30 minutes/);
+  });
+
+  it("forbidden: read-only, no longer this trip's driver", () => {
+    const s = composerState({ ...base, forbidden: true });
+    assert.equal(s.mode, "closed");
+    assert.equal(s.canSend, false);
+    assert.match(s.notice ?? "", /no longer the driver/i);
+  });
+
+  it("the trip limit stops sending for good", () => {
+    const s = composerState({ ...base, tripItems: [item(1, { status: "failed", failure: "trip_limit" })] });
+    assert.equal(s.canSend || s.canQuickReply || s.canType, false);
+    assert.match(s.notice ?? "", /limit/i);
+  });
+
+  it("rate limited: still queues, and says when the messages go out", () => {
+    const s = composerState({
+      ...base,
+      nowMs: 1000,
+      tripItems: [item(1, { lastError: "rate_limited", nextAttemptAtMs: 9_500 })],
+    });
+    assert.equal(s.canSend, true);
+    assert.match(s.notice ?? "", /9 s/);
+  });
+
+  it("a full outbox stops new messages until earlier ones go out", () => {
+    const tripItems = Array.from({ length: OUTBOX_MAX_PER_TRIP }, (_, n) => item(n + 1));
+    const s = composerState({ ...base, tripItems });
+    assert.equal(s.canSend || s.canQuickReply, false);
+    assert.equal(s.canType, true);
+  });
+
+  it("reports the rate-limit seconds (0 when not limited, offline or moving)", () => {
+    const tripItems = [item(1, { lastError: "rate_limited", nextAttemptAtMs: 9_500 })];
+    assert.equal(composerState({ ...base, nowMs: 1000, tripItems }).rateLimitedSeconds, 9);
+    assert.equal(composerState({ ...base, nowMs: 10_000, tripItems }).rateLimitedSeconds, 0);
+    assert.equal(composerState({ ...base, nowMs: 1000, tripItems, offline: true }).rateLimitedSeconds, 0);
+    assert.equal(composerState({ ...base, nowMs: 1000, tripItems, movingLocked: true }).rateLimitedSeconds, 0);
+    assert.equal(composerState(base).rateLimitedSeconds, 0);
+  });
+});
+
+// Ported from the passenger app's chat-core.test.ts (bfbc29a, review m3).
+describe("noticeAnnouncement (m3: no per-second chatter)", () => {
+  const quiet = { notice: null, rateLimitedSeconds: 0 };
+  const limited = (n: number) => ({ notice: `They'll go out in ${n} s.`, rateLimitedSeconds: n });
+
+  it("speaks the rate limit once when it starts, then stays quiet while it counts down", () => {
+    assert.match(noticeAnnouncement(quiet, limited(30)) ?? "", /about 30 seconds/);
+    for (let n = 30; n > 1; n--) assert.equal(noticeAnnouncement(limited(n), limited(n - 1)), null, String(n));
+  });
+
+  it("says you can send again when it ends", () => {
+    assert.match(noticeAnnouncement(limited(1), quiet) ?? "", /send messages again/i);
+  });
+
+  it("when it ends because the device went offline, speaks the offline notice instead", () => {
+    const offline = { notice: "You're offline.", rateLimitedSeconds: 0 };
+    assert.equal(noticeAnnouncement(limited(5), offline), "You're offline.");
+  });
+
+  it("speaks other notices once when they appear or change, and never their removal", () => {
+    const closed = { notice: "The trip was cancelled.", rateLimitedSeconds: 0 };
+    assert.equal(noticeAnnouncement(quiet, closed), "The trip was cancelled.");
+    assert.equal(noticeAnnouncement(closed, closed), null);
+    assert.equal(noticeAnnouncement(closed, quiet), null);
+  });
+
+  it("driver: the moving lock is spoken once when it engages", () => {
+    const moving = { notice: MOVING_LOCK_TEXT, rateLimitedSeconds: 0 };
+    assert.equal(noticeAnnouncement(quiet, moving), MOVING_LOCK_TEXT);
+    assert.equal(noticeAnnouncement(moving, moving), null);
+    assert.equal(noticeAnnouncement(limited(9), moving), MOVING_LOCK_TEXT);
+  });
+});
+
+describe("counterAnnouncement (m3: thresholds only)", () => {
+  it("is quiet on ordinary keystrokes", () => {
+    assert.equal(counterAnnouncement(400, 399), null);
+    assert.equal(counterAnnouncement(49, 48), null);
+    assert.equal(counterAnnouncement(19, 18), null);
+    assert.equal(counterAnnouncement(-3, -4), null);
+    assert.equal(counterAnnouncement(10, 500), null, "clearing after a send");
+  });
+
+  it("speaks when crossing 50 and 20 left", () => {
+    assert.equal(counterAnnouncement(51, 50), "50 characters left");
+    assert.equal(counterAnnouncement(21, 20), "20 characters left");
+    assert.equal(counterAnnouncement(60, 15), "15 characters left", "a paste across both thresholds speaks once");
+  });
+
+  it("speaks the limit and going over it, once each", () => {
+    assert.match(counterAnnouncement(1, 0) ?? "", /limit reached/i);
+    assert.equal(counterAnnouncement(0, 0), null);
+    assert.match(counterAnnouncement(0, -1) ?? "", /over the character limit/i);
+    assert.match(counterAnnouncement(30, -10) ?? "", /over the character limit/i);
+  });
+});
+
+describe("chatEntryVisible", () => {
+  const v = (status: string | null, over: Partial<{ hasDriver: boolean; messageCount: number; chatOpen: boolean }> = {}) =>
+    chatEntryVisible({ status, hasDriver: true, messageCount: 0, chatOpen: false, ...over });
+
+  it("shows while the trip is accepted, arrived or in progress", () => {
+    for (const s of ["accepted", "arrived", "in_progress"]) assert.equal(v(s), true, s);
+  });
+
+  it("never at the offer stage or without a driver", () => {
+    for (const s of ["requested", "matched", null]) assert.equal(v(s, { messageCount: 3, chatOpen: true }), false, String(s));
+    assert.equal(v("accepted", { hasDriver: false }), false);
+  });
+
+  it("after the trip ends: only while open or when there is history", () => {
+    assert.equal(v("completed"), false);
+    assert.equal(v("completed", { chatOpen: true }), true);
+    assert.equal(v("cancelled", { messageCount: 1 }), true);
+    assert.equal(v("cancelled"), false);
+  });
+});
+
+describe("stream outcomes and reconnect", () => {
+  it("maps the stream's HTTP status", () => {
+    assert.equal(streamOpenOutcome(200), "open");
+    assert.equal(streamOpenOutcome(204), "closed");
+    assert.equal(streamOpenOutcome(401), "reauth");
+    assert.equal(streamOpenOutcome(403), "forbidden");
+    assert.equal(streamOpenOutcome(404), "gone");
+    assert.equal(streamOpenOutcome(500), "retry");
+    assert.equal(streamOpenOutcome(0), "retry");
+  });
+
+  it("reconnects after 3 s, doubling to at most 30 s", () => {
+    assert.deepEqual([0, 1, 2, 3, 4, 10].map(reconnectDelayMs), [3000, 6000, 12000, 24000, 30000, 30000]);
+  });
+});
+
+describe("push routing", () => {
+  it("a chat push opens that trip's chat; other trip pushes open the trip", () => {
+    assert.equal(notificationRoute({ type: "trip_chat", tripId: 12, messageId: 99 }), "/trip/12/chat");
+    assert.equal(notificationRoute({ type: "trip_chat", tripId: "12", messageId: "99" }), "/trip/12/chat");
+    assert.equal(notificationRoute({ type: "trip_status", tripId: 12 }), "/trip/12");
+    assert.equal(notificationRoute({ tripId: 5 }), "/trip/5");
+  });
+
+  it("ignores pushes without a valid trip id", () => {
+    for (const data of [null, undefined, {}, { type: "trip_chat" }, { tripId: "12/../x" }, { tripId: -1 }, { tripId: 1.5 }]) {
+      assert.equal(notificationRoute(data), null, JSON.stringify(data));
+    }
+  });
+
+  it("chatPushTripId only for chat pushes", () => {
+    assert.equal(chatPushTripId({ type: "trip_chat", tripId: 3 }), 3);
+    assert.equal(chatPushTripId({ tripId: 3 }), null);
+  });
+});
+
+describe("jwtSubject", () => {
+  const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  it("reads the token's subject without verifying it", () => {
+    assert.equal(jwtSubject(`${b64({ alg: "HS256" })}.${b64({ sub: "user-a" })}.sig`), "user-a");
+  });
+  it("returns null for anything else", () => {
+    assert.equal(jwtSubject(null), null);
+    assert.equal(jwtSubject("garbage"), null);
+    assert.equal(jwtSubject(`x.${b64({ nosub: 1 })}.y`), null);
+    assert.equal(jwtSubject("a.%%%.c"), null);
+  });
+});

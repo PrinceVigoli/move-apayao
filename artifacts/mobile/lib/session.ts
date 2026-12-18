@@ -187,7 +187,12 @@ export interface SignUpDetails {
   plateNumber?: string;
   vehicleColor?: string;
   acceptedTerms: true;
-  termsVersion?: string;
+  termsVersion: string;
+  /** Separate from the Terms (Data Privacy Act consent). */
+  acceptedPrivacy: true;
+  privacyVersion: string;
+  /** Passengers: 18 or older, or guardian permission. */
+  ageConfirmed: true;
 }
 
 export async function signUp(details: SignUpDetails): Promise<AuthUser> {

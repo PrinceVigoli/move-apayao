@@ -72,6 +72,11 @@ services:
       context: .
       dockerfile: Dockerfile.api-server
     restart: unless-stopped
+    # OSRM_URL (self-hosted OSRM, infra/osrm: its own compose project on the
+    # private network, alias `osrm`) comes from this env_file. Set
+    # OSRM_URL=http://osrm:5000 there once OSRM runs; unset means travelled km
+    # comes from GPS points only. Don't add it under `environment:` below,
+    # which would override the env_file value.
     env_file: ${PRODUCTION_ENV_FILE:-deploy/.env.production}
     environment:
       NODE_ENV: production
@@ -101,6 +106,7 @@ services:
         VITE_GOOGLE_MAPS_BROWSER_API_KEY: ${GOOGLE_MAPS_BROWSER_API_KEY}
         VITE_SERVICE_OPERATOR: ${SERVICE_OPERATOR}
         VITE_SUPPORT_EMAIL: ${SUPPORT_EMAIL}
+        VITE_CONTACT_DETAILS_PENDING: ${CONTACT_DETAILS_PENDING:-false}
         VITE_PRIVACY_EMAIL: ${PRIVACY_EMAIL}
         VITE_SUPPORT_PHONE: ${SUPPORT_PHONE}
         VITE_OFFICE_ADDRESS: ${OFFICE_ADDRESS}
@@ -151,7 +157,7 @@ services:
       - "443:443/udp"
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./deploy/releases:/srv/downloads:ro
+      - ${RELEASE_DOWNLOADS_DIR:-./deploy/releases}:/srv/downloads:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on: [landing, dashboard, documentation, api]

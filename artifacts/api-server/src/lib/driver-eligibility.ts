@@ -5,9 +5,18 @@ import {
   subscriptionsTable,
   tripsTable,
   usersTable,
+  fixedLoopServicesTable,
+  loopVehiclesTable,
+  walkUpTripsTable,
 } from "@workspace/db";
 
-export const DRIVER_LOCATION_FRESHNESS_MS = 3 * 60 * 1000;
+import type { ServiceClass } from "./service-class";
+import { DISPATCH_LOCATION_FRESH_MS } from "./freshness";
+import { shiftCheckValidSql } from "./shift-check-db";
+import { DRIVER_ACTIVE } from "./trip-status";
+import { WALK_UP_OPEN } from "./walk-up";
+
+export const DRIVER_LOCATION_FRESHNESS_MS = DISPATCH_LOCATION_FRESH_MS;
 
 const hasCurrentSubscription = sql<boolean>`exists (
   select 1
@@ -18,12 +27,33 @@ const hasCurrentSubscription = sql<boolean>`exists (
     and ${subscriptionsTable.expiresAt} > now()
 )`;
 
+/** Trip statuses during which the driver is busy and cannot be dispatched or queued. */
+export const DRIVER_BUSY_TRIP_STATUSES = DRIVER_ACTIVE;
+
+/**
+ * No active trip and no open walk-up (A5): a driver carrying walk-up
+ * passengers must never be re-added to dispatch, e.g. by going online.
+ */
 const hasNoActiveTrip = sql<boolean>`not exists (
   select 1
   from ${tripsTable}
   where ${tripsTable.driverId} = ${driverProfilesTable.userId}
-    and ${tripsTable.status} in ('matched', 'accepted', 'arrived', 'in_progress')
+    and ${inArray(tripsTable.status, [...DRIVER_BUSY_TRIP_STATUSES])}
+) and not exists (
+  select 1
+  from ${walkUpTripsTable}
+  where ${walkUpTripsTable.driverId} = ${driverProfilesTable.userId}
+    and ${inArray(walkUpTripsTable.status, [...WALK_UP_OPEN])}
 )`;
+
+/**
+ * C2 / M3: a shift under the check rule is dispatchable only on its check
+ * date and only while today's latest attempt passed. A shift left on past
+ * midnight, or whose driver just failed a retake, gets no new offers until
+ * the driver checks again. Old-app shifts (null) are unaffected. Active work
+ * is never touched (rule 13). Same rule as `shiftValidFor`.
+ */
+export const shiftCheckStillValid = shiftCheckValidSql(driverProfilesTable.shiftCheckDate, driverProfilesTable.userId);
 
 /**
  * PostgreSQL is the authority for dispatch eligibility. Redis is only a fast
@@ -32,7 +62,11 @@ const hasNoActiveTrip = sql<boolean>`not exists (
  */
 export async function getEligibleDriverProfiles(
   driverIds: string[],
-  options: { requireAvailable?: boolean; requireFreshLocation?: boolean } = {},
+  options: {
+    requireAvailable?: boolean;
+    requireFreshLocation?: boolean;
+    classes?: ServiceClass[];
+  } = {},
 ) {
   if (driverIds.length === 0) return [];
   const requireAvailable = options.requireAvailable ?? true;
@@ -41,11 +75,22 @@ export async function getEligibleDriverProfiles(
     inArray(driverProfilesTable.userId, driverIds),
     eq(driverProfilesTable.approvalStatus, "approved"),
     eq(driverProfilesTable.isOnShift, true),
+    shiftCheckStillValid,
     eq(usersTable.isActive, true),
     eq(usersTable.role, "driver"),
     hasCurrentSubscription,
     hasNoActiveTrip,
+    sql<boolean>`not exists (
+      select 1 from ${fixedLoopServicesTable}
+      inner join ${loopVehiclesTable} on ${fixedLoopServicesTable.vehicleId} = ${loopVehiclesTable.id}
+      where ${loopVehiclesTable.driverId} = ${driverProfilesTable.userId}
+    )`,
   ];
+  if (options.classes) {
+    // An empty list matches nobody (inArray with [] would be invalid SQL).
+    if (options.classes.length === 0) return [];
+    filters.push(inArray(driverProfilesTable.serviceClass, options.classes));
+  }
   if (requireAvailable) filters.push(eq(driverProfilesTable.isAvailable, true));
   if (requireFreshLocation) {
     filters.push(
@@ -60,6 +105,7 @@ export async function getEligibleDriverProfiles(
     .select({
       userId: driverProfilesTable.userId,
       capacity: driverProfilesTable.capacity,
+      serviceClass: driverProfilesTable.serviceClass,
       currentLat: driverProfilesTable.currentLat,
       currentLon: driverProfilesTable.currentLon,
     })

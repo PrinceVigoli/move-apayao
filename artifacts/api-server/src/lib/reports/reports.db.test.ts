@@ -1,0 +1,218 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+
+/**
+ * The four Part 9 report loaders against a real Postgres with PostGIS and the
+ * migrated schema. Skipped unless TEST_DATABASE_URL points at a disposable
+ * database. Uses July 2032 so other fixtures don't fall in the period, and
+ * cleans up every row it creates.
+ */
+const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
+const skip = TEST_DATABASE_URL ? false : "TEST_DATABASE_URL is not set";
+const PROVINCE = { kind: "province" } as const;
+
+test("report loaders: KPIs match the rows, km are measured, passengers are masked", { skip }, async () => {
+  process.env.DATABASE_URL = TEST_DATABASE_URL;
+  const { sql } = await import("drizzle-orm");
+  const { db } = await import("@workspace/db");
+  const { manilaDateRange } = await import("../manila-time");
+  const { loadTripsReport, tripsDocument } = await import("./trips");
+  const { loadDriversReport, driversDocument } = await import("./drivers");
+  const { loadEjeepRunsReport, ejeepRunsDocument } = await import("./ejeep-runs");
+  const { loadSafetyReport, safetyDocument } = await import("./safety");
+
+  const run = randomUUID().slice(0, 8);
+  const range = manilaDateRange("2032-07-01", "2032-07-02");
+  const cleanup: (() => Promise<unknown>)[] = [];
+  const exec = async <T extends Record<string, unknown>>(query: ReturnType<typeof sql>) => (await db.execute<T>(query)).rows;
+
+  try {
+    const user = async (role: string, fullName: string | null, phone: string | null = null) => {
+      const [u] = await exec<{ id: string }>(sql`
+        insert into users (email, role, full_name, phone)
+        values (${`report-${run}-${role}-${Math.random().toString(36).slice(2, 8)}@example.test`}, ${role}, ${fullName}, ${phone})
+        returning id`);
+      cleanup.push(() => db.execute(sql`delete from users where id = ${u!.id}`));
+      return u!.id;
+    };
+    const passenger = await user("passenger", "Maria Santos", `+63917${run.replace(/\D/g, "0").slice(0, 7).padEnd(7, "0")}`);
+    const trikeDriver = await user("driver", "Juan Dela Cruz");
+    const jeepDriver = await user("driver", "Carla Diaz");
+    const admin = await user("admin", "Office Admin");
+
+    for (const [id, cls, plate, type] of [
+      [trikeDriver, "etrike", `ET-${run}`, "e-trike"],
+      [jeepDriver, "ejeep", `EJ-${run}`, "e-jeepney"],
+    ] as const) {
+      await db.execute(sql`
+        insert into driver_profiles (user_id, vehicle_type, capacity, service_class, plate_number)
+        values (${id}, ${type}, 4, ${cls}, ${plate})`);
+      cleanup.unshift(() => db.execute(sql`delete from driver_profiles where user_id = ${id}`));
+    }
+
+    // Trike trips: a completed one (route 9.9 km, measured 4.25 km) and a passenger cancel.
+    // Passenger-typed address text (Part 9: never exported).
+    const typedPickup = `Purok 3 house of Maria ${run}`;
+    const typedDropoff = `Block 7 Lot 2 Centro ${run}`;
+    const [terminal] = await exec<{ id: number }>(sql`
+      insert into trike_terminals (name, position) values (${`Luna Terminal ${run}`}, ST_SetSRID(ST_MakePoint(121.37, 18.3), 4326))
+      returning id`);
+    cleanup.push(() => db.execute(sql`delete from trike_terminals where id = ${terminal!.id}`));
+    const [done] = await exec<{ id: number }>(sql`
+      insert into trips (passenger_id, driver_id, status, pickup_lat, pickup_lon, pickup_address, dropoff_lat, dropoff_lon,
+                         dropoff_address, requested_class, vehicle_class, distance_km, travelled_km, travelled_km_source,
+                         fare_amount, accepted_at, completed_at, created_at)
+      values (${passenger}, ${trikeDriver}, 'completed', 18.3012345, 121.3712345, ${typedPickup}, 18.2456789, 121.4123456,
+              ${typedDropoff}, 'any', 'etrike', 9.9, 4.25, 'osrm_match', 60, '2032-07-01T01:05:00Z', '2032-07-01T01:30:00Z',
+              '2032-07-01T01:00:00Z')
+      returning id`);
+    const [cancelled] = await exec<{ id: number }>(sql`
+      insert into trips (passenger_id, driver_id, status, pickup_lat, pickup_lon, pickup_address, dropoff_lat, dropoff_lon,
+                         dropoff_address, terminal_id, requested_class, vehicle_class, fare_amount, accepted_at, cancelled_at,
+                         cancelled_by_role, cancel_stage, cancel_reason_code, created_at)
+      values (${passenger}, ${trikeDriver}, 'cancelled', 18.3, 121.37, ${typedPickup}, 18.24, 121.41, ${typedDropoff},
+              ${terminal!.id}, 'etrike', 'etrike', 55, '2032-07-01T03:01:00Z', '2032-07-01T03:05:00Z', 'driver', 'arrived',
+              'passenger_no_show', '2032-07-01T03:00:00Z')
+      returning id`);
+    await db.execute(sql`
+      insert into trip_ratings (trip_id, rater_id, ratee_id, rating, comment)
+      values (${done!.id}, ${passenger}, ${trikeDriver}, 2, 'Took a long way')`);
+    cleanup.unshift(() => db.execute(sql`delete from trips where id in (${done!.id}, ${cancelled!.id})`));
+    cleanup.unshift(() => db.execute(sql`delete from trip_ratings where trip_id = ${done!.id}`));
+
+    await db.execute(sql`
+      insert into walk_up_trips (driver_id, service_class, passenger_count, client_request_id, status, started_at, ended_at,
+                                 distance_m, distance_source, fare, start_position, end_position)
+      values (${trikeDriver}, 'etrike', 2, ${`report-${run}`}, 'completed', '2032-07-01T05:00:00Z', '2032-07-01T05:20:00Z',
+              1500, 'gps', 40, ST_SetSRID(ST_MakePoint(121.37, 18.3), 4326), ST_SetSRID(ST_MakePoint(121.4, 18.2), 4326))`);
+    cleanup.unshift(() => db.execute(sql`delete from walk_up_trips where client_request_id = ${`report-${run}`}`));
+
+    // One e-jeep run with a 2-seat reservation over 2 segments and a no-show.
+    const [route] = await exec<{ id: number }>(sql`insert into loop_routes (name) values (${`Route ${run}`}) returning id`);
+    const [vehicle] = await exec<{ id: number }>(sql`
+      insert into loop_vehicles (route_id, driver_id) values (${route!.id}, ${jeepDriver}) returning id`);
+    const stops = JSON.stringify([{ key: "a", name: "Pudtol Plaza" }, { key: "b", name: "Midway" }, { key: "c", name: "ASC Gate" }]);
+    const [service] = await exec<{ id: number }>(sql`
+      insert into fixed_loop_services (key, name, vehicle_id, unit_label, outbound_stops, return_stops)
+      values (${`svc-${run}`}, ${`Loop ${run}`}, ${vehicle!.id}, 'EJ-1', ${stops}::jsonb, ${stops}::jsonb) returning id`);
+    const [loopRun] = await exec<{ id: number }>(sql`
+      insert into fixed_loop_runs (service_id, vehicle_id, unit_label, service_date, direction, departure_at, arrival_at, stops,
+                                   status, started_at, ended_at, driver_id, distance_km, distance_source)
+      values (${service!.id}, ${vehicle!.id}, 'EJ-1', '2032-07-01', 'to_asc', '2032-06-30T22:00:00Z', '2032-06-30T22:30:00Z',
+              ${stops}::jsonb, 'completed', '2032-06-30T22:01:00Z', '2032-06-30T22:35:00Z', ${jeepDriver}, 20.5, 'gps')
+      returning id`);
+    const reserve = async (status: string, places: number[]) => {
+      const [r] = await exec<{ id: number }>(sql`
+        insert into fixed_loop_reservations (run_id, passenger_id, booked_by_id, request_id, pickup_index, dropoff_index, status)
+        values (${loopRun!.id}, ${passenger}, ${passenger}, ${randomUUID()}, 0, 2, ${status}) returning id`);
+      for (const placeNumber of places) {
+        for (const segment of [0, 1]) {
+          await db.execute(sql`
+            insert into fixed_loop_places (reservation_id, run_id, place_type, place_number, segment, released_at)
+            values (${r!.id}, ${loopRun!.id}, 'seated', ${placeNumber}, ${segment}, now())`);
+        }
+      }
+      return r!.id;
+    };
+    const rode = await reserve("completed", [1, 2]);
+    const missed = await reserve("no_show", [3]);
+    cleanup.unshift(async () => {
+      await db.execute(sql`delete from fixed_loop_places where run_id = ${loopRun!.id}`);
+      await db.execute(sql`delete from fixed_loop_reservations where id in (${rode}, ${missed})`);
+      await db.execute(sql`delete from fixed_loop_runs where id = ${loopRun!.id}`);
+      await db.execute(sql`delete from fixed_loop_services where id = ${service!.id}`);
+      await db.execute(sql`delete from loop_vehicles where id = ${vehicle!.id}`);
+      await db.execute(sql`delete from loop_routes where id = ${route!.id}`);
+    });
+
+    // Safety: an incident by the passenger and a tracker alert.
+    const [incident] = await exec<{ id: number }>(sql`
+      insert into incident_reports (reporter_id, trip_id, type, severity, lat, lon, description, created_at)
+      values (${passenger}, ${done!.id}, 'safety_report', 'high', 18.1234567, 121.7654321, 'Reckless driving', '2032-07-01T02:00:00Z')
+      returning id`);
+    cleanup.unshift(() => db.execute(sql`delete from incident_reports where id = ${incident!.id}`));
+    const [fleet] = await exec<{ id: string }>(sql`
+      insert into fleet_vehicles (plate_number, vehicle_type) values (${`TRK-${run}`}, 'e-trike') returning id`);
+    const [device] = await exec<{ id: string }>(sql`
+      insert into gps_devices (external_id, vehicle_id, token_hash) values (${`imei-${run}`}, ${fleet!.id}, ${`hash-${run}`}) returning id`);
+    await db.execute(sql`
+      insert into tracker_alerts (device_id, vehicle_id, kind, started_at, ended_at, acknowledged_by, acknowledged_at)
+      values (${device!.id}, ${fleet!.id}, 'silent', '2032-07-01T00:00:00Z', '2032-07-01T01:30:00Z', ${admin}, '2032-07-01T00:10:00Z')`);
+    cleanup.unshift(() => db.execute(sql`delete from fleet_vehicles where id = ${fleet!.id}`));
+
+    // --- trips
+    const trips = await loadTripsReport(range, PROVINCE);
+    const mine = trips.rows.filter((r) => [`T-${done!.id}`, `T-${cancelled!.id}`, `EJ-${rode}`, `EJ-${missed}`].includes(r.reference));
+    assert.equal(mine.length, 4);
+    const completedRow = mine.find((r) => r.reference === `T-${done!.id}`)!;
+    assert.equal(completedRow.km, 4.25, "travelled_km, not the 9.9 km route (C8)");
+    assert.equal(completedRow.farePhp, 60);
+    assert.equal(completedRow.rating, 2);
+    // No terminal: the points to 2 decimals, never the typed address.
+    assert.equal(completedRow.pickup, "18.3, 121.37");
+    assert.equal(completedRow.dropoff, "18.25, 121.41");
+    assert.equal(completedRow.plate, `ET-${run}`);
+    const cancelledRow = mine.find((r) => r.reference === `T-${cancelled!.id}`)!;
+    // A terminal pickup shows the terminal; the drop-off still only the point.
+    assert.equal(cancelledRow.pickup, `Luna Terminal ${run}`);
+    assert.equal(cancelledRow.dropoff, "18.24, 121.41");
+    assert.equal(cancelledRow.farePhp, null);
+    assert.equal(cancelledRow.cancelReason, "passenger_no_show");
+    assert.equal(mine.find((r) => r.reference === `EJ-${rode}`)!.pickup, "Pudtol Plaza");
+    assert.equal(mine.find((r) => r.reference === `EJ-${rode}`)!.dropoff, "ASC Gate");
+    assert.equal(trips.summary.all.total, trips.totalRows);
+    assert.equal(trips.summary.byService.ejeep.noShow, 1);
+    assert.ok(trips.rows.some((r) => r.service === "walk_up" && r.km === 1.5 && r.farePhp === 40));
+
+    // --- drivers
+    const drivers = await loadDriversReport(range, PROVINCE);
+    const juan = drivers.drivers.find((d) => d.name === "Juan Dela Cruz" && d.km === 5.75)!;
+    assert.ok(juan, "4.25 km trip + 1.5 km walk-up");
+    assert.equal(juan.tripsCompleted, 1);
+    assert.equal(juan.walkUpsCompleted, 1);
+    assert.equal(juan.passengerNoShows, 1);
+    assert.equal(juan.driverCancellations, 0);
+    assert.equal(juan.fares, 100);
+    const carla = drivers.drivers.find((d) => d.name === "Carla Diaz" && d.runsCompleted === 1)!;
+    assert.equal(carla.km, 20.5);
+
+    // --- e-jeep runs: places counted once per reservation (C10)
+    const runs = await loadEjeepRunsReport(range, PROVINCE);
+    const runRow = runs.runs.find((r) => r.id === loopRun!.id)!;
+    assert.equal(runRow.boarded, 2);
+    assert.equal(runRow.noShows, 1);
+    assert.equal(runRow.reserved, 3);
+    assert.equal(runRow.km, 20.5);
+
+    // --- safety
+    const safety = await loadSafetyReport(range, new Date("2032-07-03T00:00:00Z"), PROVINCE);
+    const incidentRow = safety.incidents.rows.find((r) => r.id === incident!.id)!;
+    assert.equal(incidentRow.reporter, passenger.slice(0, 8));
+    assert.equal(incidentRow.position, "18.123, 121.765");
+    assert.ok(safety.ratings.rows.some((r) => r.reference === `T-${done!.id}` && r.rater === passenger.slice(0, 8)));
+    const alert = safety.alerts.rows.find((a) => a.plate === `TRK-${run}`)!;
+    assert.equal(alert.durationMinutes, 90);
+    assert.equal(alert.acknowledgedBy, "Office Admin");
+
+    // --- no passenger contact data, full id or typed address anywhere in
+    // any document (sheets, Summary KPIs and top-N tables alike)
+    const [phoneRow] = await exec<{ phone: string; email: string }>(sql`select phone, email from users where id = ${passenger}`);
+    const docs = JSON.stringify([
+      tripsDocument(trips),
+      driversDocument(drivers),
+      ejeepRunsDocument(runs),
+      safetyDocument(safety),
+    ]);
+    assert.equal(docs.includes(passenger), false);
+    assert.equal(docs.includes(phoneRow!.phone), false);
+    assert.equal(docs.includes(phoneRow!.email), false);
+    assert.equal(docs.includes("Maria Santos"), false);
+    assert.equal(docs.includes(typedPickup), false, "pickup address text exported");
+    assert.equal(docs.includes(typedDropoff), false, "drop-off address text exported");
+    assert.equal(docs.includes("Purok 3"), false);
+    assert.equal(docs.includes("Block 7"), false);
+  } finally {
+    for (const step of cleanup) await step().catch(() => undefined);
+  }
+});

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   View,
   Text,
@@ -15,15 +15,30 @@ import { useColors } from "@/hooks/useColors";
 import { Button } from "@/components/ui/Button";
 import { PremiumField } from "@/components/PremiumField";
 import { BrandHero } from "@/components/BrandHero";
+import { SosNotSentCard } from "@/components/SosNotSentCard";
 import { useAuth } from "@/contexts/AuthContext";
-import { LEGAL_VERSION, openLegalDocument } from "@/lib/legal";
+import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal";
+import {
+  CONSENT_INCOMPLETE_MESSAGE,
+  ConsentBlock,
+  NO_CONSENT,
+  consentComplete,
+} from "@/components/ConsentBlock";
+import { APP_VARIANT } from "@/lib/app-variant";
+import type { Municipality } from "@workspace/api-client-react";
+import { MUNICIPALITY_OPTIONS, MunicipalityPicker } from "@/components/MunicipalityPicker";
+import { MUNICIPALITY_REQUIRED_MESSAGE, isMunicipalityChoice } from "@/lib/municipality";
 
-const VEHICLES = [
-  { value: "e-trike", label: "E-Trike", seats: 4 },
-  { value: "tricycle", label: "Tricycle", seats: 4 },
-  { value: "jeepney", label: "Jeepney", seats: 12 },
-  { value: "van", label: "Van", seats: 15 },
-];
+const VEHICLES =
+  APP_VARIANT === "trike"
+    ? [
+        { value: "e-trike", label: "E-Trike", seats: 4 },
+        { value: "c-trike", label: "C-Trike (converted)", seats: 4 },
+      ]
+    : [
+        { value: "e-jeepney", label: "E-Jeepney", seats: 20 },
+        { value: "jeepney", label: "Jeepney", seats: 12 },
+      ];
 export default function DriverSignupScreen() {
   const insets = useSafeAreaInsets();
   const colors = useColors();
@@ -34,14 +49,18 @@ export default function DriverSignupScreen() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
-  const [vehicleType, setVehicleType] = useState("e-trike");
+  const [vehicleType, setVehicleType] = useState(VEHICLES[0].value);
   const [plateNumber, setPlateNumber] = useState("");
   const [vehicleColor, setVehicleColor] = useState("");
   const [licenseNumber, setLicenseNumber] = useState("");
+  // Required, no default: the driver must pick their own town (Part 14).
+  const [municipality, setMunicipality] = useState<Municipality | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [consent, setConsent] = useState(NO_CONSENT);
+  // Single flight (rule 7): set synchronously, so a double tap sends once.
+  const inFlight = useRef(false);
   const next = () => {
     setError(null);
     if (!fullName.trim() || !email.trim() || password.length < 8)
@@ -51,11 +70,15 @@ export default function DriverSignupScreen() {
     setStep(2);
   };
   const submit = async () => {
+    if (inFlight.current) return;
     setError(null);
     if (!plateNumber.trim() || !licenseNumber.trim())
       return setError("Plate number and licence number are required.");
-    if (!acceptedTerms)
-      return setError("Please accept the driver Terms and Privacy Policy.");
+    if (!isMunicipalityChoice(municipality, MUNICIPALITY_OPTIONS))
+      return setError(MUNICIPALITY_REQUIRED_MESSAGE);
+    if (!consentComplete(consent, false))
+      return setError(CONSENT_INCOMPLETE_MESSAGE);
+    inFlight.current = true;
     setLoading(true);
     try {
       await signUpWithPassword({
@@ -67,13 +90,17 @@ export default function DriverSignupScreen() {
         plateNumber: plateNumber.trim(),
         vehicleColor: vehicleColor.trim() || undefined,
         licenseNumber: licenseNumber.trim(),
+        municipality,
         acceptedTerms: true,
-        termsVersion: LEGAL_VERSION,
+        termsVersion: TERMS_VERSION,
+        acceptedPrivacy: true,
+        privacyVersion: PRIVACY_VERSION,
       });
       setInfo("Application pending");
     } catch (err: any) {
       setError(err?.message ?? "Could not submit your application.");
     } finally {
+      inFlight.current = false;
       setLoading(false);
     }
   };
@@ -89,6 +116,7 @@ export default function DriverSignupScreen() {
         ]}
         keyboardShouldPersistTaps="handled"
       >
+        <SosNotSentCard />
         <View style={styles.top}>
           <Pressable
             onPress={() => (step === 2 ? setStep(1) : router.back())}
@@ -206,47 +234,6 @@ export default function DriverSignupScreen() {
                 secure
               />
             </View>
-            <View style={styles.consentRow}>
-              <Pressable
-                onPress={() => setAcceptedTerms((value) => !value)}
-                accessibilityRole="checkbox"
-                accessibilityLabel="Accept the driver Terms and Privacy Policy"
-                accessibilityState={{ checked: acceptedTerms }}
-                hitSlop={8}
-                style={[
-                  styles.consentBox,
-                  {
-                    borderColor: acceptedTerms ? colors.accent : colors.border,
-                    backgroundColor: acceptedTerms
-                      ? colors.accent
-                      : "transparent",
-                  },
-                ]}
-              >
-                {acceptedTerms && (
-                  <Feather name="check" size={13} color="#fff" />
-                )}
-              </Pressable>
-              <Text
-                style={[styles.consentText, { color: colors.mutedForeground }]}
-              >
-                I accept the driver{" "}
-                <Text
-                  style={{ color: colors.accent }}
-                  onPress={() => openLegalDocument("terms")}
-                >
-                  Terms of Service
-                </Text>{" "}
-                and{" "}
-                <Text
-                  style={{ color: colors.accent }}
-                  onPress={() => openLegalDocument("privacy")}
-                >
-                  Privacy Policy
-                </Text>
-                .
-              </Text>
-            </View>
             <Button
               title="Continue"
               size="lg"
@@ -324,6 +311,13 @@ export default function DriverSignupScreen() {
                 placeholder="Vehicle color (optional)"
               />
             </View>
+            <View style={{ marginTop: 18 }}>
+              <MunicipalityPicker
+                value={municipality}
+                onChange={setMunicipality}
+                disabled={loading}
+              />
+            </View>
             <View
               style={[
                 styles.review,
@@ -346,10 +340,12 @@ export default function DriverSignupScreen() {
                 </Text>
               </View>
             </View>
+            <ConsentBlock value={consent} onChange={setConsent} />
             <Button
               title="Submit application"
               size="lg"
               loading={loading}
+              disabled={loading}
               onPress={submit}
               style={{ marginTop: 18 }}
             />
@@ -444,26 +440,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 16,
     marginTop: 3,
-  },
-  consentRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    marginTop: 14,
-  },
-  consentBox: {
-    width: 22,
-    height: 22,
-    borderRadius: 7,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  consentText: {
-    flex: 1,
-    fontFamily: "Inter_400Regular",
-    fontSize: 12,
-    lineHeight: 17,
   },
   error: { borderWidth: 1, borderRadius: 14, padding: 12, marginTop: 14 },
   successCard: {

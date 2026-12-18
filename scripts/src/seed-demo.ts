@@ -426,10 +426,22 @@ async function main() {
             });
           }
         } else {
+          // Part 23: every cancelled trip records who cancelled it, at which
+          // stage, and a reason code from that actor's set.
+          const cancel = randPick([
+            { role: "passenger", stage: "accepted", code: "changed_mind", text: "Passenger changed plans" },
+            { role: "driver", stage: "accepted", code: "vehicle_problem", text: "Driver unavailable" },
+            { role: "passenger", stage: "accepted", code: "driver_taking_too_long", text: "Long wait time" },
+          ]);
           await db.insert(tripsTable).values({
             ...base,
             status: "cancelled",
-            cancelReason: randPick(["Passenger changed plans", "Driver unavailable", "Long wait time"]),
+            acceptedAt: matchedAt,
+            cancelReason: cancel.code,
+            cancelReasonCode: cancel.code,
+            cancelledBy: cancel.role === "driver" ? driverId : passengerId,
+            cancelledByRole: cancel.role,
+            cancelStage: cancel.stage,
             cancelledAt: new Date(createdAt.getTime() + 2 * 60_000),
           });
         }

@@ -10,6 +10,21 @@ globalThis.require = createRequire(import.meta.url);
 
 const artifactDir = path.dirname(fileURLToPath(import.meta.url));
 
+// pdfkit (PDF reports) depends on unicode-properties, whose Node entry reads
+// `data.trie` from disk next to the module. The runtime image holds only
+// dist/, so a bundled copy would crash at startup. The package ships a
+// browser entry that embeds the same data as base64: use it for the bundle.
+const embedUnicodeTriePlugin = {
+  name: "embed-unicode-properties-trie",
+  setup(build) {
+    build.onResolve({ filter: /^#binary-trie$/ }, (args) =>
+      args.importer.includes("unicode-properties")
+        ? { path: path.join(args.resolveDir, "binaryTrie.browser.js") }
+        : undefined,
+    );
+  },
+};
+
 async function buildAll() {
   const distDir = path.resolve(artifactDir, "dist");
   await rm(distDir, { recursive: true, force: true });
@@ -104,6 +119,7 @@ async function buildAll() {
     ],
     sourcemap: "linked",
     plugins: [
+      embedUnicodeTriePlugin,
       // pino relies on workers to handle logging, instead of externalizing it we use a plugin to handle it
       esbuildPluginPino({ transports: ["pino-pretty"] })
     ],

@@ -8,11 +8,14 @@ import {
   timestamp,
   integer,
   check,
+  date,
+  index,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { usersTable } from "./users";
+import { municipalityCheck } from "./municipalities";
 
 export const driverProfilesTable = pgTable(
   "driver_profiles",
@@ -28,6 +31,15 @@ export const driverProfilesTable = pgTable(
     // API server) but can be overridden per-driver — e.g. two "jeepney"
     // drivers might run different-sized units.
     capacity: integer("capacity").notNull().default(4),
+    // Which service this driver's vehicle belongs to: ejeep (fixed-loop
+    // e-jeep), ctrike or etrike. Trike matching filters on this.
+    serviceClass: text("service_class").notNull().default("etrike"),
+    // Part 14: the town where the driver operates, chosen at sign-up. Null for
+    // drivers who registered before it existed; they set it once in the app.
+    // A municipal admin sees and acts only on drivers of their own town.
+    // Account deletion keeps it: it is where the work happened, not personal
+    // data, and town-scoped reports still need it.
+    municipality: text("municipality"),
     licenseNumber: text("license_number"),
     plateNumber: text("plate_number"),
     vehicleColor: text("vehicle_color"),
@@ -45,6 +57,16 @@ export const driverProfilesTable = pgTable(
     // ride is assigned and returns to true only if the shift is still active.
     isOnShift: boolean("is_on_shift").notNull().default(false),
     isAvailable: boolean("is_available").notNull().default(false),
+    // Part 15 / C2: the Manila date of the pre-shift check a new driver app
+    // went online with. Dispatch only offers work while it is today, so a
+    // shift left on since yesterday needs a new check. Null for a shift
+    // started by an old build (no X-Move-App), which is never cut off.
+    // Written only by startDriverShift (rule 12).
+    shiftCheckDate: date("shift_check_date", { mode: "string" }),
+    // Part 13 / C3: when the current shift started (the driver went online).
+    // Set once by startDriverShift (a restore or double tap keeps it) and
+    // cleared by endDriverShift; nothing else writes it (rule 12).
+    shiftStartedAt: timestamp("shift_started_at", { withTimezone: true }),
     currentLat: doublePrecision("current_lat"),
     currentLon: doublePrecision("current_lon"),
     lastLocationAt: timestamp("last_location_at", { withTimezone: true }),
@@ -54,9 +76,15 @@ export const driverProfilesTable = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
+    municipalityIdx: index("driver_profiles_municipality_idx").on(table.municipality),
+    municipalityCheck: check("driver_profiles_municipality_check", municipalityCheck(table.municipality)),
     capacityPositiveCheck: check(
       "driver_profiles_capacity_positive_check",
       sql`${table.capacity} > 0`,
+    ),
+    serviceClassCheck: check(
+      "driver_profiles_service_class_check",
+      sql`${table.serviceClass} in ('ejeep', 'ctrike', 'etrike')`,
     ),
     approvalStatusCheck: check(
       "driver_profiles_approval_status_check",

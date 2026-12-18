@@ -46,6 +46,10 @@ export const ListInternalRunbooksResponse = zod.object({
 /**
  * @summary Create an account and sign in
  */
+export const RegisterUserHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
 export const registerUserBodyPasswordMin = 8;
 
 export const registerUserBodyTermsVersionDefault = `2026-08-27`;
@@ -60,8 +64,12 @@ export const RegisterUserBody = zod.object({
   "licenseNumber": zod.string().optional(),
   "plateNumber": zod.string().optional(),
   "vehicleColor": zod.string().optional(),
+  "municipality": zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).optional().describe('Where the driver operates. Required for a driver_applicant from the new driver apps (X-Move-App); ignored for a passenger.'),
   "acceptedTerms": zod.boolean(),
-  "termsVersion": zod.string().default(registerUserBodyTermsVersionDefault)
+  "termsVersion": zod.string().default(registerUserBodyTermsVersionDefault),
+  "acceptedPrivacy": zod.boolean().optional().describe('Send true together with privacyVersion after the user agrees to the Privacy Notice. Older apps omit it; their privacy consent stays unrecorded and they are asked again.'),
+  "privacyVersion": zod.string().optional().describe('Privacy Notice version shown to the user (ISO date). Required when acceptedPrivacy is sent. Versions newer than the server\'s are rejected.'),
+  "ageConfirmed": zod.boolean().optional().describe('Passenger app only. The user confirmed they are 18 or older, or have guardian permission.')
 })
 
 export const RegisterUserResponse = zod.object({
@@ -70,11 +78,18 @@ export const RegisterUserResponse = zod.object({
   "email": zod.string(),
   "fullName": zod.string().nullish(),
   "phone": zod.string().nullish(),
-  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer']),
+  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer', 'municipal_admin']),
+  "municipality": zod.string().nullish().describe('A Municipality value. Set only for a municipal_admin (the town it is bound to); null otherwise.'),
   "avatarUrl": zod.string().nullish(),
   "isActive": zod.boolean(),
   "driverApplicationStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']).optional(),
   "driverApplicationReason": zod.string().nullish(),
+  "termsVersion": zod.string().nullish().describe('Terms of Service version the user last agreed to (ISO date). Null if never recorded.'),
+  "termsAcceptedAt": zod.coerce.date().nullish(),
+  "privacyVersion": zod.string().nullish().describe('Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.'),
+  "privacyAcceptedAt": zod.coerce.date().nullish(),
+  "ageConfirmedAt": zod.coerce.date().nullish().describe('When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.'),
+  "canViewWellness": zod.boolean().optional().describe('Part 13: a superadmin granted this admin account wellness access. Superadmins can always view; it never applies to any other role. The dashboard shows \"Driver wellness\" when role is superadmin, or role is admin and this is true.'),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 }),
@@ -87,6 +102,10 @@ export const RegisterUserResponse = zod.object({
 /**
  * @summary Sign in with email or phone
  */
+export const LoginHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
 export const LoginBody = zod.object({
   "identifier": zod.string().describe('Email address or phone number.'),
   "password": zod.string(),
@@ -99,11 +118,18 @@ export const LoginResponse = zod.object({
   "email": zod.string(),
   "fullName": zod.string().nullish(),
   "phone": zod.string().nullish(),
-  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer']),
+  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer', 'municipal_admin']),
+  "municipality": zod.string().nullish().describe('A Municipality value. Set only for a municipal_admin (the town it is bound to); null otherwise.'),
   "avatarUrl": zod.string().nullish(),
   "isActive": zod.boolean(),
   "driverApplicationStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']).optional(),
   "driverApplicationReason": zod.string().nullish(),
+  "termsVersion": zod.string().nullish().describe('Terms of Service version the user last agreed to (ISO date). Null if never recorded.'),
+  "termsAcceptedAt": zod.coerce.date().nullish(),
+  "privacyVersion": zod.string().nullish().describe('Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.'),
+  "privacyAcceptedAt": zod.coerce.date().nullish(),
+  "ageConfirmedAt": zod.coerce.date().nullish().describe('When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.'),
+  "canViewWellness": zod.boolean().optional().describe('Part 13: a superadmin granted this admin account wellness access. Superadmins can always view; it never applies to any other role. The dashboard shows \"Driver wellness\" when role is superadmin, or role is admin and this is true.'),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 }),
@@ -194,17 +220,28 @@ export const ChangePasswordResponse = zod.object({
 /**
  * @summary Get current user profile
  */
+export const GetProfileHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
 export const GetProfileResponse = zod.object({
   "user": zod.object({
   "id": zod.string().uuid(),
   "email": zod.string(),
   "fullName": zod.string().nullish(),
   "phone": zod.string().nullish(),
-  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer']),
+  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer', 'municipal_admin']),
+  "municipality": zod.string().nullish().describe('A Municipality value. Set only for a municipal_admin (the town it is bound to); null otherwise.'),
   "avatarUrl": zod.string().nullish(),
   "isActive": zod.boolean(),
   "driverApplicationStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']).optional(),
   "driverApplicationReason": zod.string().nullish(),
+  "termsVersion": zod.string().nullish().describe('Terms of Service version the user last agreed to (ISO date). Null if never recorded.'),
+  "termsAcceptedAt": zod.coerce.date().nullish(),
+  "privacyVersion": zod.string().nullish().describe('Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.'),
+  "privacyAcceptedAt": zod.coerce.date().nullish(),
+  "ageConfirmedAt": zod.coerce.date().nullish().describe('When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.'),
+  "canViewWellness": zod.boolean().optional().describe('Part 13: a superadmin granted this admin account wellness access. Superadmins can always view; it never applies to any other role. The dashboard shows \"Driver wellness\" when role is superadmin, or role is admin and this is true.'),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 }),
@@ -232,11 +269,15 @@ export const GetProfileResponse = zod.object({
   "plateNumber": zod.string().nullish(),
   "vehicleColor": zod.string().nullish(),
   "approvalStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']),
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']).optional(),
+  "municipality": zod.string().nullish().describe('A Municipality value where the driver operates. Null until the driver chooses one (PATCH \/drivers\/me\/municipality).'),
   "reviewReason": zod.string().nullish(),
   "reviewedBy": zod.string().uuid().nullish(),
   "reviewedAt": zod.coerce.date().nullish(),
   "isAvailable": zod.boolean(),
   "isOnShift": zod.boolean(),
+  "shiftCheckDate": zod.coerce.date().nullish().describe('Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2).'),
+  "shiftStartedAt": zod.coerce.date().nullish().describe('Part 13: when the current shift started (the driver went online). Kept when the driver goes online again during the shift; null while offline.'),
   "currentLat": zod.number().nullish(),
   "currentLon": zod.number().nullish(),
   "rating": zod.number(),
@@ -248,10 +289,14 @@ export const GetProfileResponse = zod.object({
 /**
  * @summary Update user profile
  */
+export const updateProfileBodyAvatarUrlMax = 180000;
+
+
+
 export const UpdateProfileBody = zod.object({
   "fullName": zod.string().optional(),
   "phone": zod.string().optional(),
-  "avatarUrl": zod.string().optional()
+  "avatarUrl": zod.string().max(updateProfileBodyAvatarUrlMax).optional().describe('Optional JPEG data URL, at most 512x512 pixels and 130KB decoded. Empty string removes the photo. External URLs and SVG are rejected.')
 })
 
 export const UpdateProfileResponse = zod.object({
@@ -260,11 +305,54 @@ export const UpdateProfileResponse = zod.object({
   "email": zod.string(),
   "fullName": zod.string().nullish(),
   "phone": zod.string().nullish(),
-  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer']),
+  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer', 'municipal_admin']),
+  "municipality": zod.string().nullish().describe('A Municipality value. Set only for a municipal_admin (the town it is bound to); null otherwise.'),
   "avatarUrl": zod.string().nullish(),
   "isActive": zod.boolean(),
   "driverApplicationStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']).optional(),
   "driverApplicationReason": zod.string().nullish(),
+  "termsVersion": zod.string().nullish().describe('Terms of Service version the user last agreed to (ISO date). Null if never recorded.'),
+  "termsAcceptedAt": zod.coerce.date().nullish(),
+  "privacyVersion": zod.string().nullish().describe('Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.'),
+  "privacyAcceptedAt": zod.coerce.date().nullish(),
+  "ageConfirmedAt": zod.coerce.date().nullish().describe('When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.'),
+  "canViewWellness": zod.boolean().optional().describe('Part 13: a superadmin granted this admin account wellness access. Superadmins can always view; it never applies to any other role. The dashboard shows \"Driver wellness\" when role is superadmin, or role is admin and this is true.'),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+})
+
+
+/**
+ * Used by the re-consent screen. Safe to retry. The server keeps the newer of the stored and submitted versions and rejects versions newer than it knows. Returns the updated user.
+ * @summary Record agreement to the current Terms and Privacy Notice
+ */
+export const RecordConsentBody = zod.object({
+  "termsVersion": zod.string().describe('Terms version shown to the user (ISO date).'),
+  "privacyVersion": zod.string().describe('Privacy Notice version shown to the user (ISO date).'),
+  "acceptedTerms": zod.boolean(),
+  "acceptedPrivacy": zod.boolean(),
+  "ageConfirmed": zod.boolean().optional().describe('Required (400 otherwise) while the user ageConfirmedAt is null; ignored once set.')
+})
+
+export const RecordConsentResponse = zod.object({
+  "user": zod.object({
+  "id": zod.string().uuid(),
+  "email": zod.string(),
+  "fullName": zod.string().nullish(),
+  "phone": zod.string().nullish(),
+  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer', 'municipal_admin']),
+  "municipality": zod.string().nullish().describe('A Municipality value. Set only for a municipal_admin (the town it is bound to); null otherwise.'),
+  "avatarUrl": zod.string().nullish(),
+  "isActive": zod.boolean(),
+  "driverApplicationStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']).optional(),
+  "driverApplicationReason": zod.string().nullish(),
+  "termsVersion": zod.string().nullish().describe('Terms of Service version the user last agreed to (ISO date). Null if never recorded.'),
+  "termsAcceptedAt": zod.coerce.date().nullish(),
+  "privacyVersion": zod.string().nullish().describe('Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.'),
+  "privacyAcceptedAt": zod.coerce.date().nullish(),
+  "ageConfirmedAt": zod.coerce.date().nullish().describe('When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.'),
+  "canViewWellness": zod.boolean().optional().describe('Part 13: a superadmin granted this admin account wellness access. Superadmins can always view; it never applies to any other role. The dashboard shows \"Driver wellness\" when role is superadmin, or role is admin and this is true.'),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 })
@@ -289,6 +377,40 @@ export const DeactivateAccountResponse = zod.object({
 
 
 /**
+ * `role` defaults to `admin` (provincial). A `municipal_admin` needs a `municipality` and can only view and approve that town's drivers and download its reports. A municipality is refused for `admin`.
+ * @summary Create a provincial admin or a municipal admin (superadmin only; no GIS access)
+ */
+export const createAdminBodyFullNameMax = 100;
+
+export const createAdminBodyEmailMax = 254;
+
+export const createAdminBodyPasswordMin = 12;
+export const createAdminBodyPasswordMax = 200;
+
+export const createAdminBodyRoleDefault = `admin`;
+
+export const CreateAdminBody = zod.object({
+  "fullName": zod.string().min(1).max(createAdminBodyFullNameMax),
+  "email": zod.string().email().max(createAdminBodyEmailMax),
+  "password": zod.string().min(createAdminBodyPasswordMin).max(createAdminBodyPasswordMax),
+  "role": zod.enum(['admin', 'municipal_admin']).default(createAdminBodyRoleDefault),
+  "municipality": zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).optional().describe('A municipality of Apayao (Part 14). The code is the display name.')
+})
+
+export const CreateAdminResponse = zod.object({
+  "user": zod.object({
+  "id": zod.string().uuid(),
+  "email": zod.string().email(),
+  "fullName": zod.string(),
+  "role": zod.enum(['admin', 'municipal_admin']),
+  "municipality": zod.string().nullable().describe('A Municipality value for a municipal_admin; null for an admin.'),
+  "isActive": zod.boolean(),
+  "createdAt": zod.coerce.date()
+})
+})
+
+
+/**
  * @summary List all users (admin only)
  */
 export const listUsersQueryLimitDefault = 50;
@@ -305,11 +427,18 @@ export const ListUsersResponse = zod.object({
   "email": zod.string(),
   "fullName": zod.string().nullish(),
   "phone": zod.string().nullish(),
-  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer']),
+  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer', 'municipal_admin']),
+  "municipality": zod.string().nullish().describe('A Municipality value. Set only for a municipal_admin (the town it is bound to); null otherwise.'),
   "avatarUrl": zod.string().nullish(),
   "isActive": zod.boolean(),
   "driverApplicationStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']).optional(),
   "driverApplicationReason": zod.string().nullish(),
+  "termsVersion": zod.string().nullish().describe('Terms of Service version the user last agreed to (ISO date). Null if never recorded.'),
+  "termsAcceptedAt": zod.coerce.date().nullish(),
+  "privacyVersion": zod.string().nullish().describe('Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.'),
+  "privacyAcceptedAt": zod.coerce.date().nullish(),
+  "ageConfirmedAt": zod.coerce.date().nullish().describe('When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.'),
+  "canViewWellness": zod.boolean().optional().describe('Part 13: a superadmin granted this admin account wellness access. Superadmins can always view; it never applies to any other role. The dashboard shows \"Driver wellness\" when role is superadmin, or role is admin and this is true.'),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 })),
@@ -334,6 +463,36 @@ export const UpdateDriverLocationBody = zod.object({
 
 export const UpdateDriverLocationResponse = zod.object({
   "ok": zod.boolean()
+})
+
+
+/**
+ * @summary Upload queued driver GPS points (driver only, shared by both driver apps)
+ */
+export const uploadDriverLocationBatchBodyPointsMax = 200;
+
+
+
+export const UploadDriverLocationBatchBody = zod.object({
+  "points": zod.array(zod.object({
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "capturedAt": zod.coerce.date(),
+  "accuracyM": zod.number().nullish(),
+  "speedMps": zod.number().nullish(),
+  "headingDegrees": zod.number().nullish(),
+  "devicePointId": zod.string(),
+  "isMocked": zod.boolean().optional()
+}).and(zod.object({
+
+}).passthrough())).min(1).max(uploadDriverLocationBatchBodyPointsMax),
+  "sentAt": zod.coerce.date().optional().describe('Device time at send, for clock-skew correction of every capturedAt. Optional; older app builds omit it.')
+})
+
+export const UploadDriverLocationBatchResponse = zod.object({
+  "stored": zod.number(),
+  "duplicates": zod.number(),
+  "discarded": zod.number()
 })
 
 
@@ -486,20 +645,24 @@ export const ReviewGisCandidateResponse = zod.object({
 
 
 /**
- * @summary Get nearby available drivers
+ * Passengers only. Every other role (drivers, admins, municipal admins, developers) gets 403.
+ * @summary Get nearby available drivers (passenger only)
  */
 export const getNearbyDriversQueryRadiusDefault = 5;
+export const getNearbyDriversQueryVehicleClassDefault = `any`;
 
 export const GetNearbyDriversQueryParams = zod.object({
   "lat": zod.coerce.number(),
   "lon": zod.coerce.number(),
-  "radius": zod.coerce.number().default(getNearbyDriversQueryRadiusDefault)
+  "radius": zod.coerce.number().default(getNearbyDriversQueryRadiusDefault),
+  "vehicleClass": zod.enum(['any', 'etrike', 'ctrike']).default(getNearbyDriversQueryVehicleClassDefault).describe('Trike class to list. Omitted means any trike (e-jeep drivers are never listed).')
 })
 
 export const GetNearbyDriversResponse = zod.object({
   "drivers": zod.array(zod.object({
   "userId": zod.string().uuid(),
   "vehicleType": zod.string(),
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']).optional(),
   "vehicleColor": zod.string().nullish(),
   "plateNumber": zod.string().nullish(),
   "isAvailable": zod.boolean(),
@@ -515,8 +678,13 @@ export const GetNearbyDriversResponse = zod.object({
 
 
 /**
+ * Part 15: going online from a new driver app (X-Move-App present) needs today's latest pre-shift check (Manila date) to have passed; otherwise 409 `SHIFT_CHECK_REQUIRED` and no shift starts. If the driver was already on shift (for example from an old build), that shift is taken off new dispatch in the same request: an idle driver's shift ends; a driver with active work (trip, walk-up, e-jeep run) keeps it, the work finishes, and no new offers arrive until a passing check. Requests without the header behave as before. Going offline is never blocked.
  * @summary Toggle driver availability (driver only)
  */
+export const UpdateDriverAvailabilityHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
 export const UpdateDriverAvailabilityBody = zod.object({
   "isAvailable": zod.boolean()
 })
@@ -531,16 +699,447 @@ export const UpdateDriverAvailabilityResponse = zod.object({
   "plateNumber": zod.string().nullish(),
   "vehicleColor": zod.string().nullish(),
   "approvalStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']),
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']).optional(),
+  "municipality": zod.string().nullish().describe('A Municipality value where the driver operates. Null until the driver chooses one (PATCH \/drivers\/me\/municipality).'),
   "reviewReason": zod.string().nullish(),
   "reviewedBy": zod.string().uuid().nullish(),
   "reviewedAt": zod.coerce.date().nullish(),
   "isAvailable": zod.boolean(),
   "isOnShift": zod.boolean(),
+  "shiftCheckDate": zod.coerce.date().nullish().describe('Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2).'),
+  "shiftStartedAt": zod.coerce.date().nullish().describe('Part 13: when the current shift started (the driver went online). Kept when the driver goes online again during the shift; null while offline.'),
   "currentLat": zod.number().nullish(),
   "currentLon": zod.number().nullish(),
   "rating": zod.number(),
   "totalTrips": zod.number()
 })
+})
+
+
+/**
+ * `today` is the latest attempt of today's Manila date, which decides the day (a later failed attempt revokes an earlier pass), or null when nothing was submitted today.
+ * @summary The pre-shift checklist and today's result (driver only)
+ */
+export const GetMyShiftCheckResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.enum(['rested', 'well', 'no_alcohol', 'licence', 'brakes_lights', 'tyres', 'battery', 'no_warnings']),
+  "group": zod.enum(['fitness', 'vehicle']),
+  "label": zod.string()
+})),
+  "groups": zod.array(zod.object({
+  "id": zod.enum(['fitness', 'vehicle']),
+  "label": zod.string()
+})),
+  "today": zod.object({
+  "passed": zod.boolean(),
+  "checkedAt": zod.coerce.date(),
+  "failedItems": zod.array(zod.string())
+}).nullable()
+})
+
+
+/**
+ * Every item must be answered true (Yes) or false (No). Every attempt is stored; it passes only when every answer is Yes. The latest attempt decides the day: a new failed attempt revokes today's pass, and if the driver is on shift it is taken off new dispatch at once (idle: the shift ends; with active work: held until a passing check, the work finishes). The same clientRequestId again (a double tap or retry) stores nothing and returns the stored attempt with 200 and `idempotentReplay: true`; mint a new id for every Submit, including "Retake check". At most 10 submits a minute per driver (429).
+ * @summary Submit a pre-shift check (driver only)
+ */
+export const SubmitMyShiftCheckHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const submitMyShiftCheckBodyNoteMax = 300;
+
+export const submitMyShiftCheckBodyClientRequestIdMin = 8;
+export const submitMyShiftCheckBodyClientRequestIdMax = 120;
+
+
+
+export const SubmitMyShiftCheckBody = zod.object({
+  "answers": zod.record(zod.string(), zod.boolean()).describe('Every item id of the checklist, answered true (Yes) or false (No). No other keys.'),
+  "note": zod.string().max(submitMyShiftCheckBodyNoteMax).nullish(),
+  "clientRequestId": zod.string().min(submitMyShiftCheckBodyClientRequestIdMin).max(submitMyShiftCheckBodyClientRequestIdMax).describe('Made when the driver taps Submit and kept until success (idempotency key).')
+})
+
+export const SubmitMyShiftCheckResponse = zod.object({
+  "check": zod.object({
+  "id": zod.number(),
+  "manilaDate": zod.coerce.date(),
+  "checkedAt": zod.coerce.date(),
+  "answers": zod.record(zod.string(), zod.boolean()),
+  "passed": zod.boolean(),
+  "failedItems": zod.array(zod.string()),
+  "note": zod.string().nullable(),
+  "app": zod.string().nullable().describe('The X-Move-App value of the submitting request.')
+}),
+  "idempotentReplay": zod.boolean().optional()
+})
+
+
+/**
+ * Every approved, active driver (status not_done when they have no attempt), plus any driver with an attempt that day. A municipal admin gets only drivers of their own municipality, and the view is audited as `municipal_admin.viewed_drivers` with list `shift_checks`.
+ * @summary Pre-shift checks for one Manila day (admin or municipal admin)
+ */
+export const ListAdminShiftChecksQueryParams = zod.object({
+  "date": zod.date().optional().describe('Manila date (YYYY-MM-DD). Defaults to today in Manila.')
+})
+
+export const ListAdminShiftChecksResponse = zod.object({
+  "date": zod.coerce.date(),
+  "items": zod.array(zod.object({
+  "id": zod.enum(['rested', 'well', 'no_alcohol', 'licence', 'brakes_lights', 'tyres', 'battery', 'no_warnings']),
+  "group": zod.enum(['fitness', 'vehicle']),
+  "label": zod.string()
+})),
+  "groups": zod.array(zod.object({
+  "id": zod.enum(['fitness', 'vehicle']),
+  "label": zod.string()
+})),
+  "drivers": zod.array(zod.object({
+  "driverId": zod.string().uuid(),
+  "fullName": zod.string().nullable(),
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']),
+  "municipality": zod.string().nullable(),
+  "approvalStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']),
+  "status": zod.enum(['passed', 'failed', 'failed_then_passed', 'not_done']).describe('The latest attempt decides: failed when it failed; failed_then_passed when it passed after an earlier failure that day; passed otherwise; not_done with no attempt.'),
+  "lastCheckedAt": zod.coerce.date().nullable(),
+  "failedItems": zod.array(zod.string()).describe('Every item failed in any attempt that day, in checklist order.'),
+  "note": zod.string().nullable().describe('The latest non-empty note that day.'),
+  "attempts": zod.array(zod.object({
+  "id": zod.number(),
+  "checkedAt": zod.coerce.date(),
+  "passed": zod.boolean(),
+  "failedItems": zod.array(zod.string()),
+  "note": zod.string().nullable(),
+  "app": zod.string().nullable()
+}))
+}))
+})
+
+
+/**
+ * Never blocked by the app variant, shift, pre-shift check, consent, municipality or location gates. Make `sosRequestId` (a UUID) when the hold completes, persist it, and resend it on every retry. Outcomes: 201 `created` (the office is pushed); 200 `replay` (this sosRequestId was already accepted; that SOS is returned whatever its status; `currentOpen` is the driver's open SOS when that is a different one, so clear the local SOS only when the returned id is the local id); 200 `reused` (the driver already has an open or reviewing SOS, at any age, which is returned and gets the posted point). With no open SOS a raise always creates, with or without `sosRequestId`; a resolved SOS is never returned as `reused`. The office is pushed for at most 3 created SOS per driver per 10 minutes; later ones are still created and shown on the dashboard. Missing coordinates come from the driver's last known position, or stay null. The SOS is linked to the driver's active trip or e-jeep run and never changes it. Send `sentAt` (device time at this send, regenerated on every retry) with `capturedAt` so the server can correct clock skew. Not behind the API-wide per-IP rate limit.
+ * @summary Raise an SOS (driver or driver_applicant, both apps)
+ */
+export const RaiseSosHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const raiseSosBodySosRequestIdMin = 8;
+export const raiseSosBodySosRequestIdMax = 120;
+
+export const raiseSosBodyLatMin = -90;
+export const raiseSosBodyLatMax = 90;
+
+export const raiseSosBodyLonMin = -180;
+export const raiseSosBodyLonMax = 180;
+
+export const raiseSosBodyAccuracyMMin = 0;
+
+export const raiseSosBodyNoteMax = 500;
+
+
+
+export const RaiseSosBody = zod.object({
+  "sosRequestId": zod.string().min(raiseSosBodySosRequestIdMin).max(raiseSosBodySosRequestIdMax).optional().describe('A UUID made when the hold completes, persisted, and resent on every retry.'),
+  "lat": zod.number().min(raiseSosBodyLatMin).max(raiseSosBodyLatMax).optional(),
+  "lon": zod.number().min(raiseSosBodyLonMin).max(raiseSosBodyLonMax).optional(),
+  "accuracyM": zod.number().min(raiseSosBodyAccuracyMMin).optional(),
+  "capturedAt": zod.coerce.date().optional().describe('Device time of the fix. Defaults to now.'),
+  "sentAt": zod.coerce.date().optional().describe('Device time at send, for clock-skew correction.'),
+  "note": zod.string().max(raiseSosBodyNoteMax).optional()
+}).describe('Send lat and lon together, or neither.')
+
+export const RaiseSosResponse = zod.object({
+  "sos": zod.object({
+  "id": zod.number(),
+  "status": zod.enum(['open', 'reviewing', 'resolved']),
+  "createdAt": zod.coerce.date(),
+  "acknowledged": zod.boolean().describe('An admin acknowledged it (the office is on it).'),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "resolvedAt": zod.coerce.date().nullable(),
+  "cancelledByReporter": zod.boolean(),
+  "tripId": zod.number().nullable(),
+  "fixedLoopRunId": zod.number().nullable(),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "lastLocationAt": zod.coerce.date().nullable()
+}).describe('An SOS as the driver apps see it.'),
+  "outcome": zod.enum(['created', 'replay', 'reused']),
+  "currentOpen": zod.object({
+  "id": zod.number(),
+  "status": zod.enum(['open', 'reviewing', 'resolved']),
+  "createdAt": zod.coerce.date(),
+  "acknowledged": zod.boolean().describe('An admin acknowledged it (the office is on it).'),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "resolvedAt": zod.coerce.date().nullable(),
+  "cancelledByReporter": zod.boolean(),
+  "tripId": zod.number().nullable(),
+  "fixedLoopRunId": zod.number().nullable(),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "lastLocationAt": zod.coerce.date().nullable()
+}).describe('An SOS as the driver apps see it.').nullish().describe('200 only: on a `replay` of an older key, the driver\'s open SOS when it is a different one; otherwise null.')
+})
+
+
+/**
+ * Poll every 30 s while an SOS is shown; `sos` null means the office resolved it (or the driver cancelled).
+ * @summary The driver's open or reviewing SOS, or null once it is resolved
+ */
+export const GetMyActiveSosResponse = zod.object({
+  "sos": zod.object({
+  "id": zod.number(),
+  "status": zod.enum(['open', 'reviewing', 'resolved']),
+  "createdAt": zod.coerce.date(),
+  "acknowledged": zod.boolean().describe('An admin acknowledged it (the office is on it).'),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "resolvedAt": zod.coerce.date().nullable(),
+  "cancelledByReporter": zod.boolean(),
+  "tripId": zod.number().nullable(),
+  "fixedLoopRunId": zod.number().nullable(),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "lastLocationAt": zod.coerce.date().nullable()
+}).describe('An SOS as the driver apps see it.').nullable()
+})
+
+
+/**
+ * Only while the SOS is open or reviewing; otherwise 409 SOS_CLOSED, and the app stops sending for that id (also on 404). An id of the driver's that is no longer open is applied to the driver's current open SOS, but only for a point captured no earlier than 60 s before that SOS was created; an older point gets 409 SOS_CLOSED (with the named, closed SOS). A point captured more than 10 minutes before its SOS was created is ignored (200, `stored` false). The point joins the trail when it is at least 10 s (by capture time) from every stored point (`stored`), and moves the latest position only when it is newer than it. A retried point is a no-op. At most 120 posts a minute per driver (429); not behind the API-wide per-IP limit.
+ * @summary Append a live-location point to the driver's open SOS
+ */
+export const PostSosLocationParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const postSosLocationBodyLatMin = -90;
+export const postSosLocationBodyLatMax = 90;
+
+export const postSosLocationBodyLonMin = -180;
+export const postSosLocationBodyLonMax = 180;
+
+export const postSosLocationBodyAccuracyMMin = 0;
+
+
+
+export const PostSosLocationBody = zod.object({
+  "lat": zod.number().min(postSosLocationBodyLatMin).max(postSosLocationBodyLatMax),
+  "lon": zod.number().min(postSosLocationBodyLonMin).max(postSosLocationBodyLonMax),
+  "accuracyM": zod.number().min(postSosLocationBodyAccuracyMMin).optional(),
+  "capturedAt": zod.coerce.date(),
+  "sentAt": zod.coerce.date().optional().describe('Device time at send, for clock-skew correction.')
+})
+
+export const PostSosLocationResponse = zod.object({
+  "sos": zod.object({
+  "id": zod.number(),
+  "status": zod.enum(['open', 'reviewing', 'resolved']),
+  "createdAt": zod.coerce.date(),
+  "acknowledged": zod.boolean().describe('An admin acknowledged it (the office is on it).'),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "resolvedAt": zod.coerce.date().nullable(),
+  "cancelledByReporter": zod.boolean(),
+  "tripId": zod.number().nullable(),
+  "fixedLoopRunId": zod.number().nullable(),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "lastLocationAt": zod.coerce.date().nullable()
+}).describe('An SOS as the driver apps see it.'),
+  "stored": zod.boolean().describe('The point joined the trail (false when within 10 s of a stored point, a retry, or the trail is full).')
+})
+
+
+/**
+ * Resolves the SOS with `cancelledByReporter` true. Acts only on the SOS it names, never on a newer open one. A repeat (the driver already cancelled it) returns 200 with `idempotentReplay`; 409 SOS_CLOSED when it was closed any other way. Not behind the API-wide per-IP rate limit.
+ * @summary "I'm safe": the driver cancels their SOS
+ */
+export const CancelMySosParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const cancelMySosBodyNoteMax = 500;
+
+
+
+export const CancelMySosBody = zod.object({
+  "note": zod.string().max(cancelMySosBodyNoteMax).optional()
+})
+
+export const CancelMySosResponse = zod.object({
+  "sos": zod.object({
+  "id": zod.number(),
+  "status": zod.enum(['open', 'reviewing', 'resolved']),
+  "createdAt": zod.coerce.date(),
+  "acknowledged": zod.boolean().describe('An admin acknowledged it (the office is on it).'),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "resolvedAt": zod.coerce.date().nullable(),
+  "cancelledByReporter": zod.boolean(),
+  "tripId": zod.number().nullable(),
+  "fixedLoopRunId": zod.number().nullable(),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "lastLocationAt": zod.coerce.date().nullable()
+}).describe('An SOS as the driver apps see it.'),
+  "idempotentReplay": zod.boolean().optional()
+})
+
+
+/**
+ * For the dashboard banner (poll every 10 s). A municipal admin gets only SOS of drivers of their own municipality (positions included), and the view is audited as `municipal_admin.viewed_drivers` with list `sos` (at most once per 10 minutes).
+ * @summary Open and reviewing SOS, newest first (admin or municipal admin)
+ */
+export const ListActiveSosResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.number(),
+  "status": zod.enum(['open', 'reviewing', 'resolved']),
+  "createdAt": zod.coerce.date(),
+  "note": zod.string().nullable(),
+  "driver": zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "municipality": zod.string().nullable()
+}),
+  "plate": zod.string().nullable(),
+  "trip": zod.object({
+  "id": zod.number(),
+  "status": zod.string().nullable()
+}).nullable(),
+  "run": zod.object({
+  "id": zod.number(),
+  "unitLabel": zod.string().nullable(),
+  "status": zod.string().nullable()
+}).nullable(),
+  "latestLocation": zod.object({
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "capturedAt": zod.coerce.date().nullable(),
+  "ageSeconds": zod.number().nullable(),
+  "stale": zod.boolean().describe('Older than 2 minutes (or of unknown age).')
+}).nullable(),
+  "acknowledgedBy": zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().nullable()
+}).nullable(),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "resolvedAt": zod.coerce.date().nullable(),
+  "cancelledByReporter": zod.boolean()
+})),
+  "serverTime": zod.coerce.date()
+})
+
+
+/**
+ * @summary One SOS in any status (the push deep link)
+ */
+export const GetAdminSosParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const GetAdminSosResponse = zod.object({
+  "sos": zod.object({
+  "id": zod.number(),
+  "status": zod.enum(['open', 'reviewing', 'resolved']),
+  "createdAt": zod.coerce.date(),
+  "note": zod.string().nullable(),
+  "driver": zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "municipality": zod.string().nullable()
+}),
+  "plate": zod.string().nullable(),
+  "trip": zod.object({
+  "id": zod.number(),
+  "status": zod.string().nullable()
+}).nullable(),
+  "run": zod.object({
+  "id": zod.number(),
+  "unitLabel": zod.string().nullable(),
+  "status": zod.string().nullable()
+}).nullable(),
+  "latestLocation": zod.object({
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "capturedAt": zod.coerce.date().nullable(),
+  "ageSeconds": zod.number().nullable(),
+  "stale": zod.boolean().describe('Older than 2 minutes (or of unknown age).')
+}).nullable(),
+  "acknowledgedBy": zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().nullable()
+}).nullable(),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "resolvedAt": zod.coerce.date().nullable(),
+  "cancelledByReporter": zod.boolean()
+}),
+  "idempotentReplay": zod.boolean().optional()
+})
+
+
+/**
+ * @summary The SOS live-location trail, oldest first
+ */
+export const GetAdminSosTrailParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const GetAdminSosTrailResponse = zod.object({
+  "incidentId": zod.number(),
+  "points": zod.array(zod.object({
+  "capturedAt": zod.coerce.date(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "accuracyM": zod.number().nullable()
+}))
+})
+
+
+/**
+ * Audited as `sos.acknowledged`. The same admin again returns 200 with `idempotentReplay`. 409 SOS_ALREADY_ACKNOWLEDGED when another admin acknowledged it first, 409 SOS_CLOSED when it is resolved (both carry the current `sos`). Resolving uses PATCH /incidents/{id} (provincial admins only).
+ * @summary Acknowledge an SOS (open -> reviewing; admin or municipal admin)
+ */
+export const AcknowledgeSosParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const AcknowledgeSosResponse = zod.object({
+  "sos": zod.object({
+  "id": zod.number(),
+  "status": zod.enum(['open', 'reviewing', 'resolved']),
+  "createdAt": zod.coerce.date(),
+  "note": zod.string().nullable(),
+  "driver": zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().nullable(),
+  "phone": zod.string().nullable(),
+  "municipality": zod.string().nullable()
+}),
+  "plate": zod.string().nullable(),
+  "trip": zod.object({
+  "id": zod.number(),
+  "status": zod.string().nullable()
+}).nullable(),
+  "run": zod.object({
+  "id": zod.number(),
+  "unitLabel": zod.string().nullable(),
+  "status": zod.string().nullable()
+}).nullable(),
+  "latestLocation": zod.object({
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "capturedAt": zod.coerce.date().nullable(),
+  "ageSeconds": zod.number().nullable(),
+  "stale": zod.boolean().describe('Older than 2 minutes (or of unknown age).')
+}).nullable(),
+  "acknowledgedBy": zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().nullable()
+}).nullable(),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "resolvedAt": zod.coerce.date().nullable(),
+  "cancelledByReporter": zod.boolean()
+}),
+  "idempotentReplay": zod.boolean().optional()
 })
 
 
@@ -557,11 +1156,15 @@ export const GetMyDriverProfileResponse = zod.object({
   "plateNumber": zod.string().nullish(),
   "vehicleColor": zod.string().nullish(),
   "approvalStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']),
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']).optional(),
+  "municipality": zod.string().nullish().describe('A Municipality value where the driver operates. Null until the driver chooses one (PATCH \/drivers\/me\/municipality).'),
   "reviewReason": zod.string().nullish(),
   "reviewedBy": zod.string().uuid().nullish(),
   "reviewedAt": zod.coerce.date().nullish(),
   "isAvailable": zod.boolean(),
   "isOnShift": zod.boolean(),
+  "shiftCheckDate": zod.coerce.date().nullish().describe('Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2).'),
+  "shiftStartedAt": zod.coerce.date().nullish().describe('Part 13: when the current shift started (the driver went online). Kept when the driver goes online again during the shift; null while offline.'),
   "currentLat": zod.number().nullish(),
   "currentLon": zod.number().nullish(),
   "rating": zod.number(),
@@ -571,7 +1174,408 @@ export const GetMyDriverProfileResponse = zod.object({
 
 
 /**
- * @summary Approve or reject a driver application (admin only)
+ * Allowed only while the profile's municipality is null. Sending the value already stored returns 200 (an idempotent retry). Any other value after it is set returns 409; only the provincial office can change it.
+ * @summary Set own municipality, once (driver or applicant)
+ */
+export const SetMyMunicipalityBody = zod.object({
+  "municipality": zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('A municipality of Apayao (Part 14). The code is the display name.')
+})
+
+export const SetMyMunicipalityResponse = zod.object({
+  "profile": zod.object({
+  "id": zod.number(),
+  "userId": zod.string().uuid(),
+  "vehicleType": zod.string(),
+  "capacity": zod.number().describe('Total passenger seats this vehicle can carry.'),
+  "licenseNumber": zod.string().nullish(),
+  "plateNumber": zod.string().nullish(),
+  "vehicleColor": zod.string().nullish(),
+  "approvalStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']),
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']).optional(),
+  "municipality": zod.string().nullish().describe('A Municipality value where the driver operates. Null until the driver chooses one (PATCH \/drivers\/me\/municipality).'),
+  "reviewReason": zod.string().nullish(),
+  "reviewedBy": zod.string().uuid().nullish(),
+  "reviewedAt": zod.coerce.date().nullish(),
+  "isAvailable": zod.boolean(),
+  "isOnShift": zod.boolean(),
+  "shiftCheckDate": zod.coerce.date().nullish().describe('Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2).'),
+  "shiftStartedAt": zod.coerce.date().nullish().describe('Part 13: when the current shift started (the driver went online). Kept when the driver goes online again during the shift; null while offline.'),
+  "currentLat": zod.number().nullish(),
+  "currentLon": zod.number().nullish(),
+  "rating": zod.number(),
+  "totalTrips": zod.number()
+})
+})
+
+
+/**
+ * Cash collected from completed app trips and walk-ups in the period (Manila days). Cancelled trips are excluded; there is no cancellation fee, commission or platform fee. Each app trip is broken down with its own fare policy; walk-ups have no breakdown. Totals and `byDay` always cover the whole period; `trips` is one page, newest first. `km` is measured km only (route km is `routeKm`). For Trike drivers in both trike classes; the E-Jeep app (`X-Move-App: ejeep-driver`) gets 403 `WRONG_SERVICE_APP`.
+ * @summary Trike driver's earnings breakdown for a period (Part 18)
+ */
+export const getMyEarningsQueryOffsetDefault = 0;
+export const getMyEarningsQueryOffsetMin = 0;
+
+export const getMyEarningsQueryLimitDefault = 200;
+export const getMyEarningsQueryLimitMax = 200;
+
+
+
+export const GetMyEarningsQueryParams = zod.object({
+  "period": zod.enum(['today', 'week', 'month', 'custom']).optional().describe('Manila days. `today`, `week` (Monday to Sunday) and `month` come from the server clock; `custom` needs `from` and `to`. Defaults to `today`.\n'),
+  "from": zod.date().optional().describe('First Manila date of a custom period (YYYY-MM-DD).'),
+  "to": zod.date().optional().describe('Last Manila date of a custom period (YYYY-MM-DD), inclusive, not after today; at most 92 days from `from`.\n'),
+  "offset": zod.coerce.number().min(getMyEarningsQueryOffsetMin).default(getMyEarningsQueryOffsetDefault).describe('Trips to skip (paging the trip list; totals always cover the whole period).'),
+  "limit": zod.coerce.number().min(1).max(getMyEarningsQueryLimitMax).default(getMyEarningsQueryLimitDefault).describe('Trips per page, newest first.')
+})
+
+export const GetMyEarningsHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const GetMyEarningsResponse = zod.object({
+  "period": zod.object({
+  "from": zod.coerce.date(),
+  "to": zod.coerce.date()
+}).describe('The period\'s first and last Manila dates (inclusive).'),
+  "totals": zod.object({
+  "trips": zod.number().describe('App trips plus walk-ups.'),
+  "walkUps": zod.number(),
+  "fare": zod.number().describe('All cash collected'),
+  "base": zod.number(),
+  "distance": zod.number(),
+  "extraPassengers": zod.number(),
+  "rounding": zod.number(),
+  "minimumTopUp": zod.number(),
+  "unexplained": zod.number(),
+  "walkUpFare": zod.number(),
+  "km": zod.number().describe('Measured km only.'),
+  "unmeasuredTrips": zod.number(),
+  "passengers": zod.number(),
+  "onlineMinutes": zod.number().nullable().describe('Null while online time is not recorded (hide it).')
+}).describe('The whole period. `base + distance + extraPassengers + rounding + minimumTopUp + unexplained + walkUpFare = fare`.\n'),
+  "byDay": zod.array(zod.object({
+  "date": zod.coerce.date(),
+  "trips": zod.number(),
+  "fare": zod.number(),
+  "km": zod.number()
+})).describe('Days with at least one trip, newest first.'),
+  "trips": zod.array(zod.object({
+  "id": zod.number().describe('Trip id'),
+  "source": zod.enum(['app', 'walk_up']),
+  "completedAt": zod.coerce.date(),
+  "pickupLabel": zod.string().nullable(),
+  "dropoffLabel": zod.string().nullable(),
+  "routeKm": zod.number().nullable().describe('Route km the fare was quoted on (\"Route distance\"); null for walk-ups.'),
+  "km": zod.number().nullable().describe('Measured km driven (GPS or road-matched); null when not measured.'),
+  "kmMeasured": zod.boolean(),
+  "passengers": zod.number(),
+  "fare": zod.number().describe('Cash collected'),
+  "fareLabel": zod.string().describe('\"Cash collected\", or \"Walk-up fare (entered by you)\" for a walk-up.'),
+  "breakdown": zod.object({
+  "base": zod.number(),
+  "distance": zod.number().describe('Route km x per-km fare.'),
+  "extraPassengers": zod.number(),
+  "rounding": zod.number(),
+  "minimumTopUp": zod.number(),
+  "unexplained": zod.number(),
+  "total": zod.number()
+}).describe('Where a trip\'s fare came from, in pesos. The lines always add up to `total` (the trip\'s fare). `rounding` is the whole-peso rounding of the fare (hide when 0). `unexplained` is what the trip\'s own fare policy can\'t explain (show as \"Other\" only when not 0). A trip stored with no fare policy was priced by the default policy (40 base, 8 per km, 40 minimum, 10 per extra passenger) and is broken down with it.\n').nullable().describe('Null for walk-ups.')
+})).describe('One page of trips, newest first.'),
+  "tripsTotal": zod.number(),
+  "nextOffset": zod.number().nullable().describe('The `offset` of the next page, or null on the last page.')
+})
+
+
+/**
+ * Completed fixed-loop runs ending in the period (Manila days): run count, measured km, passengers (seats and standing places, once per reservation) and active minutes. No pesos: e-jeep reservations store no fare. The Trike app (`X-Move-App: trike-driver`) gets 403 `WRONG_SERVICE_APP`.
+ * @summary E-Jeep driver's work summary for a period (Part 18)
+ */
+export const GetMyWorkSummaryQueryParams = zod.object({
+  "period": zod.enum(['today', 'week', 'month', 'custom']).optional().describe('Manila days. `today`, `week` (Monday to Sunday) and `month` come from the server clock; `custom` needs `from` and `to`. Defaults to `today`.\n'),
+  "from": zod.date().optional().describe('First Manila date of a custom period (YYYY-MM-DD).'),
+  "to": zod.date().optional().describe('Last Manila date of a custom period (YYYY-MM-DD), inclusive, not after today; at most 92 days from `from`.\n')
+})
+
+export const GetMyWorkSummaryHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const GetMyWorkSummaryResponse = zod.object({
+  "period": zod.object({
+  "from": zod.coerce.date(),
+  "to": zod.coerce.date()
+}).describe('The period\'s first and last Manila dates (inclusive).'),
+  "runs": zod.number(),
+  "km": zod.number().describe('Measured km only.'),
+  "unmeasuredRuns": zod.number(),
+  "passengers": zod.number().describe('Seats and standing places of completed reservations, once each (walk-ins included).'),
+  "activeMinutes": zod.number().describe('Start to end of each run.'),
+  "byDay": zod.array(zod.object({
+  "date": zod.coerce.date(),
+  "runs": zod.number(),
+  "km": zod.number(),
+  "passengers": zod.number(),
+  "activeMinutes": zod.number()
+})).describe('Days with at least one run, newest first.')
+})
+
+
+/**
+ * The same response as `GET /drivers/me/earnings`. A municipal admin gets only drivers of their own municipality; any other driver, or a user with no driver profile, is 404. Each open by a municipal admin is audited as `admin.viewed_driver_earnings` (metadata `view`, `from`, `to`), as is the work summary.
+ * @summary A driver's earnings breakdown (admin or municipal admin)
+ */
+export const GetAdminDriverEarningsParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const getAdminDriverEarningsQueryOffsetDefault = 0;
+export const getAdminDriverEarningsQueryOffsetMin = 0;
+
+export const getAdminDriverEarningsQueryLimitDefault = 200;
+export const getAdminDriverEarningsQueryLimitMax = 200;
+
+
+
+export const GetAdminDriverEarningsQueryParams = zod.object({
+  "period": zod.enum(['today', 'week', 'month', 'custom']).optional().describe('Manila days. `today`, `week` (Monday to Sunday) and `month` come from the server clock; `custom` needs `from` and `to`. Defaults to `today`.\n'),
+  "from": zod.date().optional().describe('First Manila date of a custom period (YYYY-MM-DD).'),
+  "to": zod.date().optional().describe('Last Manila date of a custom period (YYYY-MM-DD), inclusive, not after today; at most 92 days from `from`.\n'),
+  "offset": zod.coerce.number().min(getAdminDriverEarningsQueryOffsetMin).default(getAdminDriverEarningsQueryOffsetDefault).describe('Trips to skip (paging the trip list; totals always cover the whole period).'),
+  "limit": zod.coerce.number().min(1).max(getAdminDriverEarningsQueryLimitMax).default(getAdminDriverEarningsQueryLimitDefault).describe('Trips per page, newest first.')
+})
+
+export const GetAdminDriverEarningsResponse = zod.object({
+  "period": zod.object({
+  "from": zod.coerce.date(),
+  "to": zod.coerce.date()
+}).describe('The period\'s first and last Manila dates (inclusive).'),
+  "totals": zod.object({
+  "trips": zod.number().describe('App trips plus walk-ups.'),
+  "walkUps": zod.number(),
+  "fare": zod.number().describe('All cash collected'),
+  "base": zod.number(),
+  "distance": zod.number(),
+  "extraPassengers": zod.number(),
+  "rounding": zod.number(),
+  "minimumTopUp": zod.number(),
+  "unexplained": zod.number(),
+  "walkUpFare": zod.number(),
+  "km": zod.number().describe('Measured km only.'),
+  "unmeasuredTrips": zod.number(),
+  "passengers": zod.number(),
+  "onlineMinutes": zod.number().nullable().describe('Null while online time is not recorded (hide it).')
+}).describe('The whole period. `base + distance + extraPassengers + rounding + minimumTopUp + unexplained + walkUpFare = fare`.\n'),
+  "byDay": zod.array(zod.object({
+  "date": zod.coerce.date(),
+  "trips": zod.number(),
+  "fare": zod.number(),
+  "km": zod.number()
+})).describe('Days with at least one trip, newest first.'),
+  "trips": zod.array(zod.object({
+  "id": zod.number().describe('Trip id'),
+  "source": zod.enum(['app', 'walk_up']),
+  "completedAt": zod.coerce.date(),
+  "pickupLabel": zod.string().nullable(),
+  "dropoffLabel": zod.string().nullable(),
+  "routeKm": zod.number().nullable().describe('Route km the fare was quoted on (\"Route distance\"); null for walk-ups.'),
+  "km": zod.number().nullable().describe('Measured km driven (GPS or road-matched); null when not measured.'),
+  "kmMeasured": zod.boolean(),
+  "passengers": zod.number(),
+  "fare": zod.number().describe('Cash collected'),
+  "fareLabel": zod.string().describe('\"Cash collected\", or \"Walk-up fare (entered by you)\" for a walk-up.'),
+  "breakdown": zod.object({
+  "base": zod.number(),
+  "distance": zod.number().describe('Route km x per-km fare.'),
+  "extraPassengers": zod.number(),
+  "rounding": zod.number(),
+  "minimumTopUp": zod.number(),
+  "unexplained": zod.number(),
+  "total": zod.number()
+}).describe('Where a trip\'s fare came from, in pesos. The lines always add up to `total` (the trip\'s fare). `rounding` is the whole-peso rounding of the fare (hide when 0). `unexplained` is what the trip\'s own fare policy can\'t explain (show as \"Other\" only when not 0). A trip stored with no fare policy was priced by the default policy (40 base, 8 per km, 40 minimum, 10 per extra passenger) and is broken down with it.\n').nullable().describe('Null for walk-ups.')
+})).describe('One page of trips, newest first.'),
+  "tripsTotal": zod.number(),
+  "nextOffset": zod.number().nullable().describe('The `offset` of the next page, or null on the last page.')
+})
+
+
+/**
+ * The same response as `GET /drivers/me/work-summary`, scoped like `GET /admin/drivers/{id}/earnings` (out of scope is 404).
+ * @summary A driver's e-jeep work summary (admin or municipal admin)
+ */
+export const GetAdminDriverWorkSummaryParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const GetAdminDriverWorkSummaryQueryParams = zod.object({
+  "period": zod.enum(['today', 'week', 'month', 'custom']).optional().describe('Manila days. `today`, `week` (Monday to Sunday) and `month` come from the server clock; `custom` needs `from` and `to`. Defaults to `today`.\n'),
+  "from": zod.date().optional().describe('First Manila date of a custom period (YYYY-MM-DD).'),
+  "to": zod.date().optional().describe('Last Manila date of a custom period (YYYY-MM-DD), inclusive, not after today; at most 92 days from `from`.\n')
+})
+
+export const GetAdminDriverWorkSummaryResponse = zod.object({
+  "period": zod.object({
+  "from": zod.coerce.date(),
+  "to": zod.coerce.date()
+}).describe('The period\'s first and last Manila dates (inclusive).'),
+  "runs": zod.number(),
+  "km": zod.number().describe('Measured km only.'),
+  "unmeasuredRuns": zod.number(),
+  "passengers": zod.number().describe('Seats and standing places of completed reservations, once each (walk-ins included).'),
+  "activeMinutes": zod.number().describe('Start to end of each run.'),
+  "byDay": zod.array(zod.object({
+  "date": zod.coerce.date(),
+  "runs": zod.number(),
+  "km": zod.number(),
+  "passengers": zod.number(),
+  "activeMinutes": zod.number()
+})).describe('Days with at least one run, newest first.')
+})
+
+
+/**
+ * The driver's own completed work in the period, as a PDF or an Excel
+ * file, for proof of income or their own records. Used by both driver
+ * apps; it never returns another driver's data. The driver's service
+ * class picks the layout:
+ *
+ * - Trike drivers (both trike classes): one row per completed trip (app
+ *   trips and walk-ups) with the date and time completed, pickup and
+ *   drop-off place, measured km, passengers, the cash fare, its parts
+ *   (base, distance, extra passengers, minimum top-up, and "other" for
+ *   rounding) and the passenger's rating of the trip. No passenger name,
+ *   phone or id; places are a terminal's name or a point rounded to
+ *   about 1 km, never the address the passenger typed.
+ * - E-Jeep drivers: one row per completed run with the date, loop name,
+ *   start and end time, measured km and passengers (completed
+ *   reservations). No fare.
+ *
+ * The file is headed "MOVE Apayao — Trip history" with the driver's full
+ * name, plate, period and generated-at time (Manila), and ends with the
+ * totals: trips or runs, km, passengers and, for trike, the fare total.
+ * A period with no work still returns a file that says "No trips in this
+ * period". Every PDF page says "Generated from MOVE Apayao records. Fares
+ * are recorded as collected in cash."; it is not an official receipt.
+ *
+ * Dates are Manila days, inclusive; at most 366 days; `from` must not be
+ * in the future (a `to` after today is cut back to today, and the file's
+ * period and name show the cut). Limited to 10 exports an hour per
+ * driver (429, body `{ error, code: EXPORT_RATE_LIMITED }`). Each export
+ * is audited as `driver.trips_exported` (metadata `from`, `to`,
+ * `format`).
+ * @summary Download the signed-in driver's trip history as a file (Part 19)
+ */
+export const ExportMyTripsQueryParams = zod.object({
+  "from": zod.date().describe('First Manila day, YYYY-MM-DD (inclusive); not in the future.'),
+  "to": zod.date().describe('Last Manila day, YYYY-MM-DD (inclusive); at most 366 days after `from`. A date after today is cut back to today.'),
+  "format": zod.enum(['pdf', 'xlsx'])
+})
+
+export const ExportMyTripsHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const ExportMyTripsResponse = zod.unknown()
+
+
+/**
+ * The same file as `GET /drivers/me/trips/export`, for the driver in the
+ * path. A municipal admin gets only drivers of their own municipality;
+ * any other driver, or a user with no driver profile, is 404. Each export
+ * is audited as `admin.driver_trips_exported` (target user the driver;
+ * metadata `from`, `to`, `format`, `scope`). Limited to 10 a minute per
+ * admin, like the reports.
+ * @summary A driver's trip history as a file (admin or municipal admin)
+ */
+export const ExportAdminDriverTripsParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const ExportAdminDriverTripsQueryParams = zod.object({
+  "from": zod.date().describe('First Manila day, YYYY-MM-DD (inclusive); not in the future.'),
+  "to": zod.date().describe('Last Manila day, YYYY-MM-DD (inclusive); at most 366 days after `from`. A date after today is cut back to today.'),
+  "format": zod.enum(['pdf', 'xlsx'])
+})
+
+export const ExportAdminDriverTripsResponse = zod.unknown()
+
+
+/**
+ * A municipal admin gets only drivers of their own municipality; any other driver is 404. Each open by a municipal admin is audited as `municipal_admin.viewed_driver`.
+ * @summary Driver detail with ratings and latest trips (admin or municipal admin)
+ */
+export const GetAdminDriverParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const GetAdminDriverResponse = zod.object({
+  "driver": zod.object({
+  "userId": zod.string().uuid(),
+  "fullName": zod.string().nullish(),
+  "email": zod.string(),
+  "phone": zod.string().nullish(),
+  "avatarUrl": zod.string().nullish(),
+  "role": zod.string(),
+  "isActive": zod.boolean(),
+  "vehicleType": zod.string(),
+  "vehicleColor": zod.string().nullish(),
+  "capacity": zod.number(),
+  "plateNumber": zod.string().nullish(),
+  "licenseNumber": zod.string().nullish(),
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']),
+  "municipality": zod.string().nullable().describe('A Municipality value, or null until the driver chooses one.'),
+  "approvalStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']),
+  "reviewReason": zod.string().nullish(),
+  "reviewedAt": zod.coerce.date().nullish(),
+  "isOnShift": zod.boolean(),
+  "isAvailable": zod.boolean(),
+  "rating": zod.number(),
+  "totalTrips": zod.number(),
+  "createdAt": zod.coerce.date()
+}),
+  "ratings": zod.object({
+  "count": zod.number(),
+  "average": zod.number().nullable()
+}),
+  "trips": zod.array(zod.object({
+  "id": zod.number(),
+  "status": zod.string(),
+  "vehicleClass": zod.string().nullish(),
+  "fareAmount": zod.number().nullish(),
+  "distanceKm": zod.number().nullish(),
+  "travelledKm": zod.number().nullish(),
+  "createdAt": zod.coerce.date(),
+  "completedAt": zod.coerce.date().nullish(),
+  "cancelledAt": zod.coerce.date().nullish(),
+  "cancelledByRole": zod.string().nullish(),
+  "cancelReasonCode": zod.string().nullish(),
+  "rating": zod.number().nullish().describe('The passenger\'s rating of the driver for this trip, if given.'),
+  "ratingComment": zod.string().nullish(),
+  "ratingTags": zod.array(zod.string()).nullish()
+}).describe('One of the driver\'s trips. The passenger is never identified.')).describe('The latest 50 trips, newest first.')
+})
+
+
+/**
+ * Audited as `driver.municipality_changed` with the before and after values.
+ * @summary Change a driver's municipality (provincial admin only)
+ */
+export const UpdateDriverMunicipalityParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const UpdateDriverMunicipalityBody = zod.object({
+  "municipality": zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('A municipality of Apayao (Part 14). The code is the display name.')
+})
+
+export const UpdateDriverMunicipalityResponse = zod.object({
+  "userId": zod.string().uuid(),
+  "municipality": zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('A municipality of Apayao (Part 14). The code is the display name.')
+})
+
+
+/**
+ * A municipal admin acts only on drivers of their own municipality; any other driver (including one with no municipality) is 404. Revoking is refused (409) while the driver has an active trip (`activeTripId`), an open walk-up (`activeWalkUpId`) or an e-jeep run in progress (`activeRunId`). The response never includes the password hash. The driver is always in the caller's scope, so `currentLat`/`currentLon` are returned to a municipal admin too (their own town's driver).
+ * @summary Approve, reject, revoke or reinstate a driver (admin or municipal admin)
  */
 export const UpdateDriverApprovalParams = zod.object({
   "id": zod.coerce.string().uuid()
@@ -593,11 +1597,18 @@ export const UpdateDriverApprovalResponse = zod.object({
   "email": zod.string(),
   "fullName": zod.string().nullish(),
   "phone": zod.string().nullish(),
-  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer']),
+  "role": zod.enum(['passenger', 'driver_applicant', 'driver', 'admin', 'superadmin', 'developer', 'municipal_admin']),
+  "municipality": zod.string().nullish().describe('A Municipality value. Set only for a municipal_admin (the town it is bound to); null otherwise.'),
   "avatarUrl": zod.string().nullish(),
   "isActive": zod.boolean(),
   "driverApplicationStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']).optional(),
   "driverApplicationReason": zod.string().nullish(),
+  "termsVersion": zod.string().nullish().describe('Terms of Service version the user last agreed to (ISO date). Null if never recorded.'),
+  "termsAcceptedAt": zod.coerce.date().nullish(),
+  "privacyVersion": zod.string().nullish().describe('Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again.'),
+  "privacyAcceptedAt": zod.coerce.date().nullish(),
+  "ageConfirmedAt": zod.coerce.date().nullish().describe('When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed.'),
+  "canViewWellness": zod.boolean().optional().describe('Part 13: a superadmin granted this admin account wellness access. Superadmins can always view; it never applies to any other role. The dashboard shows \"Driver wellness\" when role is superadmin, or role is admin and this is true.'),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 }),
@@ -610,11 +1621,15 @@ export const UpdateDriverApprovalResponse = zod.object({
   "plateNumber": zod.string().nullish(),
   "vehicleColor": zod.string().nullish(),
   "approvalStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']),
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']).optional(),
+  "municipality": zod.string().nullish().describe('A Municipality value where the driver operates. Null until the driver chooses one (PATCH \/drivers\/me\/municipality).'),
   "reviewReason": zod.string().nullish(),
   "reviewedBy": zod.string().uuid().nullish(),
   "reviewedAt": zod.coerce.date().nullish(),
   "isAvailable": zod.boolean(),
   "isOnShift": zod.boolean(),
+  "shiftCheckDate": zod.coerce.date().nullish().describe('Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2).'),
+  "shiftStartedAt": zod.coerce.date().nullish().describe('Part 13: when the current shift started (the driver went online). Kept when the driver goes online again during the shift; null while offline.'),
   "currentLat": zod.number().nullish(),
   "currentLon": zod.number().nullish(),
   "rating": zod.number(),
@@ -624,7 +1639,801 @@ export const UpdateDriverApprovalResponse = zod.object({
 
 
 /**
- * @summary List driver applications and review counts (admin only)
+ * @summary Set a driver's service class (admin only)
+ */
+export const UpdateDriverServiceClassParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const UpdateDriverServiceClassBody = zod.object({
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike'])
+})
+
+export const UpdateDriverServiceClassResponse = zod.object({
+  "userId": zod.string().uuid(),
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike'])
+})
+
+
+/**
+ * @summary List every charging station, active and inactive, by name (admin only)
+ */
+export const ListAdminChargingStationsResponseItem = zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "serves": zod.array(zod.enum(['ejeep', 'ctrike', 'etrike'])),
+  "chargerType": zod.string().nullable(),
+  "spots": zod.number().nullable(),
+  "openingHours": zod.string().nullable(),
+  "contactName": zod.string().nullable(),
+  "contactPhone": zod.string().nullable(),
+  "notes": zod.string().nullable(),
+  "isActive": zod.boolean(),
+  "updatedAt": zod.coerce.date()
+})
+export const ListAdminChargingStationsResponse = zod.array(ListAdminChargingStationsResponseItem)
+
+
+/**
+ * @summary Pin a charging station (admin only)
+ */
+export const createChargingStationBodyNameMax = 120;
+
+
+export const createChargingStationBodyChargerTypeMax = 200;
+
+export const createChargingStationBodySpotsMax = 100;
+
+export const createChargingStationBodyOpeningHoursMax = 200;
+
+export const createChargingStationBodyContactNameMax = 200;
+
+export const createChargingStationBodyContactPhoneMax = 200;
+
+export const createChargingStationBodyNotesMax = 200;
+
+
+
+export const CreateChargingStationBody = zod.object({
+  "name": zod.string().min(1).max(createChargingStationBodyNameMax),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "serves": zod.array(zod.enum(['ejeep', 'ctrike', 'etrike'])).min(1),
+  "chargerType": zod.string().max(createChargingStationBodyChargerTypeMax).nullish(),
+  "spots": zod.number().min(1).max(createChargingStationBodySpotsMax).nullish(),
+  "openingHours": zod.string().max(createChargingStationBodyOpeningHoursMax).nullish(),
+  "contactName": zod.string().max(createChargingStationBodyContactNameMax).nullish(),
+  "contactPhone": zod.string().max(createChargingStationBodyContactPhoneMax).nullish(),
+  "notes": zod.string().max(createChargingStationBodyNotesMax).nullish(),
+  "isActive": zod.boolean().optional()
+})
+
+export const CreateChargingStationResponse = zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "serves": zod.array(zod.enum(['ejeep', 'ctrike', 'etrike'])),
+  "chargerType": zod.string().nullable(),
+  "spots": zod.number().nullable(),
+  "openingHours": zod.string().nullable(),
+  "contactName": zod.string().nullable(),
+  "contactPhone": zod.string().nullable(),
+  "notes": zod.string().nullable(),
+  "isActive": zod.boolean(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Update a charging station, including isActive (admin only)
+ */
+export const UpdateChargingStationParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const updateChargingStationBodyNameMax = 120;
+
+
+export const updateChargingStationBodyChargerTypeMax = 200;
+
+export const updateChargingStationBodySpotsMax = 100;
+
+export const updateChargingStationBodyOpeningHoursMax = 200;
+
+export const updateChargingStationBodyContactNameMax = 200;
+
+export const updateChargingStationBodyContactPhoneMax = 200;
+
+export const updateChargingStationBodyNotesMax = 200;
+
+
+
+export const UpdateChargingStationBody = zod.object({
+  "name": zod.string().min(1).max(updateChargingStationBodyNameMax).optional(),
+  "lat": zod.number().optional(),
+  "lon": zod.number().optional(),
+  "serves": zod.array(zod.enum(['ejeep', 'ctrike', 'etrike'])).min(1).optional(),
+  "chargerType": zod.string().max(updateChargingStationBodyChargerTypeMax).nullish(),
+  "spots": zod.number().min(1).max(updateChargingStationBodySpotsMax).nullish(),
+  "openingHours": zod.string().max(updateChargingStationBodyOpeningHoursMax).nullish(),
+  "contactName": zod.string().max(updateChargingStationBodyContactNameMax).nullish(),
+  "contactPhone": zod.string().max(updateChargingStationBodyContactPhoneMax).nullish(),
+  "notes": zod.string().max(updateChargingStationBodyNotesMax).nullish(),
+  "isActive": zod.boolean().optional()
+}).describe('Partial update. lat and lon must be sent together.')
+
+export const UpdateChargingStationResponse = zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "serves": zod.array(zod.enum(['ejeep', 'ctrike', 'etrike'])),
+  "chargerType": zod.string().nullable(),
+  "spots": zod.number().nullable(),
+  "openingHours": zod.string().nullable(),
+  "contactName": zod.string().nullable(),
+  "contactPhone": zod.string().nullable(),
+  "notes": zod.string().nullable(),
+  "isActive": zod.boolean(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * Drivers see active stations that serve their service class; admins see all active stations. With valid lat and lon the list is sorted nearest first and distanceKm is set; otherwise it is sorted by name and distanceKm is null.
+ * @summary Active charging stations for the caller's vehicle class, nearest first
+ */
+export const ListDriverChargingStationsQueryParams = zod.object({
+  "lat": zod.coerce.number().optional(),
+  "lon": zod.coerce.number().optional()
+})
+
+export const ListDriverChargingStationsResponseItem = zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "serves": zod.array(zod.enum(['ejeep', 'ctrike', 'etrike'])),
+  "chargerType": zod.string().nullable(),
+  "spots": zod.number().nullable(),
+  "openingHours": zod.string().nullable(),
+  "contactName": zod.string().nullable(),
+  "contactPhone": zod.string().nullable(),
+  "notes": zod.string().nullable(),
+  "isActive": zod.boolean(),
+  "updatedAt": zod.coerce.date()
+}).and(zod.object({
+  "distanceKm": zod.number().nullable().describe('Distance from the caller, rounded to 0.1 km, or null without a valid lat\/lon.')
+}))
+export const ListDriverChargingStationsResponse = zod.array(ListDriverChargingStationsResponseItem)
+
+
+/**
+ * @summary List every trike terminal, open and closed, by name, with queue counts (admin only)
+ */
+export const ListAdminTerminalsResponseItem = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "radiusM": zod.number(),
+  "status": zod.enum(['open', 'closed']),
+  "notes": zod.string().nullable(),
+  "waitingCount": zod.number(),
+  "waitingByClass": zod.object({
+  "ctrike": zod.number(),
+  "etrike": zod.number()
+}).describe('Open queue entries per class line (Part 22).'),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+export const ListAdminTerminalsResponse = zod.array(ListAdminTerminalsResponseItem)
+
+
+/**
+ * Audited as `terminal.created`. The position must lie inside Apayao.
+ * @summary Pin a trike terminal (admin only)
+ */
+export const createTerminalBodyNameMax = 120;
+
+export const createTerminalBodyRadiusMMin = 25;
+export const createTerminalBodyRadiusMMax = 500;
+
+export const createTerminalBodyNotesMax = 500;
+
+
+
+export const CreateTerminalBody = zod.object({
+  "name": zod.string().min(1).max(createTerminalBodyNameMax),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "radiusM": zod.number().min(createTerminalBodyRadiusMMin).max(createTerminalBodyRadiusMMax).optional().describe('Defaults to 75.'),
+  "status": zod.enum(['open', 'closed']).optional(),
+  "notes": zod.string().max(createTerminalBodyNotesMax).nullish()
+})
+
+export const CreateTerminalResponse = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "radiusM": zod.number(),
+  "status": zod.enum(['open', 'closed']),
+  "notes": zod.string().nullable(),
+  "waitingCount": zod.number(),
+  "waitingByClass": zod.object({
+  "ctrike": zod.number(),
+  "etrike": zod.number()
+}).describe('Open queue entries per class line (Part 22).'),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Completed trips and walk-ups per terminal per Manila day (admin only)
+ */
+export const getTerminalStatsQueryDaysDefault = 14;
+export const getTerminalStatsQueryDaysMax = 90;
+
+
+
+export const GetTerminalStatsQueryParams = zod.object({
+  "days": zod.coerce.number().min(1).max(getTerminalStatsQueryDaysMax).default(getTerminalStatsQueryDaysDefault)
+})
+
+export const GetTerminalStatsResponse = zod.object({
+  "today": zod.string().describe('Today in Manila (server clock), the last day of the range.'),
+  "days": zod.number(),
+  "daily": zod.array(zod.object({
+  "date": zod.string().describe('Manila calendar date, YYYY-MM-DD.'),
+  "terminalId": zod.number(),
+  "trips": zod.number().describe('Completed app trips booked from this terminal, by completion day.'),
+  "walkUps": zod.number().describe('Completed walk-up trips at this terminal, by end day.'),
+  "terminalPickups": zod.number().describe('Of `trips`, those whose pickup the app defaulted to the nearest terminal (pickupSource terminal).')
+})).describe('Only (date, terminal) pairs with at least one completed trip or walk-up.')
+})
+
+
+/**
+ * Audited as `terminal.updated`. There is no delete: closing a terminal is the replacement. Closing empties its queue; each removed driver gets the push "Terminal <name> closed".
+ * @summary Update a trike terminal, including opening or closing it (admin only)
+ */
+export const UpdateTerminalParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const updateTerminalBodyNameMax = 120;
+
+export const updateTerminalBodyRadiusMMin = 25;
+export const updateTerminalBodyRadiusMMax = 500;
+
+export const updateTerminalBodyNotesMax = 500;
+
+
+
+export const UpdateTerminalBody = zod.object({
+  "name": zod.string().min(1).max(updateTerminalBodyNameMax).optional(),
+  "lat": zod.number().optional(),
+  "lon": zod.number().optional(),
+  "radiusM": zod.number().min(updateTerminalBodyRadiusMMin).max(updateTerminalBodyRadiusMMax).optional(),
+  "status": zod.enum(['open', 'closed']).optional(),
+  "notes": zod.string().max(updateTerminalBodyNotesMax).nullish()
+}).describe('Partial update. lat and lon must be sent together.')
+
+export const UpdateTerminalResponse = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "radiusM": zod.number(),
+  "status": zod.enum(['open', 'closed']),
+  "notes": zod.string().nullable(),
+  "waitingCount": zod.number(),
+  "waitingByClass": zod.object({
+  "ctrike": zod.number(),
+  "etrike": zod.number()
+}).describe('Open queue entries per class line (Part 22).'),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * Counts only; never driver details.
+ * @summary Open trike terminals with how many trikes are waiting
+ */
+export const ListTerminalsResponseItem = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "radiusM": zod.number(),
+  "waitingCount": zod.number(),
+  "waitingByClass": zod.object({
+  "ctrike": zod.number(),
+  "etrike": zod.number()
+}).describe('Open queue entries per class line (Part 22).')
+})
+export const ListTerminalsResponse = zod.array(ListTerminalsResponseItem)
+
+
+/**
+ * With valid lat and lon (else the driver's last stored position) the list is nearest first with distanceM and insideRadius; otherwise it is by name with distanceM null. waitingCount is the driver's own class line.
+ * @summary Open terminals for a trike driver, nearest first
+ */
+export const ListDriverTerminalsQueryParams = zod.object({
+  "lat": zod.coerce.number().optional(),
+  "lon": zod.coerce.number().optional()
+})
+
+export const ListDriverTerminalsHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const ListDriverTerminalsResponseItem = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "radiusM": zod.number(),
+  "distanceM": zod.number().nullable(),
+  "insideRadius": zod.boolean(),
+  "waitingCount": zod.number().describe('Drivers waiting in the caller\'s class line.')
+})
+export const ListDriverTerminalsResponse = zod.array(ListDriverTerminalsResponseItem)
+
+
+/**
+ * @summary The signed-in trike driver's terminal queue place, or null when not queued
+ */
+export const GetMyTerminalQueueHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+
+
+
+export const GetMyTerminalQueueResponse = zod.object({
+  "queue": zod.object({
+  "terminal": zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "radiusM": zod.number()
+}),
+  "serviceClass": zod.enum(['ctrike', 'etrike']),
+  "place": zod.number().min(1).describe('Position in the class line by (joinedAt, id), counting from 1.'),
+  "waitingCount": zod.number(),
+  "joinedAt": zod.coerce.date()
+}).nullable()
+})
+
+
+/**
+ * The driver must be an online, eligible trike driver with no active trip and not already queued, and their stored location must be under 2 minutes old and inside the terminal radius.
+ * @summary Join the queue (the driver's class line) at a terminal
+ */
+export const JoinTerminalQueueParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const JoinTerminalQueueHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+
+
+
+export const JoinTerminalQueueResponse = zod.object({
+  "queue": zod.object({
+  "terminal": zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "radiusM": zod.number()
+}),
+  "serviceClass": zod.enum(['ctrike', 'etrike']),
+  "place": zod.number().min(1).describe('Position in the class line by (joinedAt, id), counting from 1.'),
+  "waitingCount": zod.number(),
+  "joinedAt": zod.coerce.date()
+}).nullable()
+})
+
+
+/**
+ * Idempotent. `left` is false when the driver was not queued.
+ * @summary Leave the terminal queue
+ */
+export const LeaveTerminalQueueHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const LeaveTerminalQueueResponse = zod.object({
+  "left": zod.boolean()
+})
+
+
+/**
+ * For the trip's own driver only. The destination comes from the trip, never from the client: the pickup while `accepted` (leg `to_pickup`), the drop-off while `in_progress` (leg `to_dropoff`). The route starts at `fromLat`/`fromLon` when sent; otherwise at the driver's last stored position if it is under 2 minutes old. Routed by the self-hosted OSRM; each step carries an English `instruction`. When OSRM is not configured, fails or takes over 5 s the answer is 503 `NAV_UNAVAILABLE` and the app offers Google Maps instead. Limited to 30 requests a minute per driver. `Cache-Control: no-store`.
+ * @summary Turn-by-turn route for the current leg of the driver's own trip (Part 25)
+ */
+
+
+
+export const GetMyNavigationRouteQueryParams = zod.object({
+  "tripId": zod.coerce.number().min(1),
+  "fromLat": zod.coerce.number().optional().describe('The driver\'s current latitude; send with fromLon. Must be inside Apayao.'),
+  "fromLon": zod.coerce.number().optional().describe('The driver\'s current longitude; send with fromLat. Must be inside Apayao.')
+})
+
+export const GetMyNavigationRouteHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const GetMyNavigationRouteResponse = zod.object({
+  "leg": zod.enum(['to_pickup', 'to_dropoff']),
+  "destination": zod.object({
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "address": zod.string().nullable()
+}),
+  "distanceM": zod.number(),
+  "durationS": zod.number(),
+  "polyline": zod.string().describe('The whole route, encoded polyline with precision 6 (polyline6).'),
+  "steps": zod.array(zod.object({
+  "maneuver": zod.object({
+  "type": zod.string().describe('OSRM maneuver type: depart, turn, new name, continue, merge, on ramp, off ramp, fork, end of road, use lane, roundabout, rotary, roundabout turn, exit roundabout, exit rotary, notification, arrive.\n'),
+  "modifier": zod.string().nullable().describe('uturn, sharp right, right, slight right, straight, slight left, left, sharp left.'),
+  "location": zod.object({
+  "lat": zod.number(),
+  "lon": zod.number()
+}),
+  "bearingAfter": zod.number().nullable(),
+  "exit": zod.number().nullable().describe('Roundabout exit number.')
+}),
+  "distanceM": zod.number().describe('Distance driven after this maneuver, up to the next one.'),
+  "durationS": zod.number(),
+  "name": zod.string().describe('Road name; empty when OSM has none.'),
+  "ref": zod.string().nullable(),
+  "instruction": zod.string().describe('English, built on the server, e.g. \"Turn left onto Rizal St.\", \"Keep right\", \"At the roundabout, take the 2nd exit\", \"Continue for 1.2 km\", \"You have arrived at the pickup\".\n')
+}))
+})
+
+
+/**
+ * A passenger without the app boards the trike. The driver must be on shift with no accepted ride and no open walk-up. A ride offer still waiting is released to the next driver; an open queue entry closes with `walk_up`. The driver is out of dispatch until the walk-up ends. Idempotent on `clientRequestId`: a retry returns the stored walk-up with 200. A shift held for the pre-shift check (Part 15: today's latest check not passed) gets 409 `SHIFT_CHECK_REQUIRED`.
+ * @summary Start a walk-up trip (trike drivers)
+ */
+export const StartWalkUpTripHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const startWalkUpTripBodyPassengerCountMax = 6;
+
+export const startWalkUpTripBodyClientRequestIdMin = 8;
+export const startWalkUpTripBodyClientRequestIdMax = 120;
+
+
+
+export const StartWalkUpTripBody = zod.object({
+  "passengerCount": zod.number().min(1).max(startWalkUpTripBodyPassengerCountMax),
+  "clientRequestId": zod.string().min(startWalkUpTripBodyClientRequestIdMin).max(startWalkUpTripBodyClientRequestIdMax).describe('Made when the driver taps \"Walk-up trip\"; reused on every retry.')
+})
+
+export const startWalkUpTripResponseWalkUpPassengerCountMax = 6;
+
+
+
+export const StartWalkUpTripResponse = zod.object({
+  "walkUp": zod.object({
+  "id": zod.number(),
+  "driverId": zod.string().uuid(),
+  "terminalId": zod.number().nullable().describe('The terminal the driver was queued at or standing in, if any.'),
+  "serviceClass": zod.enum(['ctrike', 'etrike']),
+  "passengerCount": zod.number().min(1).max(startWalkUpTripResponseWalkUpPassengerCountMax),
+  "status": zod.enum(['in_progress', 'completed', 'cancelled']),
+  "startedAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable(),
+  "startLat": zod.number().nullable(),
+  "startLon": zod.number().nullable(),
+  "endLat": zod.number().nullable(),
+  "endLon": zod.number().nullable(),
+  "distanceM": zod.number().nullable().describe('GPS distance from the driver\'s location points during the trip.'),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullable(),
+  "fare": zod.number().nullable().describe('Cash fare entered by the driver at completion (PHP).')
+}).describe('A trip with a passenger who has no app, recorded by the trike driver. Counts in earnings and reports as its own source, \"C-Trike\/E-Trike (walk-up)\". No fare breakdown.\n'),
+  "idempotentReplay": zod.boolean().optional()
+})
+
+
+/**
+ * @summary The driver's walk-up trip in progress, or null
+ */
+export const GetCurrentWalkUpTripHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const getCurrentWalkUpTripResponseWalkUpOnePassengerCountMax = 6;
+
+
+
+export const GetCurrentWalkUpTripResponse = zod.object({
+  "walkUp": zod.object({
+  "id": zod.number(),
+  "driverId": zod.string().uuid(),
+  "terminalId": zod.number().nullable().describe('The terminal the driver was queued at or standing in, if any.'),
+  "serviceClass": zod.enum(['ctrike', 'etrike']),
+  "passengerCount": zod.number().min(1).max(getCurrentWalkUpTripResponseWalkUpOnePassengerCountMax),
+  "status": zod.enum(['in_progress', 'completed', 'cancelled']),
+  "startedAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable(),
+  "startLat": zod.number().nullable(),
+  "startLon": zod.number().nullable(),
+  "endLat": zod.number().nullable(),
+  "endLon": zod.number().nullable(),
+  "distanceM": zod.number().nullable().describe('GPS distance from the driver\'s location points during the trip.'),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullable(),
+  "fare": zod.number().nullable().describe('Cash fare entered by the driver at completion (PHP).')
+}).describe('A trip with a passenger who has no app, recorded by the trike driver. Counts in earnings and reports as its own source, \"C-Trike\/E-Trike (walk-up)\". No fare breakdown.\n').nullable()
+})
+
+
+/**
+ * Records the end and the fare, measures the GPS distance from the driver's location points during the trip, and returns the driver to dispatch. A repeat call returns the stored walk-up with 200.
+ * @summary Finish a walk-up trip with the cash fare collected
+ */
+export const CompleteWalkUpTripParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const CompleteWalkUpTripHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const completeWalkUpTripBodyFareMin = 0;
+export const completeWalkUpTripBodyFareMax = 10000;
+
+
+
+export const CompleteWalkUpTripBody = zod.object({
+  "fare": zod.number().min(completeWalkUpTripBodyFareMin).max(completeWalkUpTripBodyFareMax).describe('Cash fare collected (PHP), rounded to centavos.')
+})
+
+export const completeWalkUpTripResponseWalkUpPassengerCountMax = 6;
+
+
+
+export const CompleteWalkUpTripResponse = zod.object({
+  "walkUp": zod.object({
+  "id": zod.number(),
+  "driverId": zod.string().uuid(),
+  "terminalId": zod.number().nullable().describe('The terminal the driver was queued at or standing in, if any.'),
+  "serviceClass": zod.enum(['ctrike', 'etrike']),
+  "passengerCount": zod.number().min(1).max(completeWalkUpTripResponseWalkUpPassengerCountMax),
+  "status": zod.enum(['in_progress', 'completed', 'cancelled']),
+  "startedAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable(),
+  "startLat": zod.number().nullable(),
+  "startLon": zod.number().nullable(),
+  "endLat": zod.number().nullable(),
+  "endLon": zod.number().nullable(),
+  "distanceM": zod.number().nullable().describe('GPS distance from the driver\'s location points during the trip.'),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullable(),
+  "fare": zod.number().nullable().describe('Cash fare entered by the driver at completion (PHP).')
+}).describe('A trip with a passenger who has no app, recorded by the trike driver. Counts in earnings and reports as its own source, \"C-Trike\/E-Trike (walk-up)\". No fare breakdown.\n'),
+  "idempotentReplay": zod.boolean().optional()
+})
+
+
+/**
+ * Returns the driver to dispatch. A repeat call returns the stored walk-up with 200.
+ * @summary Cancel a walk-up trip
+ */
+export const CancelWalkUpTripParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const CancelWalkUpTripHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const cancelWalkUpTripResponseWalkUpPassengerCountMax = 6;
+
+
+
+export const CancelWalkUpTripResponse = zod.object({
+  "walkUp": zod.object({
+  "id": zod.number(),
+  "driverId": zod.string().uuid(),
+  "terminalId": zod.number().nullable().describe('The terminal the driver was queued at or standing in, if any.'),
+  "serviceClass": zod.enum(['ctrike', 'etrike']),
+  "passengerCount": zod.number().min(1).max(cancelWalkUpTripResponseWalkUpPassengerCountMax),
+  "status": zod.enum(['in_progress', 'completed', 'cancelled']),
+  "startedAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable(),
+  "startLat": zod.number().nullable(),
+  "startLon": zod.number().nullable(),
+  "endLat": zod.number().nullable(),
+  "endLon": zod.number().nullable(),
+  "distanceM": zod.number().nullable().describe('GPS distance from the driver\'s location points during the trip.'),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullable(),
+  "fare": zod.number().nullable().describe('Cash fare entered by the driver at completion (PHP).')
+}).describe('A trip with a passenger who has no app, recorded by the trike driver. Counts in earnings and reports as its own source, \"C-Trike\/E-Trike (walk-up)\". No fare breakdown.\n'),
+  "idempotentReplay": zod.boolean().optional()
+})
+
+
+/**
+ * Audited as `walk_up.force_closed`. A completed outcome needs the fare.
+ * @summary Force-close a stuck walk-up trip (admin only)
+ */
+export const ForceCloseWalkUpTripParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const forceCloseWalkUpTripBodyReasonMin = 5;
+export const forceCloseWalkUpTripBodyReasonMax = 300;
+
+export const forceCloseWalkUpTripBodyFareMin = 0;
+export const forceCloseWalkUpTripBodyFareMax = 10000;
+
+
+
+export const ForceCloseWalkUpTripBody = zod.object({
+  "outcome": zod.enum(['completed', 'cancelled']),
+  "reason": zod.string().min(forceCloseWalkUpTripBodyReasonMin).max(forceCloseWalkUpTripBodyReasonMax),
+  "fare": zod.number().min(forceCloseWalkUpTripBodyFareMin).max(forceCloseWalkUpTripBodyFareMax).optional().describe('Required when the outcome is completed.')
+})
+
+export const forceCloseWalkUpTripResponseWalkUpPassengerCountMax = 6;
+
+
+
+export const ForceCloseWalkUpTripResponse = zod.object({
+  "walkUp": zod.object({
+  "id": zod.number(),
+  "driverId": zod.string().uuid(),
+  "terminalId": zod.number().nullable().describe('The terminal the driver was queued at or standing in, if any.'),
+  "serviceClass": zod.enum(['ctrike', 'etrike']),
+  "passengerCount": zod.number().min(1).max(forceCloseWalkUpTripResponseWalkUpPassengerCountMax),
+  "status": zod.enum(['in_progress', 'completed', 'cancelled']),
+  "startedAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable(),
+  "startLat": zod.number().nullable(),
+  "startLon": zod.number().nullable(),
+  "endLat": zod.number().nullable(),
+  "endLon": zod.number().nullable(),
+  "distanceM": zod.number().nullable().describe('GPS distance from the driver\'s location points during the trip.'),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps']).nullable(),
+  "fare": zod.number().nullable().describe('Cash fare entered by the driver at completion (PHP).')
+}).describe('A trip with a passenger who has no app, recorded by the trike driver. Counts in earnings and reports as its own source, \"C-Trike\/E-Trike (walk-up)\". No fare breakdown.\n'),
+  "idempotentReplay": zod.boolean().optional()
+})
+
+
+/**
+ * Ends a trip in any live status (requested through in_progress) as completed or cancelled, for example when the driver's phone died mid-trip. Audited as `trip.force_closed`. Repeating the same outcome returns the stored trip.
+ * @summary Force-close a stuck trip (admin only)
+ */
+export const ForceCloseTripParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const forceCloseTripBodyReasonMin = 5;
+export const forceCloseTripBodyReasonMax = 300;
+
+
+
+export const ForceCloseTripBody = zod.object({
+  "outcome": zod.enum(['completed', 'cancelled']),
+  "reason": zod.string().min(forceCloseTripBodyReasonMin).max(forceCloseTripBodyReasonMax)
+})
+
+export const ForceCloseTripResponse = zod.object({
+  "trip": zod.object({
+  "id": zod.number(),
+  "passengerId": zod.string().uuid(),
+  "driverId": zod.string().uuid().nullish(),
+  "vehicleId": zod.string().uuid().nullish(),
+  "pickupLat": zod.number(),
+  "pickupLon": zod.number(),
+  "pickupAddress": zod.string().nullish(),
+  "dropoffLat": zod.number(),
+  "dropoffLon": zod.number(),
+  "dropoffAddress": zod.string().nullish(),
+  "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
+  "clientRequestId": zod.string().nullish(),
+  "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
+  "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
+  "driverRatingComment": zod.string().nullish().describe('Free-text feedback the passenger left with their rating, if any.'),
+  "driverRatingTags": zod.array(zod.string()).nullish(),
+  "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']),
+  "fareAmount": zod.number().nullish(),
+  "farePolicyId": zod.number().nullish(),
+  "distanceKm": zod.number().nullish(),
+  "routeDurationSeconds": zod.number().nullish(),
+  "routePolyline": zod.string().nullish(),
+  "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
+  "cancelReason": zod.string().nullish(),
+  "cancelReasonCode": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
+  "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
+  "matchedAt": zod.coerce.date().nullish(),
+  "offerExpiresAt": zod.coerce.date().nullish(),
+  "acceptedAt": zod.coerce.date().nullish(),
+  "arrivedAt": zod.coerce.date().nullish(),
+  "startedAt": zod.coerce.date().nullish(),
+  "completedAt": zod.coerce.date().nullish(),
+  "cancelledAt": zod.coerce.date().nullish(),
+  "createdAt": zod.coerce.date()
+}),
+  "myRating": zod.object({
+  "rating": zod.number(),
+  "comment": zod.string().nullish(),
+  "tags": zod.array(zod.string()).optional()
+}).nullish().describe('The calling user\'s own rating for this trip, if already given.'),
+  "passenger": zod.object({
+  "id": zod.string().uuid(),
+  "fullName": zod.string().nullish(),
+  "phone": zod.string().nullish(),
+  "avatarUrl": zod.string().nullish()
+}).nullish(),
+  "driver": zod.object({
+  "id": zod.string().uuid(),
+  "fullName": zod.string().nullish(),
+  "phone": zod.string().nullish(),
+  "avatarUrl": zod.string().nullish(),
+  "vehicleType": zod.string(),
+  "vehicleColor": zod.string().nullish(),
+  "plateNumber": zod.string().nullish(),
+  "rating": zod.number(),
+  "totalTrips": zod.number()
+}).nullish(),
+  "idempotentReplay": zod.boolean().optional()
+})
+
+
+/**
+ * @summary Trips and walk-ups active for more than 3 hours (admin only)
+ */
+export const ListStuckTripsResponse = zod.object({
+  "trips": zod.array(zod.object({
+  "id": zod.number(),
+  "status": zod.string(),
+  "passengerId": zod.string().uuid(),
+  "driverId": zod.string().uuid().nullable(),
+  "since": zod.coerce.date().describe('When the current stage of the trip began.')
+})),
+  "walkUps": zod.array(zod.object({
+  "id": zod.number(),
+  "status": zod.string(),
+  "driverId": zod.string().uuid(),
+  "since": zod.coerce.date()
+})),
+  "stuckAfterMinutes": zod.number()
+})
+
+
+/**
+ * A municipal admin gets only drivers of their own municipality, and the counts cover only them.
+ * @summary List driver applications and review counts (admin or municipal admin)
  */
 export const ListDriverApplicationsResponse = zod.object({
   "applications": zod.array(zod.object({
@@ -640,6 +2449,8 @@ export const ListDriverApplicationsResponse = zod.object({
   "plateNumber": zod.string().nullish(),
   "licenseNumber": zod.string().nullish(),
   "approvalStatus": zod.enum(['pending', 'approved', 'rejected', 'revoked']),
+  "serviceClass": zod.enum(['ejeep', 'ctrike', 'etrike']),
+  "municipality": zod.string().nullish().describe('A Municipality value, or null until the driver chooses one.'),
   "reviewReason": zod.string().nullish(),
   "reviewedBy": zod.string().uuid().nullish(),
   "reviewedAt": zod.coerce.date().nullish(),
@@ -661,8 +2472,12 @@ export const ListDriverApplicationsResponse = zod.object({
 export const createTripBodyOnePassengerCountDefault = 1;
 export const createTripBodyOnePassengerCountMax = 15;
 
+export const createTripBodyOneVehicleClassDefault = `any`;
 export const createTripBodyTwoClientRequestIdMin = 8;
 export const createTripBodyTwoClientRequestIdMax = 120;
+
+export const createTripBodyTwoPickupAccuracyMMin = 0;
+export const createTripBodyTwoPickupAccuracyMMax = 10000;
 
 
 
@@ -673,9 +2488,12 @@ export const CreateTripBody = zod.object({
   "dropoffLat": zod.number(),
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().optional(),
-  "passengerCount": zod.number().min(1).max(createTripBodyOnePassengerCountMax).default(createTripBodyOnePassengerCountDefault).describe('Seats requested for this booking (group booking).')
+  "passengerCount": zod.number().min(1).max(createTripBodyOnePassengerCountMax).default(createTripBodyOnePassengerCountDefault).describe('Seats requested for this booking (group booking).'),
+  "vehicleClass": zod.enum(['any', 'etrike', 'ctrike']).default(createTripBodyOneVehicleClassDefault).describe('Trike class wanted. Old clients that omit it get any.')
 }).and(zod.object({
-  "clientRequestId": zod.string().min(createTripBodyTwoClientRequestIdMin).max(createTripBodyTwoClientRequestIdMax)
+  "clientRequestId": zod.string().min(createTripBodyTwoClientRequestIdMin).max(createTripBodyTwoClientRequestIdMax),
+  "pickupAccuracyM": zod.number().min(createTripBodyTwoPickupAccuracyMMin).max(createTripBodyTwoPickupAccuracyMMax).nullish().describe('Accuracy in metres of the best location fix behind the pickup (Part 24). Optional.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal. Optional.')
 }))
 
 export const CreateTripResponse = zod.object({
@@ -691,6 +2509,14 @@ export const CreateTripResponse = zod.object({
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().nullish(),
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -705,8 +2531,11 @@ export const CreateTripResponse = zod.object({
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
   "cancelReasonCode": zod.string().nullish(),
-  "cancelDetails": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
   "matchedAt": zod.coerce.date().nullish(),
   "offerExpiresAt": zod.coerce.date().nullish(),
   "acceptedAt": zod.coerce.date().nullish(),
@@ -766,6 +2595,14 @@ export const ListTripsResponse = zod.object({
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().nullish(),
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -780,8 +2617,11 @@ export const ListTripsResponse = zod.object({
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
   "cancelReasonCode": zod.string().nullish(),
-  "cancelDetails": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
   "matchedAt": zod.coerce.date().nullish(),
   "offerExpiresAt": zod.coerce.date().nullish(),
   "acceptedAt": zod.coerce.date().nullish(),
@@ -802,7 +2642,7 @@ export const ListTripsResponse = zod.object({
 export const previewTripFareBodyPassengerCountDefault = 1;
 export const previewTripFareBodyPassengerCountMax = 15;
 
-
+export const previewTripFareBodyVehicleClassDefault = `any`;
 
 export const PreviewTripFareBody = zod.object({
   "pickupLat": zod.number(),
@@ -811,7 +2651,8 @@ export const PreviewTripFareBody = zod.object({
   "dropoffLat": zod.number(),
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().optional(),
-  "passengerCount": zod.number().min(1).max(previewTripFareBodyPassengerCountMax).default(previewTripFareBodyPassengerCountDefault).describe('Seats requested for this booking (group booking).')
+  "passengerCount": zod.number().min(1).max(previewTripFareBodyPassengerCountMax).default(previewTripFareBodyPassengerCountDefault).describe('Seats requested for this booking (group booking).'),
+  "vehicleClass": zod.enum(['any', 'etrike', 'ctrike']).default(previewTripFareBodyVehicleClassDefault).describe('Trike class wanted. Old clients that omit it get any.')
 })
 
 export const PreviewTripFareResponse = zod.object({
@@ -883,6 +2724,368 @@ export const UpdateFarePolicyResponse = zod.object({
 
 
 /**
+ * @summary Environmental factor sets, newest effective date first (admin only)
+ */
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEjeepKwhPerKmMin = 0;
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEjeepKwhPerKmMax = 100;
+
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEjeepBaselineLitresPerKmMin = 0;
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEjeepBaselineLitresPerKmMax = 100;
+
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesCtrikeKwhPerKmMin = 0;
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesCtrikeKwhPerKmMax = 100;
+
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesCtrikeBaselineLitresPerKmMin = 0;
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesCtrikeBaselineLitresPerKmMax = 100;
+
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEtrikeKwhPerKmMin = 0;
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEtrikeKwhPerKmMax = 100;
+
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEtrikeBaselineLitresPerKmMin = 0;
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEtrikeBaselineLitresPerKmMax = 100;
+
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsFuelEmissionKgPerLitreGasolineMin = 0;
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsFuelEmissionKgPerLitreGasolineMax = 100;
+
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsFuelEmissionKgPerLitreDieselMin = 0;
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsFuelEmissionKgPerLitreDieselMax = 100;
+
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsGridEmissionKgPerKwhMin = 0;
+export const listEnvironmentalFactorSetsResponseSetsItemFactorsGridEmissionKgPerKwhMax = 100;
+
+
+
+export const ListEnvironmentalFactorSetsResponse = zod.object({
+  "today": zod.coerce.date().describe('Today in Manila (server clock).'),
+  "currentId": zod.number().nullable().describe('The set in effect today, if any.'),
+  "sets": zod.array(zod.object({
+  "id": zod.number(),
+  "effectiveFrom": zod.coerce.date().describe('Manila date the set takes effect. A day uses the latest set on or before it.'),
+  "sourceNote": zod.string(),
+  "factors": zod.object({
+  "classes": zod.object({
+  "ejeep": zod.object({
+  "kwhPerKm": zod.number().min(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEjeepKwhPerKmMin).max(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEjeepKwhPerKmMax).nullable(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
+  "baselineLitresPerKm": zod.number().min(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEjeepBaselineLitresPerKmMin).max(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEjeepBaselineLitresPerKmMax).nullable()
+}).describe('Per-class factors. Null means not entered yet.'),
+  "ctrike": zod.object({
+  "kwhPerKm": zod.number().min(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesCtrikeKwhPerKmMin).max(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesCtrikeKwhPerKmMax).nullable(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
+  "baselineLitresPerKm": zod.number().min(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesCtrikeBaselineLitresPerKmMin).max(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesCtrikeBaselineLitresPerKmMax).nullable()
+}).describe('Per-class factors. Null means not entered yet.'),
+  "etrike": zod.object({
+  "kwhPerKm": zod.number().min(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEtrikeKwhPerKmMin).max(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEtrikeKwhPerKmMax).nullable(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
+  "baselineLitresPerKm": zod.number().min(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEtrikeBaselineLitresPerKmMin).max(listEnvironmentalFactorSetsResponseSetsItemFactorsClassesEtrikeBaselineLitresPerKmMax).nullable()
+}).describe('Per-class factors. Null means not entered yet.')
+}),
+  "fuelEmissionKgPerLitre": zod.object({
+  "gasoline": zod.number().min(listEnvironmentalFactorSetsResponseSetsItemFactorsFuelEmissionKgPerLitreGasolineMin).max(listEnvironmentalFactorSetsResponseSetsItemFactorsFuelEmissionKgPerLitreGasolineMax).nullable(),
+  "diesel": zod.number().min(listEnvironmentalFactorSetsResponseSetsItemFactorsFuelEmissionKgPerLitreDieselMin).max(listEnvironmentalFactorSetsResponseSetsItemFactorsFuelEmissionKgPerLitreDieselMax).nullable()
+}),
+  "gridEmissionKgPerKwh": zod.number().min(listEnvironmentalFactorSetsResponseSetsItemFactorsGridEmissionKgPerKwhMin).max(listEnvironmentalFactorSetsResponseSetsItemFactorsGridEmissionKgPerKwhMax).nullable()
+}),
+  "createdBy": zod.string().nullable().describe('Null only for the migration\'s seed set.'),
+  "createdByName": zod.string().nullable(),
+  "createdAt": zod.coerce.date()
+})).describe('Newest effective date first.')
+})
+
+
+/**
+ * Sets are never edited; a new one is added. `effectiveFrom` must be today
+ * (Asia/Manila) or later. An earlier date rewrites past periods and is
+ * accepted only with `correction: true`. Writes the audit action
+ * `environment_factors.created` with `{ factorSetId, effectiveFrom, correction }`.
+ * @summary Add a new environmental factor set (admin only)
+ */
+export const createEnvironmentalFactorSetBodySourceNoteMax = 2000;
+
+export const createEnvironmentalFactorSetBodyCorrectionDefault = false;
+export const createEnvironmentalFactorSetBodyFactorsClassesEjeepKwhPerKmMin = 0;
+export const createEnvironmentalFactorSetBodyFactorsClassesEjeepKwhPerKmMax = 100;
+
+export const createEnvironmentalFactorSetBodyFactorsClassesEjeepBaselineLitresPerKmMin = 0;
+export const createEnvironmentalFactorSetBodyFactorsClassesEjeepBaselineLitresPerKmMax = 100;
+
+export const createEnvironmentalFactorSetBodyFactorsClassesCtrikeKwhPerKmMin = 0;
+export const createEnvironmentalFactorSetBodyFactorsClassesCtrikeKwhPerKmMax = 100;
+
+export const createEnvironmentalFactorSetBodyFactorsClassesCtrikeBaselineLitresPerKmMin = 0;
+export const createEnvironmentalFactorSetBodyFactorsClassesCtrikeBaselineLitresPerKmMax = 100;
+
+export const createEnvironmentalFactorSetBodyFactorsClassesEtrikeKwhPerKmMin = 0;
+export const createEnvironmentalFactorSetBodyFactorsClassesEtrikeKwhPerKmMax = 100;
+
+export const createEnvironmentalFactorSetBodyFactorsClassesEtrikeBaselineLitresPerKmMin = 0;
+export const createEnvironmentalFactorSetBodyFactorsClassesEtrikeBaselineLitresPerKmMax = 100;
+
+export const createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreGasolineMin = 0;
+export const createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreGasolineMax = 100;
+
+export const createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreDieselMin = 0;
+export const createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreDieselMax = 100;
+
+export const createEnvironmentalFactorSetBodyFactorsGridEmissionKgPerKwhMin = 0;
+export const createEnvironmentalFactorSetBodyFactorsGridEmissionKgPerKwhMax = 100;
+
+
+
+export const CreateEnvironmentalFactorSetBody = zod.object({
+  "effectiveFrom": zod.coerce.date(),
+  "sourceNote": zod.string().min(1).max(createEnvironmentalFactorSetBodySourceNoteMax).describe('Required, e.g. \"DOST memo …\".'),
+  "correction": zod.boolean().default(createEnvironmentalFactorSetBodyCorrectionDefault).describe('Required to set an effectiveFrom before today (Manila). The audit row records\n`correction` as whether a backdated set was actually applied, and `correctionRequested`.\n'),
+  "factors": zod.object({
+  "classes": zod.object({
+  "ejeep": zod.object({
+  "kwhPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesEjeepKwhPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesEjeepKwhPerKmMax).nullish(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullish(),
+  "baselineLitresPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesEjeepBaselineLitresPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesEjeepBaselineLitresPerKmMax).nullish()
+}).describe('Per-class factors to create. An omitted key is stored as null (not entered), never 0.'),
+  "ctrike": zod.object({
+  "kwhPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesCtrikeKwhPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesCtrikeKwhPerKmMax).nullish(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullish(),
+  "baselineLitresPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesCtrikeBaselineLitresPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesCtrikeBaselineLitresPerKmMax).nullish()
+}).describe('Per-class factors to create. An omitted key is stored as null (not entered), never 0.'),
+  "etrike": zod.object({
+  "kwhPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesEtrikeKwhPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesEtrikeKwhPerKmMax).nullish(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullish(),
+  "baselineLitresPerKm": zod.number().min(createEnvironmentalFactorSetBodyFactorsClassesEtrikeBaselineLitresPerKmMin).max(createEnvironmentalFactorSetBodyFactorsClassesEtrikeBaselineLitresPerKmMax).nullish()
+}).describe('Per-class factors to create. An omitted key is stored as null (not entered), never 0.')
+}),
+  "fuelEmissionKgPerLitre": zod.object({
+  "gasoline": zod.number().min(createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreGasolineMin).max(createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreGasolineMax).nullish(),
+  "diesel": zod.number().min(createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreDieselMin).max(createEnvironmentalFactorSetBodyFactorsFuelEmissionKgPerLitreDieselMax).nullish()
+}),
+  "gridEmissionKgPerKwh": zod.number().min(createEnvironmentalFactorSetBodyFactorsGridEmissionKgPerKwhMin).max(createEnvironmentalFactorSetBodyFactorsGridEmissionKgPerKwhMax).nullish()
+}).describe('Factors to create. `classes` (with all three classes) and `fuelEmissionKgPerLitre` are\nrequired objects; every factor key inside them, and `gridEmissionKgPerKwh`, may be\nomitted, meaning null.\n')
+})
+
+export const createEnvironmentalFactorSetResponseSetFactorsClassesEjeepKwhPerKmMin = 0;
+export const createEnvironmentalFactorSetResponseSetFactorsClassesEjeepKwhPerKmMax = 100;
+
+export const createEnvironmentalFactorSetResponseSetFactorsClassesEjeepBaselineLitresPerKmMin = 0;
+export const createEnvironmentalFactorSetResponseSetFactorsClassesEjeepBaselineLitresPerKmMax = 100;
+
+export const createEnvironmentalFactorSetResponseSetFactorsClassesCtrikeKwhPerKmMin = 0;
+export const createEnvironmentalFactorSetResponseSetFactorsClassesCtrikeKwhPerKmMax = 100;
+
+export const createEnvironmentalFactorSetResponseSetFactorsClassesCtrikeBaselineLitresPerKmMin = 0;
+export const createEnvironmentalFactorSetResponseSetFactorsClassesCtrikeBaselineLitresPerKmMax = 100;
+
+export const createEnvironmentalFactorSetResponseSetFactorsClassesEtrikeKwhPerKmMin = 0;
+export const createEnvironmentalFactorSetResponseSetFactorsClassesEtrikeKwhPerKmMax = 100;
+
+export const createEnvironmentalFactorSetResponseSetFactorsClassesEtrikeBaselineLitresPerKmMin = 0;
+export const createEnvironmentalFactorSetResponseSetFactorsClassesEtrikeBaselineLitresPerKmMax = 100;
+
+export const createEnvironmentalFactorSetResponseSetFactorsFuelEmissionKgPerLitreGasolineMin = 0;
+export const createEnvironmentalFactorSetResponseSetFactorsFuelEmissionKgPerLitreGasolineMax = 100;
+
+export const createEnvironmentalFactorSetResponseSetFactorsFuelEmissionKgPerLitreDieselMin = 0;
+export const createEnvironmentalFactorSetResponseSetFactorsFuelEmissionKgPerLitreDieselMax = 100;
+
+export const createEnvironmentalFactorSetResponseSetFactorsGridEmissionKgPerKwhMin = 0;
+export const createEnvironmentalFactorSetResponseSetFactorsGridEmissionKgPerKwhMax = 100;
+
+
+
+export const CreateEnvironmentalFactorSetResponse = zod.object({
+  "set": zod.object({
+  "id": zod.number(),
+  "effectiveFrom": zod.coerce.date().describe('Manila date the set takes effect. A day uses the latest set on or before it.'),
+  "sourceNote": zod.string(),
+  "factors": zod.object({
+  "classes": zod.object({
+  "ejeep": zod.object({
+  "kwhPerKm": zod.number().min(createEnvironmentalFactorSetResponseSetFactorsClassesEjeepKwhPerKmMin).max(createEnvironmentalFactorSetResponseSetFactorsClassesEjeepKwhPerKmMax).nullable(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
+  "baselineLitresPerKm": zod.number().min(createEnvironmentalFactorSetResponseSetFactorsClassesEjeepBaselineLitresPerKmMin).max(createEnvironmentalFactorSetResponseSetFactorsClassesEjeepBaselineLitresPerKmMax).nullable()
+}).describe('Per-class factors. Null means not entered yet.'),
+  "ctrike": zod.object({
+  "kwhPerKm": zod.number().min(createEnvironmentalFactorSetResponseSetFactorsClassesCtrikeKwhPerKmMin).max(createEnvironmentalFactorSetResponseSetFactorsClassesCtrikeKwhPerKmMax).nullable(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
+  "baselineLitresPerKm": zod.number().min(createEnvironmentalFactorSetResponseSetFactorsClassesCtrikeBaselineLitresPerKmMin).max(createEnvironmentalFactorSetResponseSetFactorsClassesCtrikeBaselineLitresPerKmMax).nullable()
+}).describe('Per-class factors. Null means not entered yet.'),
+  "etrike": zod.object({
+  "kwhPerKm": zod.number().min(createEnvironmentalFactorSetResponseSetFactorsClassesEtrikeKwhPerKmMin).max(createEnvironmentalFactorSetResponseSetFactorsClassesEtrikeKwhPerKmMax).nullable(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
+  "baselineLitresPerKm": zod.number().min(createEnvironmentalFactorSetResponseSetFactorsClassesEtrikeBaselineLitresPerKmMin).max(createEnvironmentalFactorSetResponseSetFactorsClassesEtrikeBaselineLitresPerKmMax).nullable()
+}).describe('Per-class factors. Null means not entered yet.')
+}),
+  "fuelEmissionKgPerLitre": zod.object({
+  "gasoline": zod.number().min(createEnvironmentalFactorSetResponseSetFactorsFuelEmissionKgPerLitreGasolineMin).max(createEnvironmentalFactorSetResponseSetFactorsFuelEmissionKgPerLitreGasolineMax).nullable(),
+  "diesel": zod.number().min(createEnvironmentalFactorSetResponseSetFactorsFuelEmissionKgPerLitreDieselMin).max(createEnvironmentalFactorSetResponseSetFactorsFuelEmissionKgPerLitreDieselMax).nullable()
+}),
+  "gridEmissionKgPerKwh": zod.number().min(createEnvironmentalFactorSetResponseSetFactorsGridEmissionKgPerKwhMin).max(createEnvironmentalFactorSetResponseSetFactorsGridEmissionKgPerKwhMax).nullable()
+}),
+  "createdBy": zod.string().nullable().describe('Null only for the migration\'s seed set.'),
+  "createdByName": zod.string().nullable(),
+  "createdAt": zod.coerce.date()
+})
+})
+
+
+/**
+ * Km driven by completed trike trips (measured `travelled_km`), completed
+ * e-jeep runs and completed walk-ups, per service class, converted with the
+ * factor set in effect on each Manila day. All figures are estimates. An
+ * output is null when a factor it needs is missing (listed in
+ * `missingFactors`); missing factors are never treated as 0. CO2 avoided
+ * can be negative.
+ * @summary Estimated environmental impact for a period (admin only)
+ */
+export const GetEnvironmentalImpactSummaryQueryParams = zod.object({
+  "from": zod.date().describe('First Manila day, YYYY-MM-DD (inclusive).'),
+  "to": zod.date().describe('Last Manila day, YYYY-MM-DD (inclusive), not after today; at most 366 days after from.')
+})
+
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEjeepKwhPerKmMin = 0;
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEjeepKwhPerKmMax = 100;
+
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEjeepBaselineLitresPerKmMin = 0;
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEjeepBaselineLitresPerKmMax = 100;
+
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesCtrikeKwhPerKmMin = 0;
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesCtrikeKwhPerKmMax = 100;
+
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesCtrikeBaselineLitresPerKmMin = 0;
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesCtrikeBaselineLitresPerKmMax = 100;
+
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEtrikeKwhPerKmMin = 0;
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEtrikeKwhPerKmMax = 100;
+
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEtrikeBaselineLitresPerKmMin = 0;
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEtrikeBaselineLitresPerKmMax = 100;
+
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsFuelEmissionKgPerLitreGasolineMin = 0;
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsFuelEmissionKgPerLitreGasolineMax = 100;
+
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsFuelEmissionKgPerLitreDieselMin = 0;
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsFuelEmissionKgPerLitreDieselMax = 100;
+
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsGridEmissionKgPerKwhMin = 0;
+export const getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsGridEmissionKgPerKwhMax = 100;
+
+
+
+export const GetEnvironmentalImpactSummaryResponse = zod.object({
+  "from": zod.coerce.date(),
+  "to": zod.coerce.date(),
+  "estimated": zod.literal(true),
+  "label": zod.string().describe('Always \"Estimated — based on the factors listed\".'),
+  "byClass": zod.object({
+  "ejeep": zod.object({
+  "km": zod.number().describe('Measured km only.'),
+  "energyKwh": zod.number().nullable(),
+  "fuelAvoidedL": zod.number().nullable(),
+  "co2AvoidedKg": zod.number().nullable().describe('Can be negative when the grid factor is high.'),
+  "unmeasuredCount": zod.number().describe('Completed trips, runs and walk-ups with no measured distance; they add no km.')
+}).describe('Estimated figures, unrounded (round to 2 decimals for display only). An output is null\nwhen a factor it needs is missing.\n'),
+  "ctrike": zod.object({
+  "km": zod.number().describe('Measured km only.'),
+  "energyKwh": zod.number().nullable(),
+  "fuelAvoidedL": zod.number().nullable(),
+  "co2AvoidedKg": zod.number().nullable().describe('Can be negative when the grid factor is high.'),
+  "unmeasuredCount": zod.number().describe('Completed trips, runs and walk-ups with no measured distance; they add no km.')
+}).describe('Estimated figures, unrounded (round to 2 decimals for display only). An output is null\nwhen a factor it needs is missing.\n'),
+  "etrike": zod.object({
+  "km": zod.number().describe('Measured km only.'),
+  "energyKwh": zod.number().nullable(),
+  "fuelAvoidedL": zod.number().nullable(),
+  "co2AvoidedKg": zod.number().nullable().describe('Can be negative when the grid factor is high.'),
+  "unmeasuredCount": zod.number().describe('Completed trips, runs and walk-ups with no measured distance; they add no km.')
+}).describe('Estimated figures, unrounded (round to 2 decimals for display only). An output is null\nwhen a factor it needs is missing.\n')
+}),
+  "total": zod.object({
+  "km": zod.number().describe('Measured km only.'),
+  "energyKwh": zod.number().nullable(),
+  "fuelAvoidedL": zod.number().nullable(),
+  "co2AvoidedKg": zod.number().nullable().describe('Can be negative when the grid factor is high.'),
+  "unmeasuredCount": zod.number().describe('Completed trips, runs and walk-ups with no measured distance; they add no km.')
+}).describe('Estimated figures, unrounded (round to 2 decimals for display only). An output is null\nwhen a factor it needs is missing.\n'),
+  "missingFactors": zod.array(zod.string()).describe('Gaps that actually nulled a figure in this period (only classes with measured km),\ne.g. \"ejeep.kwhPerKm\", \"gridEmissionKgPerKwh\", \"fuelEmissionKgPerLitre.diesel\";\n\"factorSet\" when a measured day falls before the first set.\n'),
+  "factorGaps": zod.array(zod.string()).describe('Gaps in the factor sets that apply to the period, for all classes and independent of\nkm (the union of each `factorSets[].missing`, plus \"factorSet\" when part of the\nperiod falls before the first set). Empty means every estimate can be computed.\n'),
+  "noClassCount": zod.number().describe('Completed trike trips in the period with no service class (legacy rows); they are in no figure.'),
+  "factorSets": zod.array(zod.object({
+  "id": zod.number(),
+  "effectiveFrom": zod.coerce.date(),
+  "sourceNote": zod.string(),
+  "factors": zod.object({
+  "classes": zod.object({
+  "ejeep": zod.object({
+  "kwhPerKm": zod.number().min(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEjeepKwhPerKmMin).max(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEjeepKwhPerKmMax).nullable(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
+  "baselineLitresPerKm": zod.number().min(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEjeepBaselineLitresPerKmMin).max(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEjeepBaselineLitresPerKmMax).nullable()
+}).describe('Per-class factors. Null means not entered yet.'),
+  "ctrike": zod.object({
+  "kwhPerKm": zod.number().min(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesCtrikeKwhPerKmMin).max(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesCtrikeKwhPerKmMax).nullable(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
+  "baselineLitresPerKm": zod.number().min(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesCtrikeBaselineLitresPerKmMin).max(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesCtrikeBaselineLitresPerKmMax).nullable()
+}).describe('Per-class factors. Null means not entered yet.'),
+  "etrike": zod.object({
+  "kwhPerKm": zod.number().min(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEtrikeKwhPerKmMin).max(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEtrikeKwhPerKmMax).nullable(),
+  "baselineFuel": zod.enum(['gasoline', 'diesel']).nullable().describe('The fuel the vehicle this class replaces would burn.'),
+  "baselineLitresPerKm": zod.number().min(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEtrikeBaselineLitresPerKmMin).max(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsClassesEtrikeBaselineLitresPerKmMax).nullable()
+}).describe('Per-class factors. Null means not entered yet.')
+}),
+  "fuelEmissionKgPerLitre": zod.object({
+  "gasoline": zod.number().min(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsFuelEmissionKgPerLitreGasolineMin).max(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsFuelEmissionKgPerLitreGasolineMax).nullable(),
+  "diesel": zod.number().min(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsFuelEmissionKgPerLitreDieselMin).max(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsFuelEmissionKgPerLitreDieselMax).nullable()
+}),
+  "gridEmissionKgPerKwh": zod.number().min(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsGridEmissionKgPerKwhMin).max(getEnvironmentalImpactSummaryResponseFactorSetsItemFactorsGridEmissionKgPerKwhMax).nullable()
+}),
+  "appliedFrom": zod.coerce.date().describe('First day of the period this set covers.'),
+  "appliedTo": zod.coerce.date().describe('Last day of the period this set covers.'),
+  "createdAt": zod.coerce.date().describe('When the set was entered; a later date than effectiveFrom marks a correction of a past period.'),
+  "missing": zod.array(zod.string()).describe('Factors this set lacks, for all classes, independent of km.')
+})).describe('Every set in effect on some day of the period, oldest first.')
+})
+
+
+/**
+ * Part 9 reports. `trips` (Trips and ridership), `drivers` (Driver and
+ * vehicle performance), `ejeep-runs` (E-jeep runs and loops), `safety`
+ * (Incidents, feedback and tracker alerts) and `sustainability`
+ * (Sustainability, estimated). The file starts with a Summary sheet
+ * (period, "Generated <Manila time> by <admin>", notes and the KPIs),
+ * then one sheet per detail table. Each detail sheet holds at most
+ * 50,000 rows; the Summary always counts every row and says when a sheet
+ * was cut. Passengers appear only as the first 8 characters of their
+ * account id. Every download is written to the audit log
+ * (`report.downloaded`, metadata `{ report, from, to, format,
+ * municipality }`, municipality null for the province). Limited to 10
+ * downloads a minute per admin. `format=xlsx` is the full workbook;
+ * `format=pdf` is a printable A4 portrait summary (title, period, key
+ * figures and up to two top-10 tables, page numbers in the footer, no
+ * detail rows).
+ *
+ * Part 14: open to admins and superadmins (the whole province) and to a
+ * municipal admin, whose reports are filtered on the server to their own
+ * municipality; no parameter changes the scope. A municipal admin's
+ * report holds only the trips, walk-ups, runs, reservations, ratings,
+ * incidents and app feedback linked to drivers registered in their town,
+ * the tracker alerts of vehicles assigned to those drivers, and only
+ * their km in `sustainability`. It shows "Municipality: <name>" under the
+ * title, and the filename names the town:
+ * move-apayao-<report>_<town>_<from>_to_<to>.<format> (e.g. `santa-marcela`).
+ * @summary Download a report for a period as a file (provincial or municipal admin)
+ */
+export const DownloadAdminReportParams = zod.object({
+  "report": zod.enum(['trips', 'drivers', 'ejeep-runs', 'safety', 'sustainability'])
+})
+
+export const DownloadAdminReportQueryParams = zod.object({
+  "from": zod.date().describe('First Manila day, YYYY-MM-DD (inclusive).'),
+  "to": zod.date().describe('Last Manila day, YYYY-MM-DD (inclusive), not after today; at most 366 days after from.'),
+  "format": zod.enum(['xlsx', 'pdf'])
+})
+
+export const DownloadAdminReportResponse = zod.unknown()
+
+
+/**
  * @summary Get trip details
  */
 export const GetTripParams = zod.object({
@@ -902,6 +3105,14 @@ export const GetTripResponse = zod.object({
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().nullish(),
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -916,8 +3127,11 @@ export const GetTripResponse = zod.object({
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
   "cancelReasonCode": zod.string().nullish(),
-  "cancelDetails": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
   "matchedAt": zod.coerce.date().nullish(),
   "offerExpiresAt": zod.coerce.date().nullish(),
   "acceptedAt": zod.coerce.date().nullish(),
@@ -954,6 +3168,92 @@ export const GetTripResponse = zod.object({
 
 
 /**
+ * A trip receipt (ride record, not an official receipt) for the passenger
+ * who owns the trip (404 for anyone else, drivers and admins included),
+ * once the trip is completed (409 before). `format=json` (the default)
+ * returns the TripReceipt below. `format=pdf` returns the same receipt as
+ * an A6 PDF attachment named `move-receipt-<number>.pdf`; fetch it with
+ * the Authorization header (it is not a JSON response, so the generated
+ * hook is for JSON only). The PDF shows the passenger's name but no phone
+ * or email. PDFs are limited to 30 an hour per user (429, code
+ * `RECEIPT_RATE_LIMITED`, shared with the email endpoints) and each is
+ * audited as `receipt.generated`.
+ *
+ * Fares are paid in cash and the app does not record that the passenger
+ * paid, so the receipt says so in its footer. The fare lines are Base
+ * fare, Distance (peso rounding included), Extra passengers, Minimum fare
+ * top-up and Other (only when the trip's fare policy cannot explain the
+ * stored fare); lines that are zero are left out and the rest add up to
+ * `fare.total`. Pickup and drop-off are the address the passenger typed,
+ * else the terminal's name, else a point rounded to 2 decimals (trips of
+ * a deleted account have no address).
+ * @summary The passenger's receipt for a completed trip (Part 20)
+ */
+
+
+
+export const GetTripReceiptParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const getTripReceiptQueryFormatDefault = `json`;
+
+export const GetTripReceiptQueryParams = zod.object({
+  "format": zod.enum(['json', 'pdf']).default(getTripReceiptQueryFormatDefault)
+})
+
+export const GetTripReceiptResponse = zod.object({
+  "kind": zod.enum(['trip']),
+  "number": zod.string().describe('MA-T-<trip id padded to 6>'),
+  "passengerName": zod.string().nullable(),
+  "pickupAt": zod.coerce.date().nullable(),
+  "pickupAtManila": zod.string().nullable(),
+  "dropoffAt": zod.coerce.date().nullable(),
+  "dropoffAtManila": zod.string().nullable(),
+  "pickupLabel": zod.string().nullable(),
+  "dropoffLabel": zod.string().nullable(),
+  "distanceKm": zod.number().nullable().describe('Measured trip distance; null when it was not recorded (show a dash).'),
+  "passengers": zod.number(),
+  "driver": zod.object({
+  "name": zod.string().nullable().describe('First name and last initial, for example \"Juan C.\"'),
+  "plate": zod.string().nullable(),
+  "vehicleClass": zod.string().nullable().describe('For example \"E-Trike\" or \"C-Trike\"')
+}),
+  "fare": zod.object({
+  "lines": zod.array(zod.object({
+  "label": zod.enum(['Base fare', 'Distance', 'Extra passengers', 'Minimum fare top-up', 'Other']),
+  "amount": zod.number()
+}).describe('One line of a trip receipt\'s fare, in pesos. Zero lines are left out.')),
+  "total": zod.number().nullable().describe('Pesos; null when no fare was recorded.'),
+  "totalLabel": zod.string()
+}),
+  "footer": zod.string()
+}).describe('A trip receipt (ride record, not an official receipt). Times are given as ISO instants and as `YYYY-MM-DD HH:mm` Manila time. The fare lines add up to `fare.total`. No passenger phone or email.')
+
+
+/**
+ * Sends the receipt PDF as an attachment to the signed-in account's own
+ * email address; the address is never taken from the request (there is no
+ * body). Owner only, completed only. 503 `{ error: "Email is not
+ * available right now." }` when the server has no mail configured.
+ * Shares the 30 an hour receipt limit; audited as `receipt.emailed`. The
+ * response carries the address masked, for the app's confirmation toast.
+ * @summary Email the receipt PDF to the account's own address (Part 20)
+ */
+
+
+
+export const EmailTripReceiptParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const EmailTripReceiptResponse = zod.object({
+  "sent": zod.literal(true),
+  "maskedEmail": zod.string().describe('The address the receipt went to, masked, for example ju\*\*\*@gmail.com')
+})
+
+
+/**
  * @summary Create a short-lived ticket for the trip location stream
  */
 export const CreateTripTrackingTicketParams = zod.object({
@@ -967,6 +3267,218 @@ export const CreateTripTrackingTicketResponse = zod.object({
 
 
 /**
+ * Part 26. Ascending by id. `after` returns messages newer than the id
+ * (the client polls this every 15 s while the chat is open), `before`
+ * pages back ("Load earlier"), neither returns the latest page. A
+ * driver sees only the messages of their own assignment; a driver the
+ * trip was rematched away from gets 403. Admins use
+ * `GET /admin/trips/{id}/chat`.
+ * @summary Read a trip's chat (passenger or the assigned driver)
+ */
+export const ListTripMessagesParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const listTripMessagesQueryAfterMin = 0;
+
+
+export const listTripMessagesQueryLimitDefault = 50;
+export const listTripMessagesQueryLimitMax = 100;
+
+
+
+export const ListTripMessagesQueryParams = zod.object({
+  "after": zod.coerce.number().min(listTripMessagesQueryAfterMin).optional(),
+  "before": zod.coerce.number().min(1).optional(),
+  "limit": zod.coerce.number().min(1).max(listTripMessagesQueryLimitMax).default(listTripMessagesQueryLimitDefault)
+})
+
+export const ListTripMessagesResponse = zod.object({
+  "messages": zod.array(zod.object({
+  "id": zod.number().describe('Ordering key; also the SSE event id.'),
+  "tripId": zod.number(),
+  "driverId": zod.string().describe('The trip\'s driver when the message was sent. A change between messages is a rematch (\"New driver assigned\").'),
+  "senderRole": zod.enum(['passenger', 'driver']),
+  "mine": zod.boolean(),
+  "kind": zod.enum(['text', 'quick_reply', 'location', 'deleted']).describe('`deleted`: the sender\'s account was deleted; body and position are gone.'),
+  "body": zod.string().nullable(),
+  "quickReplyCode": zod.string().nullable(),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "clientMessageId": zod.string().nullable().describe('The sender\'s idempotency key; only on the caller\'s own messages.'),
+  "createdAt": zod.coerce.date()
+})),
+  "myLastReadId": zod.number(),
+  "otherLastReadId": zod.number().describe('The other participant\'s read cursor (\"Seen\").'),
+  "chatOpen": zod.boolean(),
+  "closesAt": zod.coerce.date().nullable().describe('For a completed trip, when sending stops (30 minutes after completion).'),
+  "closedReason": zod.enum(['not_started', 'cancelled', 'expired']).nullable()
+})
+
+
+/**
+ * Part 26. Allowed while the trip is accepted, arrived or in_progress,
+ * and for 30 minutes after completion; otherwise 409 `CHAT_CLOSED`.
+ * Idempotent by `clientMessageId`: a replay returns the original
+ * message with 200 (even once the chat closed). Text is normalized
+ * (NFC, control characters stripped, newline runs collapsed, trimmed)
+ * and must be 1–500 characters. A quick reply stores the rendered
+ * English text in `body`. `location` (the passenger's share_location)
+ * needs a position inside Apayao. Rate limits: 20 messages a minute
+ * per user per trip (`CHAT_RATE_LIMITED`, `retryAfter` seconds) and
+ * 300 per user per trip (`CHAT_TRIP_LIMIT`, `retryAfter: null`; each
+ * side has its own allowance).
+ * @summary Send a chat message
+ */
+export const SendTripMessageParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const SendTripMessageBody = zod.object({
+  "clientMessageId": zod.string().uuid().describe('Made when the user acts; kept by the outbox until the send succeeds.'),
+  "kind": zod.enum(['text', 'quick_reply', 'location']),
+  "body": zod.string().nullish().describe('Required for `text` (1–500 characters after normalization).'),
+  "quickReplyCode": zod.enum(['on_my_way', 'arrived', 'running_late', 'wait_at_road', 'cant_find_you', 'coming_out', 'at_pickup', 'wait_2_min', 'where_are_you']).describe('Driver: on_my_way, arrived, running_late, wait_at_road, cant_find_you.\nPassenger: coming_out, at_pickup, wait_2_min, where_are_you. (The\npassenger\'s share_location sends a `location` message instead.)\n').nullish(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})
+
+export const SendTripMessageResponse = zod.object({
+  "message": zod.object({
+  "id": zod.number().describe('Ordering key; also the SSE event id.'),
+  "tripId": zod.number(),
+  "driverId": zod.string().describe('The trip\'s driver when the message was sent. A change between messages is a rematch (\"New driver assigned\").'),
+  "senderRole": zod.enum(['passenger', 'driver']),
+  "mine": zod.boolean(),
+  "kind": zod.enum(['text', 'quick_reply', 'location', 'deleted']).describe('`deleted`: the sender\'s account was deleted; body and position are gone.'),
+  "body": zod.string().nullable(),
+  "quickReplyCode": zod.string().nullable(),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "clientMessageId": zod.string().nullable().describe('The sender\'s idempotency key; only on the caller\'s own messages.'),
+  "createdAt": zod.coerce.date()
+}),
+  "idempotentReplay": zod.boolean()
+})
+
+
+/**
+ * Monotonic: the stored cursor is the greater of the current and the
+ * new value. An id past the newest message the caller can see is
+ * clamped to it. Allowed after the chat closed.
+ * @summary Move the caller's read cursor forward
+ */
+export const MarkTripMessagesReadParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const markTripMessagesReadBodyLastReadIdMin = 0;
+
+
+
+export const MarkTripMessagesReadBody = zod.object({
+  "lastReadId": zod.number().min(markTripMessagesReadBodyLastReadIdMin)
+})
+
+export const MarkTripMessagesReadResponse = zod.object({
+  "lastReadId": zod.number()
+})
+
+
+/**
+ * Creates a `chat_report` incident (severity medium) linked to the
+ * trip and the message. One per reporter per message: a repeat returns
+ * the existing report with 200. While the report is open the trip's
+ * chat is kept past the 90-day retention.
+ * @summary Report a received chat message
+ */
+export const ReportTripMessageParams = zod.object({
+  "id": zod.coerce.number(),
+  "messageId": zod.coerce.number()
+})
+
+export const ReportTripMessageResponse = zod.object({
+  "report": zod.object({
+  "id": zod.number(),
+  "type": zod.enum(['chat_report']),
+  "severity": zod.string(),
+  "status": zod.string(),
+  "tripId": zod.number().nullable(),
+  "tripMessageId": zod.number().nullable(),
+  "createdAt": zod.coerce.date()
+}),
+  "idempotentReplay": zod.boolean()
+})
+
+
+/**
+ * For `GET /trips/{id}/chat/stream?ticket=<ticket>` (Server-Sent
+ * Events; EventSource can't send headers). The ticket is scoped to this
+ * trip and to chat: a tracking ticket can't open the chat. The stream
+ * subscribes first, then replays messages past `Last-Event-ID` (or
+ * `?after=<id>`); each `message` event's `id:` is the message id.
+ * On first open pass `?after=<newest id from GET /messages>`; without
+ * a cursor the stream starts after the newest message that existed
+ * when it opened.
+ * Events: `message` (a TripChatMessage), `read` ({ lastReadId }, the
+ * other side's cursor), `closed` ({ reason, closesAt }; reason is a
+ * TripChatClosedReason or `reassigned`; the chat became read-only and
+ * the stream ends), `ping` (every 25 s). After `closed` the client must
+ * call `EventSource.close()` (the server also sends a 24 h `retry`).
+ * A chat already closed when the stream opens answers 204, which stops
+ * EventSource. While a stream is open its user gets no chat pushes for
+ * the trip.
+ * @summary Create a short-lived ticket for the trip chat stream
+ */
+export const CreateTripChatTicketParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const CreateTripChatTicketResponse = zod.object({
+  "ticket": zod.string(),
+  "expiresIn": zod.number().describe('Ticket lifetime in seconds')
+})
+
+
+/**
+ * Every call writes an audit row `trip_chat.viewed` with the trip id
+ * (that a view happened, not the content). There is no way to send
+ * from here.
+ * @summary Read-only chat transcript for admins (audited)
+ */
+export const GetAdminTripChatParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const GetAdminTripChatResponse = zod.object({
+  "tripId": zod.number(),
+  "passengerId": zod.string(),
+  "driverId": zod.string().nullable(),
+  "status": zod.string(),
+  "messages": zod.array(zod.object({
+  "id": zod.number(),
+  "tripId": zod.number(),
+  "driverId": zod.string(),
+  "senderId": zod.string().nullable(),
+  "senderRole": zod.enum(['passenger', 'driver']),
+  "kind": zod.enum(['text', 'quick_reply', 'location', 'deleted']).describe('`deleted`: the sender\'s account was deleted; body and position are gone.'),
+  "body": zod.string().nullable(),
+  "quickReplyCode": zod.string().nullable(),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable(),
+  "createdAt": zod.coerce.date(),
+  "reportIncidentIds": zod.array(zod.number()).describe('chat_report incidents filed on this message.'),
+  "erasePending": zod.boolean().describe('The sender\'s account was deleted while the trip had an open\nincident. The content is kept as evidence (participants already\nsee the message as deleted) and is blanked when the trip\'s last\nopen incident is resolved, or by the daily retention run.\n')
+})),
+  "reads": zod.array(zod.object({
+  "userId": zod.string(),
+  "lastReadId": zod.number()
+}))
+})
+
+
+/**
+ * The driver must be on shift. A shift held for the pre-shift check (Part 15: today's latest check not passed) gets 409 `SHIFT_CHECK_REQUIRED` and the offer is left to expire.
  * @summary Driver accepts a trip
  */
 export const AcceptTripParams = zod.object({
@@ -986,6 +3498,14 @@ export const AcceptTripResponse = zod.object({
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().nullish(),
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -1000,8 +3520,11 @@ export const AcceptTripResponse = zod.object({
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
   "cancelReasonCode": zod.string().nullish(),
-  "cancelDetails": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
   "matchedAt": zod.coerce.date().nullish(),
   "offerExpiresAt": zod.coerce.date().nullish(),
   "acceptedAt": zod.coerce.date().nullish(),
@@ -1061,6 +3584,14 @@ export const DeclineTripResponse = zod.object({
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().nullish(),
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -1075,8 +3606,11 @@ export const DeclineTripResponse = zod.object({
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
   "cancelReasonCode": zod.string().nullish(),
-  "cancelDetails": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
   "matchedAt": zod.coerce.date().nullish(),
   "offerExpiresAt": zod.coerce.date().nullish(),
   "acceptedAt": zod.coerce.date().nullish(),
@@ -1132,6 +3666,14 @@ export const ArriveTripResponse = zod.object({
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().nullish(),
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -1146,8 +3688,11 @@ export const ArriveTripResponse = zod.object({
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
   "cancelReasonCode": zod.string().nullish(),
-  "cancelDetails": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
   "matchedAt": zod.coerce.date().nullish(),
   "offerExpiresAt": zod.coerce.date().nullish(),
   "acceptedAt": zod.coerce.date().nullish(),
@@ -1210,6 +3755,14 @@ export const StartTripResponse = zod.object({
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().nullish(),
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -1224,8 +3777,11 @@ export const StartTripResponse = zod.object({
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
   "cancelReasonCode": zod.string().nullish(),
-  "cancelDetails": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
   "matchedAt": zod.coerce.date().nullish(),
   "offerExpiresAt": zod.coerce.date().nullish(),
   "acceptedAt": zod.coerce.date().nullish(),
@@ -1281,6 +3837,14 @@ export const CompleteTripResponse = zod.object({
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().nullish(),
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -1295,8 +3859,11 @@ export const CompleteTripResponse = zod.object({
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
   "cancelReasonCode": zod.string().nullish(),
-  "cancelDetails": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
   "matchedAt": zod.coerce.date().nullish(),
   "offerExpiresAt": zod.coerce.date().nullish(),
   "acceptedAt": zod.coerce.date().nullish(),
@@ -1333,6 +3900,15 @@ export const CompleteTripResponse = zod.object({
 
 
 /**
+ * Actor-aware (Part 23). Passengers cancel from requested, matched,
+ * accepted or arrived with a `PassengerCancelReason` valid for the
+ * stage; drivers from accepted or arrived with a `DriverCancelReason`
+ * (`passenger_no_show` only after 5 minutes arrived, within 150 m of
+ * the pickup with a fresh position); admins from any live status with
+ * an `AdminCancelReason` and details. `other` (and every admin reason)
+ * needs details of 5–300 characters. A same-actor replay returns 200
+ * with `idempotentReplay`. Requests without `clientRequestId` (builds
+ * from before Part 23) may still send the old single reason list.
  * @summary Cancel a trip
  */
 export const CancelTripParams = zod.object({
@@ -1341,11 +3917,15 @@ export const CancelTripParams = zod.object({
 
 export const cancelTripBodyDetailsMax = 300;
 
+export const cancelTripBodyClientRequestIdMin = 8;
+export const cancelTripBodyClientRequestIdMax = 100;
+
 
 
 export const CancelTripBody = zod.object({
-  "reason": zod.enum(['changed_mind', 'wrong_pickup', 'driver_taking_too_long', 'cannot_contact_driver', 'safety_concern', 'driver_emergency', 'other']),
-  "details": zod.string().max(cancelTripBodyDetailsMax).optional()
+  "reason": zod.union([zod.enum(['changed_mind', 'wrong_pickup', 'found_other_ride', 'waited_too_long_for_match', 'driver_taking_too_long', 'driver_not_moving', 'cannot_contact_driver', 'driver_asked_to_cancel', 'safety_concern', 'other']).describe('Pre-accept (requested, matched) — changed_mind, wrong_pickup, found_other_ride, waited_too_long_for_match, other. After accept (accepted, arrived) — changed_mind, wrong_pickup, found_other_ride, driver_taking_too_long, driver_not_moving, cannot_contact_driver, driver_asked_to_cancel, safety_concern, other.'),zod.enum(['passenger_no_show', 'passenger_asked_to_cancel', 'cannot_reach_pickup', 'vehicle_problem', 'unsafe_passenger', 'wrong_pickup_location', 'driver_emergency', 'other']).describe('Accepted or arrived only. vehicle_problem and driver_emergency also take the driver offline; unsafe_passenger files a safety report.'),zod.enum(['admin_passenger_request', 'admin_driver_request', 'admin_safety', 'admin_duplicate_booking', 'admin_other'])]).describe('A reason from the caller\'s set for the trip\'s current stage.'),
+  "details": zod.string().max(cancelTripBodyDetailsMax).nullish().describe('Required (5–300 characters) for `other` and every admin reason. Never shown to the other party.'),
+  "clientRequestId": zod.string().min(cancelTripBodyClientRequestIdMin).max(cancelTripBodyClientRequestIdMax).optional().describe('Made when the user acts and kept until success (rule 6). Its presence marks a current build.')
 })
 
 export const CancelTripResponse = zod.object({
@@ -1361,6 +3941,14 @@ export const CancelTripResponse = zod.object({
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().nullish(),
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -1375,8 +3963,11 @@ export const CancelTripResponse = zod.object({
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
   "cancelReasonCode": zod.string().nullish(),
-  "cancelDetails": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
   "matchedAt": zod.coerce.date().nullish(),
   "offerExpiresAt": zod.coerce.date().nullish(),
   "acceptedAt": zod.coerce.date().nullish(),
@@ -1386,29 +3977,467 @@ export const CancelTripResponse = zod.object({
   "cancelledAt": zod.coerce.date().nullish(),
   "createdAt": zod.coerce.date()
 }),
-  "myRating": zod.object({
-  "rating": zod.number(),
-  "comment": zod.string().nullish(),
-  "tags": zod.array(zod.string()).optional()
-}).nullish().describe('The calling user\'s own rating for this trip, if already given.'),
-  "passenger": zod.object({
-  "id": zod.string().uuid(),
-  "fullName": zod.string().nullish(),
-  "phone": zod.string().nullish(),
-  "avatarUrl": zod.string().nullish()
-}).nullish(),
+  "idempotentReplay": zod.boolean().optional(),
+  "driverOffline": zod.boolean().optional().describe('The cancel (vehicle_problem or driver_emergency) ended the driver\'s shift.'),
+  "notice": zod.string().optional().describe('Toast copy for the caller, e.g. \"You\'re offline. Go online when you\'re ready.\"')
+})
+
+
+/**
+ * Part 21. Only the trip's passenger, and only while the trip is
+ * `accepted`, `arrived` or `in_progress` (otherwise 409
+ * `TRIP_NOT_SHAREABLE`). Each call returns a fresh link and revokes
+ * the previous one, so one link is live per trip. The link is
+ * `<PUBLIC_SITE_ORIGIN>/t/<token>` (43-character base64url token) and
+ * stops working 30 minutes after the trip is completed or cancelled,
+ * or at `expiresAt` (6 hours after creation), whichever is first.
+ * The raw token is returned only here; it can't be fetched again.
+ * Rate limited to 10 an hour per passenger (429 `SHARE_RATE_LIMITED`).
+ * 503 `SHARE_UNAVAILABLE` when the server has no PUBLIC_SITE_ORIGIN.
+ * @summary Create a live share link for the passenger's trike trip
+ */
+export const CreateTripShareLinkParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const CreateTripShareLinkResponse = zod.object({
+  "url": zod.string().describe('<PUBLIC_SITE_ORIGIN>\/t\/<token>'),
+  "expiresAt": zod.coerce.date().describe('The 6-hour cap; the link also ends 30 minutes after the trip ends.')
+})
+
+
+/**
+ * @summary Whether a share link is live for the passenger's trip
+ */
+export const GetTripShareStatusParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const GetTripShareStatusResponse = zod.object({
+  "active": zod.boolean(),
+  "expiresAt": zod.coerce.date().nullable()
+})
+
+
+/**
+ * Idempotent. Always answers `{ active: false, expiresAt: null }`.
+ * @summary Stop sharing (revoke the live link)
+ */
+export const RevokeTripShareLinkParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const RevokeTripShareLinkResponse = zod.object({
+  "active": zod.boolean(),
+  "expiresAt": zod.coerce.date().nullable()
+})
+
+
+/**
+ * Part 21. For the website's `/t/<token>` page. CORS allows only
+ * PUBLIC_SITE_ORIGIN (no credentials); responses are `no-store`.
+ * A malformed, unknown, revoked or expired token all answer the same
+ * 404 `{ "error": "This trip link has ended." }`. Rate limited per IP
+ * and token (120 a minute) and per IP (300 a minute). Poll every
+ * 10 s and stop when `ended` is true. `vehicle` is present only while
+ * the status is `on_the_way`, `arrived` or `on_trip`; `driver` only
+ * once a driver accepted. No phone, email, id, fare, rating or photo
+ * is ever returned. There is no ETA: trike trips don't compute one.
+ * @summary Public live view of a shared trip (no auth)
+ */
+export const GetPublicTripShareParams = zod.object({
+  "token": zod.coerce.string()
+})
+
+export const GetPublicTripShareResponse = zod.object({
+  "status": zod.enum(['finding_driver', 'on_the_way', 'arrived', 'on_trip', 'completed', 'cancelled']),
+  "statusText": zod.string().describe('Plain words: \"Finding a driver\", \"Driver on the way\", \"Driver has arrived\", \"On the trip\", \"Trip completed\", \"Trip cancelled\".\n'),
+  "ended": zod.boolean().describe('The trip is completed or cancelled; stop polling.'),
+  "passengerFirstName": zod.string().nullable(),
   "driver": zod.object({
+  "name": zod.string().nullable().describe('First name and last initial, e.g. \"Juan C.\"'),
+  "vehicleClass": zod.union([zod.literal('etrike'),zod.literal('ctrike'),zod.literal(null)]).nullable(),
+  "vehicleClassLabel": zod.string().nullable().describe('\"E-Trike\" or \"C-Trike\"'),
+  "plate": zod.string().nullable()
+}).nullable(),
+  "pickup": zod.object({
+  "label": zod.string().nullable(),
+  "lat": zod.number(),
+  "lon": zod.number()
+}),
+  "dropoff": zod.object({
+  "label": zod.string().nullable(),
+  "lat": zod.number(),
+  "lon": zod.number()
+}),
+  "vehicle": zod.object({
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "heading": zod.number().nullable().describe('Degrees from north, 0 to 359'),
+  "ageSeconds": zod.number().nullable().describe('Seconds since the position was taken (server clock). Null when the fix has no stored time: treat it like an old fix and show the \"Location may be delayed\" warning.\n')
+}).nullable(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * Part 13. Role `driver`, e-jeep class only (403 `WELLNESS_EJEEP_ONLY`),
+ * and the E-Jeep Driver app (`X-Move-App: trike-driver` gets 403
+ * `WRONG_SERVICE_APP`). `enabled` is the global switch: while it is
+ * false the app hides the "Driver wellness" row and `summaries` is
+ * empty. `consentVersion` is the version the consent note must show
+ * and send back. `no-store`.
+ * @summary The driver's own wellness status and last 24 h (E-Jeep Driver app)
+ */
+export const GetMyWellnessHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const GetMyWellnessResponse = zod.object({
+  "enabled": zod.boolean().describe('The global switch. False → hide the \"Driver wellness\" row.'),
+  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-15\").'),
+  "consent": zod.object({
+  "consented": zod.boolean().describe('An active (not withdrawn) consent exists.'),
+  "consentedAt": zod.coerce.date().nullable(),
+  "version": zod.string().nullable().describe('The version the driver agreed to (null without an active consent).'),
+  "current": zod.boolean().describe('Active and of the current version or later; false means show the note again.')
+}),
+  "linked": zod.boolean().describe('A watch is linked (an active device exists).'),
+  "linkedAt": zod.coerce.date().nullable(),
+  "pairingPending": zod.boolean().describe('A code was accepted and the watch has not collected its token yet.'),
+  "summaries": zod.array(zod.object({
+  "windowStart": zod.coerce.date(),
+  "windowEnd": zod.coerce.date(),
+  "avgBpm": zod.number(),
+  "minBpm": zod.number(),
+  "maxBpm": zod.number(),
+  "sampleCount": zod.number(),
+  "receivedAt": zod.coerce.date()
+}).describe('One watch summary. Times are ISO 8601 (server-corrected for watch clock skew).')).describe('The last 24 h, oldest first. Empty while the switch is off or without consent.')
+})
+
+
+/**
+ * Withdraws consent: ingest stops at once, the watch is revoked (its
+ * token answers 401), pending pairings are dropped and every summary is
+ * deleted, in one transaction. Idempotent. Allowed even while the
+ * switch is off, whatever the driver's class and from either driver app
+ * (`X-Move-App` is not checked), so a driver can always delete their own
+ * data. Audited `wellness.withdrawn`.
+ * @summary Turn off wellness sharing and delete my wellness data
+ */
+export const WithdrawWellnessResponse = zod.object({
+  "enabled": zod.boolean().describe('The global switch. False → hide the \"Driver wellness\" row.'),
+  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-15\").'),
+  "consent": zod.object({
+  "consented": zod.boolean().describe('An active (not withdrawn) consent exists.'),
+  "consentedAt": zod.coerce.date().nullable(),
+  "version": zod.string().nullable().describe('The version the driver agreed to (null without an active consent).'),
+  "current": zod.boolean().describe('Active and of the current version or later; false means show the note again.')
+}),
+  "linked": zod.boolean().describe('A watch is linked (an active device exists).'),
+  "linkedAt": zod.coerce.date().nullable(),
+  "pairingPending": zod.boolean().describe('A code was accepted and the watch has not collected its token yet.'),
+  "summaries": zod.array(zod.object({
+  "windowStart": zod.coerce.date(),
+  "windowEnd": zod.coerce.date(),
+  "avgBpm": zod.number(),
+  "minBpm": zod.number(),
+  "maxBpm": zod.number(),
+  "sampleCount": zod.number(),
+  "receivedAt": zod.coerce.date()
+}).describe('One watch summary. Times are ISO 8601 (server-corrected for watch clock skew).')).describe('The last 24 h, oldest first. Empty while the switch is off or without consent.')
+})
+
+
+/**
+ * `consentVersion` must equal the current version (`MyWellness.consentVersion`,
+ * today "2026-12-15"); otherwise 409 `WELLNESS_CONSENT_OUTDATED` with the
+ * current version. 409 `WELLNESS_DISABLED` while the switch is off.
+ * Idempotent; audited `wellness.consented` on a real change.
+ * @summary Turn on wellness sharing (explicit, versioned consent)
+ */
+export const GiveWellnessConsentHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const GiveWellnessConsentBody = zod.object({
+  "consentVersion": zod.string()
+})
+
+export const GiveWellnessConsentResponse = zod.object({
+  "enabled": zod.boolean().describe('The global switch. False → hide the \"Driver wellness\" row.'),
+  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-15\").'),
+  "consent": zod.object({
+  "consented": zod.boolean().describe('An active (not withdrawn) consent exists.'),
+  "consentedAt": zod.coerce.date().nullable(),
+  "version": zod.string().nullable().describe('The version the driver agreed to (null without an active consent).'),
+  "current": zod.boolean().describe('Active and of the current version or later; false means show the note again.')
+}),
+  "linked": zod.boolean().describe('A watch is linked (an active device exists).'),
+  "linkedAt": zod.coerce.date().nullable(),
+  "pairingPending": zod.boolean().describe('A code was accepted and the watch has not collected its token yet.'),
+  "summaries": zod.array(zod.object({
+  "windowStart": zod.coerce.date(),
+  "windowEnd": zod.coerce.date(),
+  "avgBpm": zod.number(),
+  "minBpm": zod.number(),
+  "maxBpm": zod.number(),
+  "sampleCount": zod.number(),
+  "receivedAt": zod.coerce.date()
+}).describe('One watch summary. Times are ISO 8601 (server-corrected for watch clock skew).')).describe('The last 24 h, oldest first. Empty while the switch is off or without consent.')
+})
+
+
+/**
+ * The driver types the 6-character code shown on the watch (letters and
+ * digits without 0/O/1/I/L; case, spaces and dashes are ignored). Needs
+ * current consent (409 `WELLNESS_CONSENT_REQUIRED`) and the switch on
+ * (409 `WELLNESS_DISABLED`). A malformed code is 400 and an unknown,
+ * expired or already-claimed code is 404, both `PAIRING_CODE_INVALID`.
+ * Repeating a code this driver already linked is 200. After 200 the
+ * status shows `pairingPending: true` until the watch collects its
+ * token (then `linked: true`). Rate limited to 10 tries per 15 min per
+ * driver (429 `WELLNESS_RATE_LIMITED`). Audited `wellness.watch_linked`.
+ * @summary Link the watch with the code it shows
+ */
+export const LinkWellnessWatchHeader = zod.object({
+  "X-Move-App": zod.enum(['ejeep-driver', 'trike-driver']).optional().describe('Identifies the driver app making the request. Absent or unrecognised values are ignored and no app check is applied.\n')
+})
+
+export const linkWellnessWatchBodyCodeMax = 32;
+
+
+
+export const LinkWellnessWatchBody = zod.object({
+  "code": zod.string().max(linkWellnessWatchBodyCodeMax).describe('The 6-character code shown on the watch.')
+})
+
+export const LinkWellnessWatchResponse = zod.object({
+  "enabled": zod.boolean().describe('The global switch. False → hide the \"Driver wellness\" row.'),
+  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-15\").'),
+  "consent": zod.object({
+  "consented": zod.boolean().describe('An active (not withdrawn) consent exists.'),
+  "consentedAt": zod.coerce.date().nullable(),
+  "version": zod.string().nullable().describe('The version the driver agreed to (null without an active consent).'),
+  "current": zod.boolean().describe('Active and of the current version or later; false means show the note again.')
+}),
+  "linked": zod.boolean().describe('A watch is linked (an active device exists).'),
+  "linkedAt": zod.coerce.date().nullable(),
+  "pairingPending": zod.boolean().describe('A code was accepted and the watch has not collected its token yet.'),
+  "summaries": zod.array(zod.object({
+  "windowStart": zod.coerce.date(),
+  "windowEnd": zod.coerce.date(),
+  "avgBpm": zod.number(),
+  "minBpm": zod.number(),
+  "maxBpm": zod.number(),
+  "sampleCount": zod.number(),
+  "receivedAt": zod.coerce.date()
+}).describe('One watch summary. Times are ISO 8601 (server-corrected for watch clock skew).')).describe('The last 24 h, oldest first. Empty while the switch is off or without consent.')
+})
+
+
+/**
+ * No auth. The watch shows `code` and polls `GET /wellness/pairings/{pairingId}`
+ * every `pollIntervalSeconds` with header `x-poll-secret: <pollSecret>`
+ * until `expiresAt` (10 minutes). Only hashes of the code and the poll
+ * secret are stored. 409 `WELLNESS_DISABLED` while the switch is off.
+ * Rate limited to 20 per 10 min per IP (429 `WELLNESS_RATE_LIMITED`).
+ * @summary (Watch) Start pairing and get a code to show
+ */
+export const createWellnessPairingResponseCodeRegExp = new RegExp('^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$');
+
+
+export const CreateWellnessPairingResponse = zod.object({
+  "pairingId": zod.string().uuid(),
+  "code": zod.string().regex(createWellnessPairingResponseCodeRegExp),
+  "pollSecret": zod.string().describe('43-character base64url secret; send it as `x-poll-secret`.'),
+  "expiresAt": zod.coerce.date(),
+  "pollIntervalSeconds": zod.number()
+})
+
+
+/**
+ * Header `x-poll-secret` is required. `status`:
+ * - `pending`: not linked yet; keep polling until `expiresAt`.
+ * - `linked`: `deviceToken` is returned **exactly once**. Store it and
+ *   send it as `Authorization: Device <deviceToken>`.
+ * - `linked_elsewhere_or_used`: the token was already issued (for
+ *   example the previous response was lost). Start a new pairing.
+ * - `expired`: start a new pairing.
+ * 404 for an unknown id or a wrong secret. Rate limited to 120 a minute
+ * per IP.
+ * @summary (Watch) Poll a pairing for its device token
+ */
+export const PollWellnessPairingParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const PollWellnessPairingHeader = zod.object({
+  "x-poll-secret": zod.string()
+})
+
+export const PollWellnessPairingResponse = zod.object({
+  "status": zod.enum(['pending', 'linked', 'expired', 'linked_elsewhere_or_used']),
+  "expiresAt": zod.coerce.date().optional().describe('With `pending`.'),
+  "deviceToken": zod.string().optional().describe('With `linked`, exactly once. `movewell_` + 43 base64url characters.')
+})
+
+
+/**
+ * `Authorization: Device <deviceToken>`. A missing, unknown or revoked
+ * token is 401 (the watch shows "Not linked" and pairs again). A
+ * malformed body is 400. Otherwise 201 `{ stored: true }`, or 202
+ * `{ stored: false, reason }` when the switch is off (`disabled`), there
+ * is no current consent (`no_consent`), the driver is not an e-jeep
+ * driver (`not_eligible`), is offline or the window ended before the
+ * shift started (`offline`), the values are not plausible
+ * (`implausible`: 30–220 bpm, min ≤ avg ≤ max, window ≤ 10 min, not in
+ * the future, sampleCount ≥ 1), or this window was already stored
+ * (`duplicate`). Send `sentAt` (the watch clock at send): a skew over
+ * 60 s is corrected before the checks. Rate limited to 20 a minute per
+ * token. Missed summaries are not backed up.
+ * @summary (Watch) Send one heart-rate summary
+ */
+export const SubmitWellnessSummaryHeader = zod.object({
+  "Authorization": zod.string().describe('Device <deviceToken>')
+})
+
+export const submitWellnessSummaryBodySampleCountMax = 10000;
+
+
+
+export const SubmitWellnessSummaryBody = zod.object({
+  "windowStart": zod.coerce.date(),
+  "windowEnd": zod.coerce.date(),
+  "avgBpm": zod.number(),
+  "minBpm": zod.number(),
+  "maxBpm": zod.number(),
+  "sampleCount": zod.number().max(submitWellnessSummaryBodySampleCountMax).describe('Readings in the window (at most 10 000; 0 is accepted but not stored, `implausible`).'),
+  "sentAt": zod.coerce.date().optional().describe('The watch clock when it sent this body (C5 skew correction). Optional.')
+})
+
+export const SubmitWellnessSummaryResponse = zod.object({
+  "stored": zod.boolean(),
+  "reason": zod.enum(['disabled', 'no_consent', 'not_eligible', 'offline', 'implausible', 'duplicate']).optional()
+})
+
+
+/**
+ * Superadmins, and admins granted wellness access (`users.can_view_wellness`). Everyone else gets 403 (a municipal admin always). Off by default.
+ * @summary The driver wellness on/off switch
+ */
+export const GetWellnessSettingResponse = zod.object({
+  "enabled": zod.boolean(),
+  "updatedAt": zod.coerce.date().nullable(),
+  "updatedBy": zod.string().uuid().nullable()
+})
+
+
+/**
+ * Superadmin only. Audited `settings.wellness_toggled` when the value changes. Off hides everything and ignores new summaries; consents and watch links are kept and the 30-day deletion keeps running.
+ * @summary Turn driver wellness monitoring on or off (superadmin)
+ */
+export const SetWellnessSettingBody = zod.object({
+  "enabled": zod.boolean()
+})
+
+export const SetWellnessSettingResponse = zod.object({
+  "enabled": zod.boolean(),
+  "updatedAt": zod.coerce.date().nullable(),
+  "updatedBy": zod.string().uuid().nullable()
+})
+
+
+/**
+ * Superadmin only. Works on admin and superadmin accounts only (409 `WELLNESS_ACCESS_ADMINS_ONLY` otherwise). Superadmins can always view, whatever the flag. Audited `user.wellness_access_changed`.
+ * @summary Grant or remove wellness access for an admin account (superadmin)
+ */
+export const SetUserWellnessAccessParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const SetUserWellnessAccessBody = zod.object({
+  "canViewWellness": zod.boolean()
+})
+
+export const SetUserWellnessAccessResponse = zod.object({
+  "user": zod.object({
   "id": zod.string().uuid(),
-  "fullName": zod.string().nullish(),
-  "phone": zod.string().nullish(),
-  "avatarUrl": zod.string().nullish(),
-  "vehicleType": zod.string(),
-  "vehicleColor": zod.string().nullish(),
-  "plateNumber": zod.string().nullish(),
-  "rating": zod.number(),
-  "totalTrips": zod.number()
-}).nullish(),
-  "idempotentReplay": zod.boolean().optional()
+  "role": zod.string(),
+  "canViewWellness": zod.boolean()
+})
+})
+
+
+/**
+ * Wellness access required (see `getWellnessSetting`). Every call is
+ * audited `wellness.viewed_list` (with the driver ids shown), so poll no
+ * more than once a minute. While the switch is off: `enabled: false`
+ * and no drivers (not audited). Grey a row when `minutesSinceLatest` is
+ * null or over `staleAfterMinutes`. Neutral numbers only. `no-store`.
+ * @summary Consented e-jeep drivers online now, with their wellness summaries
+ */
+export const ListWellnessDriversResponse = zod.object({
+  "enabled": zod.boolean(),
+  "generatedAt": zod.coerce.date(),
+  "staleAfterMinutes": zod.number().describe('Grey the \"<n> min ago\" cell when minutesSinceLatest is above this (15).'),
+  "drivers": zod.array(zod.object({
+  "driverId": zod.string().uuid(),
+  "name": zod.string().nullable(),
+  "shiftStartedAt": zod.coerce.date(),
+  "latest": zod.union([zod.object({
+  "windowStart": zod.coerce.date(),
+  "windowEnd": zod.coerce.date(),
+  "avgBpm": zod.number(),
+  "minBpm": zod.number(),
+  "maxBpm": zod.number(),
+  "sampleCount": zod.number(),
+  "receivedAt": zod.coerce.date()
+}).describe('One watch summary. Times are ISO 8601 (server-corrected for watch clock skew).'),zod.null()]),
+  "minutesSinceLatest": zod.number().nullable().describe('Minutes since the latest summary arrived (server time).'),
+  "shiftSummaries": zod.array(zod.object({
+  "windowStart": zod.coerce.date(),
+  "windowEnd": zod.coerce.date(),
+  "avgBpm": zod.number(),
+  "minBpm": zod.number(),
+  "maxBpm": zod.number(),
+  "sampleCount": zod.number(),
+  "receivedAt": zod.coerce.date()
+}).describe('One watch summary. Times are ISO 8601 (server-corrected for watch clock skew).')).describe('This shift\'s summaries, oldest first (for the small line chart).'),
+  "drivingTimes": zod.object({
+  "onShiftMinutes": zod.number().nullable().describe('Minutes since the driver went online.'),
+  "sinceLastBreakMinutes": zod.number().nullable().describe('Minutes since the last gap of 15 minutes or more with no run on route (back-to-back legs are continuous; 0 while in such a gap now).')
+})
+}))
+})
+
+
+/**
+ * Wellness access required. Audited `wellness.viewed_driver`. 404 when the driver is not a consented e-jeep driver. While the switch is off: `enabled: false`, `driver: null`, no summaries (not audited).
+ * @summary One driver's last 24 h of wellness summaries
+ */
+export const GetWellnessDriverHistoryParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const GetWellnessDriverHistoryResponse = zod.object({
+  "enabled": zod.boolean(),
+  "driver": zod.union([zod.object({
+  "driverId": zod.string().uuid(),
+  "name": zod.string().nullable(),
+  "onShift": zod.boolean(),
+  "shiftStartedAt": zod.coerce.date().nullable()
+}),zod.null()]),
+  "summaries": zod.array(zod.object({
+  "windowStart": zod.coerce.date(),
+  "windowEnd": zod.coerce.date(),
+  "avgBpm": zod.number(),
+  "minBpm": zod.number(),
+  "maxBpm": zod.number(),
+  "sampleCount": zod.number(),
+  "receivedAt": zod.coerce.date()
+}).describe('One watch summary. Times are ISO 8601 (server-corrected for watch clock skew).'))
 })
 
 
@@ -1448,6 +4477,65 @@ export const RateTripResponse = zod.object({
   "rating": zod.number().min(1).max(rateTripResponseRatingRatingMax),
   "comment": zod.string().nullish(),
   "tags": zod.array(zod.string()).optional(),
+  "createdAt": zod.coerce.date()
+})
+})
+
+
+/**
+ * @summary Oldest completed trip or e-jeep reservation the passenger still has to rate
+ */
+export const GetPendingRatingResponse = zod.object({
+  "item": zod.object({
+  "kind": zod.enum(['trip', 'reservation']),
+  "id": zod.number(),
+  "completedAt": zod.coerce.date(),
+  "title": zod.string(),
+  "driverName": zod.string().nullable(),
+  "vehiclePlate": zod.string().nullable()
+}).nullable()
+})
+
+
+/**
+ * @summary Rate a completed e-jeep reservation
+ */
+
+
+
+export const RateFixedLoopReservationParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const rateFixedLoopReservationBodyRatingMax = 5;
+
+export const rateFixedLoopReservationBodyCommentMax = 500;
+
+export const rateFixedLoopReservationBodyTagsItemMax = 50;
+
+export const rateFixedLoopReservationBodyTagsMax = 5;
+
+
+
+export const RateFixedLoopReservationBody = zod.object({
+  "rating": zod.number().min(1).max(rateFixedLoopReservationBodyRatingMax),
+  "comment": zod.string().max(rateFixedLoopReservationBodyCommentMax).optional(),
+  "tags": zod.array(zod.string().max(rateFixedLoopReservationBodyTagsItemMax)).max(rateFixedLoopReservationBodyTagsMax).optional()
+})
+
+export const rateFixedLoopReservationResponseRatingRatingMax = 5;
+
+
+
+export const RateFixedLoopReservationResponse = zod.object({
+  "rating": zod.object({
+  "id": zod.string().uuid(),
+  "reservationId": zod.number(),
+  "passengerId": zod.string().uuid(),
+  "driverId": zod.string().uuid().nullable(),
+  "rating": zod.number().min(1).max(rateFixedLoopReservationResponseRatingRatingMax),
+  "comment": zod.string().nullish(),
+  "tags": zod.array(zod.string()),
   "createdAt": zod.coerce.date()
 })
 })
@@ -1798,6 +4886,808 @@ export const ListWalletsResponse = zod.object({
 })
 
 
+export const GetFixedLoopServiceResponse = zod.object({
+  "service": zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "vehicleId": zod.number(),
+  "unitLabel": zod.string(),
+  "seatedCapacity": zod.number(),
+  "standingCapacity": zod.number(),
+  "bookingDays": zod.number(),
+  "outboundStops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "returnStops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "vehicleStatus": zod.enum(['scheduled', 'boarding', 'on_route', 'off_duty']),
+  "location": zod.object({
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "updatedAt": zod.coerce.date()
+}).nullable(),
+  "activeRun": zod.object({
+  "id": zod.number(),
+  "serviceDate": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "unitLabel": zod.string(),
+  "departureAt": zod.coerce.date(),
+  "arrivalAt": zod.coerce.date(),
+  "stops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
+  "currentStopIndex": zod.number(),
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
+}).nullable()
+}).nullable()
+})
+
+
+export const ListFixedLoopRunsQueryParams = zod.object({
+  "date": zod.date().optional()
+})
+
+export const ListFixedLoopRunsResponse = zod.object({
+  "runs": zod.array(zod.object({
+  "id": zod.number(),
+  "serviceDate": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "unitLabel": zod.string(),
+  "departureAt": zod.coerce.date(),
+  "arrivalAt": zod.coerce.date(),
+  "stops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
+  "currentStopIndex": zod.number(),
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
+}))
+})
+
+
+
+
+
+export const GetFixedLoopAvailabilityParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const getFixedLoopAvailabilityQueryPickupIndexMin = 0;
+
+
+
+
+export const GetFixedLoopAvailabilityQueryParams = zod.object({
+  "pickupIndex": zod.coerce.number().min(getFixedLoopAvailabilityQueryPickupIndexMin).optional(),
+  "dropoffIndex": zod.coerce.number().min(1).optional()
+})
+
+export const GetFixedLoopAvailabilityResponse = zod.object({
+  "run": zod.object({
+  "id": zod.number(),
+  "serviceDate": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "unitLabel": zod.string(),
+  "departureAt": zod.coerce.date(),
+  "arrivalAt": zod.coerce.date(),
+  "stops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
+  "currentStopIndex": zod.number(),
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
+}),
+  "pickupIndex": zod.number(),
+  "dropoffIndex": zod.number(),
+  "availableSeats": zod.array(zod.number()),
+  "availableStanding": zod.array(zod.number())
+})
+
+
+
+export const createFixedLoopReservationBodyPickupIndexMin = 0;
+
+
+export const createFixedLoopReservationBodySeatsItemMax = 19;
+
+export const createFixedLoopReservationBodySeatsMax = 19;
+
+export const createFixedLoopReservationBodyStandingItemMax = 10;
+
+export const createFixedLoopReservationBodyStandingMax = 10;
+
+export const createFixedLoopReservationBodyRequestIdMin = 10;
+export const createFixedLoopReservationBodyRequestIdMax = 100;
+
+
+
+export const CreateFixedLoopReservationBody = zod.object({
+  "runId": zod.number().min(1),
+  "pickupIndex": zod.number().min(createFixedLoopReservationBodyPickupIndexMin),
+  "dropoffIndex": zod.number().min(1),
+  "seats": zod.array(zod.number().min(1).max(createFixedLoopReservationBodySeatsItemMax)).max(createFixedLoopReservationBodySeatsMax).optional(),
+  "standing": zod.array(zod.number().min(1).max(createFixedLoopReservationBodyStandingItemMax)).max(createFixedLoopReservationBodyStandingMax).optional(),
+  "requestId": zod.string().min(createFixedLoopReservationBodyRequestIdMin).max(createFixedLoopReservationBodyRequestIdMax)
+}).describe('Select at least one seated or standing place. The same requestId replays the original reservation.')
+
+export const CreateFixedLoopReservationResponse = zod.object({
+  "reservation": zod.object({
+  "id": zod.number(),
+  "reference": zod.string(),
+  "run": zod.object({
+  "id": zod.number(),
+  "serviceDate": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "unitLabel": zod.string(),
+  "departureAt": zod.coerce.date(),
+  "arrivalAt": zod.coerce.date(),
+  "stops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
+  "currentStopIndex": zod.number(),
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
+}),
+  "pickupIndex": zod.number(),
+  "dropoffIndex": zod.number(),
+  "pickupName": zod.string(),
+  "dropoffName": zod.string(),
+  "seats": zod.array(zod.number()),
+  "standing": zod.array(zod.number()),
+  "status": zod.enum(['confirmed', 'boarded', 'completed', 'cancelled', 'no_show']),
+  "source": zod.enum(['app', 'walk_in']),
+  "createdAt": zod.coerce.date(),
+  "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
+  "passengerName": zod.string().nullish()
+})
+})
+
+
+export const listMyFixedLoopReservationsQueryLimitDefault = 20;
+export const listMyFixedLoopReservationsQueryLimitMax = 50;
+
+export const listMyFixedLoopReservationsQueryOffsetDefault = 0;
+export const listMyFixedLoopReservationsQueryOffsetMin = 0;
+
+
+
+export const ListMyFixedLoopReservationsQueryParams = zod.object({
+  "limit": zod.coerce.number().min(1).max(listMyFixedLoopReservationsQueryLimitMax).default(listMyFixedLoopReservationsQueryLimitDefault),
+  "offset": zod.coerce.number().min(listMyFixedLoopReservationsQueryOffsetMin).default(listMyFixedLoopReservationsQueryOffsetDefault)
+})
+
+export const ListMyFixedLoopReservationsResponse = zod.object({
+  "reservations": zod.array(zod.object({
+  "id": zod.number(),
+  "reference": zod.string(),
+  "run": zod.object({
+  "id": zod.number(),
+  "serviceDate": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "unitLabel": zod.string(),
+  "departureAt": zod.coerce.date(),
+  "arrivalAt": zod.coerce.date(),
+  "stops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
+  "currentStopIndex": zod.number(),
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
+}),
+  "pickupIndex": zod.number(),
+  "dropoffIndex": zod.number(),
+  "pickupName": zod.string(),
+  "dropoffName": zod.string(),
+  "seats": zod.array(zod.number()),
+  "standing": zod.array(zod.number()),
+  "status": zod.enum(['confirmed', 'boarded', 'completed', 'cancelled', 'no_show']),
+  "source": zod.enum(['app', 'walk_in']),
+  "createdAt": zod.coerce.date(),
+  "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
+  "passengerName": zod.string().nullish()
+})),
+  "limit": zod.number(),
+  "offset": zod.number()
+})
+
+
+
+
+
+export const GetFixedLoopReservationParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const GetFixedLoopReservationResponse = zod.object({
+  "reservation": zod.object({
+  "id": zod.number(),
+  "reference": zod.string(),
+  "run": zod.object({
+  "id": zod.number(),
+  "serviceDate": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "unitLabel": zod.string(),
+  "departureAt": zod.coerce.date(),
+  "arrivalAt": zod.coerce.date(),
+  "stops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
+  "currentStopIndex": zod.number(),
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
+}),
+  "pickupIndex": zod.number(),
+  "dropoffIndex": zod.number(),
+  "pickupName": zod.string(),
+  "dropoffName": zod.string(),
+  "seats": zod.array(zod.number()),
+  "standing": zod.array(zod.number()),
+  "status": zod.enum(['confirmed', 'boarded', 'completed', 'cancelled', 'no_show']),
+  "source": zod.enum(['app', 'walk_in']),
+  "createdAt": zod.coerce.date(),
+  "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
+  "passengerName": zod.string().nullish()
+})
+})
+
+
+/**
+ * A ride record for the reservation's owner (404 for anyone else), once
+ * the ride is completed (409 before). `format=json` (the default) returns
+ * the ReservationReceipt below. `format=pdf` returns the same receipt as
+ * an A6 PDF attachment named `move-receipt-<number>.pdf`; fetch it with
+ * the Authorization header (it is not a JSON response, so the generated
+ * hook is for JSON only). PDFs are limited to 30 an hour per user (429,
+ * code `RECEIPT_RATE_LIMITED`, shared with the email endpoints) and each is
+ * audited as `receipt.generated`. Not an official receipt.
+ * @summary The passenger's receipt for a completed e-jeep reservation (Part 20)
+ */
+
+
+
+export const GetFixedLoopReservationReceiptParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const getFixedLoopReservationReceiptQueryFormatDefault = `json`;
+
+export const GetFixedLoopReservationReceiptQueryParams = zod.object({
+  "format": zod.enum(['json', 'pdf']).default(getFixedLoopReservationReceiptQueryFormatDefault)
+})
+
+export const GetFixedLoopReservationReceiptResponse = zod.object({
+  "kind": zod.enum(['reservation']),
+  "number": zod.string().describe('MA-E-<reservation id padded to 6>'),
+  "passengerName": zod.string().nullable(),
+  "loopName": zod.string(),
+  "directionLabel": zod.string(),
+  "boardingStop": zod.string(),
+  "dropoffStop": zod.string(),
+  "runDate": zod.string().describe('Manila service date, YYYY-MM-DD'),
+  "departureAt": zod.coerce.date(),
+  "departureAtManila": zod.string(),
+  "arrivalAt": zod.coerce.date(),
+  "arrivalAtManila": zod.string(),
+  "driver": zod.object({
+  "name": zod.string().nullable().describe('First name and last initial'),
+  "unit": zod.string().nullable()
+}),
+  "fareNote": zod.string(),
+  "footer": zod.string()
+}).describe('An e-jeep reservation receipt (ride record, not an official receipt). E-jeep rides have no fare, so `fareNote` says so. No passenger phone or email.')
+
+
+/**
+ * Sends the receipt PDF as an attachment to the signed-in account's own
+ * email address; the address is never taken from the request (there is no
+ * body). Owner only, completed only. 503 `{ error: "Email is not
+ * available right now." }` when the server has no mail configured.
+ * Shares the 30 an hour receipt limit; audited as `receipt.emailed`.
+ * @summary Email the receipt PDF to the account's own address (Part 20)
+ */
+
+
+
+export const EmailFixedLoopReservationReceiptParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const EmailFixedLoopReservationReceiptResponse = zod.object({
+  "sent": zod.literal(true),
+  "maskedEmail": zod.string().describe('The address the receipt went to, masked, for example ju\*\*\*@gmail.com')
+})
+
+
+
+
+
+export const CancelFixedLoopReservationParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const cancelFixedLoopReservationBodyDetailsMax = 300;
+
+
+
+export const CancelFixedLoopReservationBody = zod.object({
+  "reason": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).optional(),
+  "details": zod.string().max(cancelFixedLoopReservationBodyDetailsMax).nullish()
+})
+
+export const CancelFixedLoopReservationResponse = zod.object({
+  "reservation": zod.object({
+  "id": zod.number(),
+  "reference": zod.string(),
+  "run": zod.object({
+  "id": zod.number(),
+  "serviceDate": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "unitLabel": zod.string(),
+  "departureAt": zod.coerce.date(),
+  "arrivalAt": zod.coerce.date(),
+  "stops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
+  "currentStopIndex": zod.number(),
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
+}),
+  "pickupIndex": zod.number(),
+  "dropoffIndex": zod.number(),
+  "pickupName": zod.string(),
+  "dropoffName": zod.string(),
+  "seats": zod.array(zod.number()),
+  "standing": zod.array(zod.number()),
+  "status": zod.enum(['confirmed', 'boarded', 'completed', 'cancelled', 'no_show']),
+  "source": zod.enum(['app', 'walk_in']),
+  "createdAt": zod.coerce.date(),
+  "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
+  "passengerName": zod.string().nullish()
+})
+})
+
+
+/**
+ * @summary Fixed-loop runs for any service date, read-only (admin only)
+ */
+export const ListAdminFixedLoopRunsQueryParams = zod.object({
+  "date": zod.date()
+})
+
+export const ListAdminFixedLoopRunsResponse = zod.object({
+  "runs": zod.array(zod.object({
+  "id": zod.number(),
+  "serviceDate": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "unitLabel": zod.string(),
+  "departureAt": zod.coerce.date(),
+  "arrivalAt": zod.coerce.date(),
+  "stops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
+  "currentStopIndex": zod.number(),
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
+}))
+})
+
+
+export const ListFixedLoopOperatorRunsQueryParams = zod.object({
+  "date": zod.date().optional()
+})
+
+export const ListFixedLoopOperatorRunsResponse = zod.object({
+  "service": zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "unitLabel": zod.string(),
+  "enabled": zod.boolean()
+}).nullable(),
+  "runs": zod.array(zod.object({
+  "id": zod.number(),
+  "serviceDate": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "unitLabel": zod.string(),
+  "departureAt": zod.coerce.date(),
+  "arrivalAt": zod.coerce.date(),
+  "stops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
+  "currentStopIndex": zod.number(),
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
+}))
+})
+
+
+
+
+
+export const GetFixedLoopManifestParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const GetFixedLoopManifestResponse = zod.object({
+  "run": zod.object({
+  "id": zod.number(),
+  "serviceDate": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "unitLabel": zod.string(),
+  "departureAt": zod.coerce.date(),
+  "arrivalAt": zod.coerce.date(),
+  "stops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
+  "currentStopIndex": zod.number(),
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
+}),
+  "reservations": zod.array(zod.object({
+  "id": zod.number(),
+  "reference": zod.string(),
+  "run": zod.object({
+  "id": zod.number(),
+  "serviceDate": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "unitLabel": zod.string(),
+  "departureAt": zod.coerce.date(),
+  "arrivalAt": zod.coerce.date(),
+  "stops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
+  "currentStopIndex": zod.number(),
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
+}),
+  "pickupIndex": zod.number(),
+  "dropoffIndex": zod.number(),
+  "pickupName": zod.string(),
+  "dropoffName": zod.string(),
+  "seats": zod.array(zod.number()),
+  "standing": zod.array(zod.number()),
+  "status": zod.enum(['confirmed', 'boarded', 'completed', 'cancelled', 'no_show']),
+  "source": zod.enum(['app', 'walk_in']),
+  "createdAt": zod.coerce.date(),
+  "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
+  "passengerName": zod.string().nullish()
+}))
+})
+
+
+
+
+
+export const RecordFixedLoopWalkInParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+
+export const recordFixedLoopWalkInBodySeatsItemMax = 19;
+
+export const recordFixedLoopWalkInBodySeatsMax = 19;
+
+export const recordFixedLoopWalkInBodyStandingItemMax = 10;
+
+export const recordFixedLoopWalkInBodyStandingMax = 10;
+
+export const recordFixedLoopWalkInBodyRequestIdMin = 10;
+export const recordFixedLoopWalkInBodyRequestIdMax = 100;
+
+
+
+export const RecordFixedLoopWalkInBody = zod.object({
+  "dropoffIndex": zod.number().min(1),
+  "seats": zod.array(zod.number().min(1).max(recordFixedLoopWalkInBodySeatsItemMax)).max(recordFixedLoopWalkInBodySeatsMax).optional(),
+  "standing": zod.array(zod.number().min(1).max(recordFixedLoopWalkInBodyStandingItemMax)).max(recordFixedLoopWalkInBodyStandingMax).optional(),
+  "requestId": zod.string().min(recordFixedLoopWalkInBodyRequestIdMin).max(recordFixedLoopWalkInBodyRequestIdMax)
+})
+
+export const RecordFixedLoopWalkInResponse = zod.object({
+  "reservation": zod.object({
+  "id": zod.number(),
+  "reference": zod.string(),
+  "run": zod.object({
+  "id": zod.number(),
+  "serviceDate": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "unitLabel": zod.string(),
+  "departureAt": zod.coerce.date(),
+  "arrivalAt": zod.coerce.date(),
+  "stops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
+  "currentStopIndex": zod.number(),
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
+}),
+  "pickupIndex": zod.number(),
+  "dropoffIndex": zod.number(),
+  "pickupName": zod.string(),
+  "dropoffName": zod.string(),
+  "seats": zod.array(zod.number()),
+  "standing": zod.array(zod.number()),
+  "status": zod.enum(['confirmed', 'boarded', 'completed', 'cancelled', 'no_show']),
+  "source": zod.enum(['app', 'walk_in']),
+  "createdAt": zod.coerce.date(),
+  "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
+  "passengerName": zod.string().nullish()
+})
+})
+
+
+
+
+
+export const CheckInFixedLoopReservationParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const CheckInFixedLoopReservationBody = zod.object({
+  "action": zod.enum(['board', 'no_show'])
+})
+
+export const CheckInFixedLoopReservationResponse = zod.object({
+  "reservation": zod.object({
+  "id": zod.number(),
+  "reference": zod.string(),
+  "run": zod.object({
+  "id": zod.number(),
+  "serviceDate": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "unitLabel": zod.string(),
+  "departureAt": zod.coerce.date(),
+  "arrivalAt": zod.coerce.date(),
+  "stops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
+  "currentStopIndex": zod.number(),
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
+}),
+  "pickupIndex": zod.number(),
+  "dropoffIndex": zod.number(),
+  "pickupName": zod.string(),
+  "dropoffName": zod.string(),
+  "seats": zod.array(zod.number()),
+  "standing": zod.array(zod.number()),
+  "status": zod.enum(['confirmed', 'boarded', 'completed', 'cancelled', 'no_show']),
+  "source": zod.enum(['app', 'walk_in']),
+  "createdAt": zod.coerce.date(),
+  "cancelReasonCode": zod.enum(['changed_mind', 'schedule_changed', 'found_other_ride', 'other']).nullish().describe('The passenger\'s optional reason when they cancelled in the app.'),
+  "passengerName": zod.string().nullish()
+})
+})
+
+
+
+
+
+export const ControlFixedLoopRunParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const controlFixedLoopRunBodyExpectedStopIndexMin = 0;
+
+
+
+export const ControlFixedLoopRunBody = zod.object({
+  "action": zod.enum(['boarding', 'start', 'next_stop', 'cancel']),
+  "confirmAlighted": zod.boolean().optional().describe('Required to cancel a run with onboard passengers; operator confirms they have all alighted.'),
+  "expectedStopIndex": zod.number().min(controlFixedLoopRunBodyExpectedStopIndexMin).optional().describe('Required for next_stop to prevent duplicate advances.')
+})
+
+export const ControlFixedLoopRunResponse = zod.object({
+  "run": zod.object({
+  "id": zod.number(),
+  "serviceDate": zod.coerce.date(),
+  "direction": zod.enum(['to_asc', 'to_pudtol']),
+  "unitLabel": zod.string(),
+  "departureAt": zod.coerce.date(),
+  "arrivalAt": zod.coerce.date(),
+  "stops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "status": zod.enum(['scheduled', 'boarding', 'on_route', 'completed', 'cancelled']),
+  "currentStopIndex": zod.number(),
+  "bookingOpen": zod.boolean(),
+  "distanceKm": zod.number().nullish(),
+  "distanceSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('How the run\'s distanceKm was measured: road-matched by OSRM (osrm_match \/ osrm_partial) or straight lines between GPS points (gps \/ gps_partial); no_gps when too few points.\n')
+})
+})
+
+
+/**
+ * @summary Send app feedback
+ */
+export const createFeedbackBodyMessageMin = 10;
+export const createFeedbackBodyMessageMax = 2000;
+
+export const createFeedbackBodyAppVersionMax = 40;
+
+
+
+export const CreateFeedbackBody = zod.object({
+  "category": zod.enum(['bug', 'suggestion', 'other']),
+  "message": zod.string().min(createFeedbackBodyMessageMin).max(createFeedbackBodyMessageMax),
+  "appVersion": zod.string().min(1).max(createFeedbackBodyAppVersionMax).optional(),
+  "platform": zod.enum(['android', 'ios', 'web']).optional()
+})
+
+export const createFeedbackResponseFeedbackMessageMin = 10;
+export const createFeedbackResponseFeedbackMessageMax = 2000;
+
+
+
+export const CreateFeedbackResponse = zod.object({
+  "feedback": zod.object({
+  "id": zod.number(),
+  "reporterId": zod.string().uuid(),
+  "reporterName": zod.string().nullish(),
+  "reporterEmail": zod.string().nullish(),
+  "category": zod.enum(['bug', 'suggestion', 'other']),
+  "message": zod.string().min(createFeedbackResponseFeedbackMessageMin).max(createFeedbackResponseFeedbackMessageMax),
+  "appVersion": zod.string().nullish(),
+  "platform": zod.string().nullish(),
+  "status": zod.enum(['open', 'reviewing', 'resolved']),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+})
+
+
+/**
+ * @summary Review app feedback (admin only)
+ */
+export const listFeedbackQueryLimitDefault = 50;
+export const listFeedbackQueryLimitMax = 100;
+
+export const listFeedbackQueryOffsetDefault = 0;
+export const listFeedbackQueryOffsetMin = 0;
+
+
+
+export const ListFeedbackQueryParams = zod.object({
+  "status": zod.enum(['open', 'reviewing', 'resolved']).optional(),
+  "limit": zod.coerce.number().min(1).max(listFeedbackQueryLimitMax).default(listFeedbackQueryLimitDefault),
+  "offset": zod.coerce.number().min(listFeedbackQueryOffsetMin).default(listFeedbackQueryOffsetDefault)
+})
+
+export const listFeedbackResponseFeedbackItemMessageMin = 10;
+export const listFeedbackResponseFeedbackItemMessageMax = 2000;
+
+
+
+export const ListFeedbackResponse = zod.object({
+  "feedback": zod.array(zod.object({
+  "id": zod.number(),
+  "reporterId": zod.string().uuid(),
+  "reporterName": zod.string().nullish(),
+  "reporterEmail": zod.string().nullish(),
+  "category": zod.enum(['bug', 'suggestion', 'other']),
+  "message": zod.string().min(listFeedbackResponseFeedbackItemMessageMin).max(listFeedbackResponseFeedbackItemMessageMax),
+  "appVersion": zod.string().nullish(),
+  "platform": zod.string().nullish(),
+  "status": zod.enum(['open', 'reviewing', 'resolved']),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})),
+  "limit": zod.number(),
+  "offset": zod.number()
+})
+
+
+/**
+ * @summary Update feedback status (admin only)
+ */
+
+
+
+export const UpdateFeedbackParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const UpdateFeedbackBody = zod.object({
+  "status": zod.enum(['open', 'reviewing', 'resolved'])
+})
+
+export const updateFeedbackResponseFeedbackMessageMin = 10;
+export const updateFeedbackResponseFeedbackMessageMax = 2000;
+
+
+
+export const UpdateFeedbackResponse = zod.object({
+  "feedback": zod.object({
+  "id": zod.number(),
+  "reporterId": zod.string().uuid(),
+  "reporterName": zod.string().nullish(),
+  "reporterEmail": zod.string().nullish(),
+  "category": zod.enum(['bug', 'suggestion', 'other']),
+  "message": zod.string().min(updateFeedbackResponseFeedbackMessageMin).max(updateFeedbackResponseFeedbackMessageMax),
+  "appVersion": zod.string().nullish(),
+  "platform": zod.string().nullish(),
+  "status": zod.enum(['open', 'reviewing', 'resolved']),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+})
+
+
 /**
  * @summary Submit an incident report
  */
@@ -1816,9 +5706,15 @@ export const CreateIncidentResponse = zod.object({
   "id": zod.number(),
   "reporterId": zod.string().uuid(),
   "tripId": zod.number().nullish(),
-  "type": zod.enum(['accident', 'flood', 'fleet_issue']),
-  "lat": zod.number(),
-  "lon": zod.number(),
+  "type": zod.enum(['accident', 'flood', 'fleet_issue', 'safety_report', 'chat_report', 'sos']).describe('safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23). sos is a driver SOS (Part 17), raised only through POST \/drivers\/me\/sos. chat_report is a reported chat message (Part 26).'),
+  "lat": zod.number().nullable().describe('Null only for an SOS raised with no known position. For an SOS, the latest position.'),
+  "lon": zod.number().nullable(),
+  "fixedLoopRunId": zod.number().nullish().describe('SOS only — the e-jeep run the driver was on.'),
+  "vehiclePlate": zod.string().nullish(),
+  "lastLocationAt": zod.coerce.date().nullish().describe('SOS only — capture time of lat\/lon.'),
+  "acknowledgedBy": zod.string().uuid().nullish(),
+  "acknowledgedAt": zod.coerce.date().nullish(),
+  "cancelledByReporter": zod.boolean().optional().describe('SOS only — the driver cancelled it (\"I\'m safe\").'),
   "severity": zod.enum(['low', 'medium', 'high', 'critical']),
   "description": zod.string().nullish(),
   "photoUrl": zod.string().nullish(),
@@ -1831,12 +5727,14 @@ export const CreateIncidentResponse = zod.object({
 
 
 /**
+ * Provincial admins: every report. A municipal admin: only `sos` rows whose driver is registered in their own municipality (the SOS routes' rule); any `type` other than `sos` gives an empty list, never that type, and their own reports are not included. Everyone else: their own reports.
  * @summary List incidents
  */
 export const listIncidentsQueryLimitDefault = 50;
 export const listIncidentsQueryOffsetDefault = 0;
 
 export const ListIncidentsQueryParams = zod.object({
+  "type": zod.enum(['accident', 'flood', 'fleet_issue', 'safety_report', 'chat_report', 'sos']).optional().describe('Only incidents of this type (Part 17 adds `sos`). An unknown type is 400.'),
   "limit": zod.coerce.number().default(listIncidentsQueryLimitDefault),
   "offset": zod.coerce.number().default(listIncidentsQueryOffsetDefault)
 })
@@ -1846,9 +5744,15 @@ export const ListIncidentsResponse = zod.object({
   "id": zod.number(),
   "reporterId": zod.string().uuid(),
   "tripId": zod.number().nullish(),
-  "type": zod.enum(['accident', 'flood', 'fleet_issue']),
-  "lat": zod.number(),
-  "lon": zod.number(),
+  "type": zod.enum(['accident', 'flood', 'fleet_issue', 'safety_report', 'chat_report', 'sos']).describe('safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23). sos is a driver SOS (Part 17), raised only through POST \/drivers\/me\/sos. chat_report is a reported chat message (Part 26).'),
+  "lat": zod.number().nullable().describe('Null only for an SOS raised with no known position. For an SOS, the latest position.'),
+  "lon": zod.number().nullable(),
+  "fixedLoopRunId": zod.number().nullish().describe('SOS only — the e-jeep run the driver was on.'),
+  "vehiclePlate": zod.string().nullish(),
+  "lastLocationAt": zod.coerce.date().nullish().describe('SOS only — capture time of lat\/lon.'),
+  "acknowledgedBy": zod.string().uuid().nullish(),
+  "acknowledgedAt": zod.coerce.date().nullish(),
+  "cancelledByReporter": zod.boolean().optional().describe('SOS only — the driver cancelled it (\"I\'m safe\").'),
   "severity": zod.enum(['low', 'medium', 'high', 'critical']),
   "description": zod.string().nullish(),
   "photoUrl": zod.string().nullish(),
@@ -1863,6 +5767,7 @@ export const ListIncidentsResponse = zod.object({
 
 
 /**
+ * A municipal admin gets an `sos` in their own municipality; anything else (another town, a driver with no town, any other type) is 404, never 403.
  * @summary Get incident details
  */
 export const GetIncidentParams = zod.object({
@@ -1874,9 +5779,15 @@ export const GetIncidentResponse = zod.object({
   "id": zod.number(),
   "reporterId": zod.string().uuid(),
   "tripId": zod.number().nullish(),
-  "type": zod.enum(['accident', 'flood', 'fleet_issue']),
-  "lat": zod.number(),
-  "lon": zod.number(),
+  "type": zod.enum(['accident', 'flood', 'fleet_issue', 'safety_report', 'chat_report', 'sos']).describe('safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23). sos is a driver SOS (Part 17), raised only through POST \/drivers\/me\/sos. chat_report is a reported chat message (Part 26).'),
+  "lat": zod.number().nullable().describe('Null only for an SOS raised with no known position. For an SOS, the latest position.'),
+  "lon": zod.number().nullable(),
+  "fixedLoopRunId": zod.number().nullish().describe('SOS only — the e-jeep run the driver was on.'),
+  "vehiclePlate": zod.string().nullish(),
+  "lastLocationAt": zod.coerce.date().nullish().describe('SOS only — capture time of lat\/lon.'),
+  "acknowledgedBy": zod.string().uuid().nullish(),
+  "acknowledgedAt": zod.coerce.date().nullish(),
+  "cancelledByReporter": zod.boolean().optional().describe('SOS only — the driver cancelled it (\"I\'m safe\").'),
   "severity": zod.enum(['low', 'medium', 'high', 'critical']),
   "description": zod.string().nullish(),
   "photoUrl": zod.string().nullish(),
@@ -1889,6 +5800,7 @@ export const GetIncidentResponse = zod.object({
 
 
 /**
+ * For an `sos` (Part 17) the status only moves forward: `reviewing` acknowledges an open SOS (audited `sos.acknowledged`), `resolved` resolves an open or reviewing one (audited `sos.resolved`). A resolved SOS never reopens: 409 SOS_CLOSED. `reviewing` on an SOS another admin acknowledged: 409 SOS_ALREADY_ACKNOWLEDGED. Provincial admins only.
  * @summary Update incident status (admin only)
  */
 export const UpdateIncidentParams = zod.object({
@@ -1904,9 +5816,15 @@ export const UpdateIncidentResponse = zod.object({
   "id": zod.number(),
   "reporterId": zod.string().uuid(),
   "tripId": zod.number().nullish(),
-  "type": zod.enum(['accident', 'flood', 'fleet_issue']),
-  "lat": zod.number(),
-  "lon": zod.number(),
+  "type": zod.enum(['accident', 'flood', 'fleet_issue', 'safety_report', 'chat_report', 'sos']).describe('safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23). sos is a driver SOS (Part 17), raised only through POST \/drivers\/me\/sos. chat_report is a reported chat message (Part 26).'),
+  "lat": zod.number().nullable().describe('Null only for an SOS raised with no known position. For an SOS, the latest position.'),
+  "lon": zod.number().nullable(),
+  "fixedLoopRunId": zod.number().nullish().describe('SOS only — the e-jeep run the driver was on.'),
+  "vehiclePlate": zod.string().nullish(),
+  "lastLocationAt": zod.coerce.date().nullish().describe('SOS only — capture time of lat\/lon.'),
+  "acknowledgedBy": zod.string().uuid().nullish(),
+  "acknowledgedAt": zod.coerce.date().nullish(),
+  "cancelledByReporter": zod.boolean().optional().describe('SOS only — the driver cancelled it (\"I\'m safe\").'),
   "severity": zod.enum(['low', 'medium', 'high', 'critical']),
   "description": zod.string().nullish(),
   "photoUrl": zod.string().nullish(),
@@ -1936,6 +5854,18 @@ export const GetDailyAnalyticsResponse = zod.object({
   "totalPassengers": zod.number().describe('Sum of passenger headcount on completed trips (group bookings count all seats).'),
   "totalFareCollected": zod.number(),
   "avgTripDurationMinutes": zod.number()
+})),
+  "dailyDistance": zod.array(zod.object({
+  "date": zod.string(),
+  "ejeepKm": zod.number(),
+  "ejeepRuns": zod.number(),
+  "ejeepPartialRuns": zod.number(),
+  "ejeepNoGpsRuns": zod.number(),
+  "etrikeKm": zod.number(),
+  "ctrikeKm": zod.number(),
+  "ejeepUnmeasuredRuns": zod.number(),
+  "trikeKmEstimatedTrips": zod.number(),
+  "trikeKmPartialTrips": zod.number()
 })),
   "startDate": zod.string(),
   "endDate": zod.string()
@@ -1979,7 +5909,9 @@ export const GetAllTripsQueryParams = zod.object({
   "offset": zod.coerce.number().default(getAllTripsQueryOffsetDefault),
   "status": zod.coerce.string().optional(),
   "driverId": zod.coerce.string().optional(),
-  "passengerId": zod.coerce.string().optional()
+  "passengerId": zod.coerce.string().optional(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).optional().describe('Only trips cancelled by this side (Part 23).'),
+  "cancelReasonCode": zod.coerce.string().optional().describe('Only trips cancelled with this reason code.')
 })
 
 export const GetAllTripsResponse = zod.object({
@@ -1995,6 +5927,14 @@ export const GetAllTripsResponse = zod.object({
   "dropoffLon": zod.number(),
   "dropoffAddress": zod.string().nullish(),
   "passengerCount": zod.number().optional().describe('Seats requested for this booking (group booking).'),
+  "requestedClass": zod.enum(['any', 'etrike', 'ctrike']).optional().describe('Trike class the passenger asked for. Never changes after the booking is created.'),
+  "vehicleClass": zod.enum(['ejeep', 'ctrike', 'etrike']).nullish().describe('Service class of the currently assigned driver, if any.'),
+  "terminalId": zod.number().nullish().describe('Set when the pickup lies inside an open trike terminal\'s radius (terminal mode). Offers go to that terminal\'s queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s).\n'),
+  "travelledKm": zod.number().nullish().describe('Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`).\n'),
+  "travelledKmSource": zod.enum(['gps', 'gps_partial', 'no_gps', 'osrm_match', 'osrm_partial']).nullish().describe('osrm_match \/ osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps \/ gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.\n'),
+  "travelledPolyline": zod.string().nullish().describe('The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_\*. Cleared on account deletion.\n'),
+  "pickupAccuracyM": zod.number().nullish().describe('Accuracy in metres of the passenger\'s location fix when booking, if the app sent it.'),
+  "pickupSource": zod.enum(['gps', 'pin_adjusted', 'terminal']).nullish().describe('gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.'),
   "clientRequestId": zod.string().nullish(),
   "pickupCode": zod.string().nullish().describe('Passenger-only pickup verification PIN.'),
   "driverRating": zod.number().nullish().describe('Rating (1-5) the passenger gave the driver for this trip, if any.'),
@@ -2009,8 +5949,11 @@ export const GetAllTripsResponse = zod.object({
   "distanceSource": zod.enum(['google_routes', 'haversine_fallback']).nullish(),
   "cancelReason": zod.string().nullish(),
   "cancelReasonCode": zod.string().nullish(),
-  "cancelDetails": zod.string().nullish(),
+  "cancelDetails": zod.string().nullish().describe('Free text; only the canceller and admins see it.'),
   "cancelledBy": zod.string().uuid().nullish(),
+  "cancelledByRole": zod.enum(['passenger', 'driver', 'admin', 'system']).nullish(),
+  "cancelStage": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress']).nullish().describe('The status the trip was in when it was cancelled.'),
+  "cancelReasonLabel": zod.string().nullish().describe('Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details.'),
   "matchedAt": zod.coerce.date().nullish(),
   "offerExpiresAt": zod.coerce.date().nullish(),
   "acceptedAt": zod.coerce.date().nullish(),
@@ -2026,6 +5969,61 @@ export const GetAllTripsResponse = zod.object({
 
 
 /**
+ * Exactly one of driverId or passengerId. Trips are counted by
+ * createdAt over Manila calendar days startDate..endDate (inclusive);
+ * the default is the 30 Manila days ending today. For a driver, their own
+ * cancels (count, rate over accepted trips, by reason; no-shows
+ * excluded), passenger no-shows, and the passenger cancellations on
+ * their trips, which are not counted against the driver. Information
+ * only; nothing is flagged or penalised automatically.
+ * @summary Cancellation counts for one driver or one passenger (admin only)
+ */
+export const GetCancellationStatsQueryParams = zod.object({
+  "driverId": zod.coerce.string().uuid().optional(),
+  "passengerId": zod.coerce.string().uuid().optional(),
+  "startDate": zod.date().optional(),
+  "endDate": zod.date().optional()
+})
+
+export const GetCancellationStatsResponse = zod.object({
+  "startDate": zod.coerce.date(),
+  "endDate": zod.coerce.date(),
+  "reportingTimeZone": zod.string(),
+  "windowDays": zod.number().describe('Manila calendar days in the range.'),
+  "driver": zod.object({
+  "acceptedTrips": zod.number(),
+  "driverCancellations": zod.object({
+  "total": zod.number(),
+  "byReason": zod.array(zod.object({
+  "reason": zod.string(),
+  "count": zod.number()
+}))
+}),
+  "driverCancelRate": zod.number().describe('Driver cancels (no-shows excluded) over accepted trips, 0–1.'),
+  "passengerNoShows": zod.number(),
+  "passengerCancellations": zod.object({
+  "total": zod.number(),
+  "byReason": zod.array(zod.object({
+  "reason": zod.string(),
+  "count": zod.number()
+}))
+}).describe('Passenger cancellations on this driver\'s trips (not counted against the driver).')
+}).nullable(),
+  "passenger": zod.object({
+  "trips": zod.number(),
+  "passengerCancellations": zod.object({
+  "total": zod.number(),
+  "byReason": zod.array(zod.object({
+  "reason": zod.string(),
+  "count": zod.number()
+}))
+}),
+  "noShows": zod.number()
+}).nullable()
+})
+
+
+/**
  * @summary Driver earnings report
  */
 export const GetEarningsQueryParams = zod.object({
@@ -2037,13 +6035,16 @@ export const GetEarningsQueryParams = zod.object({
 export const GetEarningsResponse = zod.object({
   "earnings": zod.array(zod.object({
   "date": zod.coerce.date(),
-  "tripCount": zod.number(),
-  "totalEarnings": zod.number(),
-  "avgFare": zod.number()
+  "tripCount": zod.number().describe('Completed app trips plus completed walk-ups.'),
+  "totalEarnings": zod.number().describe('App trip fares plus walk-up fares.'),
+  "avgFare": zod.number(),
+  "walkUpCount": zod.number().describe('Completed walk-ups (included in tripCount).'),
+  "walkUpEarnings": zod.number().describe('Walk-up fares (included in totalEarnings).')
 })),
   "driverId": zod.string(),
   "startDate": zod.string(),
-  "endDate": zod.string()
+  "endDate": zod.string(),
+  "walkUpServiceLabel": zod.string().optional().describe('How reports name the walk-up source (\"C-Trike\/E-Trike (walk-up)\").')
 })
 
 
@@ -2292,3 +6293,466 @@ export const IngestGpsLocationBody = zod.object({
 })
 
 export const IngestGpsLocationResponse = zod.record(zod.string(), zod.unknown())
+
+
+/**
+ * Unknown or inactive trackers and positions outside the backfill window get 202 with accepted false, so Traccar does not retry them forever. Invalid fixes (valid false, or 0/0) update tracker health only.
+ * @summary Ingest one position forwarded by Traccar
+ */
+export const IngestTraccarPositionHeader = zod.object({
+  "x-traccar-secret": zod.string()
+})
+
+export const ingestTraccarPositionBodyPositionIdTwoMax = 40;
+
+export const ingestTraccarPositionBodyPositionLatitudeMin = -90;
+export const ingestTraccarPositionBodyPositionLatitudeMax = 90;
+
+export const ingestTraccarPositionBodyPositionLongitudeMin = -180;
+export const ingestTraccarPositionBodyPositionLongitudeMax = 180;
+
+export const ingestTraccarPositionBodyPositionAttributesBatteryLevelMin = 0;
+export const ingestTraccarPositionBodyPositionAttributesBatteryLevelMax = 100;
+
+
+
+export const IngestTraccarPositionBody = zod.object({
+  "position": zod.object({
+  "id": zod.union([zod.number(),zod.string().min(1).max(ingestTraccarPositionBodyPositionIdTwoMax)]),
+  "fixTime": zod.coerce.date(),
+  "latitude": zod.number().min(ingestTraccarPositionBodyPositionLatitudeMin).max(ingestTraccarPositionBodyPositionLatitudeMax),
+  "longitude": zod.number().min(ingestTraccarPositionBodyPositionLongitudeMin).max(ingestTraccarPositionBodyPositionLongitudeMax),
+  "speed": zod.number().nullish().describe('Knots'),
+  "course": zod.number().nullish(),
+  "accuracy": zod.number().nullish(),
+  "valid": zod.boolean().nullish(),
+  "attributes": zod.object({
+  "power": zod.number().optional().describe('External supply voltage (volts)'),
+  "battery": zod.number().optional(),
+  "batteryLevel": zod.number().min(ingestTraccarPositionBodyPositionAttributesBatteryLevelMin).max(ingestTraccarPositionBodyPositionAttributesBatteryLevelMax).optional(),
+  "ignition": zod.boolean().optional(),
+  "rssi": zod.number().optional()
+}).nullish()
+}),
+  "device": zod.object({
+  "uniqueId": zod.string().describe('The tracker IMEI'),
+  "name": zod.string().nullish()
+})
+}).describe('Traccar JSON forwarding payload. Unknown fields are allowed.')
+
+export const IngestTraccarPositionResponse = zod.object({
+  "accepted": zod.boolean(),
+  "reason": zod.enum(['unknown_device', 'out_of_window', 'invalid_fix']).optional(),
+  "stored": zod.boolean().optional(),
+  "duplicate": zod.boolean().optional(),
+  "liveUpdated": zod.boolean().optional()
+})
+
+
+/**
+ * @summary List hardware trackers with health status and open alerts
+ */
+export const ListTrackersResponse = zod.object({
+  "trackers": zod.array(zod.object({
+  "id": zod.string().uuid(),
+  "externalId": zod.string().describe('The tracker IMEI or external ID'),
+  "label": zod.string().nullable(),
+  "protocol": zod.string(),
+  "isActive": zod.boolean(),
+  "lastSeenAt": zod.coerce.date().nullable(),
+  "lastExternalVoltage": zod.number().nullable().describe('External supply voltage (volts)'),
+  "lastPowerAt": zod.coerce.date().nullable(),
+  "lastBatteryPercent": zod.number().nullable(),
+  "createdAt": zod.coerce.date(),
+  "vehicleId": zod.string().uuid(),
+  "plateNumber": zod.string(),
+  "vehicleLabel": zod.string().nullable(),
+  "vehicleType": zod.string(),
+  "currentLat": zod.number().nullable(),
+  "currentLon": zod.number().nullable(),
+  "lastLocationAt": zod.coerce.date().nullable(),
+  "status": zod.enum(['online', 'silent', 'power_cut', 'never_reported', 'inactive']),
+  "openAlerts": zod.array(zod.object({
+  "id": zod.number(),
+  "kind": zod.enum(['silent', 'power_cut']),
+  "deviceId": zod.string().uuid(),
+  "vehicleId": zod.string().uuid(),
+  "externalId": zod.string().describe('The tracker IMEI or external ID'),
+  "deviceLabel": zod.string().nullable(),
+  "plateNumber": zod.string(),
+  "startedAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable().describe('Null while the alert is open'),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "acknowledgedById": zod.string().uuid().nullable(),
+  "acknowledgedByName": zod.string().nullable()
+}))
+}))
+})
+
+
+/**
+ * @summary Register a Traccar tracker (by IMEI) on a fleet vehicle
+ */
+export const registerTrackerBodyImeiRegExp = new RegExp('^[0-9]{15}$');
+export const registerTrackerBodyLabelMin = 2;
+export const registerTrackerBodyLabelMax = 100;
+
+
+
+export const RegisterTrackerBody = zod.object({
+  "vehicleId": zod.string().uuid(),
+  "imei": zod.string().regex(registerTrackerBodyImeiRegExp).describe('15-digit tracker IMEI'),
+  "label": zod.string().min(registerTrackerBodyLabelMin).max(registerTrackerBodyLabelMax).optional()
+})
+
+export const RegisterTrackerResponse = zod.object({
+  "tracker": zod.object({
+  "id": zod.string().uuid(),
+  "externalId": zod.string().describe('The tracker IMEI or external ID'),
+  "label": zod.string().nullable(),
+  "protocol": zod.string(),
+  "isActive": zod.boolean(),
+  "lastSeenAt": zod.coerce.date().nullable(),
+  "lastExternalVoltage": zod.number().nullable().describe('External supply voltage (volts)'),
+  "lastPowerAt": zod.coerce.date().nullable(),
+  "lastBatteryPercent": zod.number().nullable(),
+  "createdAt": zod.coerce.date(),
+  "vehicleId": zod.string().uuid(),
+  "plateNumber": zod.string(),
+  "vehicleLabel": zod.string().nullable(),
+  "vehicleType": zod.string(),
+  "currentLat": zod.number().nullable(),
+  "currentLon": zod.number().nullable(),
+  "lastLocationAt": zod.coerce.date().nullable(),
+  "status": zod.enum(['online', 'silent', 'power_cut', 'never_reported', 'inactive']),
+  "openAlerts": zod.array(zod.object({
+  "id": zod.number(),
+  "kind": zod.enum(['silent', 'power_cut']),
+  "deviceId": zod.string().uuid(),
+  "vehicleId": zod.string().uuid(),
+  "externalId": zod.string().describe('The tracker IMEI or external ID'),
+  "deviceLabel": zod.string().nullable(),
+  "plateNumber": zod.string(),
+  "startedAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable().describe('Null while the alert is open'),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "acknowledgedById": zod.string().uuid().nullable(),
+  "acknowledgedByName": zod.string().nullable()
+}))
+})
+})
+
+
+/**
+ * @summary List fleet vehicles with their assigned driver and tracker state (for the Register tracker picker)
+ */
+export const ListFleetVehiclesQueryParams = zod.object({
+  "withoutTracker": zod.coerce.boolean().optional().describe('When true, only vehicles with no active tracker')
+})
+
+export const ListFleetVehiclesResponse = zod.object({
+  "vehicles": zod.array(zod.object({
+  "id": zod.string().uuid(),
+  "plateNumber": zod.string(),
+  "label": zod.string().nullable(),
+  "vehicleType": zod.string(),
+  "isActive": zod.boolean(),
+  "assignedDriverName": zod.string().nullable(),
+  "hasActiveTracker": zod.boolean()
+}))
+})
+
+
+/**
+ * @summary List tracker alerts, newest first (at most 200)
+ */
+export const listTrackerAlertsQueryStatusDefault = `open`;
+
+export const ListTrackerAlertsQueryParams = zod.object({
+  "status": zod.enum(['open', 'all']).default(listTrackerAlertsQueryStatusDefault)
+})
+
+export const ListTrackerAlertsResponse = zod.object({
+  "alerts": zod.array(zod.object({
+  "id": zod.number(),
+  "kind": zod.enum(['silent', 'power_cut']),
+  "deviceId": zod.string().uuid(),
+  "vehicleId": zod.string().uuid(),
+  "externalId": zod.string().describe('The tracker IMEI or external ID'),
+  "deviceLabel": zod.string().nullable(),
+  "plateNumber": zod.string(),
+  "startedAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable().describe('Null while the alert is open'),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "acknowledgedById": zod.string().uuid().nullable(),
+  "acknowledgedByName": zod.string().nullable()
+})),
+  "unacknowledgedOpenCount": zod.number().describe('Open alerts no admin has acknowledged (the nav badge count)')
+})
+
+
+/**
+ * Only open alerts can be acknowledged; the alert stays open until its condition clears. Repeating the call as the same admin returns 200. An alert another admin acknowledged, or one that has already closed, returns 409.
+ * @summary Acknowledge a tracker alert
+ */
+
+
+
+export const AcknowledgeTrackerAlertParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const AcknowledgeTrackerAlertResponse = zod.object({
+  "alert": zod.object({
+  "id": zod.number(),
+  "kind": zod.enum(['silent', 'power_cut']),
+  "deviceId": zod.string().uuid(),
+  "vehicleId": zod.string().uuid(),
+  "externalId": zod.string().describe('The tracker IMEI or external ID'),
+  "deviceLabel": zod.string().nullable(),
+  "plateNumber": zod.string(),
+  "startedAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable().describe('Null while the alert is open'),
+  "acknowledgedAt": zod.coerce.date().nullable(),
+  "acknowledgedById": zod.string().uuid().nullable(),
+  "acknowledgedByName": zod.string().nullable()
+})
+})
+
+
+export const createAccountDeletionRequestBodyEmailMax = 254;
+
+export const createAccountDeletionRequestBodyPasswordMax = 256;
+
+
+
+export const CreateAccountDeletionRequestBody = zod.object({
+  "email": zod.string().email().max(createAccountDeletionRequestBodyEmailMax),
+  "password": zod.string().min(1).max(createAccountDeletionRequestBodyPasswordMax),
+  "confirm": zod.literal(true)
+})
+
+export const CreateAccountDeletionRequestResponse = zod.object({
+  "request": zod.object({
+  "reference": zod.string().uuid(),
+  "status": zod.enum(['pending', 'reviewing', 'completed']),
+  "requestedAt": zod.coerce.date(),
+  "completedAt": zod.coerce.date().nullable(),
+  "retentionReason": zod.string().nullable(),
+  "retentionUntil": zod.coerce.date().nullable()
+})
+})
+
+
+export const listAccountDeletionRequestsQueryLimitDefault = 50;
+export const listAccountDeletionRequestsQueryLimitMax = 100;
+
+export const listAccountDeletionRequestsQueryOffsetDefault = 0;
+export const listAccountDeletionRequestsQueryOffsetMin = 0;
+
+
+
+export const ListAccountDeletionRequestsQueryParams = zod.object({
+  "limit": zod.coerce.number().min(1).max(listAccountDeletionRequestsQueryLimitMax).default(listAccountDeletionRequestsQueryLimitDefault),
+  "offset": zod.coerce.number().min(listAccountDeletionRequestsQueryOffsetMin).default(listAccountDeletionRequestsQueryOffsetDefault),
+  "status": zod.enum(['pending', 'reviewing', 'completed']).optional()
+})
+
+export const ListAccountDeletionRequestsResponse = zod.object({
+  "requests": zod.array(zod.object({
+  "reference": zod.string().uuid(),
+  "status": zod.enum(['pending', 'reviewing', 'completed']),
+  "requestedAt": zod.coerce.date(),
+  "completedAt": zod.coerce.date().nullable(),
+  "retentionReason": zod.string().nullable(),
+  "retentionUntil": zod.coerce.date().nullable(),
+  "name": zod.string().nullable(),
+  "email": zod.string().nullable(),
+  "role": zod.string()
+})),
+  "limit": zod.number(),
+  "offset": zod.number()
+})
+
+
+export const GetAccountDeletionRequestParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const GetAccountDeletionRequestResponse = zod.object({
+  "request": zod.object({
+  "reference": zod.string().uuid(),
+  "status": zod.enum(['pending', 'reviewing', 'completed']),
+  "requestedAt": zod.coerce.date(),
+  "completedAt": zod.coerce.date().nullable(),
+  "retentionReason": zod.string().nullable(),
+  "retentionUntil": zod.coerce.date().nullable()
+})
+})
+
+
+export const ReviewAccountDeletionRequestParams = zod.object({
+  "id": zod.coerce.string().uuid()
+})
+
+export const reviewAccountDeletionRequestBodyRetentionReasonMin = 20;
+export const reviewAccountDeletionRequestBodyRetentionReasonMax = 1000;
+
+
+
+export const ReviewAccountDeletionRequestBody = zod.object({
+  "action": zod.enum(['review', 'complete']),
+  "confirmDeletion": zod.boolean().optional(),
+  "retentionReason": zod.string().min(reviewAccountDeletionRequestBodyRetentionReasonMin).max(reviewAccountDeletionRequestBodyRetentionReasonMax).optional(),
+  "retentionUntil": zod.coerce.date().optional()
+})
+
+export const ReviewAccountDeletionRequestResponse = zod.object({
+  "request": zod.object({
+  "reference": zod.string().uuid(),
+  "status": zod.enum(['pending', 'reviewing', 'completed']),
+  "requestedAt": zod.coerce.date(),
+  "completedAt": zod.coerce.date().nullable(),
+  "retentionReason": zod.string().nullable(),
+  "retentionUntil": zod.coerce.date().nullable()
+})
+})
+
+
+/**
+ * Requires an owned confirmed app reservation from one hour before departure until boarding or passing the pickup stop. Live data expires within 60 seconds without updates. No-store responses.
+ * @summary Passenger opts in to share a fresh pickup position with their assigned driver
+ */
+
+
+
+export const StartFixedLoopPickupSharingParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const startFixedLoopPickupSharingBodyLatMin = -90;
+export const startFixedLoopPickupSharingBodyLatMax = 90;
+
+export const startFixedLoopPickupSharingBodyLonMin = -180;
+export const startFixedLoopPickupSharingBodyLonMax = 180;
+
+export const startFixedLoopPickupSharingBodyAccuracyMMin = 0;
+export const startFixedLoopPickupSharingBodyAccuracyMMax = 20000;
+
+
+
+export const StartFixedLoopPickupSharingBody = zod.object({
+  "lat": zod.number().min(startFixedLoopPickupSharingBodyLatMin).max(startFixedLoopPickupSharingBodyLatMax),
+  "lon": zod.number().min(startFixedLoopPickupSharingBodyLonMin).max(startFixedLoopPickupSharingBodyLonMax),
+  "accuracyM": zod.number().min(startFixedLoopPickupSharingBodyAccuracyMMin).max(startFixedLoopPickupSharingBodyAccuracyMMax).nullable(),
+  "capturedAt": zod.coerce.date()
+})
+
+export const StartFixedLoopPickupSharingResponse = zod.object({
+  "sharingId": zod.string().uuid()
+})
+
+
+/**
+ * @summary Refresh an existing pickup sharing session
+ */
+
+
+
+export const UpdateFixedLoopPickupSharingParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const updateFixedLoopPickupSharingBodyOneLatMin = -90;
+export const updateFixedLoopPickupSharingBodyOneLatMax = 90;
+
+export const updateFixedLoopPickupSharingBodyOneLonMin = -180;
+export const updateFixedLoopPickupSharingBodyOneLonMax = 180;
+
+export const updateFixedLoopPickupSharingBodyOneAccuracyMMin = 0;
+export const updateFixedLoopPickupSharingBodyOneAccuracyMMax = 20000;
+
+
+
+export const UpdateFixedLoopPickupSharingBody = zod.object({
+  "lat": zod.number().min(updateFixedLoopPickupSharingBodyOneLatMin).max(updateFixedLoopPickupSharingBodyOneLatMax),
+  "lon": zod.number().min(updateFixedLoopPickupSharingBodyOneLonMin).max(updateFixedLoopPickupSharingBodyOneLonMax),
+  "accuracyM": zod.number().min(updateFixedLoopPickupSharingBodyOneAccuracyMMin).max(updateFixedLoopPickupSharingBodyOneAccuracyMMax).nullable(),
+  "capturedAt": zod.coerce.date()
+}).and(zod.object({
+  "sharingId": zod.string().uuid()
+}))
+
+export const UpdateFixedLoopPickupSharingResponse = zod.unknown()
+
+
+/**
+ * @summary Revoke a pickup sharing session without revoking a newer session
+ */
+
+
+
+export const StopFixedLoopPickupSharingParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const StopFixedLoopPickupSharingBody = zod.object({
+  "sharingId": zod.string().uuid()
+})
+
+export const StopFixedLoopPickupSharingResponse = zod.unknown()
+
+
+/**
+ * Excludes stale positions, boarded/cancelled reservations and passed pickup stops. Photos are loaded separately to avoid resending images on every GPS poll.
+ * @summary Assigned approved driver reads consenting passengers awaiting pickup
+ */
+
+
+
+export const ListFixedLoopPickupPinsParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const listFixedLoopPickupPinsResponsePassengersItemOneLatMin = -90;
+export const listFixedLoopPickupPinsResponsePassengersItemOneLatMax = 90;
+
+export const listFixedLoopPickupPinsResponsePassengersItemOneLonMin = -180;
+export const listFixedLoopPickupPinsResponsePassengersItemOneLonMax = 180;
+
+export const listFixedLoopPickupPinsResponsePassengersItemOneAccuracyMMin = 0;
+export const listFixedLoopPickupPinsResponsePassengersItemOneAccuracyMMax = 20000;
+
+
+
+export const ListFixedLoopPickupPinsResponse = zod.object({
+  "passengers": zod.array(zod.object({
+  "lat": zod.number().min(listFixedLoopPickupPinsResponsePassengersItemOneLatMin).max(listFixedLoopPickupPinsResponsePassengersItemOneLatMax),
+  "lon": zod.number().min(listFixedLoopPickupPinsResponsePassengersItemOneLonMin).max(listFixedLoopPickupPinsResponsePassengersItemOneLonMax),
+  "accuracyM": zod.number().min(listFixedLoopPickupPinsResponsePassengersItemOneAccuracyMMin).max(listFixedLoopPickupPinsResponsePassengersItemOneAccuracyMMax).nullable(),
+  "capturedAt": zod.coerce.date()
+}).and(zod.object({
+  "reservationId": zod.number(),
+  "name": zod.string(),
+  "pickupName": zod.string(),
+  "hasAvatar": zod.boolean(),
+  "avatarVersion": zod.coerce.date()
+})))
+})
+
+
+/**
+ * @summary Assigned driver reads an actively sharing passenger's profile photo
+ */
+
+
+
+export const GetFixedLoopPickupAvatarParams = zod.object({
+  "id": zod.coerce.number().min(1)
+})
+
+export const GetFixedLoopPickupAvatarResponse = zod.object({
+  "avatarUrl": zod.string().nullable()
+})
+
+

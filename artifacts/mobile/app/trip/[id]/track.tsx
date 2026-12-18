@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useRef, useState } from "react";
 import {
   View,
   Text,
@@ -15,6 +15,8 @@ import { useColors } from "@/hooks/useColors";
 import { RouteMap } from "@/components/RouteMap";
 import { useGetTrip, getGetTripQueryKey } from "@workspace/api-client-react";
 import { useTripTracking } from "@/hooks/useTripTracking";
+import { TripShareControl } from "@/components/TripShareControl";
+import { nextTripConfirmed, tripStatusConfirmed } from "@/lib/trip-share";
 
 export default function TrackDriverScreen() {
   const { id } = useLocalSearchParams();
@@ -22,9 +24,16 @@ export default function TrackDriverScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const colors = useColors();
-  const { data, isLoading } = useGetTrip(tripId, {
+  // Keeps the map's recenter button above the bottom sheet.
+  const [sheetHeight, setSheetHeight] = useState(0);
+  const tripQuery = useGetTrip(tripId, {
     query: { queryKey: getGetTripQueryKey(tripId), enabled: !!tripId },
   });
+  const { data, isLoading } = tripQuery;
+  // Rule 16: latched once the trip was fetched successfully this session.
+  // Idempotent for the same inputs, so updating the ref in render is safe.
+  const tripLatched = useRef(false);
+  tripLatched.current = nextTripConfirmed(tripLatched.current, tripQuery, !!tripId);
   const trip = data?.trip;
   const enabled =
     !!trip?.driverId &&
@@ -63,6 +72,7 @@ export default function TrackDriverScreen() {
         routePolyline={trip.routePolyline}
         driver={driverCoord}
         followDriver
+        recenterInsetBottom={sheetHeight}
         interactive
         style={StyleSheet.absoluteFill}
       />
@@ -97,6 +107,7 @@ export default function TrackDriverScreen() {
         </View>
       </View>
       <View
+        onLayout={(e) => setSheetHeight(e.nativeEvent.layout.height)}
         style={[
           styles.sheet,
           { paddingBottom: insets.bottom + 18, backgroundColor: colors.card },
@@ -251,6 +262,25 @@ export default function TrackDriverScreen() {
             <Text style={styles.emergencyText}>Emergency</Text>
           </Pressable>
         </View>
+        {status === "completed" && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push(`/trip/${tripId}/receipt` as never)}
+            style={[styles.action, { borderColor: colors.border, marginTop: 10 }]}
+          >
+            <Feather name="file-text" size={18} color={colors.primary} />
+            <Text style={[styles.actionText, { color: colors.foreground }]}>
+              View receipt
+            </Text>
+          </Pressable>
+        )}
+        <TripShareControl
+          tripId={trip.id}
+          passengerId={trip.passengerId}
+          status={status}
+          vehicleClass={trip.vehicleClass}
+          tripFresh={tripStatusConfirmed(tripLatched.current, tripStatus)}
+        />
         <View style={styles.connection}>
           <View
             style={[

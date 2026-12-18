@@ -5,6 +5,112 @@
  * MOVE Apayao — Transit & Trip Booking API
  * OpenAPI spec version: 1.0.0
  */
+export interface PickupSharingPoint {
+  /**
+     * @minimum -90
+     * @maximum 90
+     */
+  lat: number;
+  /**
+     * @minimum -180
+     * @maximum 180
+     */
+  lon: number;
+  /**
+     * @minimum 0
+     * @maximum 20000
+     */
+  accuracyM: number | null;
+  capturedAt: string;
+}
+
+export type PickupPassengerPin = PickupSharingPoint & {
+  reservationId: number;
+  name: string;
+  pickupName: string;
+  hasAvatar: boolean;
+  avatarVersion: string;
+};
+
+export type AccountDeletionReceiptStatus = typeof AccountDeletionReceiptStatus[keyof typeof AccountDeletionReceiptStatus];
+
+
+export const AccountDeletionReceiptStatus = {
+  pending: 'pending',
+  reviewing: 'reviewing',
+  completed: 'completed',
+} as const;
+
+export interface AccountDeletionReceipt {
+  reference: string;
+  status: AccountDeletionReceiptStatus;
+  requestedAt: string;
+  completedAt: string | null;
+  retentionReason: string | null;
+  retentionUntil: string | null;
+}
+
+export interface AccountDeletionResponse {
+  request: AccountDeletionReceipt;
+}
+
+export interface CreateAccountDeletionBody {
+  /** @maxLength 254 */
+  email: string;
+  /**
+     * @minLength 1
+     * @maxLength 256
+     */
+  password: string;
+  confirm: true;
+}
+
+export type AccountDeletionAdminItemStatus = typeof AccountDeletionAdminItemStatus[keyof typeof AccountDeletionAdminItemStatus];
+
+
+export const AccountDeletionAdminItemStatus = {
+  pending: 'pending',
+  reviewing: 'reviewing',
+  completed: 'completed',
+} as const;
+
+export interface AccountDeletionAdminItem {
+  reference: string;
+  status: AccountDeletionAdminItemStatus;
+  requestedAt: string;
+  completedAt: string | null;
+  retentionReason: string | null;
+  retentionUntil: string | null;
+  name: string | null;
+  email: string | null;
+  role: string;
+}
+
+export interface AccountDeletionListResponse {
+  requests: AccountDeletionAdminItem[];
+  limit: number;
+  offset: number;
+}
+
+export type ReviewAccountDeletionBodyAction = typeof ReviewAccountDeletionBodyAction[keyof typeof ReviewAccountDeletionBodyAction];
+
+
+export const ReviewAccountDeletionBodyAction = {
+  review: 'review',
+  complete: 'complete',
+} as const;
+
+export interface ReviewAccountDeletionBody {
+  action: ReviewAccountDeletionBodyAction;
+  confirmDeletion?: boolean;
+  /**
+     * @minLength 20
+     * @maxLength 1000
+     */
+  retentionReason?: string;
+  retentionUntil?: string;
+}
+
 export type HealthStatusStatus = typeof HealthStatusStatus[keyof typeof HealthStatusStatus];
 
 
@@ -22,6 +128,31 @@ export interface HealthStatus {
 
 export interface ErrorResponse {
   error: string;
+}
+
+export type WrongServiceAppResponseCode = typeof WrongServiceAppResponseCode[keyof typeof WrongServiceAppResponseCode];
+
+
+export const WrongServiceAppResponseCode = {
+  WRONG_SERVICE_APP: 'WRONG_SERVICE_APP',
+} as const;
+
+/**
+ * The app this account belongs to.
+ */
+export type WrongServiceAppResponseApp = typeof WrongServiceAppResponseApp[keyof typeof WrongServiceAppResponseApp];
+
+
+export const WrongServiceAppResponseApp = {
+  'ejeep-driver': 'ejeep-driver',
+  'trike-driver': 'trike-driver',
+} as const;
+
+export interface WrongServiceAppResponse {
+  error: string;
+  code: WrongServiceAppResponseCode;
+  /** The app this account belongs to. */
+  app: WrongServiceAppResponseApp;
 }
 
 export interface OkResponse {
@@ -52,6 +183,7 @@ export const UserRole = {
   admin: 'admin',
   superadmin: 'superadmin',
   developer: 'developer',
+  municipal_admin: 'municipal_admin',
 } as const;
 
 export type UserDriverApplicationStatus = typeof UserDriverApplicationStatus[keyof typeof UserDriverApplicationStatus];
@@ -70,10 +202,22 @@ export interface User {
   fullName?: string | null;
   phone?: string | null;
   role: UserRole;
+  /** A Municipality value. Set only for a municipal_admin (the town it is bound to); null otherwise. */
+  municipality?: string | null;
   avatarUrl?: string | null;
   isActive: boolean;
   driverApplicationStatus?: UserDriverApplicationStatus;
   driverApplicationReason?: string | null;
+  /** Terms of Service version the user last agreed to (ISO date). Null if never recorded. */
+  termsVersion?: string | null;
+  termsAcceptedAt?: string | null;
+  /** Privacy Notice version the user last agreed to (ISO date). Null means the user must agree again. */
+  privacyVersion?: string | null;
+  privacyAcceptedAt?: string | null;
+  /** When the user confirmed they are 18 or older, or have guardian permission. Null if not yet confirmed. */
+  ageConfirmedAt?: string | null;
+  /** Part 13: a superadmin granted this admin account wellness access. Superadmins can always view; it never applies to any other role. The dashboard shows "Driver wellness" when role is superadmin, or role is admin and this is true. */
+  canViewWellness?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -89,6 +233,22 @@ export const RegisterUserBodyRole = {
   driver_applicant: 'driver_applicant',
 } as const;
 
+/**
+ * A municipality of Apayao (Part 14). The code is the display name.
+ */
+export type Municipality = typeof Municipality[keyof typeof Municipality];
+
+
+export const Municipality = {
+  Calanasan: 'Calanasan',
+  Conner: 'Conner',
+  Flora: 'Flora',
+  Kabugao: 'Kabugao',
+  Luna: 'Luna',
+  Pudtol: 'Pudtol',
+  Santa_Marcela: 'Santa Marcela',
+} as const;
+
 export interface RegisterUserBody {
   email: string;
   /** @minLength 8 */
@@ -101,8 +261,27 @@ export interface RegisterUserBody {
   licenseNumber?: string;
   plateNumber?: string;
   vehicleColor?: string;
+  /** Where the driver operates. Required for a driver_applicant from the new driver apps (X-Move-App); ignored for a passenger. */
+  municipality?: Municipality;
   acceptedTerms: true;
   termsVersion?: string;
+  /** Send true together with privacyVersion after the user agrees to the Privacy Notice. Older apps omit it; their privacy consent stays unrecorded and they are asked again. */
+  acceptedPrivacy?: true;
+  /** Privacy Notice version shown to the user (ISO date). Required when acceptedPrivacy is sent. Versions newer than the server's are rejected. */
+  privacyVersion?: string;
+  /** Passenger app only. The user confirmed they are 18 or older, or have guardian permission. */
+  ageConfirmed?: true;
+}
+
+export interface RecordConsentBody {
+  /** Terms version shown to the user (ISO date). */
+  termsVersion: string;
+  /** Privacy Notice version shown to the user (ISO date). */
+  privacyVersion: string;
+  acceptedTerms: true;
+  acceptedPrivacy: true;
+  /** Required (400 otherwise) while the user ageConfirmedAt is null; ignored once set. */
+  ageConfirmed?: true;
 }
 
 /**
@@ -204,6 +383,15 @@ export const DriverProfileApprovalStatus = {
   revoked: 'revoked',
 } as const;
 
+export type DriverServiceClass = typeof DriverServiceClass[keyof typeof DriverServiceClass];
+
+
+export const DriverServiceClass = {
+  ejeep: 'ejeep',
+  ctrike: 'ctrike',
+  etrike: 'etrike',
+} as const;
+
 export interface DriverProfile {
   id: number;
   userId: string;
@@ -214,11 +402,18 @@ export interface DriverProfile {
   plateNumber?: string | null;
   vehicleColor?: string | null;
   approvalStatus: DriverProfileApprovalStatus;
+  serviceClass?: DriverServiceClass;
+  /** A Municipality value where the driver operates. Null until the driver chooses one (PATCH /drivers/me/municipality). */
+  municipality?: string | null;
   reviewReason?: string | null;
   reviewedBy?: string | null;
   reviewedAt?: string | null;
   isAvailable: boolean;
   isOnShift: boolean;
+  /** Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2). */
+  shiftCheckDate?: string | null;
+  /** Part 13: when the current shift started (the driver went online). Kept when the driver goes online again during the shift; null while offline. */
+  shiftStartedAt?: string | null;
   currentLat?: number | null;
   currentLon?: number | null;
   rating: number;
@@ -235,6 +430,10 @@ export interface ProfileResponse {
 export interface UpdateProfileBody {
   fullName?: string;
   phone?: string;
+  /**
+     * Optional JPEG data URL, at most 512x512 pixels and 130KB decoded. Empty string removes the photo. External URLs and SVG are rejected.
+     * @maxLength 180000
+     */
   avatarUrl?: string;
 }
 
@@ -246,6 +445,169 @@ export interface ListUsersResponse {
   users: User[];
   limit: number;
   offset: number;
+}
+
+export type ShiftCheckItemId = typeof ShiftCheckItemId[keyof typeof ShiftCheckItemId];
+
+
+export const ShiftCheckItemId = {
+  rested: 'rested',
+  well: 'well',
+  no_alcohol: 'no_alcohol',
+  licence: 'licence',
+  brakes_lights: 'brakes_lights',
+  tyres: 'tyres',
+  battery: 'battery',
+  no_warnings: 'no_warnings',
+} as const;
+
+export type ShiftCheckItemGroup = typeof ShiftCheckItemGroup[keyof typeof ShiftCheckItemGroup];
+
+
+export const ShiftCheckItemGroup = {
+  fitness: 'fitness',
+  vehicle: 'vehicle',
+} as const;
+
+export interface ShiftCheckItem {
+  id: ShiftCheckItemId;
+  group: ShiftCheckItemGroup;
+  label: string;
+}
+
+export type ShiftCheckGroupId = typeof ShiftCheckGroupId[keyof typeof ShiftCheckGroupId];
+
+
+export const ShiftCheckGroupId = {
+  fitness: 'fitness',
+  vehicle: 'vehicle',
+} as const;
+
+export interface ShiftCheckGroup {
+  id: ShiftCheckGroupId;
+  label: string;
+}
+
+export interface ShiftCheckToday {
+  passed: boolean;
+  checkedAt: string;
+  failedItems: string[];
+}
+
+export interface ShiftCheckStatusResponse {
+  items: ShiftCheckItem[];
+  groups: ShiftCheckGroup[];
+  today: ShiftCheckToday | null;
+}
+
+/**
+ * Every item id of the checklist, answered true (Yes) or false (No). No other keys.
+ */
+export type ShiftCheckBodyAnswers = {[key: string]: boolean};
+
+export interface ShiftCheckBody {
+  /** Every item id of the checklist, answered true (Yes) or false (No). No other keys. */
+  answers: ShiftCheckBodyAnswers;
+  /** @maxLength 300 */
+  note?: string | null;
+  /**
+     * Made when the driver taps Submit and kept until success (idempotency key).
+     * @minLength 8
+     * @maxLength 120
+     */
+  clientRequestId: string;
+}
+
+export type ShiftCheckAnswers = {[key: string]: boolean};
+
+export interface ShiftCheck {
+  id: number;
+  manilaDate: string;
+  checkedAt: string;
+  answers: ShiftCheckAnswers;
+  passed: boolean;
+  failedItems: string[];
+  note: string | null;
+  /** The X-Move-App value of the submitting request. */
+  app: string | null;
+}
+
+export interface ShiftCheckResponse {
+  check: ShiftCheck;
+  idempotentReplay?: boolean;
+}
+
+export interface ShiftCheckErrorResponse {
+  error: string;
+  missingItems?: string[];
+  unknownItems?: string[];
+}
+
+export type ShiftCheckRequiredResponseCode = typeof ShiftCheckRequiredResponseCode[keyof typeof ShiftCheckRequiredResponseCode];
+
+
+export const ShiftCheckRequiredResponseCode = {
+  SHIFT_CHECK_REQUIRED: 'SHIFT_CHECK_REQUIRED',
+} as const;
+
+export interface ShiftCheckRequiredResponse {
+  /** Complete today's pre-shift check before going online. */
+  error: string;
+  code: ShiftCheckRequiredResponseCode;
+}
+
+/**
+ * The latest attempt decides: failed when it failed; failed_then_passed when it passed after an earlier failure that day; passed otherwise; not_done with no attempt.
+ */
+export type ShiftCheckDayStatus = typeof ShiftCheckDayStatus[keyof typeof ShiftCheckDayStatus];
+
+
+export const ShiftCheckDayStatus = {
+  passed: 'passed',
+  failed: 'failed',
+  failed_then_passed: 'failed_then_passed',
+  not_done: 'not_done',
+} as const;
+
+export interface AdminShiftCheckAttempt {
+  id: number;
+  checkedAt: string;
+  passed: boolean;
+  failedItems: string[];
+  note: string | null;
+  app: string | null;
+}
+
+export type AdminShiftCheckDriverApprovalStatus = typeof AdminShiftCheckDriverApprovalStatus[keyof typeof AdminShiftCheckDriverApprovalStatus];
+
+
+export const AdminShiftCheckDriverApprovalStatus = {
+  pending: 'pending',
+  approved: 'approved',
+  rejected: 'rejected',
+  revoked: 'revoked',
+} as const;
+
+export interface AdminShiftCheckDriver {
+  driverId: string;
+  fullName: string | null;
+  serviceClass: DriverServiceClass;
+  municipality: string | null;
+  approvalStatus: AdminShiftCheckDriverApprovalStatus;
+  status: ShiftCheckDayStatus;
+  lastCheckedAt: string | null;
+  /** Every item failed in any attempt that day, in checklist order. */
+  failedItems: string[];
+  /** The latest non-empty note that day. */
+  note: string | null;
+  attempts: AdminShiftCheckAttempt[];
+}
+
+export interface AdminShiftChecksResponse {
+  date: string;
+  items: ShiftCheckItem[];
+  groups: ShiftCheckGroup[];
+  drivers: AdminShiftCheckDriver[];
 }
 
 export interface DriverProfileResponse {
@@ -276,6 +638,560 @@ export interface DriverApprovalResponse {
   profile: DriverProfile;
 }
 
+export interface MunicipalityBody {
+  municipality: Municipality;
+}
+
+export interface DriverMunicipalityResponse {
+  userId: string;
+  municipality: Municipality;
+}
+
+export type AdminDriverDetailApprovalStatus = typeof AdminDriverDetailApprovalStatus[keyof typeof AdminDriverDetailApprovalStatus];
+
+
+export const AdminDriverDetailApprovalStatus = {
+  pending: 'pending',
+  approved: 'approved',
+  rejected: 'rejected',
+  revoked: 'revoked',
+} as const;
+
+export interface AdminDriverDetail {
+  userId: string;
+  fullName?: string | null;
+  email: string;
+  phone?: string | null;
+  avatarUrl?: string | null;
+  role: string;
+  isActive: boolean;
+  vehicleType: string;
+  vehicleColor?: string | null;
+  capacity: number;
+  plateNumber?: string | null;
+  licenseNumber?: string | null;
+  serviceClass: DriverServiceClass;
+  /** A Municipality value, or null until the driver chooses one. */
+  municipality: string | null;
+  approvalStatus: AdminDriverDetailApprovalStatus;
+  reviewReason?: string | null;
+  reviewedAt?: string | null;
+  isOnShift: boolean;
+  isAvailable: boolean;
+  rating: number;
+  totalTrips: number;
+  createdAt: string;
+}
+
+/**
+ * One of the driver's trips. The passenger is never identified.
+ */
+export interface AdminDriverTrip {
+  id: number;
+  status: string;
+  vehicleClass?: string | null;
+  fareAmount?: number | null;
+  distanceKm?: number | null;
+  travelledKm?: number | null;
+  createdAt: string;
+  completedAt?: string | null;
+  cancelledAt?: string | null;
+  cancelledByRole?: string | null;
+  cancelReasonCode?: string | null;
+  /** The passenger's rating of the driver for this trip, if given. */
+  rating?: number | null;
+  ratingComment?: string | null;
+  ratingTags?: string[] | null;
+}
+
+export type AdminDriverDetailResponseRatings = {
+  count: number;
+  average: number | null;
+};
+
+export interface AdminDriverDetailResponse {
+  driver: AdminDriverDetail;
+  ratings: AdminDriverDetailResponseRatings;
+  /** The latest 50 trips, newest first. */
+  trips: AdminDriverTrip[];
+}
+
+export interface DriverServiceClassBody {
+  serviceClass: DriverServiceClass;
+}
+
+export interface DriverServiceClassResponse {
+  userId: string;
+  serviceClass: DriverServiceClass;
+}
+
+export interface ChargingStation {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  serves: DriverServiceClass[];
+  chargerType: string | null;
+  spots: number | null;
+  openingHours: string | null;
+  contactName: string | null;
+  contactPhone: string | null;
+  notes: string | null;
+  isActive: boolean;
+  updatedAt: string;
+}
+
+export interface ChargingStationInput {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name: string;
+  lat: number;
+  lon: number;
+  /** @minItems 1 */
+  serves: DriverServiceClass[];
+  /** @maxLength 200 */
+  chargerType?: string | null;
+  /**
+     * @minimum 1
+     * @maximum 100
+     */
+  spots?: number | null;
+  /** @maxLength 200 */
+  openingHours?: string | null;
+  /** @maxLength 200 */
+  contactName?: string | null;
+  /** @maxLength 200 */
+  contactPhone?: string | null;
+  /** @maxLength 200 */
+  notes?: string | null;
+  isActive?: boolean;
+}
+
+/**
+ * Partial update. lat and lon must be sent together.
+ */
+export interface ChargingStationUpdate {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name?: string;
+  lat?: number;
+  lon?: number;
+  /** @minItems 1 */
+  serves?: DriverServiceClass[];
+  /** @maxLength 200 */
+  chargerType?: string | null;
+  /**
+     * @minimum 1
+     * @maximum 100
+     */
+  spots?: number | null;
+  /** @maxLength 200 */
+  openingHours?: string | null;
+  /** @maxLength 200 */
+  contactName?: string | null;
+  /** @maxLength 200 */
+  contactPhone?: string | null;
+  /** @maxLength 200 */
+  notes?: string | null;
+  isActive?: boolean;
+}
+
+export type DriverChargingStation = ChargingStation & ({
+  /** Distance from the caller, rounded to 0.1 km, or null without a valid lat/lon. */
+  distanceKm: number | null;
+});
+
+export type TerminalStatus = typeof TerminalStatus[keyof typeof TerminalStatus];
+
+
+export const TerminalStatus = {
+  open: 'open',
+  closed: 'closed',
+} as const;
+
+/**
+ * Open queue entries per class line (Part 22).
+ */
+export interface TerminalWaitingByClass {
+  ctrike: number;
+  etrike: number;
+}
+
+export interface AdminTerminal {
+  id: number;
+  name: string;
+  lat: number;
+  lon: number;
+  radiusM: number;
+  status: TerminalStatus;
+  notes: string | null;
+  waitingCount: number;
+  waitingByClass: TerminalWaitingByClass;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TerminalDailyStat {
+  /** Manila calendar date, YYYY-MM-DD. */
+  date: string;
+  terminalId: number;
+  /** Completed app trips booked from this terminal, by completion day. */
+  trips: number;
+  /** Completed walk-up trips at this terminal, by end day. */
+  walkUps: number;
+  /** Of `trips`, those whose pickup the app defaulted to the nearest terminal (pickupSource terminal). */
+  terminalPickups: number;
+}
+
+export interface TerminalStats {
+  /** Today in Manila (server clock), the last day of the range. */
+  today: string;
+  days: number;
+  /** Only (date, terminal) pairs with at least one completed trip or walk-up. */
+  daily: TerminalDailyStat[];
+}
+
+export interface TerminalInput {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name: string;
+  lat: number;
+  lon: number;
+  /**
+     * Defaults to 75.
+     * @minimum 25
+     * @maximum 500
+     */
+  radiusM?: number;
+  status?: TerminalStatus;
+  /** @maxLength 500 */
+  notes?: string | null;
+}
+
+/**
+ * Partial update. lat and lon must be sent together.
+ */
+export interface TerminalUpdate {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name?: string;
+  lat?: number;
+  lon?: number;
+  /**
+     * @minimum 25
+     * @maximum 500
+     */
+  radiusM?: number;
+  status?: TerminalStatus;
+  /** @maxLength 500 */
+  notes?: string | null;
+}
+
+export interface PublicTerminal {
+  id: number;
+  name: string;
+  lat: number;
+  lon: number;
+  radiusM: number;
+  waitingCount: number;
+  waitingByClass: TerminalWaitingByClass;
+}
+
+export interface DriverTerminal {
+  id: number;
+  name: string;
+  lat: number;
+  lon: number;
+  radiusM: number;
+  distanceM: number | null;
+  insideRadius: boolean;
+  /** Drivers waiting in the caller's class line. */
+  waitingCount: number;
+}
+
+export interface DriverQueueTerminal {
+  id: number;
+  name: string;
+  lat: number;
+  lon: number;
+  radiusM: number;
+}
+
+export type DriverQueueStateServiceClass = typeof DriverQueueStateServiceClass[keyof typeof DriverQueueStateServiceClass];
+
+
+export const DriverQueueStateServiceClass = {
+  ctrike: 'ctrike',
+  etrike: 'etrike',
+} as const;
+
+export interface DriverQueueState {
+  terminal: DriverQueueTerminal;
+  serviceClass: DriverQueueStateServiceClass;
+  /**
+     * Position in the class line by (joinedAt, id), counting from 1.
+     * @minimum 1
+     */
+  place: number;
+  waitingCount: number;
+  joinedAt: string;
+}
+
+export interface DriverQueueResponse {
+  queue: DriverQueueState | null;
+}
+
+export interface LeaveTerminalQueueResponse {
+  left: boolean;
+}
+
+export type NavigationLeg = typeof NavigationLeg[keyof typeof NavigationLeg];
+
+
+export const NavigationLeg = {
+  to_pickup: 'to_pickup',
+  to_dropoff: 'to_dropoff',
+} as const;
+
+export interface NavigationPoint {
+  lat: number;
+  lon: number;
+}
+
+export interface NavigationDestination {
+  lat: number;
+  lon: number;
+  address: string | null;
+}
+
+export interface NavigationManeuver {
+  /** OSRM maneuver type: depart, turn, new name, continue, merge, on ramp, off ramp, fork, end of road, use lane, roundabout, rotary, roundabout turn, exit roundabout, exit rotary, notification, arrive. */
+  type: string;
+  /** uturn, sharp right, right, slight right, straight, slight left, left, sharp left. */
+  modifier: string | null;
+  location: NavigationPoint;
+  bearingAfter: number | null;
+  /** Roundabout exit number. */
+  exit: number | null;
+}
+
+export interface NavigationStep {
+  maneuver: NavigationManeuver;
+  /** Distance driven after this maneuver, up to the next one. */
+  distanceM: number;
+  durationS: number;
+  /** Road name; empty when OSM has none. */
+  name: string;
+  ref: string | null;
+  /** English, built on the server, e.g. "Turn left onto Rizal St.", "Keep right", "At the roundabout, take the 2nd exit", "Continue for 1.2 km", "You have arrived at the pickup". */
+  instruction: string;
+}
+
+export interface NavigationRoute {
+  leg: NavigationLeg;
+  destination: NavigationDestination;
+  distanceM: number;
+  durationS: number;
+  /** The whole route, encoded polyline with precision 6 (polyline6). */
+  polyline: string;
+  steps: NavigationStep[];
+}
+
+export type NavigationConflictResponseCode = typeof NavigationConflictResponseCode[keyof typeof NavigationConflictResponseCode];
+
+
+export const NavigationConflictResponseCode = {
+  TRIP_NOT_NAVIGABLE: 'TRIP_NOT_NAVIGABLE',
+  DRIVER_LOCATION_REQUIRED: 'DRIVER_LOCATION_REQUIRED',
+} as const;
+
+export interface NavigationConflictResponse {
+  error: string;
+  code: NavigationConflictResponseCode;
+  /** The trip's status (TRIP_NOT_NAVIGABLE only). */
+  status?: string;
+}
+
+export type NavigationUnavailableResponseCode = typeof NavigationUnavailableResponseCode[keyof typeof NavigationUnavailableResponseCode];
+
+
+export const NavigationUnavailableResponseCode = {
+  NAV_UNAVAILABLE: 'NAV_UNAVAILABLE',
+} as const;
+
+export interface NavigationUnavailableResponse {
+  error: string;
+  code: NavigationUnavailableResponseCode;
+}
+
+export type NavigationRateLimitedResponseCode = typeof NavigationRateLimitedResponseCode[keyof typeof NavigationRateLimitedResponseCode];
+
+
+export const NavigationRateLimitedResponseCode = {
+  NAV_RATE_LIMITED: 'NAV_RATE_LIMITED',
+} as const;
+
+export interface NavigationRateLimitedResponse {
+  error: string;
+  code: NavigationRateLimitedResponseCode;
+}
+
+export type WalkUpTripStatus = typeof WalkUpTripStatus[keyof typeof WalkUpTripStatus];
+
+
+export const WalkUpTripStatus = {
+  in_progress: 'in_progress',
+  completed: 'completed',
+  cancelled: 'cancelled',
+} as const;
+
+export type WalkUpTripServiceClass = typeof WalkUpTripServiceClass[keyof typeof WalkUpTripServiceClass];
+
+
+export const WalkUpTripServiceClass = {
+  ctrike: 'ctrike',
+  etrike: 'etrike',
+} as const;
+
+export type WalkUpTripDistanceSource = typeof WalkUpTripDistanceSource[keyof typeof WalkUpTripDistanceSource] | null;
+
+
+export const WalkUpTripDistanceSource = {
+  gps: 'gps',
+  gps_partial: 'gps_partial',
+  no_gps: 'no_gps',
+} as const;
+
+/**
+ * A trip with a passenger who has no app, recorded by the trike driver. Counts in earnings and reports as its own source, "C-Trike/E-Trike (walk-up)". No fare breakdown.
+ */
+export interface WalkUpTrip {
+  id: number;
+  driverId: string;
+  /** The terminal the driver was queued at or standing in, if any. */
+  terminalId: number | null;
+  serviceClass: WalkUpTripServiceClass;
+  /**
+     * @minimum 1
+     * @maximum 6
+     */
+  passengerCount: number;
+  status: WalkUpTripStatus;
+  startedAt: string;
+  endedAt: string | null;
+  startLat: number | null;
+  startLon: number | null;
+  endLat: number | null;
+  endLon: number | null;
+  /** GPS distance from the driver's location points during the trip. */
+  distanceM: number | null;
+  distanceSource: WalkUpTripDistanceSource;
+  /** Cash fare entered by the driver at completion (PHP). */
+  fare: number | null;
+}
+
+export interface WalkUpTripResponse {
+  walkUp: WalkUpTrip;
+  idempotentReplay?: boolean;
+}
+
+export interface CurrentWalkUpTripResponse {
+  walkUp: WalkUpTrip | null;
+}
+
+export interface StartWalkUpTripBody {
+  /**
+     * @minimum 1
+     * @maximum 6
+     */
+  passengerCount: number;
+  /**
+     * Made when the driver taps "Walk-up trip"; reused on every retry.
+     * @minLength 8
+     * @maxLength 120
+     */
+  clientRequestId: string;
+}
+
+export interface CompleteWalkUpTripBody {
+  /**
+     * Cash fare collected (PHP), rounded to centavos.
+     * @minimum 0
+     * @maximum 10000
+     */
+  fare: number;
+}
+
+export type ForceCloseWalkUpTripBodyOutcome = typeof ForceCloseWalkUpTripBodyOutcome[keyof typeof ForceCloseWalkUpTripBodyOutcome];
+
+
+export const ForceCloseWalkUpTripBodyOutcome = {
+  completed: 'completed',
+  cancelled: 'cancelled',
+} as const;
+
+export interface ForceCloseWalkUpTripBody {
+  outcome: ForceCloseWalkUpTripBodyOutcome;
+  /**
+     * @minLength 5
+     * @maxLength 300
+     */
+  reason: string;
+  /**
+     * Required when the outcome is completed.
+     * @minimum 0
+     * @maximum 10000
+     */
+  fare?: number;
+}
+
+export type ForceCloseTripBodyOutcome = typeof ForceCloseTripBodyOutcome[keyof typeof ForceCloseTripBodyOutcome];
+
+
+export const ForceCloseTripBodyOutcome = {
+  completed: 'completed',
+  cancelled: 'cancelled',
+} as const;
+
+export interface ForceCloseTripBody {
+  outcome: ForceCloseTripBodyOutcome;
+  /**
+     * @minLength 5
+     * @maxLength 300
+     */
+  reason: string;
+}
+
+export interface StuckTrip {
+  id: number;
+  status: string;
+  passengerId: string;
+  driverId: string | null;
+  /** When the current stage of the trip began. */
+  since: string;
+}
+
+export interface StuckWalkUp {
+  id: number;
+  status: string;
+  driverId: string;
+  since: string;
+}
+
+export interface StuckWorkResponse {
+  trips: StuckTrip[];
+  walkUps: StuckWalkUp[];
+  stuckAfterMinutes: number;
+}
+
 export type DriverApplicationApprovalStatus = typeof DriverApplicationApprovalStatus[keyof typeof DriverApplicationApprovalStatus];
 
 
@@ -299,6 +1215,9 @@ export interface DriverApplication {
   plateNumber?: string | null;
   licenseNumber?: string | null;
   approvalStatus: DriverApplicationApprovalStatus;
+  serviceClass: DriverServiceClass;
+  /** A Municipality value, or null until the driver chooses one. */
+  municipality?: string | null;
   reviewReason?: string | null;
   reviewedBy?: string | null;
   reviewedAt?: string | null;
@@ -327,6 +1246,24 @@ export interface UpdateLocationBody {
   headingDegrees?: number | null;
   devicePointId?: string;
   isMocked?: boolean;
+}
+
+export type DriverLocationBatchPoint = UpdateLocationBody & { [key: string]: unknown } & Required<Pick<UpdateLocationBody & { [key: string]: unknown }, 'capturedAt' | 'devicePointId'>>;
+
+export interface DriverLocationBatchBody {
+  /**
+     * @minItems 1
+     * @maxItems 200
+     */
+  points: DriverLocationBatchPoint[];
+  /** Device time at send, for clock-skew correction of every capturedAt. Optional; older app builds omit it. */
+  sentAt?: string;
+}
+
+export interface DriverLocationBatchResult {
+  stored: number;
+  duplicates: number;
+  discarded: number;
 }
 
 export interface GisOverview {
@@ -471,9 +1408,19 @@ export interface AvailabilityBody {
   isAvailable: boolean;
 }
 
+export type NearbyDriverServiceClass = typeof NearbyDriverServiceClass[keyof typeof NearbyDriverServiceClass];
+
+
+export const NearbyDriverServiceClass = {
+  ejeep: 'ejeep',
+  ctrike: 'ctrike',
+  etrike: 'etrike',
+} as const;
+
 export interface NearbyDriver {
   userId: string;
   vehicleType: string;
+  serviceClass?: NearbyDriverServiceClass;
   vehicleColor?: string | null;
   plateNumber?: string | null;
   isAvailable: boolean;
@@ -489,6 +1436,56 @@ export interface NearbyDriver {
 export interface NearbyDriversResponse {
   drivers: NearbyDriver[];
 }
+
+/**
+ * Trike class the passenger asked for. Never changes after the booking is created.
+ */
+export type TripRequestedClass = typeof TripRequestedClass[keyof typeof TripRequestedClass];
+
+
+export const TripRequestedClass = {
+  any: 'any',
+  etrike: 'etrike',
+  ctrike: 'ctrike',
+} as const;
+
+/**
+ * Service class of the currently assigned driver, if any.
+ */
+export type TripVehicleClass = typeof TripVehicleClass[keyof typeof TripVehicleClass] | null;
+
+
+export const TripVehicleClass = {
+  ejeep: 'ejeep',
+  ctrike: 'ctrike',
+  etrike: 'etrike',
+} as const;
+
+/**
+ * osrm_match / osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps / gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure.
+ */
+export type TripTravelledKmSource = typeof TripTravelledKmSource[keyof typeof TripTravelledKmSource] | null;
+
+
+export const TripTravelledKmSource = {
+  gps: 'gps',
+  gps_partial: 'gps_partial',
+  no_gps: 'no_gps',
+  osrm_match: 'osrm_match',
+  osrm_partial: 'osrm_partial',
+} as const;
+
+/**
+ * gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal.
+ */
+export type TripPickupSource = typeof TripPickupSource[keyof typeof TripPickupSource] | null;
+
+
+export const TripPickupSource = {
+  gps: 'gps',
+  pin_adjusted: 'pin_adjusted',
+  terminal: 'terminal',
+} as const;
 
 export type TripStatus = typeof TripStatus[keyof typeof TripStatus];
 
@@ -512,6 +1509,30 @@ export const TripDistanceSource = {
   haversine_fallback: 'haversine_fallback',
 } as const;
 
+/**
+ * The status the trip was in when it was cancelled.
+ */
+export type TripCancelStage = typeof TripCancelStage[keyof typeof TripCancelStage] | null;
+
+
+export const TripCancelStage = {
+  requested: 'requested',
+  matched: 'matched',
+  accepted: 'accepted',
+  arrived: 'arrived',
+  in_progress: 'in_progress',
+} as const;
+
+export type CancelledByRole = typeof CancelledByRole[keyof typeof CancelledByRole];
+
+
+export const CancelledByRole = {
+  passenger: 'passenger',
+  driver: 'driver',
+  admin: 'admin',
+  system: 'system',
+} as const;
+
 export interface Trip {
   id: number;
   passengerId: string;
@@ -525,6 +1546,22 @@ export interface Trip {
   dropoffAddress?: string | null;
   /** Seats requested for this booking (group booking). */
   passengerCount?: number;
+  /** Trike class the passenger asked for. Never changes after the booking is created. */
+  requestedClass?: TripRequestedClass;
+  /** Service class of the currently assigned driver, if any. */
+  vehicleClass?: TripVehicleClass;
+  /** Set when the pickup lies inside an open trike terminal's radius (terminal mode). Offers go to that terminal's queue first, with a 20 s offer TTL, then fall back to nearest-driver matching (30 s). */
+  terminalId?: number | null;
+  /** Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`). */
+  travelledKm?: number | null;
+  /** osrm_match / osrm_partial: GPS points snapped to roads by OSRM (partial when part of the trip had no signal). gps / gps_partial: straight lines between GPS points (OSRM unavailable or not confident). no_gps: too few points to measure. */
+  travelledKmSource?: TripTravelledKmSource;
+  /** The OSRM-matched route actually driven, encoded polyline with precision 6 (polyline6). Null unless travelledKmSource is osrm_*. Cleared on account deletion. */
+  travelledPolyline?: string | null;
+  /** Accuracy in metres of the passenger's location fix when booking, if the app sent it. */
+  pickupAccuracyM?: number | null;
+  /** gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal. */
+  pickupSource?: TripPickupSource;
   clientRequestId?: string | null;
   /** Passenger-only pickup verification PIN. */
   pickupCode?: string | null;
@@ -542,8 +1579,14 @@ export interface Trip {
   distanceSource?: TripDistanceSource;
   cancelReason?: string | null;
   cancelReasonCode?: string | null;
+  /** Free text; only the canceller and admins see it. */
   cancelDetails?: string | null;
   cancelledBy?: string | null;
+  cancelledByRole?: CancelledByRole | null;
+  /** The status the trip was in when it was cancelled. */
+  cancelStage?: TripCancelStage;
+  /** Neutral copy for the viewer (the same as the cancel push). The other party sees this instead of blaming codes or details. */
+  cancelReasonLabel?: string | null;
   matchedAt?: string | null;
   offerExpiresAt?: string | null;
   acceptedAt?: string | null;
@@ -597,6 +1640,18 @@ export interface ListTripsResponse {
   offset: number;
 }
 
+/**
+ * Trike class wanted. Old clients that omit it get any.
+ */
+export type TripRouteBodyVehicleClass = typeof TripRouteBodyVehicleClass[keyof typeof TripRouteBodyVehicleClass];
+
+
+export const TripRouteBodyVehicleClass = {
+  any: 'any',
+  etrike: 'etrike',
+  ctrike: 'ctrike',
+} as const;
+
 export interface TripRouteBody {
   pickupLat: number;
   pickupLon: number;
@@ -610,15 +1665,37 @@ export interface TripRouteBody {
      * @maximum 15
      */
   passengerCount?: number;
+  /** Trike class wanted. Old clients that omit it get any. */
+  vehicleClass?: TripRouteBodyVehicleClass;
 }
 
-export type CreateTripBody = TripRouteBody & {
+/**
+ * gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal. Optional.
+ */
+export type CreateTripBodyPickupSource = typeof CreateTripBodyPickupSource[keyof typeof CreateTripBodyPickupSource] | null;
+
+
+export const CreateTripBodyPickupSource = {
+  gps: 'gps',
+  pin_adjusted: 'pin_adjusted',
+  terminal: 'terminal',
+} as const;
+
+export type CreateTripBody = TripRouteBody & ({
   /**
      * @minLength 8
      * @maxLength 120
      */
   clientRequestId: string;
-};
+  /**
+     * Accuracy in metres of the best location fix behind the pickup (Part 24). Optional.
+     * @minimum 0
+     * @maximum 10000
+     */
+  pickupAccuracyM?: number | null;
+  /** gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal. Optional. */
+  pickupSource?: CreateTripBodyPickupSource;
+});
 
 export interface CreateIotVehicleBody {
   /**
@@ -703,6 +1780,181 @@ export interface DeviceLocationBody {
   signalDbm?: number | null;
 }
 
+export type TraccarPositionBodyPositionAttributes = {
+  /** External supply voltage (volts) */
+  power?: number;
+  battery?: number;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  batteryLevel?: number;
+  ignition?: boolean;
+  rssi?: number;
+  [key: string]: unknown;
+ } | null;
+
+export type TraccarPositionBodyPosition = {
+  id: number | string;
+  fixTime: string;
+  /**
+     * @minimum -90
+     * @maximum 90
+     */
+  latitude: number;
+  /**
+     * @minimum -180
+     * @maximum 180
+     */
+  longitude: number;
+  /** Knots */
+  speed?: number | null;
+  course?: number | null;
+  accuracy?: number | null;
+  valid?: boolean | null;
+  attributes?: TraccarPositionBodyPositionAttributes;
+  [key: string]: unknown;
+ };
+
+export type TraccarPositionBodyDevice = {
+  /** The tracker IMEI */
+  uniqueId: string;
+  name?: string | null;
+  [key: string]: unknown;
+ };
+
+/**
+ * Traccar JSON forwarding payload. Unknown fields are allowed.
+ */
+export interface TraccarPositionBody {
+  position: TraccarPositionBodyPosition;
+  device: TraccarPositionBodyDevice;
+  [key: string]: unknown;
+ }
+
+export type TraccarPositionResultReason = typeof TraccarPositionResultReason[keyof typeof TraccarPositionResultReason];
+
+
+export const TraccarPositionResultReason = {
+  unknown_device: 'unknown_device',
+  out_of_window: 'out_of_window',
+  invalid_fix: 'invalid_fix',
+} as const;
+
+export interface TraccarPositionResult {
+  accepted: boolean;
+  reason?: TraccarPositionResultReason;
+  stored?: boolean;
+  duplicate?: boolean;
+  liveUpdated?: boolean;
+}
+
+export type TrackerStatus = typeof TrackerStatus[keyof typeof TrackerStatus];
+
+
+export const TrackerStatus = {
+  online: 'online',
+  silent: 'silent',
+  power_cut: 'power_cut',
+  never_reported: 'never_reported',
+  inactive: 'inactive',
+} as const;
+
+export type TrackerAlertKind = typeof TrackerAlertKind[keyof typeof TrackerAlertKind];
+
+
+export const TrackerAlertKind = {
+  silent: 'silent',
+  power_cut: 'power_cut',
+} as const;
+
+export interface TrackerAlert {
+  id: number;
+  kind: TrackerAlertKind;
+  deviceId: string;
+  vehicleId: string;
+  /** The tracker IMEI or external ID */
+  externalId: string;
+  deviceLabel: string | null;
+  plateNumber: string;
+  startedAt: string;
+  /** Null while the alert is open */
+  endedAt: string | null;
+  acknowledgedAt: string | null;
+  acknowledgedById: string | null;
+  acknowledgedByName: string | null;
+}
+
+export interface Tracker {
+  id: string;
+  /** The tracker IMEI or external ID */
+  externalId: string;
+  label: string | null;
+  protocol: string;
+  isActive: boolean;
+  lastSeenAt: string | null;
+  /** External supply voltage (volts) */
+  lastExternalVoltage: number | null;
+  lastPowerAt: string | null;
+  lastBatteryPercent: number | null;
+  createdAt: string;
+  vehicleId: string;
+  plateNumber: string;
+  vehicleLabel: string | null;
+  vehicleType: string;
+  currentLat: number | null;
+  currentLon: number | null;
+  lastLocationAt: string | null;
+  status: TrackerStatus;
+  openAlerts: TrackerAlert[];
+}
+
+export interface FleetVehicle {
+  id: string;
+  plateNumber: string;
+  label: string | null;
+  vehicleType: string;
+  isActive: boolean;
+  assignedDriverName: string | null;
+  hasActiveTracker: boolean;
+}
+
+export interface FleetVehicleListResponse {
+  vehicles: FleetVehicle[];
+}
+
+export interface TrackerListResponse {
+  trackers: Tracker[];
+}
+
+export interface TrackerAlertListResponse {
+  alerts: TrackerAlert[];
+  /** Open alerts no admin has acknowledged (the nav badge count) */
+  unacknowledgedOpenCount: number;
+}
+
+export interface TrackerAlertResponse {
+  alert: TrackerAlert;
+}
+
+export interface RegisterTrackerBody {
+  vehicleId: string;
+  /**
+     * 15-digit tracker IMEI
+     * @pattern ^[0-9]{15}$
+     */
+  imei: string;
+  /**
+     * @minLength 2
+     * @maxLength 100
+     */
+  label?: string;
+}
+
+export interface RegisterTrackerResponse {
+  tracker: Tracker;
+}
+
 export type DeclineTripBodyReason = typeof DeclineTripBodyReason[keyof typeof DeclineTripBodyReason];
 
 
@@ -723,23 +1975,144 @@ export interface StartTripBody {
   pickupCode: string;
 }
 
-export type CancelTripBodyReason = typeof CancelTripBodyReason[keyof typeof CancelTripBodyReason];
+/**
+ * Pre-accept (requested, matched) — changed_mind, wrong_pickup, found_other_ride, waited_too_long_for_match, other. After accept (accepted, arrived) — changed_mind, wrong_pickup, found_other_ride, driver_taking_too_long, driver_not_moving, cannot_contact_driver, driver_asked_to_cancel, safety_concern, other.
+ */
+export type PassengerCancelReason = typeof PassengerCancelReason[keyof typeof PassengerCancelReason];
 
 
-export const CancelTripBodyReason = {
+export const PassengerCancelReason = {
   changed_mind: 'changed_mind',
   wrong_pickup: 'wrong_pickup',
+  found_other_ride: 'found_other_ride',
+  waited_too_long_for_match: 'waited_too_long_for_match',
   driver_taking_too_long: 'driver_taking_too_long',
+  driver_not_moving: 'driver_not_moving',
   cannot_contact_driver: 'cannot_contact_driver',
+  driver_asked_to_cancel: 'driver_asked_to_cancel',
   safety_concern: 'safety_concern',
+  other: 'other',
+} as const;
+
+/**
+ * Accepted or arrived only. vehicle_problem and driver_emergency also take the driver offline; unsafe_passenger files a safety report.
+ */
+export type DriverCancelReason = typeof DriverCancelReason[keyof typeof DriverCancelReason];
+
+
+export const DriverCancelReason = {
+  passenger_no_show: 'passenger_no_show',
+  passenger_asked_to_cancel: 'passenger_asked_to_cancel',
+  cannot_reach_pickup: 'cannot_reach_pickup',
+  vehicle_problem: 'vehicle_problem',
+  unsafe_passenger: 'unsafe_passenger',
+  wrong_pickup_location: 'wrong_pickup_location',
   driver_emergency: 'driver_emergency',
   other: 'other',
 } as const;
 
+export type AdminCancelReason = typeof AdminCancelReason[keyof typeof AdminCancelReason];
+
+
+export const AdminCancelReason = {
+  admin_passenger_request: 'admin_passenger_request',
+  admin_driver_request: 'admin_driver_request',
+  admin_safety: 'admin_safety',
+  admin_duplicate_booking: 'admin_duplicate_booking',
+  admin_other: 'admin_other',
+} as const;
+
+export type SystemCancelReason = typeof SystemCancelReason[keyof typeof SystemCancelReason];
+
+
+export const SystemCancelReason = {
+  no_driver_found: 'no_driver_found',
+  offer_timeouts_exhausted: 'offer_timeouts_exhausted',
+} as const;
+
+export const CancelTripBodyReason = {...PassengerCancelReason,...DriverCancelReason,...AdminCancelReason,} as const
 export interface CancelTripBody {
-  reason: CancelTripBodyReason;
+  /** A reason from the caller's set for the trip's current stage. */
+  reason: typeof CancelTripBodyReason[keyof typeof CancelTripBodyReason];
+  /**
+     * Required (5–300 characters) for `other` and every admin reason. Never shown to the other party.
+     * @maxLength 300
+     */
+  details?: string | null;
+  /**
+     * Made when the user acts and kept until success (rule 6). Its presence marks a current build.
+     * @minLength 8
+     * @maxLength 100
+     */
+  clientRequestId?: string;
+}
+
+export interface CancelTripResponse {
+  trip: Trip;
+  idempotentReplay?: boolean;
+  /** The cancel (vehicle_problem or driver_emergency) ended the driver's shift. */
+  driverOffline?: boolean;
+  /** Toast copy for the caller, e.g. "You're offline. Go online when you're ready." */
+  notice?: string;
+}
+
+export interface CancelTripError {
+  error: string;
+  code?: string;
+  /** For NO_SHOW_WAIT, seconds until the no-show cancel is allowed. */
+  remainingSeconds?: number;
+}
+
+export type ReservationCancelReason = typeof ReservationCancelReason[keyof typeof ReservationCancelReason];
+
+
+export const ReservationCancelReason = {
+  changed_mind: 'changed_mind',
+  schedule_changed: 'schedule_changed',
+  found_other_ride: 'found_other_ride',
+  other: 'other',
+} as const;
+
+export interface CancelFixedLoopReservationBody {
+  reason?: ReservationCancelReason;
   /** @maxLength 300 */
-  details?: string;
+  details?: string | null;
+}
+
+export interface CancelReasonCount {
+  reason: string;
+  count: number;
+}
+
+export interface CancelReasonTally {
+  total: number;
+  byReason: CancelReasonCount[];
+}
+
+export interface DriverCancellationStats {
+  acceptedTrips: number;
+  driverCancellations: CancelReasonTally;
+  /** Driver cancels (no-shows excluded) over accepted trips, 0–1. */
+  driverCancelRate: number;
+  passengerNoShows: number;
+  /** Passenger cancellations on this driver's trips (not counted against the driver). */
+  passengerCancellations: CancelReasonTally;
+}
+
+export interface PassengerCancellationStats {
+  trips: number;
+  passengerCancellations: CancelReasonTally;
+  noShows: number;
+}
+
+export interface CancellationStatsResponse {
+  startDate: string;
+  endDate: string;
+  reportingTimeZone: string;
+  /** Manila calendar days in the range. */
+  windowDays: number;
+  driver: DriverCancellationStats | null;
+  passenger: PassengerCancellationStats | null;
 }
 
 export interface TripRating {
@@ -774,6 +2147,46 @@ export interface RateTripBody {
      * @items.maxLength 50
      */
   tags?: string[];
+}
+
+export type PendingRatingItemKind = typeof PendingRatingItemKind[keyof typeof PendingRatingItemKind];
+
+
+export const PendingRatingItemKind = {
+  trip: 'trip',
+  reservation: 'reservation',
+} as const;
+
+export interface PendingRatingItem {
+  kind: PendingRatingItemKind;
+  id: number;
+  completedAt: string;
+  title: string;
+  driverName: string | null;
+  vehiclePlate: string | null;
+}
+
+export interface PendingRatingResponse {
+  item: PendingRatingItem | null;
+}
+
+export interface FixedLoopReservationRating {
+  id: string;
+  reservationId: number;
+  passengerId: string;
+  driverId: string | null;
+  /**
+     * @minimum 1
+     * @maximum 5
+     */
+  rating: number;
+  comment?: string | null;
+  tags: string[];
+  createdAt: string;
+}
+
+export interface FixedLoopReservationRatingResponse {
+  rating: FixedLoopReservationRating;
 }
 
 export type RegisterNotificationDeviceBodyPlatform = typeof RegisterNotificationDeviceBodyPlatform[keyof typeof RegisterNotificationDeviceBodyPlatform];
@@ -998,6 +2411,461 @@ export interface ListWalletsResponse {
   offset: number;
 }
 
+export interface FixedLoopStop {
+  key: string;
+  name: string;
+  lat?: number | null;
+  lon?: number | null;
+}
+
+export type FixedLoopRunDirection = typeof FixedLoopRunDirection[keyof typeof FixedLoopRunDirection];
+
+
+export const FixedLoopRunDirection = {
+  to_asc: 'to_asc',
+  to_pudtol: 'to_pudtol',
+} as const;
+
+export type FixedLoopRunStatus = typeof FixedLoopRunStatus[keyof typeof FixedLoopRunStatus];
+
+
+export const FixedLoopRunStatus = {
+  scheduled: 'scheduled',
+  boarding: 'boarding',
+  on_route: 'on_route',
+  completed: 'completed',
+  cancelled: 'cancelled',
+} as const;
+
+/**
+ * How the run's distanceKm was measured: road-matched by OSRM (osrm_match / osrm_partial) or straight lines between GPS points (gps / gps_partial); no_gps when too few points.
+ */
+export type FixedLoopRunDistanceSource = typeof FixedLoopRunDistanceSource[keyof typeof FixedLoopRunDistanceSource] | null;
+
+
+export const FixedLoopRunDistanceSource = {
+  gps: 'gps',
+  gps_partial: 'gps_partial',
+  no_gps: 'no_gps',
+  osrm_match: 'osrm_match',
+  osrm_partial: 'osrm_partial',
+} as const;
+
+export interface FixedLoopRun {
+  id: number;
+  serviceDate: string;
+  direction: FixedLoopRunDirection;
+  unitLabel: string;
+  departureAt: string;
+  arrivalAt: string;
+  stops: FixedLoopStop[];
+  status: FixedLoopRunStatus;
+  currentStopIndex: number;
+  bookingOpen: boolean;
+  distanceKm?: number | null;
+  /** How the run's distanceKm was measured: road-matched by OSRM (osrm_match / osrm_partial) or straight lines between GPS points (gps / gps_partial); no_gps when too few points. */
+  distanceSource?: FixedLoopRunDistanceSource;
+}
+
+export type FixedLoopServiceVehicleStatus = typeof FixedLoopServiceVehicleStatus[keyof typeof FixedLoopServiceVehicleStatus];
+
+
+export const FixedLoopServiceVehicleStatus = {
+  scheduled: 'scheduled',
+  boarding: 'boarding',
+  on_route: 'on_route',
+  off_duty: 'off_duty',
+} as const;
+
+export type FixedLoopServiceLocation = {
+  lat: number;
+  lon: number;
+  updatedAt: string;
+} | null;
+
+export interface FixedLoopService {
+  id: number;
+  name: string;
+  vehicleId: number;
+  unitLabel: string;
+  seatedCapacity: number;
+  standingCapacity: number;
+  bookingDays: number;
+  outboundStops: FixedLoopStop[];
+  returnStops: FixedLoopStop[];
+  vehicleStatus: FixedLoopServiceVehicleStatus;
+  location: FixedLoopServiceLocation;
+  activeRun: FixedLoopRun | null;
+}
+
+export interface FixedLoopServiceResponse {
+  service: FixedLoopService | null;
+}
+
+export interface FixedLoopRunsResponse {
+  runs: FixedLoopRun[];
+}
+
+export interface FixedLoopRunResponse {
+  run: FixedLoopRun;
+}
+
+export interface FixedLoopAvailabilityResponse {
+  run: FixedLoopRun;
+  pickupIndex: number;
+  dropoffIndex: number;
+  availableSeats: number[];
+  availableStanding: number[];
+}
+
+export type FixedLoopReservationStatus = typeof FixedLoopReservationStatus[keyof typeof FixedLoopReservationStatus];
+
+
+export const FixedLoopReservationStatus = {
+  confirmed: 'confirmed',
+  boarded: 'boarded',
+  completed: 'completed',
+  cancelled: 'cancelled',
+  no_show: 'no_show',
+} as const;
+
+export type FixedLoopReservationSource = typeof FixedLoopReservationSource[keyof typeof FixedLoopReservationSource];
+
+
+export const FixedLoopReservationSource = {
+  app: 'app',
+  walk_in: 'walk_in',
+} as const;
+
+export interface FixedLoopReservation {
+  id: number;
+  reference: string;
+  run: FixedLoopRun;
+  pickupIndex: number;
+  dropoffIndex: number;
+  pickupName: string;
+  dropoffName: string;
+  seats: number[];
+  standing: number[];
+  status: FixedLoopReservationStatus;
+  source: FixedLoopReservationSource;
+  createdAt: string;
+  /** The passenger's optional reason when they cancelled in the app. */
+  cancelReasonCode?: ReservationCancelReason | null;
+  passengerName?: string | null;
+}
+
+export interface FixedLoopReservationResponse {
+  reservation: FixedLoopReservation;
+}
+
+export type ReceiptFareLineLabel = typeof ReceiptFareLineLabel[keyof typeof ReceiptFareLineLabel];
+
+
+export const ReceiptFareLineLabel = {
+  Base_fare: 'Base fare',
+  Distance: 'Distance',
+  Extra_passengers: 'Extra passengers',
+  'Minimum_fare_top-up': 'Minimum fare top-up',
+  Other: 'Other',
+} as const;
+
+/**
+ * One line of a trip receipt's fare, in pesos. Zero lines are left out.
+ */
+export interface ReceiptFareLine {
+  label: ReceiptFareLineLabel;
+  amount: number;
+}
+
+export type TripReceiptKind = typeof TripReceiptKind[keyof typeof TripReceiptKind];
+
+
+export const TripReceiptKind = {
+  trip: 'trip',
+} as const;
+
+export type TripReceiptDriver = {
+  /** First name and last initial, for example "Juan C." */
+  name: string | null;
+  plate: string | null;
+  /** For example "E-Trike" or "C-Trike" */
+  vehicleClass: string | null;
+};
+
+export type TripReceiptFare = {
+  lines: ReceiptFareLine[];
+  /** Pesos; null when no fare was recorded. */
+  total: number | null;
+  totalLabel: string;
+};
+
+/**
+ * A trip receipt (ride record, not an official receipt). Times are given as ISO instants and as `YYYY-MM-DD HH:mm` Manila time. The fare lines add up to `fare.total`. No passenger phone or email.
+ */
+export interface TripReceipt {
+  kind: TripReceiptKind;
+  /** MA-T-<trip id padded to 6> */
+  number: string;
+  passengerName: string | null;
+  pickupAt: string | null;
+  pickupAtManila: string | null;
+  dropoffAt: string | null;
+  dropoffAtManila: string | null;
+  pickupLabel: string | null;
+  dropoffLabel: string | null;
+  /** Measured trip distance; null when it was not recorded (show a dash). */
+  distanceKm: number | null;
+  passengers: number;
+  driver: TripReceiptDriver;
+  fare: TripReceiptFare;
+  footer: string;
+}
+
+export type ReservationReceiptKind = typeof ReservationReceiptKind[keyof typeof ReservationReceiptKind];
+
+
+export const ReservationReceiptKind = {
+  reservation: 'reservation',
+} as const;
+
+export type ReservationReceiptDriver = {
+  /** First name and last initial */
+  name: string | null;
+  unit: string | null;
+};
+
+/**
+ * An e-jeep reservation receipt (ride record, not an official receipt). E-jeep rides have no fare, so `fareNote` says so. No passenger phone or email.
+ */
+export interface ReservationReceipt {
+  kind: ReservationReceiptKind;
+  /** MA-E-<reservation id padded to 6> */
+  number: string;
+  passengerName: string | null;
+  loopName: string;
+  directionLabel: string;
+  boardingStop: string;
+  dropoffStop: string;
+  /** Manila service date, YYYY-MM-DD */
+  runDate: string;
+  departureAt: string;
+  departureAtManila: string;
+  arrivalAt: string;
+  arrivalAtManila: string;
+  driver: ReservationReceiptDriver;
+  fareNote: string;
+  footer: string;
+}
+
+export interface ReceiptEmailResponse {
+  sent: true;
+  /** The address the receipt went to, masked, for example ju***@gmail.com */
+  maskedEmail: string;
+}
+
+export interface FixedLoopReservationsResponse {
+  reservations: FixedLoopReservation[];
+  limit: number;
+  offset: number;
+}
+
+/**
+ * Select at least one seated or standing place. The same requestId replays the original reservation.
+ */
+export interface CreateFixedLoopReservationBody {
+  /** @minimum 1 */
+  runId: number;
+  /** @minimum 0 */
+  pickupIndex: number;
+  /** @minimum 1 */
+  dropoffIndex: number;
+  /**
+     * @maxItems 19
+     * @items.minimum 1
+     * @items.maximum 19
+     */
+  seats?: number[];
+  /**
+     * @maxItems 10
+     * @items.minimum 1
+     * @items.maximum 10
+     */
+  standing?: number[];
+  /**
+     * @minLength 10
+     * @maxLength 100
+     */
+  requestId: string;
+}
+
+export interface RecordFixedLoopWalkInBody {
+  /** @minimum 1 */
+  dropoffIndex: number;
+  /**
+     * @maxItems 19
+     * @items.minimum 1
+     * @items.maximum 19
+     */
+  seats?: number[];
+  /**
+     * @maxItems 10
+     * @items.minimum 1
+     * @items.maximum 10
+     */
+  standing?: number[];
+  /**
+     * @minLength 10
+     * @maxLength 100
+     */
+  requestId: string;
+}
+
+export type CheckInFixedLoopReservationBodyAction = typeof CheckInFixedLoopReservationBodyAction[keyof typeof CheckInFixedLoopReservationBodyAction];
+
+
+export const CheckInFixedLoopReservationBodyAction = {
+  board: 'board',
+  no_show: 'no_show',
+} as const;
+
+export interface CheckInFixedLoopReservationBody {
+  action: CheckInFixedLoopReservationBodyAction;
+}
+
+export type ControlFixedLoopRunBodyAction = typeof ControlFixedLoopRunBodyAction[keyof typeof ControlFixedLoopRunBodyAction];
+
+
+export const ControlFixedLoopRunBodyAction = {
+  boarding: 'boarding',
+  start: 'start',
+  next_stop: 'next_stop',
+  cancel: 'cancel',
+} as const;
+
+export interface ControlFixedLoopRunBody {
+  action: ControlFixedLoopRunBodyAction;
+  /** Required to cancel a run with onboard passengers; operator confirms they have all alighted. */
+  confirmAlighted?: boolean;
+  /**
+     * Required for next_stop to prevent duplicate advances.
+     * @minimum 0
+     */
+  expectedStopIndex?: number;
+}
+
+export interface FixedLoopOperatorService {
+  id: number;
+  name: string;
+  unitLabel: string;
+  enabled: boolean;
+}
+
+export interface FixedLoopOperatorRunsResponse {
+  service: FixedLoopOperatorService | null;
+  runs: FixedLoopRun[];
+}
+
+export interface FixedLoopManifestResponse {
+  run: FixedLoopRun;
+  reservations: FixedLoopReservation[];
+}
+
+export type AppFeedbackCategory = typeof AppFeedbackCategory[keyof typeof AppFeedbackCategory];
+
+
+export const AppFeedbackCategory = {
+  bug: 'bug',
+  suggestion: 'suggestion',
+  other: 'other',
+} as const;
+
+export type AppFeedbackStatus = typeof AppFeedbackStatus[keyof typeof AppFeedbackStatus];
+
+
+export const AppFeedbackStatus = {
+  open: 'open',
+  reviewing: 'reviewing',
+  resolved: 'resolved',
+} as const;
+
+export interface AppFeedback {
+  id: number;
+  reporterId: string;
+  reporterName?: string | null;
+  reporterEmail?: string | null;
+  category: AppFeedbackCategory;
+  /**
+     * @minLength 10
+     * @maxLength 2000
+     */
+  message: string;
+  appVersion?: string | null;
+  platform?: string | null;
+  status: AppFeedbackStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CreateFeedbackBodyCategory = typeof CreateFeedbackBodyCategory[keyof typeof CreateFeedbackBodyCategory];
+
+
+export const CreateFeedbackBodyCategory = {
+  bug: 'bug',
+  suggestion: 'suggestion',
+  other: 'other',
+} as const;
+
+export type CreateFeedbackBodyPlatform = typeof CreateFeedbackBodyPlatform[keyof typeof CreateFeedbackBodyPlatform];
+
+
+export const CreateFeedbackBodyPlatform = {
+  android: 'android',
+  ios: 'ios',
+  web: 'web',
+} as const;
+
+export interface CreateFeedbackBody {
+  category: CreateFeedbackBodyCategory;
+  /**
+     * @minLength 10
+     * @maxLength 2000
+     */
+  message: string;
+  /**
+     * @minLength 1
+     * @maxLength 40
+     */
+  appVersion?: string;
+  platform?: CreateFeedbackBodyPlatform;
+}
+
+export type UpdateFeedbackBodyStatus = typeof UpdateFeedbackBodyStatus[keyof typeof UpdateFeedbackBodyStatus];
+
+
+export const UpdateFeedbackBodyStatus = {
+  open: 'open',
+  reviewing: 'reviewing',
+  resolved: 'resolved',
+} as const;
+
+export interface UpdateFeedbackBody {
+  status: UpdateFeedbackBodyStatus;
+}
+
+export interface FeedbackResponse {
+  feedback: AppFeedback;
+}
+
+export interface ListFeedbackResponse {
+  feedback: AppFeedback[];
+  limit: number;
+  offset: number;
+}
+
+/**
+ * safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23). sos is a driver SOS (Part 17), raised only through POST /drivers/me/sos. chat_report is a reported chat message (Part 26).
+ */
 export type IncidentReportType = typeof IncidentReportType[keyof typeof IncidentReportType];
 
 
@@ -1005,6 +2873,9 @@ export const IncidentReportType = {
   accident: 'accident',
   flood: 'flood',
   fleet_issue: 'fleet_issue',
+  safety_report: 'safety_report',
+  chat_report: 'chat_report',
+  sos: 'sos',
 } as const;
 
 export type IncidentReportSeverity = typeof IncidentReportSeverity[keyof typeof IncidentReportSeverity];
@@ -1030,9 +2901,20 @@ export interface IncidentReport {
   id: number;
   reporterId: string;
   tripId?: number | null;
+  /** safety_report is filed by the server when a trip is cancelled for unsafe_passenger or safety_concern (Part 23). sos is a driver SOS (Part 17), raised only through POST /drivers/me/sos. chat_report is a reported chat message (Part 26). */
   type: IncidentReportType;
-  lat: number;
-  lon: number;
+  /** Null only for an SOS raised with no known position. For an SOS, the latest position. */
+  lat: number | null;
+  lon: number | null;
+  /** SOS only — the e-jeep run the driver was on. */
+  fixedLoopRunId?: number | null;
+  vehiclePlate?: string | null;
+  /** SOS only — capture time of lat/lon. */
+  lastLocationAt?: string | null;
+  acknowledgedBy?: string | null;
+  acknowledgedAt?: string | null;
+  /** SOS only — the driver cancelled it ("I'm safe"). */
+  cancelledByReporter?: boolean;
   severity: IncidentReportSeverity;
   description?: string | null;
   photoUrl?: string | null;
@@ -1040,6 +2922,254 @@ export interface IncidentReport {
   resolvedAt?: string | null;
   resolvedBy?: string | null;
   createdAt: string;
+}
+
+export type IncidentType = typeof IncidentType[keyof typeof IncidentType];
+
+
+export const IncidentType = {
+  accident: 'accident',
+  flood: 'flood',
+  fleet_issue: 'fleet_issue',
+  safety_report: 'safety_report',
+  chat_report: 'chat_report',
+  sos: 'sos',
+} as const;
+
+export type IncidentSosConflictResponseCode = typeof IncidentSosConflictResponseCode[keyof typeof IncidentSosConflictResponseCode];
+
+
+export const IncidentSosConflictResponseCode = {
+  SOS_CLOSED: 'SOS_CLOSED',
+  SOS_ALREADY_ACKNOWLEDGED: 'SOS_ALREADY_ACKNOWLEDGED',
+} as const;
+
+export interface IncidentSosConflictResponse {
+  error: string;
+  code: IncidentSosConflictResponseCode;
+  report: IncidentReport;
+}
+
+export type SosStatus = typeof SosStatus[keyof typeof SosStatus];
+
+
+export const SosStatus = {
+  open: 'open',
+  reviewing: 'reviewing',
+  resolved: 'resolved',
+} as const;
+
+/**
+ * An SOS as the driver apps see it.
+ */
+export interface DriverSos {
+  id: number;
+  status: SosStatus;
+  createdAt: string;
+  /** An admin acknowledged it (the office is on it). */
+  acknowledged: boolean;
+  acknowledgedAt: string | null;
+  resolvedAt: string | null;
+  cancelledByReporter: boolean;
+  tripId: number | null;
+  fixedLoopRunId: number | null;
+  lat: number | null;
+  lon: number | null;
+  lastLocationAt: string | null;
+}
+
+/**
+ * Send lat and lon together, or neither.
+ */
+export interface RaiseSosBody {
+  /**
+     * A UUID made when the hold completes, persisted, and resent on every retry.
+     * @minLength 8
+     * @maxLength 120
+     */
+  sosRequestId?: string;
+  /**
+     * @minimum -90
+     * @maximum 90
+     */
+  lat?: number;
+  /**
+     * @minimum -180
+     * @maximum 180
+     */
+  lon?: number;
+  /** @minimum 0 */
+  accuracyM?: number;
+  /** Device time of the fix. Defaults to now. */
+  capturedAt?: string;
+  /** Device time at send, for clock-skew correction. */
+  sentAt?: string;
+  /** @maxLength 500 */
+  note?: string;
+}
+
+export type RaiseSosResponseOutcome = typeof RaiseSosResponseOutcome[keyof typeof RaiseSosResponseOutcome];
+
+
+export const RaiseSosResponseOutcome = {
+  created: 'created',
+  replay: 'replay',
+  reused: 'reused',
+} as const;
+
+export interface RaiseSosResponse {
+  sos: DriverSos;
+  outcome: RaiseSosResponseOutcome;
+  /** 200 only: on a `replay` of an older key, the driver's open SOS when it is a different one; otherwise null. */
+  currentOpen?: DriverSos | null;
+}
+
+export interface DriverSosResponse {
+  sos: DriverSos;
+  idempotentReplay?: boolean;
+}
+
+export interface ActiveDriverSosResponse {
+  sos: DriverSos | null;
+}
+
+export interface SosLocationBody {
+  /**
+     * @minimum -90
+     * @maximum 90
+     */
+  lat: number;
+  /**
+     * @minimum -180
+     * @maximum 180
+     */
+  lon: number;
+  /** @minimum 0 */
+  accuracyM?: number;
+  capturedAt: string;
+  /** Device time at send, for clock-skew correction. */
+  sentAt?: string;
+}
+
+export interface SosLocationResponse {
+  sos: DriverSos;
+  /** The point joined the trail (false when within 10 s of a stored point, a retry, or the trail is full). */
+  stored: boolean;
+}
+
+export interface CancelSosBody {
+  /** @maxLength 500 */
+  note?: string;
+}
+
+export type SosErrorResponseCode = typeof SosErrorResponseCode[keyof typeof SosErrorResponseCode];
+
+
+export const SosErrorResponseCode = {
+  SOS_NOT_FOUND: 'SOS_NOT_FOUND',
+  SOS_DRIVER_PROFILE_REQUIRED: 'SOS_DRIVER_PROFILE_REQUIRED',
+} as const;
+
+export interface SosErrorResponse {
+  error: string;
+  code: SosErrorResponseCode;
+}
+
+export type SosClosedResponseCode = typeof SosClosedResponseCode[keyof typeof SosClosedResponseCode];
+
+
+export const SosClosedResponseCode = {
+  SOS_CLOSED: 'SOS_CLOSED',
+} as const;
+
+export interface SosClosedResponse {
+  error: string;
+  code: SosClosedResponseCode;
+  sos: DriverSos;
+}
+
+export interface AdminSosLocation {
+  lat: number;
+  lon: number;
+  capturedAt: string | null;
+  ageSeconds: number | null;
+  /** Older than 2 minutes (or of unknown age). */
+  stale: boolean;
+}
+
+export type AdminSosDriver = {
+  id: string;
+  name: string | null;
+  phone: string | null;
+  municipality: string | null;
+};
+
+export type AdminSosTrip = {
+  id: number;
+  status: string | null;
+} | null;
+
+export type AdminSosRun = {
+  id: number;
+  unitLabel: string | null;
+  status: string | null;
+} | null;
+
+export type AdminSosAcknowledgedBy = {
+  id: string;
+  name: string | null;
+} | null;
+
+export interface AdminSos {
+  id: number;
+  status: SosStatus;
+  createdAt: string;
+  note: string | null;
+  driver: AdminSosDriver;
+  plate: string | null;
+  trip: AdminSosTrip;
+  run: AdminSosRun;
+  latestLocation: AdminSosLocation | null;
+  acknowledgedBy: AdminSosAcknowledgedBy;
+  acknowledgedAt: string | null;
+  resolvedAt: string | null;
+  cancelledByReporter: boolean;
+}
+
+export interface AdminSosListResponse {
+  items: AdminSos[];
+  serverTime: string;
+}
+
+export interface AdminSosResponse {
+  sos: AdminSos;
+  idempotentReplay?: boolean;
+}
+
+export type AdminSosConflictResponseCode = typeof AdminSosConflictResponseCode[keyof typeof AdminSosConflictResponseCode];
+
+
+export const AdminSosConflictResponseCode = {
+  SOS_CLOSED: 'SOS_CLOSED',
+  SOS_ALREADY_ACKNOWLEDGED: 'SOS_ALREADY_ACKNOWLEDGED',
+} as const;
+
+export interface AdminSosConflictResponse {
+  error: string;
+  code: AdminSosConflictResponseCode;
+  sos: AdminSos;
+}
+
+export interface SosTrailPoint {
+  capturedAt: string;
+  lat: number;
+  lon: number;
+  accuracyM: number | null;
+}
+
+export interface SosTrailResponse {
+  incidentId: number;
+  points: SosTrailPoint[];
 }
 
 export interface IncidentResponse {
@@ -1081,10 +3211,311 @@ export interface CreateIncidentBody {
   photoUrl?: string;
 }
 
+export interface TripShareLink {
+  /** <PUBLIC_SITE_ORIGIN>/t/<token> */
+  url: string;
+  /** The 6-hour cap; the link also ends 30 minutes after the trip ends. */
+  expiresAt: string;
+}
+
+export interface TripShareStatus {
+  active: boolean;
+  /** @nullable */
+  expiresAt: string | null;
+}
+
+export type TripShareErrorCode = typeof TripShareErrorCode[keyof typeof TripShareErrorCode];
+
+
+export const TripShareErrorCode = {
+  TRIP_NOT_SHAREABLE: 'TRIP_NOT_SHAREABLE',
+  NOT_TRIP_PASSENGER: 'NOT_TRIP_PASSENGER',
+  SHARE_RATE_LIMITED: 'SHARE_RATE_LIMITED',
+  SHARE_UNAVAILABLE: 'SHARE_UNAVAILABLE',
+} as const;
+
+export interface TripShareError {
+  error: string;
+  code?: TripShareErrorCode;
+}
+
+export interface PublicTripSharePlace {
+  /** @nullable */
+  label: string | null;
+  lat: number;
+  lon: number;
+}
+
+export type PublicTripShareStatus = typeof PublicTripShareStatus[keyof typeof PublicTripShareStatus];
+
+
+export const PublicTripShareStatus = {
+  finding_driver: 'finding_driver',
+  on_the_way: 'on_the_way',
+  arrived: 'arrived',
+  on_trip: 'on_trip',
+  completed: 'completed',
+  cancelled: 'cancelled',
+} as const;
+
+/**
+ * @nullable
+ */
+export type PublicTripShareDriverVehicleClass = typeof PublicTripShareDriverVehicleClass[keyof typeof PublicTripShareDriverVehicleClass] | null;
+
+
+export const PublicTripShareDriverVehicleClass = {
+  etrike: 'etrike',
+  ctrike: 'ctrike',
+} as const;
+
+/**
+ * @nullable
+ */
+export type PublicTripShareDriver = {
+  /**
+     * First name and last initial, e.g. "Juan C."
+     * @nullable
+     */
+  name: string | null;
+  /** @nullable */
+  vehicleClass: PublicTripShareDriverVehicleClass;
+  /**
+     * "E-Trike" or "C-Trike"
+     * @nullable
+     */
+  vehicleClassLabel: string | null;
+  /** @nullable */
+  plate: string | null;
+} | null;
+
+/**
+ * @nullable
+ */
+export type PublicTripShareVehicle = {
+  lat: number;
+  lon: number;
+  /**
+     * Degrees from north, 0 to 359
+     * @nullable
+     */
+  heading: number | null;
+  /**
+     * Seconds since the position was taken (server clock). Null when the fix has no stored time: treat it like an old fix and show the "Location may be delayed" warning.
+     * @nullable
+     */
+  ageSeconds: number | null;
+} | null;
+
+export interface PublicTripShare {
+  status: PublicTripShareStatus;
+  /** Plain words: "Finding a driver", "Driver on the way", "Driver has arrived", "On the trip", "Trip completed", "Trip cancelled". */
+  statusText: string;
+  /** The trip is completed or cancelled; stop polling. */
+  ended: boolean;
+  /** @nullable */
+  passengerFirstName: string | null;
+  /** @nullable */
+  driver: PublicTripShareDriver;
+  pickup: PublicTripSharePlace;
+  dropoff: PublicTripSharePlace;
+  /** @nullable */
+  vehicle: PublicTripShareVehicle;
+  updatedAt: string;
+}
+
 export interface TrackingTicketResponse {
   ticket: string;
   /** Ticket lifetime in seconds */
   expiresIn: number;
+}
+
+/**
+ * `deleted`: the sender's account was deleted; body and position are gone.
+ */
+export type TripChatMessageKind = typeof TripChatMessageKind[keyof typeof TripChatMessageKind];
+
+
+export const TripChatMessageKind = {
+  text: 'text',
+  quick_reply: 'quick_reply',
+  location: 'location',
+  deleted: 'deleted',
+} as const;
+
+/**
+ * Driver: on_my_way, arrived, running_late, wait_at_road, cant_find_you.
+ * Passenger: coming_out, at_pickup, wait_2_min, where_are_you. (The
+ * passenger's share_location sends a `location` message instead.)
+ */
+export type TripChatQuickReplyCode = typeof TripChatQuickReplyCode[keyof typeof TripChatQuickReplyCode];
+
+
+export const TripChatQuickReplyCode = {
+  on_my_way: 'on_my_way',
+  arrived: 'arrived',
+  running_late: 'running_late',
+  wait_at_road: 'wait_at_road',
+  cant_find_you: 'cant_find_you',
+  coming_out: 'coming_out',
+  at_pickup: 'at_pickup',
+  wait_2_min: 'wait_2_min',
+  where_are_you: 'where_are_you',
+} as const;
+
+export type TripChatClosedReason = typeof TripChatClosedReason[keyof typeof TripChatClosedReason];
+
+
+export const TripChatClosedReason = {
+  not_started: 'not_started',
+  cancelled: 'cancelled',
+  expired: 'expired',
+} as const;
+
+export type TripChatMessageSenderRole = typeof TripChatMessageSenderRole[keyof typeof TripChatMessageSenderRole];
+
+
+export const TripChatMessageSenderRole = {
+  passenger: 'passenger',
+  driver: 'driver',
+} as const;
+
+export interface TripChatMessage {
+  /** Ordering key; also the SSE event id. */
+  id: number;
+  tripId: number;
+  /** The trip's driver when the message was sent. A change between messages is a rematch ("New driver assigned"). */
+  driverId: string;
+  senderRole: TripChatMessageSenderRole;
+  mine: boolean;
+  kind: TripChatMessageKind;
+  body: string | null;
+  quickReplyCode: string | null;
+  lat: number | null;
+  lon: number | null;
+  /** The sender's idempotency key; only on the caller's own messages. */
+  clientMessageId: string | null;
+  createdAt: string;
+}
+
+export interface TripChatMessagesResponse {
+  messages: TripChatMessage[];
+  myLastReadId: number;
+  /** The other participant's read cursor ("Seen"). */
+  otherLastReadId: number;
+  chatOpen: boolean;
+  /** For a completed trip, when sending stops (30 minutes after completion). */
+  closesAt: string | null;
+  closedReason: TripChatClosedReason | null;
+}
+
+export type SendTripChatMessageBodyKind = typeof SendTripChatMessageBodyKind[keyof typeof SendTripChatMessageBodyKind];
+
+
+export const SendTripChatMessageBodyKind = {
+  text: 'text',
+  quick_reply: 'quick_reply',
+  location: 'location',
+} as const;
+
+export interface SendTripChatMessageBody {
+  /** Made when the user acts; kept by the outbox until the send succeeds. */
+  clientMessageId: string;
+  kind: SendTripChatMessageBodyKind;
+  /** Required for `text` (1–500 characters after normalization). */
+  body?: string | null;
+  quickReplyCode?: TripChatQuickReplyCode | null;
+  lat?: number | null;
+  lon?: number | null;
+}
+
+export interface TripChatMessageResponse {
+  message: TripChatMessage;
+  idempotentReplay: boolean;
+}
+
+export interface TripChatError {
+  error: string;
+  code?: string;
+  reason?: TripChatClosedReason;
+  /** Seconds until a send is allowed again (`CHAT_RATE_LIMITED`); null for `CHAT_TRIP_LIMIT`. */
+  retryAfter?: number | null;
+}
+
+export interface MarkTripChatReadBody {
+  /** @minimum 0 */
+  lastReadId: number;
+}
+
+export interface TripChatReadResponse {
+  lastReadId: number;
+}
+
+export type TripChatReportType = typeof TripChatReportType[keyof typeof TripChatReportType];
+
+
+export const TripChatReportType = {
+  chat_report: 'chat_report',
+} as const;
+
+export interface TripChatReport {
+  id: number;
+  type: TripChatReportType;
+  severity: string;
+  status: string;
+  tripId: number | null;
+  tripMessageId: number | null;
+  createdAt: string;
+}
+
+export interface TripChatReportResponse {
+  report: TripChatReport;
+  idempotentReplay: boolean;
+}
+
+export type AdminTripChatMessageSenderRole = typeof AdminTripChatMessageSenderRole[keyof typeof AdminTripChatMessageSenderRole];
+
+
+export const AdminTripChatMessageSenderRole = {
+  passenger: 'passenger',
+  driver: 'driver',
+} as const;
+
+export interface AdminTripChatMessage {
+  id: number;
+  tripId: number;
+  driverId: string;
+  senderId: string | null;
+  senderRole: AdminTripChatMessageSenderRole;
+  kind: TripChatMessageKind;
+  body: string | null;
+  quickReplyCode: string | null;
+  lat: number | null;
+  lon: number | null;
+  createdAt: string;
+  /** chat_report incidents filed on this message. */
+  reportIncidentIds: number[];
+  /**
+     * The sender's account was deleted while the trip had an open
+     * incident. The content is kept as evidence (participants already
+     * see the message as deleted) and is blanked when the trip's last
+     * open incident is resolved, or by the daily retention run.
+     */
+  erasePending: boolean;
+}
+
+export type AdminTripChatTranscriptReadsItem = {
+  userId: string;
+  lastReadId: number;
+};
+
+export interface AdminTripChatTranscript {
+  tripId: number;
+  passengerId: string;
+  driverId: string | null;
+  status: string;
+  messages: AdminTripChatMessage[];
+  reads: AdminTripChatTranscriptReadsItem[];
 }
 
 export interface FarePolicy {
@@ -1101,6 +3532,226 @@ export interface FarePolicy {
 
 export interface FarePolicyResponse {
   policy: FarePolicy;
+}
+
+/**
+ * The fuel the vehicle this class replaces would burn.
+ */
+export type EnvironmentalClassFactorsBaselineFuel = typeof EnvironmentalClassFactorsBaselineFuel[keyof typeof EnvironmentalClassFactorsBaselineFuel] | null;
+
+
+export const EnvironmentalClassFactorsBaselineFuel = {
+  gasoline: 'gasoline',
+  diesel: 'diesel',
+} as const;
+
+/**
+ * Per-class factors. Null means not entered yet.
+ */
+export interface EnvironmentalClassFactors {
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  kwhPerKm: number | null;
+  /** The fuel the vehicle this class replaces would burn. */
+  baselineFuel: EnvironmentalClassFactorsBaselineFuel;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  baselineLitresPerKm: number | null;
+}
+
+export type EnvironmentalFactorsClasses = {
+  ejeep: EnvironmentalClassFactors;
+  ctrike: EnvironmentalClassFactors;
+  etrike: EnvironmentalClassFactors;
+};
+
+export type EnvironmentalFactorsFuelEmissionKgPerLitre = {
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  gasoline: number | null;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  diesel: number | null;
+};
+
+export interface EnvironmentalFactors {
+  classes: EnvironmentalFactorsClasses;
+  fuelEmissionKgPerLitre: EnvironmentalFactorsFuelEmissionKgPerLitre;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  gridEmissionKgPerKwh: number | null;
+}
+
+export interface EnvironmentalFactorSet {
+  id: number;
+  /** Manila date the set takes effect. A day uses the latest set on or before it. */
+  effectiveFrom: string;
+  sourceNote: string;
+  factors: EnvironmentalFactors;
+  /** Null only for the migration's seed set. */
+  createdBy: string | null;
+  createdByName: string | null;
+  createdAt: string;
+}
+
+export interface EnvironmentalFactorSetList {
+  /** Today in Manila (server clock). */
+  today: string;
+  /** The set in effect today, if any. */
+  currentId: number | null;
+  /** Newest effective date first. */
+  sets: EnvironmentalFactorSet[];
+}
+
+export interface EnvironmentalFactorSetResponse {
+  set: EnvironmentalFactorSet;
+}
+
+export type EnvironmentalClassFactorsInputBaselineFuel = typeof EnvironmentalClassFactorsInputBaselineFuel[keyof typeof EnvironmentalClassFactorsInputBaselineFuel] | null;
+
+
+export const EnvironmentalClassFactorsInputBaselineFuel = {
+  gasoline: 'gasoline',
+  diesel: 'diesel',
+} as const;
+
+/**
+ * Per-class factors to create. An omitted key is stored as null (not entered), never 0.
+ */
+export interface EnvironmentalClassFactorsInput {
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  kwhPerKm?: number | null;
+  baselineFuel?: EnvironmentalClassFactorsInputBaselineFuel;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  baselineLitresPerKm?: number | null;
+}
+
+export type EnvironmentalFactorsInputClasses = {
+  ejeep: EnvironmentalClassFactorsInput;
+  ctrike: EnvironmentalClassFactorsInput;
+  etrike: EnvironmentalClassFactorsInput;
+};
+
+export type EnvironmentalFactorsInputFuelEmissionKgPerLitre = {
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  gasoline?: number | null;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  diesel?: number | null;
+};
+
+/**
+ * Factors to create. `classes` (with all three classes) and `fuelEmissionKgPerLitre` are
+ * required objects; every factor key inside them, and `gridEmissionKgPerKwh`, may be
+ * omitted, meaning null.
+ */
+export interface EnvironmentalFactorsInput {
+  classes: EnvironmentalFactorsInputClasses;
+  fuelEmissionKgPerLitre: EnvironmentalFactorsInputFuelEmissionKgPerLitre;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  gridEmissionKgPerKwh?: number | null;
+}
+
+export interface CreateEnvironmentalFactorSetBody {
+  effectiveFrom: string;
+  /**
+     * Required, e.g. "DOST memo …".
+     * @minLength 1
+     * @maxLength 2000
+     */
+  sourceNote: string;
+  /**
+     * Required to set an effectiveFrom before today (Manila). The audit row records
+     * `correction` as whether a backdated set was actually applied, and `correctionRequested`.
+     */
+  correction?: boolean;
+  factors: EnvironmentalFactorsInput;
+}
+
+/**
+ * Estimated figures, unrounded (round to 2 decimals for display only). An output is null
+ * when a factor it needs is missing.
+ */
+export interface EnvironmentalImpactFigures {
+  /** Measured km only. */
+  km: number;
+  energyKwh: number | null;
+  fuelAvoidedL: number | null;
+  /** Can be negative when the grid factor is high. */
+  co2AvoidedKg: number | null;
+  /** Completed trips, runs and walk-ups with no measured distance; they add no km. */
+  unmeasuredCount: number;
+}
+
+export interface EnvironmentalAppliedFactorSet {
+  id: number;
+  effectiveFrom: string;
+  sourceNote: string;
+  factors: EnvironmentalFactors;
+  /** First day of the period this set covers. */
+  appliedFrom: string;
+  /** Last day of the period this set covers. */
+  appliedTo: string;
+  /** When the set was entered; a later date than effectiveFrom marks a correction of a past period. */
+  createdAt: string;
+  /** Factors this set lacks, for all classes, independent of km. */
+  missing: string[];
+}
+
+export type EnvironmentalImpactSummaryByClass = {
+  ejeep: EnvironmentalImpactFigures;
+  ctrike: EnvironmentalImpactFigures;
+  etrike: EnvironmentalImpactFigures;
+};
+
+export interface EnvironmentalImpactSummary {
+  from: string;
+  to: string;
+  estimated: true;
+  /** Always "Estimated — based on the factors listed". */
+  label: string;
+  byClass: EnvironmentalImpactSummaryByClass;
+  total: EnvironmentalImpactFigures;
+  /**
+     * Gaps that actually nulled a figure in this period (only classes with measured km),
+     * e.g. "ejeep.kwhPerKm", "gridEmissionKgPerKwh", "fuelEmissionKgPerLitre.diesel";
+     * "factorSet" when a measured day falls before the first set.
+     */
+  missingFactors: string[];
+  /**
+     * Gaps in the factor sets that apply to the period, for all classes and independent of
+     * km (the union of each `factorSets[].missing`, plus "factorSet" when part of the
+     * period falls before the first set). Empty means every estimate can be computed.
+     */
+  factorGaps: string[];
+  /** Completed trike trips in the period with no service class (legacy rows); they are in no figure. */
+  noClassCount: number;
+  /** Every set in effect on some day of the period, oldest first. */
+  factorSets: EnvironmentalAppliedFactorSet[];
 }
 
 export interface UpdateFarePolicyBody {
@@ -1143,8 +3794,22 @@ export interface DailyTripMetric {
   avgTripDurationMinutes: number;
 }
 
+export interface DailyDistanceMetric {
+  date: string;
+  ejeepKm: number;
+  ejeepRuns: number;
+  ejeepPartialRuns: number;
+  ejeepNoGpsRuns: number;
+  etrikeKm: number;
+  ctrikeKm: number;
+  ejeepUnmeasuredRuns: number;
+  trikeKmEstimatedTrips: number;
+  trikeKmPartialTrips: number;
+}
+
 export interface DailyAnalyticsResponse {
   dailyTrips: DailyTripMetric[];
+  dailyDistance: DailyDistanceMetric[];
   startDate: string;
   endDate: string;
 }
@@ -1179,9 +3844,15 @@ export interface AnalyticsSummaryResponse {
 
 export interface EarningDay {
   date: string;
+  /** Completed app trips plus completed walk-ups. */
   tripCount: number;
+  /** App trip fares plus walk-up fares. */
   totalEarnings: number;
   avgFare: number;
+  /** Completed walk-ups (included in tripCount). */
+  walkUpCount: number;
+  /** Walk-up fares (included in totalEarnings). */
+  walkUpEarnings: number;
 }
 
 export interface EarningsResponse {
@@ -1189,6 +3860,124 @@ export interface EarningsResponse {
   driverId: string;
   startDate: string;
   endDate: string;
+  /** How reports name the walk-up source ("C-Trike/E-Trike (walk-up)"). */
+  walkUpServiceLabel?: string;
+}
+
+/**
+ * The period's first and last Manila dates (inclusive).
+ */
+export interface EarningsPeriodRange {
+  from: string;
+  to: string;
+}
+
+/**
+ * Where a trip's fare came from, in pesos. The lines always add up to `total` (the trip's fare). `rounding` is the whole-peso rounding of the fare (hide when 0). `unexplained` is what the trip's own fare policy can't explain (show as "Other" only when not 0). A trip stored with no fare policy was priced by the default policy (40 base, 8 per km, 40 minimum, 10 per extra passenger) and is broken down with it.
+ */
+export interface FareBreakdown {
+  base: number;
+  /** Route km x per-km fare. */
+  distance: number;
+  extraPassengers: number;
+  rounding: number;
+  minimumTopUp: number;
+  unexplained: number;
+  total: number;
+}
+
+export type EarningsTripSource = typeof EarningsTripSource[keyof typeof EarningsTripSource];
+
+
+export const EarningsTripSource = {
+  app: 'app',
+  walk_up: 'walk_up',
+} as const;
+
+export interface EarningsTrip {
+  /** Trip id */
+  id: number;
+  source: EarningsTripSource;
+  completedAt: string;
+  pickupLabel: string | null;
+  dropoffLabel: string | null;
+  /** Route km the fare was quoted on ("Route distance"); null for walk-ups. */
+  routeKm: number | null;
+  /** Measured km driven (GPS or road-matched); null when not measured. */
+  km: number | null;
+  kmMeasured: boolean;
+  passengers: number;
+  /** Cash collected */
+  fare: number;
+  /** "Cash collected", or "Walk-up fare (entered by you)" for a walk-up. */
+  fareLabel: string;
+  /** Null for walk-ups. */
+  breakdown: FareBreakdown | null;
+}
+
+/**
+ * The whole period. `base + distance + extraPassengers + rounding + minimumTopUp + unexplained + walkUpFare = fare`.
+ */
+export interface EarningsTotals {
+  /** App trips plus walk-ups. */
+  trips: number;
+  walkUps: number;
+  /** All cash collected */
+  fare: number;
+  base: number;
+  distance: number;
+  extraPassengers: number;
+  rounding: number;
+  minimumTopUp: number;
+  unexplained: number;
+  walkUpFare: number;
+  /** Measured km only. */
+  km: number;
+  unmeasuredTrips: number;
+  passengers: number;
+  /** Null while online time is not recorded (hide it). */
+  onlineMinutes: number | null;
+}
+
+export interface EarningsDay {
+  date: string;
+  trips: number;
+  fare: number;
+  km: number;
+}
+
+export interface DriverEarningsResponse {
+  period: EarningsPeriodRange;
+  totals: EarningsTotals;
+  /** Days with at least one trip, newest first. */
+  byDay: EarningsDay[];
+  /** One page of trips, newest first. */
+  trips: EarningsTrip[];
+  tripsTotal: number;
+  /** The `offset` of the next page, or null on the last page. */
+  nextOffset: number | null;
+}
+
+export interface WorkSummaryDay {
+  date: string;
+  runs: number;
+  km: number;
+  passengers: number;
+  activeMinutes: number;
+}
+
+export interface DriverWorkSummaryResponse {
+  period: EarningsPeriodRange;
+  runs: number;
+  /** Measured km only. */
+  km: number;
+  unmeasuredRuns: number;
+  /** Seats and standing places of completed reservations, once each (walk-ins included). */
+  passengers: number;
+  /** Start to end of each run. */
+  activeMinutes: number;
+  /** Days with at least one run, newest first. */
+  byDay: WorkSummaryDay[];
 }
 
 export type WeatherResponseLocation = {
@@ -1248,6 +4037,223 @@ export interface UpdateSubscriptionBody {
   status: UpdateSubscriptionBodyStatus;
 }
 
+export type WellnessErrorCode = typeof WellnessErrorCode[keyof typeof WellnessErrorCode];
+
+
+export const WellnessErrorCode = {
+  WELLNESS_DISABLED: 'WELLNESS_DISABLED',
+  WELLNESS_EJEEP_ONLY: 'WELLNESS_EJEEP_ONLY',
+  WELLNESS_CONSENT_REQUIRED: 'WELLNESS_CONSENT_REQUIRED',
+  WELLNESS_CONSENT_OUTDATED: 'WELLNESS_CONSENT_OUTDATED',
+  WELLNESS_ACCESS_REQUIRED: 'WELLNESS_ACCESS_REQUIRED',
+  WELLNESS_ACCESS_ADMINS_ONLY: 'WELLNESS_ACCESS_ADMINS_ONLY',
+  WELLNESS_RATE_LIMITED: 'WELLNESS_RATE_LIMITED',
+  PAIRING_CODE_INVALID: 'PAIRING_CODE_INVALID',
+  WRONG_SERVICE_APP: 'WRONG_SERVICE_APP',
+} as const;
+
+export interface WellnessError {
+  error: string;
+  code?: WellnessErrorCode;
+  /** The current consent version (with WELLNESS_CONSENT_OUTDATED). */
+  consentVersion?: string;
+  /** With WRONG_SERVICE_APP. */
+  app?: string;
+}
+
+/**
+ * One watch summary. Times are ISO 8601 (server-corrected for watch clock skew).
+ */
+export interface WellnessSummary {
+  windowStart: string;
+  windowEnd: string;
+  avgBpm: number;
+  minBpm: number;
+  maxBpm: number;
+  sampleCount: number;
+  receivedAt: string;
+}
+
+export interface MyWellnessConsent {
+  /** An active (not withdrawn) consent exists. */
+  consented: boolean;
+  /** @nullable */
+  consentedAt: string | null;
+  /**
+     * The version the driver agreed to (null without an active consent).
+     * @nullable
+     */
+  version: string | null;
+  /** Active and of the current version or later; false means show the note again. */
+  current: boolean;
+}
+
+export interface MyWellness {
+  /** The global switch. False → hide the "Driver wellness" row. */
+  enabled: boolean;
+  /** The current consent note version, to show and to send with consent ("2026-12-15"). */
+  consentVersion: string;
+  consent: MyWellnessConsent;
+  /** A watch is linked (an active device exists). */
+  linked: boolean;
+  /** @nullable */
+  linkedAt: string | null;
+  /** A code was accepted and the watch has not collected its token yet. */
+  pairingPending: boolean;
+  /** The last 24 h, oldest first. Empty while the switch is off or without consent. */
+  summaries: WellnessSummary[];
+}
+
+export interface WellnessConsentBody {
+  consentVersion: string;
+}
+
+export interface WellnessLinkBody {
+  /**
+     * The 6-character code shown on the watch.
+     * @maxLength 32
+     */
+  code: string;
+}
+
+export interface WellnessPairing {
+  pairingId: string;
+  /** @pattern ^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$ */
+  code: string;
+  /** 43-character base64url secret; send it as `x-poll-secret`. */
+  pollSecret: string;
+  expiresAt: string;
+  pollIntervalSeconds: number;
+}
+
+export type WellnessPairingPollStatus = typeof WellnessPairingPollStatus[keyof typeof WellnessPairingPollStatus];
+
+
+export const WellnessPairingPollStatus = {
+  pending: 'pending',
+  linked: 'linked',
+  expired: 'expired',
+  linked_elsewhere_or_used: 'linked_elsewhere_or_used',
+} as const;
+
+export interface WellnessPairingPoll {
+  status: WellnessPairingPollStatus;
+  /** With `pending`. */
+  expiresAt?: string;
+  /** With `linked`, exactly once. `movewell_` + 43 base64url characters. */
+  deviceToken?: string;
+}
+
+export interface WellnessSummaryBody {
+  windowStart: string;
+  windowEnd: string;
+  avgBpm: number;
+  minBpm: number;
+  maxBpm: number;
+  /**
+     * Readings in the window (at most 10 000; 0 is accepted but not stored, `implausible`).
+     * @maximum 10000
+     */
+  sampleCount: number;
+  /** The watch clock when it sent this body (C5 skew correction). Optional. */
+  sentAt?: string;
+}
+
+export type WellnessIngestResultReason = typeof WellnessIngestResultReason[keyof typeof WellnessIngestResultReason];
+
+
+export const WellnessIngestResultReason = {
+  disabled: 'disabled',
+  no_consent: 'no_consent',
+  not_eligible: 'not_eligible',
+  offline: 'offline',
+  implausible: 'implausible',
+  duplicate: 'duplicate',
+} as const;
+
+export interface WellnessIngestResult {
+  stored: boolean;
+  reason?: WellnessIngestResultReason;
+}
+
+export interface WellnessSetting {
+  enabled: boolean;
+  /** @nullable */
+  updatedAt: string | null;
+  /** @nullable */
+  updatedBy: string | null;
+}
+
+export interface WellnessSettingBody {
+  enabled: boolean;
+}
+
+export interface WellnessAccessBody {
+  canViewWellness: boolean;
+}
+
+export type WellnessAccessResponseUser = {
+  id: string;
+  role: string;
+  canViewWellness: boolean;
+};
+
+export interface WellnessAccessResponse {
+  user: WellnessAccessResponseUser;
+}
+
+export interface WellnessDrivingTimes {
+  /**
+     * Minutes since the driver went online.
+     * @nullable
+     */
+  onShiftMinutes: number | null;
+  /**
+     * Minutes since the last gap of 15 minutes or more with no run on route (back-to-back legs are continuous; 0 while in such a gap now).
+     * @nullable
+     */
+  sinceLastBreakMinutes: number | null;
+}
+
+export interface WellnessDriver {
+  driverId: string;
+  /** @nullable */
+  name: string | null;
+  shiftStartedAt: string;
+  latest: WellnessSummary | null;
+  /**
+     * Minutes since the latest summary arrived (server time).
+     * @nullable
+     */
+  minutesSinceLatest: number | null;
+  /** This shift's summaries, oldest first (for the small line chart). */
+  shiftSummaries: WellnessSummary[];
+  drivingTimes: WellnessDrivingTimes;
+}
+
+export interface WellnessDriverList {
+  enabled: boolean;
+  generatedAt: string;
+  /** Grey the "<n> min ago" cell when minutesSinceLatest is above this (15). */
+  staleAfterMinutes: number;
+  drivers: WellnessDriver[];
+}
+
+export interface WellnessHistoryDriver {
+  driverId: string;
+  /** @nullable */
+  name: string | null;
+  onShift: boolean;
+  /** @nullable */
+  shiftStartedAt: string | null;
+}
+
+export interface WellnessDriverHistory {
+  enabled: boolean;
+  driver: WellnessHistoryDriver | null;
+  summaries: WellnessSummary[];
+}
+
 /**
  * Bad request
  */
@@ -1267,6 +4273,110 @@ export type NotFoundResponse = ErrorResponse;
  * Conflict
  */
 export type ConflictResponse = ErrorResponse;
+
+export type MoveAppParameter = typeof MoveAppParameter[keyof typeof MoveAppParameter];
+
+
+export const MoveAppParameter = {
+  'ejeep-driver': 'ejeep-driver',
+  'trike-driver': 'trike-driver',
+} as const;
+
+export type EarningsPeriodParameter = typeof EarningsPeriodParameter[keyof typeof EarningsPeriodParameter];
+
+
+export const EarningsPeriodParameter = {
+  today: 'today',
+  week: 'week',
+  month: 'month',
+  custom: 'custom',
+} as const;
+
+/**
+ * First Manila day, YYYY-MM-DD (inclusive); not in the future.
+ */
+export type TripExportFromParameter = string;
+
+/**
+ * Last Manila day, YYYY-MM-DD (inclusive); at most 366 days after `from`. A date after today is cut back to today.
+ */
+export type TripExportToParameter = string;
+
+export type TripExportFormatParameter = typeof TripExportFormatParameter[keyof typeof TripExportFormatParameter];
+
+
+export const TripExportFormatParameter = {
+  pdf: 'pdf',
+  xlsx: 'xlsx',
+} as const;
+
+/**
+ * First Manila date of a custom period (YYYY-MM-DD).
+ */
+export type EarningsFromParameter = string;
+
+/**
+ * Last Manila date of a custom period (YYYY-MM-DD), inclusive, not after today; at most 92 days from `from`.
+ */
+export type EarningsToParameter = string;
+
+/**
+ * Trips to skip (paging the trip list; totals always cover the whole period).
+ */
+export type EarningsOffsetParameter = number;
+
+/**
+ * Trips per page, newest first.
+ */
+export type EarningsLimitParameter = number;
+
+export type CreateAdminBodyRole = typeof CreateAdminBodyRole[keyof typeof CreateAdminBodyRole];
+
+
+export const CreateAdminBodyRole = {
+  admin: 'admin',
+  municipal_admin: 'municipal_admin',
+} as const;
+
+export type CreateAdminBody = {
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  fullName: string;
+  /** @maxLength 254 */
+  email: string;
+  /**
+     * @minLength 12
+     * @maxLength 200
+     */
+  password: string;
+  role?: CreateAdminBodyRole;
+  municipality?: Municipality;
+};
+
+export type CreateAdmin201UserRole = typeof CreateAdmin201UserRole[keyof typeof CreateAdmin201UserRole];
+
+
+export const CreateAdmin201UserRole = {
+  admin: 'admin',
+  municipal_admin: 'municipal_admin',
+} as const;
+
+export type CreateAdmin201User = {
+  id: string;
+  email: string;
+  fullName: string;
+  role: CreateAdmin201UserRole;
+  /** A Municipality value for a municipal_admin; null for an admin. */
+  municipality: string | null;
+  isActive: boolean;
+  createdAt: string;
+};
+
+export type CreateAdmin201 = {
+  user: CreateAdmin201User;
+};
 
 export type ListUsersParams = {
 limit?: number;
@@ -1294,11 +4404,229 @@ export type GetNearbyDriversParams = {
 lat: number;
 lon: number;
 radius?: number;
+/**
+ * Trike class to list. Omitted means any trike (e-jeep drivers are never listed).
+ */
+vehicleClass?: GetNearbyDriversVehicleClass;
+};
+
+export type GetNearbyDriversVehicleClass = typeof GetNearbyDriversVehicleClass[keyof typeof GetNearbyDriversVehicleClass];
+
+
+export const GetNearbyDriversVehicleClass = {
+  any: 'any',
+  etrike: 'etrike',
+  ctrike: 'ctrike',
+} as const;
+
+export type ListAdminShiftChecksParams = {
+/**
+ * Manila date (YYYY-MM-DD). Defaults to today in Manila.
+ */
+date?: string;
+};
+
+export type GetMyEarningsParams = {
+/**
+ * Manila days. `today`, `week` (Monday to Sunday) and `month` come from the server clock; `custom` needs `from` and `to`. Defaults to `today`.
+ */
+period?: EarningsPeriodParameter;
+/**
+ * First Manila date of a custom period (YYYY-MM-DD).
+ */
+from?: EarningsFromParameter;
+/**
+ * Last Manila date of a custom period (YYYY-MM-DD), inclusive, not after today; at most 92 days from `from`.
+ */
+to?: EarningsToParameter;
+/**
+ * Trips to skip (paging the trip list; totals always cover the whole period).
+ * @minimum 0
+ */
+offset?: EarningsOffsetParameter;
+/**
+ * Trips per page, newest first.
+ * @minimum 1
+ * @maximum 200
+ */
+limit?: EarningsLimitParameter;
+};
+
+export type GetMyWorkSummaryParams = {
+/**
+ * Manila days. `today`, `week` (Monday to Sunday) and `month` come from the server clock; `custom` needs `from` and `to`. Defaults to `today`.
+ */
+period?: EarningsPeriodParameter;
+/**
+ * First Manila date of a custom period (YYYY-MM-DD).
+ */
+from?: EarningsFromParameter;
+/**
+ * Last Manila date of a custom period (YYYY-MM-DD), inclusive, not after today; at most 92 days from `from`.
+ */
+to?: EarningsToParameter;
+};
+
+export type GetAdminDriverEarningsParams = {
+/**
+ * Manila days. `today`, `week` (Monday to Sunday) and `month` come from the server clock; `custom` needs `from` and `to`. Defaults to `today`.
+ */
+period?: EarningsPeriodParameter;
+/**
+ * First Manila date of a custom period (YYYY-MM-DD).
+ */
+from?: EarningsFromParameter;
+/**
+ * Last Manila date of a custom period (YYYY-MM-DD), inclusive, not after today; at most 92 days from `from`.
+ */
+to?: EarningsToParameter;
+/**
+ * Trips to skip (paging the trip list; totals always cover the whole period).
+ * @minimum 0
+ */
+offset?: EarningsOffsetParameter;
+/**
+ * Trips per page, newest first.
+ * @minimum 1
+ * @maximum 200
+ */
+limit?: EarningsLimitParameter;
+};
+
+export type GetAdminDriverWorkSummaryParams = {
+/**
+ * Manila days. `today`, `week` (Monday to Sunday) and `month` come from the server clock; `custom` needs `from` and `to`. Defaults to `today`.
+ */
+period?: EarningsPeriodParameter;
+/**
+ * First Manila date of a custom period (YYYY-MM-DD).
+ */
+from?: EarningsFromParameter;
+/**
+ * Last Manila date of a custom period (YYYY-MM-DD), inclusive, not after today; at most 92 days from `from`.
+ */
+to?: EarningsToParameter;
+};
+
+export type ExportMyTripsParams = {
+/**
+ * First Manila day, YYYY-MM-DD (inclusive); not in the future.
+ */
+from: TripExportFromParameter;
+/**
+ * Last Manila day, YYYY-MM-DD (inclusive); at most 366 days after `from`. A date after today is cut back to today.
+ */
+to: TripExportToParameter;
+format: TripExportFormatParameter;
+};
+
+export type ExportAdminDriverTripsParams = {
+/**
+ * First Manila day, YYYY-MM-DD (inclusive); not in the future.
+ */
+from: TripExportFromParameter;
+/**
+ * Last Manila day, YYYY-MM-DD (inclusive); at most 366 days after `from`. A date after today is cut back to today.
+ */
+to: TripExportToParameter;
+format: TripExportFormatParameter;
+};
+
+export type ListDriverChargingStationsParams = {
+lat?: number;
+lon?: number;
+};
+
+export type GetTerminalStatsParams = {
+/**
+ * @minimum 1
+ * @maximum 90
+ */
+days?: number;
+};
+
+export type ListDriverTerminalsParams = {
+lat?: number;
+lon?: number;
+};
+
+export type GetMyNavigationRouteParams = {
+/**
+ * @minimum 1
+ */
+tripId: number;
+/**
+ * The driver's current latitude; send with fromLon. Must be inside Apayao.
+ */
+fromLat?: number;
+/**
+ * The driver's current longitude; send with fromLat. Must be inside Apayao.
+ */
+fromLon?: number;
 };
 
 export type ListTripsParams = {
 limit?: number;
 offset?: number;
+};
+
+export type GetEnvironmentalImpactSummaryParams = {
+/**
+ * First Manila day, YYYY-MM-DD (inclusive).
+ */
+from: string;
+/**
+ * Last Manila day, YYYY-MM-DD (inclusive), not after today; at most 366 days after from.
+ */
+to: string;
+};
+
+export type DownloadAdminReportParams = {
+/**
+ * First Manila day, YYYY-MM-DD (inclusive).
+ */
+from: string;
+/**
+ * Last Manila day, YYYY-MM-DD (inclusive), not after today; at most 366 days after from.
+ */
+to: string;
+format: DownloadAdminReportFormat;
+};
+
+export type DownloadAdminReportFormat = typeof DownloadAdminReportFormat[keyof typeof DownloadAdminReportFormat];
+
+
+export const DownloadAdminReportFormat = {
+  xlsx: 'xlsx',
+  pdf: 'pdf',
+} as const;
+
+export type GetTripReceiptParams = {
+format?: GetTripReceiptFormat;
+};
+
+export type GetTripReceiptFormat = typeof GetTripReceiptFormat[keyof typeof GetTripReceiptFormat];
+
+
+export const GetTripReceiptFormat = {
+  json: 'json',
+  pdf: 'pdf',
+} as const;
+
+export type ListTripMessagesParams = {
+/**
+ * @minimum 0
+ */
+after?: number;
+/**
+ * @minimum 1
+ */
+before?: number;
+/**
+ * @minimum 1
+ * @maximum 100
+ */
+limit?: number;
 };
 
 export type UnregisterNotificationDeviceBody = {
@@ -1331,7 +4659,80 @@ limit?: number;
 offset?: number;
 };
 
+export type ListFixedLoopRunsParams = {
+date?: string;
+};
+
+export type GetFixedLoopAvailabilityParams = {
+/**
+ * @minimum 0
+ */
+pickupIndex?: number;
+/**
+ * @minimum 1
+ */
+dropoffIndex?: number;
+};
+
+export type ListMyFixedLoopReservationsParams = {
+/**
+ * @minimum 1
+ * @maximum 50
+ */
+limit?: number;
+/**
+ * @minimum 0
+ */
+offset?: number;
+};
+
+export type GetFixedLoopReservationReceiptParams = {
+format?: GetFixedLoopReservationReceiptFormat;
+};
+
+export type GetFixedLoopReservationReceiptFormat = typeof GetFixedLoopReservationReceiptFormat[keyof typeof GetFixedLoopReservationReceiptFormat];
+
+
+export const GetFixedLoopReservationReceiptFormat = {
+  json: 'json',
+  pdf: 'pdf',
+} as const;
+
+export type ListAdminFixedLoopRunsParams = {
+date: string;
+};
+
+export type ListFixedLoopOperatorRunsParams = {
+date?: string;
+};
+
+export type ListFeedbackParams = {
+status?: ListFeedbackStatus;
+/**
+ * @minimum 1
+ * @maximum 100
+ */
+limit?: number;
+/**
+ * @minimum 0
+ */
+offset?: number;
+};
+
+export type ListFeedbackStatus = typeof ListFeedbackStatus[keyof typeof ListFeedbackStatus];
+
+
+export const ListFeedbackStatus = {
+  open: 'open',
+  reviewing: 'reviewing',
+  resolved: 'resolved',
+} as const;
+
 export type ListIncidentsParams = {
+/**
+ * Only incidents of this type (Part 17 adds `sos`). An unknown type is 400.
+ */
+type?: IncidentType;
 limit?: number;
 offset?: number;
 };
@@ -1347,6 +4748,21 @@ offset?: number;
 status?: string;
 driverId?: string;
 passengerId?: string;
+/**
+ * Only trips cancelled by this side (Part 23).
+ */
+cancelledByRole?: CancelledByRole;
+/**
+ * Only trips cancelled with this reason code.
+ */
+cancelReasonCode?: string;
+};
+
+export type GetCancellationStatsParams = {
+driverId?: string;
+passengerId?: string;
+startDate?: string;
+endDate?: string;
 };
 
 export type GetEarningsParams = {
@@ -1377,4 +4793,65 @@ export type AssignIotVehicle201 = { [key: string]: unknown };
 export type RevokeGpsDevice200 = { [key: string]: unknown };
 
 export type IngestGpsLocation202 = { [key: string]: unknown };
+
+export type ListFleetVehiclesParams = {
+/**
+ * When true, only vehicles with no active tracker
+ */
+withoutTracker?: boolean;
+};
+
+export type ListTrackerAlertsParams = {
+status?: ListTrackerAlertsStatus;
+};
+
+export type ListTrackerAlertsStatus = typeof ListTrackerAlertsStatus[keyof typeof ListTrackerAlertsStatus];
+
+
+export const ListTrackerAlertsStatus = {
+  open: 'open',
+  all: 'all',
+} as const;
+
+export type ListAccountDeletionRequestsParams = {
+/**
+ * @minimum 1
+ * @maximum 100
+ */
+limit?: number;
+/**
+ * @minimum 0
+ */
+offset?: number;
+status?: ListAccountDeletionRequestsStatus;
+};
+
+export type ListAccountDeletionRequestsStatus = typeof ListAccountDeletionRequestsStatus[keyof typeof ListAccountDeletionRequestsStatus];
+
+
+export const ListAccountDeletionRequestsStatus = {
+  pending: 'pending',
+  reviewing: 'reviewing',
+  completed: 'completed',
+} as const;
+
+export type StartFixedLoopPickupSharing201 = {
+  sharingId: string;
+};
+
+export type UpdateFixedLoopPickupSharingBody = PickupSharingPoint & {
+  sharingId: string;
+};
+
+export type StopFixedLoopPickupSharingBody = {
+  sharingId: string;
+};
+
+export type ListFixedLoopPickupPins200 = {
+  passengers: PickupPassengerPin[];
+};
+
+export type GetFixedLoopPickupAvatar200 = {
+  avatarUrl: string | null;
+};
 

@@ -2,6 +2,12 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { API_BASE_URL } from "@/lib/api-config";
+import { appHeaders } from "@/lib/app-variant";
+import { SESSION_ENDED_KEY, jwtSubject } from "@/lib/location-queue-core";
+import { PENDING_OFFLINE_KEY } from "@/lib/pending-offline-core";
+import { SOS_STATE_KEY, parseSosState, sosNotDelivered } from "@/lib/sos-core";
+import { WRONG_SERVICE_APP_CODE, WrongServiceAppError } from "@/lib/wrong-app";
+import { jwtStringClaim, restoredSessionIdentity, type SessionIdentity } from "@/lib/session-identity";
 
 /**
  * Session storage and token refresh for the app.
@@ -22,6 +28,9 @@ const ACCESS_KEY = "moveapayao.accessToken";
 const REFRESH_KEY = "moveapayao.refreshToken";
 const EXPIRY_KEY = "moveapayao.expiresAt";
 const PUSH_TOKEN_KEY = "moveapayao.driverPushToken";
+const SESSION_USER_KEY = "moveapayao.sessionUserId";
+// The account's role, beside its id (final review B-I2). Removed with the session.
+const SESSION_ROLE_KEY = "moveapayao.sessionUserRole";
 
 // Refresh a little early so a request never leaves with a token that expires
 // while it is in flight.
@@ -82,6 +91,14 @@ export async function loadStoredSession(): Promise<boolean> {
   return !!refreshToken;
 }
 
+/**
+ * True when a session exists, loading the stored refresh token first if this
+ * runtime has not yet (the headless background task). No network.
+ */
+export function loadSessionIfStored(): Promise<boolean> {
+  return ensureStoredSessionLoaded();
+}
+
 async function ensureStoredSessionLoaded(): Promise<boolean> {
   if (refreshToken) return true;
   if (!storedSessionPromise) {
@@ -98,14 +115,89 @@ export async function persistSession(s: SessionPayload): Promise<void> {
   expiresAt = Date.now() + s.expiresIn * 1000;
   if (Platform.OS === "web") await AsyncStorage.setItem(REFRESH_KEY, refreshToken);
   else await SecureStore.setItemAsync(REFRESH_KEY, refreshToken);
+  const userId = s.user?.id ?? jwtSubject(s.accessToken);
+  if (userId) await AsyncStorage.setItem(SESSION_USER_KEY, userId);
+  // Final review B-I2: the role too (id and role only), so a restored
+  // session knows its account without the network.
+  const role = s.user?.role ?? jwtStringClaim(s.accessToken, "role");
+  if (role) await AsyncStorage.setItem(SESSION_ROLE_KEY, role);
+  // Signed in again: location points may be recorded once more.
+  await AsyncStorage.removeItem(SESSION_ENDED_KEY);
   notify();
 }
 
-export async function clearSession(): Promise<void> {
+/**
+ * The signed-in user's id, from stored session data (no network), so it is
+ * still known while the access token is expired. Null when signed out.
+ */
+export async function getSessionUserId(): Promise<string | null> {
+  return (await AsyncStorage.getItem(SESSION_USER_KEY)) ?? jwtSubject(accessToken);
+}
+
+/**
+ * The restored session's account id and role (final review B-I2), from
+ * stored session data and the access token's claims; no network. Null when
+ * signed out or unknown.
+ */
+export async function getSessionIdentity(): Promise<SessionIdentity | null> {
+  if (!hasSession()) return null;
+  const [storedId, storedRole] = await Promise.all([
+    AsyncStorage.getItem(SESSION_USER_KEY).catch(() => null),
+    AsyncStorage.getItem(SESSION_ROLE_KEY).catch(() => null),
+  ]);
+  return restoredSessionIdentity({ storedId, storedRole, accessToken });
+}
+
+/** Per-account cache of the charging-stations list; removed with the session. */
+export const CHARGING_CACHE_KEY = "moveapayao.chargingStations";
+
+/**
+ * Why a session ends:
+ *  - "signed-out": the user chose to sign out. Device data of the account
+ *    (the owner-tagged location queue) is removed with it.
+ *  - "expired": the server refused the refresh token (401). The user did not
+ *    choose this, so trip evidence is kept: the location queue and its owner
+ *    tag stay, and upload resumes if the same driver signs in again. Owner
+ *    tagging means another account never uploads these points (a different
+ *    sign-in replaces the owner and the queue is discarded on next read).
+ */
+export type SessionEndReason = "signed-out" | "expired";
+
+export async function clearSession(reason: SessionEndReason = "signed-out"): Promise<void> {
   accessToken = null;
   refreshToken = null;
   expiresAt = 0;
-  await AsyncStorage.multiRemove([ACCESS_KEY, REFRESH_KEY, EXPIRY_KEY]);
+  if (reason === "signed-out") {
+    // Remove the owner first so any enqueue that runs from here on is dropped,
+    // then clear the queue through its lock so an enqueue already in progress
+    // can't write the old points back. Lazy import: location-queue imports session.
+    await AsyncStorage.removeItem(SESSION_USER_KEY);
+    const { clearLocationQueue } = await import("@/lib/location-queue");
+    await clearLocationQueue();
+    // A go-offline still waiting to be sent belongs to this account too; the
+    // server's logout takes the driver out of the pool anyway.
+    await AsyncStorage.multiRemove([PENDING_OFFLINE_KEY, SESSION_ENDED_KEY]);
+    // The SOS outbox (Task 44, review I4): never silently dropped. One the
+    // office already has goes (it stays open there). One that never reached
+    // the office is kept, after the sign-out confirmation said so: the
+    // sign-in screen shows "SOS not sent" with Call 911 and SMS, and the
+    // same driver signing in sends it. Its owner tag keeps another account
+    // from ever sending it. An involuntary sign-out keeps it too (rule 18).
+    const sos = parseSosState(await AsyncStorage.getItem(SOS_STATE_KEY).catch(() => null));
+    if (!sosNotDelivered(sos)) await AsyncStorage.removeItem(SOS_STATE_KEY);
+  } else {
+    // Keep what was queued (rule 18), but queue nothing captured from now
+    // on: keeping data is not a licence to record without a session. The
+    // queue store drops later points until the next sign-in clears this.
+    await AsyncStorage.setItem(SESSION_ENDED_KEY, new Date().toISOString());
+  }
+  await AsyncStorage.multiRemove([
+    ACCESS_KEY,
+    REFRESH_KEY,
+    EXPIRY_KEY,
+    CHARGING_CACHE_KEY,
+    SESSION_ROLE_KEY,
+  ]);
   if (Platform.OS !== "web") await SecureStore.deleteItemAsync(REFRESH_KEY);
   notify();
 }
@@ -114,17 +206,30 @@ export function hasSession(): boolean {
   return !!refreshToken;
 }
 
+async function readStoredRefreshToken(): Promise<string | null> {
+  return Platform.OS === "web"
+    ? AsyncStorage.getItem(REFRESH_KEY)
+    : SecureStore.getItemAsync(REFRESH_KEY);
+}
+
 async function doRefresh(): Promise<string | null> {
   if (!refreshToken) return null;
+  // The headless background task and the app can run in separate JS runtimes,
+  // each with its own memory. If the other one already rotated the token, the
+  // newer copy is in storage; presenting our stale copy would look like a
+  // replay to the server.
+  const stored = await readStoredRefreshToken().catch(() => null);
+  if (stored) refreshToken = stored;
   try {
     const resp = await fetch(`${base()}/api/auth/refresh`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...appHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify({ refreshToken }),
     });
     if (!resp.ok) {
       // 401 means the refresh token is dead — sign out rather than retrying.
-      if (resp.status === 401) await clearSession();
+      // The user did not choose this, so the queued GPS is kept.
+      if (resp.status === 401) await clearSession("expired");
       return null;
     }
     const data = (await resp.json()) as SessionPayload;
@@ -159,6 +264,26 @@ export async function getAccessToken(): Promise<string | null> {
   return refreshPromise;
 }
 
+/**
+ * Refreshes now, whatever the stored expiry says (Task 44 review I1): the
+ * server answered 401 to a token the device clock thinks is valid (a clock
+ * corrected backwards). Shares an in-flight refresh. "expired": the refresh
+ * token was refused, so the session ended (clearSession("expired")).
+ */
+export async function forceRefreshAccessToken(): Promise<
+  { kind: "token"; token: string } | { kind: "expired" } | { kind: "network" }
+> {
+  if (!refreshToken && !(await ensureStoredSessionLoaded())) return { kind: "expired" };
+  if (!refreshPromise) {
+    refreshPromise = doRefresh().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  const token = await refreshPromise;
+  if (token) return { kind: "token", token };
+  return hasSession() ? { kind: "network" } : { kind: "expired" };
+}
+
 /* ------------------------------------------------------------------ */
 /* Auth calls                                                          */
 /* ------------------------------------------------------------------ */
@@ -166,14 +291,16 @@ export async function getAccessToken(): Promise<string | null> {
 async function authPost<T>(path: string, body: unknown): Promise<T> {
   const resp = await fetch(`${base()}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { ...appHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
-    throw new Error(
-      (data as { error?: string }).error ?? "Something went wrong",
-    );
+    const { error, code } = data as { error?: string; code?: string };
+    if (resp.status === 403 && code === WRONG_SERVICE_APP_CODE) {
+      throw new WrongServiceAppError(error ?? "Wrong app for this account");
+    }
+    throw new Error(error ?? "Something went wrong");
   }
   return data as T;
 }
@@ -203,8 +330,13 @@ export interface SignUpDetails {
   licenseNumber?: string;
   plateNumber?: string;
   vehicleColor?: string;
+  /** Part 14: required by the server for a driver-app sign-up (X-Move-App). */
+  municipality?: string;
   acceptedTerms: true;
-  termsVersion?: string;
+  termsVersion: string;
+  /** Separate from the Terms (Data Privacy Act consent). */
+  acceptedPrivacy: true;
+  privacyVersion: string;
 }
 
 export async function signUp(details: SignUpDetails): Promise<AuthUser> {
@@ -223,7 +355,7 @@ export async function signOut(): Promise<void> {
   if (authToken && pushToken) {
     await fetch(`${base()}/api/notifications/device`, {
       method: "DELETE",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+      headers: { ...appHeaders(), "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
       body: JSON.stringify({ token: pushToken }),
     }).catch(() => undefined);
   }
@@ -233,7 +365,7 @@ export async function signOut(): Promise<void> {
     // Best effort — the local session is already gone either way.
     fetch(`${base()}/api/auth/logout`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...appHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify({ refreshToken: token }),
     }).catch(() => {});
   }

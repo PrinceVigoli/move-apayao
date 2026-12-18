@@ -5,6 +5,7 @@ import {
   Map as MapIcon,
   Users,
   CarFront,
+  ClipboardCheck,
   AlertTriangle,
   BarChart3,
   CreditCard,
@@ -15,31 +16,53 @@ import {
   LocateFixed,
   Network,
   Calculator,
+  MessageSquare,
+  BatteryCharging,
+  MapPinned,
+  Radio,
+  Leaf,
+  Siren,
+  HeartPulse,
+  FileDown,
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "./ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip"
 import { useAuth } from "@/lib/auth-context"
+import { getListTrackerAlertsQueryKey, useListTrackerAlerts } from "@workspace/api-client-react"
+import { badgeLabel } from "@/lib/tracker-display"
+import { isProvincialAdmin, navPathsFor, roleLabel } from "@/lib/admin-access"
+import { canSeeSos } from "@/lib/sos"
+import { SosBanner } from "./sos-banner"
 
 const navItems: Array<{
   href: string
   label: string
   icon: React.ElementType
-  gisOnly?: boolean
 }> = [
   { href: "/", label: "Overview", icon: Activity },
   { href: "/trips", label: "Trips", icon: MapIcon },
   { href: "/drivers", label: "Drivers", icon: CarFront },
+  { href: "/shift-checks", label: "Shift checks", icon: ClipboardCheck },
+  { href: "/wellness", label: "Driver wellness", icon: HeartPulse },
   { href: "/fleet", label: "Fleet Map", icon: LocateFixed },
+  { href: "/trackers", label: "Trackers", icon: Radio },
   { href: "/incidents", label: "Incidents", icon: AlertTriangle },
+  { href: "/sos", label: "SOS alerts", icon: Siren },
+  { href: "/feedback", label: "App feedback", icon: MessageSquare },
+  { href: "/account-deletion", label: "Account deletion", icon: ShieldCheck },
   { href: "/analytics", label: "Analytics", icon: BarChart3 },
+  { href: "/reports", label: "Reports", icon: FileDown },
+  { href: "/environment", label: "Environmental factors", icon: Leaf },
   { href: "/subscriptions", label: "Subscriptions", icon: CreditCard },
   { href: "/loops", label: "Loop Routes", icon: MapIcon },
+  { href: "/charging-stations", label: "Charging Stations", icon: BatteryCharging },
+  { href: "/terminals", label: "Terminals", icon: MapPinned },
   { href: "/fare-policy", label: "Fare Policy", icon: Calculator },
   { href: "/users", label: "Users", icon: Users },
   { href: "/audit-logs", label: "Audit Logs", icon: ShieldCheck },
-  { href: "/gis-intelligence", label: "GIS Intelligence", icon: Network, gisOnly: true },
+  { href: "/gis-intelligence", label: "GIS Intelligence", icon: Network },
 ]
 
 const COLLAPSE_KEY = "move-apayao:sidebar-collapsed"
@@ -51,6 +74,7 @@ function NavRow({
   isActive,
   collapsed,
   onClick,
+  badge,
 }: {
   href: string
   label: string
@@ -58,13 +82,14 @@ function NavRow({
   isActive: boolean
   collapsed: boolean
   onClick: () => void
+  badge?: string | null
 }) {
   const link = (
     <WouterLink
       href={href}
       onClick={onClick}
       className={cn(
-        "flex items-center rounded-lg text-sm font-medium transition-colors",
+        "relative flex items-center rounded-lg text-sm font-medium transition-colors",
         collapsed ? "justify-center h-10 w-10 mx-auto" : "gap-3 px-3 py-2.5",
         isActive
           ? "bg-sidebar-accent text-sidebar-accent-foreground"
@@ -73,6 +98,17 @@ function NavRow({
     >
       <Icon className={cn("h-[18px] w-[18px] shrink-0", isActive ? "text-primary" : "text-sidebar-foreground/50")} />
       {!collapsed && <span className="truncate">{label}</span>}
+      {badge && (
+        <span
+          aria-label={`${badge} unacknowledged alerts`}
+          className={cn(
+            "rounded-full bg-red-600 text-white text-[11px] font-semibold leading-none px-1.5 py-1 min-w-5 text-center",
+            collapsed ? "absolute -top-0.5 -right-0.5" : "ml-auto",
+          )}
+        >
+          {badge}
+        </span>
+      )}
     </WouterLink>
   )
 
@@ -96,14 +132,31 @@ export function Shell({ children }: { children: React.ReactNode }) {
     return window.localStorage.getItem(COLLAPSE_KEY) === "1"
   })
   const { user, signOut } = useAuth()
-  const hasGisAccess = user?.role === "superadmin" || user?.role === "developer"
-  const visibleNavItems = navItems.filter((item) =>
-    item.gisOnly ? hasGisAccess : user?.role !== "developer",
-  )
+  // One tested matrix (lib/admin-access) decides the nav per role. A municipal
+  // admin sees Drivers, Shift checks, Fleet Map, SOS and Reports (scoped by the server).
+  const allowedPaths = new Set(navPathsFor(user?.role, { canViewWellness: user?.canViewWellness }))
+  const visibleNavItems = navItems.filter((item) => allowedPaths.has(item.href))
+  const isMunicipal = user?.role === "municipal_admin"
+  const userRoleLabel = roleLabel(user)
 
   React.useEffect(() => {
     window.localStorage.setItem(COLLAPSE_KEY, collapsed ? "1" : "0")
   }, [collapsed])
+
+  // Badge count comes from the server (Traccar-tracker alerts only). Polled every
+  // 60 s, and only while the tab is visible (refetchIntervalInBackground is off).
+  const alertParams = { status: "open" as const }
+  const { data: openAlerts } = useListTrackerAlerts(alertParams, {
+    query: {
+      queryKey: getListTrackerAlertsQueryKey(alertParams),
+      // Tracker alerts are provincial-only; a municipal admin would get 403.
+      enabled: isProvincialAdmin(user?.role),
+      refetchInterval: 60_000,
+      refetchIntervalInBackground: false,
+      refetchOnWindowFocus: true,
+    },
+  })
+  const trackerBadge = badgeLabel(openAlerts?.unacknowledgedOpenCount)
 
   const initials = (user?.email ?? "?").slice(0, 2).toUpperCase()
 
@@ -121,6 +174,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
           variant="ghost"
           size="icon"
           onClick={() => setMobileOpen(!mobileOpen)}
+          aria-label={mobileOpen ? "Close menu" : "Open menu"}
+          aria-expanded={mobileOpen}
           className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
         >
           <Menu className="h-6 w-6" />
@@ -158,6 +213,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
             variant="ghost"
             size="icon"
             onClick={() => setCollapsed(!collapsed)}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!collapsed}
             className="hidden md:inline-flex h-8 w-8 text-sidebar-foreground/60 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground shrink-0"
           >
             <PanelLeft className="h-[18px] w-[18px]" />
@@ -181,6 +238,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 Icon={item.icon}
                 isActive={isActive}
                 collapsed={collapsed}
+                badge={item.href === "/trackers" ? trackerBadge : null}
                 onClick={() => setMobileOpen(false)}
               />
             )
@@ -209,6 +267,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                     variant="ghost"
                     size="icon"
                     onClick={() => signOut()}
+                    aria-label="Sign out"
                     className="h-10 w-10 text-sidebar-foreground/50 hover:text-sidebar-foreground hover:bg-sidebar-accent/60"
                   >
                     <LogOut className="h-4 w-4" />
@@ -225,8 +284,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 <span className="text-xs font-semibold">{initials}</span>
               </div>
               <div className="flex-1 overflow-hidden">
-                <div className="truncate font-semibold capitalize text-sidebar-foreground">
-                  {user?.role === "admin" ? "Provincial Admin" : user?.role ?? "Staff"}
+                <div className="truncate font-semibold text-sidebar-foreground">
+                  {userRoleLabel}
                 </div>
                 <div className="truncate text-xs text-sidebar-foreground/50">{user?.email}</div>
               </div>
@@ -254,6 +313,18 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
       {/* Main Content */}
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden bg-background">
+        {/* Part 17: on every page for a role that can see SOS. Keyed by account
+            so a new sign-in starts with a fresh "seen" set and sound state. */}
+        {user && canSeeSos(user.role) && <SosBanner key={user.id} />}
+        {isMunicipal && (
+          <header className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2.5 text-sm md:px-8">
+            <MapPinned className="h-4 w-4 text-primary" aria-hidden="true" />
+            <span className="font-semibold">{userRoleLabel}</span>
+            <span className="text-muted-foreground">
+              You see and act only on drivers registered in this municipality.
+            </span>
+          </header>
+        )}
         <div className="flex-1 overflow-y-auto p-4 md:p-8">
           <div className="mx-auto max-w-7xl">
             {children}

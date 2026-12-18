@@ -1,0 +1,4 @@
+<drawables>
+    <!-- 40x40, 8-bit RGB PNG, no alpha. The compiler rescales it if fr55 wants another size. -->
+    <bitmap id="LauncherIcon" filename="launcher_icon.png"/>
+</drawables>

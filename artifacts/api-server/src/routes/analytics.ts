@@ -1,25 +1,28 @@
 import { Router, type IRouter } from "express";
-import { sql, eq, and, gte, lt, desc } from "drizzle-orm";
+import { sql, eq, and, gte, lt, desc, inArray } from "drizzle-orm";
 import { db } from "@workspace/db";
-import { tripsTable, fareTransactionsTable, incidentReportsTable, usersTable } from "@workspace/db";
+import { tripsTable, fareTransactionsTable, incidentReportsTable, usersTable, fixedLoopRunsTable } from "@workspace/db";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import { parsePagination, parseDateRange } from "../lib/http";
 import { hasProvincialAdminAccess, type AuthenticatedRequest } from "../middlewares/auth";
 import { z } from "zod";
+import { MANILA_TIME_ZONE, manilaDateRange, manilaDaySql } from "../lib/manila-time";
+import { walkUpTripsTable } from "@workspace/db";
+import { mergeEarningDays } from "../lib/earnings";
+import { WALK_UP_SERVICE_LABEL } from "../lib/walk-up";
+import { CANCEL_ACTORS } from "../lib/cancel-reasons";
+import {
+  CANCEL_STATS_WINDOW_DAYS,
+  summarizeDriverCancellations,
+  summarizePassengerCancellations,
+} from "../lib/cancel-stats";
 
 const router: IRouter = Router();
 
-const REPORTING_TIME_ZONE = process.env.REPORTING_TIME_ZONE ?? "Asia/Manila";
-const REPORTING_UTC_OFFSET = process.env.REPORTING_UTC_OFFSET ?? "+08:00";
-
-function reportingRange(startDate: string, endDate: string): { start: Date; endExclusive: Date } {
-  const start = new Date(`${startDate}T00:00:00${REPORTING_UTC_OFFSET}`);
-  const endStart = new Date(`${endDate}T00:00:00${REPORTING_UTC_OFFSET}`);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(endStart.getTime())) {
-    throw new Error("Invalid reporting date range");
-  }
-  return { start, endExclusive: new Date(endStart.getTime() + 24 * 60 * 60 * 1000) };
-}
+// Reporting days are Manila days (lib/manila-time.ts). manilaDaySql inlines
+// the zone as a literal so SELECT and GROUP BY render identically.
+const REPORTING_TIME_ZONE = MANILA_TIME_ZONE;
+const reportingRange = manilaDateRange;
 
 /**
  * GET /api/analytics/daily?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
@@ -31,7 +34,7 @@ router.get(
   async (req, res): Promise<void> => {
     const { startDate, endDate } = parseDateRange(req.query);
     const range = reportingRange(startDate, endDate);
-    const reportingDay = sql<string>`timezone(${REPORTING_TIME_ZONE}, ${tripsTable.createdAt})::date`;
+    const reportingDay = manilaDaySql(tripsTable.createdAt);
 
     const dailyTrips = await db
       .select({
@@ -60,9 +63,82 @@ router.get(
       .groupBy(reportingDay)
       .orderBy(reportingDay);
 
-    res.json({ dailyTrips, startDate, endDate, reportingTimeZone: REPORTING_TIME_ZONE });
+    const dailyDistance = await loadDailyDistance(range);
+
+    res.json({ dailyTrips, dailyDistance, startDate, endDate, reportingTimeZone: REPORTING_TIME_ZONE });
   },
 );
+
+/**
+ * Kilometres per reporting day. E-jeep: completed runs by the day they ended.
+ * Trikes: completed trips by the day they completed, using the GPS-measured
+ * distance when there is one and the booked estimate otherwise. Runs whose
+ * distance is not recorded yet add to the run count and to ejeepUnmeasuredRuns.
+ */
+async function loadDailyDistance(range: { start: Date; endExclusive: Date }) {
+  const runDay = manilaDaySql(fixedLoopRunsTable.endedAt);
+  const tripDay = manilaDaySql(tripsTable.completedAt);
+
+  const runRows = await db
+    .select({
+      date: runDay,
+      km: sql<number>`coalesce(sum(${fixedLoopRunsTable.distanceKm}), 0)::float8`,
+      runs: sql<number>`count(*)::int`,
+      partial: sql<number>`count(*) filter (where ${fixedLoopRunsTable.distanceSource} in ('gps_partial', 'osrm_partial'))::int`,
+      noGps: sql<number>`count(*) filter (where ${fixedLoopRunsTable.distanceSource} = 'no_gps')::int`,
+      unmeasured: sql<number>`count(*) filter (where ${fixedLoopRunsTable.distanceSource} is null)::int`,
+    })
+    .from(fixedLoopRunsTable)
+    .where(
+      and(
+        eq(fixedLoopRunsTable.status, "completed"),
+        gte(fixedLoopRunsTable.endedAt, range.start),
+        lt(fixedLoopRunsTable.endedAt, range.endExclusive),
+      ),
+    )
+    .groupBy(runDay);
+
+  const tripKm = sql`coalesce(${tripsTable.travelledKm}, ${tripsTable.distanceKm})`;
+  const tripRows = await db
+    .select({
+      date: tripDay,
+      etrikeKm: sql<number>`coalesce(sum(${tripKm}) filter (where ${tripsTable.vehicleClass} = 'etrike'), 0)::float8`,
+      ctrikeKm: sql<number>`coalesce(sum(${tripKm}) filter (where ${tripsTable.vehicleClass} = 'ctrike'), 0)::float8`,
+      estimatedTrips: sql<number>`count(*) filter (where ${tripsTable.travelledKm} is null or ${tripsTable.travelledKmSource} = 'no_gps')::int`,
+      partialTrips: sql<number>`count(*) filter (where ${tripsTable.travelledKmSource} in ('gps_partial', 'osrm_partial'))::int`,
+    })
+    .from(tripsTable)
+    .where(
+      and(
+        eq(tripsTable.status, "completed"),
+        inArray(tripsTable.vehicleClass, ["etrike", "ctrike"]),
+        gte(tripsTable.completedAt, range.start),
+        lt(tripsTable.completedAt, range.endExclusive),
+      ),
+    )
+    .groupBy(tripDay);
+
+  const blank = (date: string) => ({
+    date, ejeepKm: 0, ejeepRuns: 0, ejeepPartialRuns: 0, ejeepNoGpsRuns: 0,
+    ejeepUnmeasuredRuns: 0, etrikeKm: 0, ctrikeKm: 0, trikeKmEstimatedTrips: 0, trikeKmPartialTrips: 0,
+  });
+  const byDate = new Map<string, ReturnType<typeof blank>>();
+  const row = (date: string) => {
+    let existing = byDate.get(date);
+    if (!existing) {
+      existing = blank(date);
+      byDate.set(date, existing);
+    }
+    return existing;
+  };
+  for (const r of runRows) {
+    Object.assign(row(r.date), { ejeepKm: r.km, ejeepRuns: r.runs, ejeepPartialRuns: r.partial, ejeepNoGpsRuns: r.noGps, ejeepUnmeasuredRuns: r.unmeasured });
+  }
+  for (const t of tripRows) {
+    Object.assign(row(t.date), { etrikeKm: t.etrikeKm, ctrikeKm: t.ctrikeKm, trikeKmEstimatedTrips: t.estimatedTrips, trikeKmPartialTrips: t.partialTrips });
+  }
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
 
 /**
  * GET /api/analytics/summary
@@ -117,17 +193,28 @@ router.get(
       status: z.enum(["requested", "matched", "accepted", "arrived", "in_progress", "completed", "cancelled"]).optional(),
       driverId: z.string().uuid().optional(),
       passengerId: z.string().uuid().optional(),
+      // Part 23: who cancelled, and why.
+      cancelledByRole: z.enum(CANCEL_ACTORS).optional(),
+      cancelReasonCode: z.string().regex(/^[a-z_]{1,64}$/).optional(),
     }).safeParse(req.query);
     if (!parsedFilters.success) {
       res.status(400).json({ error: "Invalid analytics filter" });
       return;
     }
-    const { status: statusFilter, driverId: driverIdFilter, passengerId: passengerIdFilter } = parsedFilters.data;
+    const {
+      status: statusFilter,
+      driverId: driverIdFilter,
+      passengerId: passengerIdFilter,
+      cancelledByRole,
+      cancelReasonCode,
+    } = parsedFilters.data;
 
     const filters = [];
     if (statusFilter) filters.push(eq(tripsTable.status, statusFilter));
     if (driverIdFilter) filters.push(eq(tripsTable.driverId, driverIdFilter));
     if (passengerIdFilter) filters.push(eq(tripsTable.passengerId, passengerIdFilter));
+    if (cancelledByRole) filters.push(eq(tripsTable.cancelledByRole, cancelledByRole));
+    if (cancelReasonCode) filters.push(eq(tripsTable.cancelReasonCode, cancelReasonCode));
 
     const trips = await db
       .select()
@@ -138,6 +225,61 @@ router.get(
       .offset(offset);
 
     res.json({ trips, limit, offset });
+  },
+);
+
+/**
+ * GET /api/analytics/cancellations?driverId=… | ?passengerId=…[&startDate=&endDate=]
+ *
+ * Part 23, over Manila calendar days (rule 10; trips by `created_at`, like
+ * the other analytics routes). The default is the 30 Manila days ending
+ * today, so the dashboard card and the Part 9 report agree at day
+ * boundaries. For a driver, their own cancels
+ * (count, rate over accepted trips, by reason), passenger no-shows, and the
+ * passenger cancels on their trips, kept separate and never counted against
+ * them; for a passenger, their own cancels. Information only: no flags, no
+ * penalties.
+ */
+router.get(
+  "/analytics/cancellations",
+  requireAuth,
+  requireRole("admin"),
+  async (req, res): Promise<void> => {
+    const parsed = z
+      .object({ driverId: z.string().uuid().optional(), passengerId: z.string().uuid().optional() })
+      .refine((q) => Boolean(q.driverId) !== Boolean(q.passengerId))
+      .safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Give exactly one of driverId or passengerId" });
+      return;
+    }
+    const { driverId, passengerId } = parsed.data;
+    // Today and the 29 days before it, unless startDate/endDate are given.
+    const { startDate, endDate } = parseDateRange(req.query, { defaultDays: CANCEL_STATS_WINDOW_DAYS - 1 });
+    const range = reportingRange(startDate, endDate);
+    const rows = await db
+      .select({
+        status: tripsTable.status,
+        acceptedAt: tripsTable.acceptedAt,
+        cancelledByRole: tripsTable.cancelledByRole,
+        cancelReasonCode: tripsTable.cancelReasonCode,
+      })
+      .from(tripsTable)
+      .where(
+        and(
+          driverId ? eq(tripsTable.driverId, driverId) : eq(tripsTable.passengerId, passengerId!),
+          gte(tripsTable.createdAt, range.start),
+          lt(tripsTable.createdAt, range.endExclusive),
+        ),
+      );
+    res.json({
+      startDate,
+      endDate,
+      reportingTimeZone: REPORTING_TIME_ZONE,
+      windowDays: Math.round((range.endExclusive.getTime() - range.start.getTime()) / 86_400_000),
+      driver: driverId ? summarizeDriverCancellations(rows) : null,
+      passenger: passengerId ? summarizePassengerCancellations(rows) : null,
+    });
   },
 );
 
@@ -160,28 +302,60 @@ router.get("/analytics/earnings", requireAuth, requireRole("driver", "admin"), a
 
   const { startDate, endDate } = parseDateRange(req.query);
   const range = reportingRange(startDate, endDate);
-  const reportingDay = sql<string>`timezone(${REPORTING_TIME_ZONE}, ${tripsTable.completedAt})::date`;
+  const reportingDay = manilaDaySql(tripsTable.completedAt);
+  const walkUpDay = manilaDaySql(walkUpTripsTable.endedAt);
 
-  const earnings = await db
-    .select({
-      date: reportingDay,
-      tripCount: sql<number>`count(*)::int`,
-      totalEarnings: sql<number>`coalesce(sum(${tripsTable.fareAmount}), 0)`,
-      avgFare: sql<number>`coalesce(avg(${tripsTable.fareAmount}), 0)`,
-    })
-    .from(tripsTable)
-    .where(
-      and(
-        eq(tripsTable.driverId, driverId),
-        eq(tripsTable.status, "completed"),
-        gte(tripsTable.completedAt, range.start),
-        lt(tripsTable.completedAt, range.endExclusive),
-      ),
-    )
-    .groupBy(reportingDay)
-    .orderBy(reportingDay);
+  // Both sources in one repeatable-read, read-only snapshot (rule 19).
+  const { appDays, walkUpDays } = await db.transaction(
+    async (trx) => {
+      const appDays = await trx
+        .select({
+          date: reportingDay,
+          count: sql<number>`count(*)::int`,
+          total: sql<number>`coalesce(sum(${tripsTable.fareAmount}), 0)::float8`.mapWith(Number),
+        })
+        .from(tripsTable)
+        .where(
+          and(
+            eq(tripsTable.driverId, driverId),
+            eq(tripsTable.status, "completed"),
+            gte(tripsTable.completedAt, range.start),
+            lt(tripsTable.completedAt, range.endExclusive),
+          ),
+        )
+        .groupBy(reportingDay)
+        .orderBy(reportingDay);
+      // Walk-ups: their own source, "C-Trike/E-Trike (walk-up)" (Part 11).
+      const walkUpDays = await trx
+        .select({
+          date: walkUpDay,
+          count: sql<number>`count(*)::int`,
+          total: sql<number>`coalesce(sum(${walkUpTripsTable.fare}), 0)::float8`.mapWith(Number),
+        })
+        .from(walkUpTripsTable)
+        .where(
+          and(
+            eq(walkUpTripsTable.driverId, driverId),
+            eq(walkUpTripsTable.status, "completed"),
+            gte(walkUpTripsTable.endedAt, range.start),
+            lt(walkUpTripsTable.endedAt, range.endExclusive),
+          ),
+        )
+        .groupBy(walkUpDay)
+        .orderBy(walkUpDay);
+      return { appDays, walkUpDays };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
 
-  res.json({ earnings, driverId, startDate, endDate, reportingTimeZone: REPORTING_TIME_ZONE });
+  res.json({
+    earnings: mergeEarningDays(appDays, walkUpDays),
+    driverId,
+    startDate,
+    endDate,
+    reportingTimeZone: REPORTING_TIME_ZONE,
+    walkUpServiceLabel: WALK_UP_SERVICE_LABEL,
+  });
 });
 
 export default router;

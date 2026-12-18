@@ -1,0 +1,113 @@
+import React, { useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
+import {
+  formatManilaDay,
+  getGetMyWorkSummaryQueryKey,
+  useGetMyWorkSummary,
+} from "@workspace/api-client-react";
+import { useColors } from "@/hooks/useColors";
+import { Card } from "@/components/ui/Card";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { PeriodPicker } from "@/components/PeriodPicker";
+import { ExportTripsButton } from "@/components/ExportTripsSheet";
+import { LoadProblem, SavedDataNote, StatGrid, serverErrorText } from "@/components/EarningsParts";
+import { APP_VARIANT } from "@/lib/app-variant";
+import { useIsOffline } from "@/lib/network";
+import {
+  type PeriodSelection,
+  classifyEarningsError,
+  formatKm,
+  minutesA11yLabel,
+  minutesLabel,
+  retryEarnings,
+  unmeasuredCaveat,
+  workSummaryParams,
+  workSummaryStats,
+} from "@/lib/earnings-view";
+
+/**
+ * E-Jeep "My work" card (Part 18): runs, measured km, passengers and time on
+ * runs for a period. No pesos: no e-jeep fare exists. E-Jeep build only; the
+ * Trike build never calls the work-summary endpoint.
+ */
+export function WorkSummaryCard({ enabled }: { enabled: boolean }) {
+  if (APP_VARIANT !== "ejeep") return null;
+  return <WorkSummary enabled={enabled} />;
+}
+
+function WorkSummary({ enabled }: { enabled: boolean }) {
+  const colors = useColors();
+  const offline = useIsOffline();
+  const [selection, setSelection] = useState<PeriodSelection>({ period: "today" });
+  const params = workSummaryParams(selection);
+  const query = useGetMyWorkSummary(params, {
+    query: { queryKey: getGetMyWorkSummaryQueryKey(params), enabled, retry: retryEarnings },
+  });
+  const { data, error, isError, isPending, fetchStatus } = query;
+  const caveat = data ? unmeasuredCaveat(data.unmeasuredRuns, "run") : null;
+
+  return (
+    <>
+      <Text style={[styles.sectionTitle, { color: colors.foreground }]} accessibilityRole="header">
+        My work
+      </Text>
+      <Card style={{ marginBottom: 20 }}>
+        <PeriodPicker selection={selection} onChange={setSelection} />
+        {data && (offline || isError) ? <SavedDataNote offline={offline} /> : null}
+        {data ? (
+          <>
+            <Text style={[styles.period, { color: colors.mutedForeground }]}>
+              {data.period.from === data.period.to
+                ? formatManilaDay(data.period.from)
+                : `${formatManilaDay(data.period.from)} – ${formatManilaDay(data.period.to)}`}
+            </Text>
+            <StatGrid stats={workSummaryStats(data)} />
+            {caveat ? <Text style={[styles.caveat, { color: colors.mutedForeground }]}>{caveat}</Text> : null}
+            {data.runs === 0 ? (
+              <Text style={[styles.empty, { color: colors.mutedForeground }]}>No completed runs in this period.</Text>
+            ) : data.byDay.length > 1 ? (
+              <View style={{ marginTop: 12 }}>
+                {data.byDay.map((d) => (
+                  <View
+                    key={d.date}
+                    accessible
+                    accessibilityLabel={`${formatManilaDay(d.date)}, ${d.runs} ${d.runs === 1 ? "run" : "runs"}, ${formatKm(d.km)}, ${d.passengers} passengers, ${minutesA11yLabel(d.activeMinutes)}`}
+                    style={[styles.dayRow, { borderBottomColor: colors.border }]}
+                  >
+                    <Text style={[styles.dayDate, { color: colors.foreground }]}>{formatManilaDay(d.date)}</Text>
+                    <Text style={[styles.daySub, { color: colors.mutedForeground }]}>
+                      {d.runs} {d.runs === 1 ? "run" : "runs"} · {formatKm(d.km)} · {d.passengers} passengers ·{" "}
+                      {minutesLabel(d.activeMinutes)}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+          </>
+        ) : !enabled ? null : isPending && fetchStatus === "paused" ? (
+          <LoadProblem kind="offline_waiting" onRetry={() => void query.refetch()} onResetPeriod={() => setSelection({ period: "today" })} />
+        ) : isPending ? (
+          <Skeleton style={{ height: 90, width: "100%" }} />
+        ) : (
+          <LoadProblem
+            kind={classifyEarningsError(error)}
+            serverMessage={serverErrorText(error)}
+            onRetry={() => void query.refetch()}
+            onResetPeriod={() => setSelection({ period: "today" })}
+          />
+        )}
+        <ExportTripsButton style={{ marginTop: 14 }} />
+      </Card>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  sectionTitle: { fontSize: 18, fontFamily: "Inter_600SemiBold", marginBottom: 12, marginTop: 4 },
+  period: { fontSize: 13, fontFamily: "Inter_500Medium", marginBottom: 10 },
+  caveat: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 8 },
+  empty: { fontSize: 14, fontFamily: "Inter_400Regular", marginTop: 12 },
+  dayRow: { paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
+  dayDate: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
+  daySub: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 2 },
+});

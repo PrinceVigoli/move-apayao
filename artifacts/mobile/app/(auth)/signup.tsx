@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   View,
   Text,
@@ -16,7 +16,13 @@ import { Button } from "@/components/ui/Button";
 import { PremiumField } from "@/components/PremiumField";
 import { BrandHero } from "@/components/BrandHero";
 import { useAuth } from "@/contexts/AuthContext";
-import { LEGAL_VERSION, openLegalDocument } from "@/lib/legal";
+import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal";
+import {
+  CONSENT_INCOMPLETE_MESSAGE,
+  ConsentBlock,
+  NO_CONSENT,
+  consentComplete,
+} from "@/components/ConsentBlock";
 
 export default function SignupScreen() {
   const insets = useSafeAreaInsets();
@@ -29,15 +35,19 @@ export default function SignupScreen() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [consent, setConsent] = useState(NO_CONSENT);
+  // Single flight (rule 7): set synchronously, so a double tap sends once.
+  const inFlight = useRef(false);
   const submit = async () => {
+    if (inFlight.current) return;
     setError(null);
     if (!fullName.trim() || !email.trim() || password.length < 8)
       return setError(
         "Enter your name, a valid email, and a password of at least 8 characters.",
       );
-    if (!acceptedTerms)
-      return setError("Please accept the Terms of Service and Privacy Policy.");
+    if (!consentComplete(consent, true))
+      return setError(CONSENT_INCOMPLETE_MESSAGE);
+    inFlight.current = true;
     setLoading(true);
     try {
       await signUpWithPassword({
@@ -46,11 +56,15 @@ export default function SignupScreen() {
         phone: phone.trim() || undefined,
         password,
         acceptedTerms: true,
-        termsVersion: LEGAL_VERSION,
+        termsVersion: TERMS_VERSION,
+        acceptedPrivacy: true,
+        privacyVersion: PRIVACY_VERSION,
+        ageConfirmed: true,
       });
     } catch (err: any) {
       setError(err?.message ?? "Could not create your account.");
     } finally {
+      inFlight.current = false;
       setLoading(false);
     }
   };
@@ -147,6 +161,7 @@ export default function SignupScreen() {
         <Text style={[styles.hint, { color: colors.mutedForeground }]}>
           Use 8 or more characters. You can sign in with email or phone.
         </Text>
+        <ConsentBlock value={consent} onChange={setConsent} showAge />
         {error && (
           <View
             style={[
@@ -163,44 +178,10 @@ export default function SignupScreen() {
           title="Create account"
           size="lg"
           loading={loading}
+          disabled={loading}
           onPress={submit}
           style={{ marginTop: 18 }}
         />
-        <View style={styles.termsRow}>
-          <Pressable
-            onPress={() => setAcceptedTerms((value) => !value)}
-            accessibilityRole="checkbox"
-            accessibilityLabel="Accept the Terms and Privacy Policy"
-            accessibilityState={{ checked: acceptedTerms }}
-            hitSlop={8}
-            style={[
-              styles.checkbox,
-              {
-                borderColor: acceptedTerms ? colors.primary : colors.border,
-                backgroundColor: acceptedTerms ? colors.primary : "transparent",
-              },
-            ]}
-          >
-            {acceptedTerms && <Feather name="check" size={14} color="#fff" />}
-          </Pressable>
-          <Text style={[styles.terms, { color: colors.mutedForeground }]}>
-            I accept the{" "}
-            <Text
-              style={{ color: colors.primaryStrong }}
-              onPress={() => openLegalDocument("terms")}
-            >
-              Terms
-            </Text>{" "}
-            and{" "}
-            <Text
-              style={{ color: colors.primaryStrong }}
-              onPress={() => openLegalDocument("privacy")}
-            >
-              Privacy Policy
-            </Text>
-            .
-          </Text>
-        </View>
         <View style={styles.footer}>
           <Text style={{ color: colors.mutedForeground }}>
             Already have an account?{" "}
@@ -265,27 +246,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: "Inter_500Medium",
     textAlign: "center",
-  },
-  terms: {
-    fontSize: 11,
-    lineHeight: 17,
-    textAlign: "center",
-    marginTop: 16,
-    paddingHorizontal: 20,
-  },
-  termsRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-    marginTop: 14,
-  },
-  checkbox: {
-    width: 22,
-    height: 22,
-    borderRadius: 7,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
   },
   footer: { flexDirection: "row", justifyContent: "center", marginTop: 20 },
   link: { fontFamily: "Inter_600SemiBold" },

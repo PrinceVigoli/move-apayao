@@ -15,6 +15,188 @@
       "when": 1787181951738,
       "tag": "0001_puzzling_wind_dancer",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1793280689664,
+      "tag": "0002_app_feedback",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1793281326522,
+      "tag": "0003_fixed_loop_reservations",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1793323708396,
+      "tag": "0004_account_deletion",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797311294678,
+      "tag": "0005_service_class_distance",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797317395943,
+      "tag": "0006_charging_stations",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797318554934,
+      "tag": "0007_reservation_ratings",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797324072729,
+      "tag": "0008_privacy_consent",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797327221439,
+      "tag": "0009_tracker_alerts",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797460827952,
+      "tag": "0010_trike_terminals",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797462505002,
+      "tag": "0011_terminal_dispatch_walk_ups",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797465414449,
+      "tag": "0012_trip_cancel_reasons",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797468286789,
+      "tag": "0013_osrm_road_match",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797470930883,
+      "tag": "0014_trip_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797472961936,
+      "tag": "0015_trip_chat_erase_pending",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797476461645,
+      "tag": "0016_environmental_factor_sets",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797477295519,
+      "tag": "0017_report_range_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797477783687,
+      "tag": "0018_municipal_admin",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797482464209,
+      "tag": "0019_driver_shift_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797483478927,
+      "tag": "0020_driver_sos",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797486198118,
+      "tag": "0021_driver_earnings_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797487847480,
+      "tag": "0022_trip_share_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797489871143,
+      "tag": "0023_driver_wellness",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797493271130,
+      "tag": "0024_reservation_rating_guard",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797502323084,
+      "tag": "0025_pickup_source_terminal",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797509256973,
+      "tag": "0026_rare_purple_man",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797511255969,
+      "tag": "0027_environmental_factor_defaults",
+      "breakpoints": true
     }
   ]
 }

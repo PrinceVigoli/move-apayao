@@ -6,20 +6,35 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 
 import { Shell } from '@/components/shell';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
+import { canOpenPath, homePathFor, loginPathFor, normalisePath } from '@/lib/admin-access';
+import { SOS_LIST_PATH, sosDetailId } from '@/lib/sos';
 
 const Overview = lazy(() => import('@/pages/index'));
 const Trips = lazy(() => import('@/pages/trips'));
 const Drivers = lazy(() => import('@/pages/drivers'));
+const ShiftChecks = lazy(() => import('@/pages/shift-checks'));
+const Wellness = lazy(() => import('@/pages/wellness'));
 const FleetMap = lazy(() => import('@/pages/fleet-map'));
+const Trackers = lazy(() => import('@/pages/trackers'));
 const Incidents = lazy(() => import('@/pages/incidents'));
+const SosAlerts = lazy(() => import('@/pages/sos-alerts'));
+const SosDetail = lazy(() => import('@/pages/sos-detail'));
+const Feedback = lazy(() => import('@/pages/feedback'));
+const AccountDeletion = lazy(() => import('@/pages/account-deletion'));
 const Analytics = lazy(() => import('@/pages/analytics'));
+const Reports = lazy(() => import('@/pages/reports'));
+const Environment = lazy(() => import('@/pages/environment'));
 const Subscriptions = lazy(() => import('@/pages/subscriptions'));
 const Loops = lazy(() => import('@/pages/loops'));
+const ChargingStations = lazy(() => import('@/pages/charging-stations'));
+const Terminals = lazy(() => import('@/pages/terminals'));
 const Users = lazy(() => import('@/pages/users'));
 const AuditLogs = lazy(() => import('@/pages/audit-logs'));
 const FarePolicy = lazy(() => import('@/pages/fare-policy'));
 const GisIntelligence = lazy(() => import('@/pages/gis-intelligence'));
+const DriverDetail = lazy(() => import('@/pages/driver-detail'));
 const NotFound = lazy(() => import('@/pages/not-found'));
+const NotAvailable = lazy(() => import('@/pages/not-available'));
 const Login = lazy(() => import('@/pages/login'));
 
 const queryClient = new QueryClient();
@@ -30,13 +45,21 @@ function ProtectedApp() {
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
-      navigate('/login');
+      // Keep an SOS deep link (e.g. from a push) across sign-in. Other pages
+      // start from home, so the next account isn't dropped onto the last
+      // account's page after a sign-out.
+      const keep = normalisePath(location) === SOS_LIST_PATH || sosDetailId(location) !== null;
+      navigate(keep ? loginPathFor(location) : '/login');
     }
-  }, [isLoading, isAuthenticated, navigate]);
+  }, [isLoading, isAuthenticated, navigate, location]);
 
   useEffect(() => {
     if (!isLoading && isAuthenticated && user?.role === 'developer' && location !== '/gis-intelligence') {
       navigate('/gis-intelligence');
+    }
+    // A municipal admin has no Overview; "/" (where sign-in lands) goes to Drivers.
+    if (!isLoading && isAuthenticated && user?.role === 'municipal_admin' && normalisePath(location) === '/') {
+      navigate(homePathFor('municipal_admin'), { replace: true });
     }
   }, [isLoading, isAuthenticated, user?.role, location, navigate]);
 
@@ -62,17 +85,62 @@ function ProtectedApp() {
     );
   }
 
+  // Part 14: a municipal admin may open only the pages backed by the routes
+  // the server allows that role (Drivers, driver detail, Shift checks and,
+  // since Task 45, SOS alerts and one SOS; since Task 35, Reports, scoped to
+  // their town by the server; since the owner's 2026-12-17 ruling, the Fleet
+  // Map with their own town's drivers only; and the Incidents page, which
+  // shows only their own town's SOS history). Any other
+  // page is never mounted, so it can't fire 403s; the guard shows "Not
+  // available for your role" instead.
+  if (user?.role === 'municipal_admin') {
+    return (
+      <Shell>
+        {normalisePath(location) === '/' ? null : canOpenPath(user.role, location) ? (
+          <Switch>
+            <Route path="/drivers" component={Drivers} />
+            <Route path="/drivers/:id" component={DriverDetail} />
+            <Route path="/shift-checks" component={ShiftChecks} />
+            <Route path="/fleet" component={FleetMap} />
+            <Route path="/incidents" component={Incidents} />
+            <Route path="/sos" component={SosAlerts} />
+            <Route path="/sos/:id" component={SosDetail} />
+            <Route path="/reports" component={Reports} />
+            <Route component={NotAvailable} />
+          </Switch>
+        ) : (
+          <NotAvailable />
+        )}
+      </Shell>
+    );
+  }
+
   return (
     <Shell>
       <Switch>
         <Route path="/" component={Overview} />
         <Route path="/trips" component={Trips} />
         <Route path="/drivers" component={Drivers} />
+        <Route path="/drivers/:id" component={DriverDetail} />
+        <Route path="/shift-checks" component={ShiftChecks} />
+        <Route path="/wellness">
+          {/* Never mounted without access, so it can't fire (audited) 403s. */}
+          {canOpenPath(user?.role, '/wellness', { canViewWellness: user?.canViewWellness }) ? <Wellness /> : <NotAvailable />}
+        </Route>
         <Route path="/fleet" component={FleetMap} />
+        <Route path="/trackers" component={Trackers} />
         <Route path="/incidents" component={Incidents} />
+        <Route path="/sos" component={SosAlerts} />
+        <Route path="/sos/:id" component={SosDetail} />
+        <Route path="/feedback" component={Feedback} />
+        <Route path="/account-deletion" component={AccountDeletion} />
         <Route path="/analytics" component={Analytics} />
+        <Route path="/reports" component={Reports} />
+        <Route path="/environment" component={Environment} />
         <Route path="/subscriptions" component={Subscriptions} />
         <Route path="/loops" component={Loops} />
+        <Route path="/charging-stations" component={ChargingStations} />
+        <Route path="/terminals" component={Terminals} />
         <Route path="/users" component={Users} />
         <Route path="/audit-logs" component={AuditLogs} />
         <Route path="/fare-policy" component={FarePolicy} />

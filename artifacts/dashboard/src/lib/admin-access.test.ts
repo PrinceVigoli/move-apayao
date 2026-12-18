@@ -1,0 +1,345 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import test from "node:test"
+import {
+  GIS_PATH,
+  MUNICIPAL_PATHS,
+  PROVINCIAL_PATHS,
+  WELLNESS_PATH,
+  canManageWellness,
+  canOpenPath,
+  countApplications,
+  hasWellnessAccess,
+  wellnessAccessTarget,
+  driverDetailId,
+  driverDetailPath,
+  homePathFor,
+  isDashboardRole,
+  isProvincialAdmin,
+  loginPathFor,
+  matchesMunicipality,
+  returnPathAfterLogin,
+  navPathsFor,
+  normalisePath,
+  profileErrorEndsSession,
+  roleLabel,
+  shouldClearQueryCache,
+} from "./admin-access"
+
+test("a deep link survives sign-in; only same-dashboard paths are followed", () => {
+  assert.equal(loginPathFor("/sos/42"), "/login?next=%2Fsos%2F42")
+  assert.equal(returnPathAfterLogin("?next=%2Fsos%2F42"), "/sos/42")
+  assert.equal(returnPathAfterLogin(loginPathFor("/incidents?type=sos").split("?").slice(1).join("?")), "/incidents?type=sos")
+  assert.equal(loginPathFor("/"), "/login")
+  assert.equal(loginPathFor("/login"), "/login")
+  assert.equal(returnPathAfterLogin(""), "/")
+  for (const bad of ["https://evil.example", "//evil.example", "/\\evil.example", "javascript:alert(1)", "/login", "sos/1"]) {
+    assert.equal(returnPathAfterLogin(`next=${encodeURIComponent(bad)}`), "/", bad)
+  }
+})
+
+const ALL_PATHS = [...PROVINCIAL_PATHS, GIS_PATH]
+
+test("municipal admin nav is Drivers, Shift checks, Fleet Map, Incidents, SOS and Reports (owner rulings 2026-12-17: fleet map, own-town SOS history)", () => {
+  // Was "no fleet map"; the owner now allows their own town's map positions.
+  assert.deepEqual(navPathsFor("municipal_admin"), ["/drivers", "/shift-checks", "/fleet", "/incidents", "/sos", "/reports"])
+  assert.ok(navPathsFor("municipal_admin").includes("/fleet"))
+  // Incidents ("Yes, own town"): the page shows only their town's SOS history.
+  assert.ok(navPathsFor("municipal_admin").includes("/incidents"))
+  // Same order as the provincial nav.
+  const provincial = navPathsFor("admin")
+  const municipal = navPathsFor("municipal_admin")
+  assert.deepEqual([...municipal].sort((a, b) => provincial.indexOf(a) - provincial.indexOf(b)), municipal)
+})
+
+test("route gating: App.tsx mounts the Fleet Map in the municipal admin's Switch; the page loads no provincial-only feed", () => {
+  const here = new URL(".", import.meta.url)
+  const app = readFileSync(new URL("../App.tsx", here), "utf8")
+  const start = app.indexOf("if (user?.role === 'municipal_admin')")
+  assert.ok(start > 0, "municipal branch found")
+  const municipalSwitch = app.slice(start, app.indexOf("</Switch>", start))
+  // Every municipal nav path has its Route (the rest fall to NotAvailable).
+  for (const path of MUNICIPAL_PATHS) {
+    assert.ok(municipalSwitch.includes(`<Route path="${path}" `), `municipal Route for ${path}`)
+  }
+  assert.ok(municipalSwitch.includes('<Route path="/fleet" component={FleetMap} />'))
+  for (const provincialOnly of ["/trackers", "/loops", "/trips", "/terminals"]) {
+    assert.ok(!municipalSwitch.includes(`<Route path="${provincialOnly}"`), provincialOnly)
+  }
+  // The fleet page reads only the scoped live feed (no trackers, loops or trips hooks).
+  const page = readFileSync(new URL("../pages/fleet-map.tsx", here), "utf8")
+  assert.match(page, /useLiveDrivers\(/)
+  for (const hook of [/useListTrackers/, /useListTrackerAlerts/, /useListFleetVehicles/, /useListLoops/, /useListTrips/, /\/api\/loops/, /\/api\/admin\/trackers/]) {
+    assert.doesNotMatch(page, hook)
+  }
+})
+
+test("allow matrix: the fleet map route per role", () => {
+  for (const role of ["admin", "superadmin", "municipal_admin"]) {
+    assert.equal(canOpenPath(role, "/fleet"), true, role)
+    assert.equal(canOpenPath(role, "/fleet/"), true, role)
+    assert.equal(canOpenPath(role, "/fleet?status=available"), true, role)
+  }
+  for (const role of ["developer", "driver", "passenger", "driver_applicant", null, undefined]) {
+    assert.equal(canOpenPath(role, "/fleet"), false, String(role))
+    assert.ok(!navPathsFor(role).includes("/fleet"), String(role))
+  }
+  // Sub-paths are not pages: "Not available" for a municipal admin.
+  assert.equal(canOpenPath("municipal_admin", "/fleet/abc"), false)
+  // The provincial-only map data pages stay closed to them.
+  for (const path of ["/trackers", "/loops", "/trips", "/terminals", "/charging-stations"]) {
+    assert.equal(canOpenPath("municipal_admin", path), false, path)
+  }
+})
+
+test("SOS sits right after Incidents in the provincial nav; never for a developer", () => {
+  const nav = navPathsFor("admin")
+  assert.equal(nav[nav.indexOf("/incidents") + 1], "/sos")
+  assert.ok(navPathsFor("superadmin").includes("/sos"))
+  assert.ok(!navPathsFor("developer").includes("/sos"))
+})
+
+test("allow matrix: SOS list and SOS detail per role", () => {
+  for (const role of ["admin", "superadmin", "municipal_admin"]) {
+    assert.equal(canOpenPath(role, "/sos"), true, role)
+    assert.equal(canOpenPath(role, "/sos/12"), true, role)
+    assert.equal(canOpenPath(role, "/sos/12/?from=banner"), true, role)
+  }
+  for (const role of ["developer", "driver", "passenger", null]) {
+    assert.equal(canOpenPath(role, "/sos"), false, String(role))
+    assert.equal(canOpenPath(role, "/sos/12"), false, String(role))
+  }
+  // A municipal admin gets "Not available" (never Not Found) for a malformed SOS path.
+  assert.equal(canOpenPath("municipal_admin", "/sos/abc"), false)
+  assert.equal(canOpenPath("municipal_admin", "/sos/12/trail"), false)
+  // A municipal admin may open the incident list (their own town's SOS only; the server filters it).
+  assert.equal(canOpenPath("municipal_admin", "/incidents"), true)
+  assert.equal(canOpenPath("municipal_admin", "/incidents?type=sos"), true)
+  assert.equal(canOpenPath("municipal_admin", "/incidents/"), true)
+  assert.equal(canOpenPath("municipal_admin", "/incidents/5"), false)
+  assert.equal(canOpenPath("developer", "/incidents"), false)
+})
+
+test("shift checks sits right after Drivers in the provincial nav", () => {
+  const nav = navPathsFor("admin")
+  assert.equal(nav[nav.indexOf("/drivers") + 1], "/shift-checks")
+  assert.ok(navPathsFor("superadmin").includes("/shift-checks"))
+  assert.ok(!navPathsFor("developer").includes("/shift-checks"))
+})
+
+test("allow matrix: municipal admin may open only Drivers, Shift checks, Fleet Map, Incidents, SOS, Reports and their details", () => {
+  for (const path of ALL_PATHS) {
+    assert.equal(
+      canOpenPath("municipal_admin", path),
+      path === "/drivers" ||
+        path === "/shift-checks" ||
+        path === "/fleet" ||
+        path === "/incidents" ||
+        path === "/sos" ||
+        path === "/reports",
+      path,
+    )
+  }
+  assert.equal(canOpenPath("municipal_admin", "/shift-checks/"), true)
+  assert.equal(canOpenPath("municipal_admin", "/shift-checks/x"), false)
+  assert.equal(canOpenPath("developer", "/shift-checks"), false)
+  assert.equal(canOpenPath("driver", "/shift-checks"), false)
+  assert.equal(canOpenPath("municipal_admin", "/drivers/abc-123"), true)
+  assert.equal(canOpenPath("municipal_admin", "/drivers/"), true)
+  assert.equal(canOpenPath("municipal_admin", "/drivers?tab=applications"), true)
+  assert.equal(canOpenPath("municipal_admin", "/drivers/abc/trips"), false)
+  assert.equal(canOpenPath("municipal_admin", "/terminals"), false)
+  assert.equal(canOpenPath("municipal_admin", "/reports"), true)
+  assert.equal(canOpenPath("municipal_admin", "/reports/trips"), false)
+  assert.equal(canOpenPath("municipal_admin", "/analytics"), false)
+  assert.equal(canOpenPath("municipal_admin", "/environment"), false)
+  assert.equal(canOpenPath("municipal_admin", "/no-such-page"), false)
+})
+
+test("allow matrix: provincial roles", () => {
+  for (const path of PROVINCIAL_PATHS) {
+    assert.equal(canOpenPath("admin", path), true, path)
+    assert.equal(canOpenPath("superadmin", path), true, path)
+    assert.equal(canOpenPath("developer", path), false, path)
+  }
+  assert.equal(canOpenPath("admin", GIS_PATH), false)
+  assert.equal(canOpenPath("superadmin", GIS_PATH), true)
+  assert.equal(canOpenPath("developer", GIS_PATH), true)
+  assert.equal(canOpenPath("admin", "/drivers/abc"), true)
+})
+
+test("allow matrix: unknown or missing roles open nothing", () => {
+  for (const role of [null, undefined, "passenger", "driver", "driver_applicant", "Municipal_Admin"]) {
+    assert.deepEqual(navPathsFor(role), [], String(role))
+    for (const path of ALL_PATHS) assert.equal(canOpenPath(role, path), false, `${role} ${path}`)
+  }
+})
+
+test("nav lists every page for provincial roles, GIS only for superadmin and developer", () => {
+  assert.deepEqual(navPathsFor("admin"), [...PROVINCIAL_PATHS])
+  // A superadmin also sees Driver wellness, right after Shift checks (it is not in PROVINCIAL_PATHS).
+  const withWellness: string[] = [...PROVINCIAL_PATHS]
+  withWellness.splice(withWellness.indexOf("/shift-checks") + 1, 0, WELLNESS_PATH)
+  assert.deepEqual(navPathsFor("superadmin"), [...withWellness, GIS_PATH])
+  assert.deepEqual(navPathsFor("developer"), [GIS_PATH])
+  // Every nav entry a role sees is also a path it may open.
+  for (const role of ["admin", "superadmin", "developer", "municipal_admin"]) {
+    for (const path of navPathsFor(role)) assert.ok(canOpenPath(role, path), `${role} ${path}`)
+  }
+})
+
+test("wellness access: superadmin always, admin only with the grant, nobody else", () => {
+  assert.equal(hasWellnessAccess({ role: "superadmin" }), true)
+  assert.equal(hasWellnessAccess({ role: "superadmin", canViewWellness: false }), true)
+  assert.equal(hasWellnessAccess({ role: "admin", canViewWellness: true }), true)
+  assert.equal(hasWellnessAccess({ role: "admin", canViewWellness: false }), false)
+  assert.equal(hasWellnessAccess({ role: "admin" }), false)
+  assert.equal(hasWellnessAccess({ role: "admin", canViewWellness: null }), false)
+  // The flag never widens any other role.
+  for (const role of ["municipal_admin", "developer", "driver", "passenger", "driver_applicant", null, undefined]) {
+    assert.equal(hasWellnessAccess({ role, canViewWellness: true }), false, String(role))
+  }
+  assert.equal(hasWellnessAccess(null), false)
+  assert.equal(hasWellnessAccess(undefined), false)
+})
+
+test("allow matrix: /wellness per role and grant", () => {
+  assert.equal(canOpenPath("superadmin", WELLNESS_PATH), true)
+  assert.equal(canOpenPath("superadmin", "/wellness/?x=1"), true)
+  assert.equal(canOpenPath("admin", WELLNESS_PATH), false, "no grant (and no options) means no page")
+  assert.equal(canOpenPath("admin", WELLNESS_PATH, { canViewWellness: false }), false)
+  assert.equal(canOpenPath("admin", WELLNESS_PATH, { canViewWellness: true }), true)
+  assert.equal(canOpenPath("admin", "/wellness/", { canViewWellness: true }), true)
+  for (const role of ["municipal_admin", "developer", "driver", "passenger", null]) {
+    assert.equal(canOpenPath(role, WELLNESS_PATH, { canViewWellness: true }), false, String(role))
+  }
+  // Sub-paths are not pages; an admin with the grant still gets Not Found rules, not a wellness page.
+  assert.equal(canOpenPath("municipal_admin", "/wellness/x", { canViewWellness: true }), false)
+})
+
+test("nav: Driver wellness appears right after Shift checks only with access", () => {
+  assert.ok(!navPathsFor("admin").includes(WELLNESS_PATH))
+  assert.ok(!navPathsFor("admin", { canViewWellness: false }).includes(WELLNESS_PATH))
+  const granted = navPathsFor("admin", { canViewWellness: true })
+  assert.equal(granted[granted.indexOf("/shift-checks") + 1], WELLNESS_PATH)
+  assert.equal(granted.length, PROVINCIAL_PATHS.length + 1)
+  const sup = navPathsFor("superadmin")
+  assert.equal(sup[sup.indexOf("/shift-checks") + 1], WELLNESS_PATH)
+  assert.equal(sup[sup.length - 1], GIS_PATH)
+  for (const role of ["municipal_admin", "developer"]) {
+    assert.ok(!navPathsFor(role, { canViewWellness: true }).includes(WELLNESS_PATH), role)
+  }
+  assert.deepEqual(navPathsFor("municipal_admin", { canViewWellness: true }), ["/drivers", "/shift-checks", "/fleet", "/incidents", "/sos", "/reports"])
+  assert.deepEqual(navPathsFor("developer", { canViewWellness: true }), [GIS_PATH])
+  // Every nav entry is also openable with the same options.
+  for (const [role, canViewWellness] of [["admin", true], ["admin", false], ["superadmin", false]] as const) {
+    for (const path of navPathsFor(role, { canViewWellness })) {
+      assert.ok(canOpenPath(role, path, { canViewWellness }), `${role} ${path}`)
+    }
+  }
+})
+
+test("only a superadmin manages wellness; the toggle applies to admin and superadmin rows only", () => {
+  assert.equal(canManageWellness("superadmin"), true)
+  for (const role of ["admin", "municipal_admin", "developer", "driver", null, undefined]) {
+    assert.equal(canManageWellness(role), false, String(role))
+  }
+  assert.equal(wellnessAccessTarget("admin"), "toggle")
+  assert.equal(wellnessAccessTarget("superadmin"), "always")
+  for (const role of ["municipal_admin", "developer", "driver", "passenger", null, undefined]) {
+    assert.equal(wellnessAccessTarget(role), "none", String(role))
+  }
+})
+
+test("a granted or revoked wellness access clears the query cache", () => {
+  const a = { id: "u1", role: "admin", municipality: null }
+  assert.equal(shouldClearQueryCache(a, { ...a, canViewWellness: true }), true, "granted")
+  assert.equal(shouldClearQueryCache({ ...a, canViewWellness: true }, a), true, "revoked")
+  assert.equal(shouldClearQueryCache({ ...a, canViewWellness: true }, { ...a, canViewWellness: true }), false)
+  assert.equal(shouldClearQueryCache(a, { ...a, canViewWellness: false }), false, "missing equals false")
+})
+
+test("home path per role", () => {
+  assert.equal(homePathFor("municipal_admin"), "/drivers")
+  assert.equal(homePathFor("developer"), GIS_PATH)
+  assert.equal(homePathFor("admin"), "/")
+  assert.equal(homePathFor("superadmin"), "/")
+  assert.ok(canOpenPath("municipal_admin", homePathFor("municipal_admin")))
+})
+
+test("header label shows the municipality for a municipal admin", () => {
+  assert.equal(roleLabel({ role: "municipal_admin", municipality: "Santa Marcela" }), "Municipal admin · Santa Marcela")
+  assert.equal(roleLabel({ role: "municipal_admin", municipality: null }), "Municipal admin")
+  assert.equal(roleLabel({ role: "admin" }), "Provincial Admin")
+  assert.equal(roleLabel({ role: "superadmin" }), "Superadmin")
+  assert.equal(roleLabel(null), "Staff")
+})
+
+test("driver detail paths round-trip and reject nested paths", () => {
+  assert.equal(driverDetailPath("a b/c"), "/drivers/a%20b%2Fc")
+  assert.equal(driverDetailId(driverDetailPath("a b/c")), "a b/c")
+  assert.equal(driverDetailId("/drivers"), null)
+  assert.equal(driverDetailId("/drivers/x/y"), null)
+  assert.equal(driverDetailId("/drivers/%E0%A4%A"), null)
+})
+
+test("normalisePath strips query, hash and trailing slash", () => {
+  assert.equal(normalisePath("/drivers/?x=1#y"), "/drivers")
+  assert.equal(normalisePath("/"), "/")
+  assert.equal(normalisePath(""), "/")
+})
+
+test("municipality filter: all, none yet, or one town", () => {
+  assert.ok(matchesMunicipality("Luna", "all"))
+  assert.ok(matchesMunicipality(null, "all"))
+  assert.ok(matchesMunicipality(null, "none"))
+  assert.ok(!matchesMunicipality("Luna", "none"))
+  assert.ok(matchesMunicipality("Luna", "Luna"))
+  assert.ok(!matchesMunicipality("Pudtol", "Luna"))
+  assert.ok(!matchesMunicipality(null, "Luna"))
+})
+
+test("application counts follow the municipality filter", () => {
+  const apps = [
+    { approvalStatus: "pending" as const, municipality: "Luna" },
+    { approvalStatus: "pending" as const, municipality: "Pudtol" },
+    { approvalStatus: "approved" as const, municipality: "Luna" },
+    { approvalStatus: "revoked" as const, municipality: null },
+    { approvalStatus: "rejected" as const },
+  ]
+  assert.deepEqual(countApplications(apps, "all"), { pending: 2, approved: 1, rejected: 1, revoked: 1 })
+  assert.deepEqual(countApplications(apps, "Luna"), { pending: 1, approved: 1, rejected: 0, revoked: 0 })
+  assert.deepEqual(countApplications(apps, "none"), { pending: 0, approved: 0, rejected: 1, revoked: 1 })
+  assert.deepEqual(countApplications([], "all"), { pending: 0, approved: 0, rejected: 0, revoked: 0 })
+})
+
+test("query cache is cleared whenever the identity or scope changes", () => {
+  const a = { id: "u1", role: "admin", municipality: null }
+  assert.equal(shouldClearQueryCache(a, null), true, "sign-out")
+  assert.equal(shouldClearQueryCache(null, a), true, "sign-in")
+  assert.equal(shouldClearQueryCache(undefined, undefined), true)
+  assert.equal(shouldClearQueryCache(a, { ...a }), false, "same account, same scope")
+  assert.equal(shouldClearQueryCache(a, { id: "u1", role: "admin" }), false, "missing municipality equals null")
+  assert.equal(shouldClearQueryCache(a, { ...a, id: "u2" }), true, "different account")
+  assert.equal(shouldClearQueryCache(a, { ...a, role: "municipal_admin", municipality: "Luna" }), true, "demoted")
+  const luna = { id: "u3", role: "municipal_admin", municipality: "Luna" }
+  assert.equal(shouldClearQueryCache(luna, { ...luna, municipality: "Pudtol" }), true, "moved town")
+})
+
+test("a 401 or 404 from the profile call ends the session; other errors don't", () => {
+  assert.equal(profileErrorEndsSession({ status: 401 }), true)
+  assert.equal(profileErrorEndsSession({ status: 404 }), true)
+  assert.equal(profileErrorEndsSession({ status: 500 }), false)
+  assert.equal(profileErrorEndsSession({ status: 403 }), false)
+  assert.equal(profileErrorEndsSession(new TypeError("Failed to fetch")), false)
+  assert.equal(profileErrorEndsSession(null), false)
+})
+
+test("role helpers", () => {
+  assert.ok(isDashboardRole("municipal_admin"))
+  assert.ok(!isDashboardRole("driver"))
+  assert.ok(isProvincialAdmin("admin"))
+  assert.ok(isProvincialAdmin("superadmin"))
+  assert.ok(!isProvincialAdmin("municipal_admin"))
+  assert.ok(!isProvincialAdmin("developer"))
+})

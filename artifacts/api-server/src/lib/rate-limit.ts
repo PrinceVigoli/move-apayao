@@ -4,6 +4,9 @@ import { getRedis } from "./redis";
 import { logger } from "./logger";
 import type { AuthenticatedRequest } from "../middlewares/auth";
 import type { Request } from "express";
+import { isSosLimiterExempt } from "./sos";
+import { publicShareRateKey } from "./trip-share";
+import { readWellnessDeviceAuthorization, wellnessIngestRateKey } from "./wellness";
 
 // Only back the limiter with Redis if Redis is actually configured. Without
 // this check, getRedis() returns a no-op stub (see lib/redis.ts) whose calls
@@ -29,9 +32,16 @@ function makeLimiter(
   namespace: string,
   windowMs: number,
   limit: number,
-  byUser = false,
+  /** true: per signed-in user (IP fallback); a function: a custom key; false: per IP. */
+  byUser: boolean | ((req: Request) => string) = false,
+  /** JSON body for the 429; omitted, the library's default text is kept. */
+  limitedBody?: Record<string, unknown>,
+  /** Requests this limiter never counts or blocks. */
+  skip?: (req: Request) => boolean,
 ): RateLimitRequestHandler {
   return rateLimit({
+    ...(limitedBody ? { message: limitedBody } : {}),
+    ...(skip ? { skip } : {}),
     windowMs,
     limit,
     standardHeaders: true,
@@ -46,16 +56,24 @@ function makeLimiter(
             getRedis().call(...args) as Promise<any>,
         })
       : undefined,
-    keyGenerator: byUser
-      ? (req: Request) => (req as AuthenticatedRequest).user?.id ?? req.ip ?? "unknown"
-      : undefined,
+    keyGenerator:
+      typeof byUser === "function"
+        ? byUser
+        : byUser
+          ? (req: Request) => (req as AuthenticatedRequest).user?.id ?? req.ip ?? "unknown"
+          : undefined,
   });
 }
 
 // General ceiling applied to the whole API.
 // High enough for several drivers sharing carrier NAT while endpoint-specific
 // limiters still protect expensive/sensitive operations.
-export const generalLimiter = makeLimiter("general", 60_000, 600);
+// Driver SOS raise, cancel and location skip it (Part 17 / C16, review I4):
+// an SOS must never get a 429 because other phones share the carrier NAT IP.
+// The per-driver push throttle (lib/sos.ts) and sosLocationLimiter guard them.
+export const generalLimiter = makeLimiter("general", 60_000, 600, false, undefined, (req) =>
+  isSosLimiterExempt(req.method, req.originalUrl),
+);
 
 // Authenticated map/search reads are limited per account, not only per shared
 // mobile IP, which avoids both location scraping and carrier-NAT false blocks.
@@ -66,3 +84,108 @@ export const readIntensiveLimiter = makeLimiter("read-intensive", 60_000, 60, tr
 // (brute force, card draining, load generation) and deserve a much lower
 // ceiling than general read traffic.
 export const sensitiveActionLimiter = makeLimiter("sensitive", 60_000, 10, true);
+
+// Part 15: pre-shift check submits, 10 a minute per driver. Every attempt is
+// kept, so this stops a client stuck in a loop from filling the table and the
+// admin day view. Its own counter, so walk-ins and top-ups don't share it.
+export const shiftCheckLimiter = makeLimiter("shift-check", 60_000, 10, true);
+
+// Part 9: report downloads, 10 a minute per admin. A year-long report reads
+// every trip of the year, so a double-clicking or looping client must not
+// queue dozens of them.
+export const reportDownloadLimiter = makeLimiter("report-download", 60_000, 10, true, {
+  error: "Too many report downloads. Wait a minute and try again.",
+});
+
+// Part 19: a driver's trip history export, 10 an hour per driver. Each one
+// reads a whole period of the driver's trips and renders a file.
+export const driverTripExportLimiter = makeLimiter("driver-trip-export", 60 * 60_000, 10, true, {
+  error: "Too many downloads. Try again later.",
+  code: "EXPORT_RATE_LIMITED",
+});
+
+// Part 20: a passenger's receipt PDFs and receipt emails, 30 an hour per user
+// (shared). The JSON receipt is not limited: it is a cheap read.
+export const receiptLimiter = makeLimiter("receipt", 60 * 60_000, 30, true, {
+  error: "Too many receipt requests. Try again later.",
+  code: "RECEIPT_RATE_LIMITED",
+});
+
+// Part 17: SOS live-location posts, 120 a minute per driver. The app sends
+// one every 30 s, plus a burst when points queued without signal are sent;
+// this only stops a client stuck in a loop. Raising and cancelling an SOS are
+// exempt from the API-wide limiter and have no limiter of their own; the
+// per-driver push throttle (lib/sos.ts) bounds the pushes.
+export const sosLocationLimiter = makeLimiter("sos-location", 60_000, 120, true);
+
+// Part 25: in-app navigation routes, 30 a minute per driver. A leg is
+// fetched once plus reroutes (at most one every 15 s), so this only stops
+// a client stuck in a loop from hammering OSRM. The coded 429 tells the app
+// "keep the current route and retry later", not "navigation unavailable".
+export const NAV_RATE_LIMITED_BODY = {
+  error: "Too many route requests. Keep following the current route and try again shortly.",
+  code: "NAV_RATE_LIMITED",
+} as const;
+export const navigationRouteLimiter = makeLimiter("navigation-route", 60_000, 30, true, NAV_RATE_LIMITED_BODY);
+
+// Part 21: creating a trip share link, 10 an hour per passenger. Each create
+// rotates the link, so a client stuck in a loop would keep killing the link
+// the family already has.
+export const tripShareCreateLimiter = makeLimiter("trip-share-create", 60 * 60_000, 10, true, {
+  error: "Too many share links. Try again later.",
+  code: "SHARE_RATE_LIMITED",
+});
+
+// Part 21: the public share page, 120 a minute per IP and token. The page
+// polls every 10 s, so this leaves room for a household behind one IP. The
+// key hashes the token (lib/trip-share.ts), so the raw link never reaches
+// Redis.
+export const publicTripShareLimiter = makeLimiter(
+  "trip-share-public",
+  60_000,
+  120,
+  (req) => publicShareRateKey(req.ip, String(req.params.token ?? "")),
+  { error: "Too many requests. Try again shortly." },
+);
+
+// Part 21: the public share page per IP across all tokens, below the API-wide
+// ceiling, so one address cannot walk through guessed tokens quickly. Tokens
+// are 256-bit random, so this is defence in depth, not the protection.
+export const publicTripShareIpLimiter = makeLimiter("trip-share-public-ip", 60_000, 300, false, {
+  error: "Too many requests. Try again shortly.",
+});
+
+// Part 13 wellness (watch endpoints have no account; drivers sit behind
+// carrier NAT, so the per-IP ceilings leave room for several watches).
+const WELLNESS_RATE_LIMITED_BODY = {
+  error: "Too many requests. Try again later.",
+  code: "WELLNESS_RATE_LIMITED",
+} as const;
+
+// A watch asks for a pairing code only when it is not linked: 20 per 10 min per IP.
+export const wellnessPairingCreateLimiter = makeLimiter(
+  "wellness-pairing-create",
+  10 * 60_000,
+  20,
+  false,
+  WELLNESS_RATE_LIMITED_BODY,
+);
+
+// The watch polls its pairing every 5 s while the code is on screen: 120 a minute per IP.
+export const wellnessPairingPollLimiter = makeLimiter("wellness-pairing-poll", 60_000, 120, false, WELLNESS_RATE_LIMITED_BODY);
+
+// Typing a watch code: 10 tries per 15 min per driver, so codes can't be walked.
+export const wellnessLinkLimiter = makeLimiter("wellness-link", 15 * 60_000, 10, true, WELLNESS_RATE_LIMITED_BODY);
+
+// One summary every 5 min per watch; 20 a minute per device token (keyed by a
+// hash, so the raw token never reaches Redis), IP when there is no token.
+export const wellnessIngestLimiter = makeLimiter(
+  "wellness-ingest",
+  60_000,
+  20,
+  (req) => {
+    const token = readWellnessDeviceAuthorization(req.headers.authorization);
+    return token ? wellnessIngestRateKey(token) : `ip:${req.ip ?? "unknown"}`;
+  },
+  WELLNESS_RATE_LIMITED_BODY,
+);

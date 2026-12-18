@@ -1,0 +1,65 @@
+/**
+ * The single source of passenger full-screen gates (review B9, cross-cutting
+ * rule 14). Both gates are full screen, and an RN Modal renders above any
+ * View whatever the mount order, so the order is decided here. Each gate
+ * mounts only when this returns its name without deferral. The trike-booking
+ * location gate is screen-local and not part of this.
+ *
+ * Re-consent is deferred to a non-blocking banner while the passenger has an
+ * active ride, or while that is not yet known, so live tracking is never
+ * covered mid-ride (rider safety). While it is deferred the rating prompt
+ * waits too: re-consent always comes first.
+ *
+ * Kept free of React Native imports so it can be unit tested with node:test.
+ */
+
+export const PASSENGER_GATE_ORDER = ["reconsent", "rating"] as const;
+export type PassengerGate = (typeof PASSENGER_GATE_ORDER)[number];
+
+export interface PassengerGateState {
+  /** Decided from a profile fetched this app session, never a cached one. */
+  needsReconsent: boolean;
+  /** A completed trip or reservation is waiting for its required rating. */
+  hasPendingRating: boolean;
+  /** An active trike trip or e-jeep ride; "unknown" until fetched this session. */
+  activeRide: boolean | "unknown";
+}
+
+export interface PassengerGateDecision {
+  gate: PassengerGate | null;
+  /** Shown as a banner instead of full screen because of an active ride. */
+  deferred: boolean;
+}
+
+export function resolvePassengerGate(state: PassengerGateState): PassengerGateDecision {
+  const pending: Record<PassengerGate, boolean> = {
+    reconsent: state.needsReconsent,
+    rating: state.hasPendingRating,
+  };
+  const gate = PASSENGER_GATE_ORDER.find((g) => pending[g]) ?? null;
+  const deferred = gate === "reconsent" && state.activeRide !== false;
+  return { gate, deferred };
+}
+
+/** Trike trip statuses during which the passenger is riding or being picked up. */
+export const ACTIVE_TRIP_STATUSES: readonly string[] = ["accepted", "arrived", "in_progress"];
+/** E-jeep run statuses during which the vehicle is boarding or on the road. */
+export const ACTIVE_RUN_STATUSES: readonly string[] = ["boarding", "on_route"];
+
+/**
+ * Whether the passenger has an active ride, from session-latched data
+ * (lib/session-latch.ts; undefined = not fetched successfully this session).
+ * An e-jeep ride is active when the passenger has boarded, or holds a
+ * confirmed place on a run that is boarding or on the road.
+ */
+export function deriveActiveRide(input: {
+  trips?: readonly { status: string }[];
+  reservations?: readonly { status: string; run: { status: string } }[];
+}): boolean | "unknown" {
+  if (input.trips === undefined || input.reservations === undefined) return "unknown";
+  const trip = input.trips.some((t) => ACTIVE_TRIP_STATUSES.includes(t.status));
+  const ride = input.reservations.some(
+    (r) => r.status === "boarded" || (r.status === "confirmed" && ACTIVE_RUN_STATUSES.includes(r.run.status)),
+  );
+  return trip || ride;
+}

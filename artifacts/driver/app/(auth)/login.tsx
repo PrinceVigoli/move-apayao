@@ -15,6 +15,10 @@ import { Button } from "@/components/ui/Button";
 import { PremiumField } from "@/components/PremiumField";
 import { BrandHero } from "@/components/BrandHero";
 import { useAuth } from "@/contexts/AuthContext";
+import { WrongAppGate } from "@/components/WrongAppGate";
+import { SosNotSentCard } from "@/components/SosNotSentCard";
+import { APP_DISPLAY_NAME } from "@/lib/app-variant";
+import { isWrongAppError } from "@/lib/wrong-app";
 
 export default function LoginScreen() {
   const insets = useSafeAreaInsets();
@@ -26,16 +30,19 @@ export default function LoginScreen() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [wrongApp, setWrongApp] = useState(false);
   const handleLogin = async () => {
     setError(null);
     setInfo(null);
+    setWrongApp(false);
     if (!identifier.trim() || !password)
       return setError("Enter your email or phone number and password.");
     setLoading(true);
     try {
       await signInWithPassword(identifier.trim(), password);
     } catch (err: any) {
-      setError(err?.message ?? "Could not sign in.");
+      if (isWrongAppError(err)) setWrongApp(true);
+      else setError(err?.message ?? "Could not sign in.");
     } finally {
       setLoading(false);
     }
@@ -66,10 +73,11 @@ export default function LoginScreen() {
         ]}
         keyboardShouldPersistTaps="handled"
       >
+        <SosNotSentCard />
         <BrandHero />
         <View style={styles.heading}>
           <Text style={[styles.title, { color: colors.foreground }]}>
-            Drive with MOVE
+            {APP_DISPLAY_NAME}
           </Text>
           <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
             Sign in to your approved driver account.
@@ -79,7 +87,7 @@ export default function LoginScreen() {
           <PremiumField
             icon="user"
             value={identifier}
-            onChangeText={setIdentifier}
+            onChangeText={(v) => { setIdentifier(v); setWrongApp(false); }}
             placeholder="Email or phone"
             autoCapitalize="none"
             autoComplete="username"
@@ -87,12 +95,13 @@ export default function LoginScreen() {
           <PremiumField
             icon="lock"
             value={password}
-            onChangeText={setPassword}
+            onChangeText={(v) => { setPassword(v); setWrongApp(false); }}
             placeholder="Password"
             secure
             autoComplete="password"
           />
         </View>
+        {wrongApp && <WrongAppGate inline />}
         {error && (
           <View style={[styles.notice, { borderColor: colors.destructive }]}>
             <Text style={[styles.noticeText, { color: colors.destructive }]}>

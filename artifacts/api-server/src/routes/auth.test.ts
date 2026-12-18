@@ -151,3 +151,35 @@ test("IoT devices, assignments, and telemetry have database concurrency guards",
     assert.equal(index.config.unique, true);
   }
 });
+
+test("register accepts an old body without privacy fields", () => {
+  const r = RegisterBody.safeParse({ ...baseRegistration, role: "passenger" });
+  assert.equal(r.success, true);
+});
+
+test("register accepts the privacy consent fields and rejects bad ones", () => {
+  const base = { ...baseRegistration, role: "passenger" as const };
+  assert.equal(
+    RegisterBody.safeParse({ ...base, acceptedPrivacy: true, privacyVersion: "2026-11-04", ageConfirmed: true })
+      .success,
+    true,
+  );
+  assert.equal(RegisterBody.safeParse({ ...base, acceptedPrivacy: false, privacyVersion: "2026-11-04" }).success, false);
+  assert.equal(RegisterBody.safeParse({ ...base, acceptedPrivacy: true }).success, false);
+  assert.equal(RegisterBody.safeParse({ ...base, acceptedPrivacy: true, privacyVersion: "2099-01-01" }).success, false);
+  assert.equal(RegisterBody.safeParse({ ...base, ageConfirmed: false }).success, false);
+});
+
+test("register rejects a non-ISO or too-new termsVersion and privacyVersion", () => {
+  const base = { ...baseRegistration, role: "passenger" as const };
+  for (const v of ["zzz", "9999", "2026-1-5"]) {
+    assert.equal(RegisterBody.safeParse({ ...base, termsVersion: v }).success, false, v);
+  }
+  assert.equal(RegisterBody.safeParse({ ...base, termsVersion: "2999-01-01" }).success, false);
+  assert.equal(RegisterBody.safeParse({ ...base, termsVersion: "2026-10-30" }).success, true);
+  assert.equal(RegisterBody.safeParse(base).success, true);
+  assert.equal(
+    RegisterBody.safeParse({ ...base, acceptedPrivacy: true, privacyVersion: "zzz" }).success,
+    false,
+  );
+});

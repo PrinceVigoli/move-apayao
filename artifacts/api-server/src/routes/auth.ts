@@ -5,6 +5,7 @@ import {
   usersTable,
   driverProfilesTable,
   fareWalletsTable,
+  APAYAO_MUNICIPALITIES,
   subscriptionsTable,
   passwordResetTokensTable,
   tripsTable,
@@ -27,13 +28,27 @@ import {
 import { sendPasswordResetEmail } from "../lib/mailer";
 import { randomBytes, randomInt } from "node:crypto";
 import { z } from "zod";
-import { removeDriverGeo } from "../lib/redis";
+import { serviceClassForVehicleType, type ServiceClass } from "../lib/service-class";
+import { appForServiceClass, appFromRequest, wrongAppBody } from "../lib/app-variant";
+import { afterDriverShiftEnded, endDriverShift, goOffline } from "../lib/driver-availability";
+import { withDriverLock } from "../lib/driver-lock";
+import { validProfilePhoto } from "../lib/profile-photo";
+import {
+  LEGAL_VERSION_PATTERN,
+  PRIVACY_VERSION,
+  TERMS_VERSION,
+  consentFieldsForRegister,
+  isVersionNewerThanServer,
+} from "../lib/consent";
+import { recordConsent } from "../lib/consent-db";
 
 const router: IRouter = Router();
 
 const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000; // 1 hour
 const DASHBOARD_REFRESH_COOKIE = "moveapayao_staff_refresh";
-const DASHBOARD_ROLES = new Set(["admin", "superadmin", "developer"]);
+// Part 14: a municipal admin signs in to the dashboard too; the API limits it
+// to requireAdminScope() routes (lib/admin-scope.ts).
+export const DASHBOARD_ROLES = new Set(["admin", "superadmin", "developer", "municipal_admin"]);
 
 function setDashboardRefreshCookie(res: Response, token: string): void {
   res.cookie(DASHBOARD_REFRESH_COOKIE, token, {
@@ -54,12 +69,9 @@ function clearDashboardRefreshCookie(res: Response): void {
   });
 }
 
+/** Ends any driver shift (and terminal queue place) when the account's sessions end. */
 async function takeAccountOutOfDriverPool(userId: string): Promise<void> {
-  await db
-    .update(driverProfilesTable)
-    .set({ isOnShift: false, isAvailable: false, updatedAt: new Date() })
-    .where(eq(driverProfilesTable.userId, userId));
-  await removeDriverGeo(userId).catch(() => undefined);
+  await goOffline(userId);
 }
 
 /** Length beats character-class rules; keep the floor simple and honest. */
@@ -104,12 +116,40 @@ export const RegisterBody = z
     licenseNumber: z.string().trim().min(1).optional(),
     plateNumber: z.string().trim().min(1).optional(),
     vehicleColor: z.string().trim().min(1).optional(),
+    // Part 14: where a driver operates. Required from the new driver apps
+    // (X-Move-App, checked in the handler); ignored for a passenger.
+    municipality: z.enum(APAYAO_MUNICIPALITIES).optional(),
     acceptedTerms: z.literal(true, {
       message: "You must accept the Terms and Privacy Policy",
     }),
-    termsVersion: z.string().trim().min(1).max(40).default("2026-08-27"),
+    termsVersion: z.string().trim().regex(LEGAL_VERSION_PATTERN, "Invalid terms version").default("2026-10-30"),
+    // Privacy consent is separate from the Terms. Old apps omit all three.
+    acceptedPrivacy: z.literal(true, { message: "You must agree to the Privacy Notice" }).optional(),
+    privacyVersion: z.string().trim().regex(LEGAL_VERSION_PATTERN, "Invalid privacy version").optional(),
+    ageConfirmed: z.literal(true, { message: "Age confirmation must be true" }).optional(),
   })
   .superRefine((body, ctx) => {
+    if (body.acceptedPrivacy && !body.privacyVersion) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["privacyVersion"],
+        message: "privacyVersion is required when acceptedPrivacy is sent",
+      });
+    }
+    if (body.privacyVersion && isVersionNewerThanServer(body.privacyVersion, PRIVACY_VERSION)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["privacyVersion"],
+        message: "Unsupported privacy version",
+      });
+    }
+    if (isVersionNewerThanServer(body.termsVersion, TERMS_VERSION)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["termsVersion"],
+        message: "Unsupported terms version",
+      });
+    }
     if (body.role !== "driver_applicant") return;
     for (const field of ["vehicleType", "licenseNumber", "plateNumber"] as const) {
       if (!body[field]) {
@@ -126,7 +166,7 @@ export const RegisterBody = z
  * POST /api/auth/register
  *
  * Creates the account and signs the user straight in. All writes (user,
- * wallet, subscription, driver profile) share one transaction so a failure
+ * wallet, optional driver profile) share one transaction so a failure
  * partway through cannot leave a user without a wallet.
  */
 router.post("/auth/register", sensitiveActionLimiter, async (req, res): Promise<void> => {
@@ -136,6 +176,24 @@ router.post("/auth/register", sensitiveActionLimiter, async (req, res): Promise<
     return;
   }
   const body = parsed.data;
+
+  // A driver app only registers its own vehicle types. Checked before any write.
+  const callerApp = appFromRequest(req);
+  if (
+    callerApp &&
+    body.role === "driver_applicant" &&
+    appForServiceClass(serviceClassForVehicleType(body.vehicleType)) !== callerApp
+  ) {
+    res.status(400).json({ error: "This vehicle type is not available in this app." });
+    return;
+  }
+  // The new driver apps must send a municipality. The installed app (no
+  // header) keeps working; its drivers choose one later in the new app.
+  if (callerApp && body.role === "driver_applicant" && !body.municipality) {
+    res.status(400).json({ error: "Choose the municipality where you operate." });
+    return;
+  }
+
   const email = normaliseEmail(body.email);
   const phone = body.phone ? normalisePhone(body.phone) : undefined;
 
@@ -165,33 +223,22 @@ router.post("/auth/register", sensitiveActionLimiter, async (req, res): Promise<
         passwordHash,
         fullName: body.fullName,
         role: body.role,
-        termsAcceptedAt: now,
-        termsVersion: body.termsVersion,
+        ...consentFieldsForRegister(body, now),
       })
       .returning();
 
     await trx.insert(fareWalletsTable).values({ userId: created!.id });
-
-    if (body.role === "passenger") {
-      const expiresAt = new Date(now);
-      expiresAt.setFullYear(expiresAt.getFullYear() + 1);
-      await trx.insert(subscriptionsTable).values({
-        userId: created!.id,
-        plan: "annual",
-        status: "active",
-        startsAt: now,
-        expiresAt,
-      });
-    }
 
     if (body.role === "driver_applicant") {
       await trx.insert(driverProfilesTable).values({
         userId: created!.id,
         vehicleType: body.vehicleType!,
         capacity: defaultCapacityForVehicleType(body.vehicleType),
+        serviceClass: serviceClassForVehicleType(body.vehicleType),
         licenseNumber: body.licenseNumber!,
         plateNumber: body.plateNumber!,
         vehicleColor: body.vehicleColor,
+        municipality: body.municipality ?? null,
         approvalStatus: "pending",
       });
     }
@@ -205,7 +252,42 @@ router.post("/auth/register", sensitiveActionLimiter, async (req, res): Promise<
 });
 
 /* ------------------------------------------------------------------ */
-/* Login                                                               */
+/* Consent                                                             */
+/* ------------------------------------------------------------------ */
+
+const ConsentBody = z.object({
+  termsVersion: z.string().trim().regex(LEGAL_VERSION_PATTERN, "Invalid terms version"),
+  privacyVersion: z.string().trim().regex(LEGAL_VERSION_PATTERN, "Invalid privacy version"),
+  acceptedTerms: z.literal(true, { message: "You must agree to the Terms of Service" }),
+  acceptedPrivacy: z.literal(true, { message: "You must agree to the Privacy Notice" }),
+  ageConfirmed: z.literal(true, { message: "Age confirmation must be true" }).optional(),
+});
+
+/**
+ * POST /api/auth/consent
+ *
+ * Records agreement to the current Terms and Privacy Notice (re-consent).
+ * One UPDATE keeps the greater of the stored and submitted versions (C13), so
+ * an older build can never move a version backwards, and a retry is harmless.
+ * A version newer than this server's own is rejected.
+ */
+router.post("/auth/consent", requireAuth, async (req, res): Promise<void> => {
+  const authReq = req as AuthenticatedRequest;
+  const parsed = ConsentBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid request" });
+    return;
+  }
+  const result = await recordConsent(authReq.user.id, parsed.data);
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+  res.json({ user: publicUser(result.user) });
+});
+
+/* ------------------------------------------------------------------ */
+/* Login                                                              */
 /* ------------------------------------------------------------------ */
 
 const LoginBody = z.object({
@@ -253,6 +335,28 @@ router.post("/auth/login", sensitiveActionLimiter, async (req, res): Promise<voi
   if (parsed.data.client === "dashboard" && !DASHBOARD_ROLES.has(user.role)) {
     res.status(403).json({ error: "This account does not have dashboard access" });
     return;
+  }
+
+  // A driver app only signs in its own drivers (applicants included). Checked
+  // before any write or token so a wrong-app attempt leaves no trace.
+  const callerApp = appFromRequest(req);
+  if (callerApp && (user.role === "driver" || user.role === "driver_applicant")) {
+    const [profile] = await db
+      .select({
+        serviceClass: driverProfilesTable.serviceClass,
+        vehicleType: driverProfilesTable.vehicleType,
+      })
+      .from(driverProfilesTable)
+      .where(eq(driverProfilesTable.userId, user.id));
+    if (profile) {
+      const serviceClass = (profile.serviceClass ??
+        serviceClassForVehicleType(profile.vehicleType)) as ServiceClass;
+      const accountApp = appForServiceClass(serviceClass);
+      if (accountApp !== callerApp) {
+        res.status(403).json(wrongAppBody(accountApp));
+        return;
+      }
+    }
   }
 
   // Transparently upgrade hashes that predate a parameter increase.
@@ -317,6 +421,7 @@ router.post("/auth/refresh", async (req, res): Promise<void> => {
         return u;
       },
       req.headers["user-agent"],
+      req.ip,
     );
     if (cookieToken) {
       setDashboardRefreshCookie(res, session.refreshToken);
@@ -554,13 +659,30 @@ router.get("/auth/profile", requireAuth, async (req, res): Promise<void> => {
       : Promise.resolve([undefined]),
   ]);
 
+  const callerApp = appFromRequest(req);
+  if (callerApp && driverProfile) {
+    const accountApp = appForServiceClass(
+      (driverProfile.serviceClass ?? serviceClassForVehicleType(driverProfile.vehicleType)) as ServiceClass,
+    );
+    if (accountApp !== callerApp) {
+      res.status(403).json(wrongAppBody(accountApp));
+      return;
+    }
+  }
+
   res.json({ user: publicUser(user), wallet, subscription, driverProfile });
 });
 
 const UpdateProfileBody = z.object({
-  fullName: z.string().min(1).optional(),
+  fullName: z.string().trim().min(1).max(100).optional(),
   phone: phoneSchema.optional(),
-  avatarUrl: z.string().optional(),
+  avatarUrl: z
+    .string()
+    .refine(
+      validProfilePhoto,
+      "Choose a JPEG profile photo up to 512 pixels and 130 KB.",
+    )
+    .optional(),
 });
 
 router.patch("/auth/profile", requireAuth, async (req, res): Promise<void> => {
@@ -572,6 +694,7 @@ router.patch("/auth/profile", requireAuth, async (req, res): Promise<void> => {
   }
 
   const patch: Record<string, unknown> = { ...parsed.data };
+  if (parsed.data.avatarUrl === "") patch.avatarUrl = null;
   if (parsed.data.phone) patch.phone = normalisePhone(parsed.data.phone);
 
   const [user] = await db
@@ -626,20 +749,17 @@ router.post(
       });
       return;
     }
-    await db.transaction(async (trx) => {
+    const shiftEnded = await db.transaction(async (trx) => {
+      // Driver lock before the users row, the same order as approval (rule 4).
+      await withDriverLock(trx, user.id);
       await trx
         .update(usersTable)
         .set({ isActive: false, updatedAt: new Date() })
         .where(eq(usersTable.id, user.id));
-      if (user.role === "driver") {
-        await trx
-          .update(driverProfilesTable)
-          .set({ isOnShift: false, isAvailable: false, updatedAt: new Date() })
-          .where(eq(driverProfilesTable.userId, user.id));
-      }
+      return endDriverShift(trx, user.id);
     });
     await revokeAllUserSessions(user.id);
-    await takeAccountOutOfDriverPool(user.id);
+    await afterDriverShiftEnded(user.id, shiftEnded);
     req.log.info({ userId: user.id, reason: parsed.data.reason }, "Account deactivated by owner");
     res.json({ message: "Your account has been deactivated." });
   },
@@ -663,8 +783,11 @@ router.get("/auth/users", requireAuth, requireRole("admin"), async (req, res): P
       phone: usersTable.phone,
       fullName: usersTable.fullName,
       role: usersTable.role,
+      municipality: usersTable.municipality,
       avatarUrl: usersTable.avatarUrl,
       isActive: usersTable.isActive,
+      // Part 13: the dashboard's "Wellness access" toggle (admin/superadmin rows).
+      canViewWellness: usersTable.canViewWellness,
       lastLoginAt: usersTable.lastLoginAt,
       createdAt: usersTable.createdAt,
       updatedAt: usersTable.updatedAt,
@@ -677,7 +800,7 @@ router.get("/auth/users", requireAuth, requireRole("admin"), async (req, res): P
     )
     .limit(limit)
     .offset(offset)
-    .orderBy(usersTable.createdAt);
+    .orderBy(desc(usersTable.createdAt), usersTable.id);
 
   res.json({ users, limit, offset });
 });

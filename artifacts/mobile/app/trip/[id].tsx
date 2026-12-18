@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   View,
   Text,
@@ -12,6 +12,7 @@ import {
   Platform,
   ActivityIndicator,
   RefreshControl,
+  KeyboardAvoidingView,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -28,9 +29,32 @@ import {
   useRateTrip,
   getGetTripQueryKey,
   getListTripsQueryKey,
+  getGetPendingRatingQueryKey,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
+import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { useSessionData } from "@/hooks/useSessionData";
+import {
+  CANCEL_DETAILS_MAX,
+  cancelKeyAfter,
+  cancelledTripNotice,
+  classifyCancelError,
+  isNoDriverCancel,
+  passengerCancelBody,
+  passengerCancelReady,
+  passengerCancelReasons,
+  uuidV4,
+} from "@/lib/cancel-reasons";
+import type { PassengerCancelReason } from "@workspace/api-client-react";
+import { useScreenVisible, useTripChatQuery } from "@/hooks/useTripChat";
+import {
+  CHAT_ACTIVE_STATUSES,
+  CHAT_POLL_MS,
+  CHAT_QUERY_STATUSES,
+  chatEntryVisible,
+  unreadCount,
+} from "@/lib/chat-core";
 
 function openInMaps(lat: number, lon: number, label: string) {
   const encodedLabel = encodeURIComponent(label);
@@ -45,15 +69,6 @@ function openInMaps(lat: number, lon: number, label: string) {
     ),
   );
 }
-
-const CANCEL_REASONS = [
-  ["changed_mind", "Plans changed"],
-  ["wrong_pickup", "Wrong pickup point"],
-  ["driver_taking_too_long", "Driver is taking too long"],
-  ["cannot_contact_driver", "Cannot contact driver"],
-  ["safety_concern", "Safety concern"],
-  ["other", "Other reason"],
-] as const;
 
 const RATING_TAGS = [
   "Safe driving",
@@ -77,8 +92,15 @@ export default function TripDetailScreen() {
   const [comment, setComment] = useState("");
   const [ratingTags, setRatingTags] = useState<string[]>([]);
   const [cancelVisible, setCancelVisible] = useState(false);
+  const [cancelReason, setCancelReason] = useState<PassengerCancelReason | null>(null);
+  const [cancelDetails, setCancelDetails] = useState("");
+  // Rule 6: made when the passenger confirms, kept until the cancel succeeds
+  // (only an unknown outcome keeps it, so a retry is the same request).
+  const cancelKey = useRef<string | null>(null);
+  // Rule 7: one cancel in flight.
+  const cancelInFlight = useRef(false);
 
-  const { data, isLoading, isRefetching, refetch } = useGetTrip(tripId, {
+  const tripQuery = useGetTrip(tripId, {
     query: {
       queryKey: getGetTripQueryKey(tripId),
       enabled: !!tripId,
@@ -98,27 +120,78 @@ export default function TripDetailScreen() {
       },
     },
   });
+  const { data, isLoading, isRefetching, refetch } = tripQuery;
   const cancelTrip = useCancelTrip();
   const rateTrip = useRateTrip();
 
   const trip = data?.trip;
+  // Rule 16: the cancel reasons follow the trip as fetched this session,
+  // never a restored copy. Until then the Cancel button stays disabled.
+  const sessionTrip = useSessionData(tripQuery, !!tripId)?.trip;
+  const cancelReasons = passengerCancelReasons(sessionTrip?.status);
+  const cancelReady = passengerCancelReady(sessionTrip?.status, cancelReason, cancelDetails);
+  const cancelPending = cancelTrip.isPending;
 
-  const handleCancel = (reason: (typeof CANCEL_REASONS)[number][0]) => {
+  const openCancel = () => {
+    if (!cancelReasons) return;
+    setCancelReason(null);
+    setCancelDetails("");
+    setCancelVisible(true);
+  };
+
+  const closeCancel = () => {
+    if (cancelInFlight.current) return;
+    setCancelVisible(false);
+  };
+
+  const refreshTrip = () => {
+    queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
+    queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
+  };
+
+  const submitCancel = () => {
+    if (cancelInFlight.current || cancelPending) return;
+    if (!cancelReady.ok || !cancelReason) return;
+    cancelInFlight.current = true;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    const key = (cancelKey.current ??= uuidV4());
     cancelTrip.mutate(
-      { id: tripId, data: { reason } },
+      { id: tripId, data: passengerCancelBody(cancelReason, cancelDetails, key) },
       {
-        onSuccess: () => {
+        onSuccess: (res) => {
+          cancelKey.current = cancelKeyAfter(key, "success");
           setCancelVisible(false);
-          queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
-          queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
+          refreshTrip();
+          if (res.idempotentReplay) {
+            // Already cancelled (Task 57 m12): the server answers with the
+            // reason it first recorded, which may differ from this pick.
+            Alert.alert(
+              "Trip already cancelled",
+              cancelledTripNotice(res.trip) ?? "This trip was cancelled.",
+            );
+          }
           router.back();
         },
-        onError: (error: any) =>
-          Alert.alert(
-            "Could not cancel",
-            error?.response?.data?.error ?? "Please try again.",
-          ),
+        onError: (error: unknown) => {
+          const failure = classifyCancelError(error);
+          cancelKey.current = cancelKeyAfter(key, failure.kind);
+          if (failure.kind === "changed") {
+            // A lost race (the driver accepted, arrived or started): show the
+            // trip as it is now.
+            setCancelVisible(false);
+            refetch();
+            Alert.alert(
+              "This trip already changed",
+              failure.message ?? "Refresh to see the latest status.",
+            );
+            return;
+          }
+          if (failure.kind === "invalid") refetch();
+          Alert.alert("Could not cancel", offlineAwareErrorMessage(error));
+        },
+        onSettled: () => {
+          cancelInFlight.current = false;
+        },
       },
     );
   };
@@ -139,18 +212,23 @@ export default function TripDetailScreen() {
           queryClient.invalidateQueries({
             queryKey: getGetTripQueryKey(tripId),
           });
+          queryClient.invalidateQueries({
+            queryKey: getGetPendingRatingQueryKey(),
+          });
           setRateVisible(false);
           setRating(0);
           setComment("");
           setRatingTags([]);
           Alert.alert("Thank you!", "Your rating has been submitted.");
         },
-        onError: (err: any) => {
-          const msg =
-            err?.response?.data?.error ??
-            err?.message ??
-            "Could not submit your rating. Please try again.";
-          Alert.alert("Rating failed", String(msg));
+        onError: (err: unknown) => {
+          Alert.alert(
+            "Rating failed",
+            offlineAwareErrorMessage(
+              err,
+              "Could not submit your rating. Please try again.",
+            ),
+          );
         },
       },
     );
@@ -180,6 +258,26 @@ export default function TripDetailScreen() {
     !!trip?.driverId &&
     ["matched", "accepted", "arrived", "in_progress"].includes(trip?.status ?? "");
 
+  // Driver chat (Part 26, trike trips only): the button and its unread badge.
+  // While the trip is live and this screen is the one in front, the chat is
+  // re-read every 15 s for the badge (a push refreshes it sooner). Paused
+  // under the chat screen (which polls and streams itself) and in the
+  // background, so the two screens never poll together (review m5).
+  const tripScreenVisible = useScreenVisible();
+  const chatQuery = useTripChatQuery(tripId, {
+    enabled: !!tripId && !!trip?.driverId && CHAT_QUERY_STATUSES.includes(trip?.status ?? ""),
+    refetchInterval:
+      tripScreenVisible && CHAT_ACTIVE_STATUSES.includes(trip?.status ?? "") ? CHAT_POLL_MS : false,
+  });
+  const chat = chatQuery.data;
+  const showChat = chatEntryVisible({
+    status: trip?.status,
+    hasDriver: !!trip?.driverId,
+    messageCount: chat?.messages.length ?? 0,
+    chatOpen: chat?.chatOpen ?? false,
+  });
+  const unread = chat ? unreadCount(chat.messages, chat.myLastReadId) : 0;
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.modalHeader}>
@@ -207,9 +305,24 @@ export default function TripDetailScreen() {
         ) : (
           <>
             <View style={styles.header}>
-              <Text style={[styles.title, { color: colors.foreground }]}>
-                Trip Details
-              </Text>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.title, { color: colors.foreground }]}>
+                  Trip Details
+                </Text>
+                {(trip.vehicleClass === "etrike" ||
+                  trip.vehicleClass === "ctrike") && (
+                  <Text
+                    style={{
+                      color: colors.mutedForeground,
+                      fontFamily: "Inter_500Medium",
+                      fontSize: 13,
+                      marginTop: 2,
+                    }}
+                  >
+                    {trip.vehicleClass === "etrike" ? "E-trike" : "C-trike"}
+                  </Text>
+                )}
+              </View>
               <Badge
                 label={trip.status}
                 variant={getStatusVariant(trip.status)}
@@ -235,8 +348,24 @@ export default function TripDetailScreen() {
                 </View>
               </Card>
             )}
-            {trip.status === "cancelled" &&
-              (trip.cancelReasonCode ?? trip.cancelReason) === "no_driver_available" && (
+            {trip.status === "cancelled" && !isNoDriverCancel(trip) && (
+              <Card
+                style={[styles.stateCard, { borderColor: colors.border }]}
+                accessible
+                accessibilityRole="text"
+              >
+                <Feather name="x-circle" size={22} color={colors.mutedForeground} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.stateTitle, { color: colors.foreground }]}>
+                    Trip cancelled
+                  </Text>
+                  <Text style={[styles.stateSub, { color: colors.mutedForeground }]}>
+                    {cancelledTripNotice(trip)}
+                  </Text>
+                </View>
+              </Card>
+            )}
+            {isNoDriverCancel(trip) && (
                 <Card
                   style={[
                     styles.stateCard,
@@ -297,6 +426,33 @@ export default function TripDetailScreen() {
                   </Pressable>
                 )}
               </Card>
+            )}
+
+            {showChat && (
+              <Pressable
+                onPress={() => router.push(`/trip/${tripId}/chat`)}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  unread > 0
+                    ? `Chat with your driver, ${unread} unread ${unread === 1 ? "message" : "messages"}`
+                    : "Chat with your driver"
+                }
+                style={({ pressed }) => [
+                  styles.chatRow,
+                  { backgroundColor: colors.card, borderColor: colors.border, opacity: pressed ? 0.85 : 1 },
+                ]}
+              >
+                <Feather name="message-circle" size={20} color={colors.primary} />
+                <Text style={[styles.chatRowText, { color: colors.foreground }]}>
+                  {CHAT_ACTIVE_STATUSES.includes(trip.status) ? "Message your driver" : "View chat"}
+                </Text>
+                {unread > 0 && (
+                  <View style={[styles.unreadBadge, { backgroundColor: colors.destructive }]}>
+                    <Text style={styles.unreadText}>{unread > 9 ? "9+" : String(unread)}</Text>
+                  </View>
+                )}
+                <Feather name="chevron-right" size={18} color={colors.mutedForeground} />
+              </Pressable>
             )}
 
             {trip.pickupCode && ["accepted", "arrived"].includes(trip.status) && (
@@ -448,15 +604,31 @@ export default function TripDetailScreen() {
               />
             )}
 
-            {["requested", "matched", "accepted", "arrived"].includes(trip.status) ? (
+            {passengerCancelReasons(trip.status) ? (
               <Button
                 title="Cancel Trip"
                 variant="destructive"
-                onPress={() => setCancelVisible(true)}
-                loading={cancelTrip.isPending}
+                onPress={openCancel}
+                loading={cancelPending}
+                // Rule 16: enabled only once the trip was fetched this session.
+                disabled={!cancelReasons}
+                accessibilityHint={
+                  cancelReasons
+                    ? "Opens the list of reasons to cancel"
+                    : "Waiting for the latest trip status"
+                }
                 style={{ marginTop: 12 }}
               />
             ) : null}
+
+            {trip.status === "completed" && (
+              <Button
+                title="Receipt"
+                variant="outline"
+                onPress={() => router.push(`/trip/${tripId}/receipt` as never)}
+                style={{ marginTop: 24 }}
+              />
+            )}
 
             {trip.status === "completed" &&
               (data?.myRating ? (
@@ -504,26 +676,138 @@ export default function TripDetailScreen() {
         visible={cancelVisible}
         transparent
         animationType="slide"
-        onRequestClose={() => setCancelVisible(false)}
+        onRequestClose={closeCancel}
       >
-        <Pressable style={styles.modalOverlay} onPress={() => setCancelVisible(false)}>
-          <Pressable style={[styles.cancelSheet, { backgroundColor: colors.card }]}>
-            <Text style={[styles.ratingTitle, { color: colors.foreground }]}>Cancel this ride?</Text>
-            <Text style={[styles.ratingSub, { color: colors.mutedForeground }]}>
-              Select a reason so service problems can be reviewed.
-            </Text>
-            {CANCEL_REASONS.map(([value, label]) => (
-              <Pressable
-                key={value}
-                onPress={() => handleCancel(value)}
-                style={[styles.reasonRow, { borderColor: colors.border }]}
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          <View style={styles.modalOverlay}>
+            {/* The backdrop is a sibling behind the sheet, hidden from screen
+                readers ("Keep my ride" closes it), so the sheet's own
+                controls stay reachable (review M3). */}
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={closeCancel}
+              importantForAccessibility="no"
+              accessibilityElementsHidden
+            />
+            <View
+              style={[styles.cancelSheet, { backgroundColor: colors.card }]}
+              accessibilityViewIsModal
+            >
+              <ScrollView
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{ paddingBottom: insets.bottom + 12 }}
               >
-                <Text style={[styles.reasonText, { color: colors.foreground }]}>{label}</Text>
-                <Feather name="chevron-right" size={18} color={colors.mutedForeground} />
-              </Pressable>
-            ))}
-          </Pressable>
-        </Pressable>
+                <Text
+                  style={[styles.ratingTitle, { color: colors.foreground }]}
+                  accessibilityRole="header"
+                >
+                  Cancel this ride?
+                </Text>
+                <Text style={[styles.ratingSub, { color: colors.mutedForeground }]}>
+                  {sessionTrip?.driverId
+                    ? "Choose a reason so service problems can be reviewed. Your driver sees only a short, neutral note."
+                    : "Choose a reason so service problems can be reviewed."}
+                </Text>
+                {!cancelReasons ? (
+                  <Text style={[styles.reasonText, { color: colors.foreground }]}>
+                    This trip can no longer be cancelled in the app.
+                  </Text>
+                ) : (
+                  <View accessibilityRole="radiogroup">
+                    {cancelReasons.map(({ code, label }) => {
+                      const selected = cancelReason === code;
+                      return (
+                        <Pressable
+                          key={code}
+                          onPress={() => setCancelReason(code)}
+                          disabled={cancelPending}
+                          accessibilityRole="radio"
+                          accessibilityLabel={label}
+                          accessibilityState={{ selected, disabled: cancelPending }}
+                          style={[
+                            styles.reasonRow,
+                            {
+                              borderColor: colors.border,
+                              backgroundColor: selected ? colors.secondary : "transparent",
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.reasonText, { color: colors.foreground, flex: 1 }]}>
+                            {label}
+                          </Text>
+                          <Feather
+                            name={selected ? "check-circle" : "circle"}
+                            size={20}
+                            color={selected ? colors.primary : colors.mutedForeground}
+                          />
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                )}
+                {cancelReason === "other" && !!cancelReasons && (
+                  <View style={{ marginTop: 12, gap: 6 }}>
+                    <Text
+                      nativeID="cancel-details-label"
+                      style={[styles.reasonText, { color: colors.foreground }]}
+                    >
+                      Tell us what happened (required)
+                    </Text>
+                    <TextInput
+                      value={cancelDetails}
+                      onChangeText={setCancelDetails}
+                      placeholder="At least 5 characters"
+                      placeholderTextColor={colors.mutedForeground}
+                      multiline
+                      maxLength={CANCEL_DETAILS_MAX}
+                      editable={!cancelPending}
+                      accessibilityLabel="Details for other reason, required"
+                      accessibilityLabelledBy="cancel-details-label"
+                      style={[
+                        styles.commentInput,
+                        {
+                          color: colors.foreground,
+                          borderColor: colors.border,
+                          backgroundColor: colors.background,
+                        },
+                      ]}
+                    />
+                    <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+                      {cancelDetails.trim().length}/{CANCEL_DETAILS_MAX}
+                    </Text>
+                  </View>
+                )}
+                {!cancelReady.ok && cancelReady.message && cancelReason && (
+                  <Text
+                    style={{ color: colors.destructive, marginTop: 8, fontSize: 13 }}
+                    accessibilityLiveRegion="polite"
+                  >
+                    {cancelReady.message}
+                  </Text>
+                )}
+                <Button
+                  title="Cancel trip"
+                  variant="destructive"
+                  onPress={submitCancel}
+                  loading={cancelPending}
+                  disabled={!cancelReady.ok}
+                  accessibilityHint={cancelReady.ok ? undefined : "Choose a reason first"}
+                  style={{ marginTop: 16 }}
+                />
+                <Button
+                  title="Keep my ride"
+                  variant="ghost"
+                  onPress={closeCancel}
+                  disabled={cancelPending}
+                  style={{ marginTop: 8 }}
+                />
+              </ScrollView>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <Modal
@@ -702,10 +986,30 @@ const styles = StyleSheet.create({
   identityInitial: { fontFamily: "Inter_700Bold", fontSize: 18 },
   identityName: { fontFamily: "Inter_700Bold", fontSize: 15 },
   identityMeta: { fontFamily: "Inter_400Regular", fontSize: 11, marginTop: 3 },
+  chatRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    minHeight: 52,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginBottom: 14,
+  },
+  chatRowText: { flex: 1, fontFamily: "Inter_600SemiBold", fontSize: 15 },
+  unreadBadge: {
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    paddingHorizontal: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  unreadText: { color: "#FFFFFF", fontFamily: "Inter_700Bold", fontSize: 12 },
   callButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
@@ -773,16 +1077,20 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     paddingHorizontal: 22,
     paddingTop: 24,
-    paddingBottom: 36,
+    maxHeight: "90%",
   },
   reasonRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 12,
     borderTopWidth: 1,
-    paddingVertical: 15,
+    minHeight: 52,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    borderRadius: 8,
   },
-  reasonText: { fontFamily: "Inter_500Medium", fontSize: 14 },
+  reasonText: { fontFamily: "Inter_500Medium", fontSize: 15 },
   ratingTitle: { fontSize: 22, fontFamily: "Inter_700Bold", marginBottom: 4 },
   ratingSub: { fontSize: 14, fontFamily: "Inter_400Regular", marginBottom: 20 },
   starsRow: {

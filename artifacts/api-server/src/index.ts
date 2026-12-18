@@ -1,11 +1,24 @@
 import app from "./app";
 import { logger } from "./lib/logger";
 import { startTripSweeper } from "./lib/trip-sweeper";
+import { startTrackerSweeper } from "./lib/tracker-sweeper";
+import { startQueueSweeper } from "./lib/terminal-queue-db";
 import { purgeExpiredRefreshTokens } from "./lib/tokens";
 import { validateRuntimeEnvironment } from "./lib/env";
 import { startPushReceiptSweeper } from "./lib/push";
+import { startChatRetentionSweeper } from "./lib/chat-db";
+import { startWellnessRetentionSweeper } from "./lib/wellness-db";
+import { runExclusive } from "./lib/sweeper-lock";
+import { TRACCAR_SECRET_MIN_LENGTH, traccarSecretTooShort } from "./lib/traccar";
 
 validateRuntimeEnvironment();
+
+if (traccarSecretTooShort(process.env.TRACCAR_FORWARD_SECRET)) {
+  logger.warn(
+    { minLength: TRACCAR_SECRET_MIN_LENGTH },
+    "TRACCAR_FORWARD_SECRET is too short; the Traccar bridge stays disabled (503) until it is at least this long",
+  );
+}
 
 const rawPort = process.env["PORT"];
 
@@ -33,15 +46,26 @@ app.listen(port, (err) => {
   // time (retries matching, expires stale requests). See lib/trip-sweeper.ts.
   startTripSweeper();
   startPushReceiptSweeper();
+  // Opens/closes "tracker silent" and "power cut" alerts every 5 minutes.
+  startTrackerSweeper();
+  // Closes terminal queue entries that went out of radius or silent (30 s).
+  startQueueSweeper();
+  // Part 26: deletes trip chats 90 days after the trip ended (daily, hourly check).
+  startChatRetentionSweeper();
+  // Part 13: deletes wellness summaries after 30 days and expired watch
+  // pairings (daily, hourly check), whether the feature is on or off.
+  startWellnessRetentionSweeper();
 
+  // Idempotent and cheap, so it runs at boot and hourly rather than on a
+  // 24 h timer that every deploy restarts. One instance per pass.
   const purgeTokens = () => {
-    purgeExpiredRefreshTokens()
-      .then((deleted) => {
-        if (deleted > 0) logger.info({ deleted }, "Purged expired refresh tokens");
+    runExclusive("refresh-token-purge", purgeExpiredRefreshTokens)
+      .then((result) => {
+        if (result.ran && result.value > 0) logger.info({ deleted: result.value }, "Purged expired refresh tokens");
       })
       .catch((error) => logger.error({ error }, "Failed to purge expired refresh tokens"));
   };
   purgeTokens();
-  const tokenPurgeTimer = setInterval(purgeTokens, 24 * 60 * 60 * 1000);
+  const tokenPurgeTimer = setInterval(purgeTokens, 60 * 60 * 1000);
   tokenPurgeTimer.unref();
 });

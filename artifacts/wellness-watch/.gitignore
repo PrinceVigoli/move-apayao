@@ -1,0 +1,15 @@
+# Connect IQ build output
+bin/
+gen/
+mir/
+*.prg
+*.prg.debug.xml
+*.iq
+
+# Developer signing keys: never commit
+*.der
+*.pem
+developer_key*
+
+# Editor state
+.vscode/

@@ -1,7 +1,8 @@
 import { Router, type IRouter } from "express";
-import { eq, and, inArray, desc, gte, gt, lte, isNull } from "drizzle-orm";
+import { eq, and, inArray, desc, gte, gt, lte, isNull, or, sql } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
+  fixedLoopRunsTable,
   auditLogsTable,
   driverProfilesTable,
   usersTable,
@@ -10,8 +11,23 @@ import {
   driverLocationPointsTable,
   fleetVehiclesTable,
   vehicleDriverAssignmentsTable,
+  walkUpTripsTable,
+  tripRatingsTable,
+  TERMINAL_QUEUE_CLASSES,
+  APAYAO_MUNICIPALITIES,
 } from "@workspace/db";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
+import {
+  canActOnDriver,
+  driverScopeCondition,
+  municipalitySetOutcome,
+  requireAdminScope,
+  scopeForAudit,
+  type AdminScope,
+  type ScopedRequest,
+} from "../lib/admin-scope";
+import { liveDriversHandler, type LiveDriverRow } from "../lib/fleet-live";
+import { WALK_UP_OPEN } from "../lib/walk-up";
 import {
   updateDriverGeo,
   removeDriverGeo,
@@ -19,9 +35,33 @@ import {
   publishDriverLocation,
   getRedis,
 } from "../lib/redis";
-import { markDriverAvailable, markDriverUnavailable, setDriverShift } from "../lib/driver-availability";
-import { getEligibleDriverProfiles } from "../lib/driver-eligibility";
+import {
+  afterDriverShiftEnded,
+  endDriverShift,
+  goOffline,
+  goOnline,
+} from "../lib/driver-availability";
+import { withDriverLock } from "../lib/driver-lock";
+import { appFromRequest } from "../lib/app-variant";
+import { shiftCheckRequiredBody } from "../lib/shift-check";
+import {
+  applyQueueRadiusPing,
+  clearQueueOutMarks,
+  closeOpenQueueEntry,
+} from "../lib/terminal-queue-db";
+import { LIVE_POSITION_MAX_AGE_MS } from "../lib/freshness";
+import { DRIVER_BUSY_TRIP_STATUSES, getEligibleDriverProfiles } from "../lib/driver-eligibility";
+import { RUN_ACTIVE } from "../lib/run-status";
+import { CAPTURE as TRIP_CAPTURE, DRIVER_ACTIVE } from "../lib/trip-status";
+import { REQUESTED_CLASSES, SERVICE_CLASSES, allowedClassesFor, type ServiceClass } from "../lib/service-class";
 import { logger } from "../lib/logger";
+import {
+  batchCaptureTime,
+  classifyPoint,
+  runsForCaptures,
+  tripForCapture,
+} from "../lib/location-batch";
+import { recordRunDistance, recordTripDistance } from "../lib/trail-distance-db";
 import { revokeAllUserSessions } from "../lib/tokens";
 import { sendPushToUser } from "../lib/push";
 import { sendDriverApplicationDecisionEmail } from "../lib/mailer";
@@ -84,6 +124,35 @@ const UpdateLocationBody = z.object({
   isMocked: z.boolean().optional(),
 });
 
+/**
+ * The driver's trips whose capture window overlaps [from, to]: started (or
+ * accepted) at or before `to`, and still active or completed at or after
+ * `from`. One query serves a whole batch.
+ */
+async function loadCaptureTrips(driverId: string, from: Date, to: Date) {
+  const windowStart = sql`coalesce(${tripsTable.startedAt}, ${tripsTable.acceptedAt})`;
+  return db
+    .select({
+      id: tripsTable.id,
+      status: tripsTable.status,
+      acceptedAt: tripsTable.acceptedAt,
+      startedAt: tripsTable.startedAt,
+      completedAt: tripsTable.completedAt,
+    })
+    .from(tripsTable)
+    .where(
+      and(
+        eq(tripsTable.driverId, driverId),
+        // Cancelled trips never count; they have no completed_at and would
+        // otherwise look active forever.
+        inArray(tripsTable.status, [...TRIP_CAPTURE]),
+        sql`${windowStart} is not null`,
+        sql`${windowStart} <= ${to}`,
+        or(isNull(tripsTable.completedAt), gte(tripsTable.completedAt, from)),
+      ),
+    );
+}
+
 async function safeStoreGisPoint(
   driverId: string,
   point: z.infer<typeof UpdateLocationBody>,
@@ -91,8 +160,9 @@ async function safeStoreGisPoint(
   try {
     // Live tracking can update every few seconds, but route intelligence does
     // not need every sample. Keep durable history to at most one point per
-    // driver every 15 seconds while Redis is available.
-    if (process.env.REDIS_URL) {
+    // driver every 15 seconds while Redis is available. A mocked (fake-GPS)
+    // point is always stored: the no-show check reads it from here.
+    if (process.env.REDIS_URL && !point.isMocked) {
       try {
         const accepted = await getRedis().set(`gis:sample:${driverId}`, "1", "EX", 15, "NX");
         if (accepted !== "OK") return;
@@ -100,17 +170,6 @@ async function safeStoreGisPoint(
         logger.warn({ err, driverId }, "GIS sampling throttle unavailable; storing sample");
       }
     }
-    const [activeTrip] = await db
-      .select({ id: tripsTable.id })
-      .from(tripsTable)
-      .where(
-        and(
-          eq(tripsTable.driverId, driverId),
-          inArray(tripsTable.status, ["matched", "accepted", "arrived", "in_progress"]),
-        ),
-      )
-      .limit(1);
-
     const suppliedTime = point.capturedAt ? new Date(point.capturedAt) : new Date();
     if (suppliedTime.getTime() < Date.now() - 24 * 60 * 60 * 1000) {
       logger.warn({ driverId, capturedAt: suppliedTime }, "Discarded stale GIS location sample");
@@ -119,11 +178,15 @@ async function safeStoreGisPoint(
     const capturedAt =
       suppliedTime.getTime() <= Date.now() + 5 * 60 * 1000 ? suppliedTime : new Date();
 
+    const now = new Date();
+    const trips = await loadCaptureTrips(driverId, capturedAt, capturedAt);
+    const linkedTrip = tripForCapture(trips, capturedAt, now);
+
     await db
       .insert(driverLocationPointsTable)
       .values({
         driverId,
-        tripId: activeTrip?.id,
+        tripId: linkedTrip?.id,
         capturedAt,
         // PostGIS uses x=longitude and y=latitude.
         position: { x: point.lon, y: point.lat },
@@ -163,7 +226,10 @@ router.put(
       .update(driverProfilesTable)
       .set({ currentLat: lat, currentLon: lon, lastLocationAt: new Date(), updatedAt: new Date() })
       .where(eq(driverProfilesTable.userId, driverId))
-      .returning({ isAvailable: driverProfilesTable.isAvailable });
+      .returning({
+        isAvailable: driverProfilesTable.isAvailable,
+        serviceClass: driverProfilesTable.serviceClass,
+      });
 
     // Location pings keep flowing while a driver is mid-trip (that's what
     // feeds the passenger's live tracking map) — but this geo index is what
@@ -171,22 +237,204 @@ router.put(
     // discoverable there; a busy driver's ping must not re-add them (and
     // actively removes them if they're somehow still present), otherwise
     // they'd be matchable to a second trip while already driving one.
-    const dispatchEligible = profile?.isAvailable
-      ? (await getEligibleDriverProfiles([driverId])).length > 0
-      : false;
-    const geoUpdate = dispatchEligible
-      ? safeUpdateDriverGeo(driverId, lat, lon)
-      : safeRemoveDriverGeo(driverId);
+    const geoUpdate = applyDispatchGeo(driverId, lat, lon, profile?.isAvailable);
+
+    // Terminal queue radius rule (A4 c): only this live route drives it, and
+    // only for a point captured under 2 minutes ago. A future capturedAt
+    // (device clock ahead) counts as now. Only trike drivers can be queued,
+    // so e-jeep pings skip the lookup.
+    const now = new Date();
+    const supplied = parsed.data.capturedAt ? new Date(parsed.data.capturedAt) : now;
+    const capturedAt = supplied > now ? now : supplied;
+    const mayBeQueued =
+      profile?.serviceClass !== undefined &&
+      (TERMINAL_QUEUE_CLASSES as readonly string[]).includes(profile.serviceClass);
 
     await Promise.all([
       geoUpdate,
       safePublishDriverLocation(driverId, lat, lon),
       safeStoreGisPoint(driverId, parsed.data),
+      mayBeQueued ? applyQueueRadiusPing(driverId, { lat, lon }, capturedAt, now) : undefined,
     ]);
 
     res.json({ ok: true });
   },
 );
+
+/** Adds an available, dispatch-eligible driver to the geo index; removes anyone else. */
+async function applyDispatchGeo(
+  driverId: string,
+  lat: number,
+  lon: number,
+  isAvailable: boolean | undefined,
+): Promise<void> {
+  const dispatchEligible = isAvailable
+    ? (await getEligibleDriverProfiles([driverId])).length > 0
+    : false;
+  await (dispatchEligible
+    ? safeUpdateDriverGeo(driverId, lat, lon)
+    : safeRemoveDriverGeo(driverId));
+}
+
+const BatchLocationPoint = UpdateLocationBody.extend({
+  capturedAt: z.string().datetime(),
+  devicePointId: z.string().trim().min(8).max(160),
+});
+const BatchLocationsBody = z.object({
+  points: z.array(BatchLocationPoint).min(1).max(200),
+  // The device clock at send (race review C5). Optional: older builds omit it.
+  sentAt: z.string().datetime().optional(),
+});
+
+/**
+ * POST /api/drivers/locations/batch
+ * Uploads GPS points the phone queued while offline. Each point is linked to
+ * the trip active when it was captured; finished trips/runs are re-measured.
+ */
+router.post(
+  "/drivers/locations/batch",
+  requireAuth,
+  requireRole("driver"),
+  async (req, res): Promise<void> => {
+    const authReq = req as AuthenticatedRequest;
+    const parsed = BatchLocationsBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+    const driverId = authReq.user.id;
+    const now = new Date();
+
+    const accepted: { point: (typeof parsed.data.points)[number]; capturedAt: Date }[] = [];
+    let discarded = 0;
+    for (const point of parsed.data.points) {
+      // A phone whose clock is minutes off would otherwise have every point
+      // discarded (in the future) and then deleted by the client.
+      const capturedAt = batchCaptureTime(point.capturedAt, parsed.data.sentAt, now);
+      if (classifyPoint(capturedAt, now) === "ok") accepted.push({ point, capturedAt });
+      else discarded += 1;
+    }
+
+    let stored = 0;
+    let duplicates = 0;
+    const touchedTripIds = new Set<number>();
+    const storedCaptures: Date[] = [];
+
+    if (accepted.length > 0) {
+      try {
+        const times = accepted.map((a) => a.capturedAt.getTime());
+        const minAt = new Date(Math.min(...times));
+        const maxAt = new Date(Math.max(...times));
+        const trips = await loadCaptureTrips(driverId, minAt, maxAt);
+        const statusById = new Map(trips.map((t) => [t.id, t.status]));
+
+        const values = accepted.map(({ point, capturedAt }) => ({
+          driverId,
+          tripId: tripForCapture(trips, capturedAt, now)?.id ?? null,
+          capturedAt,
+          position: { x: point.lon, y: point.lat },
+          accuracyM: point.accuracyM,
+          speedMps: point.speedMps,
+          headingDegrees: point.headingDegrees,
+          devicePointId: point.devicePointId,
+          source: "driver_app_queue",
+          isMocked: point.isMocked ?? false,
+        }));
+        const inserted = await db
+          .insert(driverLocationPointsTable)
+          .values(values)
+          .onConflictDoNothing()
+          .returning({
+            tripId: driverLocationPointsTable.tripId,
+            capturedAt: driverLocationPointsTable.capturedAt,
+          });
+        stored = inserted.length;
+        duplicates = accepted.length - stored;
+        for (const row of inserted) {
+          storedCaptures.push(row.capturedAt);
+          if (row.tripId !== null && statusById.get(row.tripId) === "completed") {
+            touchedTripIds.add(row.tripId);
+          }
+        }
+      } catch (err) {
+        logger.error({ err, driverId }, "Batch location insert failed");
+        res.status(500).json({ error: "Could not store location points" });
+        return;
+      }
+
+      await updateLivePositionFromBatch(driverId, accepted, now);
+    }
+
+    res.json({ stored, duplicates, discarded });
+
+    if (storedCaptures.length > 0) {
+      void remeasureAfterBatch(driverId, storedCaptures, touchedTripIds);
+    }
+  },
+);
+
+/** Moves the live position only when the batch's newest point is newer and under 2 minutes old. */
+async function updateLivePositionFromBatch(
+  driverId: string,
+  accepted: { point: { lat: number; lon: number }; capturedAt: Date }[],
+  now: Date,
+): Promise<void> {
+  try {
+    const newest = accepted.reduce((a, b) => (b.capturedAt > a.capturedAt ? b : a));
+    if (now.getTime() - newest.capturedAt.getTime() >= LIVE_POSITION_MAX_AGE_MS) return;
+    const [current] = await db
+      .select({ lastLocationAt: driverProfilesTable.lastLocationAt })
+      .from(driverProfilesTable)
+      .where(eq(driverProfilesTable.userId, driverId));
+    if (current?.lastLocationAt && newest.capturedAt <= current.lastLocationAt) return;
+
+    const { lat, lon } = newest.point;
+    const [profile] = await db
+      .update(driverProfilesTable)
+      .set({ currentLat: lat, currentLon: lon, lastLocationAt: newest.capturedAt, updatedAt: new Date() })
+      .where(eq(driverProfilesTable.userId, driverId))
+      .returning({ isAvailable: driverProfilesTable.isAvailable });
+    await Promise.all([
+      applyDispatchGeo(driverId, lat, lon, profile?.isAvailable),
+      safePublishDriverLocation(driverId, lat, lon),
+    ]);
+  } catch (err) {
+    logger.warn({ err, driverId }, "Batch live position update failed (non-fatal)");
+  }
+}
+
+/** Re-measures each finished trip/run that received points, once per batch. */
+async function remeasureAfterBatch(
+  driverId: string,
+  captures: Date[],
+  tripIds: Set<number>,
+): Promise<void> {
+  try {
+    const times = captures.map((c) => c.getTime());
+    const from = new Date(Math.min(...times));
+    const to = new Date(Math.max(...times));
+    const runs = await db
+      .select({
+        id: fixedLoopRunsTable.id,
+        status: fixedLoopRunsTable.status,
+        startedAt: fixedLoopRunsTable.startedAt,
+        endedAt: fixedLoopRunsTable.endedAt,
+      })
+      .from(fixedLoopRunsTable)
+      .where(
+        and(
+          eq(fixedLoopRunsTable.driverId, driverId),
+          eq(fixedLoopRunsTable.status, "completed"),
+          lte(fixedLoopRunsTable.startedAt, to),
+          gte(fixedLoopRunsTable.endedAt, from),
+        ),
+      );
+    for (const tripId of tripIds) void recordTripDistance(tripId);
+    for (const runId of runsForCaptures(runs, captures)) void recordRunDistance(runId);
+  } catch (err) {
+    logger.warn({ err, driverId }, "Could not queue distance re-measure after batch");
+  }
+}
 
 /**
  * GET /api/drivers/nearby?lat=&lon=&radius=5
@@ -195,15 +443,21 @@ const NearbyDriversQuery = z.object({
   lat: z.coerce.number().min(-90).max(90),
   lon: z.coerce.number().min(-180).max(180),
   radius: z.coerce.number().positive().max(25).default(5),
+  // Omitted means any trike (ejeep drivers are never listed here).
+  vehicleClass: z.enum(REQUESTED_CLASSES).default("any"),
 });
 
-router.get("/drivers/nearby", requireAuth, readIntensiveLimiter, async (req, res): Promise<void> => {
+// Passengers only: the passenger app's booking map is the only caller (the
+// dashboard and the driver apps never call it). It returns exact positions,
+// which the fleet map keeps provincial, so staff and driver roles get 403.
+router.get("/drivers/nearby", requireAuth, requireRole("passenger"), readIntensiveLimiter, async (req, res): Promise<void> => {
   const parsed = NearbyDriversQuery.safeParse(req.query);
   if (!parsed.success) {
     res.status(400).json({ error: "Valid lat, lon, and radius (up to 25 km) are required" });
     return;
   }
-  const { lat, lon, radius: radiusKm } = parsed.data;
+  const { lat, lon, radius: radiusKm, vehicleClass } = parsed.data;
+  const allowedClasses = allowedClassesFor(vehicleClass);
 
   const nearby = await safeFindNearestDrivers(lat, lon, radiusKm, 20);
   if (nearby === null) {
@@ -217,8 +471,13 @@ router.get("/drivers/nearby", requireAuth, readIntensiveLimiter, async (req, res
 
   const nearbyIds = nearby.map((n) => n.driverId);
   const eligibleProfiles = await getEligibleDriverProfiles(nearbyIds);
-  const eligibleIds = eligibleProfiles.map((profile) => profile.userId);
-  const staleIds = nearbyIds.filter((id) => !eligibleIds.includes(id));
+  // Scrub against the unfiltered eligibility set: a driver of another class
+  // is still a valid geo member, just not one to list for this request.
+  const allEligibleIds = eligibleProfiles.map((profile) => profile.userId);
+  const staleIds = nearbyIds.filter((id) => !allEligibleIds.includes(id));
+  const eligibleIds = eligibleProfiles
+    .filter((profile) => allowedClasses.includes(profile.serviceClass as ServiceClass))
+    .map((profile) => profile.userId);
   await Promise.all(staleIds.map((id) => safeRemoveDriverGeo(id)));
 
   if (eligibleIds.length === 0) {
@@ -230,6 +489,7 @@ router.get("/drivers/nearby", requireAuth, readIntensiveLimiter, async (req, res
     .select({
       userId: driverProfilesTable.userId,
       vehicleType: driverProfilesTable.vehicleType,
+      serviceClass: driverProfilesTable.serviceClass,
       vehicleColor: driverProfilesTable.vehicleColor,
       plateNumber: driverProfilesTable.plateNumber,
       isAvailable: driverProfilesTable.isAvailable,
@@ -272,10 +532,17 @@ router.put(
       return;
     }
 
+    // Going offline also closes any terminal queue entry (reason `offline`),
+    // and is never blocked. Going online from a new app (X-Move-App) needs
+    // today's passed pre-shift check (Part 15); old builds are unaffected.
     if (parsed.data.isAvailable) {
-      await setDriverShift(authReq.user.id, true);
+      const result = await goOnline(authReq.user.id, { app: appFromRequest(req) });
+      if (!result.ok) {
+        res.status(409).json(shiftCheckRequiredBody());
+        return;
+      }
     } else {
-      await setDriverShift(authReq.user.id, false);
+      await goOffline(authReq.user.id);
     }
 
     const [profile] = await db
@@ -311,12 +578,212 @@ router.get(
   },
 );
 
+const MunicipalityBody = z.object({ municipality: z.enum(APAYAO_MUNICIPALITIES) });
+
+export const MUNICIPALITY_LOCKED_MESSAGE = "Ask the MOVE Apayao office to change your municipality.";
+
+/**
+ * PATCH /api/drivers/me/municipality
+ *
+ * Part 14: a driver (or applicant) sets their municipality once, while it is
+ * null. One conditional UPDATE (A12): a double-tapped Save or a retry with
+ * the same town is a 200; any other value after it is set is a 409, and only
+ * the provincial office can change it (PATCH /admin/drivers/:id/municipality).
+ */
+router.patch(
+  "/drivers/me/municipality",
+  requireAuth,
+  requireRole("driver", "driver_applicant"),
+  async (req, res): Promise<void> => {
+    const authReq = req as AuthenticatedRequest;
+    const parsed = MunicipalityBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Choose one of the municipalities of Apayao." });
+      return;
+    }
+    const { municipality } = parsed.data;
+    const [updated] = await db
+      .update(driverProfilesTable)
+      .set({ municipality, updatedAt: new Date() })
+      .where(and(eq(driverProfilesTable.userId, authReq.user.id), isNull(driverProfilesTable.municipality)))
+      .returning();
+    if (updated) {
+      res.json({ profile: updated });
+      return;
+    }
+    const [current] = await db
+      .select()
+      .from(driverProfilesTable)
+      .where(eq(driverProfilesTable.userId, authReq.user.id));
+    if (!current) {
+      res.status(404).json({ error: "Driver profile not found" });
+      return;
+    }
+    // The UPDATE matched nothing, so it is set: the same town is a retry (200),
+    // anything else a conflict. Nothing ever clears it back to null.
+    if (municipalitySetOutcome(current.municipality, municipality) === "unchanged") {
+      res.json({ profile: current });
+      return;
+    }
+    res.status(409).json({ error: MUNICIPALITY_LOCKED_MESSAGE, code: "MUNICIPALITY_LOCKED" });
+  },
+);
+
+/**
+ * PATCH /api/admin/drivers/:id/municipality
+ *
+ * Provincial admins only. Takes the driver lock and then the profile row lock,
+ * the same order as approval, so a municipal approval and this change
+ * serialise and the approval's scope check sees the committed town (A13).
+ * Audits the before and after values read under the lock.
+ */
+router.patch(
+  "/admin/drivers/:id/municipality",
+  requireAuth,
+  requireRole("admin"),
+  async (req, res): Promise<void> => {
+    const authReq = req as AuthenticatedRequest;
+    const userId = String(req.params.id ?? "");
+    if (!z.string().uuid().safeParse(userId).success) {
+      res.status(400).json({ error: "Invalid driver ID" });
+      return;
+    }
+    const parsed = MunicipalityBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Choose one of the municipalities of Apayao." });
+      return;
+    }
+    const to = parsed.data.municipality;
+
+    const result = await db.transaction(async (trx) => {
+      await withDriverLock(trx, userId);
+      const [profile] = await trx
+        .select({ municipality: driverProfilesTable.municipality })
+        .from(driverProfilesTable)
+        .where(eq(driverProfilesTable.userId, userId))
+        .for("update");
+      if (!profile) return null;
+      // The deleted-account guard trigger rejects writes to a deleted user's profile.
+      const [account] = await trx
+        .select({ deletedAt: usersTable.deletedAt })
+        .from(usersTable)
+        .where(eq(usersTable.id, userId))
+        .limit(1);
+      if (!account || account.deletedAt) return null;
+
+      const from = profile.municipality;
+      if (from !== to) {
+        await trx
+          .update(driverProfilesTable)
+          .set({ municipality: to, updatedAt: new Date() })
+          .where(eq(driverProfilesTable.userId, userId));
+        await trx.insert(auditLogsTable).values({
+          actorUserId: authReq.user.id,
+          action: "driver.municipality_changed",
+          targetUserId: userId,
+          metadata: { driverId: userId, from, to },
+        });
+      }
+      return { municipality: to };
+    });
+
+    if (!result) {
+      res.status(404).json({ error: "Driver not found" });
+      return;
+    }
+    res.json({ userId, municipality: result.municipality });
+  },
+);
+
+/**
+ * Part 14 audit of a municipal admin's driver views. Provincial admins are not
+ * audited here (unchanged behaviour). The list is polled by the dashboard, so
+ * a list view is written at most once per 10 minutes per admin and list;
+ * every detail open is written. Also used by the shift-check list (Part 15)
+ * and the SOS views (Part 17: list `sos`, polled every 10 s, so the detail
+ * and trail views are throttled with it).
+ */
+export async function auditMunicipalView(
+  req: ScopedRequest,
+  view: { kind: "list"; list: "applications" | "live" | "shift_checks" | "sos" | "incidents" } | { kind: "detail"; driverId: string },
+): Promise<void> {
+  const scope = req.adminScope;
+  if (scope.kind !== "municipality") return;
+  const actor = req.user.id;
+  if (view.kind === "detail") {
+    await db.insert(auditLogsTable).values({
+      actorUserId: actor,
+      action: "municipal_admin.viewed_driver",
+      targetUserId: view.driverId,
+      metadata: { municipality: scope.municipality },
+    });
+    return;
+  }
+  const metadata = JSON.stringify({ municipality: scope.municipality, list: view.list });
+  await db.execute(sql`
+    insert into audit_logs (actor_user_id, action, metadata)
+    select ${actor}, 'municipal_admin.viewed_drivers', ${metadata}::jsonb
+    where not exists (
+      select 1 from audit_logs
+      where actor_user_id = ${actor}
+        and action = 'municipal_admin.viewed_drivers'
+        and metadata->>'list' = ${view.list}
+        and created_at > now() - interval '10 minutes'
+    )`);
+}
+
 /**
  * PATCH /api/admin/drivers/:id/approval
  *
  * Public registration creates a driver_applicant. This is the only route
  * that can promote that account to the privileged driver role.
  */
+/**
+ * The approval response, column by column (OpenAPI `User` and
+ * `DriverProfile`). Never the password hash; the caller may be a municipal
+ * admin, whose target is always in their own town, so its position is kept
+ * (owner ruling 2026-12-17, "Allow map positions").
+ */
+export const APPROVAL_USER_COLUMNS = {
+  id: usersTable.id,
+  email: usersTable.email,
+  fullName: usersTable.fullName,
+  phone: usersTable.phone,
+  role: usersTable.role,
+  municipality: usersTable.municipality,
+  avatarUrl: usersTable.avatarUrl,
+  isActive: usersTable.isActive,
+  termsVersion: usersTable.termsVersion,
+  termsAcceptedAt: usersTable.termsAcceptedAt,
+  privacyVersion: usersTable.privacyVersion,
+  privacyAcceptedAt: usersTable.privacyAcceptedAt,
+  ageConfirmedAt: usersTable.ageConfirmedAt,
+  createdAt: usersTable.createdAt,
+  updatedAt: usersTable.updatedAt,
+};
+
+export const APPROVAL_PROFILE_COLUMNS = {
+  id: driverProfilesTable.id,
+  userId: driverProfilesTable.userId,
+  vehicleType: driverProfilesTable.vehicleType,
+  capacity: driverProfilesTable.capacity,
+  licenseNumber: driverProfilesTable.licenseNumber,
+  plateNumber: driverProfilesTable.plateNumber,
+  vehicleColor: driverProfilesTable.vehicleColor,
+  approvalStatus: driverProfilesTable.approvalStatus,
+  serviceClass: driverProfilesTable.serviceClass,
+  municipality: driverProfilesTable.municipality,
+  reviewReason: driverProfilesTable.reviewReason,
+  reviewedBy: driverProfilesTable.reviewedBy,
+  reviewedAt: driverProfilesTable.reviewedAt,
+  isAvailable: driverProfilesTable.isAvailable,
+  isOnShift: driverProfilesTable.isOnShift,
+  currentLat: driverProfilesTable.currentLat,
+  currentLon: driverProfilesTable.currentLon,
+  rating: driverProfilesTable.rating,
+  totalTrips: driverProfilesTable.totalTrips,
+};
+
 const DriverApprovalBody = z
   .object({
     status: z.enum(["approved", "rejected", "revoked"]),
@@ -338,12 +805,16 @@ const DriverApprovalBody = z
  * Admin review queue and history. The dashboard filters this response into
  * pending / approved / rejected / revoked views without needing to join public user
  * data and private driver-profile data in the browser.
+ *
+ * Part 14: a municipal admin gets only drivers of their own municipality
+ * (counts included); a provincial admin gets everyone.
  */
 router.get(
   "/admin/drivers/applications",
   requireAuth,
-  requireRole("admin"),
-  async (_req, res): Promise<void> => {
+  requireAdminScope(),
+  async (req, res): Promise<void> => {
+    const scopedReq = req as ScopedRequest;
     const applications = await db
       .select({
         userId: driverProfilesTable.userId,
@@ -358,6 +829,8 @@ router.get(
         plateNumber: driverProfilesTable.plateNumber,
         licenseNumber: driverProfilesTable.licenseNumber,
         approvalStatus: driverProfilesTable.approvalStatus,
+        serviceClass: driverProfilesTable.serviceClass,
+        municipality: driverProfilesTable.municipality,
         reviewReason: driverProfilesTable.reviewReason,
         reviewedBy: driverProfilesTable.reviewedBy,
         reviewedAt: driverProfilesTable.reviewedAt,
@@ -366,6 +839,7 @@ router.get(
       })
       .from(driverProfilesTable)
       .innerJoin(usersTable, eq(usersTable.id, driverProfilesTable.userId))
+      .where(driverScopeCondition(scopedReq.adminScope, driverProfilesTable.municipality))
       .orderBy(desc(driverProfilesTable.createdAt));
 
     const counts = applications.reduce(
@@ -379,6 +853,7 @@ router.get(
       { pending: 0, approved: 0, rejected: 0, revoked: 0 },
     );
 
+    await auditMunicipalView(scopedReq, { kind: "list", list: "applications" });
     res.json({ applications, counts });
   },
 );
@@ -386,9 +861,10 @@ router.get(
 router.patch(
   "/admin/drivers/:id/approval",
   requireAuth,
-  requireRole("admin"),
+  requireAdminScope(),
   async (req, res): Promise<void> => {
-    const authReq = req as AuthenticatedRequest;
+    const authReq = req as ScopedRequest;
+    const scope = authReq.adminScope;
     const userId = String(req.params.id ?? "");
     if (!z.string().uuid().safeParse(userId).success) {
       res.status(400).json({ error: "Invalid driver ID" });
@@ -402,12 +878,20 @@ router.patch(
     }
 
     const result = await db.transaction(async (trx) => {
+      // Driver lock before the profile row lock: endDriverShift below takes
+      // it too, and every other path takes the driver lock first (rule 4).
+      await withDriverLock(trx, userId);
       const [profile] = await trx
         .select()
         .from(driverProfilesTable)
         .where(eq(driverProfilesTable.userId, userId))
         .for("update");
       if (!profile) return null;
+      // Scope is checked on the row read under the lock (rule 21, A13): a
+      // concurrent municipality change has either committed (and is seen
+      // here) or waits behind this transaction. Out of scope looks like
+      // not found, so a municipal admin can't probe other towns.
+      if (!canActOnDriver(scope, profile.municipality)) return null;
 
       if (parsed.data.status === profile.approvalStatus) {
         return { kind: "invalid" as const, message: `Driver is already ${parsed.data.status}` };
@@ -431,7 +915,7 @@ router.patch(
           .where(
             and(
               eq(tripsTable.driverId, userId),
-              inArray(tripsTable.status, ["matched", "accepted", "arrived", "in_progress"]),
+              inArray(tripsTable.status, [...DRIVER_ACTIVE]),
             ),
           )
           .limit(1);
@@ -440,6 +924,36 @@ router.patch(
             kind: "active_trip" as const,
             tripId: activeTrip.id,
           };
+        }
+        // An open walk-up is active work too (A13, rule 13): it is never
+        // ended by a revoke, so the revoke waits for it instead.
+        const [openWalkUp] = await trx
+          .select({ id: walkUpTripsTable.id })
+          .from(walkUpTripsTable)
+          .where(
+            and(
+              eq(walkUpTripsTable.driverId, userId),
+              inArray(walkUpTripsTable.status, [...WALK_UP_OPEN]),
+            ),
+          )
+          .limit(1);
+        if (openWalkUp) {
+          return { kind: "active_walk_up" as const, walkUpId: openWalkUp.id };
+        }
+        // So is an e-jeep run in boarding or on route: a revoked operator
+        // could no longer control it (rule 13, as C20 for the class change).
+        const [activeRun] = await trx
+          .select({ id: fixedLoopRunsTable.id })
+          .from(fixedLoopRunsTable)
+          .where(
+            and(
+              eq(fixedLoopRunsTable.driverId, userId),
+              inArray(fixedLoopRunsTable.status, [...RUN_ACTIVE]),
+            ),
+          )
+          .limit(1);
+        if (activeRun) {
+          return { kind: "active_run" as const, runId: activeRun.id };
         }
       }
 
@@ -452,7 +966,8 @@ router.patch(
           updatedAt: new Date(),
         })
         .where(eq(usersTable.id, userId))
-        .returning();
+        .returning(APPROVAL_USER_COLUMNS);
+      const shiftEnded = await endDriverShift(trx, userId);
       const [updatedProfile] = await trx
         .update(driverProfilesTable)
         .set({
@@ -460,12 +975,10 @@ router.patch(
           reviewReason: approved ? null : parsed.data.reason,
           reviewedBy: authReq.user.id,
           reviewedAt,
-          isOnShift: false,
-          isAvailable: false,
           updatedAt: reviewedAt,
         })
         .where(eq(driverProfilesTable.userId, userId))
-        .returning();
+        .returning(APPROVAL_PROFILE_COLUMNS);
 
       if (approved && profile.approvalStatus !== "approved") {
         await trx
@@ -518,10 +1031,11 @@ router.patch(
           previousStatus: profile.approvalStatus,
           newStatus: parsed.data.status,
           reason: parsed.data.reason ?? null,
+          scope: scopeForAudit(scope),
         },
       });
 
-      return { kind: "updated" as const, user: updatedUser!, profile: updatedProfile! };
+      return { kind: "updated" as const, user: updatedUser!, profile: updatedProfile!, shiftEnded };
     });
 
     if (!result) {
@@ -539,13 +1053,25 @@ router.patch(
       });
       return;
     }
+    if (result.kind === "active_walk_up") {
+      res.status(409).json({
+        error: "Driver access cannot be revoked during an open walk-up trip. Wait for it to end or force-close it first.",
+        activeWalkUpId: result.walkUpId,
+      });
+      return;
+    }
+    if (result.kind === "active_run") {
+      res.status(409).json({
+        error: "Driver access cannot be revoked during an e-jeep run in progress. Wait for the run to end first.",
+        activeRunId: result.runId,
+      });
+      return;
+    }
 
     // Approval changes are security-sensitive; end old sessions so the next
     // login receives a token carrying the current role as well.
     await revokeAllUserSessions(userId);
-    if (parsed.data.status !== "approved") {
-      await safeRemoveDriverGeo(userId);
-    }
+    await afterDriverShiftEnded(userId, result.shiftEnded);
     void sendPushToUser(userId, {
       title:
         parsed.data.status === "approved"
@@ -564,7 +1090,129 @@ router.patch(
       parsed.data.status,
       parsed.data.reason,
     ).catch((err) => logger.warn({ err, userId }, "Driver decision email failed"));
-    res.json({ user: result.user, profile: result.profile });
+    // The target is in scope here (out of scope was 404 above), so a municipal
+    // admin may see its position too: the owner's 2026-12-17 ruling ("Allow
+    // map positions") lets them see their own town's drivers on the map. The
+    // re-check is defence in depth: never a position outside the scope.
+    const profile = canActOnDriver(scope, result.profile.municipality)
+      ? result.profile
+      : { ...result.profile, currentLat: null, currentLon: null };
+    res.json({ user: result.user, profile });
+  },
+);
+
+/**
+ * PATCH /api/admin/drivers/:id/service-class
+ *
+ * Admin sets which service (e-jeep, c-trike, e-trike) a driver works. Blocked
+ * while the driver has an active trip or e-jeep run so neither changes class
+ * mid-ride.
+ */
+const DriverServiceClassBody = z.object({ serviceClass: z.enum(SERVICE_CLASSES) });
+
+router.patch(
+  "/admin/drivers/:id/service-class",
+  requireAuth,
+  requireRole("admin"),
+  async (req, res): Promise<void> => {
+    const authReq = req as AuthenticatedRequest;
+    const userId = String(req.params.id ?? "");
+    if (!z.string().uuid().safeParse(userId).success) {
+      res.status(400).json({ error: "Invalid driver ID" });
+      return;
+    }
+
+    const parsed = DriverServiceClassBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+    const to = parsed.data.serviceClass;
+
+    const result = await db.transaction(async (trx) => {
+      // Driver lock before the profile row lock, as in approval (rule 4).
+      await withDriverLock(trx, userId);
+      const [profile] = await trx
+        .select({ serviceClass: driverProfilesTable.serviceClass })
+        .from(driverProfilesTable)
+        .where(eq(driverProfilesTable.userId, userId))
+        .for("update");
+      if (!profile) return { kind: "not_found" as const };
+
+      // The deleted-account guard trigger rejects writes to a deleted user's profile.
+      const [account] = await trx
+        .select({ deletedAt: usersTable.deletedAt })
+        .from(usersTable)
+        .where(eq(usersTable.id, userId))
+        .limit(1);
+      if (!account || account.deletedAt) return { kind: "not_found" as const };
+
+      // Best-effort courtesy check, not a hard guarantee. Only this profile row is
+      // locked; matching, decline-rematch and the sweeper deliberately do not lock
+      // driver_profiles (hot paths), so a trip matched an instant before this commit
+      // can keep the old class. That is acceptable: trips.vehicle_class is a snapshot
+      // of the driver's class at match time and a later reclass never rewrites past
+      // trips (docs/superpowers/specs/2026-12-15-passenger-trikes-ejeep-km-design.md).
+      const [activeTrip] = await trx
+        .select({ id: tripsTable.id })
+        .from(tripsTable)
+        .where(
+          and(
+            eq(tripsTable.driverId, userId),
+            inArray(tripsTable.status, [...DRIVER_BUSY_TRIP_STATUSES]),
+          ),
+        )
+        .limit(1);
+      if (activeTrip) return { kind: "active_trip" as const };
+
+      // Same courtesy check for an e-jeep run in progress, so the wrong-app
+      // gate never appears mid-run (review B1).
+      const [activeRun] = await trx
+        .select({ id: fixedLoopRunsTable.id })
+        .from(fixedLoopRunsTable)
+        .where(
+          and(
+            eq(fixedLoopRunsTable.driverId, userId),
+            inArray(fixedLoopRunsTable.status, [...RUN_ACTIVE]),
+          ),
+        )
+        .limit(1);
+      if (activeRun) return { kind: "active_run" as const };
+
+      const from = profile.serviceClass;
+      let leftQueue = false;
+      if (from !== to) {
+        await trx
+          .update(driverProfilesTable)
+          .set({ serviceClass: to, updatedAt: new Date() })
+          .where(eq(driverProfilesTable.userId, userId));
+        // The queue entry belongs to the old class line (and an e-jeep
+        // driver could no longer leave it), so it closes with the reclass.
+        leftQueue = (await closeOpenQueueEntry(trx, userId, "reclassed")) !== null;
+        await trx.insert(auditLogsTable).values({
+          actorUserId: authReq.user.id,
+          action: "driver.service_class_changed",
+          targetUserId: userId,
+          metadata: { driverId: userId, from, to, ...(leftQueue ? { leftQueue: true } : {}) },
+        });
+      }
+      return { kind: "updated" as const, leftQueue };
+    });
+
+    if (result.kind === "not_found") {
+      res.status(404).json({ error: "Driver not found" });
+      return;
+    }
+    if (result.kind === "active_trip") {
+      res.status(409).json({ error: "Driver has an active trip" });
+      return;
+    }
+    if (result.kind === "active_run") {
+      res.status(409).json({ error: "Driver has an e-jeep run in progress" });
+      return;
+    }
+    if (result.leftQueue) await clearQueueOutMarks([userId]);
+    res.json({ userId, serviceClass: to });
   },
 );
 
@@ -576,13 +1224,15 @@ router.patch(
  * last-known position, availability, how stale the last GPS ping is, and the
  * driver's current active trip if they're mid-ride, so the dashboard map can
  * distinguish idle-available / busy-on-trip / offline at a glance.
+ *
+ * Part 14: this is also the Drivers page list. A municipal admin gets only
+ * their own town's drivers. Since the owner's 2026-12-17 ruling ("Allow map
+ * positions") that includes their live positions, so the Fleet Map works for
+ * that scope; an active trip's drop-off (the passenger's position) stays
+ * null for it. Shaping and the scope checks live in lib/fleet-live.ts.
  */
-router.get(
-  "/admin/drivers/live",
-  requireAuth,
-  requireRole("admin"),
-  async (_req, res): Promise<void> => {
-    const rows = await db
+async function loadLiveDriverRows(scope: AdminScope): Promise<LiveDriverRow[]> {
+  return db
       .select({
         userId: driverProfilesTable.userId,
         fullName: usersTable.fullName,
@@ -590,6 +1240,8 @@ router.get(
         vehicleType: driverProfilesTable.vehicleType,
         capacity: driverProfilesTable.capacity,
         plateNumber: driverProfilesTable.plateNumber,
+        serviceClass: driverProfilesTable.serviceClass,
+        municipality: driverProfilesTable.municipality,
         isOnShift: driverProfilesTable.isOnShift,
         isAvailable: driverProfilesTable.isAvailable,
         currentLat: driverProfilesTable.currentLat,
@@ -622,69 +1274,138 @@ router.get(
         tripsTable,
         and(
           eq(tripsTable.driverId, driverProfilesTable.userId),
-          inArray(tripsTable.status, ["matched", "accepted", "arrived", "in_progress"]),
+          inArray(tripsTable.status, [...DRIVER_ACTIVE]),
         ),
       )
       .where(
         and(
           eq(driverProfilesTable.approvalStatus, "approved"),
           eq(usersTable.role, "driver"),
+          driverScopeCondition(scope, driverProfilesTable.municipality),
         ),
       );
+}
 
-    const now = Date.now();
-    const drivers = rows.map((r) => {
-      // Dispatch availability deliberately uses only the smartphone heartbeat.
-      // An installed vehicle tracker must never make a driver look bookable.
-      const smartphoneLastSeenMs = r.lastLocationAt
-        ? now - new Date(r.lastLocationAt).getTime()
-        : null;
-      // Status precedence: on a trip > available > offline. "Offline" also
-      // covers available-flagged drivers whose GPS has gone silent for over
-      // 3 minutes — the app may have died mid-shift, and an operator should
-      // see that as a stale/offline marker, not a healthy green one.
-      const stale = smartphoneLastSeenMs == null || smartphoneLastSeenMs > 3 * 60 * 1000;
-      const status: "on_trip" | "available" | "offline" = r.activeTripId
-        ? "on_trip"
-        : r.isOnShift && r.isAvailable && !stale
-          ? "available"
-          : "offline";
-      const hasIotPosition = r.vehicleLat != null && r.vehicleLon != null;
-      const displayedAt = hasIotPosition ? r.vehicleLastLocationAt : r.lastLocationAt;
-      const displayedLastSeenMs = displayedAt
-        ? now - new Date(displayedAt).getTime()
-        : null;
-      return {
-        userId: r.userId,
-        fullName: r.fullName,
-        phone: r.phone,
-        vehicleType: r.vehicleType,
-        capacity: r.capacity,
-        plateNumber: r.plateNumber,
-        rating: r.rating,
-        totalTrips: r.totalTrips,
-        vehicleId: r.vehicleId,
-        lat: hasIotPosition ? r.vehicleLat : r.currentLat,
-        lon: hasIotPosition ? r.vehicleLon : r.currentLon,
-        lastLocationAt: displayedAt,
-        lastSeenSecondsAgo:
-          displayedLastSeenMs != null ? Math.round(displayedLastSeenMs / 1000) : null,
-        locationSource: hasIotPosition
-          ? "iot_gps" as const
-          : r.currentLat != null && r.currentLon != null
-            ? "smartphone_gps" as const
-            : null,
-        smartphoneLastLocationAt: r.lastLocationAt,
-        smartphoneLastSeenSecondsAgo:
-          smartphoneLastSeenMs != null ? Math.round(smartphoneLastSeenMs / 1000) : null,
-        status,
-        activeTrip: r.activeTripId
-          ? { id: r.activeTripId, status: r.activeTripStatus, dropoffAddress: r.activeTripDropoff }
-          : null,
-      };
+router.get(
+  "/admin/drivers/live",
+  requireAuth,
+  requireAdminScope(),
+  liveDriversHandler({
+    load: loadLiveDriverRows,
+    audit: (req) => auditMunicipalView(req, { kind: "list", list: "live" }),
+  }),
+);
+
+/**
+ * GET /api/admin/drivers/:id
+ *
+ * Part 14 driver detail for the Drivers page: the profile, the rating
+ * summary and the latest trips with the passenger's rating of the driver.
+ * Passengers are never identified here. Out of scope (or not a driver
+ * profile) is 404. Every open by a municipal admin is audited.
+ */
+export const DRIVER_DETAIL_TRIP_LIMIT = 50;
+
+router.get(
+  "/admin/drivers/:id",
+  requireAuth,
+  requireAdminScope(),
+  async (req, res): Promise<void> => {
+    const scopedReq = req as ScopedRequest;
+    const userId = String(req.params.id ?? "");
+    if (!z.string().uuid().safeParse(userId).success) {
+      res.status(400).json({ error: "Invalid driver ID" });
+      return;
+    }
+    const [driver] = await db
+      .select({
+        userId: driverProfilesTable.userId,
+        fullName: usersTable.fullName,
+        email: usersTable.email,
+        phone: usersTable.phone,
+        avatarUrl: usersTable.avatarUrl,
+        role: usersTable.role,
+        isActive: usersTable.isActive,
+        vehicleType: driverProfilesTable.vehicleType,
+        vehicleColor: driverProfilesTable.vehicleColor,
+        capacity: driverProfilesTable.capacity,
+        plateNumber: driverProfilesTable.plateNumber,
+        licenseNumber: driverProfilesTable.licenseNumber,
+        serviceClass: driverProfilesTable.serviceClass,
+        municipality: driverProfilesTable.municipality,
+        approvalStatus: driverProfilesTable.approvalStatus,
+        reviewReason: driverProfilesTable.reviewReason,
+        reviewedAt: driverProfilesTable.reviewedAt,
+        isOnShift: driverProfilesTable.isOnShift,
+        isAvailable: driverProfilesTable.isAvailable,
+        rating: driverProfilesTable.rating,
+        totalTrips: driverProfilesTable.totalTrips,
+        createdAt: driverProfilesTable.createdAt,
+      })
+      .from(driverProfilesTable)
+      .innerJoin(usersTable, eq(usersTable.id, driverProfilesTable.userId))
+      .where(
+        and(
+          eq(driverProfilesTable.userId, userId),
+          // Scope in SQL; the JS check below is defence in depth.
+          driverScopeCondition(scopedReq.adminScope, driverProfilesTable.municipality),
+        ),
+      );
+    if (!driver || !canActOnDriver(scopedReq.adminScope, driver.municipality)) {
+      res.status(404).json({ error: "Driver not found" });
+      return;
+    }
+
+    const passengerRating = and(
+      eq(tripRatingsTable.tripId, tripsTable.id),
+      eq(tripRatingsTable.raterId, tripsTable.passengerId),
+      eq(tripRatingsTable.rateeId, userId),
+    );
+    const [trips, [ratings]] = await Promise.all([
+      db
+        .select({
+          id: tripsTable.id,
+          status: tripsTable.status,
+          vehicleClass: tripsTable.vehicleClass,
+          fareAmount: tripsTable.fareAmount,
+          distanceKm: tripsTable.distanceKm,
+          travelledKm: tripsTable.travelledKm,
+          createdAt: tripsTable.createdAt,
+          completedAt: tripsTable.completedAt,
+          cancelledAt: tripsTable.cancelledAt,
+          cancelledByRole: tripsTable.cancelledByRole,
+          cancelReasonCode: tripsTable.cancelReasonCode,
+          rating: tripRatingsTable.rating,
+          ratingComment: tripRatingsTable.comment,
+          ratingTags: tripRatingsTable.tags,
+        })
+        .from(tripsTable)
+        .leftJoin(tripRatingsTable, passengerRating)
+        .where(eq(tripsTable.driverId, userId))
+        .orderBy(desc(tripsTable.createdAt), desc(tripsTable.id))
+        .limit(DRIVER_DETAIL_TRIP_LIMIT),
+      db
+        .select({
+          count: sql<number>`count(*)::int`,
+          average: sql<number | null>`avg(${tripRatingsTable.rating})::float8`,
+        })
+        .from(tripRatingsTable)
+        .innerJoin(tripsTable, eq(tripsTable.id, tripRatingsTable.tripId))
+        .where(
+          and(
+            eq(tripRatingsTable.rateeId, userId),
+            eq(tripsTable.driverId, userId),
+            eq(tripRatingsTable.raterId, tripsTable.passengerId),
+          ),
+        ),
+    ]);
+
+    await auditMunicipalView(scopedReq, { kind: "detail", driverId: userId });
+    res.json({
+      driver,
+      ratings: { count: ratings?.count ?? 0, average: ratings?.average ?? null },
+      trips,
     });
-
-    res.json({ drivers, generatedAt: new Date().toISOString() });
   },
 );
 

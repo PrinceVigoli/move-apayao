@@ -2,13 +2,16 @@ import React, { useMemo, useState } from "react"
 import { useGetAnalyticsSummary, useGetDailyAnalytics } from "@workspace/api-client-react"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { formatPHP } from "@/lib/utils"
+import { manilaRangeFromDays } from "@/lib/cancellation"
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer,
   AreaChart, Area, Legend, PieChart, Pie, Cell
 } from "recharts"
+import { EnvironmentImpactCard } from "@/components/environment-impact-card"
 import { Calendar, FileDown } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 
 const RANGE_OPTIONS = [
   { label: "Last 7 Days", days: 7 },
@@ -17,22 +20,12 @@ const RANGE_OPTIONS = [
   { label: "Last 90 Days", days: 90 },
 ]
 
-function toISODate(d: Date): string {
-  return d.toISOString().slice(0, 10)
-}
-
-function rangeFromDays(days: number): { startDate: string; endDate: string } {
-  const end = new Date()
-  const start = new Date()
-  start.setDate(end.getDate() - (days - 1))
-  return { startDate: toISODate(start), endDate: toISODate(end) }
-}
-
 export default function Analytics() {
   const [rangeDays, setRangeDays] = useState(14)
   const [rangeMenuOpen, setRangeMenuOpen] = useState(false)
 
-  const { startDate, endDate } = useMemo(() => rangeFromDays(rangeDays), [rangeDays])
+  // Manila calendar days, like the server; recomputed each render so it never goes stale.
+  const { startDate, endDate } = manilaRangeFromDays(rangeDays)
 
   const { data: summary, isLoading: isLoadingSummary } = useGetAnalyticsSummary({
     query: { queryKey: ["analytics-summary"] },
@@ -48,7 +41,9 @@ export default function Analytics() {
   const dailyData = useMemo(() => {
     const rows = dailyAnalytics?.dailyTrips ?? []
     return rows.map((r) => ({
-      date: new Date(r.date).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+      // A Manila day held as UTC midnight: label it in Manila, never the
+      // browser's zone (final review D minor 1).
+      date: new Date(r.date).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "Asia/Manila" }),
       rawDate: r.date,
       trips: r.tripCount,
       completed: r.completedCount,
@@ -57,6 +52,31 @@ export default function Analytics() {
       revenue: r.totalFareCollected,
       avgDuration: Math.round(r.avgTripDurationMinutes),
     }))
+  }, [dailyAnalytics])
+
+  // Kilometres per day: e-jeep from run GPS trails, trikes from trip GPS
+  // (booked estimate when a trip has no trail).
+  const distanceData = useMemo(() => {
+    const rows = dailyAnalytics?.dailyDistance ?? []
+    return rows.map((r) => ({
+      // A Manila day held as UTC midnight: label it in Manila, never the
+      // browser's zone (final review D minor 1).
+      date: new Date(r.date).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "Asia/Manila" }),
+      rawDate: r.date,
+      ejeepKm: Math.round(r.ejeepKm * 10) / 10,
+      etrikeKm: Math.round(r.etrikeKm * 10) / 10,
+      ctrikeKm: Math.round(r.ctrikeKm * 10) / 10,
+    }))
+  }, [dailyAnalytics])
+  const distanceTotals = useMemo(() => {
+    const rows = dailyAnalytics?.dailyDistance ?? []
+    return {
+      partialRuns: rows.reduce((sum, r) => sum + r.ejeepPartialRuns, 0),
+      noGpsRuns: rows.reduce((sum, r) => sum + r.ejeepNoGpsRuns, 0),
+      unmeasuredRuns: rows.reduce((sum, r) => sum + r.ejeepUnmeasuredRuns, 0),
+      estimatedTrips: rows.reduce((sum, r) => sum + r.trikeKmEstimatedTrips, 0),
+      partialTrips: rows.reduce((sum, r) => sum + r.trikeKmPartialTrips, 0),
+    }
   }, [dailyAnalytics])
 
   // Real status breakdown from the system-wide summary.
@@ -170,6 +190,8 @@ export default function Analytics() {
           </CardContent>
         </Card>
       </div>
+
+      <EnvironmentImpactCard startDate={startDate} endDate={endDate} />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-2">
@@ -335,6 +357,68 @@ export default function Analytics() {
                 </ResponsiveContainer>
               )}
             </div>
+          </CardContent>
+        </Card>
+
+        <Card className="lg:col-span-3">
+          <CardHeader>
+            <CardTitle>Distance</CardTitle>
+            <CardDescription>Kilometres travelled per day by service</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="h-[300px] w-full">
+              {isLoadingDaily ? (
+                <Skeleton className="h-full w-full" />
+              ) : distanceData.length === 0 ? (
+                <div className="h-full flex items-center justify-center text-muted-foreground text-sm">
+                  No distance data in this period.
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={distanceData} margin={{ top: 0, right: 30, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
+                    <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
+                    <YAxis axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
+                    <RechartsTooltip
+                      cursor={{ fill: "hsl(var(--muted)/0.5)" }}
+                      contentStyle={{ backgroundColor: "hsl(var(--card))", borderColor: "hsl(var(--border))", borderRadius: "8px" }}
+                      formatter={(value: number) => [`${value.toLocaleString()} km`]}
+                    />
+                    <Legend />
+                    <Bar dataKey="ejeepKm" name="E-jeep km" fill="hsl(var(--primary))" barSize={16} />
+                    <Bar dataKey="etrikeKm" name="E-trike km" fill="hsl(var(--accent))" barSize={16} />
+                    <Bar dataKey="ctrikeKm" name="C-trike km" fill="hsl(var(--muted-foreground))" barSize={16} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+            {distanceData.length > 0 && (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Date</TableHead>
+                    <TableHead className="text-right">E-jeep km</TableHead>
+                    <TableHead className="text-right">E-trike km</TableHead>
+                    <TableHead className="text-right">C-trike km</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {distanceData.map((d) => (
+                    <TableRow key={d.rawDate}>
+                      <TableCell>{d.date}</TableCell>
+                      <TableCell className="text-right">{d.ejeepKm.toLocaleString()}</TableCell>
+                      <TableCell className="text-right">{d.etrikeKm.toLocaleString()}</TableCell>
+                      <TableCell className="text-right">{d.ctrikeKm.toLocaleString()}</TableCell>
+                    </TableRow>
+                  ))}
+                  <TableRow>
+                    <TableCell colSpan={4} className="text-xs text-muted-foreground">
+                      {distanceTotals.partialRuns} runs partly tracked, {distanceTotals.noGpsRuns} without GPS, {distanceTotals.unmeasuredRuns} not yet measured; {distanceTotals.estimatedTrips} trike trips use the booked estimate, {distanceTotals.partialTrips} partly tracked
+                    </TableCell>
+                  </TableRow>
+                </TableBody>
+              </Table>
+            )}
           </CardContent>
         </Card>
       </div>

@@ -5,9 +5,15 @@ import React, {
   useMemo,
   useState,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { setAuthTokenGetter } from "@workspace/api-client-react";
+import { clearPersistedCache } from "@/lib/query-persist";
+import { clearNavigationOnSignOut } from "@/lib/navigation-resume";
+import { clearChatOutbox } from "@/lib/chat-outbox";
+import { resetChatSession } from "@/hooks/useTripChat";
 import {
   getAccessToken,
+  getSessionIdentity,
   loadStoredSession,
   onSessionChange,
   hasSession,
@@ -18,6 +24,7 @@ import {
   type AuthUser,
   type SignUpDetails,
 } from "@/lib/session";
+import { confirmSignOutWithSos } from "@/lib/sos-sign-out";
 
 /**
  * Authentication for the DRIVER app.
@@ -30,22 +37,36 @@ import {
 
 type DriverSignUp = Omit<SignUpDetails, "role">;
 
+/**
+ * The signed-in account. After an interactive sign-in it is the full login
+ * user; after a session restored at app start it is the stored id and role
+ * only (final review B-I2: no name, email or photo is persisted). Screens
+ * that show profile details read the profile query instead.
+ */
+export type AuthContextUser = Pick<AuthUser, "id" | "role"> & Partial<Omit<AuthUser, "id" | "role">>;
+
 interface AuthContextValue {
-  user: AuthUser | null;
+  user: AuthContextUser | null;
   isLoading: boolean;
   isAuthenticated: boolean;
   signInWithPassword: (identifier: string, password: string) => Promise<void>;
   signUpWithPassword: (details: DriverSignUp) => Promise<void>;
   sendPasswordReset: (email: string) => Promise<string>;
-  signOut: () => Promise<void>;
+  /**
+   * Deliberate sign-out. With an SOS on this phone it asks first (Task 44
+   * review I4) and does nothing if the driver stays; `sosConfirmed` when the
+   * caller already asked (confirmSignOutWithSos).
+   */
+  signOut: (opts?: { sosConfirmed?: boolean }) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null);
+  const [user, setUser] = useState<AuthContextUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [authed, setAuthed] = useState(false);
+  const queryClient = useQueryClient();
 
   // Bridge the generated API client to our token store. Called once; the
   // getter refreshes on demand, so hooks never deal with expiry themselves.
@@ -60,10 +81,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const stored = await loadStoredSession();
       if (cancelled) return;
       if (stored) {
-        // Validate by actually obtaining a token; an expired or revoked
-        // refresh token resolves to null and we treat that as signed out.
-        const token = await getAccessToken();
-        if (!cancelled) setAuthed(!!token);
+        // Validate by actually obtaining a token. A refused refresh token
+        // (401) clears the session, so hasSession() turns false: signed out.
+        // A refresh that failed for lack of signal (or a server error) keeps
+        // the stored session: the driver stays signed in offline and the
+        // refresh is retried when the network returns (lib/network.ts).
+        await getAccessToken();
+        // Final review B-I2: a restored session knows its account (id and
+        // role, from storage; no network), so navigation resume, the
+        // shift-check status and the SOS owner work after a cold start.
+        const identity = hasSession() ? await getSessionIdentity().catch(() => null) : null;
+        if (cancelled) return;
+        if (identity && hasSession()) setUser((cur) => cur ?? identity);
+        setAuthed(hasSession());
       }
       if (!cancelled) setIsLoading(false);
     })();
@@ -72,7 +102,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  useEffect(() => onSessionChange(() => setAuthed(hasSession())), []);
+  useEffect(
+    () =>
+      onSessionChange(() => {
+        const signedIn = hasSession();
+        setAuthed(signedIn);
+        // Sign-out or session death (e.g. a revoked refresh token): one
+        // account's saved data must never be shown to the next one.
+        if (!signedIn) {
+          // Final review B-I2: an involuntary session loss forgets the
+          // account too, as a deliberate sign-out does.
+          setUser(null);
+          // Trip chat: forget which chats were fetched this session (rule
+          // 16). Unsent messages stay, owner-tagged and unsent (rule 18).
+          resetChatSession();
+          queryClient.clear();
+          void clearPersistedCache().catch(() => undefined);
+        }
+      }),
+    [queryClient],
+  );
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -108,13 +157,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setAuthed(false);
       },
       sendPasswordReset: requestPasswordReset,
-      async signOut() {
+      async signOut(opts) {
+        if (!opts?.sosConfirmed && !(await confirmSignOutWithSos())) return;
         await apiSignOut();
+        // Explicit sign-out: unsent chat messages go too (rule 18).
+        clearChatOutbox();
+        resetChatSession();
+        // Clear both the in-memory cache and the copy saved on the device.
+        queryClient.clear();
+        await clearPersistedCache().catch(() => undefined);
+        // Explicit sign-out only: the navigation resume marker goes too.
+        await clearNavigationOnSignOut().catch(() => undefined);
         setUser(null);
         setAuthed(false);
       },
     }),
-    [user, isLoading, authed],
+    [user, isLoading, authed, queryClient],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

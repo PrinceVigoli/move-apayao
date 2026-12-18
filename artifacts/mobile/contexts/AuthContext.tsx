@@ -5,7 +5,10 @@ import React, {
   useMemo,
   useState,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { setAuthTokenGetter } from "@workspace/api-client-react";
+import { clearPersistedCache } from "@/lib/query-persist";
+import { clearChatOutbox } from "@/lib/chat-outbox";
 import {
   getAccessToken,
   loadStoredSession,
@@ -46,6 +49,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [authed, setAuthed] = useState(false);
+  const queryClient = useQueryClient();
 
   // Bridge the generated API client to our token store. Called once; the
   // getter refreshes on demand, so hooks never deal with expiry themselves.
@@ -64,6 +68,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // refresh token resolves to null and we treat that as signed out.
         const token = await getAccessToken();
         if (!cancelled) setAuthed(!!token);
+      } else {
+        // Final review C minor 5: a cold start with no session never fires
+        // onSessionChange, so drop a cache a previous user left behind.
+        queryClient.clear();
+        void clearPersistedCache().catch(() => undefined);
       }
       if (!cancelled) setIsLoading(false);
     })();
@@ -72,7 +81,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  useEffect(() => onSessionChange(() => setAuthed(hasSession())), []);
+  useEffect(
+    () =>
+      onSessionChange(() => {
+        const signedIn = hasSession();
+        setAuthed(signedIn);
+        // The session died (e.g. the refresh token was revoked): one user's
+        // saved data must never be shown to the next one.
+        if (!signedIn) {
+          queryClient.clear();
+          void clearPersistedCache().catch(() => undefined);
+        }
+      }),
+    [queryClient],
+  );
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -85,22 +107,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           await apiSignOut();
           throw new Error("Please use the app assigned to this account.");
         }
+        // Final review C minor 5: the persister has no owner stamp, so a
+        // new sign-in never starts from another user's restored cache.
+        queryClient.clear();
+        await clearPersistedCache().catch(() => undefined);
         setUser(u);
         setAuthed(true);
       },
       async signUpWithPassword(details) {
         const u = await apiSignUp({ ...details, role: "passenger" });
+        queryClient.clear();
+        await clearPersistedCache().catch(() => undefined);
         setUser(u);
         setAuthed(true);
       },
       sendPasswordReset: requestPasswordReset,
       async signOut() {
+        // Explicit sign-out forgets unsent chat messages. An involuntary one
+        // (the session died) keeps them, owner-tagged (rule 18).
+        clearChatOutbox();
         await apiSignOut();
+        // Clear both the in-memory cache and the copy saved on the device.
+        queryClient.clear();
+        await clearPersistedCache().catch(() => undefined);
         setUser(null);
         setAuthed(false);
       },
     }),
-    [user, isLoading, authed],
+    [user, isLoading, authed, queryClient],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

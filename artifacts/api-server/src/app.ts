@@ -4,7 +4,9 @@ import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { errorLogSerializer, redactErrorForLog } from "./lib/log-redact";
 import { generalLimiter } from "./lib/rate-limit";
+import { isPublicTripSharePath, parsePublicSiteOrigin, redactLogPath } from "./lib/trip-share";
 import type { AuthenticatedRequest } from "./middlewares/auth";
 
 const app: Express = express();
@@ -38,7 +40,8 @@ app.use(
         return {
           id: req.id,
           method: req.method,
-          url: req.url?.split("?")[0],
+          // No query string, and never a trip share token (review I1).
+          url: redactLogPath(req.url),
         };
       },
       res(res) {
@@ -46,6 +49,9 @@ app.use(
           statusCode: res.statusCode,
         };
       },
+      // pino-http replaces the logger's err serializer with its own unless
+      // one is given here (final review A-I2: no query params in logs).
+      err: errorLogSerializer,
     },
   }),
 );
@@ -59,12 +65,22 @@ const allowedOrigins = (process.env.CORS_ALLOWED_ORIGINS ?? "")
   .map((origin) => origin.trim())
   .filter(Boolean);
 
-app.use(
-  cors({
-    origin: allowedOrigins.length > 0 ? allowedOrigins : false,
-    credentials: true,
-  }),
-);
+const appCors = cors({
+  origin: allowedOrigins.length > 0 ? allowedOrigins : false,
+  credentials: true,
+});
+
+// Part 21: the public trip share read is called by the website's /t/<token>
+// page only. It is allowed from PUBLIC_SITE_ORIGIN alone, with no
+// credentials, and never through the app-wide list above.
+const publicSiteOrigin = parsePublicSiteOrigin(process.env.PUBLIC_SITE_ORIGIN);
+const publicCors = cors({
+  origin: publicSiteOrigin ? [publicSiteOrigin] : false,
+  credentials: false,
+  methods: ["GET"],
+});
+
+app.use((req, res, next) => (isPublicTripSharePath(req.path) ? publicCors : appCors)(req, res, next));
 
 app.use(express.json({ limit: "256kb" }));
 app.use(express.urlencoded({ extended: true, limit: "64kb" }));
@@ -80,7 +96,9 @@ app.use("/api", generalLimiter, router);
 app.use((err: unknown, req: Request, res: Response, _next: NextFunction): void => {
   const authReq = req as AuthenticatedRequest;
   req.log?.error(
-    { err, userId: authReq.user?.id, path: req.path, method: req.method },
+    // Redacted before pino-http's own error serializer flattens the cause
+    // chain, so the database's own message (e.g. "deadlock detected") stays.
+    { err: redactErrorForLog(err), userId: authReq.user?.id, path: redactLogPath(req.originalUrl), method: req.method },
     "Unhandled error",
   );
   if (res.headersSent) return;

@@ -1,0 +1,316 @@
+/**
+ * Which dashboard pages each staff role may open (Part 14, Task 37). Pure, so
+ * the nav and the route guard share one tested matrix.
+ *
+ * The server is the source of truth: a municipal admin can reach exactly
+ * four admin routes (`GET /admin/drivers/applications`, `GET
+ * /admin/drivers/live` (own town only), `GET /admin/drivers/:id` and
+ * `PATCH /admin/drivers/:id/approval`) plus, since Task 38, `GET
+ * /admin/shift-checks` and, since Task 46, `GET /admin/drivers/:id/earnings`
+ * and `/work-summary` (the driver detail's Earnings tab, no new page, so no
+ * matrix change); every other admin route returns 403. So the municipal
+ * admin sees only the Drivers page, the driver detail page and the Shift
+ * checks page, which those routes back.
+ *
+ * Fleet Map: since the owner's 2026-12-17 ruling ("Allow map positions"),
+ * `GET /admin/drivers/live` returns a municipal admin's own town's drivers
+ * WITH positions (never another town's, never a passenger's drop-off), so
+ * `/fleet` is in MUNICIPAL_PATHS. The page loads only that feed.
+ *
+ * Reports: since Task 35, `GET /admin/reports/:report` also admits a
+ * municipal admin and filters every report on the server to their own
+ * municipality, so `/reports` is in MUNICIPAL_PATHS (Part 14 puts "Reports"
+ * in the municipal admin's nav). The page is the same; it shows the scope.
+ *
+ * SOS (Part 17, Task 45): `/sos` and `/sos/<id>` are open to every role that
+ * can see SOS (admin, superadmin, municipal admin), never to a developer.
+ */
+
+import { sosDetailId } from "./sos"
+
+export type DashboardRole = "admin" | "superadmin" | "developer" | "municipal_admin"
+
+export const DASHBOARD_ROLES: readonly DashboardRole[] = [
+  "admin",
+  "superadmin",
+  "developer",
+  "municipal_admin",
+]
+
+export function isDashboardRole(role: unknown): role is DashboardRole {
+  return typeof role === "string" && (DASHBOARD_ROLES as readonly string[]).includes(role)
+}
+
+/** Every page in the provincial nav, in display order. */
+export const PROVINCIAL_PATHS = [
+  "/",
+  "/trips",
+  "/drivers",
+  "/shift-checks",
+  "/fleet",
+  "/trackers",
+  "/incidents",
+  "/sos",
+  "/feedback",
+  "/account-deletion",
+  "/analytics",
+  "/reports",
+  "/environment",
+  "/subscriptions",
+  "/loops",
+  "/charging-stations",
+  "/terminals",
+  "/fare-policy",
+  "/users",
+  "/audit-logs",
+] as const
+
+export const GIS_PATH = "/gis-intelligence"
+
+/**
+ * Driver wellness (Part 13, Task 32). Not in PROVINCIAL_PATHS: it is not a
+ * page every admin sees. A superadmin always may; an `admin` only with the
+ * per-account `can_view_wellness` grant; nobody else (municipal admin and
+ * developer never). The server re-checks on every request.
+ */
+export const WELLNESS_PATH = "/wellness"
+
+/** The account fields that decide wellness access. */
+export interface WellnessAccessSubject {
+  role?: string | null
+  canViewWellness?: boolean | null
+}
+
+export function hasWellnessAccess(user: WellnessAccessSubject | null | undefined): boolean {
+  if (!user) return false
+  if (user.role === "superadmin") return true
+  return user.role === "admin" && user.canViewWellness === true
+}
+
+/** Only a superadmin flips the global switch or grants access. */
+export function canManageWellness(role: string | null | undefined): boolean {
+  return role === "superadmin"
+}
+
+/**
+ * Whether the "Wellness access" toggle applies to a target account on the
+ * Users page: admins can be granted it; superadmins always have it (shown, not
+ * switchable); every other role is refused by the server (409).
+ */
+export function wellnessAccessTarget(role: string | null | undefined): "toggle" | "always" | "none" {
+  if (role === "admin") return "toggle"
+  if (role === "superadmin") return "always"
+  return "none"
+}
+
+export interface NavOptions {
+  /** The signed-in account's `canViewWellness` flag (matters for `admin` only). */
+  canViewWellness?: boolean | null
+}
+
+/**
+ * The only pages a municipal admin may open. Shift checks (Task 38 added
+ * `GET /admin/shift-checks`, scoped to the admin's town). SOS alerts and one
+ * SOS (`/sos/<id>`): Task 43 lets a municipal admin read and acknowledge their
+ * own town's SOS, positions included, but not resolve them. Reports (Task 35),
+ * scoped to their town by the server. Fleet Map (owner ruling 2026-12-17):
+ * their own town's drivers' live positions, in the provincial nav's order.
+ * Incidents (owner ruling 2026-12-17, "Yes, own town"): `GET /incidents` and
+ * `GET /incidents/:id` give them only SOS in their own town (past alerts);
+ * the page opens filtered to SOS with no type filter and no resolve control
+ * (`incidentsViewFor` in lib/incidents-view.ts). A path added here also needs its `Route` in App.tsx's municipal `Switch`.
+ */
+export const MUNICIPAL_PATHS = ["/drivers", "/shift-checks", "/fleet", "/incidents", "/sos", "/reports"] as const
+
+/** Strip the query, hash and trailing slash so "/drivers/" and "/drivers?x" match "/drivers". */
+export function normalisePath(path: string): string {
+  const bare = path.split(/[?#]/, 1)[0] || "/"
+  const trimmed = bare.length > 1 ? bare.replace(/\/+$/, "") : bare
+  return trimmed || "/"
+}
+
+/** `/drivers/<id>` for one id segment, else null. */
+export function driverDetailId(path: string): string | null {
+  const match = /^\/drivers\/([^/]+)$/.exec(normalisePath(path))
+  if (!match) return null
+  try {
+    return decodeURIComponent(match[1]!)
+  } catch {
+    return null
+  }
+}
+
+export function driverDetailPath(userId: string): string {
+  return `/drivers/${encodeURIComponent(userId)}`
+}
+
+/** The nav hrefs a role sees, in order. Unknown roles see nothing. */
+export function navPathsFor(role: string | null | undefined, options?: NavOptions): string[] {
+  const wellness = hasWellnessAccess({ role, canViewWellness: options?.canViewWellness })
+  switch (role) {
+    case "superadmin":
+      return [...withWellness(PROVINCIAL_PATHS, wellness), GIS_PATH]
+    case "admin":
+      return withWellness(PROVINCIAL_PATHS, wellness)
+    case "developer":
+      return [GIS_PATH]
+    case "municipal_admin":
+      return [...MUNICIPAL_PATHS]
+    default:
+      return []
+  }
+}
+
+/** Driver wellness sits right after Shift checks. */
+function withWellness(paths: readonly string[], wellness: boolean): string[] {
+  const next = [...paths]
+  if (!wellness) return next
+  const at = next.indexOf("/shift-checks")
+  next.splice(at < 0 ? next.length : at + 1, 0, WELLNESS_PATH)
+  return next
+}
+
+/**
+ * Whether a role may open a path. A path outside every list (a typo) is
+ * "allowed" for provincial admins so the router can show Not Found, but never
+ * for a municipal admin, who gets the "not available" page instead.
+ * `/wellness` also needs the wellness grant for an `admin` (see
+ * `hasWellnessAccess`); without `options` an admin has none.
+ */
+export function canOpenPath(role: string | null | undefined, path: string, options?: NavOptions): boolean {
+  const p = normalisePath(path)
+  if (p === WELLNESS_PATH) return hasWellnessAccess({ role, canViewWellness: options?.canViewWellness })
+  switch (role) {
+    case "superadmin":
+      return true
+    case "admin":
+      return p !== GIS_PATH
+    case "developer":
+      return p === GIS_PATH
+    case "municipal_admin":
+      return (MUNICIPAL_PATHS as readonly string[]).includes(p) || driverDetailId(p) !== null || sosDetailId(p) !== null
+    default:
+      return false
+  }
+}
+
+/** Where a role lands after sign-in, or when it opens "/" and may not. */
+export function homePathFor(role: string | null | undefined): string {
+  switch (role) {
+    case "developer":
+      return GIS_PATH
+    case "municipal_admin":
+      return "/drivers"
+    default:
+      return "/"
+  }
+}
+
+/** The role line in the sidebar and the header. */
+export function roleLabel(user: { role: string; municipality?: string | null } | null | undefined): string {
+  switch (user?.role) {
+    case "admin":
+      return "Provincial Admin"
+    case "superadmin":
+      return "Superadmin"
+    case "developer":
+      return "Developer"
+    case "municipal_admin":
+      return user.municipality ? `Municipal admin · ${user.municipality}` : "Municipal admin"
+    default:
+      return "Staff"
+  }
+}
+
+/** Provincial admins (admin, superadmin) run the province-wide driver tools. */
+export function isProvincialAdmin(role: string | null | undefined): boolean {
+  return role === "admin" || role === "superadmin"
+}
+
+export const NOT_AVAILABLE_MESSAGE = "Not available for your role"
+
+/**
+ * The login URL that returns to `from` afterwards, so a deep link such as an
+ * SOS (`/sos/<id>`) survives a sign-in. "/" and "/login" need no return path.
+ */
+export function loginPathFor(from: string): string {
+  const next = safeReturnPath(from)
+  return next && next !== "/" ? `/login?next=${encodeURIComponent(next)}` : "/login"
+}
+
+/**
+ * Where to go after sign-in, from the login page's `?next=`: only a path on
+ * this dashboard (one leading slash, never "//" or a scheme), else "/". The
+ * role guard still decides what the page shows.
+ */
+export function returnPathAfterLogin(search: string): string {
+  const raw = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search).get("next")
+  return safeReturnPath(raw) ?? "/"
+}
+
+function safeReturnPath(path: string | null | undefined): string | null {
+  if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//") || path.includes("\\")) return null
+  if (/[\u0000-\u001f]/.test(path)) return null
+  const p = normalisePath(path)
+  return p === "/login" ? null : path
+}
+
+/**
+ * Whether the React Query cache must be dropped when the signed-in identity
+ * changes. Query keys are not per user, and since Part 14 two accounts on one
+ * browser can have different data scopes (province vs one town), so cached
+ * data from one account must never be shown to the next. Clear on sign-out
+ * and sign-in (`prev` or `next` missing) and whenever the account, role or
+ * municipality differs.
+ */
+export function shouldClearQueryCache(
+  prev: { id: string; role: string; municipality?: string | null; canViewWellness?: boolean | null } | null | undefined,
+  next: { id: string; role: string; municipality?: string | null; canViewWellness?: boolean | null } | null | undefined,
+): boolean {
+  if (!prev || !next) return true
+  return (
+    prev.id !== next.id ||
+    prev.role !== next.role ||
+    (prev.municipality ?? null) !== (next.municipality ?? null) ||
+    // A granted or revoked wellness access must not leave health data cached.
+    (prev.canViewWellness ?? false) !== (next.canViewWellness ?? false)
+  )
+}
+
+/**
+ * Whether a failed `GET /auth/profile` means the session is gone (401, or 404
+ * for a deleted account) rather than a transient or offline error.
+ */
+export function profileErrorEndsSession(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status
+  return status === 401 || status === 404
+}
+
+/** The provincial Drivers page filter: every town, drivers with none yet, or one town. */
+export type MunicipalityFilter = "all" | "none" | string
+
+export interface ApplicationCounts {
+  pending: number
+  approved: number
+  rejected: number
+  revoked: number
+}
+
+/** Application counts per status for the applications in the filtered town(s). */
+export function countApplications(
+  applications: ReadonlyArray<{ approvalStatus: keyof ApplicationCounts; municipality?: string | null }>,
+  filter: MunicipalityFilter,
+): ApplicationCounts {
+  const counts: ApplicationCounts = { pending: 0, approved: 0, rejected: 0, revoked: 0 }
+  for (const application of applications) {
+    if (!matchesMunicipality(application.municipality, filter)) continue
+    if (Object.hasOwn(counts, application.approvalStatus)) counts[application.approvalStatus] += 1
+  }
+  return counts
+}
+
+export function matchesMunicipality(value: string | null | undefined, filter: MunicipalityFilter): boolean {
+  if (filter === "all") return true
+  if (filter === "none") return value == null || value === ""
+  return value === filter
+}

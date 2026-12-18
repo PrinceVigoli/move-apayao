@@ -1,36 +1,26 @@
 import { Router, type IRouter } from "express";
-import { and, desc, eq, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
   auditLogsTable,
   db,
-  driverLocationPointsTable,
   driverProfilesTable,
   fleetVehiclesTable,
   gpsDevicesTable,
   tripsTable,
   usersTable,
   vehicleDriverAssignmentsTable,
-  vehicleLocationPointsTable,
 } from "@workspace/db";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
 import { sensitiveActionLimiter } from "../lib/rate-limit";
 import { hashToken } from "../lib/tokens";
 import { issueDeviceToken, readDeviceAuthorization, verifyDeviceToken } from "../lib/device-auth";
-import {
-  getRedis,
-  publishVehicleLocation,
-} from "../lib/redis";
-import { logger } from "../lib/logger";
+import { captureWindow, ingestDevicePoint } from "../lib/iot-ingest";
+import { endOpenTrackerAlerts } from "../lib/tracker-sweeper";
 
 const router: IRouter = Router();
 const privileged = [requireAuth, requireRole("developer", "superadmin")] as const;
-const configuredBackfillHours = Number(process.env.IOT_MAX_BACKFILL_AGE_HOURS ?? 168);
-const IOT_MAX_BACKFILL_AGE_MS =
-  (Number.isFinite(configuredBackfillHours) && configuredBackfillHours > 0
-    ? Math.min(configuredBackfillHours, 24 * 30)
-    : 168) * 60 * 60_000;
 
 const CreateVehicleBody = z.object({
   plateNumber: z.string().trim().min(3).max(30),
@@ -148,10 +138,12 @@ router.post(
     const device = await db.transaction(async (trx) => {
       // Provisioning a replacement retires the old tracker without deleting
       // its telemetry or audit trail.
-      await trx
+      const retired = await trx
         .update(gpsDevicesTable)
         .set({ isActive: false, updatedAt: new Date() })
-        .where(and(eq(gpsDevicesTable.vehicleId, vehicle.id), eq(gpsDevicesTable.isActive, true)));
+        .where(and(eq(gpsDevicesTable.vehicleId, vehicle.id), eq(gpsDevicesTable.isActive, true)))
+        .returning({ id: gpsDevicesTable.id });
+      await endOpenTrackerAlerts(trx, retired.map((row) => row.id));
       const [created] = await trx
         .insert(gpsDevicesTable)
         .values({
@@ -296,6 +288,7 @@ router.patch(
         .where(eq(gpsDevicesTable.id, deviceId))
         .returning({ id: gpsDevicesTable.id, externalId: gpsDevicesTable.externalId });
       if (revoked) {
+        await endOpenTrackerAlerts(trx, [revoked.id]);
         await trx.insert(auditLogsTable).values({
           actorUserId: authReq.user.id,
           action: "iot.device.revoked",
@@ -341,143 +334,26 @@ router.post("/iot/v1/locations", async (req, res): Promise<void> => {
   const point = parsed.data;
   const capturedAt = new Date(point.capturedAt);
   const now = new Date();
-  if (capturedAt.getTime() > now.getTime() + 5 * 60_000) {
+  const window = captureWindow(capturedAt, now);
+  if (window === "future") {
     res.status(400).json({ error: "capturedAt is too far in the future" });
     return;
   }
-  if (capturedAt.getTime() < now.getTime() - IOT_MAX_BACKFILL_AGE_MS) {
+  if (window === "too_old") {
     res.status(400).json({ error: "Telemetry exceeds the configured backfill age" });
     return;
   }
 
-  const [assignment] = await db
-    .select({ driverId: vehicleDriverAssignmentsTable.driverId })
-    .from(vehicleDriverAssignmentsTable)
-    .where(
-      and(
-        eq(vehicleDriverAssignmentsTable.vehicleId, device.vehicleId),
-        isNull(vehicleDriverAssignmentsTable.unassignedAt),
-      ),
-    )
-    .limit(1);
-
-  const [stored] = await db
-    .insert(vehicleLocationPointsTable)
-    .values({
-      vehicleId: device.vehicleId,
-      deviceId: device.id,
-      driverId: assignment?.driverId,
-      eventId: point.eventId,
-      capturedAt,
-      position: { x: point.lon, y: point.lat },
-      accuracyM: point.accuracyM,
-      speedMps: point.speedMps,
-      headingDegrees: point.headingDegrees === 360 ? 0 : point.headingDegrees,
-      batteryPercent: point.batteryPercent,
-      signalDbm: point.signalDbm,
-    })
-    .onConflictDoNothing()
-    .returning({ id: vehicleLocationPointsTable.id });
-
-  await db
-    .update(gpsDevicesTable)
-    .set({
-      lastSeenAt: now,
-      lastBatteryPercent: point.batteryPercent,
-      lastSignalDbm: point.signalDbm,
-      updatedAt: now,
-    })
-    .where(eq(gpsDevicesTable.id, device.id));
-
-  if (!stored) {
+  const result = await ingestDevicePoint(device, { ...point, capturedAt }, now);
+  if (result.duplicate) {
     res.status(202).json({ accepted: true, duplicate: true, liveUpdated: false });
     return;
   }
-
-  // Store every valid observation, but only the newest capture may become
-  // the live position. This prevents delayed cellular packets moving a car
-  // backwards on the passenger map.
-  const [liveVehicle] = await db
-    .update(fleetVehiclesTable)
-    .set({
-      currentLat: point.lat,
-      currentLon: point.lon,
-      lastLocationAt: capturedAt,
-      updatedAt: now,
-    })
-    .where(
-      and(
-        eq(fleetVehiclesTable.id, device.vehicleId),
-        eq(fleetVehiclesTable.isActive, true),
-        or(isNull(fleetVehiclesTable.lastLocationAt), lte(fleetVehiclesTable.lastLocationAt, capturedAt)),
-      ),
-    )
-    .returning({ id: fleetVehiclesTable.id });
-
-  if (liveVehicle && assignment?.driverId) {
-    const driverId = assignment.driverId;
-    const [activeTrip] = await db
-      .select({ id: tripsTable.id })
-      .from(tripsTable)
-      .where(
-        and(
-          eq(tripsTable.driverId, driverId),
-          inArray(tripsTable.status, ["matched", "accepted", "arrived", "in_progress"]),
-        ),
-      )
-      .limit(1);
-
-    // Feed the existing GIS intelligence stream at a controlled sampling
-    // rate while retaining all raw vehicle observations above.
-    const isBufferedBackfill = capturedAt.getTime() < now.getTime() - 60_000;
-    let keepGisSample = true;
-    if (!isBufferedBackfill && process.env.REDIS_URL) {
-      try {
-        keepGisSample =
-          (await getRedis().set(`gis:sample:${driverId}`, "1", "EX", 15, "NX")) === "OK";
-      } catch (err) {
-        logger.warn({ err, driverId }, "IoT GIS sampling throttle unavailable");
-      }
-    }
-    if (keepGisSample) {
-      await db
-        .insert(driverLocationPointsTable)
-        .values({
-          driverId,
-          tripId: activeTrip?.id,
-          capturedAt,
-          position: { x: point.lon, y: point.lat },
-          accuracyM: point.accuracyM,
-          speedMps: point.speedMps,
-          headingDegrees: point.headingDegrees === 360 ? 0 : point.headingDegrees,
-          devicePointId: `${device.externalId}:${point.eventId}`,
-          source: "iot_gps",
-          isMocked: false,
-        })
-        .onConflictDoNothing();
-    }
-
-  }
-
-  if (liveVehicle) {
-    try {
-      await publishVehicleLocation(
-        device.vehicleId,
-        assignment?.driverId ?? null,
-        point.lat,
-        point.lon,
-        capturedAt,
-      );
-    } catch (err) {
-      logger.warn({ err, vehicleId: device.vehicleId, deviceId: device.id }, "IoT Redis live update failed");
-    }
-  }
-
   res.status(202).json({
     accepted: true,
     duplicate: false,
-    liveUpdated: !!liveVehicle,
-    assignedDriverId: assignment?.driverId ?? null,
+    liveUpdated: result.liveUpdated,
+    assignedDriverId: result.assignedDriverId,
   });
 });
 

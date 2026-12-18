@@ -96,6 +96,10 @@ export const gpsDevicesTable = pgTable(
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     lastBatteryPercent: doublePrecision("last_battery_percent"),
     lastSignalDbm: doublePrecision("last_signal_dbm"),
+    /** External supply voltage (volts) from the newest health reading, e.g. Traccar `power`. */
+    lastExternalVoltage: doublePrecision("last_external_voltage"),
+    /** Fix time of that reading. Health only moves forward by this (race review A14). */
+    lastPowerAt: timestamp("last_power_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -162,6 +166,47 @@ export const vehicleLocationPointsTable = pgTable(
   }),
 );
 
+export const TRACKER_ALERT_KINDS = ["silent", "power_cut"] as const;
+export type TrackerAlertKind = (typeof TRACKER_ALERT_KINDS)[number];
+
+/**
+ * "Tracker silent" and "power cut" alerts for hard-wired trackers (Part 8).
+ * At most one open alert per (device, kind): opening is an
+ * `INSERT ... ON CONFLICT DO NOTHING` against the partial unique index, so it
+ * is idempotent across requests, the sweeper and API instances.
+ *
+ * Account deletion: `acknowledged_by` can only be staff (admin routes), and
+ * staff accounts are not erased by the consumer deletion flow. The row is an
+ * operational record and is retained; the FK is SET NULL, never CASCADE (C17).
+ */
+export const trackerAlertsTable = pgTable(
+  "tracker_alerts",
+  {
+    id: serial("id").primaryKey(),
+    deviceId: uuid("device_id")
+      .notNull()
+      .references(() => gpsDevicesTable.id, { onDelete: "cascade" }),
+    vehicleId: uuid("vehicle_id")
+      .notNull()
+      .references(() => fleetVehiclesTable.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<TrackerAlertKind>().notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    acknowledgedBy: uuid("acknowledged_by").references(() => usersTable.id, { onDelete: "set null" }),
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    kindCheck: check("tracker_alerts_kind_check", sql`${table.kind} in ('silent', 'power_cut')`),
+    oneOpenPerDeviceKind: uniqueIndex("tracker_alerts_open_device_kind_idx")
+      .on(table.deviceId, table.kind)
+      .where(sql`${table.endedAt} is null`),
+    startedIdx: index("tracker_alerts_started_idx").on(table.startedAt),
+    vehicleIdx: index("tracker_alerts_vehicle_idx").on(table.vehicleId),
+  }),
+);
+
 export type FleetVehicle = typeof fleetVehiclesTable.$inferSelect;
+export type TrackerAlert = typeof trackerAlertsTable.$inferSelect;
 export type GpsDevice = typeof gpsDevicesTable.$inferSelect;
 export type VehicleLocationPoint = typeof vehicleLocationPointsTable.$inferSelect;

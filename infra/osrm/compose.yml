@@ -1,0 +1,25 @@
+# Self-hosted OSRM for MOVE Apayao: road-snapped trip distance (/match) and
+# in-app navigation routes (/route). Runs as its own compose project and joins
+# the production stack's internal network, so it is reachable only by the API
+# (http://osrm:5000) and never from the internet.
+name: move-osrm
+
+services:
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+    command: osrm-routed --algorithm mld --max-matching-size 500 /data/apayao.osrm
+    volumes:
+      - ./data:/data:ro
+    networks:
+      private:
+        aliases: [osrm]
+    restart: unless-stopped
+    mem_limit: 1g
+    # The OSRM image ships no curl, wget or bash, so there is no HTTP
+    # healthcheck. Docker restarts it if it exits, and the API falls back to
+    # GPS-only distance when OSRM is unreachable.
+
+networks:
+  private:
+    external: true
+    name: move-apayao_private

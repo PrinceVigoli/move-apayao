@@ -2,6 +2,7 @@ import React from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
+import { APP_DISPLAY_NAME } from "@/lib/app-variant";
 
 export function BrandHero({ compact = false }: { compact?: boolean }) {
   const colors = useColors();
@@ -15,7 +16,8 @@ export function BrandHero({ compact = false }: { compact?: boolean }) {
         />
       </View>
       <Text style={[styles.brand, { color: colors.foreground }]}>
-        MOVE <Text style={{ color: colors.accent }}>Driver</Text>
+        {APP_DISPLAY_NAME.replace(/ Driver$/, "")}{" "}
+        <Text style={{ color: colors.accent }}>Driver</Text>
       </Text>
       {!compact && (
         <Text style={[styles.tagline, { color: colors.mutedForeground }]}>

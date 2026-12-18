@@ -4,13 +4,17 @@ import { useColors } from "@/hooks/useColors";
 import { Feather } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { APP_VARIANT } from "@/lib/app-variant";
+import { driverTabBarHeight } from "@/lib/tab-bar";
 
 export default function DriverTabLayout() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  // The build decides the tabs: E-Jeep shows Runs + Profile, Trike the on-demand set.
+  const fixedLoop = APP_VARIANT === "ejeep";
   const isWeb = Platform.OS === "web";
   const tabBarBottomInset = isWeb ? 0 : insets.bottom;
-  const tabBarHeight = isWeb ? 84 : 64 + tabBarBottomInset;
+  const tabBarHeight = driverTabBarHeight(insets.bottom, isWeb);
 
   return (
     <Tabs
@@ -42,18 +46,9 @@ export default function DriverTabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: "Home",
+          title: fixedLoop ? "Runs" : "Home",
           tabBarIcon: ({ color }) => (
             <Feather name="navigation" size={22} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="earnings"
-        options={{
-          title: "Earnings",
-          tabBarIcon: ({ color }) => (
-            <Feather name="dollar-sign" size={22} color={color} />
           ),
         }}
       />
@@ -61,8 +56,28 @@ export default function DriverTabLayout() {
         name="trips"
         options={{
           title: "Trips",
+          href: fixedLoop ? null : undefined,
           tabBarIcon: ({ color }) => (
             <Feather name="map" size={22} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="charging"
+        options={{
+          title: "Charging",
+          tabBarIcon: ({ color }) => (
+            <Feather name="battery-charging" size={22} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="earnings"
+        options={{
+          title: "Earnings",
+          href: fixedLoop ? null : undefined,
+          tabBarIcon: ({ color }) => (
+            <Feather name="dollar-sign" size={22} color={color} />
           ),
         }}
       />

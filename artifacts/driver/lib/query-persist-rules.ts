@@ -1,0 +1,89 @@
+/**
+ * Which React Query entries may be saved to the device between app launches.
+ *
+ * Kept free of React Native imports so it can be unit tested with node:test.
+ * The generated API client keys every query by its URL path, so the allowlist
+ * is a list of URL path patterns. Anything not matched here is NOT persisted:
+ * live availability and online state, pending trip offers, live locations,
+ * wallet and payment data, admin data, per-run availability, and
+ * /api/drivers/me (it carries availability).
+ *
+ * Trip offers arrive as "matched" trips. The Home tab polls the trips list for
+ * them under a key tagged LIVE_QUERY_TAG, which is never persisted, and a
+ * trip detail still in "matched" status is never persisted either, so a
+ * restored cache cannot show an offer that has long since gone.
+ *
+ * The charging stations list is allowlisted too. The Charging tab keeps its
+ * own AsyncStorage cache (CHARGING_CACHE_KEY) which stays as it is; this entry
+ * only makes the list available at once on a cold start.
+ */
+export const LIVE_QUERY_TAG = "live";
+
+const ALLOWED_PATHS: RegExp[] = [
+  // The profile is deliberately NOT persisted: its service class gates
+  // broadcasting, so it must always be fetched fresh each app session.
+  /^\/api\/trips(\/\d+)?$/, // trips and trip details
+  /^\/api\/trips\/\d+\/messages$/, // trip chat (Part 26, Trike): readable offline
+  /^\/api\/analytics\/earnings$/, // the driver's own earnings (older screen)
+  /^\/api\/drivers\/me\/earnings$/, // Trike earnings breakdown (Part 18)
+  /^\/api\/drivers\/me\/work-summary$/, // E-Jeep "My work" summary (Part 18)
+  /^\/api\/fixed-loop\/operator\/runs$/, // e-jeep run list
+  /^\/api\/fixed-loop\/runs\/\d+\/manifest$/, // e-jeep run manifests
+  /^\/api\/drivers\/charging-stations$/, // charging stations
+];
+
+/**
+ * Never persisted, even if a later allowlist entry would match (cross-cutting
+ * rule 16): the driver's own profile and sub-resources, terminal queues, SOS,
+ * the pre-shift check, walk-ups and trip offers. These drive actions, and a
+ * copy restored from disk would offer actions on state that may be gone.
+ * Listed ahead of the features that add them.
+ *
+ * Part 18 carve-out: the driver's own earnings and work-summary reports are
+ * read-only (no action is offered on them) and Part 7 allowlists earnings,
+ * so exactly those two paths are left out of the /drivers/me rule.
+ */
+const DENIED_PATHS: RegExp[] = [
+  // profile, queue, SOS, shift check, walk-ups, offers
+  /^\/api\/drivers\/me(?!\/(?:earnings|work-summary)$)(\/|$)/,
+  /\/queues?(\/|$)/,
+  /\/sos(\/|$)/,
+  /\/shift-checks?(\/|$)/,
+  /\/walk-ups?(-trips?)?(\/|$)/, // includes /api/drivers/walk-up-trips/current
+  /^\/api\/drivers\/terminals$/, // its insideRadius gates Join
+  /\/offers?(\/|$)/,
+  // Part 13 wellness (health data, Task 31): never on disk under any path.
+  // The /drivers/me rule already covers it; this keeps it out even if a
+  // later carve-out or allowlist entry would match.
+  /\/wellness(\/|$)/,
+];
+
+export function isDeniedPersistPath(path: string): boolean {
+  return DENIED_PATHS.some((re) => re.test(path));
+}
+
+export interface PersistableQueryLike {
+  queryKey: readonly unknown[];
+  state: { status: string; data?: unknown };
+}
+
+export function shouldPersistQuery(query: PersistableQueryLike): boolean {
+  if (query.state.status !== "success") return false;
+  const head = query.queryKey[0];
+  if (typeof head !== "string") return false;
+  if (query.queryKey.includes(LIVE_QUERY_TAG)) return false;
+  if (isDeniedPersistPath(head)) return false;
+  if (!ALLOWED_PATHS.some((re) => re.test(head))) return false;
+  // Response shapes: GET /trips/:id -> { trip }, GET /trips -> { trips: [] }.
+  const data = query.state.data as
+    | { trip?: { status?: unknown }; trips?: { status?: unknown }[] }
+    | null
+    | undefined;
+  if (data && typeof data === "object") {
+    if (data.trip?.status === "matched") return false;
+    if (Array.isArray(data.trips) && data.trips.some((t) => t?.status === "matched")) {
+      return false;
+    }
+  }
+  return true;
+}

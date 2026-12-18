@@ -20,6 +20,16 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AccountDeletionListResponse,
+  AccountDeletionResponse,
+  ActiveDriverSosResponse,
+  AdminDriverDetailResponse,
+  AdminShiftChecksResponse,
+  AdminSosConflictResponse,
+  AdminSosListResponse,
+  AdminSosResponse,
+  AdminTerminal,
+  AdminTripChatTranscript,
   AnalyticsSummaryResponse,
   AssignIotVehicle201,
   AssignIotVehicleBody,
@@ -27,53 +37,129 @@ import type {
   AssignLoopDriverBody,
   AvailabilityBody,
   BadRequestResponse,
+  CancelFixedLoopReservationBody,
+  CancelSosBody,
   CancelTripBody,
+  CancelTripError,
+  CancelTripResponse,
+  CancellationStatsResponse,
   ChangePasswordBody,
+  ChargingStation,
+  ChargingStationInput,
+  ChargingStationUpdate,
+  CheckInFixedLoopReservationBody,
+  CompleteWalkUpTripBody,
   ConflictResponse,
+  ControlFixedLoopRunBody,
+  CreateAccountDeletionBody,
+  CreateAdmin201,
+  CreateAdminBody,
+  CreateEnvironmentalFactorSetBody,
+  CreateFeedbackBody,
+  CreateFixedLoopReservationBody,
   CreateIncidentBody,
   CreateIotVehicle201,
   CreateIotVehicleBody,
   CreateLoopRouteBody,
   CreateSubscriptionBody,
   CreateTripBody,
+  CurrentWalkUpTripResponse,
   DailyAnalyticsResponse,
   DeactivateAccountBody,
   DeclineTripBody,
   DeviceLocationBody,
+  DownloadAdminReportParams,
   DriverApplicationsResponse,
   DriverApprovalBody,
   DriverApprovalResponse,
+  DriverChargingStation,
+  DriverEarningsResponse,
+  DriverLocationBatchBody,
+  DriverLocationBatchResult,
+  DriverMunicipalityResponse,
   DriverProfileResponse,
+  DriverQueueResponse,
+  DriverServiceClassBody,
+  DriverServiceClassResponse,
+  DriverSosResponse,
+  DriverTerminal,
+  DriverWorkSummaryResponse,
   DrivingRouteResponse,
   EarningsResponse,
+  EnvironmentalFactorSetList,
+  EnvironmentalFactorSetResponse,
+  EnvironmentalImpactSummary,
   ErrorResponse,
+  ExportAdminDriverTripsParams,
+  ExportMyTripsParams,
   FarePolicyResponse,
+  FeedbackResponse,
+  FixedLoopAvailabilityResponse,
+  FixedLoopManifestResponse,
+  FixedLoopOperatorRunsResponse,
+  FixedLoopReservationRatingResponse,
+  FixedLoopReservationResponse,
+  FixedLoopReservationsResponse,
+  FixedLoopRunResponse,
+  FixedLoopRunsResponse,
+  FixedLoopServiceResponse,
+  FleetVehicleListResponse,
+  ForceCloseTripBody,
+  ForceCloseWalkUpTripBody,
   ForgotPasswordBody,
   GenerateGisCandidatesBody,
   GenerateGisCandidatesResponse,
+  GetAdminDriverEarningsParams,
+  GetAdminDriverWorkSummaryParams,
   GetAllTripsParams,
+  GetCancellationStatsParams,
   GetDailyAnalyticsParams,
   GetEarningsParams,
+  GetEnvironmentalImpactSummaryParams,
+  GetFixedLoopAvailabilityParams,
+  GetFixedLoopPickupAvatar200,
+  GetFixedLoopReservationReceiptParams,
   GetIotFleet200,
   GetLoopRouteParams,
   GetLoopVehiclesParams,
+  GetMyEarningsParams,
+  GetMyNavigationRouteParams,
+  GetMyWorkSummaryParams,
   GetNearbyDriversParams,
   GetRecentGisTracksParams,
+  GetTerminalStatsParams,
+  GetTripReceiptParams,
   GetWeatherParams,
   GisCandidateList,
   GisOverview,
   GisTrackCollection,
   HealthStatus,
   IncidentResponse,
+  IncidentSosConflictResponse,
   IngestGpsLocation202,
   InternalRunbooksResponse,
+  LeaveTerminalQueueResponse,
+  ListAccountDeletionRequestsParams,
+  ListAdminFixedLoopRunsParams,
+  ListAdminShiftChecksParams,
+  ListDriverChargingStationsParams,
+  ListDriverTerminalsParams,
+  ListFeedbackParams,
+  ListFeedbackResponse,
+  ListFixedLoopOperatorRunsParams,
+  ListFixedLoopPickupPins200,
+  ListFixedLoopRunsParams,
+  ListFleetVehiclesParams,
   ListIncidentsParams,
   ListIncidentsResponse,
   ListLoopRoutesResponse,
+  ListMyFixedLoopReservationsParams,
   ListSubscriptionsParams,
   ListSubscriptionsResponse,
+  ListTrackerAlertsParams,
   ListTransactionsParams,
   ListTransactionsResponse,
+  ListTripMessagesParams,
   ListTripsParams,
   ListTripsResponse,
   ListUsersParams,
@@ -85,45 +171,114 @@ import type {
   LoopRouteDetailResponse,
   LoopVehicleResponse,
   LoopVehiclesResponse,
+  MarkTripChatReadBody,
   MessageResponse,
+  MunicipalityBody,
   MySubscriptionResponse,
+  MyWellness,
+  NavigationConflictResponse,
+  NavigationRateLimitedResponse,
+  NavigationRoute,
+  NavigationUnavailableResponse,
   NearbyDriversResponse,
   NotFoundResponse,
   OkResponse,
+  PendingRatingResponse,
+  PickupSharingPoint,
   PreviewLoopRouteBody,
   ProfileResponse,
   ProvisionGpsDevice201,
   ProvisionGpsDeviceBody,
+  PublicTerminal,
+  PublicTripShare,
+  RaiseSosBody,
+  RaiseSosResponse,
   RateTripBody,
+  ReceiptEmailResponse,
+  RecordConsentBody,
+  RecordFixedLoopWalkInBody,
   RefreshBody,
   RegisterNotificationDeviceBody,
+  RegisterTrackerBody,
+  RegisterTrackerResponse,
   RegisterUserBody,
+  ReservationReceipt,
   ResetPasswordBody,
+  ReviewAccountDeletionBody,
   ReviewGisCandidate200,
   ReviewGisCandidateBody,
   RevokeGpsDevice200,
+  SendTripChatMessageBody,
   SessionResponse,
   SessionTokens,
+  ShiftCheckBody,
+  ShiftCheckErrorResponse,
+  ShiftCheckRequiredResponse,
+  ShiftCheckResponse,
+  ShiftCheckStatusResponse,
+  SosClosedResponse,
+  SosErrorResponse,
+  SosLocationBody,
+  SosLocationResponse,
+  SosTrailResponse,
+  StartFixedLoopPickupSharing201,
   StartTripBody,
+  StartWalkUpTripBody,
+  StopFixedLoopPickupSharingBody,
+  StuckWorkResponse,
   SubscriptionResponse,
   TapBody,
   TapResponse,
+  TerminalInput,
+  TerminalStats,
+  TerminalUpdate,
+  TraccarPositionBody,
+  TraccarPositionResult,
+  TrackerAlertListResponse,
+  TrackerAlertResponse,
+  TrackerListResponse,
   TrackingTicketResponse,
+  TripChatError,
+  TripChatMessageResponse,
+  TripChatMessagesResponse,
+  TripChatReadResponse,
+  TripChatReportResponse,
   TripFarePreviewResponse,
   TripRatingResponse,
+  TripReceipt,
   TripResponse,
   TripRouteBody,
+  TripShareError,
+  TripShareLink,
+  TripShareStatus,
   UnauthorizedResponse,
   UnregisterNotificationDeviceBody,
   UpdateFarePolicyBody,
+  UpdateFeedbackBody,
+  UpdateFixedLoopPickupSharingBody,
   UpdateIncidentBody,
   UpdateLocationBody,
   UpdateLoopLocationBody,
   UpdateProfileBody,
   UpdateProfileResponse,
   UpdateSubscriptionBody,
+  WalkUpTripResponse,
   WalletResponse,
-  WeatherResponse
+  WeatherResponse,
+  WellnessAccessBody,
+  WellnessAccessResponse,
+  WellnessConsentBody,
+  WellnessDriverHistory,
+  WellnessDriverList,
+  WellnessError,
+  WellnessIngestResult,
+  WellnessLinkBody,
+  WellnessPairing,
+  WellnessPairingPoll,
+  WellnessSetting,
+  WellnessSettingBody,
+  WellnessSummaryBody,
+  WrongServiceAppResponse
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -480,7 +635,7 @@ export const login = async (loginBody: LoginBody, options?: RequestInit): Promis
 
 
 
-export const getLoginMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse>,
+export const getLoginMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof login>>, TError,{data: BodyType<LoginBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof login>>, TError,{data: BodyType<LoginBody>}, TContext> => {
 
@@ -509,12 +664,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type LoginMutationResult = NonNullable<Awaited<ReturnType<typeof login>>>
     export type LoginMutationBody = BodyType<LoginBody>
-    export type LoginMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse>
+    export type LoginMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse>
 
     /**
  * @summary Sign in with email or phone
  */
-export const useLogin = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse>,
+export const useLogin = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof login>>, TError,{data: BodyType<LoginBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof login>>,
@@ -980,7 +1135,7 @@ export const getGetProfileQueryKey = () => {
     }
 
 
-export const getGetProfileQueryOptions = <TData = Awaited<ReturnType<typeof getProfile>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getProfile>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetProfileQueryOptions = <TData = Awaited<ReturnType<typeof getProfile>>, TError = ErrorType<WrongServiceAppResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getProfile>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -999,14 +1154,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetProfileQueryResult = NonNullable<Awaited<ReturnType<typeof getProfile>>>
-export type GetProfileQueryError = ErrorType<unknown>
+export type GetProfileQueryError = ErrorType<WrongServiceAppResponse>
 
 
 /**
  * @summary Get current user profile
  */
 
-export function useGetProfile<TData = Awaited<ReturnType<typeof getProfile>>, TError = ErrorType<unknown>>(
+export function useGetProfile<TData = Awaited<ReturnType<typeof getProfile>>, TError = ErrorType<WrongServiceAppResponse>>(
   options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getProfile>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
@@ -1094,6 +1249,77 @@ export const useUpdateProfile = <TError = ErrorType<unknown>,
       return useMutation(getUpdateProfileMutationOptions(options));
     }
 
+export const getRecordConsentUrl = () => {
+
+
+
+
+  return `/api/auth/consent`
+}
+
+/**
+ * Used by the re-consent screen. Safe to retry. The server keeps the newer of the stored and submitted versions and rejects versions newer than it knows. Returns the updated user.
+ * @summary Record agreement to the current Terms and Privacy Notice
+ */
+export const recordConsent = async (recordConsentBody: RecordConsentBody, options?: RequestInit): Promise<UpdateProfileResponse> => {
+
+  return customFetch<UpdateProfileResponse>(getRecordConsentUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(recordConsentBody)
+  }
+);}
+
+
+
+
+export const getRecordConsentMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordConsent>>, TError,{data: BodyType<RecordConsentBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof recordConsent>>, TError,{data: BodyType<RecordConsentBody>}, TContext> => {
+
+const mutationKey = ['recordConsent'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof recordConsent>>, {data: BodyType<RecordConsentBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  recordConsent(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RecordConsentMutationResult = NonNullable<Awaited<ReturnType<typeof recordConsent>>>
+    export type RecordConsentMutationBody = BodyType<RecordConsentBody>
+    export type RecordConsentMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse>
+
+    /**
+ * @summary Record agreement to the current Terms and Privacy Notice
+ */
+export const useRecordConsent = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordConsent>>, TError,{data: BodyType<RecordConsentBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof recordConsent>>,
+        TError,
+        {data: BodyType<RecordConsentBody>},
+        TContext
+      > => {
+      return useMutation(getRecordConsentMutationOptions(options));
+    }
+
 export const getDeactivateAccountUrl = () => {
 
 
@@ -1162,6 +1388,77 @@ export const useDeactivateAccount = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getDeactivateAccountMutationOptions(options));
+    }
+
+export const getCreateAdminUrl = () => {
+
+
+
+
+  return `/api/auth/admins`
+}
+
+/**
+ * `role` defaults to `admin` (provincial). A `municipal_admin` needs a `municipality` and can only view and approve that town's drivers and download its reports. A municipality is refused for `admin`.
+ * @summary Create a provincial admin or a municipal admin (superadmin only; no GIS access)
+ */
+export const createAdmin = async (createAdminBody: CreateAdminBody, options?: RequestInit): Promise<CreateAdmin201> => {
+
+  return customFetch<CreateAdmin201>(getCreateAdminUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(createAdminBody)
+  }
+);}
+
+
+
+
+export const getCreateAdminMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAdmin>>, TError,{data: BodyType<CreateAdminBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createAdmin>>, TError,{data: BodyType<CreateAdminBody>}, TContext> => {
+
+const mutationKey = ['createAdmin'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createAdmin>>, {data: BodyType<CreateAdminBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createAdmin(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateAdminMutationResult = NonNullable<Awaited<ReturnType<typeof createAdmin>>>
+    export type CreateAdminMutationBody = BodyType<CreateAdminBody>
+    export type CreateAdminMutationError = ErrorType<void>
+
+    /**
+ * @summary Create a provincial admin or a municipal admin (superadmin only; no GIS access)
+ */
+export const useCreateAdmin = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAdmin>>, TError,{data: BodyType<CreateAdminBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createAdmin>>,
+        TError,
+        {data: BodyType<CreateAdminBody>},
+        TContext
+      > => {
+      return useMutation(getCreateAdminMutationOptions(options));
     }
 
 export const getListUsersUrl = (params?: ListUsersParams,) => {
@@ -1316,6 +1613,76 @@ export const useUpdateDriverLocation = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getUpdateDriverLocationMutationOptions(options));
+    }
+
+export const getUploadDriverLocationBatchUrl = () => {
+
+
+
+
+  return `/api/drivers/locations/batch`
+}
+
+/**
+ * @summary Upload queued driver GPS points (driver only, shared by both driver apps)
+ */
+export const uploadDriverLocationBatch = async (driverLocationBatchBody: DriverLocationBatchBody, options?: RequestInit): Promise<DriverLocationBatchResult> => {
+
+  return customFetch<DriverLocationBatchResult>(getUploadDriverLocationBatchUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(driverLocationBatchBody)
+  }
+);}
+
+
+
+
+export const getUploadDriverLocationBatchMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof uploadDriverLocationBatch>>, TError,{data: BodyType<DriverLocationBatchBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof uploadDriverLocationBatch>>, TError,{data: BodyType<DriverLocationBatchBody>}, TContext> => {
+
+const mutationKey = ['uploadDriverLocationBatch'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof uploadDriverLocationBatch>>, {data: BodyType<DriverLocationBatchBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  uploadDriverLocationBatch(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UploadDriverLocationBatchMutationResult = NonNullable<Awaited<ReturnType<typeof uploadDriverLocationBatch>>>
+    export type UploadDriverLocationBatchMutationBody = BodyType<DriverLocationBatchBody>
+    export type UploadDriverLocationBatchMutationError = ErrorType<void>
+
+    /**
+ * @summary Upload queued driver GPS points (driver only, shared by both driver apps)
+ */
+export const useUploadDriverLocationBatch = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof uploadDriverLocationBatch>>, TError,{data: BodyType<DriverLocationBatchBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof uploadDriverLocationBatch>>,
+        TError,
+        {data: BodyType<DriverLocationBatchBody>},
+        TContext
+      > => {
+      return useMutation(getUploadDriverLocationBatchMutationOptions(options));
     }
 
 export const getGetGisOverviewUrl = () => {
@@ -1713,7 +2080,8 @@ export const getGetNearbyDriversUrl = (params: GetNearbyDriversParams,) => {
 }
 
 /**
- * @summary Get nearby available drivers
+ * Passengers only. Every other role (drivers, admins, municipal admins, developers) gets 403.
+ * @summary Get nearby available drivers (passenger only)
  */
 export const getNearbyDrivers = async (params: GetNearbyDriversParams, options?: RequestInit): Promise<NearbyDriversResponse> => {
 
@@ -1760,7 +2128,7 @@ export type GetNearbyDriversQueryError = ErrorType<unknown>
 
 
 /**
- * @summary Get nearby available drivers
+ * @summary Get nearby available drivers (passenger only)
  */
 
 export function useGetNearbyDrivers<TData = Awaited<ReturnType<typeof getNearbyDrivers>>, TError = ErrorType<unknown>>(
@@ -1790,6 +2158,7 @@ export const getUpdateDriverAvailabilityUrl = () => {
 }
 
 /**
+ * Part 15: going online from a new driver app (X-Move-App present) needs today's latest pre-shift check (Manila date) to have passed; otherwise 409 `SHIFT_CHECK_REQUIRED` and no shift starts. If the driver was already on shift (for example from an old build), that shift is taken off new dispatch in the same request: an idle driver's shift ends; a driver with active work (trip, walk-up, e-jeep run) keeps it, the work finishes, and no new offers arrive until a passing check. Requests without the header behave as before. Going offline is never blocked.
  * @summary Toggle driver availability (driver only)
  */
 export const updateDriverAvailability = async (availabilityBody: AvailabilityBody, options?: RequestInit): Promise<DriverProfileResponse> => {
@@ -1806,7 +2175,7 @@ export const updateDriverAvailability = async (availabilityBody: AvailabilityBod
 
 
 
-export const getUpdateDriverAvailabilityMutationOptions = <TError = ErrorType<unknown>,
+export const getUpdateDriverAvailabilityMutationOptions = <TError = ErrorType<ShiftCheckRequiredResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDriverAvailability>>, TError,{data: BodyType<AvailabilityBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof updateDriverAvailability>>, TError,{data: BodyType<AvailabilityBody>}, TContext> => {
 
@@ -1835,12 +2204,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type UpdateDriverAvailabilityMutationResult = NonNullable<Awaited<ReturnType<typeof updateDriverAvailability>>>
     export type UpdateDriverAvailabilityMutationBody = BodyType<AvailabilityBody>
-    export type UpdateDriverAvailabilityMutationError = ErrorType<unknown>
+    export type UpdateDriverAvailabilityMutationError = ErrorType<ShiftCheckRequiredResponse>
 
     /**
  * @summary Toggle driver availability (driver only)
  */
-export const useUpdateDriverAvailability = <TError = ErrorType<unknown>,
+export const useUpdateDriverAvailability = <TError = ErrorType<ShiftCheckRequiredResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDriverAvailability>>, TError,{data: BodyType<AvailabilityBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof updateDriverAvailability>>,
@@ -1849,6 +2218,836 @@ export const useUpdateDriverAvailability = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getUpdateDriverAvailabilityMutationOptions(options));
+    }
+
+export const getGetMyShiftCheckUrl = () => {
+
+
+
+
+  return `/api/drivers/me/shift-check`
+}
+
+/**
+ * `today` is the latest attempt of today's Manila date, which decides the day (a later failed attempt revokes an earlier pass), or null when nothing was submitted today.
+ * @summary The pre-shift checklist and today's result (driver only)
+ */
+export const getMyShiftCheck = async ( options?: RequestInit): Promise<ShiftCheckStatusResponse> => {
+
+  return customFetch<ShiftCheckStatusResponse>(getGetMyShiftCheckUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyShiftCheckQueryKey = () => {
+    return [
+    `/api/drivers/me/shift-check`
+    ] as const;
+    }
+
+
+export const getGetMyShiftCheckQueryOptions = <TData = Awaited<ReturnType<typeof getMyShiftCheck>>, TError = ErrorType<UnauthorizedResponse | void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyShiftCheck>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyShiftCheckQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyShiftCheck>>> = ({ signal }) => getMyShiftCheck({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyShiftCheck>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMyShiftCheckQueryResult = NonNullable<Awaited<ReturnType<typeof getMyShiftCheck>>>
+export type GetMyShiftCheckQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary The pre-shift checklist and today's result (driver only)
+ */
+
+export function useGetMyShiftCheck<TData = Awaited<ReturnType<typeof getMyShiftCheck>>, TError = ErrorType<UnauthorizedResponse | void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyShiftCheck>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMyShiftCheckQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSubmitMyShiftCheckUrl = () => {
+
+
+
+
+  return `/api/drivers/me/shift-check`
+}
+
+/**
+ * Every item must be answered true (Yes) or false (No). Every attempt is stored; it passes only when every answer is Yes. The latest attempt decides the day: a new failed attempt revokes today's pass, and if the driver is on shift it is taken off new dispatch at once (idle: the shift ends; with active work: held until a passing check, the work finishes). The same clientRequestId again (a double tap or retry) stores nothing and returns the stored attempt with 200 and `idempotentReplay: true`; mint a new id for every Submit, including "Retake check". At most 10 submits a minute per driver (429).
+ * @summary Submit a pre-shift check (driver only)
+ */
+export const submitMyShiftCheck = async (shiftCheckBody: ShiftCheckBody, options?: RequestInit): Promise<ShiftCheckResponse> => {
+
+  return customFetch<ShiftCheckResponse>(getSubmitMyShiftCheckUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(shiftCheckBody)
+  }
+);}
+
+
+
+
+export const getSubmitMyShiftCheckMutationOptions = <TError = ErrorType<ShiftCheckErrorResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submitMyShiftCheck>>, TError,{data: BodyType<ShiftCheckBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof submitMyShiftCheck>>, TError,{data: BodyType<ShiftCheckBody>}, TContext> => {
+
+const mutationKey = ['submitMyShiftCheck'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof submitMyShiftCheck>>, {data: BodyType<ShiftCheckBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  submitMyShiftCheck(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SubmitMyShiftCheckMutationResult = NonNullable<Awaited<ReturnType<typeof submitMyShiftCheck>>>
+    export type SubmitMyShiftCheckMutationBody = BodyType<ShiftCheckBody>
+    export type SubmitMyShiftCheckMutationError = ErrorType<ShiftCheckErrorResponse | UnauthorizedResponse | void>
+
+    /**
+ * @summary Submit a pre-shift check (driver only)
+ */
+export const useSubmitMyShiftCheck = <TError = ErrorType<ShiftCheckErrorResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submitMyShiftCheck>>, TError,{data: BodyType<ShiftCheckBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof submitMyShiftCheck>>,
+        TError,
+        {data: BodyType<ShiftCheckBody>},
+        TContext
+      > => {
+      return useMutation(getSubmitMyShiftCheckMutationOptions(options));
+    }
+
+export const getListAdminShiftChecksUrl = (params?: ListAdminShiftChecksParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/shift-checks?${stringifiedParams}` : `/api/admin/shift-checks`
+}
+
+/**
+ * Every approved, active driver (status not_done when they have no attempt), plus any driver with an attempt that day. A municipal admin gets only drivers of their own municipality, and the view is audited as `municipal_admin.viewed_drivers` with list `shift_checks`.
+ * @summary Pre-shift checks for one Manila day (admin or municipal admin)
+ */
+export const listAdminShiftChecks = async (params?: ListAdminShiftChecksParams, options?: RequestInit): Promise<AdminShiftChecksResponse> => {
+
+  return customFetch<AdminShiftChecksResponse>(getListAdminShiftChecksUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAdminShiftChecksQueryKey = (params?: ListAdminShiftChecksParams,) => {
+    return [
+    `/api/admin/shift-checks`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListAdminShiftChecksQueryOptions = <TData = Awaited<ReturnType<typeof listAdminShiftChecks>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>>(params?: ListAdminShiftChecksParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminShiftChecks>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAdminShiftChecksQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminShiftChecks>>> = ({ signal }) => listAdminShiftChecks(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAdminShiftChecks>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListAdminShiftChecksQueryResult = NonNullable<Awaited<ReturnType<typeof listAdminShiftChecks>>>
+export type ListAdminShiftChecksQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>
+
+
+/**
+ * @summary Pre-shift checks for one Manila day (admin or municipal admin)
+ */
+
+export function useListAdminShiftChecks<TData = Awaited<ReturnType<typeof listAdminShiftChecks>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>>(
+ params?: ListAdminShiftChecksParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminShiftChecks>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListAdminShiftChecksQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getRaiseSosUrl = () => {
+
+
+
+
+  return `/api/drivers/me/sos`
+}
+
+/**
+ * Never blocked by the app variant, shift, pre-shift check, consent, municipality or location gates. Make `sosRequestId` (a UUID) when the hold completes, persist it, and resend it on every retry. Outcomes: 201 `created` (the office is pushed); 200 `replay` (this sosRequestId was already accepted; that SOS is returned whatever its status; `currentOpen` is the driver's open SOS when that is a different one, so clear the local SOS only when the returned id is the local id); 200 `reused` (the driver already has an open or reviewing SOS, at any age, which is returned and gets the posted point). With no open SOS a raise always creates, with or without `sosRequestId`; a resolved SOS is never returned as `reused`. The office is pushed for at most 3 created SOS per driver per 10 minutes; later ones are still created and shown on the dashboard. Missing coordinates come from the driver's last known position, or stay null. The SOS is linked to the driver's active trip or e-jeep run and never changes it. Send `sentAt` (device time at this send, regenerated on every retry) with `capturedAt` so the server can correct clock skew. Not behind the API-wide per-IP rate limit.
+ * @summary Raise an SOS (driver or driver_applicant, both apps)
+ */
+export const raiseSos = async (raiseSosBody?: RaiseSosBody, options?: RequestInit): Promise<RaiseSosResponse> => {
+
+  return customFetch<RaiseSosResponse>(getRaiseSosUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(raiseSosBody)
+  }
+);}
+
+
+
+
+export const getRaiseSosMutationOptions = <TError = ErrorType<BadRequestResponse | void | SosErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof raiseSos>>, TError,{data?: BodyType<RaiseSosBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof raiseSos>>, TError,{data?: BodyType<RaiseSosBody>}, TContext> => {
+
+const mutationKey = ['raiseSos'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof raiseSos>>, {data?: BodyType<RaiseSosBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  raiseSos(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RaiseSosMutationResult = NonNullable<Awaited<ReturnType<typeof raiseSos>>>
+    export type RaiseSosMutationBody = BodyType<RaiseSosBody> | undefined
+    export type RaiseSosMutationError = ErrorType<BadRequestResponse | void | SosErrorResponse>
+
+    /**
+ * @summary Raise an SOS (driver or driver_applicant, both apps)
+ */
+export const useRaiseSos = <TError = ErrorType<BadRequestResponse | void | SosErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof raiseSos>>, TError,{data?: BodyType<RaiseSosBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof raiseSos>>,
+        TError,
+        {data?: BodyType<RaiseSosBody>},
+        TContext
+      > => {
+      return useMutation(getRaiseSosMutationOptions(options));
+    }
+
+export const getGetMyActiveSosUrl = () => {
+
+
+
+
+  return `/api/drivers/me/sos/active`
+}
+
+/**
+ * Poll every 30 s while an SOS is shown; `sos` null means the office resolved it (or the driver cancelled).
+ * @summary The driver's open or reviewing SOS, or null once it is resolved
+ */
+export const getMyActiveSos = async ( options?: RequestInit): Promise<ActiveDriverSosResponse> => {
+
+  return customFetch<ActiveDriverSosResponse>(getGetMyActiveSosUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyActiveSosQueryKey = () => {
+    return [
+    `/api/drivers/me/sos/active`
+    ] as const;
+    }
+
+
+export const getGetMyActiveSosQueryOptions = <TData = Awaited<ReturnType<typeof getMyActiveSos>>, TError = ErrorType<UnauthorizedResponse | void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyActiveSos>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyActiveSosQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyActiveSos>>> = ({ signal }) => getMyActiveSos({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyActiveSos>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMyActiveSosQueryResult = NonNullable<Awaited<ReturnType<typeof getMyActiveSos>>>
+export type GetMyActiveSosQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary The driver's open or reviewing SOS, or null once it is resolved
+ */
+
+export function useGetMyActiveSos<TData = Awaited<ReturnType<typeof getMyActiveSos>>, TError = ErrorType<UnauthorizedResponse | void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyActiveSos>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMyActiveSosQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getPostSosLocationUrl = (id: number,) => {
+
+
+
+
+  return `/api/drivers/me/sos/${id}/location`
+}
+
+/**
+ * Only while the SOS is open or reviewing; otherwise 409 SOS_CLOSED, and the app stops sending for that id (also on 404). An id of the driver's that is no longer open is applied to the driver's current open SOS, but only for a point captured no earlier than 60 s before that SOS was created; an older point gets 409 SOS_CLOSED (with the named, closed SOS). A point captured more than 10 minutes before its SOS was created is ignored (200, `stored` false). The point joins the trail when it is at least 10 s (by capture time) from every stored point (`stored`), and moves the latest position only when it is newer than it. A retried point is a no-op. At most 120 posts a minute per driver (429); not behind the API-wide per-IP limit.
+ * @summary Append a live-location point to the driver's open SOS
+ */
+export const postSosLocation = async (id: number,
+    sosLocationBody: SosLocationBody, options?: RequestInit): Promise<SosLocationResponse> => {
+
+  return customFetch<SosLocationResponse>(getPostSosLocationUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(sosLocationBody)
+  }
+);}
+
+
+
+
+export const getPostSosLocationMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | SosErrorResponse | SosClosedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postSosLocation>>, TError,{id: number;data: BodyType<SosLocationBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof postSosLocation>>, TError,{id: number;data: BodyType<SosLocationBody>}, TContext> => {
+
+const mutationKey = ['postSosLocation'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof postSosLocation>>, {id: number;data: BodyType<SosLocationBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  postSosLocation(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PostSosLocationMutationResult = NonNullable<Awaited<ReturnType<typeof postSosLocation>>>
+    export type PostSosLocationMutationBody = BodyType<SosLocationBody>
+    export type PostSosLocationMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | SosErrorResponse | SosClosedResponse | void>
+
+    /**
+ * @summary Append a live-location point to the driver's open SOS
+ */
+export const usePostSosLocation = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | SosErrorResponse | SosClosedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postSosLocation>>, TError,{id: number;data: BodyType<SosLocationBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof postSosLocation>>,
+        TError,
+        {id: number;data: BodyType<SosLocationBody>},
+        TContext
+      > => {
+      return useMutation(getPostSosLocationMutationOptions(options));
+    }
+
+export const getCancelMySosUrl = (id: number,) => {
+
+
+
+
+  return `/api/drivers/me/sos/${id}/cancel`
+}
+
+/**
+ * Resolves the SOS with `cancelledByReporter` true. Acts only on the SOS it names, never on a newer open one. A repeat (the driver already cancelled it) returns 200 with `idempotentReplay`; 409 SOS_CLOSED when it was closed any other way. Not behind the API-wide per-IP rate limit.
+ * @summary "I'm safe": the driver cancels their SOS
+ */
+export const cancelMySos = async (id: number,
+    cancelSosBody?: CancelSosBody, options?: RequestInit): Promise<DriverSosResponse> => {
+
+  return customFetch<DriverSosResponse>(getCancelMySosUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(cancelSosBody)
+  }
+);}
+
+
+
+
+export const getCancelMySosMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | SosErrorResponse | SosClosedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelMySos>>, TError,{id: number;data?: BodyType<CancelSosBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelMySos>>, TError,{id: number;data?: BodyType<CancelSosBody>}, TContext> => {
+
+const mutationKey = ['cancelMySos'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelMySos>>, {id: number;data?: BodyType<CancelSosBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  cancelMySos(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelMySosMutationResult = NonNullable<Awaited<ReturnType<typeof cancelMySos>>>
+    export type CancelMySosMutationBody = BodyType<CancelSosBody> | undefined
+    export type CancelMySosMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | SosErrorResponse | SosClosedResponse>
+
+    /**
+ * @summary "I'm safe": the driver cancels their SOS
+ */
+export const useCancelMySos = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | SosErrorResponse | SosClosedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelMySos>>, TError,{id: number;data?: BodyType<CancelSosBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof cancelMySos>>,
+        TError,
+        {id: number;data?: BodyType<CancelSosBody>},
+        TContext
+      > => {
+      return useMutation(getCancelMySosMutationOptions(options));
+    }
+
+export const getListActiveSosUrl = () => {
+
+
+
+
+  return `/api/admin/sos/active`
+}
+
+/**
+ * For the dashboard banner (poll every 10 s). A municipal admin gets only SOS of drivers of their own municipality (positions included), and the view is audited as `municipal_admin.viewed_drivers` with list `sos` (at most once per 10 minutes).
+ * @summary Open and reviewing SOS, newest first (admin or municipal admin)
+ */
+export const listActiveSos = async ( options?: RequestInit): Promise<AdminSosListResponse> => {
+
+  return customFetch<AdminSosListResponse>(getListActiveSosUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListActiveSosQueryKey = () => {
+    return [
+    `/api/admin/sos/active`
+    ] as const;
+    }
+
+
+export const getListActiveSosQueryOptions = <TData = Awaited<ReturnType<typeof listActiveSos>>, TError = ErrorType<UnauthorizedResponse | void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listActiveSos>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListActiveSosQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listActiveSos>>> = ({ signal }) => listActiveSos({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listActiveSos>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListActiveSosQueryResult = NonNullable<Awaited<ReturnType<typeof listActiveSos>>>
+export type ListActiveSosQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary Open and reviewing SOS, newest first (admin or municipal admin)
+ */
+
+export function useListActiveSos<TData = Awaited<ReturnType<typeof listActiveSos>>, TError = ErrorType<UnauthorizedResponse | void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listActiveSos>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListActiveSosQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAdminSosUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/sos/${id}`
+}
+
+/**
+ * @summary One SOS in any status (the push deep link)
+ */
+export const getAdminSos = async (id: number, options?: RequestInit): Promise<AdminSosResponse> => {
+
+  return customFetch<AdminSosResponse>(getGetAdminSosUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminSosQueryKey = (id: number,) => {
+    return [
+    `/api/admin/sos/${id}`
+    ] as const;
+    }
+
+
+export const getGetAdminSosQueryOptions = <TData = Awaited<ReturnType<typeof getAdminSos>>, TError = ErrorType<UnauthorizedResponse | void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminSos>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminSosQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminSos>>> = ({ signal }) => getAdminSos(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminSos>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAdminSosQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminSos>>>
+export type GetAdminSosQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary One SOS in any status (the push deep link)
+ */
+
+export function useGetAdminSos<TData = Awaited<ReturnType<typeof getAdminSos>>, TError = ErrorType<UnauthorizedResponse | void>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminSos>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAdminSosQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAdminSosTrailUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/sos/${id}/trail`
+}
+
+/**
+ * @summary The SOS live-location trail, oldest first
+ */
+export const getAdminSosTrail = async (id: number, options?: RequestInit): Promise<SosTrailResponse> => {
+
+  return customFetch<SosTrailResponse>(getGetAdminSosTrailUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminSosTrailQueryKey = (id: number,) => {
+    return [
+    `/api/admin/sos/${id}/trail`
+    ] as const;
+    }
+
+
+export const getGetAdminSosTrailQueryOptions = <TData = Awaited<ReturnType<typeof getAdminSosTrail>>, TError = ErrorType<UnauthorizedResponse | void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminSosTrail>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminSosTrailQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminSosTrail>>> = ({ signal }) => getAdminSosTrail(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminSosTrail>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAdminSosTrailQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminSosTrail>>>
+export type GetAdminSosTrailQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary The SOS live-location trail, oldest first
+ */
+
+export function useGetAdminSosTrail<TData = Awaited<ReturnType<typeof getAdminSosTrail>>, TError = ErrorType<UnauthorizedResponse | void>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminSosTrail>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAdminSosTrailQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getAcknowledgeSosUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/sos/${id}/acknowledge`
+}
+
+/**
+ * Audited as `sos.acknowledged`. The same admin again returns 200 with `idempotentReplay`. 409 SOS_ALREADY_ACKNOWLEDGED when another admin acknowledged it first, 409 SOS_CLOSED when it is resolved (both carry the current `sos`). Resolving uses PATCH /incidents/{id} (provincial admins only).
+ * @summary Acknowledge an SOS (open -> reviewing; admin or municipal admin)
+ */
+export const acknowledgeSos = async (id: number, options?: RequestInit): Promise<AdminSosResponse> => {
+
+  return customFetch<AdminSosResponse>(getAcknowledgeSosUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getAcknowledgeSosMutationOptions = <TError = ErrorType<UnauthorizedResponse | void | AdminSosConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acknowledgeSos>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof acknowledgeSos>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['acknowledgeSos'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof acknowledgeSos>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  acknowledgeSos(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AcknowledgeSosMutationResult = NonNullable<Awaited<ReturnType<typeof acknowledgeSos>>>
+
+    export type AcknowledgeSosMutationError = ErrorType<UnauthorizedResponse | void | AdminSosConflictResponse>
+
+    /**
+ * @summary Acknowledge an SOS (open -> reviewing; admin or municipal admin)
+ */
+export const useAcknowledgeSos = <TError = ErrorType<UnauthorizedResponse | void | AdminSosConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acknowledgeSos>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof acknowledgeSos>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getAcknowledgeSosMutationOptions(options));
     }
 
 export const getGetMyDriverProfileUrl = () => {
@@ -1928,6 +3127,785 @@ export function useGetMyDriverProfile<TData = Awaited<ReturnType<typeof getMyDri
 
 
 
+export const getSetMyMunicipalityUrl = () => {
+
+
+
+
+  return `/api/drivers/me/municipality`
+}
+
+/**
+ * Allowed only while the profile's municipality is null. Sending the value already stored returns 200 (an idempotent retry). Any other value after it is set returns 409; only the provincial office can change it.
+ * @summary Set own municipality, once (driver or applicant)
+ */
+export const setMyMunicipality = async (municipalityBody: MunicipalityBody, options?: RequestInit): Promise<DriverProfileResponse> => {
+
+  return customFetch<DriverProfileResponse>(getSetMyMunicipalityUrl(),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(municipalityBody)
+  }
+);}
+
+
+
+
+export const getSetMyMunicipalityMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setMyMunicipality>>, TError,{data: BodyType<MunicipalityBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setMyMunicipality>>, TError,{data: BodyType<MunicipalityBody>}, TContext> => {
+
+const mutationKey = ['setMyMunicipality'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setMyMunicipality>>, {data: BodyType<MunicipalityBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  setMyMunicipality(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetMyMunicipalityMutationResult = NonNullable<Awaited<ReturnType<typeof setMyMunicipality>>>
+    export type SetMyMunicipalityMutationBody = BodyType<MunicipalityBody>
+    export type SetMyMunicipalityMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
+
+    /**
+ * @summary Set own municipality, once (driver or applicant)
+ */
+export const useSetMyMunicipality = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setMyMunicipality>>, TError,{data: BodyType<MunicipalityBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof setMyMunicipality>>,
+        TError,
+        {data: BodyType<MunicipalityBody>},
+        TContext
+      > => {
+      return useMutation(getSetMyMunicipalityMutationOptions(options));
+    }
+
+export const getGetMyEarningsUrl = (params?: GetMyEarningsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/drivers/me/earnings?${stringifiedParams}` : `/api/drivers/me/earnings`
+}
+
+/**
+ * Cash collected from completed app trips and walk-ups in the period (Manila days). Cancelled trips are excluded; there is no cancellation fee, commission or platform fee. Each app trip is broken down with its own fare policy; walk-ups have no breakdown. Totals and `byDay` always cover the whole period; `trips` is one page, newest first. `km` is measured km only (route km is `routeKm`). For Trike drivers in both trike classes; the E-Jeep app (`X-Move-App: ejeep-driver`) gets 403 `WRONG_SERVICE_APP`.
+ * @summary Trike driver's earnings breakdown for a period (Part 18)
+ */
+export const getMyEarnings = async (params?: GetMyEarningsParams, options?: RequestInit): Promise<DriverEarningsResponse> => {
+
+  return customFetch<DriverEarningsResponse>(getGetMyEarningsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyEarningsQueryKey = (params?: GetMyEarningsParams,) => {
+    return [
+    `/api/drivers/me/earnings`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetMyEarningsQueryOptions = <TData = Awaited<ReturnType<typeof getMyEarnings>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | void>>(params?: GetMyEarningsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyEarnings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyEarningsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyEarnings>>> = ({ signal }) => getMyEarnings(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyEarnings>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMyEarningsQueryResult = NonNullable<Awaited<ReturnType<typeof getMyEarnings>>>
+export type GetMyEarningsQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | void>
+
+
+/**
+ * @summary Trike driver's earnings breakdown for a period (Part 18)
+ */
+
+export function useGetMyEarnings<TData = Awaited<ReturnType<typeof getMyEarnings>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | void>>(
+ params?: GetMyEarningsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyEarnings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMyEarningsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetMyWorkSummaryUrl = (params?: GetMyWorkSummaryParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/drivers/me/work-summary?${stringifiedParams}` : `/api/drivers/me/work-summary`
+}
+
+/**
+ * Completed fixed-loop runs ending in the period (Manila days): run count, measured km, passengers (seats and standing places, once per reservation) and active minutes. No pesos: e-jeep reservations store no fare. The Trike app (`X-Move-App: trike-driver`) gets 403 `WRONG_SERVICE_APP`.
+ * @summary E-Jeep driver's work summary for a period (Part 18)
+ */
+export const getMyWorkSummary = async (params?: GetMyWorkSummaryParams, options?: RequestInit): Promise<DriverWorkSummaryResponse> => {
+
+  return customFetch<DriverWorkSummaryResponse>(getGetMyWorkSummaryUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyWorkSummaryQueryKey = (params?: GetMyWorkSummaryParams,) => {
+    return [
+    `/api/drivers/me/work-summary`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetMyWorkSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getMyWorkSummary>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | void>>(params?: GetMyWorkSummaryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyWorkSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyWorkSummaryQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyWorkSummary>>> = ({ signal }) => getMyWorkSummary(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyWorkSummary>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMyWorkSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getMyWorkSummary>>>
+export type GetMyWorkSummaryQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | void>
+
+
+/**
+ * @summary E-Jeep driver's work summary for a period (Part 18)
+ */
+
+export function useGetMyWorkSummary<TData = Awaited<ReturnType<typeof getMyWorkSummary>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | void>>(
+ params?: GetMyWorkSummaryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyWorkSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMyWorkSummaryQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAdminDriverEarningsUrl = (id: string,
+    params?: GetAdminDriverEarningsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/drivers/${id}/earnings?${stringifiedParams}` : `/api/admin/drivers/${id}/earnings`
+}
+
+/**
+ * The same response as `GET /drivers/me/earnings`. A municipal admin gets only drivers of their own municipality; any other driver, or a user with no driver profile, is 404. Each open by a municipal admin is audited as `admin.viewed_driver_earnings` (metadata `view`, `from`, `to`), as is the work summary.
+ * @summary A driver's earnings breakdown (admin or municipal admin)
+ */
+export const getAdminDriverEarnings = async (id: string,
+    params?: GetAdminDriverEarningsParams, options?: RequestInit): Promise<DriverEarningsResponse> => {
+
+  return customFetch<DriverEarningsResponse>(getGetAdminDriverEarningsUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminDriverEarningsQueryKey = (id: string,
+    params?: GetAdminDriverEarningsParams,) => {
+    return [
+    `/api/admin/drivers/${id}/earnings`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetAdminDriverEarningsQueryOptions = <TData = Awaited<ReturnType<typeof getAdminDriverEarnings>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(id: string,
+    params?: GetAdminDriverEarningsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminDriverEarnings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminDriverEarningsQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminDriverEarnings>>> = ({ signal }) => getAdminDriverEarnings(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminDriverEarnings>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAdminDriverEarningsQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminDriverEarnings>>>
+export type GetAdminDriverEarningsQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
+
+
+/**
+ * @summary A driver's earnings breakdown (admin or municipal admin)
+ */
+
+export function useGetAdminDriverEarnings<TData = Awaited<ReturnType<typeof getAdminDriverEarnings>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(
+ id: string,
+    params?: GetAdminDriverEarningsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminDriverEarnings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAdminDriverEarningsQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAdminDriverWorkSummaryUrl = (id: string,
+    params?: GetAdminDriverWorkSummaryParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/drivers/${id}/work-summary?${stringifiedParams}` : `/api/admin/drivers/${id}/work-summary`
+}
+
+/**
+ * The same response as `GET /drivers/me/work-summary`, scoped like `GET /admin/drivers/{id}/earnings` (out of scope is 404).
+ * @summary A driver's e-jeep work summary (admin or municipal admin)
+ */
+export const getAdminDriverWorkSummary = async (id: string,
+    params?: GetAdminDriverWorkSummaryParams, options?: RequestInit): Promise<DriverWorkSummaryResponse> => {
+
+  return customFetch<DriverWorkSummaryResponse>(getGetAdminDriverWorkSummaryUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminDriverWorkSummaryQueryKey = (id: string,
+    params?: GetAdminDriverWorkSummaryParams,) => {
+    return [
+    `/api/admin/drivers/${id}/work-summary`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetAdminDriverWorkSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getAdminDriverWorkSummary>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(id: string,
+    params?: GetAdminDriverWorkSummaryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminDriverWorkSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminDriverWorkSummaryQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminDriverWorkSummary>>> = ({ signal }) => getAdminDriverWorkSummary(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminDriverWorkSummary>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAdminDriverWorkSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminDriverWorkSummary>>>
+export type GetAdminDriverWorkSummaryQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
+
+
+/**
+ * @summary A driver's e-jeep work summary (admin or municipal admin)
+ */
+
+export function useGetAdminDriverWorkSummary<TData = Awaited<ReturnType<typeof getAdminDriverWorkSummary>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(
+ id: string,
+    params?: GetAdminDriverWorkSummaryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminDriverWorkSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAdminDriverWorkSummaryQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getExportMyTripsUrl = (params: ExportMyTripsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/drivers/me/trips/export?${stringifiedParams}` : `/api/drivers/me/trips/export`
+}
+
+/**
+ * The driver's own completed work in the period, as a PDF or an Excel
+ * file, for proof of income or their own records. Used by both driver
+ * apps; it never returns another driver's data. The driver's service
+ * class picks the layout:
+ *
+ * - Trike drivers (both trike classes): one row per completed trip (app
+ *   trips and walk-ups) with the date and time completed, pickup and
+ *   drop-off place, measured km, passengers, the cash fare, its parts
+ *   (base, distance, extra passengers, minimum top-up, and "other" for
+ *   rounding) and the passenger's rating of the trip. No passenger name,
+ *   phone or id; places are a terminal's name or a point rounded to
+ *   about 1 km, never the address the passenger typed.
+ * - E-Jeep drivers: one row per completed run with the date, loop name,
+ *   start and end time, measured km and passengers (completed
+ *   reservations). No fare.
+ *
+ * The file is headed "MOVE Apayao — Trip history" with the driver's full
+ * name, plate, period and generated-at time (Manila), and ends with the
+ * totals: trips or runs, km, passengers and, for trike, the fare total.
+ * A period with no work still returns a file that says "No trips in this
+ * period". Every PDF page says "Generated from MOVE Apayao records. Fares
+ * are recorded as collected in cash."; it is not an official receipt.
+ *
+ * Dates are Manila days, inclusive; at most 366 days; `from` must not be
+ * in the future (a `to` after today is cut back to today, and the file's
+ * period and name show the cut). Limited to 10 exports an hour per
+ * driver (429, body `{ error, code: EXPORT_RATE_LIMITED }`). Each export
+ * is audited as `driver.trips_exported` (metadata `from`, `to`,
+ * `format`).
+ * @summary Download the signed-in driver's trip history as a file (Part 19)
+ */
+export const exportMyTrips = async (params: ExportMyTripsParams, options?: RequestInit): Promise<Blob> => {
+
+  return customFetch<Blob>(getExportMyTripsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getExportMyTripsQueryKey = (params?: ExportMyTripsParams,) => {
+    return [
+    `/api/drivers/me/trips/export`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getExportMyTripsQueryOptions = <TData = Awaited<ReturnType<typeof exportMyTrips>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(params: ExportMyTripsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof exportMyTrips>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getExportMyTripsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof exportMyTrips>>> = ({ signal }) => exportMyTrips(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof exportMyTrips>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ExportMyTripsQueryResult = NonNullable<Awaited<ReturnType<typeof exportMyTrips>>>
+export type ExportMyTripsQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
+
+
+/**
+ * @summary Download the signed-in driver's trip history as a file (Part 19)
+ */
+
+export function useExportMyTrips<TData = Awaited<ReturnType<typeof exportMyTrips>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(
+ params: ExportMyTripsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof exportMyTrips>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getExportMyTripsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getExportAdminDriverTripsUrl = (id: string,
+    params: ExportAdminDriverTripsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/drivers/${id}/trips/export?${stringifiedParams}` : `/api/admin/drivers/${id}/trips/export`
+}
+
+/**
+ * The same file as `GET /drivers/me/trips/export`, for the driver in the
+ * path. A municipal admin gets only drivers of their own municipality;
+ * any other driver, or a user with no driver profile, is 404. Each export
+ * is audited as `admin.driver_trips_exported` (target user the driver;
+ * metadata `from`, `to`, `format`, `scope`). Limited to 10 a minute per
+ * admin, like the reports.
+ * @summary A driver's trip history as a file (admin or municipal admin)
+ */
+export const exportAdminDriverTrips = async (id: string,
+    params: ExportAdminDriverTripsParams, options?: RequestInit): Promise<Blob> => {
+
+  return customFetch<Blob>(getExportAdminDriverTripsUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getExportAdminDriverTripsQueryKey = (id: string,
+    params?: ExportAdminDriverTripsParams,) => {
+    return [
+    `/api/admin/drivers/${id}/trips/export`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getExportAdminDriverTripsQueryOptions = <TData = Awaited<ReturnType<typeof exportAdminDriverTrips>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(id: string,
+    params: ExportAdminDriverTripsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof exportAdminDriverTrips>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getExportAdminDriverTripsQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof exportAdminDriverTrips>>> = ({ signal }) => exportAdminDriverTrips(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof exportAdminDriverTrips>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ExportAdminDriverTripsQueryResult = NonNullable<Awaited<ReturnType<typeof exportAdminDriverTrips>>>
+export type ExportAdminDriverTripsQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
+
+
+/**
+ * @summary A driver's trip history as a file (admin or municipal admin)
+ */
+
+export function useExportAdminDriverTrips<TData = Awaited<ReturnType<typeof exportAdminDriverTrips>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(
+ id: string,
+    params: ExportAdminDriverTripsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof exportAdminDriverTrips>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getExportAdminDriverTripsQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAdminDriverUrl = (id: string,) => {
+
+
+
+
+  return `/api/admin/drivers/${id}`
+}
+
+/**
+ * A municipal admin gets only drivers of their own municipality; any other driver is 404. Each open by a municipal admin is audited as `municipal_admin.viewed_driver`.
+ * @summary Driver detail with ratings and latest trips (admin or municipal admin)
+ */
+export const getAdminDriver = async (id: string, options?: RequestInit): Promise<AdminDriverDetailResponse> => {
+
+  return customFetch<AdminDriverDetailResponse>(getGetAdminDriverUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminDriverQueryKey = (id: string,) => {
+    return [
+    `/api/admin/drivers/${id}`
+    ] as const;
+    }
+
+
+export const getGetAdminDriverQueryOptions = <TData = Awaited<ReturnType<typeof getAdminDriver>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminDriver>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminDriverQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminDriver>>> = ({ signal }) => getAdminDriver(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminDriver>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAdminDriverQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminDriver>>>
+export type GetAdminDriverQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
+
+
+/**
+ * @summary Driver detail with ratings and latest trips (admin or municipal admin)
+ */
+
+export function useGetAdminDriver<TData = Awaited<ReturnType<typeof getAdminDriver>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(
+ id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminDriver>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAdminDriverQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateDriverMunicipalityUrl = (id: string,) => {
+
+
+
+
+  return `/api/admin/drivers/${id}/municipality`
+}
+
+/**
+ * Audited as `driver.municipality_changed` with the before and after values.
+ * @summary Change a driver's municipality (provincial admin only)
+ */
+export const updateDriverMunicipality = async (id: string,
+    municipalityBody: MunicipalityBody, options?: RequestInit): Promise<DriverMunicipalityResponse> => {
+
+  return customFetch<DriverMunicipalityResponse>(getUpdateDriverMunicipalityUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(municipalityBody)
+  }
+);}
+
+
+
+
+export const getUpdateDriverMunicipalityMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDriverMunicipality>>, TError,{id: string;data: BodyType<MunicipalityBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateDriverMunicipality>>, TError,{id: string;data: BodyType<MunicipalityBody>}, TContext> => {
+
+const mutationKey = ['updateDriverMunicipality'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateDriverMunicipality>>, {id: string;data: BodyType<MunicipalityBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateDriverMunicipality(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateDriverMunicipalityMutationResult = NonNullable<Awaited<ReturnType<typeof updateDriverMunicipality>>>
+    export type UpdateDriverMunicipalityMutationBody = BodyType<MunicipalityBody>
+    export type UpdateDriverMunicipalityMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
+
+    /**
+ * @summary Change a driver's municipality (provincial admin only)
+ */
+export const useUpdateDriverMunicipality = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDriverMunicipality>>, TError,{id: string;data: BodyType<MunicipalityBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateDriverMunicipality>>,
+        TError,
+        {id: string;data: BodyType<MunicipalityBody>},
+        TContext
+      > => {
+      return useMutation(getUpdateDriverMunicipalityMutationOptions(options));
+    }
+
 export const getUpdateDriverApprovalUrl = (id: string,) => {
 
 
@@ -1937,7 +3915,8 @@ export const getUpdateDriverApprovalUrl = (id: string,) => {
 }
 
 /**
- * @summary Approve or reject a driver application (admin only)
+ * A municipal admin acts only on drivers of their own municipality; any other driver (including one with no municipality) is 404. Revoking is refused (409) while the driver has an active trip (`activeTripId`), an open walk-up (`activeWalkUpId`) or an e-jeep run in progress (`activeRunId`). The response never includes the password hash. The driver is always in the caller's scope, so `currentLat`/`currentLon` are returned to a municipal admin too (their own town's driver).
+ * @summary Approve, reject, revoke or reinstate a driver (admin or municipal admin)
  */
 export const updateDriverApproval = async (id: string,
     driverApprovalBody: DriverApprovalBody, options?: RequestInit): Promise<DriverApprovalResponse> => {
@@ -1986,7 +3965,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateDriverApprovalMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
 
     /**
- * @summary Approve or reject a driver application (admin only)
+ * @summary Approve, reject, revoke or reinstate a driver (admin or municipal admin)
  */
 export const useUpdateDriverApproval = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDriverApproval>>, TError,{id: string;data: BodyType<DriverApprovalBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -1999,6 +3978,1663 @@ export const useUpdateDriverApproval = <TError = ErrorType<BadRequestResponse | 
       return useMutation(getUpdateDriverApprovalMutationOptions(options));
     }
 
+export const getUpdateDriverServiceClassUrl = (id: string,) => {
+
+
+
+
+  return `/api/admin/drivers/${id}/service-class`
+}
+
+/**
+ * @summary Set a driver's service class (admin only)
+ */
+export const updateDriverServiceClass = async (id: string,
+    driverServiceClassBody: DriverServiceClassBody, options?: RequestInit): Promise<DriverServiceClassResponse> => {
+
+  return customFetch<DriverServiceClassResponse>(getUpdateDriverServiceClassUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(driverServiceClassBody)
+  }
+);}
+
+
+
+
+export const getUpdateDriverServiceClassMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDriverServiceClass>>, TError,{id: string;data: BodyType<DriverServiceClassBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateDriverServiceClass>>, TError,{id: string;data: BodyType<DriverServiceClassBody>}, TContext> => {
+
+const mutationKey = ['updateDriverServiceClass'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateDriverServiceClass>>, {id: string;data: BodyType<DriverServiceClassBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateDriverServiceClass(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateDriverServiceClassMutationResult = NonNullable<Awaited<ReturnType<typeof updateDriverServiceClass>>>
+    export type UpdateDriverServiceClassMutationBody = BodyType<DriverServiceClassBody>
+    export type UpdateDriverServiceClassMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
+
+    /**
+ * @summary Set a driver's service class (admin only)
+ */
+export const useUpdateDriverServiceClass = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDriverServiceClass>>, TError,{id: string;data: BodyType<DriverServiceClassBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateDriverServiceClass>>,
+        TError,
+        {id: string;data: BodyType<DriverServiceClassBody>},
+        TContext
+      > => {
+      return useMutation(getUpdateDriverServiceClassMutationOptions(options));
+    }
+
+export const getListAdminChargingStationsUrl = () => {
+
+
+
+
+  return `/api/admin/charging-stations`
+}
+
+/**
+ * @summary List every charging station, active and inactive, by name (admin only)
+ */
+export const listAdminChargingStations = async ( options?: RequestInit): Promise<ChargingStation[]> => {
+
+  return customFetch<ChargingStation[]>(getListAdminChargingStationsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAdminChargingStationsQueryKey = () => {
+    return [
+    `/api/admin/charging-stations`
+    ] as const;
+    }
+
+
+export const getListAdminChargingStationsQueryOptions = <TData = Awaited<ReturnType<typeof listAdminChargingStations>>, TError = ErrorType<UnauthorizedResponse | void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminChargingStations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAdminChargingStationsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminChargingStations>>> = ({ signal }) => listAdminChargingStations({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAdminChargingStations>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListAdminChargingStationsQueryResult = NonNullable<Awaited<ReturnType<typeof listAdminChargingStations>>>
+export type ListAdminChargingStationsQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary List every charging station, active and inactive, by name (admin only)
+ */
+
+export function useListAdminChargingStations<TData = Awaited<ReturnType<typeof listAdminChargingStations>>, TError = ErrorType<UnauthorizedResponse | void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminChargingStations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListAdminChargingStationsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateChargingStationUrl = () => {
+
+
+
+
+  return `/api/admin/charging-stations`
+}
+
+/**
+ * @summary Pin a charging station (admin only)
+ */
+export const createChargingStation = async (chargingStationInput: ChargingStationInput, options?: RequestInit): Promise<ChargingStation> => {
+
+  return customFetch<ChargingStation>(getCreateChargingStationUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(chargingStationInput)
+  }
+);}
+
+
+
+
+export const getCreateChargingStationMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createChargingStation>>, TError,{data: BodyType<ChargingStationInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createChargingStation>>, TError,{data: BodyType<ChargingStationInput>}, TContext> => {
+
+const mutationKey = ['createChargingStation'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createChargingStation>>, {data: BodyType<ChargingStationInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createChargingStation(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateChargingStationMutationResult = NonNullable<Awaited<ReturnType<typeof createChargingStation>>>
+    export type CreateChargingStationMutationBody = BodyType<ChargingStationInput>
+    export type CreateChargingStationMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>
+
+    /**
+ * @summary Pin a charging station (admin only)
+ */
+export const useCreateChargingStation = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createChargingStation>>, TError,{data: BodyType<ChargingStationInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createChargingStation>>,
+        TError,
+        {data: BodyType<ChargingStationInput>},
+        TContext
+      > => {
+      return useMutation(getCreateChargingStationMutationOptions(options));
+    }
+
+export const getUpdateChargingStationUrl = (id: string,) => {
+
+
+
+
+  return `/api/admin/charging-stations/${id}`
+}
+
+/**
+ * @summary Update a charging station, including isActive (admin only)
+ */
+export const updateChargingStation = async (id: string,
+    chargingStationUpdate: ChargingStationUpdate, options?: RequestInit): Promise<ChargingStation> => {
+
+  return customFetch<ChargingStation>(getUpdateChargingStationUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(chargingStationUpdate)
+  }
+);}
+
+
+
+
+export const getUpdateChargingStationMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateChargingStation>>, TError,{id: string;data: BodyType<ChargingStationUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateChargingStation>>, TError,{id: string;data: BodyType<ChargingStationUpdate>}, TContext> => {
+
+const mutationKey = ['updateChargingStation'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateChargingStation>>, {id: string;data: BodyType<ChargingStationUpdate>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateChargingStation(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateChargingStationMutationResult = NonNullable<Awaited<ReturnType<typeof updateChargingStation>>>
+    export type UpdateChargingStationMutationBody = BodyType<ChargingStationUpdate>
+    export type UpdateChargingStationMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
+
+    /**
+ * @summary Update a charging station, including isActive (admin only)
+ */
+export const useUpdateChargingStation = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateChargingStation>>, TError,{id: string;data: BodyType<ChargingStationUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateChargingStation>>,
+        TError,
+        {id: string;data: BodyType<ChargingStationUpdate>},
+        TContext
+      > => {
+      return useMutation(getUpdateChargingStationMutationOptions(options));
+    }
+
+export const getListDriverChargingStationsUrl = (params?: ListDriverChargingStationsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/drivers/charging-stations?${stringifiedParams}` : `/api/drivers/charging-stations`
+}
+
+/**
+ * Drivers see active stations that serve their service class; admins see all active stations. With valid lat and lon the list is sorted nearest first and distanceKm is set; otherwise it is sorted by name and distanceKm is null.
+ * @summary Active charging stations for the caller's vehicle class, nearest first
+ */
+export const listDriverChargingStations = async (params?: ListDriverChargingStationsParams, options?: RequestInit): Promise<DriverChargingStation[]> => {
+
+  return customFetch<DriverChargingStation[]>(getListDriverChargingStationsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListDriverChargingStationsQueryKey = (params?: ListDriverChargingStationsParams,) => {
+    return [
+    `/api/drivers/charging-stations`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListDriverChargingStationsQueryOptions = <TData = Awaited<ReturnType<typeof listDriverChargingStations>>, TError = ErrorType<UnauthorizedResponse | void>>(params?: ListDriverChargingStationsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listDriverChargingStations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListDriverChargingStationsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listDriverChargingStations>>> = ({ signal }) => listDriverChargingStations(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listDriverChargingStations>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListDriverChargingStationsQueryResult = NonNullable<Awaited<ReturnType<typeof listDriverChargingStations>>>
+export type ListDriverChargingStationsQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary Active charging stations for the caller's vehicle class, nearest first
+ */
+
+export function useListDriverChargingStations<TData = Awaited<ReturnType<typeof listDriverChargingStations>>, TError = ErrorType<UnauthorizedResponse | void>>(
+ params?: ListDriverChargingStationsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listDriverChargingStations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListDriverChargingStationsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListAdminTerminalsUrl = () => {
+
+
+
+
+  return `/api/admin/terminals`
+}
+
+/**
+ * @summary List every trike terminal, open and closed, by name, with queue counts (admin only)
+ */
+export const listAdminTerminals = async ( options?: RequestInit): Promise<AdminTerminal[]> => {
+
+  return customFetch<AdminTerminal[]>(getListAdminTerminalsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAdminTerminalsQueryKey = () => {
+    return [
+    `/api/admin/terminals`
+    ] as const;
+    }
+
+
+export const getListAdminTerminalsQueryOptions = <TData = Awaited<ReturnType<typeof listAdminTerminals>>, TError = ErrorType<UnauthorizedResponse | void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminTerminals>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAdminTerminalsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminTerminals>>> = ({ signal }) => listAdminTerminals({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAdminTerminals>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListAdminTerminalsQueryResult = NonNullable<Awaited<ReturnType<typeof listAdminTerminals>>>
+export type ListAdminTerminalsQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary List every trike terminal, open and closed, by name, with queue counts (admin only)
+ */
+
+export function useListAdminTerminals<TData = Awaited<ReturnType<typeof listAdminTerminals>>, TError = ErrorType<UnauthorizedResponse | void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminTerminals>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListAdminTerminalsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateTerminalUrl = () => {
+
+
+
+
+  return `/api/admin/terminals`
+}
+
+/**
+ * Audited as `terminal.created`. The position must lie inside Apayao.
+ * @summary Pin a trike terminal (admin only)
+ */
+export const createTerminal = async (terminalInput: TerminalInput, options?: RequestInit): Promise<AdminTerminal> => {
+
+  return customFetch<AdminTerminal>(getCreateTerminalUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(terminalInput)
+  }
+);}
+
+
+
+
+export const getCreateTerminalMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTerminal>>, TError,{data: BodyType<TerminalInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createTerminal>>, TError,{data: BodyType<TerminalInput>}, TContext> => {
+
+const mutationKey = ['createTerminal'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createTerminal>>, {data: BodyType<TerminalInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createTerminal(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateTerminalMutationResult = NonNullable<Awaited<ReturnType<typeof createTerminal>>>
+    export type CreateTerminalMutationBody = BodyType<TerminalInput>
+    export type CreateTerminalMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>
+
+    /**
+ * @summary Pin a trike terminal (admin only)
+ */
+export const useCreateTerminal = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTerminal>>, TError,{data: BodyType<TerminalInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createTerminal>>,
+        TError,
+        {data: BodyType<TerminalInput>},
+        TContext
+      > => {
+      return useMutation(getCreateTerminalMutationOptions(options));
+    }
+
+export const getGetTerminalStatsUrl = (params?: GetTerminalStatsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/terminals/stats?${stringifiedParams}` : `/api/admin/terminals/stats`
+}
+
+/**
+ * @summary Completed trips and walk-ups per terminal per Manila day (admin only)
+ */
+export const getTerminalStats = async (params?: GetTerminalStatsParams, options?: RequestInit): Promise<TerminalStats> => {
+
+  return customFetch<TerminalStats>(getGetTerminalStatsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetTerminalStatsQueryKey = (params?: GetTerminalStatsParams,) => {
+    return [
+    `/api/admin/terminals/stats`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetTerminalStatsQueryOptions = <TData = Awaited<ReturnType<typeof getTerminalStats>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>>(params?: GetTerminalStatsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTerminalStats>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTerminalStatsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTerminalStats>>> = ({ signal }) => getTerminalStats(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTerminalStats>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetTerminalStatsQueryResult = NonNullable<Awaited<ReturnType<typeof getTerminalStats>>>
+export type GetTerminalStatsQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>
+
+
+/**
+ * @summary Completed trips and walk-ups per terminal per Manila day (admin only)
+ */
+
+export function useGetTerminalStats<TData = Awaited<ReturnType<typeof getTerminalStats>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>>(
+ params?: GetTerminalStatsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTerminalStats>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetTerminalStatsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateTerminalUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/terminals/${id}`
+}
+
+/**
+ * Audited as `terminal.updated`. There is no delete: closing a terminal is the replacement. Closing empties its queue; each removed driver gets the push "Terminal <name> closed".
+ * @summary Update a trike terminal, including opening or closing it (admin only)
+ */
+export const updateTerminal = async (id: number,
+    terminalUpdate: TerminalUpdate, options?: RequestInit): Promise<AdminTerminal> => {
+
+  return customFetch<AdminTerminal>(getUpdateTerminalUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(terminalUpdate)
+  }
+);}
+
+
+
+
+export const getUpdateTerminalMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateTerminal>>, TError,{id: number;data: BodyType<TerminalUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateTerminal>>, TError,{id: number;data: BodyType<TerminalUpdate>}, TContext> => {
+
+const mutationKey = ['updateTerminal'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateTerminal>>, {id: number;data: BodyType<TerminalUpdate>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateTerminal(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateTerminalMutationResult = NonNullable<Awaited<ReturnType<typeof updateTerminal>>>
+    export type UpdateTerminalMutationBody = BodyType<TerminalUpdate>
+    export type UpdateTerminalMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
+
+    /**
+ * @summary Update a trike terminal, including opening or closing it (admin only)
+ */
+export const useUpdateTerminal = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateTerminal>>, TError,{id: number;data: BodyType<TerminalUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateTerminal>>,
+        TError,
+        {id: number;data: BodyType<TerminalUpdate>},
+        TContext
+      > => {
+      return useMutation(getUpdateTerminalMutationOptions(options));
+    }
+
+export const getListTerminalsUrl = () => {
+
+
+
+
+  return `/api/terminals`
+}
+
+/**
+ * Counts only; never driver details.
+ * @summary Open trike terminals with how many trikes are waiting
+ */
+export const listTerminals = async ( options?: RequestInit): Promise<PublicTerminal[]> => {
+
+  return customFetch<PublicTerminal[]>(getListTerminalsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListTerminalsQueryKey = () => {
+    return [
+    `/api/terminals`
+    ] as const;
+    }
+
+
+export const getListTerminalsQueryOptions = <TData = Awaited<ReturnType<typeof listTerminals>>, TError = ErrorType<UnauthorizedResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTerminals>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListTerminalsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listTerminals>>> = ({ signal }) => listTerminals({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listTerminals>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListTerminalsQueryResult = NonNullable<Awaited<ReturnType<typeof listTerminals>>>
+export type ListTerminalsQueryError = ErrorType<UnauthorizedResponse>
+
+
+/**
+ * @summary Open trike terminals with how many trikes are waiting
+ */
+
+export function useListTerminals<TData = Awaited<ReturnType<typeof listTerminals>>, TError = ErrorType<UnauthorizedResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTerminals>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListTerminalsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListDriverTerminalsUrl = (params?: ListDriverTerminalsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/drivers/terminals?${stringifiedParams}` : `/api/drivers/terminals`
+}
+
+/**
+ * With valid lat and lon (else the driver's last stored position) the list is nearest first with distanceM and insideRadius; otherwise it is by name with distanceM null. waitingCount is the driver's own class line.
+ * @summary Open terminals for a trike driver, nearest first
+ */
+export const listDriverTerminals = async (params?: ListDriverTerminalsParams, options?: RequestInit): Promise<DriverTerminal[]> => {
+
+  return customFetch<DriverTerminal[]>(getListDriverTerminalsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListDriverTerminalsQueryKey = (params?: ListDriverTerminalsParams,) => {
+    return [
+    `/api/drivers/terminals`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListDriverTerminalsQueryOptions = <TData = Awaited<ReturnType<typeof listDriverTerminals>>, TError = ErrorType<UnauthorizedResponse | ErrorResponse | WrongServiceAppResponse>>(params?: ListDriverTerminalsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listDriverTerminals>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListDriverTerminalsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listDriverTerminals>>> = ({ signal }) => listDriverTerminals(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listDriverTerminals>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListDriverTerminalsQueryResult = NonNullable<Awaited<ReturnType<typeof listDriverTerminals>>>
+export type ListDriverTerminalsQueryError = ErrorType<UnauthorizedResponse | ErrorResponse | WrongServiceAppResponse>
+
+
+/**
+ * @summary Open terminals for a trike driver, nearest first
+ */
+
+export function useListDriverTerminals<TData = Awaited<ReturnType<typeof listDriverTerminals>>, TError = ErrorType<UnauthorizedResponse | ErrorResponse | WrongServiceAppResponse>>(
+ params?: ListDriverTerminalsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listDriverTerminals>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListDriverTerminalsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetMyTerminalQueueUrl = () => {
+
+
+
+
+  return `/api/drivers/me/queue`
+}
+
+/**
+ * @summary The signed-in trike driver's terminal queue place, or null when not queued
+ */
+export const getMyTerminalQueue = async ( options?: RequestInit): Promise<DriverQueueResponse> => {
+
+  return customFetch<DriverQueueResponse>(getGetMyTerminalQueueUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyTerminalQueueQueryKey = () => {
+    return [
+    `/api/drivers/me/queue`
+    ] as const;
+    }
+
+
+export const getGetMyTerminalQueueQueryOptions = <TData = Awaited<ReturnType<typeof getMyTerminalQueue>>, TError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyTerminalQueue>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyTerminalQueueQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyTerminalQueue>>> = ({ signal }) => getMyTerminalQueue({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyTerminalQueue>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMyTerminalQueueQueryResult = NonNullable<Awaited<ReturnType<typeof getMyTerminalQueue>>>
+export type GetMyTerminalQueueQueryError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>
+
+
+/**
+ * @summary The signed-in trike driver's terminal queue place, or null when not queued
+ */
+
+export function useGetMyTerminalQueue<TData = Awaited<ReturnType<typeof getMyTerminalQueue>>, TError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyTerminalQueue>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMyTerminalQueueQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getJoinTerminalQueueUrl = (id: number,) => {
+
+
+
+
+  return `/api/terminals/${id}/queue/join`
+}
+
+/**
+ * The driver must be an online, eligible trike driver with no active trip and not already queued, and their stored location must be under 2 minutes old and inside the terminal radius.
+ * @summary Join the queue (the driver's class line) at a terminal
+ */
+export const joinTerminalQueue = async (id: number, options?: RequestInit): Promise<DriverQueueResponse> => {
+
+  return customFetch<DriverQueueResponse>(getJoinTerminalQueueUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getJoinTerminalQueueMutationOptions = <TError = ErrorType<ErrorResponse | UnauthorizedResponse | WrongServiceAppResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof joinTerminalQueue>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof joinTerminalQueue>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['joinTerminalQueue'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof joinTerminalQueue>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  joinTerminalQueue(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type JoinTerminalQueueMutationResult = NonNullable<Awaited<ReturnType<typeof joinTerminalQueue>>>
+
+    export type JoinTerminalQueueMutationError = ErrorType<ErrorResponse | UnauthorizedResponse | WrongServiceAppResponse | NotFoundResponse>
+
+    /**
+ * @summary Join the queue (the driver's class line) at a terminal
+ */
+export const useJoinTerminalQueue = <TError = ErrorType<ErrorResponse | UnauthorizedResponse | WrongServiceAppResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof joinTerminalQueue>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof joinTerminalQueue>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getJoinTerminalQueueMutationOptions(options));
+    }
+
+export const getLeaveTerminalQueueUrl = () => {
+
+
+
+
+  return `/api/terminals/queue/leave`
+}
+
+/**
+ * Idempotent. `left` is false when the driver was not queued.
+ * @summary Leave the terminal queue
+ */
+export const leaveTerminalQueue = async ( options?: RequestInit): Promise<LeaveTerminalQueueResponse> => {
+
+  return customFetch<LeaveTerminalQueueResponse>(getLeaveTerminalQueueUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getLeaveTerminalQueueMutationOptions = <TError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof leaveTerminalQueue>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof leaveTerminalQueue>>, TError,void, TContext> => {
+
+const mutationKey = ['leaveTerminalQueue'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof leaveTerminalQueue>>, void> = () => {
+
+
+          return  leaveTerminalQueue(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type LeaveTerminalQueueMutationResult = NonNullable<Awaited<ReturnType<typeof leaveTerminalQueue>>>
+
+    export type LeaveTerminalQueueMutationError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>
+
+    /**
+ * @summary Leave the terminal queue
+ */
+export const useLeaveTerminalQueue = <TError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof leaveTerminalQueue>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof leaveTerminalQueue>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getLeaveTerminalQueueMutationOptions(options));
+    }
+
+export const getGetMyNavigationRouteUrl = (params: GetMyNavigationRouteParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/drivers/me/navigation/route?${stringifiedParams}` : `/api/drivers/me/navigation/route`
+}
+
+/**
+ * For the trip's own driver only. The destination comes from the trip, never from the client: the pickup while `accepted` (leg `to_pickup`), the drop-off while `in_progress` (leg `to_dropoff`). The route starts at `fromLat`/`fromLon` when sent; otherwise at the driver's last stored position if it is under 2 minutes old. Routed by the self-hosted OSRM; each step carries an English `instruction`. When OSRM is not configured, fails or takes over 5 s the answer is 503 `NAV_UNAVAILABLE` and the app offers Google Maps instead. Limited to 30 requests a minute per driver. `Cache-Control: no-store`.
+ * @summary Turn-by-turn route for the current leg of the driver's own trip (Part 25)
+ */
+export const getMyNavigationRoute = async (params: GetMyNavigationRouteParams, options?: RequestInit): Promise<NavigationRoute> => {
+
+  return customFetch<NavigationRoute>(getGetMyNavigationRouteUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyNavigationRouteQueryKey = (params?: GetMyNavigationRouteParams,) => {
+    return [
+    `/api/drivers/me/navigation/route`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetMyNavigationRouteQueryOptions = <TData = Awaited<ReturnType<typeof getMyNavigationRoute>>, TError = ErrorType<ErrorResponse | UnauthorizedResponse | WrongServiceAppResponse | NavigationConflictResponse | NavigationRateLimitedResponse | NavigationUnavailableResponse>>(params: GetMyNavigationRouteParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyNavigationRoute>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyNavigationRouteQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyNavigationRoute>>> = ({ signal }) => getMyNavigationRoute(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyNavigationRoute>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMyNavigationRouteQueryResult = NonNullable<Awaited<ReturnType<typeof getMyNavigationRoute>>>
+export type GetMyNavigationRouteQueryError = ErrorType<ErrorResponse | UnauthorizedResponse | WrongServiceAppResponse | NavigationConflictResponse | NavigationRateLimitedResponse | NavigationUnavailableResponse>
+
+
+/**
+ * @summary Turn-by-turn route for the current leg of the driver's own trip (Part 25)
+ */
+
+export function useGetMyNavigationRoute<TData = Awaited<ReturnType<typeof getMyNavigationRoute>>, TError = ErrorType<ErrorResponse | UnauthorizedResponse | WrongServiceAppResponse | NavigationConflictResponse | NavigationRateLimitedResponse | NavigationUnavailableResponse>>(
+ params: GetMyNavigationRouteParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyNavigationRoute>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMyNavigationRouteQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getStartWalkUpTripUrl = () => {
+
+
+
+
+  return `/api/drivers/walk-up-trips`
+}
+
+/**
+ * A passenger without the app boards the trike. The driver must be on shift with no accepted ride and no open walk-up. A ride offer still waiting is released to the next driver; an open queue entry closes with `walk_up`. The driver is out of dispatch until the walk-up ends. Idempotent on `clientRequestId`: a retry returns the stored walk-up with 200. A shift held for the pre-shift check (Part 15: today's latest check not passed) gets 409 `SHIFT_CHECK_REQUIRED`.
+ * @summary Start a walk-up trip (trike drivers)
+ */
+export const startWalkUpTrip = async (startWalkUpTripBody: StartWalkUpTripBody, options?: RequestInit): Promise<WalkUpTripResponse> => {
+
+  return customFetch<WalkUpTripResponse>(getStartWalkUpTripUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(startWalkUpTripBody)
+  }
+);}
+
+
+
+
+export const getStartWalkUpTripMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startWalkUpTrip>>, TError,{data: BodyType<StartWalkUpTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof startWalkUpTrip>>, TError,{data: BodyType<StartWalkUpTripBody>}, TContext> => {
+
+const mutationKey = ['startWalkUpTrip'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startWalkUpTrip>>, {data: BodyType<StartWalkUpTripBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  startWalkUpTrip(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartWalkUpTripMutationResult = NonNullable<Awaited<ReturnType<typeof startWalkUpTrip>>>
+    export type StartWalkUpTripMutationBody = BodyType<StartWalkUpTripBody>
+    export type StartWalkUpTripMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | ConflictResponse>
+
+    /**
+ * @summary Start a walk-up trip (trike drivers)
+ */
+export const useStartWalkUpTrip = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startWalkUpTrip>>, TError,{data: BodyType<StartWalkUpTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof startWalkUpTrip>>,
+        TError,
+        {data: BodyType<StartWalkUpTripBody>},
+        TContext
+      > => {
+      return useMutation(getStartWalkUpTripMutationOptions(options));
+    }
+
+export const getGetCurrentWalkUpTripUrl = () => {
+
+
+
+
+  return `/api/drivers/walk-up-trips/current`
+}
+
+/**
+ * @summary The driver's walk-up trip in progress, or null
+ */
+export const getCurrentWalkUpTrip = async ( options?: RequestInit): Promise<CurrentWalkUpTripResponse> => {
+
+  return customFetch<CurrentWalkUpTripResponse>(getGetCurrentWalkUpTripUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetCurrentWalkUpTripQueryKey = () => {
+    return [
+    `/api/drivers/walk-up-trips/current`
+    ] as const;
+    }
+
+
+export const getGetCurrentWalkUpTripQueryOptions = <TData = Awaited<ReturnType<typeof getCurrentWalkUpTrip>>, TError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCurrentWalkUpTrip>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCurrentWalkUpTripQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCurrentWalkUpTrip>>> = ({ signal }) => getCurrentWalkUpTrip({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCurrentWalkUpTrip>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetCurrentWalkUpTripQueryResult = NonNullable<Awaited<ReturnType<typeof getCurrentWalkUpTrip>>>
+export type GetCurrentWalkUpTripQueryError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>
+
+
+/**
+ * @summary The driver's walk-up trip in progress, or null
+ */
+
+export function useGetCurrentWalkUpTrip<TData = Awaited<ReturnType<typeof getCurrentWalkUpTrip>>, TError = ErrorType<UnauthorizedResponse | WrongServiceAppResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCurrentWalkUpTrip>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetCurrentWalkUpTripQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCompleteWalkUpTripUrl = (id: number,) => {
+
+
+
+
+  return `/api/drivers/walk-up-trips/${id}/complete`
+}
+
+/**
+ * Records the end and the fare, measures the GPS distance from the driver's location points during the trip, and returns the driver to dispatch. A repeat call returns the stored walk-up with 200.
+ * @summary Finish a walk-up trip with the cash fare collected
+ */
+export const completeWalkUpTrip = async (id: number,
+    completeWalkUpTripBody: CompleteWalkUpTripBody, options?: RequestInit): Promise<WalkUpTripResponse> => {
+
+  return customFetch<WalkUpTripResponse>(getCompleteWalkUpTripUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(completeWalkUpTripBody)
+  }
+);}
+
+
+
+
+export const getCompleteWalkUpTripMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeWalkUpTrip>>, TError,{id: number;data: BodyType<CompleteWalkUpTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof completeWalkUpTrip>>, TError,{id: number;data: BodyType<CompleteWalkUpTripBody>}, TContext> => {
+
+const mutationKey = ['completeWalkUpTrip'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof completeWalkUpTrip>>, {id: number;data: BodyType<CompleteWalkUpTripBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  completeWalkUpTrip(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CompleteWalkUpTripMutationResult = NonNullable<Awaited<ReturnType<typeof completeWalkUpTrip>>>
+    export type CompleteWalkUpTripMutationBody = BodyType<CompleteWalkUpTripBody>
+    export type CompleteWalkUpTripMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | NotFoundResponse | ConflictResponse>
+
+    /**
+ * @summary Finish a walk-up trip with the cash fare collected
+ */
+export const useCompleteWalkUpTrip = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeWalkUpTrip>>, TError,{id: number;data: BodyType<CompleteWalkUpTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof completeWalkUpTrip>>,
+        TError,
+        {id: number;data: BodyType<CompleteWalkUpTripBody>},
+        TContext
+      > => {
+      return useMutation(getCompleteWalkUpTripMutationOptions(options));
+    }
+
+export const getCancelWalkUpTripUrl = (id: number,) => {
+
+
+
+
+  return `/api/drivers/walk-up-trips/${id}/cancel`
+}
+
+/**
+ * Returns the driver to dispatch. A repeat call returns the stored walk-up with 200.
+ * @summary Cancel a walk-up trip
+ */
+export const cancelWalkUpTrip = async (id: number, options?: RequestInit): Promise<WalkUpTripResponse> => {
+
+  return customFetch<WalkUpTripResponse>(getCancelWalkUpTripUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getCancelWalkUpTripMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelWalkUpTrip>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelWalkUpTrip>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['cancelWalkUpTrip'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelWalkUpTrip>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  cancelWalkUpTrip(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelWalkUpTripMutationResult = NonNullable<Awaited<ReturnType<typeof cancelWalkUpTrip>>>
+
+    export type CancelWalkUpTripMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | NotFoundResponse | ConflictResponse>
+
+    /**
+ * @summary Cancel a walk-up trip
+ */
+export const useCancelWalkUpTrip = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WrongServiceAppResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelWalkUpTrip>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof cancelWalkUpTrip>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getCancelWalkUpTripMutationOptions(options));
+    }
+
+export const getForceCloseWalkUpTripUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/walk-up-trips/${id}/force-close`
+}
+
+/**
+ * Audited as `walk_up.force_closed`. A completed outcome needs the fare.
+ * @summary Force-close a stuck walk-up trip (admin only)
+ */
+export const forceCloseWalkUpTrip = async (id: number,
+    forceCloseWalkUpTripBody: ForceCloseWalkUpTripBody, options?: RequestInit): Promise<WalkUpTripResponse> => {
+
+  return customFetch<WalkUpTripResponse>(getForceCloseWalkUpTripUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(forceCloseWalkUpTripBody)
+  }
+);}
+
+
+
+
+export const getForceCloseWalkUpTripMutationOptions = <TError = ErrorType<BadRequestResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof forceCloseWalkUpTrip>>, TError,{id: number;data: BodyType<ForceCloseWalkUpTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof forceCloseWalkUpTrip>>, TError,{id: number;data: BodyType<ForceCloseWalkUpTripBody>}, TContext> => {
+
+const mutationKey = ['forceCloseWalkUpTrip'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof forceCloseWalkUpTrip>>, {id: number;data: BodyType<ForceCloseWalkUpTripBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  forceCloseWalkUpTrip(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ForceCloseWalkUpTripMutationResult = NonNullable<Awaited<ReturnType<typeof forceCloseWalkUpTrip>>>
+    export type ForceCloseWalkUpTripMutationBody = BodyType<ForceCloseWalkUpTripBody>
+    export type ForceCloseWalkUpTripMutationError = ErrorType<BadRequestResponse | NotFoundResponse | ConflictResponse>
+
+    /**
+ * @summary Force-close a stuck walk-up trip (admin only)
+ */
+export const useForceCloseWalkUpTrip = <TError = ErrorType<BadRequestResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof forceCloseWalkUpTrip>>, TError,{id: number;data: BodyType<ForceCloseWalkUpTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof forceCloseWalkUpTrip>>,
+        TError,
+        {id: number;data: BodyType<ForceCloseWalkUpTripBody>},
+        TContext
+      > => {
+      return useMutation(getForceCloseWalkUpTripMutationOptions(options));
+    }
+
+export const getForceCloseTripUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/trips/${id}/force-close`
+}
+
+/**
+ * Ends a trip in any live status (requested through in_progress) as completed or cancelled, for example when the driver's phone died mid-trip. Audited as `trip.force_closed`. Repeating the same outcome returns the stored trip.
+ * @summary Force-close a stuck trip (admin only)
+ */
+export const forceCloseTrip = async (id: number,
+    forceCloseTripBody: ForceCloseTripBody, options?: RequestInit): Promise<TripResponse> => {
+
+  return customFetch<TripResponse>(getForceCloseTripUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(forceCloseTripBody)
+  }
+);}
+
+
+
+
+export const getForceCloseTripMutationOptions = <TError = ErrorType<BadRequestResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof forceCloseTrip>>, TError,{id: number;data: BodyType<ForceCloseTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof forceCloseTrip>>, TError,{id: number;data: BodyType<ForceCloseTripBody>}, TContext> => {
+
+const mutationKey = ['forceCloseTrip'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof forceCloseTrip>>, {id: number;data: BodyType<ForceCloseTripBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  forceCloseTrip(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ForceCloseTripMutationResult = NonNullable<Awaited<ReturnType<typeof forceCloseTrip>>>
+    export type ForceCloseTripMutationBody = BodyType<ForceCloseTripBody>
+    export type ForceCloseTripMutationError = ErrorType<BadRequestResponse | NotFoundResponse | ConflictResponse>
+
+    /**
+ * @summary Force-close a stuck trip (admin only)
+ */
+export const useForceCloseTrip = <TError = ErrorType<BadRequestResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof forceCloseTrip>>, TError,{id: number;data: BodyType<ForceCloseTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof forceCloseTrip>>,
+        TError,
+        {id: number;data: BodyType<ForceCloseTripBody>},
+        TContext
+      > => {
+      return useMutation(getForceCloseTripMutationOptions(options));
+    }
+
+export const getListStuckTripsUrl = () => {
+
+
+
+
+  return `/api/admin/trips/stuck`
+}
+
+/**
+ * @summary Trips and walk-ups active for more than 3 hours (admin only)
+ */
+export const listStuckTrips = async ( options?: RequestInit): Promise<StuckWorkResponse> => {
+
+  return customFetch<StuckWorkResponse>(getListStuckTripsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListStuckTripsQueryKey = () => {
+    return [
+    `/api/admin/trips/stuck`
+    ] as const;
+    }
+
+
+export const getListStuckTripsQueryOptions = <TData = Awaited<ReturnType<typeof listStuckTrips>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listStuckTrips>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListStuckTripsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listStuckTrips>>> = ({ signal }) => listStuckTrips({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listStuckTrips>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListStuckTripsQueryResult = NonNullable<Awaited<ReturnType<typeof listStuckTrips>>>
+export type ListStuckTripsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary Trips and walk-ups active for more than 3 hours (admin only)
+ */
+
+export function useListStuckTrips<TData = Awaited<ReturnType<typeof listStuckTrips>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listStuckTrips>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListStuckTripsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getListDriverApplicationsUrl = () => {
 
 
@@ -2008,7 +5644,8 @@ export const getListDriverApplicationsUrl = () => {
 }
 
 /**
- * @summary List driver applications and review counts (admin only)
+ * A municipal admin gets only drivers of their own municipality, and the counts cover only them.
+ * @summary List driver applications and review counts (admin or municipal admin)
  */
 export const listDriverApplications = async ( options?: RequestInit): Promise<DriverApplicationsResponse> => {
 
@@ -2055,7 +5692,7 @@ export type ListDriverApplicationsQueryError = ErrorType<UnauthorizedResponse | 
 
 
 /**
- * @summary List driver applications and review counts (admin only)
+ * @summary List driver applications and review counts (admin or municipal admin)
  */
 
 export function useListDriverApplications<TData = Awaited<ReturnType<typeof listDriverApplications>>, TError = ErrorType<UnauthorizedResponse | void>>(
@@ -2447,6 +6084,361 @@ export const useUpdateFarePolicy = <TError = ErrorType<unknown>,
       return useMutation(getUpdateFarePolicyMutationOptions(options));
     }
 
+export const getListEnvironmentalFactorSetsUrl = () => {
+
+
+
+
+  return `/api/admin/environment/factors`
+}
+
+/**
+ * @summary Environmental factor sets, newest effective date first (admin only)
+ */
+export const listEnvironmentalFactorSets = async ( options?: RequestInit): Promise<EnvironmentalFactorSetList> => {
+
+  return customFetch<EnvironmentalFactorSetList>(getListEnvironmentalFactorSetsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListEnvironmentalFactorSetsQueryKey = () => {
+    return [
+    `/api/admin/environment/factors`
+    ] as const;
+    }
+
+
+export const getListEnvironmentalFactorSetsQueryOptions = <TData = Awaited<ReturnType<typeof listEnvironmentalFactorSets>>, TError = ErrorType<UnauthorizedResponse | void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listEnvironmentalFactorSets>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListEnvironmentalFactorSetsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listEnvironmentalFactorSets>>> = ({ signal }) => listEnvironmentalFactorSets({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listEnvironmentalFactorSets>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListEnvironmentalFactorSetsQueryResult = NonNullable<Awaited<ReturnType<typeof listEnvironmentalFactorSets>>>
+export type ListEnvironmentalFactorSetsQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary Environmental factor sets, newest effective date first (admin only)
+ */
+
+export function useListEnvironmentalFactorSets<TData = Awaited<ReturnType<typeof listEnvironmentalFactorSets>>, TError = ErrorType<UnauthorizedResponse | void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listEnvironmentalFactorSets>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListEnvironmentalFactorSetsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateEnvironmentalFactorSetUrl = () => {
+
+
+
+
+  return `/api/admin/environment/factors`
+}
+
+/**
+ * Sets are never edited; a new one is added. `effectiveFrom` must be today
+ * (Asia/Manila) or later. An earlier date rewrites past periods and is
+ * accepted only with `correction: true`. Writes the audit action
+ * `environment_factors.created` with `{ factorSetId, effectiveFrom, correction }`.
+ * @summary Add a new environmental factor set (admin only)
+ */
+export const createEnvironmentalFactorSet = async (createEnvironmentalFactorSetBody: CreateEnvironmentalFactorSetBody, options?: RequestInit): Promise<EnvironmentalFactorSetResponse> => {
+
+  return customFetch<EnvironmentalFactorSetResponse>(getCreateEnvironmentalFactorSetUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(createEnvironmentalFactorSetBody)
+  }
+);}
+
+
+
+
+export const getCreateEnvironmentalFactorSetMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createEnvironmentalFactorSet>>, TError,{data: BodyType<CreateEnvironmentalFactorSetBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createEnvironmentalFactorSet>>, TError,{data: BodyType<CreateEnvironmentalFactorSetBody>}, TContext> => {
+
+const mutationKey = ['createEnvironmentalFactorSet'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createEnvironmentalFactorSet>>, {data: BodyType<CreateEnvironmentalFactorSetBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createEnvironmentalFactorSet(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateEnvironmentalFactorSetMutationResult = NonNullable<Awaited<ReturnType<typeof createEnvironmentalFactorSet>>>
+    export type CreateEnvironmentalFactorSetMutationBody = BodyType<CreateEnvironmentalFactorSetBody>
+    export type CreateEnvironmentalFactorSetMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | ConflictResponse>
+
+    /**
+ * @summary Add a new environmental factor set (admin only)
+ */
+export const useCreateEnvironmentalFactorSet = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createEnvironmentalFactorSet>>, TError,{data: BodyType<CreateEnvironmentalFactorSetBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createEnvironmentalFactorSet>>,
+        TError,
+        {data: BodyType<CreateEnvironmentalFactorSetBody>},
+        TContext
+      > => {
+      return useMutation(getCreateEnvironmentalFactorSetMutationOptions(options));
+    }
+
+export const getGetEnvironmentalImpactSummaryUrl = (params: GetEnvironmentalImpactSummaryParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/environment/summary?${stringifiedParams}` : `/api/admin/environment/summary`
+}
+
+/**
+ * Km driven by completed trike trips (measured `travelled_km`), completed
+ * e-jeep runs and completed walk-ups, per service class, converted with the
+ * factor set in effect on each Manila day. All figures are estimates. An
+ * output is null when a factor it needs is missing (listed in
+ * `missingFactors`); missing factors are never treated as 0. CO2 avoided
+ * can be negative.
+ * @summary Estimated environmental impact for a period (admin only)
+ */
+export const getEnvironmentalImpactSummary = async (params: GetEnvironmentalImpactSummaryParams, options?: RequestInit): Promise<EnvironmentalImpactSummary> => {
+
+  return customFetch<EnvironmentalImpactSummary>(getGetEnvironmentalImpactSummaryUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetEnvironmentalImpactSummaryQueryKey = (params?: GetEnvironmentalImpactSummaryParams,) => {
+    return [
+    `/api/admin/environment/summary`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetEnvironmentalImpactSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getEnvironmentalImpactSummary>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>>(params: GetEnvironmentalImpactSummaryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getEnvironmentalImpactSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetEnvironmentalImpactSummaryQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getEnvironmentalImpactSummary>>> = ({ signal }) => getEnvironmentalImpactSummary(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getEnvironmentalImpactSummary>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetEnvironmentalImpactSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getEnvironmentalImpactSummary>>>
+export type GetEnvironmentalImpactSummaryQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>
+
+
+/**
+ * @summary Estimated environmental impact for a period (admin only)
+ */
+
+export function useGetEnvironmentalImpactSummary<TData = Awaited<ReturnType<typeof getEnvironmentalImpactSummary>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void>>(
+ params: GetEnvironmentalImpactSummaryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getEnvironmentalImpactSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetEnvironmentalImpactSummaryQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getDownloadAdminReportUrl = (report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
+    params: DownloadAdminReportParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/reports/${report}?${stringifiedParams}` : `/api/admin/reports/${report}`
+}
+
+/**
+ * Part 9 reports. `trips` (Trips and ridership), `drivers` (Driver and
+ * vehicle performance), `ejeep-runs` (E-jeep runs and loops), `safety`
+ * (Incidents, feedback and tracker alerts) and `sustainability`
+ * (Sustainability, estimated). The file starts with a Summary sheet
+ * (period, "Generated <Manila time> by <admin>", notes and the KPIs),
+ * then one sheet per detail table. Each detail sheet holds at most
+ * 50,000 rows; the Summary always counts every row and says when a sheet
+ * was cut. Passengers appear only as the first 8 characters of their
+ * account id. Every download is written to the audit log
+ * (`report.downloaded`, metadata `{ report, from, to, format,
+ * municipality }`, municipality null for the province). Limited to 10
+ * downloads a minute per admin. `format=xlsx` is the full workbook;
+ * `format=pdf` is a printable A4 portrait summary (title, period, key
+ * figures and up to two top-10 tables, page numbers in the footer, no
+ * detail rows).
+ *
+ * Part 14: open to admins and superadmins (the whole province) and to a
+ * municipal admin, whose reports are filtered on the server to their own
+ * municipality; no parameter changes the scope. A municipal admin's
+ * report holds only the trips, walk-ups, runs, reservations, ratings,
+ * incidents and app feedback linked to drivers registered in their town,
+ * the tracker alerts of vehicles assigned to those drivers, and only
+ * their km in `sustainability`. It shows "Municipality: <name>" under the
+ * title, and the filename names the town:
+ * move-apayao-<report>_<town>_<from>_to_<to>.<format> (e.g. `santa-marcela`).
+ * @summary Download a report for a period as a file (provincial or municipal admin)
+ */
+export const downloadAdminReport = async (report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
+    params: DownloadAdminReportParams, options?: RequestInit): Promise<Blob> => {
+
+  return customFetch<Blob>(getDownloadAdminReportUrl(report,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getDownloadAdminReportQueryKey = (report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
+    params?: DownloadAdminReportParams,) => {
+    return [
+    `/api/admin/reports/${report}`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getDownloadAdminReportQueryOptions = <TData = Awaited<ReturnType<typeof downloadAdminReport>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
+    params: DownloadAdminReportParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof downloadAdminReport>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getDownloadAdminReportQueryKey(report,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof downloadAdminReport>>> = ({ signal }) => downloadAdminReport(report,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: report !== null && report !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof downloadAdminReport>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type DownloadAdminReportQueryResult = NonNullable<Awaited<ReturnType<typeof downloadAdminReport>>>
+export type DownloadAdminReportQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>
+
+
+/**
+ * @summary Download a report for a period as a file (provincial or municipal admin)
+ */
+
+export function useDownloadAdminReport<TData = Awaited<ReturnType<typeof downloadAdminReport>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(
+ report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
+    params: DownloadAdminReportParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof downloadAdminReport>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getDownloadAdminReportQueryOptions(report,params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getGetTripUrl = (id: number,) => {
 
 
@@ -2524,6 +6516,190 @@ export function useGetTrip<TData = Awaited<ReturnType<typeof getTrip>>, TError =
 
 
 
+export const getGetTripReceiptUrl = (id: number,
+    params?: GetTripReceiptParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/trips/${id}/receipt?${stringifiedParams}` : `/api/trips/${id}/receipt`
+}
+
+/**
+ * A trip receipt (ride record, not an official receipt) for the passenger
+ * who owns the trip (404 for anyone else, drivers and admins included),
+ * once the trip is completed (409 before). `format=json` (the default)
+ * returns the TripReceipt below. `format=pdf` returns the same receipt as
+ * an A6 PDF attachment named `move-receipt-<number>.pdf`; fetch it with
+ * the Authorization header (it is not a JSON response, so the generated
+ * hook is for JSON only). The PDF shows the passenger's name but no phone
+ * or email. PDFs are limited to 30 an hour per user (429, code
+ * `RECEIPT_RATE_LIMITED`, shared with the email endpoints) and each is
+ * audited as `receipt.generated`.
+ *
+ * Fares are paid in cash and the app does not record that the passenger
+ * paid, so the receipt says so in its footer. The fare lines are Base
+ * fare, Distance (peso rounding included), Extra passengers, Minimum fare
+ * top-up and Other (only when the trip's fare policy cannot explain the
+ * stored fare); lines that are zero are left out and the rest add up to
+ * `fare.total`. Pickup and drop-off are the address the passenger typed,
+ * else the terminal's name, else a point rounded to 2 decimals (trips of
+ * a deleted account have no address).
+ * @summary The passenger's receipt for a completed trip (Part 20)
+ */
+export const getTripReceipt = async (id: number,
+    params?: GetTripReceiptParams, options?: RequestInit): Promise<TripReceipt> => {
+
+  return customFetch<TripReceipt>(getGetTripReceiptUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetTripReceiptQueryKey = (id: number,
+    params?: GetTripReceiptParams,) => {
+    return [
+    `/api/trips/${id}/receipt`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetTripReceiptQueryOptions = <TData = Awaited<ReturnType<typeof getTripReceipt>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>>(id: number,
+    params?: GetTripReceiptParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTripReceipt>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTripReceiptQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTripReceipt>>> = ({ signal }) => getTripReceipt(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTripReceipt>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetTripReceiptQueryResult = NonNullable<Awaited<ReturnType<typeof getTripReceipt>>>
+export type GetTripReceiptQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>
+
+
+/**
+ * @summary The passenger's receipt for a completed trip (Part 20)
+ */
+
+export function useGetTripReceipt<TData = Awaited<ReturnType<typeof getTripReceipt>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>>(
+ id: number,
+    params?: GetTripReceiptParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTripReceipt>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetTripReceiptQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getEmailTripReceiptUrl = (id: number,) => {
+
+
+
+
+  return `/api/trips/${id}/receipt/email`
+}
+
+/**
+ * Sends the receipt PDF as an attachment to the signed-in account's own
+ * email address; the address is never taken from the request (there is no
+ * body). Owner only, completed only. 503 `{ error: "Email is not
+ * available right now." }` when the server has no mail configured.
+ * Shares the 30 an hour receipt limit; audited as `receipt.emailed`. The
+ * response carries the address masked, for the app's confirmation toast.
+ * @summary Email the receipt PDF to the account's own address (Part 20)
+ */
+export const emailTripReceipt = async (id: number, options?: RequestInit): Promise<ReceiptEmailResponse> => {
+
+  return customFetch<ReceiptEmailResponse>(getEmailTripReceiptUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getEmailTripReceiptMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof emailTripReceipt>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof emailTripReceipt>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['emailTripReceipt'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof emailTripReceipt>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  emailTripReceipt(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EmailTripReceiptMutationResult = NonNullable<Awaited<ReturnType<typeof emailTripReceipt>>>
+
+    export type EmailTripReceiptMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>
+
+    /**
+ * @summary Email the receipt PDF to the account's own address (Part 20)
+ */
+export const useEmailTripReceipt = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof emailTripReceipt>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof emailTripReceipt>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getEmailTripReceiptMutationOptions(options));
+    }
+
 export const getCreateTripTrackingTicketUrl = (id: number,) => {
 
 
@@ -2594,6 +6770,499 @@ export const useCreateTripTrackingTicket = <TError = ErrorType<NotFoundResponse>
       return useMutation(getCreateTripTrackingTicketMutationOptions(options));
     }
 
+export const getListTripMessagesUrl = (id: number,
+    params?: ListTripMessagesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/trips/${id}/messages?${stringifiedParams}` : `/api/trips/${id}/messages`
+}
+
+/**
+ * Part 26. Ascending by id. `after` returns messages newer than the id
+ * (the client polls this every 15 s while the chat is open), `before`
+ * pages back ("Load earlier"), neither returns the latest page. A
+ * driver sees only the messages of their own assignment; a driver the
+ * trip was rematched away from gets 403. Admins use
+ * `GET /admin/trips/{id}/chat`.
+ * @summary Read a trip's chat (passenger or the assigned driver)
+ */
+export const listTripMessages = async (id: number,
+    params?: ListTripMessagesParams, options?: RequestInit): Promise<TripChatMessagesResponse> => {
+
+  return customFetch<TripChatMessagesResponse>(getListTripMessagesUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListTripMessagesQueryKey = (id: number,
+    params?: ListTripMessagesParams,) => {
+    return [
+    `/api/trips/${id}/messages`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListTripMessagesQueryOptions = <TData = Awaited<ReturnType<typeof listTripMessages>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | TripChatError | NotFoundResponse>>(id: number,
+    params?: ListTripMessagesParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTripMessages>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListTripMessagesQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listTripMessages>>> = ({ signal }) => listTripMessages(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listTripMessages>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListTripMessagesQueryResult = NonNullable<Awaited<ReturnType<typeof listTripMessages>>>
+export type ListTripMessagesQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | TripChatError | NotFoundResponse>
+
+
+/**
+ * @summary Read a trip's chat (passenger or the assigned driver)
+ */
+
+export function useListTripMessages<TData = Awaited<ReturnType<typeof listTripMessages>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | TripChatError | NotFoundResponse>>(
+ id: number,
+    params?: ListTripMessagesParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTripMessages>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListTripMessagesQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSendTripMessageUrl = (id: number,) => {
+
+
+
+
+  return `/api/trips/${id}/messages`
+}
+
+/**
+ * Part 26. Allowed while the trip is accepted, arrived or in_progress,
+ * and for 30 minutes after completion; otherwise 409 `CHAT_CLOSED`.
+ * Idempotent by `clientMessageId`: a replay returns the original
+ * message with 200 (even once the chat closed). Text is normalized
+ * (NFC, control characters stripped, newline runs collapsed, trimmed)
+ * and must be 1–500 characters. A quick reply stores the rendered
+ * English text in `body`. `location` (the passenger's share_location)
+ * needs a position inside Apayao. Rate limits: 20 messages a minute
+ * per user per trip (`CHAT_RATE_LIMITED`, `retryAfter` seconds) and
+ * 300 per user per trip (`CHAT_TRIP_LIMIT`, `retryAfter: null`; each
+ * side has its own allowance).
+ * @summary Send a chat message
+ */
+export const sendTripMessage = async (id: number,
+    sendTripChatMessageBody: SendTripChatMessageBody, options?: RequestInit): Promise<TripChatMessageResponse> => {
+
+  return customFetch<TripChatMessageResponse>(getSendTripMessageUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(sendTripChatMessageBody)
+  }
+);}
+
+
+
+
+export const getSendTripMessageMutationOptions = <TError = ErrorType<TripChatError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendTripMessage>>, TError,{id: number;data: BodyType<SendTripChatMessageBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendTripMessage>>, TError,{id: number;data: BodyType<SendTripChatMessageBody>}, TContext> => {
+
+const mutationKey = ['sendTripMessage'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendTripMessage>>, {id: number;data: BodyType<SendTripChatMessageBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  sendTripMessage(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendTripMessageMutationResult = NonNullable<Awaited<ReturnType<typeof sendTripMessage>>>
+    export type SendTripMessageMutationBody = BodyType<SendTripChatMessageBody>
+    export type SendTripMessageMutationError = ErrorType<TripChatError | NotFoundResponse>
+
+    /**
+ * @summary Send a chat message
+ */
+export const useSendTripMessage = <TError = ErrorType<TripChatError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendTripMessage>>, TError,{id: number;data: BodyType<SendTripChatMessageBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof sendTripMessage>>,
+        TError,
+        {id: number;data: BodyType<SendTripChatMessageBody>},
+        TContext
+      > => {
+      return useMutation(getSendTripMessageMutationOptions(options));
+    }
+
+export const getMarkTripMessagesReadUrl = (id: number,) => {
+
+
+
+
+  return `/api/trips/${id}/messages/read`
+}
+
+/**
+ * Monotonic: the stored cursor is the greater of the current and the
+ * new value. An id past the newest message the caller can see is
+ * clamped to it. Allowed after the chat closed.
+ * @summary Move the caller's read cursor forward
+ */
+export const markTripMessagesRead = async (id: number,
+    markTripChatReadBody: MarkTripChatReadBody, options?: RequestInit): Promise<TripChatReadResponse> => {
+
+  return customFetch<TripChatReadResponse>(getMarkTripMessagesReadUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(markTripChatReadBody)
+  }
+);}
+
+
+
+
+export const getMarkTripMessagesReadMutationOptions = <TError = ErrorType<BadRequestResponse | TripChatError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof markTripMessagesRead>>, TError,{id: number;data: BodyType<MarkTripChatReadBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof markTripMessagesRead>>, TError,{id: number;data: BodyType<MarkTripChatReadBody>}, TContext> => {
+
+const mutationKey = ['markTripMessagesRead'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof markTripMessagesRead>>, {id: number;data: BodyType<MarkTripChatReadBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  markTripMessagesRead(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type MarkTripMessagesReadMutationResult = NonNullable<Awaited<ReturnType<typeof markTripMessagesRead>>>
+    export type MarkTripMessagesReadMutationBody = BodyType<MarkTripChatReadBody>
+    export type MarkTripMessagesReadMutationError = ErrorType<BadRequestResponse | TripChatError | NotFoundResponse>
+
+    /**
+ * @summary Move the caller's read cursor forward
+ */
+export const useMarkTripMessagesRead = <TError = ErrorType<BadRequestResponse | TripChatError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof markTripMessagesRead>>, TError,{id: number;data: BodyType<MarkTripChatReadBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof markTripMessagesRead>>,
+        TError,
+        {id: number;data: BodyType<MarkTripChatReadBody>},
+        TContext
+      > => {
+      return useMutation(getMarkTripMessagesReadMutationOptions(options));
+    }
+
+export const getReportTripMessageUrl = (id: number,
+    messageId: number,) => {
+
+
+
+
+  return `/api/trips/${id}/messages/${messageId}/report`
+}
+
+/**
+ * Creates a `chat_report` incident (severity medium) linked to the
+ * trip and the message. One per reporter per message: a repeat returns
+ * the existing report with 200. While the report is open the trip's
+ * chat is kept past the 90-day retention.
+ * @summary Report a received chat message
+ */
+export const reportTripMessage = async (id: number,
+    messageId: number, options?: RequestInit): Promise<TripChatReportResponse> => {
+
+  return customFetch<TripChatReportResponse>(getReportTripMessageUrl(id,messageId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getReportTripMessageMutationOptions = <TError = ErrorType<BadRequestResponse | TripChatError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reportTripMessage>>, TError,{id: number;messageId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof reportTripMessage>>, TError,{id: number;messageId: number}, TContext> => {
+
+const mutationKey = ['reportTripMessage'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reportTripMessage>>, {id: number;messageId: number}> = (props) => {
+          const {id,messageId} = props ?? {};
+
+          return  reportTripMessage(id,messageId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReportTripMessageMutationResult = NonNullable<Awaited<ReturnType<typeof reportTripMessage>>>
+
+    export type ReportTripMessageMutationError = ErrorType<BadRequestResponse | TripChatError | NotFoundResponse>
+
+    /**
+ * @summary Report a received chat message
+ */
+export const useReportTripMessage = <TError = ErrorType<BadRequestResponse | TripChatError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reportTripMessage>>, TError,{id: number;messageId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof reportTripMessage>>,
+        TError,
+        {id: number;messageId: number},
+        TContext
+      > => {
+      return useMutation(getReportTripMessageMutationOptions(options));
+    }
+
+export const getCreateTripChatTicketUrl = (id: number,) => {
+
+
+
+
+  return `/api/trips/${id}/chat/ticket`
+}
+
+/**
+ * For `GET /trips/{id}/chat/stream?ticket=<ticket>` (Server-Sent
+ * Events; EventSource can't send headers). The ticket is scoped to this
+ * trip and to chat: a tracking ticket can't open the chat. The stream
+ * subscribes first, then replays messages past `Last-Event-ID` (or
+ * `?after=<id>`); each `message` event's `id:` is the message id.
+ * On first open pass `?after=<newest id from GET /messages>`; without
+ * a cursor the stream starts after the newest message that existed
+ * when it opened.
+ * Events: `message` (a TripChatMessage), `read` ({ lastReadId }, the
+ * other side's cursor), `closed` ({ reason, closesAt }; reason is a
+ * TripChatClosedReason or `reassigned`; the chat became read-only and
+ * the stream ends), `ping` (every 25 s). After `closed` the client must
+ * call `EventSource.close()` (the server also sends a 24 h `retry`).
+ * A chat already closed when the stream opens answers 204, which stops
+ * EventSource. While a stream is open its user gets no chat pushes for
+ * the trip.
+ * @summary Create a short-lived ticket for the trip chat stream
+ */
+export const createTripChatTicket = async (id: number, options?: RequestInit): Promise<TrackingTicketResponse> => {
+
+  return customFetch<TrackingTicketResponse>(getCreateTripChatTicketUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getCreateTripChatTicketMutationOptions = <TError = ErrorType<TripChatError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTripChatTicket>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createTripChatTicket>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['createTripChatTicket'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createTripChatTicket>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  createTripChatTicket(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateTripChatTicketMutationResult = NonNullable<Awaited<ReturnType<typeof createTripChatTicket>>>
+
+    export type CreateTripChatTicketMutationError = ErrorType<TripChatError | NotFoundResponse>
+
+    /**
+ * @summary Create a short-lived ticket for the trip chat stream
+ */
+export const useCreateTripChatTicket = <TError = ErrorType<TripChatError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTripChatTicket>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createTripChatTicket>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getCreateTripChatTicketMutationOptions(options));
+    }
+
+export const getGetAdminTripChatUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/trips/${id}/chat`
+}
+
+/**
+ * Every call writes an audit row `trip_chat.viewed` with the trip id
+ * (that a view happened, not the content). There is no way to send
+ * from here.
+ * @summary Read-only chat transcript for admins (audited)
+ */
+export const getAdminTripChat = async (id: number, options?: RequestInit): Promise<AdminTripChatTranscript> => {
+
+  return customFetch<AdminTripChatTranscript>(getGetAdminTripChatUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminTripChatQueryKey = (id: number,) => {
+    return [
+    `/api/admin/trips/${id}/chat`
+    ] as const;
+    }
+
+
+export const getGetAdminTripChatQueryOptions = <TData = Awaited<ReturnType<typeof getAdminTripChat>>, TError = ErrorType<void | NotFoundResponse>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminTripChat>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminTripChatQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminTripChat>>> = ({ signal }) => getAdminTripChat(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminTripChat>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAdminTripChatQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminTripChat>>>
+export type GetAdminTripChatQueryError = ErrorType<void | NotFoundResponse>
+
+
+/**
+ * @summary Read-only chat transcript for admins (audited)
+ */
+
+export function useGetAdminTripChat<TData = Awaited<ReturnType<typeof getAdminTripChat>>, TError = ErrorType<void | NotFoundResponse>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminTripChat>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAdminTripChatQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getAcceptTripUrl = (id: number,) => {
 
 
@@ -2603,6 +7272,7 @@ export const getAcceptTripUrl = (id: number,) => {
 }
 
 /**
+ * The driver must be on shift. A shift held for the pre-shift check (Part 15: today's latest check not passed) gets 409 `SHIFT_CHECK_REQUIRED` and the offer is left to expire.
  * @summary Driver accepts a trip
  */
 export const acceptTrip = async (id: number, options?: RequestInit): Promise<TripResponse> => {
@@ -2619,7 +7289,7 @@ export const acceptTrip = async (id: number, options?: RequestInit): Promise<Tri
 
 
 
-export const getAcceptTripMutationOptions = <TError = ErrorType<unknown>,
+export const getAcceptTripMutationOptions = <TError = ErrorType<ShiftCheckRequiredResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acceptTrip>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof acceptTrip>>, TError,{id: number}, TContext> => {
 
@@ -2648,12 +7318,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type AcceptTripMutationResult = NonNullable<Awaited<ReturnType<typeof acceptTrip>>>
 
-    export type AcceptTripMutationError = ErrorType<unknown>
+    export type AcceptTripMutationError = ErrorType<ShiftCheckRequiredResponse>
 
     /**
  * @summary Driver accepts a trip
  */
-export const useAcceptTrip = <TError = ErrorType<unknown>,
+export const useAcceptTrip = <TError = ErrorType<ShiftCheckRequiredResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acceptTrip>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof acceptTrip>>,
@@ -2955,12 +7625,21 @@ export const getCancelTripUrl = (id: number,) => {
 }
 
 /**
+ * Actor-aware (Part 23). Passengers cancel from requested, matched,
+ * accepted or arrived with a `PassengerCancelReason` valid for the
+ * stage; drivers from accepted or arrived with a `DriverCancelReason`
+ * (`passenger_no_show` only after 5 minutes arrived, within 150 m of
+ * the pickup with a fresh position); admins from any live status with
+ * an `AdminCancelReason` and details. `other` (and every admin reason)
+ * needs details of 5–300 characters. A same-actor replay returns 200
+ * with `idempotentReplay`. Requests without `clientRequestId` (builds
+ * from before Part 23) may still send the old single reason list.
  * @summary Cancel a trip
  */
 export const cancelTrip = async (id: number,
-    cancelTripBody: CancelTripBody, options?: RequestInit): Promise<TripResponse> => {
+    cancelTripBody: CancelTripBody, options?: RequestInit): Promise<CancelTripResponse> => {
 
-  return customFetch<TripResponse>(getCancelTripUrl(id),
+  return customFetch<CancelTripResponse>(getCancelTripUrl(id),
   {
     ...options,
     method: 'POST',
@@ -2972,7 +7651,7 @@ export const cancelTrip = async (id: number,
 
 
 
-export const getCancelTripMutationOptions = <TError = ErrorType<unknown>,
+export const getCancelTripMutationOptions = <TError = ErrorType<CancelTripError | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelTrip>>, TError,{id: number;data: BodyType<CancelTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof cancelTrip>>, TError,{id: number;data: BodyType<CancelTripBody>}, TContext> => {
 
@@ -3001,12 +7680,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CancelTripMutationResult = NonNullable<Awaited<ReturnType<typeof cancelTrip>>>
     export type CancelTripMutationBody = BodyType<CancelTripBody>
-    export type CancelTripMutationError = ErrorType<unknown>
+    export type CancelTripMutationError = ErrorType<CancelTripError | void>
 
     /**
  * @summary Cancel a trip
  */
-export const useCancelTrip = <TError = ErrorType<unknown>,
+export const useCancelTrip = <TError = ErrorType<CancelTripError | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelTrip>>, TError,{id: number;data: BodyType<CancelTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof cancelTrip>>,
@@ -3016,6 +7695,1256 @@ export const useCancelTrip = <TError = ErrorType<unknown>,
       > => {
       return useMutation(getCancelTripMutationOptions(options));
     }
+
+export const getCreateTripShareLinkUrl = (id: number,) => {
+
+
+
+
+  return `/api/trips/${id}/share`
+}
+
+/**
+ * Part 21. Only the trip's passenger, and only while the trip is
+ * `accepted`, `arrived` or `in_progress` (otherwise 409
+ * `TRIP_NOT_SHAREABLE`). Each call returns a fresh link and revokes
+ * the previous one, so one link is live per trip. The link is
+ * `<PUBLIC_SITE_ORIGIN>/t/<token>` (43-character base64url token) and
+ * stops working 30 minutes after the trip is completed or cancelled,
+ * or at `expiresAt` (6 hours after creation), whichever is first.
+ * The raw token is returned only here; it can't be fetched again.
+ * Rate limited to 10 an hour per passenger (429 `SHARE_RATE_LIMITED`).
+ * 503 `SHARE_UNAVAILABLE` when the server has no PUBLIC_SITE_ORIGIN.
+ * @summary Create a live share link for the passenger's trike trip
+ */
+export const createTripShareLink = async (id: number, options?: RequestInit): Promise<TripShareLink> => {
+
+  return customFetch<TripShareLink>(getCreateTripShareLinkUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getCreateTripShareLinkMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | TripShareError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTripShareLink>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createTripShareLink>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['createTripShareLink'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createTripShareLink>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  createTripShareLink(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateTripShareLinkMutationResult = NonNullable<Awaited<ReturnType<typeof createTripShareLink>>>
+
+    export type CreateTripShareLinkMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | TripShareError | NotFoundResponse>
+
+    /**
+ * @summary Create a live share link for the passenger's trike trip
+ */
+export const useCreateTripShareLink = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | TripShareError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTripShareLink>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createTripShareLink>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getCreateTripShareLinkMutationOptions(options));
+    }
+
+export const getGetTripShareStatusUrl = (id: number,) => {
+
+
+
+
+  return `/api/trips/${id}/share`
+}
+
+/**
+ * @summary Whether a share link is live for the passenger's trip
+ */
+export const getTripShareStatus = async (id: number, options?: RequestInit): Promise<TripShareStatus> => {
+
+  return customFetch<TripShareStatus>(getGetTripShareStatusUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetTripShareStatusQueryKey = (id: number,) => {
+    return [
+    `/api/trips/${id}/share`
+    ] as const;
+    }
+
+
+export const getGetTripShareStatusQueryOptions = <TData = Awaited<ReturnType<typeof getTripShareStatus>>, TError = ErrorType<TripShareError | NotFoundResponse>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTripShareStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTripShareStatusQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTripShareStatus>>> = ({ signal }) => getTripShareStatus(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTripShareStatus>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetTripShareStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getTripShareStatus>>>
+export type GetTripShareStatusQueryError = ErrorType<TripShareError | NotFoundResponse>
+
+
+/**
+ * @summary Whether a share link is live for the passenger's trip
+ */
+
+export function useGetTripShareStatus<TData = Awaited<ReturnType<typeof getTripShareStatus>>, TError = ErrorType<TripShareError | NotFoundResponse>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTripShareStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetTripShareStatusQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getRevokeTripShareLinkUrl = (id: number,) => {
+
+
+
+
+  return `/api/trips/${id}/share`
+}
+
+/**
+ * Idempotent. Always answers `{ active: false, expiresAt: null }`.
+ * @summary Stop sharing (revoke the live link)
+ */
+export const revokeTripShareLink = async (id: number, options?: RequestInit): Promise<TripShareStatus> => {
+
+  return customFetch<TripShareStatus>(getRevokeTripShareLinkUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+export const getRevokeTripShareLinkMutationOptions = <TError = ErrorType<TripShareError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeTripShareLink>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof revokeTripShareLink>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['revokeTripShareLink'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof revokeTripShareLink>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  revokeTripShareLink(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RevokeTripShareLinkMutationResult = NonNullable<Awaited<ReturnType<typeof revokeTripShareLink>>>
+
+    export type RevokeTripShareLinkMutationError = ErrorType<TripShareError | NotFoundResponse>
+
+    /**
+ * @summary Stop sharing (revoke the live link)
+ */
+export const useRevokeTripShareLink = <TError = ErrorType<TripShareError | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeTripShareLink>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof revokeTripShareLink>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getRevokeTripShareLinkMutationOptions(options));
+    }
+
+export const getGetPublicTripShareUrl = (token: string,) => {
+
+
+
+
+  return `/api/public/trip-share/${token}`
+}
+
+/**
+ * Part 21. For the website's `/t/<token>` page. CORS allows only
+ * PUBLIC_SITE_ORIGIN (no credentials); responses are `no-store`.
+ * A malformed, unknown, revoked or expired token all answer the same
+ * 404 `{ "error": "This trip link has ended." }`. Rate limited per IP
+ * and token (120 a minute) and per IP (300 a minute). Poll every
+ * 10 s and stop when `ended` is true. `vehicle` is present only while
+ * the status is `on_the_way`, `arrived` or `on_trip`; `driver` only
+ * once a driver accepted. No phone, email, id, fare, rating or photo
+ * is ever returned. There is no ETA: trike trips don't compute one.
+ * @summary Public live view of a shared trip (no auth)
+ */
+export const getPublicTripShare = async (token: string, options?: RequestInit): Promise<PublicTripShare> => {
+
+  return customFetch<PublicTripShare>(getGetPublicTripShareUrl(token),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPublicTripShareQueryKey = (token: string,) => {
+    return [
+    `/api/public/trip-share/${token}`
+    ] as const;
+    }
+
+
+export const getGetPublicTripShareQueryOptions = <TData = Awaited<ReturnType<typeof getPublicTripShare>>, TError = ErrorType<ErrorResponse>>(token: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPublicTripShare>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPublicTripShareQueryKey(token);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPublicTripShare>>> = ({ signal }) => getPublicTripShare(token, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: token !== null && token !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPublicTripShare>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPublicTripShareQueryResult = NonNullable<Awaited<ReturnType<typeof getPublicTripShare>>>
+export type GetPublicTripShareQueryError = ErrorType<ErrorResponse>
+
+
+/**
+ * @summary Public live view of a shared trip (no auth)
+ */
+
+export function useGetPublicTripShare<TData = Awaited<ReturnType<typeof getPublicTripShare>>, TError = ErrorType<ErrorResponse>>(
+ token: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPublicTripShare>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPublicTripShareQueryOptions(token,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetMyWellnessUrl = () => {
+
+
+
+
+  return `/api/drivers/me/wellness`
+}
+
+/**
+ * Part 13. Role `driver`, e-jeep class only (403 `WELLNESS_EJEEP_ONLY`),
+ * and the E-Jeep Driver app (`X-Move-App: trike-driver` gets 403
+ * `WRONG_SERVICE_APP`). `enabled` is the global switch: while it is
+ * false the app hides the "Driver wellness" row and `summaries` is
+ * empty. `consentVersion` is the version the consent note must show
+ * and send back. `no-store`.
+ * @summary The driver's own wellness status and last 24 h (E-Jeep Driver app)
+ */
+export const getMyWellness = async ( options?: RequestInit): Promise<MyWellness> => {
+
+  return customFetch<MyWellness>(getGetMyWellnessUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyWellnessQueryKey = () => {
+    return [
+    `/api/drivers/me/wellness`
+    ] as const;
+    }
+
+
+export const getGetMyWellnessQueryOptions = <TData = Awaited<ReturnType<typeof getMyWellness>>, TError = ErrorType<UnauthorizedResponse | WellnessError>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyWellness>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyWellnessQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyWellness>>> = ({ signal }) => getMyWellness({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyWellness>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMyWellnessQueryResult = NonNullable<Awaited<ReturnType<typeof getMyWellness>>>
+export type GetMyWellnessQueryError = ErrorType<UnauthorizedResponse | WellnessError>
+
+
+/**
+ * @summary The driver's own wellness status and last 24 h (E-Jeep Driver app)
+ */
+
+export function useGetMyWellness<TData = Awaited<ReturnType<typeof getMyWellness>>, TError = ErrorType<UnauthorizedResponse | WellnessError>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyWellness>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMyWellnessQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getWithdrawWellnessUrl = () => {
+
+
+
+
+  return `/api/drivers/me/wellness`
+}
+
+/**
+ * Withdraws consent: ingest stops at once, the watch is revoked (its
+ * token answers 401), pending pairings are dropped and every summary is
+ * deleted, in one transaction. Idempotent. Allowed even while the
+ * switch is off, whatever the driver's class and from either driver app
+ * (`X-Move-App` is not checked), so a driver can always delete their own
+ * data. Audited `wellness.withdrawn`.
+ * @summary Turn off wellness sharing and delete my wellness data
+ */
+export const withdrawWellness = async ( options?: RequestInit): Promise<MyWellness> => {
+
+  return customFetch<MyWellness>(getWithdrawWellnessUrl(),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+export const getWithdrawWellnessMutationOptions = <TError = ErrorType<UnauthorizedResponse | ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof withdrawWellness>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof withdrawWellness>>, TError,void, TContext> => {
+
+const mutationKey = ['withdrawWellness'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof withdrawWellness>>, void> = () => {
+
+
+          return  withdrawWellness(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type WithdrawWellnessMutationResult = NonNullable<Awaited<ReturnType<typeof withdrawWellness>>>
+
+    export type WithdrawWellnessMutationError = ErrorType<UnauthorizedResponse | ErrorResponse>
+
+    /**
+ * @summary Turn off wellness sharing and delete my wellness data
+ */
+export const useWithdrawWellness = <TError = ErrorType<UnauthorizedResponse | ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof withdrawWellness>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof withdrawWellness>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getWithdrawWellnessMutationOptions(options));
+    }
+
+export const getGiveWellnessConsentUrl = () => {
+
+
+
+
+  return `/api/drivers/me/wellness/consent`
+}
+
+/**
+ * `consentVersion` must equal the current version (`MyWellness.consentVersion`,
+ * today "2026-12-15"); otherwise 409 `WELLNESS_CONSENT_OUTDATED` with the
+ * current version. 409 `WELLNESS_DISABLED` while the switch is off.
+ * Idempotent; audited `wellness.consented` on a real change.
+ * @summary Turn on wellness sharing (explicit, versioned consent)
+ */
+export const giveWellnessConsent = async (wellnessConsentBody: WellnessConsentBody, options?: RequestInit): Promise<MyWellness> => {
+
+  return customFetch<MyWellness>(getGiveWellnessConsentUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(wellnessConsentBody)
+  }
+);}
+
+
+
+
+export const getGiveWellnessConsentMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WellnessError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof giveWellnessConsent>>, TError,{data: BodyType<WellnessConsentBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof giveWellnessConsent>>, TError,{data: BodyType<WellnessConsentBody>}, TContext> => {
+
+const mutationKey = ['giveWellnessConsent'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof giveWellnessConsent>>, {data: BodyType<WellnessConsentBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  giveWellnessConsent(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type GiveWellnessConsentMutationResult = NonNullable<Awaited<ReturnType<typeof giveWellnessConsent>>>
+    export type GiveWellnessConsentMutationBody = BodyType<WellnessConsentBody>
+    export type GiveWellnessConsentMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | WellnessError>
+
+    /**
+ * @summary Turn on wellness sharing (explicit, versioned consent)
+ */
+export const useGiveWellnessConsent = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WellnessError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof giveWellnessConsent>>, TError,{data: BodyType<WellnessConsentBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof giveWellnessConsent>>,
+        TError,
+        {data: BodyType<WellnessConsentBody>},
+        TContext
+      > => {
+      return useMutation(getGiveWellnessConsentMutationOptions(options));
+    }
+
+export const getLinkWellnessWatchUrl = () => {
+
+
+
+
+  return `/api/drivers/me/wellness/link`
+}
+
+/**
+ * The driver types the 6-character code shown on the watch (letters and
+ * digits without 0/O/1/I/L; case, spaces and dashes are ignored). Needs
+ * current consent (409 `WELLNESS_CONSENT_REQUIRED`) and the switch on
+ * (409 `WELLNESS_DISABLED`). A malformed code is 400 and an unknown,
+ * expired or already-claimed code is 404, both `PAIRING_CODE_INVALID`.
+ * Repeating a code this driver already linked is 200. After 200 the
+ * status shows `pairingPending: true` until the watch collects its
+ * token (then `linked: true`). Rate limited to 10 tries per 15 min per
+ * driver (429 `WELLNESS_RATE_LIMITED`). Audited `wellness.watch_linked`.
+ * @summary Link the watch with the code it shows
+ */
+export const linkWellnessWatch = async (wellnessLinkBody: WellnessLinkBody, options?: RequestInit): Promise<MyWellness> => {
+
+  return customFetch<MyWellness>(getLinkWellnessWatchUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(wellnessLinkBody)
+  }
+);}
+
+
+
+
+export const getLinkWellnessWatchMutationOptions = <TError = ErrorType<WellnessError | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof linkWellnessWatch>>, TError,{data: BodyType<WellnessLinkBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof linkWellnessWatch>>, TError,{data: BodyType<WellnessLinkBody>}, TContext> => {
+
+const mutationKey = ['linkWellnessWatch'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof linkWellnessWatch>>, {data: BodyType<WellnessLinkBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  linkWellnessWatch(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type LinkWellnessWatchMutationResult = NonNullable<Awaited<ReturnType<typeof linkWellnessWatch>>>
+    export type LinkWellnessWatchMutationBody = BodyType<WellnessLinkBody>
+    export type LinkWellnessWatchMutationError = ErrorType<WellnessError | UnauthorizedResponse>
+
+    /**
+ * @summary Link the watch with the code it shows
+ */
+export const useLinkWellnessWatch = <TError = ErrorType<WellnessError | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof linkWellnessWatch>>, TError,{data: BodyType<WellnessLinkBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof linkWellnessWatch>>,
+        TError,
+        {data: BodyType<WellnessLinkBody>},
+        TContext
+      > => {
+      return useMutation(getLinkWellnessWatchMutationOptions(options));
+    }
+
+export const getCreateWellnessPairingUrl = () => {
+
+
+
+
+  return `/api/wellness/pairings`
+}
+
+/**
+ * No auth. The watch shows `code` and polls `GET /wellness/pairings/{pairingId}`
+ * every `pollIntervalSeconds` with header `x-poll-secret: <pollSecret>`
+ * until `expiresAt` (10 minutes). Only hashes of the code and the poll
+ * secret are stored. 409 `WELLNESS_DISABLED` while the switch is off.
+ * Rate limited to 20 per 10 min per IP (429 `WELLNESS_RATE_LIMITED`).
+ * @summary (Watch) Start pairing and get a code to show
+ */
+export const createWellnessPairing = async ( options?: RequestInit): Promise<WellnessPairing> => {
+
+  return customFetch<WellnessPairing>(getCreateWellnessPairingUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getCreateWellnessPairingMutationOptions = <TError = ErrorType<WellnessError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createWellnessPairing>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createWellnessPairing>>, TError,void, TContext> => {
+
+const mutationKey = ['createWellnessPairing'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createWellnessPairing>>, void> = () => {
+
+
+          return  createWellnessPairing(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateWellnessPairingMutationResult = NonNullable<Awaited<ReturnType<typeof createWellnessPairing>>>
+
+    export type CreateWellnessPairingMutationError = ErrorType<WellnessError>
+
+    /**
+ * @summary (Watch) Start pairing and get a code to show
+ */
+export const useCreateWellnessPairing = <TError = ErrorType<WellnessError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createWellnessPairing>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createWellnessPairing>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getCreateWellnessPairingMutationOptions(options));
+    }
+
+export const getPollWellnessPairingUrl = (id: string,) => {
+
+
+
+
+  return `/api/wellness/pairings/${id}`
+}
+
+/**
+ * Header `x-poll-secret` is required. `status`:
+ * - `pending`: not linked yet; keep polling until `expiresAt`.
+ * - `linked`: `deviceToken` is returned **exactly once**. Store it and
+ *   send it as `Authorization: Device <deviceToken>`.
+ * - `linked_elsewhere_or_used`: the token was already issued (for
+ *   example the previous response was lost). Start a new pairing.
+ * - `expired`: start a new pairing.
+ * 404 for an unknown id or a wrong secret. Rate limited to 120 a minute
+ * per IP.
+ * @summary (Watch) Poll a pairing for its device token
+ */
+export const pollWellnessPairing = async (id: string, options?: RequestInit): Promise<WellnessPairingPoll> => {
+
+  return customFetch<WellnessPairingPoll>(getPollWellnessPairingUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getPollWellnessPairingQueryKey = (id: string,) => {
+    return [
+    `/api/wellness/pairings/${id}`
+    ] as const;
+    }
+
+
+export const getPollWellnessPairingQueryOptions = <TData = Awaited<ReturnType<typeof pollWellnessPairing>>, TError = ErrorType<NotFoundResponse | WellnessError>>(id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof pollWellnessPairing>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPollWellnessPairingQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof pollWellnessPairing>>> = ({ signal }) => pollWellnessPairing(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof pollWellnessPairing>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type PollWellnessPairingQueryResult = NonNullable<Awaited<ReturnType<typeof pollWellnessPairing>>>
+export type PollWellnessPairingQueryError = ErrorType<NotFoundResponse | WellnessError>
+
+
+/**
+ * @summary (Watch) Poll a pairing for its device token
+ */
+
+export function usePollWellnessPairing<TData = Awaited<ReturnType<typeof pollWellnessPairing>>, TError = ErrorType<NotFoundResponse | WellnessError>>(
+ id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof pollWellnessPairing>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getPollWellnessPairingQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSubmitWellnessSummaryUrl = () => {
+
+
+
+
+  return `/api/wellness/summaries`
+}
+
+/**
+ * `Authorization: Device <deviceToken>`. A missing, unknown or revoked
+ * token is 401 (the watch shows "Not linked" and pairs again). A
+ * malformed body is 400. Otherwise 201 `{ stored: true }`, or 202
+ * `{ stored: false, reason }` when the switch is off (`disabled`), there
+ * is no current consent (`no_consent`), the driver is not an e-jeep
+ * driver (`not_eligible`), is offline or the window ended before the
+ * shift started (`offline`), the values are not plausible
+ * (`implausible`: 30–220 bpm, min ≤ avg ≤ max, window ≤ 10 min, not in
+ * the future, sampleCount ≥ 1), or this window was already stored
+ * (`duplicate`). Send `sentAt` (the watch clock at send): a skew over
+ * 60 s is corrected before the checks. Rate limited to 20 a minute per
+ * token. Missed summaries are not backed up.
+ * @summary (Watch) Send one heart-rate summary
+ */
+export const submitWellnessSummary = async (wellnessSummaryBody: WellnessSummaryBody, options?: RequestInit): Promise<WellnessIngestResult> => {
+
+  return customFetch<WellnessIngestResult>(getSubmitWellnessSummaryUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(wellnessSummaryBody)
+  }
+);}
+
+
+
+
+export const getSubmitWellnessSummaryMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WellnessError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submitWellnessSummary>>, TError,{data: BodyType<WellnessSummaryBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof submitWellnessSummary>>, TError,{data: BodyType<WellnessSummaryBody>}, TContext> => {
+
+const mutationKey = ['submitWellnessSummary'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof submitWellnessSummary>>, {data: BodyType<WellnessSummaryBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  submitWellnessSummary(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SubmitWellnessSummaryMutationResult = NonNullable<Awaited<ReturnType<typeof submitWellnessSummary>>>
+    export type SubmitWellnessSummaryMutationBody = BodyType<WellnessSummaryBody>
+    export type SubmitWellnessSummaryMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | WellnessError>
+
+    /**
+ * @summary (Watch) Send one heart-rate summary
+ */
+export const useSubmitWellnessSummary = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WellnessError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof submitWellnessSummary>>, TError,{data: BodyType<WellnessSummaryBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof submitWellnessSummary>>,
+        TError,
+        {data: BodyType<WellnessSummaryBody>},
+        TContext
+      > => {
+      return useMutation(getSubmitWellnessSummaryMutationOptions(options));
+    }
+
+export const getGetWellnessSettingUrl = () => {
+
+
+
+
+  return `/api/admin/settings/wellness`
+}
+
+/**
+ * Superadmins, and admins granted wellness access (`users.can_view_wellness`). Everyone else gets 403 (a municipal admin always). Off by default.
+ * @summary The driver wellness on/off switch
+ */
+export const getWellnessSetting = async ( options?: RequestInit): Promise<WellnessSetting> => {
+
+  return customFetch<WellnessSetting>(getGetWellnessSettingUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetWellnessSettingQueryKey = () => {
+    return [
+    `/api/admin/settings/wellness`
+    ] as const;
+    }
+
+
+export const getGetWellnessSettingQueryOptions = <TData = Awaited<ReturnType<typeof getWellnessSetting>>, TError = ErrorType<UnauthorizedResponse | WellnessError>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getWellnessSetting>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetWellnessSettingQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWellnessSetting>>> = ({ signal }) => getWellnessSetting({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWellnessSetting>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetWellnessSettingQueryResult = NonNullable<Awaited<ReturnType<typeof getWellnessSetting>>>
+export type GetWellnessSettingQueryError = ErrorType<UnauthorizedResponse | WellnessError>
+
+
+/**
+ * @summary The driver wellness on/off switch
+ */
+
+export function useGetWellnessSetting<TData = Awaited<ReturnType<typeof getWellnessSetting>>, TError = ErrorType<UnauthorizedResponse | WellnessError>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getWellnessSetting>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetWellnessSettingQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSetWellnessSettingUrl = () => {
+
+
+
+
+  return `/api/admin/settings/wellness`
+}
+
+/**
+ * Superadmin only. Audited `settings.wellness_toggled` when the value changes. Off hides everything and ignores new summaries; consents and watch links are kept and the 30-day deletion keeps running.
+ * @summary Turn driver wellness monitoring on or off (superadmin)
+ */
+export const setWellnessSetting = async (wellnessSettingBody: WellnessSettingBody, options?: RequestInit): Promise<WellnessSetting> => {
+
+  return customFetch<WellnessSetting>(getSetWellnessSettingUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(wellnessSettingBody)
+  }
+);}
+
+
+
+
+export const getSetWellnessSettingMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setWellnessSetting>>, TError,{data: BodyType<WellnessSettingBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setWellnessSetting>>, TError,{data: BodyType<WellnessSettingBody>}, TContext> => {
+
+const mutationKey = ['setWellnessSetting'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setWellnessSetting>>, {data: BodyType<WellnessSettingBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  setWellnessSetting(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetWellnessSettingMutationResult = NonNullable<Awaited<ReturnType<typeof setWellnessSetting>>>
+    export type SetWellnessSettingMutationBody = BodyType<WellnessSettingBody>
+    export type SetWellnessSettingMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse>
+
+    /**
+ * @summary Turn driver wellness monitoring on or off (superadmin)
+ */
+export const useSetWellnessSetting = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setWellnessSetting>>, TError,{data: BodyType<WellnessSettingBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof setWellnessSetting>>,
+        TError,
+        {data: BodyType<WellnessSettingBody>},
+        TContext
+      > => {
+      return useMutation(getSetWellnessSettingMutationOptions(options));
+    }
+
+export const getSetUserWellnessAccessUrl = (id: string,) => {
+
+
+
+
+  return `/api/admin/users/${id}/wellness-access`
+}
+
+/**
+ * Superadmin only. Works on admin and superadmin accounts only (409 `WELLNESS_ACCESS_ADMINS_ONLY` otherwise). Superadmins can always view, whatever the flag. Audited `user.wellness_access_changed`.
+ * @summary Grant or remove wellness access for an admin account (superadmin)
+ */
+export const setUserWellnessAccess = async (id: string,
+    wellnessAccessBody: WellnessAccessBody, options?: RequestInit): Promise<WellnessAccessResponse> => {
+
+  return customFetch<WellnessAccessResponse>(getSetUserWellnessAccessUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(wellnessAccessBody)
+  }
+);}
+
+
+
+
+export const getSetUserWellnessAccessMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | NotFoundResponse | WellnessError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setUserWellnessAccess>>, TError,{id: string;data: BodyType<WellnessAccessBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setUserWellnessAccess>>, TError,{id: string;data: BodyType<WellnessAccessBody>}, TContext> => {
+
+const mutationKey = ['setUserWellnessAccess'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setUserWellnessAccess>>, {id: string;data: BodyType<WellnessAccessBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  setUserWellnessAccess(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetUserWellnessAccessMutationResult = NonNullable<Awaited<ReturnType<typeof setUserWellnessAccess>>>
+    export type SetUserWellnessAccessMutationBody = BodyType<WellnessAccessBody>
+    export type SetUserWellnessAccessMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | NotFoundResponse | WellnessError>
+
+    /**
+ * @summary Grant or remove wellness access for an admin account (superadmin)
+ */
+export const useSetUserWellnessAccess = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | NotFoundResponse | WellnessError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setUserWellnessAccess>>, TError,{id: string;data: BodyType<WellnessAccessBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof setUserWellnessAccess>>,
+        TError,
+        {id: string;data: BodyType<WellnessAccessBody>},
+        TContext
+      > => {
+      return useMutation(getSetUserWellnessAccessMutationOptions(options));
+    }
+
+export const getListWellnessDriversUrl = () => {
+
+
+
+
+  return `/api/admin/wellness/drivers`
+}
+
+/**
+ * Wellness access required (see `getWellnessSetting`). Every call is
+ * audited `wellness.viewed_list` (with the driver ids shown), so poll no
+ * more than once a minute. While the switch is off: `enabled: false`
+ * and no drivers (not audited). Grey a row when `minutesSinceLatest` is
+ * null or over `staleAfterMinutes`. Neutral numbers only. `no-store`.
+ * @summary Consented e-jeep drivers online now, with their wellness summaries
+ */
+export const listWellnessDrivers = async ( options?: RequestInit): Promise<WellnessDriverList> => {
+
+  return customFetch<WellnessDriverList>(getListWellnessDriversUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListWellnessDriversQueryKey = () => {
+    return [
+    `/api/admin/wellness/drivers`
+    ] as const;
+    }
+
+
+export const getListWellnessDriversQueryOptions = <TData = Awaited<ReturnType<typeof listWellnessDrivers>>, TError = ErrorType<UnauthorizedResponse | WellnessError>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listWellnessDrivers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListWellnessDriversQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWellnessDrivers>>> = ({ signal }) => listWellnessDrivers({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWellnessDrivers>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListWellnessDriversQueryResult = NonNullable<Awaited<ReturnType<typeof listWellnessDrivers>>>
+export type ListWellnessDriversQueryError = ErrorType<UnauthorizedResponse | WellnessError>
+
+
+/**
+ * @summary Consented e-jeep drivers online now, with their wellness summaries
+ */
+
+export function useListWellnessDrivers<TData = Awaited<ReturnType<typeof listWellnessDrivers>>, TError = ErrorType<UnauthorizedResponse | WellnessError>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listWellnessDrivers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListWellnessDriversQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetWellnessDriverHistoryUrl = (id: string,) => {
+
+
+
+
+  return `/api/admin/wellness/drivers/${id}/history`
+}
+
+/**
+ * Wellness access required. Audited `wellness.viewed_driver`. 404 when the driver is not a consented e-jeep driver. While the switch is off: `enabled: false`, `driver: null`, no summaries (not audited).
+ * @summary One driver's last 24 h of wellness summaries
+ */
+export const getWellnessDriverHistory = async (id: string, options?: RequestInit): Promise<WellnessDriverHistory> => {
+
+  return customFetch<WellnessDriverHistory>(getGetWellnessDriverHistoryUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetWellnessDriverHistoryQueryKey = (id: string,) => {
+    return [
+    `/api/admin/wellness/drivers/${id}/history`
+    ] as const;
+    }
+
+
+export const getGetWellnessDriverHistoryQueryOptions = <TData = Awaited<ReturnType<typeof getWellnessDriverHistory>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WellnessError | NotFoundResponse>>(id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getWellnessDriverHistory>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetWellnessDriverHistoryQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWellnessDriverHistory>>> = ({ signal }) => getWellnessDriverHistory(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWellnessDriverHistory>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetWellnessDriverHistoryQueryResult = NonNullable<Awaited<ReturnType<typeof getWellnessDriverHistory>>>
+export type GetWellnessDriverHistoryQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | WellnessError | NotFoundResponse>
+
+
+/**
+ * @summary One driver's last 24 h of wellness summaries
+ */
+
+export function useGetWellnessDriverHistory<TData = Awaited<ReturnType<typeof getWellnessDriverHistory>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | WellnessError | NotFoundResponse>>(
+ id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getWellnessDriverHistory>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetWellnessDriverHistoryQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getRateTripUrl = (id: number,) => {
 
@@ -3086,6 +9015,154 @@ export const useRateTrip = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getRateTripMutationOptions(options));
+    }
+
+export const getGetPendingRatingUrl = () => {
+
+
+
+
+  return `/api/passenger/pending-rating`
+}
+
+/**
+ * @summary Oldest completed trip or e-jeep reservation the passenger still has to rate
+ */
+export const getPendingRating = async ( options?: RequestInit): Promise<PendingRatingResponse> => {
+
+  return customFetch<PendingRatingResponse>(getGetPendingRatingUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPendingRatingQueryKey = () => {
+    return [
+    `/api/passenger/pending-rating`
+    ] as const;
+    }
+
+
+export const getGetPendingRatingQueryOptions = <TData = Awaited<ReturnType<typeof getPendingRating>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPendingRating>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPendingRatingQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPendingRating>>> = ({ signal }) => getPendingRating({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPendingRating>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPendingRatingQueryResult = NonNullable<Awaited<ReturnType<typeof getPendingRating>>>
+export type GetPendingRatingQueryError = ErrorType<void>
+
+
+/**
+ * @summary Oldest completed trip or e-jeep reservation the passenger still has to rate
+ */
+
+export function useGetPendingRating<TData = Awaited<ReturnType<typeof getPendingRating>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPendingRating>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPendingRatingQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getRateFixedLoopReservationUrl = (id: number,) => {
+
+
+
+
+  return `/api/fixed-loop/reservations/${id}/rate`
+}
+
+/**
+ * @summary Rate a completed e-jeep reservation
+ */
+export const rateFixedLoopReservation = async (id: number,
+    rateTripBody: RateTripBody, options?: RequestInit): Promise<FixedLoopReservationRatingResponse> => {
+
+  return customFetch<FixedLoopReservationRatingResponse>(getRateFixedLoopReservationUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(rateTripBody)
+  }
+);}
+
+
+
+
+export const getRateFixedLoopReservationMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rateFixedLoopReservation>>, TError,{id: number;data: BodyType<RateTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof rateFixedLoopReservation>>, TError,{id: number;data: BodyType<RateTripBody>}, TContext> => {
+
+const mutationKey = ['rateFixedLoopReservation'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof rateFixedLoopReservation>>, {id: number;data: BodyType<RateTripBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  rateFixedLoopReservation(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RateFixedLoopReservationMutationResult = NonNullable<Awaited<ReturnType<typeof rateFixedLoopReservation>>>
+    export type RateFixedLoopReservationMutationBody = BodyType<RateTripBody>
+    export type RateFixedLoopReservationMutationError = ErrorType<void>
+
+    /**
+ * @summary Rate a completed e-jeep reservation
+ */
+export const useRateFixedLoopReservation = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rateFixedLoopReservation>>, TError,{id: number;data: BodyType<RateTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof rateFixedLoopReservation>>,
+        TError,
+        {id: number;data: BodyType<RateTripBody>},
+        TContext
+      > => {
+      return useMutation(getRateFixedLoopReservationMutationOptions(options));
     }
 
 export const getRegisterNotificationDeviceUrl = () => {
@@ -4230,6 +10307,1341 @@ export function useListWallets<TData = Awaited<ReturnType<typeof listWallets>>, 
 
 
 
+export const getGetFixedLoopServiceUrl = () => {
+
+
+
+
+  return `/api/fixed-loop/service`
+}
+
+export const getFixedLoopService = async ( options?: RequestInit): Promise<FixedLoopServiceResponse> => {
+
+  return customFetch<FixedLoopServiceResponse>(getGetFixedLoopServiceUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetFixedLoopServiceQueryKey = () => {
+    return [
+    `/api/fixed-loop/service`
+    ] as const;
+    }
+
+
+export const getGetFixedLoopServiceQueryOptions = <TData = Awaited<ReturnType<typeof getFixedLoopService>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getFixedLoopService>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetFixedLoopServiceQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFixedLoopService>>> = ({ signal }) => getFixedLoopService({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFixedLoopService>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetFixedLoopServiceQueryResult = NonNullable<Awaited<ReturnType<typeof getFixedLoopService>>>
+export type GetFixedLoopServiceQueryError = ErrorType<void>
+
+
+
+export function useGetFixedLoopService<TData = Awaited<ReturnType<typeof getFixedLoopService>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getFixedLoopService>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetFixedLoopServiceQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListFixedLoopRunsUrl = (params?: ListFixedLoopRunsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/fixed-loop/runs?${stringifiedParams}` : `/api/fixed-loop/runs`
+}
+
+export const listFixedLoopRuns = async (params?: ListFixedLoopRunsParams, options?: RequestInit): Promise<FixedLoopRunsResponse> => {
+
+  return customFetch<FixedLoopRunsResponse>(getListFixedLoopRunsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListFixedLoopRunsQueryKey = (params?: ListFixedLoopRunsParams,) => {
+    return [
+    `/api/fixed-loop/runs`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListFixedLoopRunsQueryOptions = <TData = Awaited<ReturnType<typeof listFixedLoopRuns>>, TError = ErrorType<void>>(params?: ListFixedLoopRunsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listFixedLoopRuns>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListFixedLoopRunsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listFixedLoopRuns>>> = ({ signal }) => listFixedLoopRuns(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFixedLoopRuns>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListFixedLoopRunsQueryResult = NonNullable<Awaited<ReturnType<typeof listFixedLoopRuns>>>
+export type ListFixedLoopRunsQueryError = ErrorType<void>
+
+
+
+export function useListFixedLoopRuns<TData = Awaited<ReturnType<typeof listFixedLoopRuns>>, TError = ErrorType<void>>(
+ params?: ListFixedLoopRunsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listFixedLoopRuns>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListFixedLoopRunsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetFixedLoopAvailabilityUrl = (id: number,
+    params?: GetFixedLoopAvailabilityParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/fixed-loop/runs/${id}/availability?${stringifiedParams}` : `/api/fixed-loop/runs/${id}/availability`
+}
+
+export const getFixedLoopAvailability = async (id: number,
+    params?: GetFixedLoopAvailabilityParams, options?: RequestInit): Promise<FixedLoopAvailabilityResponse> => {
+
+  return customFetch<FixedLoopAvailabilityResponse>(getGetFixedLoopAvailabilityUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetFixedLoopAvailabilityQueryKey = (id: number,
+    params?: GetFixedLoopAvailabilityParams,) => {
+    return [
+    `/api/fixed-loop/runs/${id}/availability`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetFixedLoopAvailabilityQueryOptions = <TData = Awaited<ReturnType<typeof getFixedLoopAvailability>>, TError = ErrorType<void>>(id: number,
+    params?: GetFixedLoopAvailabilityParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getFixedLoopAvailability>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetFixedLoopAvailabilityQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFixedLoopAvailability>>> = ({ signal }) => getFixedLoopAvailability(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFixedLoopAvailability>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetFixedLoopAvailabilityQueryResult = NonNullable<Awaited<ReturnType<typeof getFixedLoopAvailability>>>
+export type GetFixedLoopAvailabilityQueryError = ErrorType<void>
+
+
+
+export function useGetFixedLoopAvailability<TData = Awaited<ReturnType<typeof getFixedLoopAvailability>>, TError = ErrorType<void>>(
+ id: number,
+    params?: GetFixedLoopAvailabilityParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getFixedLoopAvailability>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetFixedLoopAvailabilityQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateFixedLoopReservationUrl = () => {
+
+
+
+
+  return `/api/fixed-loop/reservations`
+}
+
+export const createFixedLoopReservation = async (createFixedLoopReservationBody: CreateFixedLoopReservationBody, options?: RequestInit): Promise<FixedLoopReservationResponse> => {
+
+  return customFetch<FixedLoopReservationResponse>(getCreateFixedLoopReservationUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(createFixedLoopReservationBody)
+  }
+);}
+
+
+
+
+export const getCreateFixedLoopReservationMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createFixedLoopReservation>>, TError,{data: BodyType<CreateFixedLoopReservationBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createFixedLoopReservation>>, TError,{data: BodyType<CreateFixedLoopReservationBody>}, TContext> => {
+
+const mutationKey = ['createFixedLoopReservation'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createFixedLoopReservation>>, {data: BodyType<CreateFixedLoopReservationBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createFixedLoopReservation(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateFixedLoopReservationMutationResult = NonNullable<Awaited<ReturnType<typeof createFixedLoopReservation>>>
+    export type CreateFixedLoopReservationMutationBody = BodyType<CreateFixedLoopReservationBody>
+    export type CreateFixedLoopReservationMutationError = ErrorType<void>
+
+    export const useCreateFixedLoopReservation = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createFixedLoopReservation>>, TError,{data: BodyType<CreateFixedLoopReservationBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createFixedLoopReservation>>,
+        TError,
+        {data: BodyType<CreateFixedLoopReservationBody>},
+        TContext
+      > => {
+      return useMutation(getCreateFixedLoopReservationMutationOptions(options));
+    }
+
+export const getListMyFixedLoopReservationsUrl = (params?: ListMyFixedLoopReservationsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/fixed-loop/reservations?${stringifiedParams}` : `/api/fixed-loop/reservations`
+}
+
+export const listMyFixedLoopReservations = async (params?: ListMyFixedLoopReservationsParams, options?: RequestInit): Promise<FixedLoopReservationsResponse> => {
+
+  return customFetch<FixedLoopReservationsResponse>(getListMyFixedLoopReservationsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListMyFixedLoopReservationsQueryKey = (params?: ListMyFixedLoopReservationsParams,) => {
+    return [
+    `/api/fixed-loop/reservations`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListMyFixedLoopReservationsQueryOptions = <TData = Awaited<ReturnType<typeof listMyFixedLoopReservations>>, TError = ErrorType<void>>(params?: ListMyFixedLoopReservationsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listMyFixedLoopReservations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListMyFixedLoopReservationsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listMyFixedLoopReservations>>> = ({ signal }) => listMyFixedLoopReservations(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listMyFixedLoopReservations>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListMyFixedLoopReservationsQueryResult = NonNullable<Awaited<ReturnType<typeof listMyFixedLoopReservations>>>
+export type ListMyFixedLoopReservationsQueryError = ErrorType<void>
+
+
+
+export function useListMyFixedLoopReservations<TData = Awaited<ReturnType<typeof listMyFixedLoopReservations>>, TError = ErrorType<void>>(
+ params?: ListMyFixedLoopReservationsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listMyFixedLoopReservations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListMyFixedLoopReservationsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetFixedLoopReservationUrl = (id: number,) => {
+
+
+
+
+  return `/api/fixed-loop/reservations/${id}`
+}
+
+export const getFixedLoopReservation = async (id: number, options?: RequestInit): Promise<FixedLoopReservationResponse> => {
+
+  return customFetch<FixedLoopReservationResponse>(getGetFixedLoopReservationUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetFixedLoopReservationQueryKey = (id: number,) => {
+    return [
+    `/api/fixed-loop/reservations/${id}`
+    ] as const;
+    }
+
+
+export const getGetFixedLoopReservationQueryOptions = <TData = Awaited<ReturnType<typeof getFixedLoopReservation>>, TError = ErrorType<void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getFixedLoopReservation>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetFixedLoopReservationQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFixedLoopReservation>>> = ({ signal }) => getFixedLoopReservation(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFixedLoopReservation>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetFixedLoopReservationQueryResult = NonNullable<Awaited<ReturnType<typeof getFixedLoopReservation>>>
+export type GetFixedLoopReservationQueryError = ErrorType<void>
+
+
+
+export function useGetFixedLoopReservation<TData = Awaited<ReturnType<typeof getFixedLoopReservation>>, TError = ErrorType<void>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getFixedLoopReservation>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetFixedLoopReservationQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetFixedLoopReservationReceiptUrl = (id: number,
+    params?: GetFixedLoopReservationReceiptParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/fixed-loop/reservations/${id}/receipt?${stringifiedParams}` : `/api/fixed-loop/reservations/${id}/receipt`
+}
+
+/**
+ * A ride record for the reservation's owner (404 for anyone else), once
+ * the ride is completed (409 before). `format=json` (the default) returns
+ * the ReservationReceipt below. `format=pdf` returns the same receipt as
+ * an A6 PDF attachment named `move-receipt-<number>.pdf`; fetch it with
+ * the Authorization header (it is not a JSON response, so the generated
+ * hook is for JSON only). PDFs are limited to 30 an hour per user (429,
+ * code `RECEIPT_RATE_LIMITED`, shared with the email endpoints) and each is
+ * audited as `receipt.generated`. Not an official receipt.
+ * @summary The passenger's receipt for a completed e-jeep reservation (Part 20)
+ */
+export const getFixedLoopReservationReceipt = async (id: number,
+    params?: GetFixedLoopReservationReceiptParams, options?: RequestInit): Promise<ReservationReceipt> => {
+
+  return customFetch<ReservationReceipt>(getGetFixedLoopReservationReceiptUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetFixedLoopReservationReceiptQueryKey = (id: number,
+    params?: GetFixedLoopReservationReceiptParams,) => {
+    return [
+    `/api/fixed-loop/reservations/${id}/receipt`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetFixedLoopReservationReceiptQueryOptions = <TData = Awaited<ReturnType<typeof getFixedLoopReservationReceipt>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>>(id: number,
+    params?: GetFixedLoopReservationReceiptParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getFixedLoopReservationReceipt>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetFixedLoopReservationReceiptQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFixedLoopReservationReceipt>>> = ({ signal }) => getFixedLoopReservationReceipt(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFixedLoopReservationReceipt>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetFixedLoopReservationReceiptQueryResult = NonNullable<Awaited<ReturnType<typeof getFixedLoopReservationReceipt>>>
+export type GetFixedLoopReservationReceiptQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>
+
+
+/**
+ * @summary The passenger's receipt for a completed e-jeep reservation (Part 20)
+ */
+
+export function useGetFixedLoopReservationReceipt<TData = Awaited<ReturnType<typeof getFixedLoopReservationReceipt>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>>(
+ id: number,
+    params?: GetFixedLoopReservationReceiptParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getFixedLoopReservationReceipt>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetFixedLoopReservationReceiptQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getEmailFixedLoopReservationReceiptUrl = (id: number,) => {
+
+
+
+
+  return `/api/fixed-loop/reservations/${id}/receipt/email`
+}
+
+/**
+ * Sends the receipt PDF as an attachment to the signed-in account's own
+ * email address; the address is never taken from the request (there is no
+ * body). Owner only, completed only. 503 `{ error: "Email is not
+ * available right now." }` when the server has no mail configured.
+ * Shares the 30 an hour receipt limit; audited as `receipt.emailed`.
+ * @summary Email the receipt PDF to the account's own address (Part 20)
+ */
+export const emailFixedLoopReservationReceipt = async (id: number, options?: RequestInit): Promise<ReceiptEmailResponse> => {
+
+  return customFetch<ReceiptEmailResponse>(getEmailFixedLoopReservationReceiptUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getEmailFixedLoopReservationReceiptMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof emailFixedLoopReservationReceipt>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof emailFixedLoopReservationReceipt>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['emailFixedLoopReservationReceipt'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof emailFixedLoopReservationReceipt>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  emailFixedLoopReservationReceipt(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EmailFixedLoopReservationReceiptMutationResult = NonNullable<Awaited<ReturnType<typeof emailFixedLoopReservationReceipt>>>
+
+    export type EmailFixedLoopReservationReceiptMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>
+
+    /**
+ * @summary Email the receipt PDF to the account's own address (Part 20)
+ */
+export const useEmailFixedLoopReservationReceipt = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof emailFixedLoopReservationReceipt>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof emailFixedLoopReservationReceipt>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getEmailFixedLoopReservationReceiptMutationOptions(options));
+    }
+
+export const getCancelFixedLoopReservationUrl = (id: number,) => {
+
+
+
+
+  return `/api/fixed-loop/reservations/${id}/cancel`
+}
+
+export const cancelFixedLoopReservation = async (id: number,
+    cancelFixedLoopReservationBody?: CancelFixedLoopReservationBody, options?: RequestInit): Promise<FixedLoopReservationResponse> => {
+
+  return customFetch<FixedLoopReservationResponse>(getCancelFixedLoopReservationUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(cancelFixedLoopReservationBody)
+  }
+);}
+
+
+
+
+export const getCancelFixedLoopReservationMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelFixedLoopReservation>>, TError,{id: number;data?: BodyType<CancelFixedLoopReservationBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelFixedLoopReservation>>, TError,{id: number;data?: BodyType<CancelFixedLoopReservationBody>}, TContext> => {
+
+const mutationKey = ['cancelFixedLoopReservation'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelFixedLoopReservation>>, {id: number;data?: BodyType<CancelFixedLoopReservationBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  cancelFixedLoopReservation(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelFixedLoopReservationMutationResult = NonNullable<Awaited<ReturnType<typeof cancelFixedLoopReservation>>>
+    export type CancelFixedLoopReservationMutationBody = BodyType<CancelFixedLoopReservationBody> | undefined
+    export type CancelFixedLoopReservationMutationError = ErrorType<void>
+
+    export const useCancelFixedLoopReservation = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelFixedLoopReservation>>, TError,{id: number;data?: BodyType<CancelFixedLoopReservationBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof cancelFixedLoopReservation>>,
+        TError,
+        {id: number;data?: BodyType<CancelFixedLoopReservationBody>},
+        TContext
+      > => {
+      return useMutation(getCancelFixedLoopReservationMutationOptions(options));
+    }
+
+export const getListAdminFixedLoopRunsUrl = (params: ListAdminFixedLoopRunsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/fixed-loop/runs?${stringifiedParams}` : `/api/admin/fixed-loop/runs`
+}
+
+/**
+ * @summary Fixed-loop runs for any service date, read-only (admin only)
+ */
+export const listAdminFixedLoopRuns = async (params: ListAdminFixedLoopRunsParams, options?: RequestInit): Promise<FixedLoopRunsResponse> => {
+
+  return customFetch<FixedLoopRunsResponse>(getListAdminFixedLoopRunsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAdminFixedLoopRunsQueryKey = (params?: ListAdminFixedLoopRunsParams,) => {
+    return [
+    `/api/admin/fixed-loop/runs`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListAdminFixedLoopRunsQueryOptions = <TData = Awaited<ReturnType<typeof listAdminFixedLoopRuns>>, TError = ErrorType<void>>(params: ListAdminFixedLoopRunsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminFixedLoopRuns>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAdminFixedLoopRunsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminFixedLoopRuns>>> = ({ signal }) => listAdminFixedLoopRuns(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAdminFixedLoopRuns>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListAdminFixedLoopRunsQueryResult = NonNullable<Awaited<ReturnType<typeof listAdminFixedLoopRuns>>>
+export type ListAdminFixedLoopRunsQueryError = ErrorType<void>
+
+
+/**
+ * @summary Fixed-loop runs for any service date, read-only (admin only)
+ */
+
+export function useListAdminFixedLoopRuns<TData = Awaited<ReturnType<typeof listAdminFixedLoopRuns>>, TError = ErrorType<void>>(
+ params: ListAdminFixedLoopRunsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminFixedLoopRuns>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListAdminFixedLoopRunsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListFixedLoopOperatorRunsUrl = (params?: ListFixedLoopOperatorRunsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/fixed-loop/operator/runs?${stringifiedParams}` : `/api/fixed-loop/operator/runs`
+}
+
+export const listFixedLoopOperatorRuns = async (params?: ListFixedLoopOperatorRunsParams, options?: RequestInit): Promise<FixedLoopOperatorRunsResponse> => {
+
+  return customFetch<FixedLoopOperatorRunsResponse>(getListFixedLoopOperatorRunsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListFixedLoopOperatorRunsQueryKey = (params?: ListFixedLoopOperatorRunsParams,) => {
+    return [
+    `/api/fixed-loop/operator/runs`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListFixedLoopOperatorRunsQueryOptions = <TData = Awaited<ReturnType<typeof listFixedLoopOperatorRuns>>, TError = ErrorType<void>>(params?: ListFixedLoopOperatorRunsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listFixedLoopOperatorRuns>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListFixedLoopOperatorRunsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listFixedLoopOperatorRuns>>> = ({ signal }) => listFixedLoopOperatorRuns(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFixedLoopOperatorRuns>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListFixedLoopOperatorRunsQueryResult = NonNullable<Awaited<ReturnType<typeof listFixedLoopOperatorRuns>>>
+export type ListFixedLoopOperatorRunsQueryError = ErrorType<void>
+
+
+
+export function useListFixedLoopOperatorRuns<TData = Awaited<ReturnType<typeof listFixedLoopOperatorRuns>>, TError = ErrorType<void>>(
+ params?: ListFixedLoopOperatorRunsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listFixedLoopOperatorRuns>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListFixedLoopOperatorRunsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetFixedLoopManifestUrl = (id: number,) => {
+
+
+
+
+  return `/api/fixed-loop/runs/${id}/manifest`
+}
+
+export const getFixedLoopManifest = async (id: number, options?: RequestInit): Promise<FixedLoopManifestResponse> => {
+
+  return customFetch<FixedLoopManifestResponse>(getGetFixedLoopManifestUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetFixedLoopManifestQueryKey = (id: number,) => {
+    return [
+    `/api/fixed-loop/runs/${id}/manifest`
+    ] as const;
+    }
+
+
+export const getGetFixedLoopManifestQueryOptions = <TData = Awaited<ReturnType<typeof getFixedLoopManifest>>, TError = ErrorType<void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getFixedLoopManifest>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetFixedLoopManifestQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFixedLoopManifest>>> = ({ signal }) => getFixedLoopManifest(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFixedLoopManifest>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetFixedLoopManifestQueryResult = NonNullable<Awaited<ReturnType<typeof getFixedLoopManifest>>>
+export type GetFixedLoopManifestQueryError = ErrorType<void>
+
+
+
+export function useGetFixedLoopManifest<TData = Awaited<ReturnType<typeof getFixedLoopManifest>>, TError = ErrorType<void>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getFixedLoopManifest>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetFixedLoopManifestQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getRecordFixedLoopWalkInUrl = (id: number,) => {
+
+
+
+
+  return `/api/fixed-loop/runs/${id}/walk-ins`
+}
+
+export const recordFixedLoopWalkIn = async (id: number,
+    recordFixedLoopWalkInBody: RecordFixedLoopWalkInBody, options?: RequestInit): Promise<FixedLoopReservationResponse> => {
+
+  return customFetch<FixedLoopReservationResponse>(getRecordFixedLoopWalkInUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(recordFixedLoopWalkInBody)
+  }
+);}
+
+
+
+
+export const getRecordFixedLoopWalkInMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordFixedLoopWalkIn>>, TError,{id: number;data: BodyType<RecordFixedLoopWalkInBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof recordFixedLoopWalkIn>>, TError,{id: number;data: BodyType<RecordFixedLoopWalkInBody>}, TContext> => {
+
+const mutationKey = ['recordFixedLoopWalkIn'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof recordFixedLoopWalkIn>>, {id: number;data: BodyType<RecordFixedLoopWalkInBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  recordFixedLoopWalkIn(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RecordFixedLoopWalkInMutationResult = NonNullable<Awaited<ReturnType<typeof recordFixedLoopWalkIn>>>
+    export type RecordFixedLoopWalkInMutationBody = BodyType<RecordFixedLoopWalkInBody>
+    export type RecordFixedLoopWalkInMutationError = ErrorType<void>
+
+    export const useRecordFixedLoopWalkIn = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof recordFixedLoopWalkIn>>, TError,{id: number;data: BodyType<RecordFixedLoopWalkInBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof recordFixedLoopWalkIn>>,
+        TError,
+        {id: number;data: BodyType<RecordFixedLoopWalkInBody>},
+        TContext
+      > => {
+      return useMutation(getRecordFixedLoopWalkInMutationOptions(options));
+    }
+
+export const getCheckInFixedLoopReservationUrl = (id: number,) => {
+
+
+
+
+  return `/api/fixed-loop/reservations/${id}/check-in`
+}
+
+export const checkInFixedLoopReservation = async (id: number,
+    checkInFixedLoopReservationBody: CheckInFixedLoopReservationBody, options?: RequestInit): Promise<FixedLoopReservationResponse> => {
+
+  return customFetch<FixedLoopReservationResponse>(getCheckInFixedLoopReservationUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(checkInFixedLoopReservationBody)
+  }
+);}
+
+
+
+
+export const getCheckInFixedLoopReservationMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkInFixedLoopReservation>>, TError,{id: number;data: BodyType<CheckInFixedLoopReservationBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof checkInFixedLoopReservation>>, TError,{id: number;data: BodyType<CheckInFixedLoopReservationBody>}, TContext> => {
+
+const mutationKey = ['checkInFixedLoopReservation'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof checkInFixedLoopReservation>>, {id: number;data: BodyType<CheckInFixedLoopReservationBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  checkInFixedLoopReservation(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CheckInFixedLoopReservationMutationResult = NonNullable<Awaited<ReturnType<typeof checkInFixedLoopReservation>>>
+    export type CheckInFixedLoopReservationMutationBody = BodyType<CheckInFixedLoopReservationBody>
+    export type CheckInFixedLoopReservationMutationError = ErrorType<void>
+
+    export const useCheckInFixedLoopReservation = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkInFixedLoopReservation>>, TError,{id: number;data: BodyType<CheckInFixedLoopReservationBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof checkInFixedLoopReservation>>,
+        TError,
+        {id: number;data: BodyType<CheckInFixedLoopReservationBody>},
+        TContext
+      > => {
+      return useMutation(getCheckInFixedLoopReservationMutationOptions(options));
+    }
+
+export const getControlFixedLoopRunUrl = (id: number,) => {
+
+
+
+
+  return `/api/fixed-loop/runs/${id}/control`
+}
+
+export const controlFixedLoopRun = async (id: number,
+    controlFixedLoopRunBody: ControlFixedLoopRunBody, options?: RequestInit): Promise<FixedLoopRunResponse> => {
+
+  return customFetch<FixedLoopRunResponse>(getControlFixedLoopRunUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(controlFixedLoopRunBody)
+  }
+);}
+
+
+
+
+export const getControlFixedLoopRunMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof controlFixedLoopRun>>, TError,{id: number;data: BodyType<ControlFixedLoopRunBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof controlFixedLoopRun>>, TError,{id: number;data: BodyType<ControlFixedLoopRunBody>}, TContext> => {
+
+const mutationKey = ['controlFixedLoopRun'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof controlFixedLoopRun>>, {id: number;data: BodyType<ControlFixedLoopRunBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  controlFixedLoopRun(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ControlFixedLoopRunMutationResult = NonNullable<Awaited<ReturnType<typeof controlFixedLoopRun>>>
+    export type ControlFixedLoopRunMutationBody = BodyType<ControlFixedLoopRunBody>
+    export type ControlFixedLoopRunMutationError = ErrorType<void>
+
+    export const useControlFixedLoopRun = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof controlFixedLoopRun>>, TError,{id: number;data: BodyType<ControlFixedLoopRunBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof controlFixedLoopRun>>,
+        TError,
+        {id: number;data: BodyType<ControlFixedLoopRunBody>},
+        TContext
+      > => {
+      return useMutation(getControlFixedLoopRunMutationOptions(options));
+    }
+
+export const getCreateFeedbackUrl = () => {
+
+
+
+
+  return `/api/feedback`
+}
+
+/**
+ * @summary Send app feedback
+ */
+export const createFeedback = async (createFeedbackBody: CreateFeedbackBody, options?: RequestInit): Promise<FeedbackResponse> => {
+
+  return customFetch<FeedbackResponse>(getCreateFeedbackUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(createFeedbackBody)
+  }
+);}
+
+
+
+
+export const getCreateFeedbackMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createFeedback>>, TError,{data: BodyType<CreateFeedbackBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createFeedback>>, TError,{data: BodyType<CreateFeedbackBody>}, TContext> => {
+
+const mutationKey = ['createFeedback'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createFeedback>>, {data: BodyType<CreateFeedbackBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createFeedback(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateFeedbackMutationResult = NonNullable<Awaited<ReturnType<typeof createFeedback>>>
+    export type CreateFeedbackMutationBody = BodyType<CreateFeedbackBody>
+    export type CreateFeedbackMutationError = ErrorType<void>
+
+    /**
+ * @summary Send app feedback
+ */
+export const useCreateFeedback = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createFeedback>>, TError,{data: BodyType<CreateFeedbackBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createFeedback>>,
+        TError,
+        {data: BodyType<CreateFeedbackBody>},
+        TContext
+      > => {
+      return useMutation(getCreateFeedbackMutationOptions(options));
+    }
+
+export const getListFeedbackUrl = (params?: ListFeedbackParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/feedback?${stringifiedParams}` : `/api/feedback`
+}
+
+/**
+ * @summary Review app feedback (admin only)
+ */
+export const listFeedback = async (params?: ListFeedbackParams, options?: RequestInit): Promise<ListFeedbackResponse> => {
+
+  return customFetch<ListFeedbackResponse>(getListFeedbackUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListFeedbackQueryKey = (params?: ListFeedbackParams,) => {
+    return [
+    `/api/feedback`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListFeedbackQueryOptions = <TData = Awaited<ReturnType<typeof listFeedback>>, TError = ErrorType<void>>(params?: ListFeedbackParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listFeedback>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListFeedbackQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listFeedback>>> = ({ signal }) => listFeedback(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFeedback>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListFeedbackQueryResult = NonNullable<Awaited<ReturnType<typeof listFeedback>>>
+export type ListFeedbackQueryError = ErrorType<void>
+
+
+/**
+ * @summary Review app feedback (admin only)
+ */
+
+export function useListFeedback<TData = Awaited<ReturnType<typeof listFeedback>>, TError = ErrorType<void>>(
+ params?: ListFeedbackParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listFeedback>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListFeedbackQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateFeedbackUrl = (id: number,) => {
+
+
+
+
+  return `/api/feedback/${id}`
+}
+
+/**
+ * @summary Update feedback status (admin only)
+ */
+export const updateFeedback = async (id: number,
+    updateFeedbackBody: UpdateFeedbackBody, options?: RequestInit): Promise<FeedbackResponse> => {
+
+  return customFetch<FeedbackResponse>(getUpdateFeedbackUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(updateFeedbackBody)
+  }
+);}
+
+
+
+
+export const getUpdateFeedbackMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateFeedback>>, TError,{id: number;data: BodyType<UpdateFeedbackBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateFeedback>>, TError,{id: number;data: BodyType<UpdateFeedbackBody>}, TContext> => {
+
+const mutationKey = ['updateFeedback'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateFeedback>>, {id: number;data: BodyType<UpdateFeedbackBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateFeedback(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateFeedbackMutationResult = NonNullable<Awaited<ReturnType<typeof updateFeedback>>>
+    export type UpdateFeedbackMutationBody = BodyType<UpdateFeedbackBody>
+    export type UpdateFeedbackMutationError = ErrorType<void>
+
+    /**
+ * @summary Update feedback status (admin only)
+ */
+export const useUpdateFeedback = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateFeedback>>, TError,{id: number;data: BodyType<UpdateFeedbackBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateFeedback>>,
+        TError,
+        {id: number;data: BodyType<UpdateFeedbackBody>},
+        TContext
+      > => {
+      return useMutation(getUpdateFeedbackMutationOptions(options));
+    }
+
 export const getCreateIncidentUrl = () => {
 
 
@@ -4316,6 +11728,7 @@ export const getListIncidentsUrl = (params?: ListIncidentsParams,) => {
 }
 
 /**
+ * Provincial admins: every report. A municipal admin: only `sos` rows whose driver is registered in their own municipality (the SOS routes' rule); any `type` other than `sos` gives an empty list, never that type, and their own reports are not included. Everyone else: their own reports.
  * @summary List incidents
  */
 export const listIncidents = async (params?: ListIncidentsParams, options?: RequestInit): Promise<ListIncidentsResponse> => {
@@ -4393,6 +11806,7 @@ export const getGetIncidentUrl = (id: number,) => {
 }
 
 /**
+ * A municipal admin gets an `sos` in their own municipality; anything else (another town, a driver with no town, any other type) is 404, never 403.
  * @summary Get incident details
  */
 export const getIncident = async (id: number, options?: RequestInit): Promise<IncidentResponse> => {
@@ -4470,6 +11884,7 @@ export const getUpdateIncidentUrl = (id: number,) => {
 }
 
 /**
+ * For an `sos` (Part 17) the status only moves forward: `reviewing` acknowledges an open SOS (audited `sos.acknowledged`), `resolved` resolves an open or reviewing one (audited `sos.resolved`). A resolved SOS never reopens: 409 SOS_CLOSED. `reviewing` on an SOS another admin acknowledged: 409 SOS_ALREADY_ACKNOWLEDGED. Provincial admins only.
  * @summary Update incident status (admin only)
  */
 export const updateIncident = async (id: number,
@@ -4487,7 +11902,7 @@ export const updateIncident = async (id: number,
 
 
 
-export const getUpdateIncidentMutationOptions = <TError = ErrorType<unknown>,
+export const getUpdateIncidentMutationOptions = <TError = ErrorType<NotFoundResponse | IncidentSosConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateIncident>>, TError,{id: number;data: BodyType<UpdateIncidentBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof updateIncident>>, TError,{id: number;data: BodyType<UpdateIncidentBody>}, TContext> => {
 
@@ -4516,12 +11931,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type UpdateIncidentMutationResult = NonNullable<Awaited<ReturnType<typeof updateIncident>>>
     export type UpdateIncidentMutationBody = BodyType<UpdateIncidentBody>
-    export type UpdateIncidentMutationError = ErrorType<unknown>
+    export type UpdateIncidentMutationError = ErrorType<NotFoundResponse | IncidentSosConflictResponse>
 
     /**
  * @summary Update incident status (admin only)
  */
-export const useUpdateIncident = <TError = ErrorType<unknown>,
+export const useUpdateIncident = <TError = ErrorType<NotFoundResponse | IncidentSosConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateIncident>>, TError,{id: number;data: BodyType<UpdateIncidentBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof updateIncident>>,
@@ -4765,6 +12180,97 @@ export function useGetAllTrips<TData = Awaited<ReturnType<typeof getAllTrips>>, 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetAllTripsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetCancellationStatsUrl = (params?: GetCancellationStatsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/analytics/cancellations?${stringifiedParams}` : `/api/analytics/cancellations`
+}
+
+/**
+ * Exactly one of driverId or passengerId. Trips are counted by
+ * createdAt over Manila calendar days startDate..endDate (inclusive);
+ * the default is the 30 Manila days ending today. For a driver, their own
+ * cancels (count, rate over accepted trips, by reason; no-shows
+ * excluded), passenger no-shows, and the passenger cancellations on
+ * their trips, which are not counted against the driver. Information
+ * only; nothing is flagged or penalised automatically.
+ * @summary Cancellation counts for one driver or one passenger (admin only)
+ */
+export const getCancellationStats = async (params?: GetCancellationStatsParams, options?: RequestInit): Promise<CancellationStatsResponse> => {
+
+  return customFetch<CancellationStatsResponse>(getGetCancellationStatsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetCancellationStatsQueryKey = (params?: GetCancellationStatsParams,) => {
+    return [
+    `/api/analytics/cancellations`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetCancellationStatsQueryOptions = <TData = Awaited<ReturnType<typeof getCancellationStats>>, TError = ErrorType<void>>(params?: GetCancellationStatsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCancellationStats>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCancellationStatsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCancellationStats>>> = ({ signal }) => getCancellationStats(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCancellationStats>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetCancellationStatsQueryResult = NonNullable<Awaited<ReturnType<typeof getCancellationStats>>>
+export type GetCancellationStatsQueryError = ErrorType<void>
+
+
+/**
+ * @summary Cancellation counts for one driver or one passenger (admin only)
+ */
+
+export function useGetCancellationStats<TData = Awaited<ReturnType<typeof getCancellationStats>>, TError = ErrorType<void>>(
+ params?: GetCancellationStatsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCancellationStats>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetCancellationStatsQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
@@ -5675,4 +13181,1108 @@ export const useIngestGpsLocation = <TError = ErrorType<unknown>,
       > => {
       return useMutation(getIngestGpsLocationMutationOptions(options));
     }
+
+export const getIngestTraccarPositionUrl = () => {
+
+
+
+
+  return `/api/iot/traccar/positions`
+}
+
+/**
+ * Unknown or inactive trackers and positions outside the backfill window get 202 with accepted false, so Traccar does not retry them forever. Invalid fixes (valid false, or 0/0) update tracker health only.
+ * @summary Ingest one position forwarded by Traccar
+ */
+export const ingestTraccarPosition = async (traccarPositionBody: TraccarPositionBody, options?: RequestInit): Promise<TraccarPositionResult> => {
+
+  return customFetch<TraccarPositionResult>(getIngestTraccarPositionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(traccarPositionBody)
+  }
+);}
+
+
+
+
+export const getIngestTraccarPositionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ingestTraccarPosition>>, TError,{data: BodyType<TraccarPositionBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof ingestTraccarPosition>>, TError,{data: BodyType<TraccarPositionBody>}, TContext> => {
+
+const mutationKey = ['ingestTraccarPosition'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof ingestTraccarPosition>>, {data: BodyType<TraccarPositionBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  ingestTraccarPosition(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type IngestTraccarPositionMutationResult = NonNullable<Awaited<ReturnType<typeof ingestTraccarPosition>>>
+    export type IngestTraccarPositionMutationBody = BodyType<TraccarPositionBody>
+    export type IngestTraccarPositionMutationError = ErrorType<void>
+
+    /**
+ * @summary Ingest one position forwarded by Traccar
+ */
+export const useIngestTraccarPosition = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ingestTraccarPosition>>, TError,{data: BodyType<TraccarPositionBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof ingestTraccarPosition>>,
+        TError,
+        {data: BodyType<TraccarPositionBody>},
+        TContext
+      > => {
+      return useMutation(getIngestTraccarPositionMutationOptions(options));
+    }
+
+export const getListTrackersUrl = () => {
+
+
+
+
+  return `/api/admin/trackers`
+}
+
+/**
+ * @summary List hardware trackers with health status and open alerts
+ */
+export const listTrackers = async ( options?: RequestInit): Promise<TrackerListResponse> => {
+
+  return customFetch<TrackerListResponse>(getListTrackersUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListTrackersQueryKey = () => {
+    return [
+    `/api/admin/trackers`
+    ] as const;
+    }
+
+
+export const getListTrackersQueryOptions = <TData = Awaited<ReturnType<typeof listTrackers>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTrackers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListTrackersQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listTrackers>>> = ({ signal }) => listTrackers({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listTrackers>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListTrackersQueryResult = NonNullable<Awaited<ReturnType<typeof listTrackers>>>
+export type ListTrackersQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary List hardware trackers with health status and open alerts
+ */
+
+export function useListTrackers<TData = Awaited<ReturnType<typeof listTrackers>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTrackers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListTrackersQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getRegisterTrackerUrl = () => {
+
+
+
+
+  return `/api/admin/trackers`
+}
+
+/**
+ * @summary Register a Traccar tracker (by IMEI) on a fleet vehicle
+ */
+export const registerTracker = async (registerTrackerBody: RegisterTrackerBody, options?: RequestInit): Promise<RegisterTrackerResponse> => {
+
+  return customFetch<RegisterTrackerResponse>(getRegisterTrackerUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(registerTrackerBody)
+  }
+);}
+
+
+
+
+export const getRegisterTrackerMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof registerTracker>>, TError,{data: BodyType<RegisterTrackerBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof registerTracker>>, TError,{data: BodyType<RegisterTrackerBody>}, TContext> => {
+
+const mutationKey = ['registerTracker'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof registerTracker>>, {data: BodyType<RegisterTrackerBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  registerTracker(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RegisterTrackerMutationResult = NonNullable<Awaited<ReturnType<typeof registerTracker>>>
+    export type RegisterTrackerMutationBody = BodyType<RegisterTrackerBody>
+    export type RegisterTrackerMutationError = ErrorType<void>
+
+    /**
+ * @summary Register a Traccar tracker (by IMEI) on a fleet vehicle
+ */
+export const useRegisterTracker = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof registerTracker>>, TError,{data: BodyType<RegisterTrackerBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof registerTracker>>,
+        TError,
+        {data: BodyType<RegisterTrackerBody>},
+        TContext
+      > => {
+      return useMutation(getRegisterTrackerMutationOptions(options));
+    }
+
+export const getListFleetVehiclesUrl = (params?: ListFleetVehiclesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/fleet-vehicles?${stringifiedParams}` : `/api/admin/fleet-vehicles`
+}
+
+/**
+ * @summary List fleet vehicles with their assigned driver and tracker state (for the Register tracker picker)
+ */
+export const listFleetVehicles = async (params?: ListFleetVehiclesParams, options?: RequestInit): Promise<FleetVehicleListResponse> => {
+
+  return customFetch<FleetVehicleListResponse>(getListFleetVehiclesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListFleetVehiclesQueryKey = (params?: ListFleetVehiclesParams,) => {
+    return [
+    `/api/admin/fleet-vehicles`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListFleetVehiclesQueryOptions = <TData = Awaited<ReturnType<typeof listFleetVehicles>>, TError = ErrorType<void>>(params?: ListFleetVehiclesParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listFleetVehicles>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListFleetVehiclesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listFleetVehicles>>> = ({ signal }) => listFleetVehicles(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFleetVehicles>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListFleetVehiclesQueryResult = NonNullable<Awaited<ReturnType<typeof listFleetVehicles>>>
+export type ListFleetVehiclesQueryError = ErrorType<void>
+
+
+/**
+ * @summary List fleet vehicles with their assigned driver and tracker state (for the Register tracker picker)
+ */
+
+export function useListFleetVehicles<TData = Awaited<ReturnType<typeof listFleetVehicles>>, TError = ErrorType<void>>(
+ params?: ListFleetVehiclesParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listFleetVehicles>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListFleetVehiclesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListTrackerAlertsUrl = (params?: ListTrackerAlertsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/tracker-alerts?${stringifiedParams}` : `/api/admin/tracker-alerts`
+}
+
+/**
+ * @summary List tracker alerts, newest first (at most 200)
+ */
+export const listTrackerAlerts = async (params?: ListTrackerAlertsParams, options?: RequestInit): Promise<TrackerAlertListResponse> => {
+
+  return customFetch<TrackerAlertListResponse>(getListTrackerAlertsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListTrackerAlertsQueryKey = (params?: ListTrackerAlertsParams,) => {
+    return [
+    `/api/admin/tracker-alerts`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListTrackerAlertsQueryOptions = <TData = Awaited<ReturnType<typeof listTrackerAlerts>>, TError = ErrorType<void>>(params?: ListTrackerAlertsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTrackerAlerts>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListTrackerAlertsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listTrackerAlerts>>> = ({ signal }) => listTrackerAlerts(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listTrackerAlerts>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListTrackerAlertsQueryResult = NonNullable<Awaited<ReturnType<typeof listTrackerAlerts>>>
+export type ListTrackerAlertsQueryError = ErrorType<void>
+
+
+/**
+ * @summary List tracker alerts, newest first (at most 200)
+ */
+
+export function useListTrackerAlerts<TData = Awaited<ReturnType<typeof listTrackerAlerts>>, TError = ErrorType<void>>(
+ params?: ListTrackerAlertsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTrackerAlerts>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListTrackerAlertsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getAcknowledgeTrackerAlertUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/tracker-alerts/${id}/acknowledge`
+}
+
+/**
+ * Only open alerts can be acknowledged; the alert stays open until its condition clears. Repeating the call as the same admin returns 200. An alert another admin acknowledged, or one that has already closed, returns 409.
+ * @summary Acknowledge a tracker alert
+ */
+export const acknowledgeTrackerAlert = async (id: number, options?: RequestInit): Promise<TrackerAlertResponse> => {
+
+  return customFetch<TrackerAlertResponse>(getAcknowledgeTrackerAlertUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getAcknowledgeTrackerAlertMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acknowledgeTrackerAlert>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof acknowledgeTrackerAlert>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['acknowledgeTrackerAlert'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof acknowledgeTrackerAlert>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  acknowledgeTrackerAlert(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AcknowledgeTrackerAlertMutationResult = NonNullable<Awaited<ReturnType<typeof acknowledgeTrackerAlert>>>
+
+    export type AcknowledgeTrackerAlertMutationError = ErrorType<void>
+
+    /**
+ * @summary Acknowledge a tracker alert
+ */
+export const useAcknowledgeTrackerAlert = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acknowledgeTrackerAlert>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof acknowledgeTrackerAlert>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getAcknowledgeTrackerAlertMutationOptions(options));
+    }
+
+export const getCreateAccountDeletionRequestUrl = () => {
+
+
+
+
+  return `/api/account-deletion/requests`
+}
+
+export const createAccountDeletionRequest = async (createAccountDeletionBody: CreateAccountDeletionBody, options?: RequestInit): Promise<AccountDeletionResponse> => {
+
+  return customFetch<AccountDeletionResponse>(getCreateAccountDeletionRequestUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(createAccountDeletionBody)
+  }
+);}
+
+
+
+
+export const getCreateAccountDeletionRequestMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAccountDeletionRequest>>, TError,{data: BodyType<CreateAccountDeletionBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createAccountDeletionRequest>>, TError,{data: BodyType<CreateAccountDeletionBody>}, TContext> => {
+
+const mutationKey = ['createAccountDeletionRequest'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createAccountDeletionRequest>>, {data: BodyType<CreateAccountDeletionBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createAccountDeletionRequest(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateAccountDeletionRequestMutationResult = NonNullable<Awaited<ReturnType<typeof createAccountDeletionRequest>>>
+    export type CreateAccountDeletionRequestMutationBody = BodyType<CreateAccountDeletionBody>
+    export type CreateAccountDeletionRequestMutationError = ErrorType<void>
+
+    export const useCreateAccountDeletionRequest = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAccountDeletionRequest>>, TError,{data: BodyType<CreateAccountDeletionBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createAccountDeletionRequest>>,
+        TError,
+        {data: BodyType<CreateAccountDeletionBody>},
+        TContext
+      > => {
+      return useMutation(getCreateAccountDeletionRequestMutationOptions(options));
+    }
+
+export const getListAccountDeletionRequestsUrl = (params?: ListAccountDeletionRequestsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/account-deletion/requests?${stringifiedParams}` : `/api/account-deletion/requests`
+}
+
+export const listAccountDeletionRequests = async (params?: ListAccountDeletionRequestsParams, options?: RequestInit): Promise<AccountDeletionListResponse> => {
+
+  return customFetch<AccountDeletionListResponse>(getListAccountDeletionRequestsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAccountDeletionRequestsQueryKey = (params?: ListAccountDeletionRequestsParams,) => {
+    return [
+    `/api/account-deletion/requests`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListAccountDeletionRequestsQueryOptions = <TData = Awaited<ReturnType<typeof listAccountDeletionRequests>>, TError = ErrorType<void>>(params?: ListAccountDeletionRequestsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAccountDeletionRequests>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAccountDeletionRequestsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAccountDeletionRequests>>> = ({ signal }) => listAccountDeletionRequests(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAccountDeletionRequests>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListAccountDeletionRequestsQueryResult = NonNullable<Awaited<ReturnType<typeof listAccountDeletionRequests>>>
+export type ListAccountDeletionRequestsQueryError = ErrorType<void>
+
+
+
+export function useListAccountDeletionRequests<TData = Awaited<ReturnType<typeof listAccountDeletionRequests>>, TError = ErrorType<void>>(
+ params?: ListAccountDeletionRequestsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAccountDeletionRequests>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListAccountDeletionRequestsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAccountDeletionRequestUrl = (id: string,) => {
+
+
+
+
+  return `/api/account-deletion/requests/${id}`
+}
+
+export const getAccountDeletionRequest = async (id: string, options?: RequestInit): Promise<AccountDeletionResponse> => {
+
+  return customFetch<AccountDeletionResponse>(getGetAccountDeletionRequestUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAccountDeletionRequestQueryKey = (id: string,) => {
+    return [
+    `/api/account-deletion/requests/${id}`
+    ] as const;
+    }
+
+
+export const getGetAccountDeletionRequestQueryOptions = <TData = Awaited<ReturnType<typeof getAccountDeletionRequest>>, TError = ErrorType<void>>(id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAccountDeletionRequest>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAccountDeletionRequestQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAccountDeletionRequest>>> = ({ signal }) => getAccountDeletionRequest(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAccountDeletionRequest>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAccountDeletionRequestQueryResult = NonNullable<Awaited<ReturnType<typeof getAccountDeletionRequest>>>
+export type GetAccountDeletionRequestQueryError = ErrorType<void>
+
+
+
+export function useGetAccountDeletionRequest<TData = Awaited<ReturnType<typeof getAccountDeletionRequest>>, TError = ErrorType<void>>(
+ id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAccountDeletionRequest>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAccountDeletionRequestQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getReviewAccountDeletionRequestUrl = (id: string,) => {
+
+
+
+
+  return `/api/account-deletion/requests/${id}`
+}
+
+export const reviewAccountDeletionRequest = async (id: string,
+    reviewAccountDeletionBody: ReviewAccountDeletionBody, options?: RequestInit): Promise<AccountDeletionResponse> => {
+
+  return customFetch<AccountDeletionResponse>(getReviewAccountDeletionRequestUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(reviewAccountDeletionBody)
+  }
+);}
+
+
+
+
+export const getReviewAccountDeletionRequestMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reviewAccountDeletionRequest>>, TError,{id: string;data: BodyType<ReviewAccountDeletionBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof reviewAccountDeletionRequest>>, TError,{id: string;data: BodyType<ReviewAccountDeletionBody>}, TContext> => {
+
+const mutationKey = ['reviewAccountDeletionRequest'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reviewAccountDeletionRequest>>, {id: string;data: BodyType<ReviewAccountDeletionBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  reviewAccountDeletionRequest(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReviewAccountDeletionRequestMutationResult = NonNullable<Awaited<ReturnType<typeof reviewAccountDeletionRequest>>>
+    export type ReviewAccountDeletionRequestMutationBody = BodyType<ReviewAccountDeletionBody>
+    export type ReviewAccountDeletionRequestMutationError = ErrorType<void>
+
+    export const useReviewAccountDeletionRequest = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reviewAccountDeletionRequest>>, TError,{id: string;data: BodyType<ReviewAccountDeletionBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof reviewAccountDeletionRequest>>,
+        TError,
+        {id: string;data: BodyType<ReviewAccountDeletionBody>},
+        TContext
+      > => {
+      return useMutation(getReviewAccountDeletionRequestMutationOptions(options));
+    }
+
+export const getStartFixedLoopPickupSharingUrl = (id: number,) => {
+
+
+
+
+  return `/api/fixed-loop/reservations/${id}/location-sharing`
+}
+
+/**
+ * Requires an owned confirmed app reservation from one hour before departure until boarding or passing the pickup stop. Live data expires within 60 seconds without updates. No-store responses.
+ * @summary Passenger opts in to share a fresh pickup position with their assigned driver
+ */
+export const startFixedLoopPickupSharing = async (id: number,
+    pickupSharingPoint: PickupSharingPoint, options?: RequestInit): Promise<StartFixedLoopPickupSharing201> => {
+
+  return customFetch<StartFixedLoopPickupSharing201>(getStartFixedLoopPickupSharingUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(pickupSharingPoint)
+  }
+);}
+
+
+
+
+export const getStartFixedLoopPickupSharingMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startFixedLoopPickupSharing>>, TError,{id: number;data: BodyType<PickupSharingPoint>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof startFixedLoopPickupSharing>>, TError,{id: number;data: BodyType<PickupSharingPoint>}, TContext> => {
+
+const mutationKey = ['startFixedLoopPickupSharing'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startFixedLoopPickupSharing>>, {id: number;data: BodyType<PickupSharingPoint>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  startFixedLoopPickupSharing(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartFixedLoopPickupSharingMutationResult = NonNullable<Awaited<ReturnType<typeof startFixedLoopPickupSharing>>>
+    export type StartFixedLoopPickupSharingMutationBody = BodyType<PickupSharingPoint>
+    export type StartFixedLoopPickupSharingMutationError = ErrorType<void>
+
+    /**
+ * @summary Passenger opts in to share a fresh pickup position with their assigned driver
+ */
+export const useStartFixedLoopPickupSharing = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startFixedLoopPickupSharing>>, TError,{id: number;data: BodyType<PickupSharingPoint>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof startFixedLoopPickupSharing>>,
+        TError,
+        {id: number;data: BodyType<PickupSharingPoint>},
+        TContext
+      > => {
+      return useMutation(getStartFixedLoopPickupSharingMutationOptions(options));
+    }
+
+export const getUpdateFixedLoopPickupSharingUrl = (id: number,) => {
+
+
+
+
+  return `/api/fixed-loop/reservations/${id}/location-sharing`
+}
+
+/**
+ * @summary Refresh an existing pickup sharing session
+ */
+export const updateFixedLoopPickupSharing = async (id: number,
+    updateFixedLoopPickupSharingBody: UpdateFixedLoopPickupSharingBody, options?: RequestInit): Promise<void> => {
+
+  return customFetch<void>(getUpdateFixedLoopPickupSharingUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(updateFixedLoopPickupSharingBody)
+  }
+);}
+
+
+
+
+export const getUpdateFixedLoopPickupSharingMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateFixedLoopPickupSharing>>, TError,{id: number;data: BodyType<UpdateFixedLoopPickupSharingBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateFixedLoopPickupSharing>>, TError,{id: number;data: BodyType<UpdateFixedLoopPickupSharingBody>}, TContext> => {
+
+const mutationKey = ['updateFixedLoopPickupSharing'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateFixedLoopPickupSharing>>, {id: number;data: BodyType<UpdateFixedLoopPickupSharingBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateFixedLoopPickupSharing(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateFixedLoopPickupSharingMutationResult = NonNullable<Awaited<ReturnType<typeof updateFixedLoopPickupSharing>>>
+    export type UpdateFixedLoopPickupSharingMutationBody = BodyType<UpdateFixedLoopPickupSharingBody>
+    export type UpdateFixedLoopPickupSharingMutationError = ErrorType<void>
+
+    /**
+ * @summary Refresh an existing pickup sharing session
+ */
+export const useUpdateFixedLoopPickupSharing = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateFixedLoopPickupSharing>>, TError,{id: number;data: BodyType<UpdateFixedLoopPickupSharingBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateFixedLoopPickupSharing>>,
+        TError,
+        {id: number;data: BodyType<UpdateFixedLoopPickupSharingBody>},
+        TContext
+      > => {
+      return useMutation(getUpdateFixedLoopPickupSharingMutationOptions(options));
+    }
+
+export const getStopFixedLoopPickupSharingUrl = (id: number,) => {
+
+
+
+
+  return `/api/fixed-loop/reservations/${id}/location-sharing`
+}
+
+/**
+ * @summary Revoke a pickup sharing session without revoking a newer session
+ */
+export const stopFixedLoopPickupSharing = async (id: number,
+    stopFixedLoopPickupSharingBody: StopFixedLoopPickupSharingBody, options?: RequestInit): Promise<void> => {
+
+  return customFetch<void>(getStopFixedLoopPickupSharingUrl(id),
+  {
+    ...options,
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(stopFixedLoopPickupSharingBody)
+  }
+);}
+
+
+
+
+export const getStopFixedLoopPickupSharingMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof stopFixedLoopPickupSharing>>, TError,{id: number;data: BodyType<StopFixedLoopPickupSharingBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof stopFixedLoopPickupSharing>>, TError,{id: number;data: BodyType<StopFixedLoopPickupSharingBody>}, TContext> => {
+
+const mutationKey = ['stopFixedLoopPickupSharing'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof stopFixedLoopPickupSharing>>, {id: number;data: BodyType<StopFixedLoopPickupSharingBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  stopFixedLoopPickupSharing(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StopFixedLoopPickupSharingMutationResult = NonNullable<Awaited<ReturnType<typeof stopFixedLoopPickupSharing>>>
+    export type StopFixedLoopPickupSharingMutationBody = BodyType<StopFixedLoopPickupSharingBody>
+    export type StopFixedLoopPickupSharingMutationError = ErrorType<void>
+
+    /**
+ * @summary Revoke a pickup sharing session without revoking a newer session
+ */
+export const useStopFixedLoopPickupSharing = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof stopFixedLoopPickupSharing>>, TError,{id: number;data: BodyType<StopFixedLoopPickupSharingBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof stopFixedLoopPickupSharing>>,
+        TError,
+        {id: number;data: BodyType<StopFixedLoopPickupSharingBody>},
+        TContext
+      > => {
+      return useMutation(getStopFixedLoopPickupSharingMutationOptions(options));
+    }
+
+export const getListFixedLoopPickupPinsUrl = (id: number,) => {
+
+
+
+
+  return `/api/fixed-loop/runs/${id}/passenger-locations`
+}
+
+/**
+ * Excludes stale positions, boarded/cancelled reservations and passed pickup stops. Photos are loaded separately to avoid resending images on every GPS poll.
+ * @summary Assigned approved driver reads consenting passengers awaiting pickup
+ */
+export const listFixedLoopPickupPins = async (id: number, options?: RequestInit): Promise<ListFixedLoopPickupPins200> => {
+
+  return customFetch<ListFixedLoopPickupPins200>(getListFixedLoopPickupPinsUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListFixedLoopPickupPinsQueryKey = (id: number,) => {
+    return [
+    `/api/fixed-loop/runs/${id}/passenger-locations`
+    ] as const;
+    }
+
+
+export const getListFixedLoopPickupPinsQueryOptions = <TData = Awaited<ReturnType<typeof listFixedLoopPickupPins>>, TError = ErrorType<void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listFixedLoopPickupPins>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListFixedLoopPickupPinsQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listFixedLoopPickupPins>>> = ({ signal }) => listFixedLoopPickupPins(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFixedLoopPickupPins>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListFixedLoopPickupPinsQueryResult = NonNullable<Awaited<ReturnType<typeof listFixedLoopPickupPins>>>
+export type ListFixedLoopPickupPinsQueryError = ErrorType<void>
+
+
+/**
+ * @summary Assigned approved driver reads consenting passengers awaiting pickup
+ */
+
+export function useListFixedLoopPickupPins<TData = Awaited<ReturnType<typeof listFixedLoopPickupPins>>, TError = ErrorType<void>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listFixedLoopPickupPins>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListFixedLoopPickupPinsQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetFixedLoopPickupAvatarUrl = (id: number,) => {
+
+
+
+
+  return `/api/fixed-loop/reservations/${id}/passenger-avatar`
+}
+
+/**
+ * @summary Assigned driver reads an actively sharing passenger's profile photo
+ */
+export const getFixedLoopPickupAvatar = async (id: number, options?: RequestInit): Promise<GetFixedLoopPickupAvatar200> => {
+
+  return customFetch<GetFixedLoopPickupAvatar200>(getGetFixedLoopPickupAvatarUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetFixedLoopPickupAvatarQueryKey = (id: number,) => {
+    return [
+    `/api/fixed-loop/reservations/${id}/passenger-avatar`
+    ] as const;
+    }
+
+
+export const getGetFixedLoopPickupAvatarQueryOptions = <TData = Awaited<ReturnType<typeof getFixedLoopPickupAvatar>>, TError = ErrorType<void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getFixedLoopPickupAvatar>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetFixedLoopPickupAvatarQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFixedLoopPickupAvatar>>> = ({ signal }) => getFixedLoopPickupAvatar(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFixedLoopPickupAvatar>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetFixedLoopPickupAvatarQueryResult = NonNullable<Awaited<ReturnType<typeof getFixedLoopPickupAvatar>>>
+export type GetFixedLoopPickupAvatarQueryError = ErrorType<void>
+
+
+/**
+ * @summary Assigned driver reads an actively sharing passenger's profile photo
+ */
+
+export function useGetFixedLoopPickupAvatar<TData = Awaited<ReturnType<typeof getFixedLoopPickupAvatar>>, TError = ErrorType<void>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getFixedLoopPickupAvatar>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetFixedLoopPickupAvatarQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 

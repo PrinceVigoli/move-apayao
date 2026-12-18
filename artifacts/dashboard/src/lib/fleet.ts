@@ -20,9 +20,16 @@ export interface FleetDriver {
   vehicleType: string
   capacity: number
   plateNumber: string | null
+  serviceClass: "ejeep" | "ctrike" | "etrike"
+  /** A Municipality value, or null until the driver chooses one (Part 14). */
+  municipality: string | null
   rating: number
   totalTrips: number
   vehicleId: string | null
+  /**
+   * Null only when the driver has no fix. A municipal admin gets only their
+   * own town's drivers, positions included (owner ruling 2026-12-17).
+   */
   lat: number | null
   lon: number | null
   lastLocationAt: string | null
@@ -31,6 +38,7 @@ export interface FleetDriver {
   smartphoneLastLocationAt: string | null
   smartphoneLastSeenSecondsAgo: number | null
   status: FleetDriverStatus
+  /** `dropoffAddress` (the passenger's position) is always null for a municipal admin. */
   activeTrip: { id: number; status: string; dropoffAddress: string | null } | null
 }
 

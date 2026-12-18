@@ -10,6 +10,8 @@
  * token as theft and would end the session.
  */
 
+import { isDashboardRole, type DashboardRole } from "./admin-access"
+
 const USER_KEY = "moveapayao.admin.user"
 const EXPIRY_SKEW_MS = 60_000
 
@@ -17,7 +19,11 @@ export interface AdminUser {
   id: string
   email: string
   fullName?: string | null
-  role: "admin" | "superadmin" | "developer"
+  role: DashboardRole
+  /** Set only for a municipal admin: the one town they manage (Part 14). */
+  municipality?: string | null
+  /** Part 13: a superadmin granted this admin driver-wellness access. Only a hint; the server re-checks. */
+  canViewWellness?: boolean
 }
 
 interface SessionPayload {
@@ -30,6 +36,12 @@ interface SessionPayload {
 let accessToken: string | null = null
 let expiresAt = 0
 let refreshPromise: Promise<string | null> | null = null
+/**
+ * Set from the first step of sign-out until the next sign-in (final review
+ * D-I1): no token is handed out or refreshed, so a poll firing during sign-out
+ * cannot mint a new session. See lib/sign-out.ts.
+ */
+let signingOut = false
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "")
 
@@ -50,6 +62,11 @@ export function getStoredUser(): AdminUser | null {
   } catch {
     return null
   }
+}
+
+/** Replace the cached user, e.g. after `/auth/profile` returns the current role. */
+export function storeUser(user: AdminUser) {
+  localStorage.setItem(USER_KEY, JSON.stringify(user))
 }
 
 export function clearSession() {
@@ -82,6 +99,9 @@ async function doRefresh(): Promise<string | null> {
       return null
     }
     const data = (await resp.json()) as SessionPayload
+    // A refresh that was already in flight when sign-out began: the server's
+    // logout revokes the rotated token; never keep it here.
+    if (signingOut) return null
     persist(data)
     return data.accessToken
   } catch {
@@ -90,6 +110,7 @@ async function doRefresh(): Promise<string | null> {
 }
 
 export async function getAccessToken(): Promise<string | null> {
+  if (signingOut) return null
   if (accessToken && Date.now() < expiresAt - EXPIRY_SKEW_MS) return accessToken
   if (!refreshPromise) {
     refreshPromise = doRefresh().finally(() => {
@@ -103,6 +124,7 @@ export async function signIn(
   identifier: string,
   password: string,
 ): Promise<{ user: AdminUser | null; error: string | null }> {
+  signingOut = false
   try {
     const resp = await fetch(apiUrl("/api/auth/login"), {
       method: "POST",
@@ -117,7 +139,7 @@ export async function signIn(
     const payload = data as SessionPayload & { user: AdminUser }
     // The dashboard is an operations tool — a passenger or driver signing in
     // here would see an empty, confusing UI, so reject anyone who isn't staff.
-    if (!["admin", "superadmin", "developer"].includes(payload.user.role)) {
+    if (!isDashboardRole(payload.user.role)) {
       return { user: null, error: "This account does not have dashboard access" }
     }
     persist(payload)
@@ -127,8 +149,23 @@ export async function signIn(
   }
 }
 
-export async function signOut(): Promise<void> {
+/**
+ * Sign-out step 1 (lib/sign-out.ts): from now until the next sign-in no
+ * token is handed out or refreshed, and the in-memory token is gone.
+ */
+export function blockRefreshForSignOut() {
+  signingOut = true
   clearSession()
+}
+
+/**
+ * Sign-out's last step. Waits for a refresh already in flight, so the
+ * browser holds its rotated cookie and logout sends that one (the server
+ * revokes the whole rotation family either way).
+ */
+export async function signOut(): Promise<void> {
+  blockRefreshForSignOut()
+  if (refreshPromise) await refreshPromise.catch(() => null)
   await fetch(apiUrl("/api/auth/logout"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },

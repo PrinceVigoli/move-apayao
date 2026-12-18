@@ -12,6 +12,7 @@ import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { useListTrips } from "@workspace/api-client-react";
+import { ExportTripsButton } from "@/components/ExportTripsSheet";
 
 export default function DriverTripsScreen() {
   const colors = useColors();
@@ -43,6 +44,7 @@ export default function DriverTripsScreen() {
         <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
           Requests, active rides, and completed journeys.
         </Text>
+        <ExportTripsButton style={{ marginTop: 14, alignSelf: "flex-start" }} />
         <View style={styles.list}>
           {(data?.trips ?? []).map((trip) => (
             <Pressable
