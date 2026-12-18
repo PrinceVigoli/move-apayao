@@ -8179,7 +8179,7 @@ export const getGiveWellnessConsentUrl = () => {
 
 /**
  * `consentVersion` must equal the current version (`MyWellness.consentVersion`,
- * today "2026-12-15"); otherwise 409 `WELLNESS_CONSENT_OUTDATED` with the
+ * today "2026-12-18"); otherwise 409 `WELLNESS_CONSENT_OUTDATED` with the
  * current version. 409 `WELLNESS_DISABLED` while the switch is off.
  * Idempotent; audited `wellness.consented` on a real change.
  * @summary Turn on wellness sharing (explicit, versioned consent)

@@ -8,8 +8,12 @@ import { hasProvincialAdminAccess } from "../middlewares/auth";
  * driver. Pure helpers and constants; the database side is wellness-db.ts.
  */
 
-/** The consent note's version (a draft; the project team approves the final wording). */
-export const WELLNESS_CONSENT_VERSION = "2026-12-15";
+/**
+ * The consent note's version (DRAFT 2026-12-18: the project team and the DPO
+ * approve the final wording). 2026-12-18 added the anonymous-statistics
+ * point; every driver is asked again and sharing pauses until they agree.
+ */
+export const WELLNESS_CONSENT_VERSION = "2026-12-18";
 /** system_settings key of the global switch. No row means off (the default). */
 export const WELLNESS_SETTING_KEY = "wellness_monitoring_enabled";
 /** Summaries are deleted this many days after they arrive. */

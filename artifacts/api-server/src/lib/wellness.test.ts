@@ -33,6 +33,7 @@ import {
   workdayHour,
   type SummaryWindow,
 } from "./wellness";
+import { WELLNESS_STATS_CONSENT_VERSION } from "./wellness-stats";
 
 const NOW = new Date("2026-12-16T02:00:00.000Z");
 const min = (n: number) => n * 60_000;
@@ -41,7 +42,7 @@ const ago = (ms: number) => new Date(NOW.getTime() - ms);
 // ---- constants (Part 13, verbatim) -------------------------------------------
 
 test("Part 13 constants", () => {
-  assert.equal(WELLNESS_CONSENT_VERSION, "2026-12-15");
+  assert.equal(WELLNESS_CONSENT_VERSION, "2026-12-18");
   assert.equal(WELLNESS_SETTING_KEY, "wellness_monitoring_enabled");
   assert.equal(WELLNESS_RETENTION_DAYS, 30);
   assert.equal(BPM_MIN, 30);
@@ -50,6 +51,11 @@ test("Part 13 constants", () => {
   assert.equal(PAIRING_TTL_MS, min(10));
   assert.equal(BREAK_GAP_MS, min(15));
   assert.equal(PAIRING_CODE_LENGTH, 6);
+});
+
+test("consent under the current note counts toward the anonymous statistics", () => {
+  // The note now tells drivers about the statistics, so agreeing to it must count.
+  assert.ok(WELLNESS_CONSENT_VERSION >= WELLNESS_STATS_CONSENT_VERSION);
 });
 
 // ---- isPlausibleSummary ------------------------------------------------------

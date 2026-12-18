@@ -4095,7 +4095,7 @@ export const GetMyWellnessHeader = zod.object({
 
 export const GetMyWellnessResponse = zod.object({
   "enabled": zod.boolean().describe('The global switch. False → hide the \"Driver wellness\" row.'),
-  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-15\").'),
+  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-18\").'),
   "consent": zod.object({
   "consented": zod.boolean().describe('An active (not withdrawn) consent exists.'),
   "consentedAt": zod.coerce.date().nullable(),
@@ -4128,7 +4128,7 @@ export const GetMyWellnessResponse = zod.object({
  */
 export const WithdrawWellnessResponse = zod.object({
   "enabled": zod.boolean().describe('The global switch. False → hide the \"Driver wellness\" row.'),
-  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-15\").'),
+  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-18\").'),
   "consent": zod.object({
   "consented": zod.boolean().describe('An active (not withdrawn) consent exists.'),
   "consentedAt": zod.coerce.date().nullable(),
@@ -4152,7 +4152,7 @@ export const WithdrawWellnessResponse = zod.object({
 
 /**
  * `consentVersion` must equal the current version (`MyWellness.consentVersion`,
- * today "2026-12-15"); otherwise 409 `WELLNESS_CONSENT_OUTDATED` with the
+ * today "2026-12-18"); otherwise 409 `WELLNESS_CONSENT_OUTDATED` with the
  * current version. 409 `WELLNESS_DISABLED` while the switch is off.
  * Idempotent; audited `wellness.consented` on a real change.
  * @summary Turn on wellness sharing (explicit, versioned consent)
@@ -4167,7 +4167,7 @@ export const GiveWellnessConsentBody = zod.object({
 
 export const GiveWellnessConsentResponse = zod.object({
   "enabled": zod.boolean().describe('The global switch. False → hide the \"Driver wellness\" row.'),
-  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-15\").'),
+  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-18\").'),
   "consent": zod.object({
   "consented": zod.boolean().describe('An active (not withdrawn) consent exists.'),
   "consentedAt": zod.coerce.date().nullable(),
@@ -4215,7 +4215,7 @@ export const LinkWellnessWatchBody = zod.object({
 
 export const LinkWellnessWatchResponse = zod.object({
   "enabled": zod.boolean().describe('The global switch. False → hide the \"Driver wellness\" row.'),
-  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-15\").'),
+  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-18\").'),
   "consent": zod.object({
   "consented": zod.boolean().describe('An active (not withdrawn) consent exists.'),
   "consentedAt": zod.coerce.date().nullable(),

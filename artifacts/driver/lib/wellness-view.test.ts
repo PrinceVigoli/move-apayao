@@ -57,7 +57,7 @@ function summary(windowEnd: string, avg: number, min: number, max: number, count
 
 describe("consent note", () => {
   it("matches the server's consent version", () => {
-    assert.equal(WELLNESS_CONSENT_VERSION, "2026-12-15");
+    assert.equal(WELLNESS_CONSENT_VERSION, "2026-12-18");
   });
 
   it("covers what, why, who, how long and the choice (spec item 1)", () => {
@@ -71,6 +71,19 @@ describe("consent note", () => {
     assert.match(text, /optional/i);
     assert.match(text, /turn it off at any time/i);
     assert.match(text, /deletes your wellness data/);
+  });
+
+  it("tells the driver about the anonymous statistics, right after how long data is kept (spec 2026-12-18)", () => {
+    const labels = WELLNESS_CONSENT_NOTE.points.map((p) => p.label);
+    const at = labels.indexOf("Anonymous statistics");
+    assert.ok(at >= 0, "an \"Anonymous statistics\" point");
+    assert.equal(labels[at - 1], "How long it is kept");
+    const text = WELLNESS_CONSENT_NOTE.points[at]!.text;
+    assert.match(text, /at least two other drivers/);
+    assert.match(text, /anonymous monthly statistics/);
+    assert.match(text, /DOST reporting/);
+    assert.match(text, /never name or identify you/);
+    assert.match(text, /kept after your data is deleted/);
   });
 
   it("uses no verdict or alert wording (monitoring only)", () => {

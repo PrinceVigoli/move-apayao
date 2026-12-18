@@ -17,13 +17,14 @@ import { isOfflineFailure } from "./offline-errors";
  * server asks for exactly this version, so a driver never agrees to a note
  * they were not shown.
  */
-export const WELLNESS_CONSENT_VERSION = "2026-12-15";
+export const WELLNESS_CONSENT_VERSION = "2026-12-18";
 
 /**
- * The consent note (spec 2026-12-14 "What each person sees", item 1; Part 13).
- * DRAFT: the project team approves the final wording. To change it, edit
- * the text and bump WELLNESS_CONSENT_VERSION together with the server's
- * constant.
+ * The consent note (spec 2026-12-14 "What each person sees", item 1; Part 13;
+ * "Anonymous statistics" from spec 2026-12-18).
+ * DRAFT 2026-12-18: the project team and the DPO approve the final wording.
+ * To change it, edit the text and bump WELLNESS_CONSENT_VERSION together
+ * with the server's constant.
  */
 export const WELLNESS_CONSENT_NOTE: {
   title: string;
@@ -47,6 +48,10 @@ export const WELLNESS_CONSENT_NOTE: {
       text: "You, here in the app, and only the MOVE Apayao administrators who have been given wellness access. Every time they look, it is recorded in the audit log.",
     },
     { label: "How long it is kept", text: "30 days. Then it is deleted." },
+    {
+      label: "Anonymous statistics",
+      text: "Before your summaries are deleted, they may be combined with at least two other drivers' data into anonymous monthly statistics (for example, average heart rate by time of day) for the project's DOST reporting. These statistics never name or identify you, are kept after your data is deleted, and cannot be traced back to you.",
+    },
     {
       label: "Your choice",
       text: "You can turn it off at any time on this screen. Turning it off deletes your wellness data and disconnects your watch.",

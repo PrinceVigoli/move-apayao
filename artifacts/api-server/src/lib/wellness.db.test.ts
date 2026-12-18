@@ -123,7 +123,7 @@ function summaryBody(minutesAgo = 1, extra: Record<string, unknown> = {}) {
 
 /** Consent, online (shift started an hour ago), pair the watch. Returns the device token. */
 async function pairedDriver(call: Call, driver: { id: string; token: string }, t: Awaited<ReturnType<typeof setup>>) {
-  assert.equal((await call("POST", "/drivers/me/wellness/consent", { token: driver.token, body: { consentVersion: "2026-12-15" }, headers: EJEEP })).status, 200);
+  assert.equal((await call("POST", "/drivers/me/wellness/consent", { token: driver.token, body: { consentVersion: "2026-12-18" }, headers: EJEEP })).status, 200);
   assert.equal((await call("PUT", "/drivers/availability", { token: driver.token, body: { isAvailable: true } })).status, 200);
   await t.db.execute(t.sql`update driver_profiles set shift_started_at = now() - interval '1 hour' where user_id = ${driver.id}`);
   const pairing = await call("POST", "/wellness/pairings");
@@ -148,7 +148,7 @@ test("off by default: nothing is accepted or shown, and the switch is superadmin
       assert.equal((await call("GET", "/admin/settings/wellness", { token: admin.token })).status, 403, "no grant yet");
       assert.equal((await call("PUT", "/admin/settings/wellness", { token: admin.token, body: { enabled: true } })).status, 403);
 
-      const consent = await call("POST", "/drivers/me/wellness/consent", { token: driver.token, body: { consentVersion: "2026-12-15" }, headers: EJEEP });
+      const consent = await call("POST", "/drivers/me/wellness/consent", { token: driver.token, body: { consentVersion: "2026-12-18" }, headers: EJEEP });
       assert.deepEqual([consent.status, consent.json.code], [409, "WELLNESS_DISABLED"]);
       const pairing = await call("POST", "/wellness/pairings");
       assert.deepEqual([pairing.status, pairing.json.code], [409, "WELLNESS_DISABLED"]);
@@ -180,16 +180,16 @@ test("full flow: consent, pair, ingest, reads with wellness access, every read a
       assert.equal(await t.audits("settings.wellness_toggled", superadmin.id), 1, "a repeat is not a toggle");
 
       // Consent: e-jeep only, explicit current version, the trike app is the wrong app.
-      assert.equal((await call("POST", "/drivers/me/wellness/consent", { token: trike.token, body: { consentVersion: "2026-12-15" } })).json.code, "WELLNESS_EJEEP_ONLY");
+      assert.equal((await call("POST", "/drivers/me/wellness/consent", { token: trike.token, body: { consentVersion: "2026-12-18" } })).json.code, "WELLNESS_EJEEP_ONLY");
       assert.equal((await call("GET", "/drivers/me/wellness", { token: driver.token, headers: { "x-move-app": "trike-driver" } })).json.code, "WRONG_SERVICE_APP");
       const old = await call("POST", "/drivers/me/wellness/consent", { token: driver.token, body: { consentVersion: "2026-01-01" }, headers: EJEEP });
       assert.deepEqual([old.status, old.json.code], [409, "WELLNESS_CONSENT_OUTDATED"]);
       const badCode = await call("POST", "/drivers/me/wellness/link", { token: driver.token, body: { code: "ABCDEF" }, headers: EJEEP });
       assert.deepEqual([badCode.status, badCode.json.code], [409, "WELLNESS_CONSENT_REQUIRED"]);
 
-      const consent = await call("POST", "/drivers/me/wellness/consent", { token: driver.token, body: { consentVersion: "2026-12-15" }, headers: EJEEP });
+      const consent = await call("POST", "/drivers/me/wellness/consent", { token: driver.token, body: { consentVersion: "2026-12-18" }, headers: EJEEP });
       assert.deepEqual([consent.status, consent.json.consent.consented, consent.json.linked], [200, true, false]);
-      await call("POST", "/drivers/me/wellness/consent", { token: driver.token, body: { consentVersion: "2026-12-15" }, headers: EJEEP });
+      await call("POST", "/drivers/me/wellness/consent", { token: driver.token, body: { consentVersion: "2026-12-18" }, headers: EJEEP });
       assert.equal(await t.audits("wellness.consented", driver.id), 1, "idempotent");
 
       // Pairing: pending, link (replay ok, another driver refused), token exactly once.
@@ -208,7 +208,7 @@ test("full flow: consent, pair, ingest, reads with wellness access, every read a
       const link = await call("POST", "/drivers/me/wellness/link", { token: driver.token, body: { code: typed }, headers: EJEEP });
       assert.deepEqual([link.status, link.json.pairingPending, link.json.linked], [200, true, false]);
       assert.equal((await call("POST", "/drivers/me/wellness/link", { token: driver.token, body: { code: pairing.json.code }, headers: EJEEP })).status, 200, "replay");
-      await call("POST", "/drivers/me/wellness/consent", { token: other.token, body: { consentVersion: "2026-12-15" }, headers: EJEEP });
+      await call("POST", "/drivers/me/wellness/consent", { token: other.token, body: { consentVersion: "2026-12-18" }, headers: EJEEP });
       const stolen = await call("POST", "/drivers/me/wellness/link", { token: other.token, body: { code: pairing.json.code }, headers: EJEEP });
       assert.deepEqual([stolen.status, stolen.json.code], [404, "PAIRING_CODE_INVALID"]);
 
@@ -399,7 +399,7 @@ test("one active device per driver; concurrent polls issue the token once (A16 b
 
       // Two drivers typing the same code at once: one wins.
       const other = await t.createDriver("Racer");
-      await call("POST", "/drivers/me/wellness/consent", { token: other.token, body: { consentVersion: "2026-12-15" }, headers: EJEEP });
+      await call("POST", "/drivers/me/wellness/consent", { token: other.token, body: { consentVersion: "2026-12-18" }, headers: EJEEP });
       const third = await call("POST", "/wellness/pairings");
       const links = await Promise.all(
         [driver, other].map((d) => call("POST", "/drivers/me/wellness/link", { token: d.token, body: { code: third.json.code }, headers: EJEEP })),
@@ -569,7 +569,7 @@ test("pairing expiry, withdrawal before the token is collected, and list audits 
       assert.ok(!ids(before).includes(driver.id));
       assert.deepEqual(await lastListAudit(), { driverIds: ids(before), count: ids(before).length });
 
-      const consent = { token: driver.token, body: { consentVersion: "2026-12-15" }, headers: EJEEP };
+      const consent = { token: driver.token, body: { consentVersion: "2026-12-18" }, headers: EJEEP };
       assert.equal((await call("POST", "/drivers/me/wellness/consent", consent)).status, 200);
 
       // Expired: the code no longer links and the watch is told to start again.
@@ -605,7 +605,7 @@ test("pairing expiry, withdrawal before the token is collected, and list audits 
       const outdatedPoll = await call("GET", `/wellness/pairings/${outdated.json.pairingId}`, { headers: { "x-poll-secret": outdated.json.pollSecret } });
       assert.deepEqual(outdatedPoll.json, { status: "linked_elsewhere_or_used" });
       assert.equal(await activeDevices(), 0);
-      await t.db.execute(t.sql`update wellness_consents set consent_version = '2026-12-15' where driver_id = ${driver.id}`);
+      await t.db.execute(t.sql`update wellness_consents set consent_version = '2026-12-18' where driver_id = ${driver.id}`);
 
       // Online and paired: the next list audit names this driver among those shown.
       await pairedDriver(call, driver, t);

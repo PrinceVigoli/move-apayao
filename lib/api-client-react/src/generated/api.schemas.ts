@@ -4091,7 +4091,7 @@ export interface MyWellnessConsent {
 export interface MyWellness {
   /** The global switch. False → hide the "Driver wellness" row. */
   enabled: boolean;
-  /** The current consent note version, to show and to send with consent ("2026-12-15"). */
+  /** The current consent note version, to show and to send with consent ("2026-12-18"). */
   consentVersion: string;
   consent: MyWellnessConsent;
   /** A watch is linked (an active device exists). */
