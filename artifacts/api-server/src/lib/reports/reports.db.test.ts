@@ -76,8 +76,8 @@ test("report loaders: KPIs match the rows, km are measured, passengers are maske
               'passenger_no_show', '2032-07-01T03:00:00Z')
       returning id`);
     await db.execute(sql`
-      insert into trip_ratings (trip_id, rater_id, ratee_id, rating, comment)
-      values (${done!.id}, ${passenger}, ${trikeDriver}, 2, 'Took a long way')`);
+      insert into trip_ratings (trip_id, rater_id, ratee_id, rating, comment, created_at)
+      values (${done!.id}, ${passenger}, ${trikeDriver}, 2, 'Took a long way', '2032-07-01T01:40:00Z')`);
     cleanup.unshift(() => db.execute(sql`delete from trips where id in (${done!.id}, ${cancelled!.id})`));
     cleanup.unshift(() => db.execute(sql`delete from trip_ratings where trip_id = ${done!.id}`));
 
@@ -196,14 +196,15 @@ test("report loaders: KPIs match the rows, km are measured, passengers are maske
     assert.equal(alert.acknowledgedBy, "Office Admin");
 
     // --- no passenger contact data, full id or typed address anywhere in
-    // any document (sheets, Summary KPIs and top-N tables alike)
+    // any document (sheets, Summary KPIs and top-N tables alike).
+    // Trip rows carry passengerKey (the full id, for counting unique passengers
+    // only); no sheet has a column for it, so the renderers never write it.
     const [phoneRow] = await exec<{ phone: string; email: string }>(sql`select phone, email from users where id = ${passenger}`);
-    const docs = JSON.stringify([
-      tripsDocument(trips),
-      driversDocument(drivers),
-      ejeepRunsDocument(runs),
-      safetyDocument(safety),
-    ]);
+    const documents = [tripsDocument(trips), driversDocument(drivers), ejeepRunsDocument(runs), safetyDocument(safety)];
+    for (const doc of documents) {
+      for (const sheet of doc.sheets) assert.ok(sheet.columns.every((c) => c.key !== "passengerKey"), sheet.name);
+    }
+    const docs = JSON.stringify(documents, (key, value) => (key === "passengerKey" ? undefined : value));
     assert.equal(docs.includes(passenger), false);
     assert.equal(docs.includes(phoneRow!.phone), false);
     assert.equal(docs.includes(phoneRow!.email), false);

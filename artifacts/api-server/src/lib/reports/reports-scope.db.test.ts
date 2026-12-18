@@ -82,8 +82,8 @@ test("every report of a municipal admin holds only their town's drivers' rows", 
                 '2033-08-01T01:05:00Z', '2033-08-01T01:30:00Z', '2033-08-01T01:00:00Z')
         returning id`);
       await db.execute(sql`
-        insert into trip_ratings (trip_id, rater_id, ratee_id, rating, comment)
-        values (${trip!.id}, ${passenger}, ${driver}, 1, ${`Comment ${label}`})`);
+        insert into trip_ratings (trip_id, rater_id, ratee_id, rating, comment, created_at)
+        values (${trip!.id}, ${passenger}, ${driver}, 1, ${`Comment ${label}`}, '2033-08-01T01:40:00Z')`);
       const [incident] = await exec<{ id: number }>(sql`
         insert into incident_reports (reporter_id, trip_id, type, severity, lat, lon, description, created_at)
         values (${passenger}, ${trip!.id}, 'safety_report', 'high', 18.3, 121.37, ${`Incident ${label}`}, '2033-08-01T02:00:00Z')
