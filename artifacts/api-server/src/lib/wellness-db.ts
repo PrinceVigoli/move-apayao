@@ -17,6 +17,7 @@ import { correctCapture } from "./clock-skew";
 import { isUniqueViolation } from "./pg-errors";
 import { logger } from "./logger";
 import { runExclusive } from "./sweeper-lock";
+import { aggregateWellnessStats, type WellnessStatsRun } from "./wellness-stats-db";
 import {
   PAIRING_POLL_SECONDS,
   PAIRING_TTL_MS,
@@ -730,8 +731,17 @@ const WELLNESS_RETENTION_JOB = "wellness-retention";
  * lock lets one run at a time, and the `sweeper_runs` row (Manila date, DB
  * time) makes it do the work once a day, not on a 24 h timer every deploy
  * restarts.
+ *
+ * Anonymous statistics (spec 2026-12-18-wellness-statistics-design): the
+ * pass first aggregates the finished days into the statistics tables, THEN
+ * purges, so a day is counted while its raw summaries still exist. If the
+ * statistics step fails, the purge still runs: the 30-day promise comes
+ * first, and the missed days are caught up on a later day while their raw
+ * data remains. `stats` is null when the step failed.
  */
-export async function runWellnessRetention(): Promise<{ summaries: number; pairings: number } | null> {
+export async function runWellnessRetention(): Promise<
+  { summaries: number; pairings: number; stats: WellnessStatsRun | null } | null
+> {
   const outcome = await runExclusive(WELLNESS_RETENTION_JOB, async () => {
     const clock = await db.execute<{ today: string }>(
       sql`select to_char((now() at time zone 'Asia/Manila')::date, 'YYYY-MM-DD') as today`,
@@ -739,12 +749,18 @@ export async function runWellnessRetention(): Promise<{ summaries: number; pairi
     const today = clock.rows[0]!.today;
     const [last] = await db.select().from(sweeperRunsTable).where(eq(sweeperRunsTable.name, WELLNESS_RETENTION_JOB));
     if (last && last.lastRunOn >= today) return null;
+    let stats: WellnessStatsRun | null = null;
+    try {
+      stats = await aggregateWellnessStats();
+    } catch (error) {
+      logger.error({ err: error }, "Wellness statistics failed; the retention purge goes ahead");
+    }
     const totals = await purgeWellnessData();
     await db
       .insert(sweeperRunsTable)
       .values({ name: WELLNESS_RETENTION_JOB, lastRunOn: today })
       .onConflictDoUpdate({ target: sweeperRunsTable.name, set: { lastRunOn: today, lastRunAt: sql`now()` } });
-    return totals;
+    return { ...totals, stats };
   });
   return outcome.ran ? outcome.value : null;
 }
@@ -753,7 +769,11 @@ export function startWellnessRetentionSweeper(): void {
   const run = () =>
     runWellnessRetention()
       .then((totals) => {
-        if (totals && (totals.summaries > 0 || totals.pairings > 0)) logger.info(totals, "Wellness retention removed old data");
+        // Counts only: the statistics step never logs anything about a driver.
+        if (totals?.stats && totals.stats.days > 0) logger.info(totals.stats, "Wellness statistics aggregated");
+        if (totals && (totals.summaries > 0 || totals.pairings > 0)) {
+          logger.info({ summaries: totals.summaries, pairings: totals.pairings }, "Wellness retention removed old data");
+        }
       })
       .catch((error) => logger.error({ err: error }, "Wellness retention failed"));
   void run();
