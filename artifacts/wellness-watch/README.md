@@ -269,13 +269,18 @@ All endpoint paths are in `source/WellnessApi.mc`.
   3. Write down the typical, lowest and highest samples per 5-minute window and how many
      windows were missing, and record them with the pilot notes.
   4. Fallback, to see windows that sent nothing: add a temporary
-     `System.println("hr samples: " + times.size());` in `WellnessSummary.build` just
+     `Toybox.System.println("hr samples: " + times.size());` (fully qualified, because
+     `WellnessSummary.mc` does not import `Toybox.System`) in `WellnessSummary.build` just
      before `aggregate`, build without `-r`, sideload, create an empty file
      `GARMIN/APPS/LOGS/MoveWellness.TXT` (same base name as the `.prg`), wear the watch as
      above and read the file over USB. Remove the `println` before the pilot build.
 
-  If counts are low or gaps are frequent, consider raising `SUMMARY_WINDOW_SEC` in
-  `source/WellnessApi.mc` (keep it at most 600, the server's window limit) and re-test.
+  If counts are low, raise `TEMPORAL_INTERVAL_SEC` and `SUMMARY_WINDOW_SEC` together, by
+  the same amount (for example both to 600), in `source/WellnessApi.mc`, and re-test. Keep
+  `SUMMARY_WINDOW_SEC` at most 600 (the server's window limit) and below
+  `BACKOFF_INTERVAL_SEC` (900). Raising `SUMMARY_WINDOW_SEC` alone changes nothing: each
+  window starts at the end of the last one sent, so its length is set by how often the
+  event fires.
 - [ ] **(c) Sending with the app closed.** After linking, close the app (Back button) and
   check that summaries keep arriving on the dashboard. Then try once with the app left
   open for 15 minutes, to confirm whether the "close the app" step in §5 is needed.

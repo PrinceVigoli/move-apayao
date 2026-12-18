@@ -117,3 +117,19 @@ function windowStartIgnoresAnOutOfRangeLastWindowEnd(logger as Test.Logger) as B
     Test.assertEqualMessage(now - 300, WellnessSummary.windowStartSec(now, now - 600), "lastWindowEnd older than 5 minutes");
     return true;
 }
+
+// Gap 11: the 202 reasons that switch the watch to the 15-minute back-off. The strings
+// must match the server's IngestRejection values (artifacts/api-server/src/lib/wellness.ts).
+(:test)
+function idleReasonsAreTheServersIdleRejections(logger as Test.Logger) as Boolean {
+    Test.assertMessage(WellnessApi.isIdleReason("offline"), "offline backs off");
+    Test.assertMessage(WellnessApi.isIdleReason("disabled"), "disabled backs off");
+    Test.assertMessage(WellnessApi.isIdleReason("no_consent"), "no_consent backs off");
+    Test.assertMessage(WellnessApi.isIdleReason("not_eligible"), "not_eligible backs off");
+    Test.assertMessage(!WellnessApi.isIdleReason("implausible"), "implausible keeps 5 minutes");
+    Test.assertMessage(!WellnessApi.isIdleReason("duplicate"), "duplicate keeps 5 minutes");
+    Test.assertMessage(!WellnessApi.isIdleReason("OFFLINE"), "reasons are case-sensitive");
+    Test.assertMessage(!WellnessApi.isIdleReason(null), "no reason keeps 5 minutes");
+    Test.assertMessage(!WellnessApi.isIdleReason(5), "a non-string keeps 5 minutes");
+    return true;
+}
