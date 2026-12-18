@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { REPORT_KEYS, REPORTS, reportDefinition } from "./index";
 
-test("the Part 9 reports and Part 12's sustainability report are registered with their titles", () => {
-  assert.deepEqual([...REPORT_KEYS], ["trips", "drivers", "ejeep-runs", "safety", "sustainability"]);
+test("the Part 9 reports, Part 12's sustainability report and wellness statistics are registered with their titles", () => {
+  assert.deepEqual([...REPORT_KEYS], ["trips", "drivers", "ejeep-runs", "safety", "sustainability", "wellness-stats"]);
   assert.deepEqual(
     REPORT_KEYS.map((k) => [k, REPORTS[k].key, REPORTS[k].title]),
     [
@@ -12,6 +12,7 @@ test("the Part 9 reports and Part 12's sustainability report are registered with
       ["ejeep-runs", "ejeep-runs", "E-jeep runs and loops"],
       ["safety", "safety", "Incidents, feedback and tracker alerts"],
       ["sustainability", "sustainability", "Sustainability (estimated)"],
+      ["wellness-stats", "wellness-stats", "Wellness statistics (anonymous)"],
     ],
   );
 });

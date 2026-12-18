@@ -6325,7 +6325,7 @@ export function useGetEnvironmentalImpactSummary<TData = Awaited<ReturnType<type
 
 
 
-export const getDownloadAdminReportUrl = (report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
+export const getDownloadAdminReportUrl = (report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability' | 'wellness-stats',
     params: DownloadAdminReportParams,) => {
   const normalizedParams = new URLSearchParams();
 
@@ -6344,8 +6344,9 @@ export const getDownloadAdminReportUrl = (report: 'trips' | 'drivers' | 'ejeep-r
 /**
  * Part 9 reports. `trips` (Trips and ridership), `drivers` (Driver and
  * vehicle performance), `ejeep-runs` (E-jeep runs and loops), `safety`
- * (Incidents, feedback and tracker alerts) and `sustainability`
- * (Sustainability, estimated). The file starts with a Summary sheet
+ * (Incidents, feedback and tracker alerts), `sustainability`
+ * (Sustainability, estimated) and `wellness-stats` (Wellness statistics,
+ * anonymous). The file starts with a Summary sheet
  * (period, "Generated <Manila time> by <admin>", notes and the KPIs),
  * then one sheet per detail table. Each detail sheet holds at most
  * 50,000 rows; the Summary always counts every row and says when a sheet
@@ -6367,9 +6368,19 @@ export const getDownloadAdminReportUrl = (report: 'trips' | 'drivers' | 'ejeep-r
  * their km in `sustainability`. It shows "Municipality: <name>" under the
  * title, and the filename names the town:
  * move-apayao-<report>_<town>_<from>_to_<to>.<format> (e.g. `santa-marcela`).
+ *
+ * `wellness-stats`: anonymous monthly heart-rate statistics across e-jeep
+ * drivers, for DOST reporting, by time of day and by hour of the working
+ * day. Only superadmins and admins with wellness access
+ * (`can_view_wellness`), province scope; anyone else gets 403
+ * `WELLNESS_ACCESS_REQUIRED` and nothing is audited. It shows only whole
+ * Manila months inside `from`..`to` that ended at least 3 days ago (the
+ * notes name the months left out; with none the file still downloads),
+ * and a group with no day of 3 or more drivers shows "Too few
+ * drivers". It holds no driver, device, day or time.
  * @summary Download a report for a period as a file (provincial or municipal admin)
  */
-export const downloadAdminReport = async (report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
+export const downloadAdminReport = async (report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability' | 'wellness-stats',
     params: DownloadAdminReportParams, options?: RequestInit): Promise<Blob> => {
 
   return customFetch<Blob>(getDownloadAdminReportUrl(report,params),
@@ -6385,7 +6396,7 @@ export const downloadAdminReport = async (report: 'trips' | 'drivers' | 'ejeep-r
 
 
 
-export const getDownloadAdminReportQueryKey = (report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
+export const getDownloadAdminReportQueryKey = (report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability' | 'wellness-stats',
     params?: DownloadAdminReportParams,) => {
     return [
     `/api/admin/reports/${report}`, ...(params ? [params] : [])
@@ -6393,7 +6404,7 @@ export const getDownloadAdminReportQueryKey = (report: 'trips' | 'drivers' | 'ej
     }
 
 
-export const getDownloadAdminReportQueryOptions = <TData = Awaited<ReturnType<typeof downloadAdminReport>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
+export const getDownloadAdminReportQueryOptions = <TData = Awaited<ReturnType<typeof downloadAdminReport>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability' | 'wellness-stats',
     params: DownloadAdminReportParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof downloadAdminReport>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
@@ -6421,7 +6432,7 @@ export type DownloadAdminReportQueryError = ErrorType<BadRequestResponse | Unaut
  */
 
 export function useDownloadAdminReport<TData = Awaited<ReturnType<typeof downloadAdminReport>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(
- report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
+ report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability' | 'wellness-stats',
     params: DownloadAdminReportParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof downloadAdminReport>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {

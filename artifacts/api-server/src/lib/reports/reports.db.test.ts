@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import type { AddressInfo } from "node:net";
 import test from "node:test";
 
 /**
@@ -215,5 +216,116 @@ test("report loaders: KPIs match the rows, km are measured, passengers are maske
     assert.equal(docs.includes("Block 7"), false);
   } finally {
     for (const step of cleanup) await step().catch(() => undefined);
+  }
+});
+
+/**
+ * Wellness statistics (spec 2026-12-18-wellness-statistics-design), through
+ * the real app: a seeded month row of a finished month reaches the Excel
+ * file for a superadmin and an admin with wellness access; a municipal admin
+ * and an admin without the grant get 403 and no audit row. The month is two
+ * months back, so it has ended and the nightly step's own tests (which work
+ * on the last 27 days) never write it.
+ */
+test("GET /admin/reports/wellness-stats: the figures of a finished month for wellness viewers; 403 for anyone else", { skip }, async () => {
+  process.env.DATABASE_URL = TEST_DATABASE_URL;
+  process.env.JWT_SECRET ??= "test-secret-that-is-at-least-32-characters-long";
+  const { sql } = await import("drizzle-orm");
+  const { db } = await import("@workspace/db");
+  const { addDays, manilaDate, manilaMonthRange } = await import("../manila-time");
+  const { STATS_HIST_BUCKETS } = await import("../wellness-stats");
+  const { signAccessToken } = await import("../tokens");
+  const ExcelJS = (await import("exceljs")).default;
+  const { default: app } = await import("../../app");
+
+  const run = randomUUID().slice(0, 8);
+  const thisMonth = manilaMonthRange(manilaDate());
+  const month = manilaMonthRange(addDays(manilaMonthRange(addDays(thisMonth.startDate, -1)).startDate, -1));
+  const monthKey = month.startDate.slice(0, 7);
+  const histogram = Array.from({ length: STATS_HIST_BUCKETS }, (_, i) => (i === 4 || i === 5 ? 5 : 0));
+  const ids: string[] = [];
+  const account = async (role: string, municipality: string | null, canViewWellness: boolean) => {
+    const email = `wellness-report-${run}-${randomUUID().slice(0, 8)}@example.test`;
+    const { rows: [u] } = await db.execute<{ id: string }>(sql`
+      insert into users (email, role, full_name, municipality, can_view_wellness)
+      values (${email}, ${role}, ${`Staff ${run}`}, ${municipality}, ${canViewWellness}) returning id`);
+    ids.push(u!.id);
+    return { id: u!.id, token: await signAccessToken({ sub: u!.id, email, role }) };
+  };
+
+  const server = app.listen(0);
+  await new Promise<void>((resolve) => (server.listening ? resolve() : server.once("listening", () => resolve())));
+  const { port } = server.address() as AddressInfo;
+  try {
+    await db.execute(sql`
+      insert into wellness_stats_monthly (month, dimension, cell, kept_days, window_count, covered_seconds, sum_avg, sum_avg_sq, high_count, histogram)
+      values (${monthKey}, 'time_of_day', 'morning', 4, 10, 10800, 800, 64250, 2, ${`{${histogram.join(",")}}`}::int[])
+      on conflict (month, dimension, cell) do update set
+        kept_days = excluded.kept_days, window_count = excluded.window_count, covered_seconds = excluded.covered_seconds,
+        sum_avg = excluded.sum_avg, sum_avg_sq = excluded.sum_avg_sq, high_count = excluded.high_count, histogram = excluded.histogram`);
+
+    const superadmin = await account("superadmin", null, false);
+    const granted = await account("admin", null, true);
+    const admin = await account("admin", null, false);
+    const luna = await account("municipal_admin", "Luna", true);
+    const get = (token: string, format: "xlsx" | "pdf") =>
+      fetch(`http://127.0.0.1:${port}/api/admin/reports/wellness-stats?from=${month.startDate}&to=${month.endDate}&format=${format}`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+
+    for (const viewer of [superadmin, granted]) {
+      const res = await get(viewer.token, "xlsx");
+      assert.equal(res.status, 200);
+      assert.equal(
+        res.headers.get("content-disposition"),
+        `attachment; filename="move-apayao-wellness-stats_${month.startDate}_to_${month.endDate}.xlsx"`,
+      );
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(Buffer.from(await res.arrayBuffer()) as unknown as ArrayBuffer);
+      const bands = wb.getWorksheet("By time of day")!;
+      assert.deepEqual((bands.getRow(2).values as unknown[]).slice(1), [
+        monthKey,
+        "Morning (05:00–10:00)",
+        4,
+        3,
+        80,
+        72,
+        88,
+        0.2,
+        "Enough drivers",
+      ]);
+      assert.equal(bands.getRow(3).getCell(9).value, "Too few drivers");
+      assert.equal(wb.getWorksheet("By hour of working day")!.rowCount, 7);
+    }
+    const pdf = await get(superadmin.token, "pdf");
+    assert.equal(pdf.status, 200);
+    assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 4).toString("latin1"), "%PDF");
+
+    for (const refused of [admin, luna]) {
+      const res = await get(refused.token, "xlsx");
+      assert.equal(res.status, 403);
+      assert.deepEqual(await res.json(), { error: "WELLNESS_ACCESS_REQUIRED" });
+    }
+
+    const { rows: audits } = await db.execute<{ actor_user_id: string; metadata: Record<string, unknown> }>(sql`
+      select actor_user_id, metadata from audit_logs
+      where actor_user_id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}) and action = 'report.downloaded' order by id`);
+    assert.deepEqual(
+      audits.map((a) => [a.actor_user_id, a.metadata.report, a.metadata.municipality]),
+      [
+        [superadmin.id, "wellness-stats", null],
+        [granted.id, "wellness-stats", null],
+        [superadmin.id, "wellness-stats", null],
+      ],
+    );
+  } finally {
+    server.close();
+    await db.execute(sql`delete from wellness_stats_monthly where month = ${monthKey}`).catch(() => undefined);
+    if (ids.length) {
+      const list = sql.join(ids.map((id) => sql`${id}`), sql`, `);
+      await db.execute(sql`delete from audit_logs where actor_user_id in (${list})`).catch(() => undefined);
+      await db.execute(sql`delete from refresh_tokens where user_id in (${list})`).catch(() => undefined);
+      await db.execute(sql`delete from users where id in (${list})`).catch(() => undefined);
+    }
   }
 });

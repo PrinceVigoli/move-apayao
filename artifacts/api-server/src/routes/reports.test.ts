@@ -55,7 +55,7 @@ test("a bad format or bad dates are 400 with an error message", () => {
 });
 
 test("a PDF request resolves for every report, and a bad range is still 400", () => {
-  for (const report of ["trips", "drivers", "ejeep-runs", "safety", "sustainability"]) {
+  for (const report of ["trips", "drivers", "ejeep-runs", "safety", "sustainability", "wellness-stats"]) {
     const pdf = resolveReportRequest(report, { ...valid, format: "pdf" }, now);
     assert.equal(pdf.ok, true, report);
     if (pdf.ok) assert.equal(pdf.format, "pdf");
@@ -133,14 +133,15 @@ interface Captured {
   rendered: ReportDocument[];
   headers: Record<string, string>;
   status: number;
+  body: unknown;
 }
 
 function emptyDocument(key: string, title: string, period: { from: string; to: string }): ReportDocument {
   return { key, title, period, notes: [], kpiTables: [], sheets: [], tops: [] };
 }
 
-async function download(user: Record<string, unknown>, query: Record<string, unknown>): Promise<Captured> {
-  const captured: Captured = { scopes: [], audits: [], rendered: [], headers: {}, status: 0 };
+async function download(user: Record<string, unknown>, query: Record<string, unknown>, report = "trips"): Promise<Captured> {
+  const captured: Captured = { scopes: [], audits: [], rendered: [], headers: {}, status: 0, body: undefined };
   const deps: ReportDeps = {
     load: async (definition, range, _now, scope) => {
       captured.scopes.push(scope);
@@ -155,14 +156,15 @@ async function download(user: Record<string, unknown>, query: Record<string, unk
       captured.rendered.push(doc);
     },
   };
-  const req = { user: { id: "u-1", email: "a@example.test", fullName: "A", ...user }, params: { report: "trips" }, query };
+  const req = { user: { id: "u-1", email: "a@example.test", fullName: "A", ...user }, params: { report }, query };
   const res = {
     headersSent: false,
     status(code: number) {
       captured.status = code;
       return res;
     },
-    json() {
+    json(body: unknown) {
+      captured.body = body;
       return res;
     },
     setHeader(name: string, value: string) {
@@ -268,4 +270,45 @@ test("a bad request is answered before loading or auditing, for a municipal admi
   assert.equal(got.status, 400);
   assert.deepEqual(got.scopes, []);
   assert.deepEqual(got.audits, []);
+});
+
+// ---------------------------------------------------------------------------
+// Wellness statistics (spec 2026-12-18-wellness-statistics-design): only
+// superadmins and admins granted wellness access, province scope.
+
+test("wellness statistics without wellness access: 403 before anything is loaded or audited", async () => {
+  for (const user of [
+    { role: "admin" },
+    { role: "admin", canViewWellness: false },
+    { role: "municipal_admin", municipality: "Luna", canViewWellness: true },
+  ]) {
+    const got = await download(user, { from: today, to: today, format: "xlsx" }, "wellness-stats");
+    const label = JSON.stringify(user);
+    assert.equal(got.status, 403, label);
+    assert.deepEqual(got.body, { error: "WELLNESS_ACCESS_REQUIRED" }, label);
+    assert.deepEqual(got.scopes, [], label);
+    assert.deepEqual(got.audits, [], label);
+    assert.deepEqual(got.rendered, [], label);
+  }
+});
+
+test("wellness statistics with wellness access: loaded, audited and sent like the other reports", async () => {
+  for (const user of [{ role: "superadmin" }, { role: "admin", canViewWellness: true }]) {
+    const got = await download(user, { from: today, to: today, format: "pdf" }, "wellness-stats");
+    const label = JSON.stringify(user);
+    assert.equal(got.status, 200, label);
+    assert.deepEqual(got.scopes, [PROVINCE], label);
+    assert.equal(got.audits.length, 1, label);
+    assert.equal(got.audits[0]!.metadata.report, "wellness-stats", label);
+    assert.equal(got.rendered.length, 1, label);
+    assert.equal(got.headers["Content-Disposition"], `attachment; filename="move-apayao-wellness-stats_${today}_to_${today}.pdf"`, label);
+  }
+});
+
+test("the access check does not change who may download the other reports", async () => {
+  for (const report of ["trips", "drivers", "ejeep-runs", "safety", "sustainability"]) {
+    const got = await download({ role: "admin", canViewWellness: false }, { from: today, to: today, format: "xlsx" }, report);
+    assert.equal(got.status, 200, report);
+    assert.equal(got.audits.length, 1, report);
+  }
 });
