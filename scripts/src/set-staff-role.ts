@@ -35,10 +35,11 @@ async function main() {
     const [existing] = await trx.select().from(usersTable).where(eq(usersTable.email, email)).for("update");
     if (!existing) return null;
     if (!existing.isActive) throw new Error("The target account is inactive");
-    // Part 13: a wellness grant is for admin and superadmin accounts only. A
-    // role without it loses the grant now, so a later promotion back needs a
-    // fresh, audited grant instead of silently reviving the old one.
-    const clearWellness = role !== "admin" && role !== "superadmin" && existing.canViewWellness;
+    // Part 13: the stored grant only matters on an admin account (a superadmin
+    // can always view). Any other role loses it now, so a later change back to
+    // admin, from developer or from superadmin, needs a fresh, audited grant
+    // instead of silently reviving the old one.
+    const clearWellness = role !== "admin" && existing.canViewWellness;
     const [updated] = await trx
       .update(usersTable)
       .set({ role: role!, ...(clearWellness ? { canViewWellness: false } : {}), updatedAt: new Date() })

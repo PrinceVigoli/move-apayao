@@ -574,7 +574,10 @@ test("pairing expiry, withdrawal before the token is collected, and list audits 
 
       // Expired: the code no longer links and the watch is told to start again.
       const expired = await call("POST", "/wellness/pairings");
-      await t.db.execute(t.sql`update wellness_pairings set expires_at = now() - interval '1 second' where id = ${expired.json.pairingId}`);
+      // created_at moves back too: the table checks expires_at > created_at.
+      await t.db.execute(
+        t.sql`update wellness_pairings set created_at = now() - interval '11 minutes', expires_at = now() - interval '1 minute' where id = ${expired.json.pairingId}`,
+      );
       const late = await call("POST", "/drivers/me/wellness/link", { token: driver.token, body: { code: expired.json.code }, headers: EJEEP });
       assert.deepEqual([late.status, late.json.code], [404, "PAIRING_CODE_INVALID"]);
       const expiredPoll = await call("GET", `/wellness/pairings/${expired.json.pairingId}`, { headers: { "x-poll-secret": expired.json.pollSecret } });

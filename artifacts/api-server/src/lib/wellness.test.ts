@@ -358,9 +358,10 @@ test("wellness access: granting is admins-only, removal works on any account (ga
   assert.match(fn, /if \(canView && target\.role !== "admin" && target\.role !== "superadmin"\) return \{ kind: "not_admin"/);
 });
 
-test("set-staff-role clears a wellness grant, audited, when the new role is not admin or superadmin (gap 23)", () => {
+test("set-staff-role clears a wellness grant, audited, whenever the new role is not admin (gap 23)", () => {
   const src = read("../../../../scripts/src/set-staff-role.ts");
-  assert.match(src, /const clearWellness = role !== "admin" && role !== "superadmin" && existing\.canViewWellness;/);
+  // Superadmin included: otherwise admin -> superadmin -> admin revives the old grant with no new decision.
+  assert.match(src, /const clearWellness = role !== "admin" && existing\.canViewWellness;/);
   assert.match(src, /\.where\(eq\(usersTable\.email, email\)\)\.for\("update"\)/, "the row is locked before it is read");
   assert.match(src, /\.\.\.\(clearWellness \? \{ canViewWellness: false \} : \{\}\)/);
   const audit = src.slice(src.indexOf("if (clearWellness) {"), src.indexOf("await trx.delete(refreshTokensTable)"));
