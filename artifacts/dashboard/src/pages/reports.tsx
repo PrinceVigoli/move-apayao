@@ -7,13 +7,13 @@ import { downloadFile, saveBlob } from "@/lib/file-download"
 import { manilaToday } from "@/lib/shift-checks"
 import {
   RANGE_PRESETS,
-  REPORTS,
   fallbackFilename,
   presetRange,
   reportErrorMessage,
   reportScopeLine,
   reportUrl,
   validateReportRange,
+  visibleReports,
   type RangePreset,
   type ReportFormat,
   type ReportKey,
@@ -47,6 +47,8 @@ export default function Reports() {
   const { user } = useAuth()
   // Part 14: the server scopes a municipal admin's reports to their town; the page only says so.
   const municipality = user?.role === "municipal_admin" ? (user.municipality ?? null) : null
+  // Wellness statistics only for wellness viewers; the server re-checks (403).
+  const reports = visibleReports(user)
   const [preset, setPreset] = useState<RangePreset>("this-month")
   const [customFrom, setCustomFrom] = useState("")
   const [customTo, setCustomTo] = useState("")
@@ -149,7 +151,7 @@ export default function Reports() {
       </Card>
 
       <div className="grid gap-4 md:grid-cols-2">
-        {REPORTS.map((report) => (
+        {reports.map((report) => (
           <Card key={report.key}>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
