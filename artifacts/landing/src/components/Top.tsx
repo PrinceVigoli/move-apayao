@@ -31,6 +31,7 @@ import {
   services,
   servicesIntro,
   storesAreLive,
+  passengerAppPublic,
   type ServiceId,
 } from "@/content/site";
 import { ILOCANO_READY, LANGUAGES } from "@/content/i18n";
@@ -233,24 +234,30 @@ export function Hero() {
 
             <div className="hero-actions mt-9 flex flex-wrap gap-3">
               <a
-                href={links.passengerAndroid}
+                href={passengerAppPublic ? links.passengerAndroid : "#services"}
                 className="button button-primary"
               >
-                {hero.primaryCta}
+                {passengerAppPublic ? hero.primaryCta : hero.comingSoonPrimaryCta}
                 <span className="button-orb" aria-hidden="true">
                   <ArrowRight size={17} />
                 </span>
               </a>
               <a href="#download" className="button button-secondary">
-                {hero.secondaryCta}
+                {passengerAppPublic ? hero.secondaryCta : hero.comingSoonSecondaryCta}
                 <Download size={17} aria-hidden="true" />
               </a>
             </div>
 
             <p className="hero-note mt-4 flex items-center gap-2 text-sm text-muted-foreground">
               <CheckCircle2 size={15} className="text-primary" aria-hidden="true" />
-              {hero.note}
-              {!storesAreLive && " Currently in pilot testing."}
+              {passengerAppPublic ? (
+                <>
+                  {hero.note}
+                  {!storesAreLive && " Currently in pilot testing."}
+                </>
+              ) : (
+                hero.comingSoonNote
+              )}
             </p>
 
             <ul className="hero-trust mt-10 grid max-w-xl grid-cols-3 gap-2 border-t border-foreground/10 pt-6 sm:gap-5">

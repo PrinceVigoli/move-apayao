@@ -39,6 +39,7 @@ import {
   playNote,
   publicContact,
   storesAreLive,
+  passengerAppPublic,
   stakeholders,
   type FeatureTag,
 } from "@/content/site";
@@ -64,11 +65,6 @@ const TAG_CLASS: Record<FeatureTag, string> = {
   Trike: "chip chip-trike",
 };
 
-const APP_ICONS: Record<string, LucideIcon> = {
-  passenger: Smartphone,
-  "ejeep-driver": CalendarClock,
-  "trike-driver": Navigation,
-};
 
 const PARTNER_METRICS = [
   { icon: Radio, value: "Live", label: "Fleet status" },
@@ -304,9 +300,8 @@ export function Downloads() {
 
         <div className="mt-12 grid gap-5 md:grid-cols-3">
           {apps.map((app, index) => {
-            const Icon = APP_ICONS[app.id] ?? Smartphone;
             const headingId = `app-${app.id}-title`;
-            const primary = index === 0;
+            const primary = index === 0 && !app.comingSoon;
             return (
               <Reveal key={app.id} delay={index * 80}>
                 <article
@@ -314,9 +309,15 @@ export function Downloads() {
                   aria-labelledby={headingId}
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <span className="feature-icon" aria-hidden="true">
-                      <Icon size={21} />
-                    </span>
+                    <img
+                      src={app.iconSrc}
+                      alt=""
+                      width={56}
+                      height={56}
+                      loading="lazy"
+                      decoding="async"
+                      className="app-icon"
+                    />
                     <span className="chip">{app.audience}</span>
                   </div>
                   <h3 id={headingId} className="mt-6 text-xl font-bold tracking-tight">
@@ -325,38 +326,44 @@ export function Downloads() {
                   <p className="mt-2 text-[15px] leading-6 text-muted-foreground">
                     {app.body}
                   </p>
-                  <dl className="app-meta">
-                    <div>
-                      <dt>Version</dt>
-                      <dd>{app.version}</dd>
-                    </div>
-                    <div>
-                      <dt>Size</dt>
-                      <dd>{app.size}</dd>
-                    </div>
-                    <div className="app-meta-wide">
-                      <dt>Package</dt>
-                      <dd className="font-mono">{app.packageId}</dd>
-                    </div>
-                  </dl>
-                  <p className="app-update">{app.update}</p>
-                  <a
-                    href={app.link.href}
-                    className={`button mt-auto w-full ${primary ? "button-primary" : "button-outline"}`}
-                    aria-label={`${appCtaLabel(app.link)}: ${app.name}`}
-                  >
-                    {app.link.direct ? (
-                      <Download size={17} aria-hidden="true" />
-                    ) : (
-                      <Mail size={17} aria-hidden="true" />
-                    )}
-                    {appCtaLabel(app.link)}
-                  </a>
-                  {!app.link.direct && (
-                    <p className="app-fallback">
-                      The download link is not published yet. This button opens
-                      an email to the project team.
+                  {app.comingSoon ? (
+                    <p className="app-coming-soon mt-auto">
+                      <span className="app-coming-soon-title">Coming soon</span>
+                      The passenger app is in testing. It will be available
+                      here when it opens to the public.
                     </p>
+                  ) : (
+                    <>
+                      <dl className="app-meta">
+                        <div>
+                          <dt>Version</dt>
+                          <dd>{app.version}</dd>
+                        </div>
+                        <div>
+                          <dt>Size</dt>
+                          <dd>{app.size}</dd>
+                        </div>
+                      </dl>
+                      <p className="app-update">{app.update}</p>
+                      <a
+                        href={app.link.href}
+                        className={`button mt-auto w-full ${primary ? "button-primary" : "button-outline"}`}
+                        aria-label={`${appCtaLabel(app.link)}: ${app.name}`}
+                      >
+                        {app.link.direct ? (
+                          <Download size={17} aria-hidden="true" />
+                        ) : (
+                          <Mail size={17} aria-hidden="true" />
+                        )}
+                        {appCtaLabel(app.link)}
+                      </a>
+                      {!app.link.direct && (
+                        <p className="app-fallback">
+                          The download link is not published yet. This button opens
+                          an email to the project team.
+                        </p>
+                      )}
+                    </>
                   )}
                 </article>
               </Reveal>
@@ -598,17 +605,27 @@ export function Footer() {
             <div>
               <p className="eyebrow text-accent">Ready when you are</p>
               <h2 className="display mt-3 text-3xl text-white sm:text-4xl">
-                One app for the e-jeep and trikes.
+                {passengerAppPublic
+                  ? "One app for the e-jeep and trikes."
+                  : "Driver apps are ready. The passenger app is coming soon."}
               </h2>
             </div>
             <div className="download-actions flex flex-wrap gap-3">
-              <a href={links.passengerAndroid} className="button button-accent">
-                <Download size={17} aria-hidden="true" />{" "}
-                Passenger app
-              </a>
-              <a href="#download" className="button button-dark-outline">
-                All three apps <ArrowRight size={17} aria-hidden="true" />
-              </a>
+              {passengerAppPublic ? (
+                <>
+                  <a href={links.passengerAndroid} className="button button-accent">
+                    <Download size={17} aria-hidden="true" />{" "}
+                    Passenger app
+                  </a>
+                  <a href="#download" className="button button-dark-outline">
+                    All three apps <ArrowRight size={17} aria-hidden="true" />
+                  </a>
+                </>
+              ) : (
+                <a href="#download" className="button button-accent">
+                  <Download size={17} aria-hidden="true" /> Driver apps
+                </a>
+              )}
             </div>
           </div>
         </Reveal>
