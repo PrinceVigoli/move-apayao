@@ -80,14 +80,14 @@ export function PageHeader({
         </div>
         {description && <p className="max-w-3xl text-sm text-muted-foreground md:text-base">{description}</p>}
         {metaItems.length > 0 && (
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
             {metaItems.map((item, index) => (
               <React.Fragment key={index}>
                 {index > 0 && <span aria-hidden="true">·</span>}
                 <span className="inline-flex items-center gap-1">{item}</span>
               </React.Fragment>
             ))}
-          </p>
+          </div>
         )}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}

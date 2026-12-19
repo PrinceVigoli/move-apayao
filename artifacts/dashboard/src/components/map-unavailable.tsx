@@ -1,3 +1,4 @@
+import type * as React from "react"
 import { MapPinOff } from "lucide-react"
 import { cn } from "@/lib/utils"
 
@@ -9,9 +10,12 @@ import { cn } from "@/lib/utils"
 export function MapUnavailable({
   className,
   title = "Map unavailable",
+  children,
 }: {
   className?: string
   title?: string
+  /** Optional content under the message, e.g. coordinates and an external map link. */
+  children?: React.ReactNode
 }) {
   return (
     <div
@@ -29,6 +33,7 @@ export function MapUnavailable({
         Maps are not set up on this dashboard yet. Everything else on this page still works. Please contact the
         technical team.
       </p>
+      {children}
       <p className="text-[11px] text-muted-foreground/80">
         Missing setting: <code className="font-mono">VITE_GOOGLE_MAPS_BROWSER_API_KEY</code>
       </p>

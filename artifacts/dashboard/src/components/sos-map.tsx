@@ -7,7 +7,8 @@ import {
   useMap,
   useMapsLibrary,
 } from "@vis.gl/react-google-maps"
-import { ExternalLink, KeyRound, MapPinOff, MapPinned } from "lucide-react"
+import { ExternalLink, MapPinOff } from "lucide-react"
+import { MapUnavailable } from "@/components/map-unavailable"
 import { googleMapsBrowserKey, grabMapStyles } from "@/lib/google-maps"
 import { mapLink } from "@/lib/trip-chat"
 import { LOCATION_UNKNOWN, SOS_MAP_ZOOM, formatSosPosition, sosMapView } from "@/lib/sos"
@@ -96,9 +97,14 @@ export function SosMap({
 
   if (!center) {
     return (
-      <div className="flex h-[360px] items-center justify-center rounded-xl border bg-muted/40 p-6 text-center">
+      <div className="flex h-[360px] items-center justify-center rounded-xl border border-dashed bg-surface-sunken p-6 text-center">
         <div>
-          <MapPinOff className="mx-auto h-9 w-9 text-muted-foreground" aria-hidden="true" />
+          <span
+            className="mx-auto flex h-10 w-10 items-center justify-center rounded-lg bg-muted text-muted-foreground"
+            aria-hidden="true"
+          >
+            <MapPinOff className="h-5 w-5" />
+          </span>
           <p className="mt-3 font-semibold">{LOCATION_UNKNOWN}</p>
           <p className="mt-1 text-sm text-muted-foreground">
             The driver's phone has not sent a position yet. It is sent every 30 seconds while the SOS is open.
@@ -110,26 +116,18 @@ export function SosMap({
 
   if (!googleMapsBrowserKey) {
     return (
-      <div className="flex h-[360px] items-center justify-center rounded-xl border bg-[radial-gradient(circle_at_top,#fff4e8,#fafafa_62%)] p-6 text-center">
-        <div>
-          <MapPinned className="mx-auto h-9 w-9 text-red-600" aria-hidden="true" />
-          <p className="mt-3 font-semibold">Google street map unavailable</p>
-          <p className="mt-1 font-mono text-sm">{formatSosPosition(center.lat, center.lng)}</p>
-          <a
-            href={mapLink(center.lat, center.lng)}
-            target="_blank"
-            rel="noreferrer"
-            className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline"
-          >
-            Open in Google Maps <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-          </a>
-          <p className="mt-3">
-            <code className="inline-flex items-center gap-1 rounded bg-muted px-2 py-1 text-xs">
-              <KeyRound className="h-3 w-3" aria-hidden="true" /> VITE_GOOGLE_MAPS_BROWSER_API_KEY
-            </code>
-          </p>
-        </div>
-      </div>
+      <MapUnavailable title="Street map unavailable" className="h-[360px] rounded-xl">
+        <p className="font-mono text-sm tabular-nums">{formatSosPosition(center.lat, center.lng)}</p>
+        <a
+          href={mapLink(center.lat, center.lng)}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 text-sm font-medium text-primary-strong underline-offset-4 hover:underline"
+        >
+          Open in Google Maps <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="sr-only"> (opens in a new tab)</span>
+        </a>
+      </MapUnavailable>
     )
   }
 

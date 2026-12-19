@@ -45,7 +45,8 @@ export default function Overview() {
   const fleet = fleetQuery.data
 
   const chartData = (dailyAnalytics?.dailyTrips ?? []).map((day) => ({
-    date: new Date(`${day.date}T00:00:00`).toLocaleDateString("en-PH", { month: "short", day: "numeric" }),
+    // Same labelling as the Analytics page: the API's calendar date, on the Manila clock.
+    date: new Date(day.date).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "Asia/Manila" }),
     trips: Number(day.tripCount),
     revenue: Number(day.totalFareCollected),
   }))

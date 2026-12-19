@@ -7,31 +7,69 @@ import {
   useMap,
 } from "@vis.gl/react-google-maps"
 import { Link } from "wouter"
-import { Card, CardContent } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
-import { Badge } from "@/components/ui/badge"
-import { Skeleton } from "@/components/ui/skeleton"
 import { useLiveDrivers, formatLastSeen, type FleetDriver, type FleetDriverStatus } from "@/lib/fleet"
 import { googleMapsBrowserKey } from "@/lib/google-maps"
 import { useAuth } from "@/lib/auth-context"
 import { isProvincialAdmin } from "@/lib/admin-access"
 import { activeTripLine, fleetScopeLine } from "@/lib/fleet-display"
-import { Search, Truck, Star, MapPinned, KeyRound } from "lucide-react"
+import { cn } from "@/lib/utils"
+import { statusDisplay, type StatusTone } from "@/lib/status-display"
+import { PageHeader } from "@/components/page-header"
+import { FilterChips } from "@/components/filter-chips"
+import { SearchInput } from "@/components/search-input"
+import { MapUnavailable } from "@/components/map-unavailable"
+import { EmptyState, ErrorState, LoadingState } from "@/components/query-state"
+import { StatusBadge, ToneBadge } from "@/components/status-badge"
+import { TONE_SOLID } from "@/components/tone"
+import { Map as MapIcon, Star, Truck, Users } from "lucide-react"
 
 const DEFAULT_CENTER: [number, number] = [18.05, 121.13]
 const DEFAULT_ZOOM = 10
 const FLEET_REFRESH_MS = 15_000
 
-const STATUS_META: Record<FleetDriverStatus, { color: string; label: string }> = {
-  available: { color: "#10b981", label: "Available" },
-  on_trip: { color: "#3b82f6", label: "On Trip" },
-  offline: { color: "#9ca3af", label: "Offline" },
+/**
+ * Marker colours follow the status tones in index.css. A marker is an SVG
+ * data URI (no access to CSS variables), so the token value is read once
+ * from the document; the fallbacks are the light-theme token values.
+ */
+const MARKER_TOKEN: Record<FleetDriverStatus, { token: string; fallback: string }> = {
+  available: { token: "--success", fallback: "153 60% 27%" },
+  on_trip: { token: "--info", fallback: "205 80% 34%" },
+  offline: { token: "--muted-foreground", fallback: "153 10% 45%" },
+}
+
+const markerColorCache = new Map<FleetDriverStatus, string>()
+
+function markerColor(status: FleetDriverStatus): string {
+  const cached = markerColorCache.get(status)
+  if (cached) return cached
+  const { token, fallback } = MARKER_TOKEN[status]
+  let value = fallback
+  if (typeof document !== "undefined") {
+    const read = getComputedStyle(document.documentElement).getPropertyValue(token).trim()
+    if (read) value = read
+  }
+  // "153 60% 27%" -> "hsl(153, 60%, 27%)": the comma form works in every SVG renderer.
+  const color = `hsl(${value.split(/\s+/).join(", ")})`
+  markerColorCache.set(status, color)
+  return color
 }
 
 function googleDriverIcon(status: FleetDriverStatus) {
-  const color = STATUS_META[status].color
+  const color = markerColor(status)
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="42" height="48" viewBox="0 0 42 48"><filter id="s" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-opacity=".28"/></filter><path filter="url(#s)" d="M21 46C16 39 5 29 5 19a16 16 0 1 1 32 0c0 10-11 20-16 27Z" fill="${color}" stroke="white" stroke-width="3"/><path d="M13 18.5h16l-2-5.5H15l-2 5.5Zm1 1.5v8m14-8v8M12 22h18v5H12z" fill="white"/><circle cx="15.5" cy="27.5" r="2" fill="#25332d"/><circle cx="26.5" cy="27.5" r="2" fill="#25332d"/></svg>`
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`
+}
+
+/** Where a driver's position comes from, in the words staff use. */
+function locationSourceLabel(source: FleetDriver["locationSource"]): string {
+  if (source === "iot_gps") return "Vehicle IoT GPS"
+  if (source === "smartphone_gps") return "Driver phone GPS"
+  return "No GPS data"
+}
+
+function statusTone(status: FleetDriverStatus): StatusTone {
+  return statusDisplay("fleetDriver", status).tone
 }
 
 type Filter = "all" | FleetDriverStatus
@@ -64,6 +102,22 @@ function FitFleetBounds({ drivers }: { drivers: FleetDriver[] }) {
   return null
 }
 
+/**
+ * Pans to a driver picked from the list (not from a marker click, where the
+ * driver is already on screen). Runs once per pick, so live position updates
+ * never move the camera on their own.
+ */
+function PanToPicked({ pick }: { pick: { lat: number; lng: number; seq: number } | null }) {
+  const map = useMap()
+  useEffect(() => {
+    if (!map || !pick) return
+    map.panTo({ lat: pick.lat, lng: pick.lng })
+    if ((map.getZoom() ?? DEFAULT_ZOOM) < 14) map.setZoom(14)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, pick?.seq])
+  return null
+}
+
 export default function FleetMapPage() {
   // The page loads only GET /admin/drivers/live, which the server scopes: a
   // municipal admin gets their own town's drivers (positions included) and
@@ -72,11 +126,13 @@ export default function FleetMapPage() {
   const { user } = useAuth()
   const provincial = isProvincialAdmin(user?.role)
   const scopeLine = fleetScopeLine(user)
-  const { data, isLoading, dataUpdatedAt } = useLiveDrivers({ pollMs: FLEET_REFRESH_MS })
+  const { data, isLoading, isError, isFetching, refetch, dataUpdatedAt } = useLiveDrivers({ pollMs: FLEET_REFRESH_MS })
   const [filter, setFilter] = useState<Filter>("all")
   const [search, setSearch] = useState("")
   const [selectedDriver, setSelectedDriver] = useState<FleetDriver | null>(null)
+  const [pick, setPick] = useState<{ lat: number; lng: number; seq: number } | null>(null)
   const drivers = data?.drivers ?? []
+  const mapAvailable = Boolean(googleMapsBrowserKey)
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -97,57 +153,120 @@ export default function FleetMapPage() {
     offline: drivers.filter((driver) => driver.status === "offline").length,
   }), [drivers])
 
+  const pickFromList = (driver: FleetDriver) => {
+    if (driver.lat == null || driver.lon == null) return
+    setSelectedDriver(driver)
+    setPick((previous) => ({ lat: driver.lat as number, lng: driver.lon as number, seq: (previous?.seq ?? 0) + 1 }))
+  }
+
+  const filtersActive = filter !== "all" || search.trim() !== ""
+
   return (
-    <div className="flex h-[calc(100vh-4rem)] flex-col gap-4 p-4 md:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Fleet Map</h1>
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-            </span>
-            Live - updated <LiveClock since={dataUpdatedAt} /> - vehicle data every 15s
-          </p>
-          {scopeLine && <p className="text-sm text-muted-foreground">{scopeLine}</p>}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {([
-            ["all", `All (${counts.all})`],
-            ["available", `Available (${counts.available})`],
-            ["on_trip", `On Trip (${counts.on_trip})`],
-            ["offline", `Offline (${counts.offline})`],
-          ] as [Filter, string][]).map(([value, label]) => (
-            <button
-              key={value}
-              onClick={() => setFilter(value)}
-              className={`rounded-full border px-3 py-1 text-sm transition-colors ${filter === value ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:bg-muted"}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <PageHeader
+        title="Fleet map"
+        description="Where every driver is right now, with their status and GPS source."
+        meta={[
+          <FeedStatus key="feed" loading={isLoading} failed={isError} since={dataUpdatedAt} />,
+          "Positions refresh every 15 seconds",
+          scopeLine,
+        ]}
+        actions={
+          <FilterChips<Filter>
+            label="Driver status"
+            size="sm"
+            value={filter}
+            onValueChange={setFilter}
+            options={[
+              { value: "all", label: "All", count: isLoading ? undefined : counts.all },
+              { value: "available", label: "Available", count: isLoading ? undefined : counts.available },
+              { value: "on_trip", label: "On trip", count: isLoading ? undefined : counts.on_trip },
+              { value: "offline", label: "Offline", count: isLoading ? undefined : counts.offline },
+            ]}
+          />
+        }
+      />
 
-      <div className="flex min-h-0 flex-1 gap-4">
-        <Card className="hidden w-80 shrink-0 flex-col md:flex">
-          <CardContent className="flex min-h-0 flex-1 flex-col gap-3 p-4">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input placeholder="Search name or plate..." value={search} onChange={(event) => setSearch(event.target.value)} className="pl-9" />
-            </div>
-            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
-              {isLoading ? (
-                <><Skeleton className="h-16 w-full" /><Skeleton className="h-16 w-full" /><Skeleton className="h-16 w-full" /></>
-              ) : filtered.length === 0 ? (
-                <p className="py-8 text-center text-sm text-muted-foreground">No drivers match.</p>
-              ) : filtered.map((driver) => <DriverRow key={driver.userId} driver={driver} />)}
-            </div>
-          </CardContent>
-        </Card>
+      {isError && (
+        <ErrorState
+          compact
+          title={data ? "Live positions are not updating" : "Live positions could not be loaded"}
+          message={
+            data
+              ? "The map and list show the last positions received. They will update again once the connection is back."
+              : "No driver positions are shown until the feed loads. Nothing on the map is placeholder data."
+          }
+          onRetry={() => refetch()}
+          retrying={isFetching}
+        />
+      )}
 
-        <Card className="min-h-0 flex-1 overflow-hidden">
-          {googleMapsBrowserKey ? (
+      <div className="flex min-h-0 flex-1 flex-col gap-4 md:min-h-[28rem] md:flex-row">
+        <section
+          aria-labelledby="fleet-driver-list-title"
+          className="order-2 flex max-h-[60vh] min-h-[16rem] flex-col overflow-hidden rounded-xl border border-card-border bg-card shadow-sm md:order-1 md:max-h-none md:min-h-0 md:w-80 md:shrink-0"
+        >
+          <div className="space-y-3 border-b p-4">
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 id="fleet-driver-list-title" className="text-base font-semibold tracking-tight">
+                Drivers
+              </h2>
+              {!isLoading && (
+                <span className="text-xs tabular-nums text-muted-foreground">
+                  {filtered.length} of {drivers.length}
+                </span>
+              )}
+            </div>
+            <SearchInput
+              label="Search drivers by name, plate or vehicle"
+              placeholder="Name, plate or vehicle…"
+              value={search}
+              onValueChange={setSearch}
+              className="sm:w-full"
+            />
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-3">
+            {isLoading ? (
+              <LoadingState label="Loading drivers" rows={4} />
+            ) : isError && !data ? (
+              <p className="px-2 py-6 text-center text-sm text-muted-foreground">Driver list unavailable until the feed loads.</p>
+            ) : filtered.length === 0 ? (
+              <EmptyState
+                compact
+                icon={Users}
+                title={drivers.length === 0 ? "No drivers to show" : "No drivers match"}
+                description={
+                  drivers.length === 0
+                    ? "Approved drivers appear here once they sign in to the driver app."
+                    : "Change the status filter or the search to see more."
+                }
+              />
+            ) : (
+              <ul className="space-y-2">
+                {filtered.map((driver) => (
+                  <li key={driver.userId}>
+                    <DriverRow
+                      driver={driver}
+                      selected={selectedDriver?.userId === driver.userId}
+                      onPick={mapAvailable && driver.lat != null && driver.lon != null ? () => pickFromList(driver) : undefined}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          {filtersActive && !isLoading && drivers.length > 0 && (
+            <p className="border-t bg-surface-sunken px-4 py-2 text-xs text-muted-foreground">
+              The map shows only the drivers in this list.
+            </p>
+          )}
+        </section>
+
+        <section
+          aria-label="Fleet map"
+          className="order-1 flex min-h-[420px] flex-1 flex-col overflow-hidden rounded-xl border border-card-border bg-card shadow-sm md:order-2 md:min-h-0"
+        >
+          {mapAvailable ? (
             <APIProvider apiKey={googleMapsBrowserKey} language="en" region="PH">
               <GoogleMap
                 defaultCenter={{ lat: DEFAULT_CENTER[0], lng: DEFAULT_CENTER[1] }}
@@ -164,6 +283,7 @@ export default function FleetMapPage() {
                 reuseMaps
               >
                 <FitFleetBounds drivers={located} />
+                <PanToPicked pick={pick} />
                 {located.map((driver) => (
                   <GoogleMarker
                     key={driver.userId}
@@ -184,79 +304,157 @@ export default function FleetMapPage() {
               </GoogleMap>
             </APIProvider>
           ) : (
-            <MissingGoogleMap />
+            <MapUnavailable title="Fleet map unavailable" className="min-h-[420px] rounded-none border-0">
+              <p className="max-w-sm text-sm text-muted-foreground">
+                The driver list still shows every driver's status and when they were last seen.
+              </p>
+            </MapUnavailable>
           )}
-        </Card>
+          <MapLegend />
+        </section>
       </div>
     </div>
   )
 }
 
-function MissingGoogleMap() {
+function MapLegend() {
+  const statuses: FleetDriverStatus[] = ["available", "on_trip", "offline"]
   return (
-    <div className="flex h-full min-h-[420px] items-center justify-center bg-[radial-gradient(circle_at_top,#e7f5ee,#f7faf8_58%)] p-8">
-      <div className="max-w-md rounded-2xl border bg-background/95 p-7 text-center shadow-xl">
-        <span className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500 text-white shadow-lg shadow-emerald-500/20">
-          <MapPinned className="h-7 w-7" />
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t bg-surface-sunken px-4 py-2 text-xs text-muted-foreground">
+      <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+        <MapIcon className="h-3.5 w-3.5" aria-hidden="true" />
+        Legend
+      </span>
+      {statuses.map((status) => (
+        <span key={status} className="inline-flex items-center gap-1.5">
+          <span className={cn("h-2.5 w-2.5 rounded-full", TONE_SOLID[statusTone(status)])} aria-hidden="true" />
+          {statusDisplay("fleetDriver", status).label}
         </span>
-        <h2 className="text-lg font-semibold">Google fleet map needs its browser key</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Add the restricted Maps JavaScript API key to the dashboard environment, then restart Vite. Leaflet has been removed.
-        </p>
-        <code className="mt-4 inline-flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-xs">
-          <KeyRound className="h-3.5 w-3.5" /> VITE_GOOGLE_MAPS_BROWSER_API_KEY
-        </code>
-      </div>
+      ))}
     </div>
   )
 }
 
 function DriverPopup({ driver, provincial }: { driver: FleetDriver; provincial: boolean }) {
-  const meta = STATUS_META[driver.status]
   const tripLine = activeTripLine(driver.activeTrip, { provincial })
   return (
-    <div className="min-w-44 space-y-1 text-sm">
+    <div className="min-w-44 space-y-1.5 text-sm text-foreground">
       <div className="font-semibold">{driver.fullName ?? "Driver"}</div>
-      <div className="text-xs text-gray-600">{driver.vehicleType} - {driver.plateNumber ?? "no plate"} - seats {driver.capacity}</div>
-      <div className="text-xs">Status: <b style={{ color: meta.color }}>{meta.label}</b> - seen {formatLastSeen(driver.lastSeenSecondsAgo)}</div>
-      <div className="text-xs text-gray-600">
-        Source: {driver.locationSource === "iot_gps" ? "Vehicle IoT GPS" : driver.locationSource === "smartphone_gps" ? "Driver phone GPS" : "No GPS data"}
+      <div className="text-xs text-muted-foreground">
+        {driver.vehicleType} · {driver.plateNumber ?? "no plate"} · seats {driver.capacity}
       </div>
+      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        <StatusBadge domain="fleetDriver" status={driver.status} dot />
+        <span className="text-muted-foreground">seen {formatLastSeen(driver.lastSeenSecondsAgo)}</span>
+      </div>
+      <div className="text-xs text-muted-foreground">Source: {locationSourceLabel(driver.locationSource)}</div>
       {driver.lat != null && driver.lon != null && (
         <a
           href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${driver.lat},${driver.lon}`}
           target="_blank"
           rel="noreferrer"
-          className="inline-block text-xs font-medium text-blue-600 underline"
+          className="inline-block text-xs font-medium text-primary-strong underline underline-offset-2"
         >
-          Open street-level view
+          Open street-level view<span className="sr-only"> (opens in a new tab)</span>
         </a>
       )}
       {tripLine && (
         <div className="text-xs">
           {tripLine.text}{" "}
-          {tripLine.showTripsLink && <Link href="/trips" className="text-blue-600 underline">view trips</Link>}
+          {tripLine.showTripsLink && (
+            <Link href="/trips" className="font-medium text-primary-strong underline underline-offset-2">
+              view trips
+            </Link>
+          )}
         </div>
       )}
     </div>
   )
 }
 
-function DriverRow({ driver }: { driver: FleetDriver }) {
-  const meta = STATUS_META[driver.status]
+function DriverRow({
+  driver,
+  selected,
+  onPick,
+}: {
+  driver: FleetDriver
+  selected: boolean
+  /** Shows the driver on the map; absent when there is no map or no position. */
+  onPick?: () => void
+}) {
+  const display = statusDisplay("fleetDriver", driver.status)
+  const name = driver.fullName ?? "Driver"
+  const body = (
+    <>
+      <span
+        className={cn("mt-1.5 inline-block h-2.5 w-2.5 shrink-0 rounded-full", TONE_SOLID[display.tone])}
+        aria-hidden="true"
+      />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium">{name}</span>
+        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Truck className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <span className="truncate">
+            {driver.vehicleType} · {driver.plateNumber ?? "no plate"}
+          </span>
+        </span>
+        <span className="block text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">{display.label}</span> · seen{" "}
+          {formatLastSeen(driver.lastSeenSecondsAgo)}
+        </span>
+        <span className="block text-[11px] text-muted-foreground">{locationSourceLabel(driver.locationSource)}</span>
+      </span>
+      <ToneBadge tone="neutral" className="shrink-0" aria-label={`Rating ${driver.rating.toFixed(1)} out of 5`}>
+        <Star className="h-3 w-3" aria-hidden="true" />
+        <span className="tabular-nums" aria-hidden="true">{driver.rating.toFixed(1)}</span>
+      </ToneBadge>
+    </>
+  )
+  const classes = cn(
+    "flex w-full items-start gap-3 rounded-lg border p-3 text-left",
+    selected && "border-primary bg-primary/5",
+  )
+  if (!onPick) return <div className={classes}>{body}</div>
   return (
-    <div className="flex items-center gap-3 rounded-lg border p-3">
-      <span className="inline-block h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: meta.color }} />
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-medium">{driver.fullName ?? "Driver"}</div>
-        <div className="flex items-center gap-2 text-xs text-muted-foreground"><Truck className="h-3 w-3" /><span className="truncate">{driver.vehicleType} - {driver.plateNumber ?? "no plate"}</span></div>
-        <div className="text-xs text-muted-foreground">{meta.label} - seen {formatLastSeen(driver.lastSeenSecondsAgo)}</div>
-        <div className="text-[11px] text-muted-foreground">
-          {driver.locationSource === "iot_gps" ? "Vehicle IoT GPS" : driver.locationSource === "smartphone_gps" ? "Driver phone GPS" : "No GPS data"}
-        </div>
-      </div>
-      <Badge variant="outline" className="shrink-0 gap-1"><Star className="h-3 w-3" /> {driver.rating.toFixed(1)}</Badge>
-    </div>
+    <button
+      type="button"
+      onClick={onPick}
+      aria-pressed={selected}
+      aria-label={`Show ${name} on the map`}
+      className={cn(
+        classes,
+        "transition-colors hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+      )}
+    >
+      {body}
+    </button>
+  )
+}
+
+/** "Live · updated 12 s ago", "Loading…" before the first answer, or a warning when the feed fails. */
+function FeedStatus({ loading, failed, since }: { loading: boolean; failed: boolean; since: number }) {
+  if (loading || since === 0) {
+    return failed ? (
+      <span className="inline-flex items-center gap-1.5 font-medium text-destructive-strong">
+        <span className="h-2 w-2 rounded-full bg-destructive" aria-hidden="true" />
+        Feed unavailable
+      </span>
+    ) : (
+      <span>Loading live positions…</span>
+    )
+  }
+  return (
+    <span className={cn("inline-flex items-center gap-1.5", failed && "font-medium text-warning")}>
+      {failed ? (
+        <span className="h-2 w-2 rounded-full bg-warning" aria-hidden="true" />
+      ) : (
+        <span className="relative flex h-2 w-2" aria-hidden="true">
+          <span className="absolute inline-flex h-full w-full rounded-full bg-success opacity-60 motion-safe:animate-ping" />
+          <span className="relative inline-flex h-2 w-2 rounded-full bg-success" />
+        </span>
+      )}
+      {failed ? "Not updating · last update" : "Live · updated"} <LiveClock since={since} />
+    </span>
   )
 }
 
@@ -267,5 +465,5 @@ function LiveClock({ since }: { since: number }) {
     return () => clearInterval(timer)
   }, [])
   const seconds = Math.max(0, Math.round((Date.now() - since) / 1000))
-  return <span>{seconds}s ago</span>
+  return <span className="tabular-nums">{formatLastSeen(seconds)}</span>
 }
