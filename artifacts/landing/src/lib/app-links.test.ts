@@ -33,8 +33,8 @@ describe("emailLink", () => {
 describe("appLink", () => {
   it("uses the configured download URL", () => {
     assert.deepEqual(
-      appLink(" https://moveapayao.com/downloads/move-apayao-trike.apk ", SUPPORT, TRIKE_SUBJECT),
-      { href: "https://moveapayao.com/downloads/move-apayao-trike.apk", direct: true },
+      appLink(" https://moveapayao.com/downloads/move-apayao-trike-driver.apk ", SUPPORT, TRIKE_SUBJECT),
+      { href: "https://moveapayao.com/downloads/move-apayao-trike-driver.apk", direct: true },
     );
   });
 

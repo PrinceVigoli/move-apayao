@@ -112,8 +112,8 @@ export type ServiceId = "ejeep" | "trike";
 
 export const servicesIntro = {
   eyebrow: "Two services, one app",
-  title: "Plan ahead on the e-jeep. Go now by trike.",
-  body: "Open the passenger app and choose from Home: E-jeep · scheduled loop or Trike · ride now. The Book tab keeps both behind one switch.",
+  title: "Plan ahead on the e‑jeep. Go now by trike.",
+  body: "One passenger app does both. Reserve a place on the scheduled e-jeep loop, or book a trike for a ride right now.",
 };
 
 export const services: {

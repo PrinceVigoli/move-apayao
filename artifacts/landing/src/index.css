@@ -211,7 +211,7 @@ main:focus {
   padding: 0.3rem 0.65rem;
   color: hsl(var(--primary-strong));
   font-family: var(--app-font-mono);
-  font-size: 0.66rem;
+  font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.06em;
   line-height: 1.3;
@@ -1194,14 +1194,6 @@ main:focus {
   background: hsl(var(--primary-strong));
 }
 
-.feature-index {
-  position: absolute;
-  top: 1.7rem;
-  right: 1.55rem;
-  color: hsl(var(--foreground) / 0.18);
-  font-family: var(--app-font-mono);
-  font-size: 0.7rem;
-}
 
 .feature-line {
   position: absolute;
@@ -2319,18 +2311,6 @@ a.contact-card:hover {
     padding: 3.25rem 1.35rem 345px;
   }
 
-  .driver-actions {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .driver-actions .button {
-    width: 100%;
-  }
-
-  .driver-actions p {
-    max-width: none;
-  }
 
   .download-banner {
     align-items: flex-start;

@@ -7,7 +7,7 @@ Use these stable filenames so the landing-page download links do not change:
 
 - `move-apayao-passenger.apk` (MOVE Apayao passenger app, `com.moveapayao.mobile`)
 - `move-apayao-driver.apk` (MOVE E-Jeep Driver, `com.moveapayao.driver`)
-- `move-apayao-trike.apk` (MOVE Trike Driver, `com.moveapayao.trike`)
+- `move-apayao-trike-driver.apk` (MOVE Trike Driver, `com.moveapayao.trike`)
 
 Keep `STORES_LIVE=false` for direct pilot APK downloads. Enable it only when
 the links lead to published store listings. Set `RELEASE_DOWNLOADS_DIR` to the

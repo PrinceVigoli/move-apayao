@@ -79,7 +79,7 @@ const PARTNER_METRICS = [
 
 /**
  * Button text for an app link: a download when configured, else a request.
- * The app name comes from the card heading via aria-describedby.
+ * Screen readers get the app name through the button's aria-label.
  */
 function appCtaLabel(link: AppLink): string {
   if (!link.direct) return "Request pilot access";
@@ -254,9 +254,15 @@ export function Drivers() {
                       <a
                         href={link.href}
                         className="button button-accent mt-6 w-full"
-                        aria-label={`${appCtaLabel(link)}: ${app.name}`}
+                        aria-label={
+                          link.direct
+                            ? undefined
+                            : `${appCtaLabel(link)}: ${app.name}`
+                        }
                       >
-                        {appCtaLabel(link)}
+                        {link.direct
+                          ? `Download ${app.name.replace(/^MOVE /, "")}`
+                          : appCtaLabel(link)}
                         <ArrowRight size={17} aria-hidden="true" />
                       </a>
                     </article>
@@ -339,7 +345,11 @@ export function Downloads() {
                     className={`button mt-auto w-full ${primary ? "button-primary" : "button-outline"}`}
                     aria-label={`${appCtaLabel(app.link)}: ${app.name}`}
                   >
-                    <Download size={17} aria-hidden="true" />
+                    {app.link.direct ? (
+                      <Download size={17} aria-hidden="true" />
+                    ) : (
+                      <Mail size={17} aria-hidden="true" />
+                    )}
                     {appCtaLabel(app.link)}
                   </a>
                   {!app.link.direct && (
@@ -594,7 +604,7 @@ export function Footer() {
             <div className="download-actions flex flex-wrap gap-3">
               <a href={links.passengerAndroid} className="button button-accent">
                 <Download size={17} aria-hidden="true" />{" "}
-                {storesAreLive ? "Passenger app" : "Passenger pilot access"}
+                Passenger app
               </a>
               <a href="#download" className="button button-dark-outline">
                 All three apps <ArrowRight size={17} aria-hidden="true" />

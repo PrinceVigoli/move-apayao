@@ -359,7 +359,9 @@ export function Services() {
                       );
                     }}
                   >
-                    How booking works
+                    {service.id === "ejeep"
+                      ? "How e-jeep booking works"
+                      : "How trike booking works"}
                     <ArrowRight size={15} aria-hidden="true" />
                   </a>
                 </article>
