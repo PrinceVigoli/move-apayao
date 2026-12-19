@@ -2,19 +2,25 @@ import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { APIProvider, Map as GoogleMap, Polyline, useMap } from "@vis.gl/react-google-maps"
 import { customFetch } from "@workspace/api-client-react"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Skeleton } from "@/components/ui/skeleton"
+import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/hooks/use-toast"
 import { googleMapsBrowserKey } from "@/lib/google-maps"
+import { cn } from "@/lib/utils"
+import { PageHeader } from "@/components/page-header"
+import { SectionCard } from "@/components/section-card"
+import { StatCard, StatGrid } from "@/components/stat-card"
+import { EmptyState, ErrorState, LoadingState } from "@/components/query-state"
+import { StatusBadge, ToneBadge } from "@/components/status-badge"
+import { FilterChips } from "@/components/filter-chips"
+import { MapUnavailable } from "@/components/map-unavailable"
 import {
   Activity,
   CheckCircle2,
   Clock3,
   Database,
-  MapPinned,
+  Loader2,
   Network,
   RadioTower,
   RefreshCw,
@@ -79,13 +85,18 @@ interface GisCandidateList {
   candidates: GisCandidate[]
 }
 
+// Map drawing colours (on a satellite base map, so bright on dark imagery).
 const TRACK_COLORS = ["#22c55e", "#38bdf8", "#fb923c", "#a78bfa", "#fb7185", "#2dd4bf"]
+const CANDIDATE_COLOR = "#e879f9"
 const TIME_RANGES = [
   { hours: 6, label: "6h" },
   { hours: 24, label: "24h" },
   { hours: 72, label: "3d" },
   { hours: 168, label: "7d" },
 ]
+const TIME_RANGE_OPTIONS = TIME_RANGES.map((range) => ({ value: String(range.hours), label: range.label }))
+const REASON_MIN = 5
+const REASON_MAX = 500
 
 function FitMapGeometry({ paths }: { paths: number[][][] }) {
   const map = useMap()
@@ -106,13 +117,6 @@ function FitMapGeometry({ paths }: { paths: number[][][] }) {
   return null
 }
 
-function statusBadge(status: CandidateStatus) {
-  if (status === "approved") return "border-emerald-300 bg-emerald-50 text-emerald-800"
-  if (status === "rejected") return "border-rose-300 bg-rose-50 text-rose-800"
-  if (status === "reviewing") return "border-amber-300 bg-amber-50 text-amber-800"
-  return "border-violet-300 bg-violet-50 text-violet-800"
-}
-
 function formatMoment(value: string | null) {
   if (!value) return "No GPS received"
   return new Intl.DateTimeFormat("en-PH", {
@@ -120,6 +124,7 @@ function formatMoment(value: string | null) {
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
+    timeZone: "Asia/Manila",
   }).format(new Date(value))
 }
 
@@ -204,93 +209,353 @@ export default function GisIntelligence() {
     { label: "Review candidate available", ready: (overview.data?.totalCandidates ?? 0) > 0 },
   ]
   const readiness = readinessChecks.filter((check) => check.ready).length * 25
+  // A failed overview shows a dash, never a 0 that looks like real data.
+  const overviewValue = (value: number | string) =>
+    overview.isError ? "—" : typeof value === "number" ? value.toLocaleString() : value
   const stats = [
     { label: "GPS observations", value: overview.data?.totalPoints ?? 0, detail: `${overview.data?.validPoints ?? 0} quality-approved`, icon: Database },
     { label: "Active contributors", value: overview.data?.activeDrivers24h ?? 0, detail: `Latest: ${formatMoment(overview.data?.latestPointAt ?? null)}`, icon: RadioTower },
     { label: "Route candidates", value: overview.data?.totalCandidates ?? 0, detail: `${overview.data?.approvedCandidates ?? 0} GIS-approved`, icon: Route },
     { label: "Data quality", value: `${overview.data?.qualityScore ?? 0}%`, detail: overview.data?.averageAccuracyM == null ? "Awaiting accuracy data" : `${overview.data.averageAccuracyM.toFixed(1)} m average accuracy`, icon: Activity },
   ]
+  const retrying = overview.isFetching || tracks.isFetching || candidates.isFetching
+  const reasonLength = reviewReason.trim().length
+  const reviewBlocked = reasonLength < REASON_MIN || reviewCandidate.isPending
+  const trackCount = tracks.data?.features.length ?? 0
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="mb-2 flex flex-wrap items-center gap-2">
-            <Badge className="gap-1 bg-violet-600 text-white hover:bg-violet-600"><ShieldCheck className="h-3.5 w-3.5" /> Restricted system</Badge>
-            <Badge variant="outline">Developer / Superadmin</Badge>
-            <Badge className={serviceState === "online" ? "bg-emerald-100 text-emerald-800" : serviceState === "offline" ? "bg-rose-100 text-rose-800" : "bg-slate-100 text-slate-700"}>{serviceState === "online" ? "PostGIS online" : serviceState === "offline" ? "Service offline" : "Checking service"}</Badge>
-          </div>
-          <h1 className="flex items-center gap-3 text-3xl font-bold tracking-tight"><Network className="h-8 w-8 text-violet-600" /> GIS Intelligence</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Private route evidence, spatial quality control, and documented GIS decisions.</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => void refreshAll()}><RefreshCw className="mr-2 h-4 w-4" /> Refresh</Button>
-          <Button onClick={() => generateCandidates.mutate()} disabled={generateCandidates.isPending || unavailable} className="bg-violet-600 text-white hover:bg-violet-700">
-            <Route className="mr-2 h-4 w-4" />{generateCandidates.isPending ? "Analyzing…" : "Analyze 30-day routes"}
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="GIS intelligence"
+        icon={Network}
+        iconTone="info"
+        description="Private route evidence, spatial quality control, and documented GIS decisions."
+        meta={[
+          <ToneBadge key="restricted" tone="info" icon={ShieldCheck}>
+            Restricted system
+          </ToneBadge>,
+          "Developer / Superadmin",
+          <ToneBadge
+            key="service"
+            dot
+            tone={serviceState === "online" ? "success" : serviceState === "offline" ? "danger" : "neutral"}
+          >
+            {serviceState === "online" ? "PostGIS online" : serviceState === "offline" ? "Service offline" : "Checking service"}
+          </ToneBadge>,
+          "Times are Manila time",
+        ]}
+        actions={
+          <>
+            <Button variant="outline" className="gap-2" onClick={() => void refreshAll()}>
+              <RefreshCw className={cn("h-4 w-4", retrying && "motion-safe:animate-spin")} aria-hidden="true" />
+              Refresh
+            </Button>
+            <Button className="gap-2" onClick={() => generateCandidates.mutate()} disabled={generateCandidates.isPending || unavailable}>
+              {generateCandidates.isPending ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Route className="h-4 w-4" aria-hidden="true" />
+              )}
+              {generateCandidates.isPending ? "Analyzing…" : "Analyze 30-day routes"}
+            </Button>
+          </>
+        }
+      />
 
       {unavailable && (
-        <Card className="border-amber-300 bg-amber-50 text-amber-950">
-          <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
-            <span>The private service is not running. Start it locally; the API and GIS service now share the existing JWT secret only in development.</span>
-            <code className="rounded bg-amber-100 px-3 py-2 font-semibold">pnpm --filter @workspace/gis-service run dev</code>
-          </CardContent>
-        </Card>
+        <ErrorState
+          title="The GIS service is not reachable"
+          message="Figures, traces and candidates from the GIS service cannot be shown right now, and route analysis is paused. The rest of the dashboard still works."
+          onRetry={refreshAll}
+          retrying={retrying}
+          details={
+            <span>
+              The private GIS service is not running. Start it locally; the API and GIS service share the existing JWT
+              secret only in development: <code>pnpm --filter @workspace/gis-service run dev</code>
+            </span>
+          }
+        />
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {stats.map(({ label, value, detail, icon: Icon }) => (
-          <Card key={label}><CardContent className="flex items-center gap-4 p-5"><span className="flex h-11 w-11 items-center justify-center rounded-xl bg-violet-500/10 text-violet-700"><Icon className="h-5 w-5" /></span><div className="min-w-0"><div className="text-2xl font-bold tabular-nums">{overview.isLoading ? <Skeleton className="h-7 w-12" /> : typeof value === "number" ? value.toLocaleString() : value}</div><div className="text-sm font-medium">{label}</div><div className="truncate text-xs text-muted-foreground">{detail}</div></div></CardContent></Card>
+      <StatGrid columns={4}>
+        {stats.map(({ label, value, detail, icon }) => (
+          <StatCard
+            key={label}
+            label={label}
+            icon={icon}
+            loading={overview.isLoading}
+            value={overviewValue(value)}
+            hint={overview.isError ? "Not available" : detail}
+          />
         ))}
-      </div>
+      </StatGrid>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.7fr)_360px]">
-        <Card className="overflow-hidden">
-          <CardHeader className="border-b"><div className="flex flex-wrap items-center justify-between gap-3"><div><CardTitle className="flex items-center gap-2"><Satellite className="h-5 w-5 text-violet-600" /> Spatial evidence map</CardTitle><p className="mt-1 text-sm text-muted-foreground">Satellite streets, cleaned driver traces, and the selected candidate.</p></div><div className="flex gap-1 rounded-lg border bg-muted/30 p-1">{TIME_RANGES.map((range) => <button key={range.hours} onClick={() => setHours(range.hours)} className={`rounded-md px-3 py-1.5 text-xs font-medium ${hours === range.hours ? "bg-background text-violet-700 shadow-sm" : "text-muted-foreground"}`}>{range.label}</button>)}</div></div></CardHeader>
-          <div className="relative h-[560px]">
+        <SectionCard
+          flush
+          title={
+            <span className="flex items-center gap-2">
+              <Satellite className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              Spatial evidence map
+            </span>
+          }
+          description="Satellite streets, cleaned driver traces, and the selected candidate."
+          actions={
+            <FilterChips
+              label="Trace time window"
+              size="sm"
+              value={String(hours)}
+              onValueChange={(value) => setHours(Number(value))}
+              options={TIME_RANGE_OPTIONS}
+            />
+          }
+        >
+          <div className="relative h-[480px] md:h-[560px]">
             {googleMapsBrowserKey ? (
               <APIProvider apiKey={googleMapsBrowserKey} language="en" region="PH">
                 <GoogleMap defaultCenter={{ lat: 18.28, lng: 121.37 }} defaultZoom={11} gestureHandling="greedy" mapTypeId="hybrid" mapTypeControl streetViewControl fullscreenControl scaleControl reuseMaps>
                   <FitMapGeometry paths={mapPaths} />
-                  {(tracks.data?.features ?? []).map((track, index) => <Polyline key={`${track.properties.driverId}:${track.properties.tripId ?? "shift"}:${track.properties.endedAt}`} path={track.geometry.coordinates.map(([lon, lat]) => ({ lat: lat!, lng: lon! }))} strokeColor={TRACK_COLORS[index % TRACK_COLORS.length]} strokeOpacity={0.8} strokeWeight={4} />)}
-                  {selectedCandidate && <Polyline path={selectedCandidate.geometryGeoJson.coordinates.map(([lon, lat]) => ({ lat: lat!, lng: lon! }))} strokeColor="#e879f9" strokeOpacity={0.95} strokeWeight={8} />}
+                  {(tracks.data?.features ?? []).map((track, index) => (
+                    <Polyline
+                      key={`${track.properties.driverId}:${track.properties.tripId ?? "shift"}:${track.properties.endedAt}`}
+                      path={track.geometry.coordinates.map(([lon, lat]) => ({ lat: lat!, lng: lon! }))}
+                      strokeColor={TRACK_COLORS[index % TRACK_COLORS.length]}
+                      strokeOpacity={0.8}
+                      strokeWeight={4}
+                    />
+                  ))}
+                  {selectedCandidate && (
+                    <Polyline
+                      path={selectedCandidate.geometryGeoJson.coordinates.map(([lon, lat]) => ({ lat: lat!, lng: lon! }))}
+                      strokeColor={CANDIDATE_COLOR}
+                      strokeOpacity={0.95}
+                      strokeWeight={8}
+                    />
+                  )}
                 </GoogleMap>
               </APIProvider>
             ) : (
-              <div className="flex h-full items-center justify-center bg-muted/30 text-center"><div><MapPinned className="mx-auto h-9 w-9 text-violet-600" /><p className="mt-3 font-medium">Google Maps browser key required</p><p className="text-sm text-muted-foreground">GIS data stays protected; the key enables only its visualization.</p></div></div>
+              <MapUnavailable className="rounded-none border-0" />
             )}
-            <div className="pointer-events-none absolute bottom-4 left-4 rounded-xl border bg-background/90 px-3 py-2 text-xs shadow-lg backdrop-blur"><span className="mr-3 inline-flex items-center gap-1"><i className="h-1 w-5 rounded bg-cyan-400" /> Driver trace</span><span className="inline-flex items-center gap-1"><i className="h-1.5 w-5 rounded bg-fuchsia-400" /> Selected candidate</span></div>
+
+            {googleMapsBrowserKey && (tracks.isLoading || (tracks.isSuccess && trackCount === 0)) && (
+              <div
+                role="status"
+                className="pointer-events-none absolute left-4 top-4 flex items-center gap-2 rounded-lg border bg-background/90 px-3 py-1.5 text-xs font-medium shadow-sm backdrop-blur"
+              >
+                {tracks.isLoading ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    Loading driver traces…
+                  </>
+                ) : (
+                  "No driver traces in this time window"
+                )}
+              </div>
+            )}
+
+            <div className="pointer-events-none absolute bottom-4 left-4 flex flex-col gap-1 rounded-xl border bg-background/90 px-3 py-2 text-xs shadow-lg backdrop-blur sm:flex-row sm:gap-4">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="flex overflow-hidden rounded" aria-hidden="true">
+                  {TRACK_COLORS.map((color) => (
+                    <span key={color} className="h-1 w-1.5" style={{ backgroundColor: color }} />
+                  ))}
+                </span>
+                Driver traces (one colour each)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-5 rounded" style={{ backgroundColor: CANDIDATE_COLOR }} aria-hidden="true" />
+                Selected candidate
+              </span>
+            </div>
           </div>
-        </Card>
+        </SectionCard>
 
-        <Card>
-          <CardHeader><CardTitle>Operational readiness</CardTitle><p className="text-sm text-muted-foreground">What the route-learning pipeline has available now.</p></CardHeader>
-          <CardContent className="space-y-4">
-            <div><div className="mb-2 flex justify-between text-sm font-medium"><span>Pipeline readiness</span><span>{readiness}%</span></div><div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-violet-600 transition-all" style={{ width: `${readiness}%` }} /></div></div>
-            <div className="space-y-3">{readinessChecks.map((check) => <div key={check.label} className="flex items-center gap-2 text-sm">{check.ready ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <Clock3 className="h-4 w-4 text-muted-foreground" />}<span className={check.ready ? "" : "text-muted-foreground"}>{check.label}</span></div>)}</div>
-            {(overview.data?.totalPoints ?? 0) === 0 && !unavailable && <div className="rounded-xl border border-dashed bg-muted/20 p-4 text-sm"><p className="font-medium">Waiting for real driver GPS</p><p className="mt-1 text-muted-foreground">Open the driver app, allow precise/background location, and go online. Points are recorded automatically while location updates reach the API.</p></div>}
-            <div className="rounded-xl bg-violet-50 p-4 text-xs text-violet-950"><strong>Safety boundary:</strong> GIS approval records evidence only. It cannot publish or replace the passenger-facing loop.</div>
-          </CardContent>
-        </Card>
-      </div>
-
-      <Card>
-        <CardHeader><CardTitle>Candidate review desk</CardTitle><p className="text-sm text-muted-foreground">Every approval or rejection requires a written reason and is written to the private GIS audit stream.</p></CardHeader>
-        <CardContent>
-          {(candidates.data?.candidates.length ?? 0) === 0 ? (
-            <div className="rounded-xl border border-dashed p-8 text-center"><Route className="mx-auto h-8 w-8 text-muted-foreground" /><p className="mt-3 font-medium">No corridor has reached the evidence threshold</p><p className="mt-1 text-sm text-muted-foreground">A candidate needs at least three valid runs from two drivers.</p></div>
-          ) : (
-            <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.75fr)]">
-              <div className="grid gap-3 sm:grid-cols-2">{candidates.data!.candidates.map((candidate) => <button key={candidate.id} onClick={() => { setSelectedCandidateId(candidate.id); setReviewReason("") }} className={`rounded-xl border p-4 text-left transition ${selectedCandidateId === candidate.id ? "border-violet-500 ring-2 ring-violet-500/15" : "hover:border-violet-300"}`}><div className="flex items-start justify-between gap-2"><span className="font-medium">{candidate.name}</span><Badge variant="outline" className={statusBadge(candidate.status)}>{candidate.status}</Badge></div><p className="mt-3 text-xs text-muted-foreground">{candidate.supportingRuns} runs · {candidate.supportingDrivers} drivers · {candidate.distanceKm?.toFixed(1) ?? "—"} km</p><div className="mt-2 h-1.5 overflow-hidden rounded bg-muted"><div className="h-full bg-violet-500" style={{ width: `${Math.round(candidate.confidence * 100)}%` }} /></div><p className="mt-1 text-xs font-medium text-violet-700">{Math.round(candidate.confidence * 100)}% evidence confidence</p></button>)}</div>
-              <div className="rounded-xl border bg-muted/15 p-5">
-                {selectedCandidate ? <><div className="flex items-start justify-between gap-2"><div><p className="font-semibold">{selectedCandidate.name}</p><p className="text-xs text-muted-foreground">Candidate #{selectedCandidate.id}</p></div><Badge variant="outline" className={statusBadge(selectedCandidate.status)}>{selectedCandidate.status}</Badge></div>{selectedCandidate.reviewReason && <div className="mt-4 rounded-lg border bg-background p-3 text-sm"><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Documented reason</p><p className="mt-1">{selectedCandidate.reviewReason}</p></div>}{selectedCandidate.status === "draft" || selectedCandidate.status === "reviewing" ? <><Textarea value={reviewReason} onChange={(event) => setReviewReason(event.target.value)} placeholder="Document the evidence and reason for this decision…" className="mt-4 min-h-28" maxLength={500} /><div className="mt-3 grid grid-cols-3 gap-2"><Button variant="outline" disabled={reviewReason.trim().length < 5 || reviewCandidate.isPending} onClick={() => reviewCandidate.mutate({ id: selectedCandidate.id, status: "reviewing" })}><Clock3 className="mr-1 h-4 w-4" /> Review</Button><Button disabled={reviewReason.trim().length < 5 || reviewCandidate.isPending} className="bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => reviewCandidate.mutate({ id: selectedCandidate.id, status: "approved" })}><CheckCircle2 className="mr-1 h-4 w-4" /> Approve</Button><Button variant="destructive" disabled={reviewReason.trim().length < 5 || reviewCandidate.isPending} onClick={() => reviewCandidate.mutate({ id: selectedCandidate.id, status: "rejected" })}><XCircle className="mr-1 h-4 w-4" /> Reject</Button></div></> : <p className="mt-4 text-sm text-muted-foreground">This candidate has a final GIS decision. It remains separate from operational route publishing.</p>}</> : <p className="text-sm text-muted-foreground">Select a candidate to inspect and review it.</p>}
+        <SectionCard title="Operational readiness" description="What the route-learning pipeline has available now.">
+          <div className="space-y-4">
+            <div>
+              <div className="mb-2 flex justify-between text-sm font-medium">
+                <span id="gis-readiness-label">Pipeline readiness</span>
+                <span className="tabular-nums">{readiness}%</span>
+              </div>
+              <div
+                role="progressbar"
+                aria-labelledby="gis-readiness-label"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={readiness}
+                className="h-2 overflow-hidden rounded-full bg-muted"
+              >
+                <div className="h-full rounded-full bg-info transition-all" style={{ width: `${readiness}%` }} />
               </div>
             </div>
-          )}
-        </CardContent>
-      </Card>
+            <ul className="space-y-3">
+              {readinessChecks.map((check) => (
+                <li key={check.label} className="flex items-center gap-2 text-sm">
+                  {check.ready ? (
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+                  ) : (
+                    <Clock3 className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  )}
+                  <span className={check.ready ? "" : "text-muted-foreground"}>{check.label}</span>
+                  <span className="sr-only">{check.ready ? "(ready)" : "(not yet)"}</span>
+                </li>
+              ))}
+            </ul>
+            {(overview.data?.totalPoints ?? 0) === 0 && !unavailable && !overview.isLoading && (
+              <div className="rounded-lg border border-dashed bg-surface-sunken p-4 text-sm">
+                <p className="font-medium">Waiting for real driver GPS</p>
+                <p className="mt-1 text-muted-foreground">
+                  Open the driver app, allow precise/background location, and go online. Points are recorded
+                  automatically while location updates reach the API.
+                </p>
+              </div>
+            )}
+            <div className="flex gap-2 rounded-lg border border-info/25 bg-info/10 p-3 text-xs text-foreground">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-info" aria-hidden="true" />
+              <p>
+                <strong>Safety boundary:</strong> GIS approval records evidence only. It cannot publish or replace the
+                passenger-facing loop.
+              </p>
+            </div>
+          </div>
+        </SectionCard>
+      </div>
+
+      <SectionCard
+        title="Candidate review desk"
+        description="Every approval or rejection requires a written reason and is written to the private GIS audit stream."
+      >
+        {candidates.isLoading ? (
+          <LoadingState label="Loading route candidates" rows={3} />
+        ) : candidates.isError ? (
+          <ErrorState
+            compact
+            title="Route candidates could not be loaded"
+            message="No candidate can be reviewed until the list loads."
+            onRetry={() => candidates.refetch()}
+            retrying={candidates.isFetching}
+          />
+        ) : (candidates.data?.candidates.length ?? 0) === 0 ? (
+          <EmptyState
+            icon={Route}
+            title="No corridor has reached the evidence threshold"
+            description="A candidate needs at least three valid runs from two drivers."
+          />
+        ) : (
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.75fr)]">
+            <div className="grid content-start gap-3 sm:grid-cols-2" role="group" aria-label="Route candidates">
+              {candidates.data!.candidates.map((candidate) => {
+                const selected = selectedCandidateId === candidate.id
+                const confidence = Math.round(candidate.confidence * 100)
+                return (
+                  <button
+                    key={candidate.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => {
+                      setSelectedCandidateId(candidate.id)
+                      setReviewReason("")
+                    }}
+                    className={cn(
+                      "rounded-xl border bg-card p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                      selected ? "border-primary ring-2 ring-primary/20" : "hover:border-foreground/25",
+                    )}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-medium">{candidate.name}</span>
+                      <StatusBadge domain="gisCandidate" status={candidate.status} />
+                    </div>
+                    <p className="mt-3 text-xs tabular-nums text-muted-foreground">
+                      {candidate.supportingRuns} runs · {candidate.supportingDrivers} drivers · {candidate.distanceKm?.toFixed(1) ?? "—"} km
+                    </p>
+                    <div className="mt-2 h-1.5 overflow-hidden rounded bg-muted" aria-hidden="true">
+                      <div className="h-full bg-info" style={{ width: `${confidence}%` }} />
+                    </div>
+                    <p className="mt-1 text-xs font-medium tabular-nums text-info">{confidence}% evidence confidence</p>
+                  </button>
+                )
+              })}
+            </div>
+            <div className="rounded-xl border bg-surface-sunken p-5">
+              {selectedCandidate ? (
+                <>
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h3 className="font-semibold">{selectedCandidate.name}</h3>
+                      <p className="text-xs text-muted-foreground">Candidate #{selectedCandidate.id}</p>
+                    </div>
+                    <StatusBadge domain="gisCandidate" status={selectedCandidate.status} />
+                  </div>
+                  {selectedCandidate.reviewReason && (
+                    <div className="mt-4 rounded-lg border bg-card p-3 text-sm">
+                      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Documented reason</p>
+                      <p className="mt-1">{selectedCandidate.reviewReason}</p>
+                    </div>
+                  )}
+                  {selectedCandidate.status === "draft" || selectedCandidate.status === "reviewing" ? (
+                    <>
+                      <div className="mt-4 space-y-1.5">
+                        <Label htmlFor="gis-review-reason">Reason for this decision</Label>
+                        <Textarea
+                          id="gis-review-reason"
+                          value={reviewReason}
+                          onChange={(event) => setReviewReason(event.target.value)}
+                          placeholder="Document the evidence and reason for this decision…"
+                          className="min-h-28 bg-card"
+                          maxLength={REASON_MAX}
+                          aria-describedby="gis-review-reason-help"
+                        />
+                        <p id="gis-review-reason-help" className="flex justify-between gap-2 text-xs text-muted-foreground">
+                          <span>
+                            {reasonLength < REASON_MIN
+                              ? `At least ${REASON_MIN} characters to enable the decision buttons.`
+                              : "Saved with the decision in the GIS audit stream."}
+                          </span>
+                          <span className="tabular-nums">
+                            {reviewReason.length}/{REASON_MAX}
+                          </span>
+                        </p>
+                      </div>
+                      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        <Button
+                          variant="outline"
+                          className="gap-1.5 bg-card"
+                          disabled={reviewBlocked}
+                          onClick={() => reviewCandidate.mutate({ id: selectedCandidate.id, status: "reviewing" })}
+                        >
+                          <Clock3 className="h-4 w-4" aria-hidden="true" /> Review
+                        </Button>
+                        <Button
+                          className="gap-1.5"
+                          disabled={reviewBlocked}
+                          onClick={() => reviewCandidate.mutate({ id: selectedCandidate.id, status: "approved" })}
+                        >
+                          <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Approve
+                        </Button>
+                        <Button
+                          variant="outline"
+                          className="gap-1.5 border-destructive/40 bg-card text-destructive-strong hover:bg-destructive/10 hover:text-destructive-strong"
+                          disabled={reviewBlocked}
+                          onClick={() => reviewCandidate.mutate({ id: selectedCandidate.id, status: "rejected" })}
+                        >
+                          <XCircle className="h-4 w-4" aria-hidden="true" /> Reject
+                        </Button>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="mt-4 text-sm text-muted-foreground">
+                      This candidate has a final GIS decision. It remains separate from operational route publishing.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">Select a candidate to inspect and review it.</p>
+              )}
+            </div>
+          </div>
+        )}
+      </SectionCard>
     </div>
   )
 }

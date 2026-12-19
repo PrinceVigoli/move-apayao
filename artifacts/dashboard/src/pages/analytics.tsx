@@ -1,6 +1,5 @@
-import React, { useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import { useGetAnalyticsSummary, useGetDailyAnalytics } from "@workspace/api-client-react"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { formatPHP } from "@/lib/utils"
 import { manilaRangeFromDays } from "@/lib/cancellation"
 import {
@@ -8,33 +7,68 @@ import {
   AreaChart, Area, Legend, PieChart, Pie, Cell
 } from "recharts"
 import { EnvironmentImpactCard } from "@/components/environment-impact-card"
-import { Calendar, FileDown } from "lucide-react"
+import { Activity, BarChart3, CalendarRange, CheckCircle2, FileDown, Route, Wallet } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Skeleton } from "@/components/ui/skeleton"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { PageHeader } from "@/components/page-header"
+import { SectionCard } from "@/components/section-card"
+import { StatCard, StatGrid } from "@/components/stat-card"
+import { EmptyState, ErrorState, LoadingState } from "@/components/query-state"
 
 const RANGE_OPTIONS = [
-  { label: "Last 7 Days", days: 7 },
-  { label: "Last 14 Days", days: 14 },
-  { label: "Last 30 Days", days: 30 },
-  { label: "Last 90 Days", days: 90 },
+  { label: "Last 7 days", days: 7 },
+  { label: "Last 14 days", days: 14 },
+  { label: "Last 30 days", days: 30 },
+  { label: "Last 90 days", days: 90 },
 ]
+
+const DAILY_FAILED_HINT = "Not loaded · see Try again below"
+const SUMMARY_FAILED_HINT = "Not loaded · see Trip status below"
+
+const AXIS_TICK = { fill: "hsl(var(--muted-foreground))", fontSize: 12 }
+const TOOLTIP_STYLE = { backgroundColor: "hsl(var(--card))", borderColor: "hsl(var(--border))", borderRadius: "8px" }
+
+// Series colours from theme tokens. Completed (green) and cancelled (grey)
+// differ in lightness as well as hue, so they stay apart for colour-blind
+// readers; trips and the brand orange fare line are likewise far apart.
+const COLOR_FARE = "hsl(var(--primary))"
+const COLOR_TRIPS = "hsl(var(--info))"
+const COLOR_COMPLETED = "hsl(var(--success))"
+const COLOR_CANCELLED = "hsl(var(--muted-foreground))"
+const COLOR_IN_PROGRESS = "hsl(var(--primary))"
+
+/** "₱40", "₱1.2K", "₱35K": short enough for an axis, right for small values too. */
+const compactPHP = new Intl.NumberFormat("en-PH", {
+  style: "currency",
+  currency: "PHP",
+  notation: "compact",
+  maximumFractionDigits: 1,
+})
+
+/** "2026-12-06" -> "Dec 6, 2026" (the date as written, no zone shift). */
+function formatDay(isoDate: string): string {
+  const date = new Date(`${isoDate}T00:00:00Z`)
+  if (Number.isNaN(date.getTime())) return isoDate
+  return date.toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })
+}
 
 export default function Analytics() {
   const [rangeDays, setRangeDays] = useState(14)
-  const [rangeMenuOpen, setRangeMenuOpen] = useState(false)
 
   // Manila calendar days, like the server; recomputed each render so it never goes stale.
   const { startDate, endDate } = manilaRangeFromDays(rangeDays)
 
-  const { data: summary, isLoading: isLoadingSummary } = useGetAnalyticsSummary({
+  const summaryQuery = useGetAnalyticsSummary({
     query: { queryKey: ["analytics-summary"] },
   })
+  const { data: summary, isLoading: isLoadingSummary } = summaryQuery
 
-  const { data: dailyAnalytics, isLoading: isLoadingDaily } = useGetDailyAnalytics(
+  const dailyQuery = useGetDailyAnalytics(
     { startDate, endDate },
     { query: { queryKey: ["daily-analytics", startDate, endDate] } },
   )
+  const { data: dailyAnalytics, isLoading: isLoadingDaily } = dailyQuery
 
   // Shape the real daily rows for the charts. The API returns one row per day
   // that had trips, so we map straight through and format the date label.
@@ -84,14 +118,18 @@ export default function Analytics() {
     const t = summary?.trips
     if (!t) return []
     return [
-      { name: "Completed", value: t.completed, color: "hsl(var(--primary))" },
-      { name: "Cancelled", value: t.cancelled, color: "hsl(var(--destructive))" },
-      { name: "In Progress", value: t.inProgress, color: "hsl(var(--accent))" },
+      { name: "Completed", value: t.completed, color: COLOR_COMPLETED },
+      { name: "Cancelled", value: t.cancelled, color: COLOR_CANCELLED },
+      { name: "In progress", value: t.inProgress, color: COLOR_IN_PROGRESS },
     ].filter((s) => s.value > 0)
   }, [summary])
+  const statusTotal = statusBreakdown.reduce((sum, s) => sum + s.value, 0)
 
   const totalTripsInRange = dailyData.reduce((sum, d) => sum + d.trips, 0)
   const totalRevenueInRange = dailyData.reduce((sum, d) => sum + d.revenue, 0)
+
+  const rangeLabel = RANGE_OPTIONS.find((r) => r.days === rangeDays)?.label ?? `Last ${rangeDays} days`
+  const rangeText = `${formatDay(startDate)} – ${formatDay(endDate)}`
 
   const handleExportCsv = () => {
     const header = [
@@ -116,312 +154,324 @@ export default function Analytics() {
     URL.revokeObjectURL(url)
   }
 
+  const dailyError = (
+    <ErrorState
+      compact
+      title="Daily figures could not be loaded"
+      message="This chart stays empty until the daily figures load. No zeros are shown in their place."
+      onRetry={() => dailyQuery.refetch()}
+      retrying={dailyQuery.isFetching}
+    />
+  )
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Analytics</h1>
-          <p className="text-muted-foreground mt-1">
-            System performance and fleet efficiency metrics.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="relative">
-            <Button variant="outline" className="gap-2" onClick={() => setRangeMenuOpen((o) => !o)}>
-              <Calendar className="h-4 w-4" />
-              {RANGE_OPTIONS.find((r) => r.days === rangeDays)?.label ?? "Range"}
-            </Button>
-            {rangeMenuOpen && (
-              <div className="absolute right-0 mt-2 w-44 rounded-md border bg-popover shadow-md z-10 p-1">
+      <PageHeader
+        title="Analytics"
+        icon={BarChart3}
+        description="System performance and fleet efficiency metrics."
+        meta={[
+          <>
+            <CalendarRange className="h-3.5 w-3.5" aria-hidden="true" />
+            {rangeText}
+          </>,
+          "Manila calendar days",
+        ]}
+        actions={
+          <>
+            <Select value={String(rangeDays)} onValueChange={(value) => setRangeDays(Number(value))}>
+              <SelectTrigger className="w-[160px]" aria-label="Date range">
+                <SelectValue placeholder="Range" />
+              </SelectTrigger>
+              <SelectContent>
                 {RANGE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.days}
-                    className="w-full text-left px-3 py-2 text-sm rounded-sm hover:bg-accent hover:text-accent-foreground"
-                    onClick={() => {
-                      setRangeDays(opt.days)
-                      setRangeMenuOpen(false)
-                    }}
-                  >
+                  <SelectItem key={opt.days} value={String(opt.days)}>
                     {opt.label}
-                  </button>
+                  </SelectItem>
                 ))}
-              </div>
-            )}
-          </div>
-          <Button className="gap-2" onClick={handleExportCsv} disabled={dailyData.length === 0}>
-            <FileDown className="h-4 w-4" />
-            Export CSV
-          </Button>
-        </div>
-      </div>
+              </SelectContent>
+            </Select>
+            <Button className="gap-2" onClick={handleExportCsv} disabled={dailyData.length === 0}>
+              <FileDown className="h-4 w-4" aria-hidden="true" />
+              Export CSV
+            </Button>
+          </>
+        }
+      />
 
-      {/* Range summary strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <Card>
-          <CardContent className="pt-6">
-            <p className="text-sm text-muted-foreground">Trips in range</p>
-            <p className="text-2xl font-bold">
-              {isLoadingDaily ? <Skeleton className="h-8 w-16" /> : totalTripsInRange.toLocaleString()}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-6">
-            <p className="text-sm text-muted-foreground">Recorded fare in range</p>
-            <p className="text-2xl font-bold">
-              {isLoadingDaily ? <Skeleton className="h-8 w-24" /> : formatPHP(totalRevenueInRange)}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-6">
-            <p className="text-sm text-muted-foreground">Total completed</p>
-            <p className="text-2xl font-bold">
-              {isLoadingSummary ? <Skeleton className="h-8 w-16" /> : (summary?.trips.completed ?? 0).toLocaleString()}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-6">
-            <p className="text-sm text-muted-foreground">Lifetime recorded fare</p>
-            <p className="text-2xl font-bold">
-              {isLoadingSummary ? <Skeleton className="h-8 w-24" /> : formatPHP(summary?.trips.totalRevenue ?? 0)}
-            </p>
-          </CardContent>
-        </Card>
-      </div>
+      {/* KPI strip: the selected range first, then all-time figures, each labelled.
+          A failed load shows a dash here; the chart below it has the retry. */}
+      <StatGrid columns={4}>
+          <StatCard
+            label="Trips"
+            icon={Activity}
+            loading={isLoadingDaily}
+            value={dailyQuery.isError ? "—" : totalTripsInRange.toLocaleString()}
+            hint={dailyQuery.isError ? DAILY_FAILED_HINT : `${rangeLabel} · selected range`}
+          />
+          <StatCard
+            label="Recorded fare"
+            icon={Wallet}
+            loading={isLoadingDaily}
+            value={dailyQuery.isError ? "—" : formatPHP(totalRevenueInRange)}
+            hint={dailyQuery.isError ? DAILY_FAILED_HINT : `${rangeLabel} · selected range`}
+          />
+          <StatCard
+            label="Completed trips"
+            icon={CheckCircle2}
+            loading={isLoadingSummary}
+            value={summaryQuery.isError ? "—" : (summary?.trips.completed ?? 0).toLocaleString()}
+            hint={summaryQuery.isError ? SUMMARY_FAILED_HINT : "All time"}
+          />
+          <StatCard
+            label="Recorded fare"
+            icon={Wallet}
+            loading={isLoadingSummary}
+            value={summaryQuery.isError ? "—" : formatPHP(summary?.trips.totalRevenue ?? 0)}
+            hint={summaryQuery.isError ? SUMMARY_FAILED_HINT : "All time"}
+          />
+      </StatGrid>
 
       <EnvironmentImpactCard startDate={startDate} endDate={endDate} />
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Daily Recorded Fare & Volume</CardTitle>
-            <CardDescription>Correlation between trips and earnings</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="h-[350px] w-full">
-              {isLoadingDaily ? (
-                <Skeleton className="h-full w-full" />
-              ) : dailyData.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-muted-foreground text-sm">
-                  No trip data in this period.
-                </div>
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={dailyData} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.3} />
-                        <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
-                    <XAxis
-                      dataKey="date"
-                      axisLine={false}
-                      tickLine={false}
-                      tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
-                      dy={10}
-                    />
-                    <YAxis
-                      yAxisId="left"
-                      axisLine={false}
-                      tickLine={false}
-                      tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
-                      tickFormatter={(val) => `₱${val / 1000}k`}
-                    />
-                    <YAxis
-                      yAxisId="right"
-                      orientation="right"
-                      axisLine={false}
-                      tickLine={false}
-                      tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
-                    />
-                    <RechartsTooltip
-                      contentStyle={{ backgroundColor: "hsl(var(--card))", borderColor: "hsl(var(--border))", borderRadius: "8px" }}
-                    />
-                    <Legend />
-                    <Area
-                      yAxisId="left"
-                      type="monotone"
-                      dataKey="revenue"
-                      name="Recorded fare (₱)"
-                      stroke="hsl(var(--primary))"
-                      strokeWidth={3}
-                      fill="url(#colorRevenue)"
-                    />
-                    <Area
-                      yAxisId="right"
-                      type="monotone"
-                      dataKey="trips"
-                      name="Trips"
-                      stroke="hsl(var(--accent))"
-                      strokeWidth={2}
-                      fillOpacity={0}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Trip Status Breakdown</CardTitle>
-            <CardDescription>All-time completion rate</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col items-center justify-center">
-            <div className="h-[250px] w-full">
-              {isLoadingSummary ? (
-                <Skeleton className="h-full w-full" />
-              ) : statusBreakdown.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-muted-foreground text-sm">
-                  No trips yet.
-                </div>
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={statusBreakdown}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={60}
-                      outerRadius={90}
-                      paddingAngle={2}
-                      dataKey="value"
-                    >
-                      {statusBreakdown.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.color} />
-                      ))}
-                    </Pie>
-                    <RechartsTooltip
-                      contentStyle={{ backgroundColor: "hsl(var(--card))", borderColor: "hsl(var(--border))", borderRadius: "8px" }}
-                      formatter={(value: number) => [value.toLocaleString(), "Trips"]}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-            {statusBreakdown.length > 0 && (
-              <div className="flex gap-4 mt-4 text-sm w-full justify-center flex-wrap">
-                {statusBreakdown.map((status) => (
-                  <div key={status.name} className="flex items-center gap-1.5">
-                    <div className="w-3 h-3 rounded-full" style={{ backgroundColor: status.color }} />
-                    <span className="text-muted-foreground">{status.name}</span>
-                  </div>
-                ))}
-              </div>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <SectionCard
+          className="lg:col-span-2"
+          title="Daily recorded fare and trips"
+          description={`How trips and recorded fare move together, ${rangeLabel.toLowerCase()}`}
+        >
+          <div className="h-[350px] w-full">
+            {isLoadingDaily ? (
+              <LoadingState variant="block" label="Loading daily figures" className="h-full" />
+            ) : dailyQuery.isError ? (
+              dailyError
+            ) : dailyData.length === 0 ? (
+              <EmptyState
+                compact
+                className="h-full"
+                icon={Activity}
+                title="No trips in this period"
+                description="Pick a longer range, or check back once drivers complete trips."
+              />
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={dailyData} margin={{ top: 10, right: 8, left: 0, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor={COLOR_FARE} stopOpacity={0.3} />
+                      <stop offset="95%" stopColor={COLOR_FARE} stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
+                  <XAxis dataKey="date" axisLine={false} tickLine={false} tick={AXIS_TICK} dy={10} />
+                  <YAxis
+                    yAxisId="left"
+                    axisLine={false}
+                    tickLine={false}
+                    tick={AXIS_TICK}
+                    width={56}
+                    tickFormatter={(val: number) => compactPHP.format(val)}
+                  />
+                  <YAxis
+                    yAxisId="right"
+                    orientation="right"
+                    axisLine={false}
+                    tickLine={false}
+                    tick={AXIS_TICK}
+                    allowDecimals={false}
+                    width={36}
+                  />
+                  <RechartsTooltip contentStyle={TOOLTIP_STYLE} />
+                  <Legend />
+                  <Area
+                    yAxisId="left"
+                    type="monotone"
+                    dataKey="revenue"
+                    name="Recorded fare (₱)"
+                    stroke={COLOR_FARE}
+                    strokeWidth={3}
+                    fill="url(#colorRevenue)"
+                  />
+                  <Area
+                    yAxisId="right"
+                    type="monotone"
+                    dataKey="trips"
+                    name="Trips"
+                    stroke={COLOR_TRIPS}
+                    strokeWidth={2}
+                    fillOpacity={0}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </SectionCard>
 
-        <Card className="lg:col-span-3">
-          <CardHeader>
-            <CardTitle>Completed vs Cancelled Trips</CardTitle>
-            <CardDescription>Daily reliability over the selected period</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="h-[300px] w-full">
-              {isLoadingDaily ? (
-                <Skeleton className="h-full w-full" />
-              ) : dailyData.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-muted-foreground text-sm">
-                  No trip data in this period.
+        <SectionCard title="Trip status" description="All time, every trip recorded">
+          <div className="h-[250px] w-full">
+            {isLoadingSummary ? (
+              <LoadingState variant="block" label="Loading trip status" className="h-full" />
+            ) : summaryQuery.isError ? (
+              <ErrorState
+                compact
+                title="Trip status could not be loaded"
+                onRetry={() => summaryQuery.refetch()}
+                retrying={summaryQuery.isFetching}
+              />
+            ) : statusBreakdown.length === 0 ? (
+              <EmptyState compact className="h-full" icon={Activity} title="No trips yet" />
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={statusBreakdown}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={60}
+                    outerRadius={90}
+                    paddingAngle={2}
+                    dataKey="value"
+                  >
+                    {statusBreakdown.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={entry.color} />
+                    ))}
+                  </Pie>
+                  <RechartsTooltip
+                    contentStyle={TOOLTIP_STYLE}
+                    formatter={(value: number) => [value.toLocaleString(), "Trips"]}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+          {statusBreakdown.length > 0 && !summaryQuery.isError && (
+            <dl className="mt-4 space-y-1.5 text-sm">
+              {statusBreakdown.map((status) => (
+                <div key={status.name} className="flex items-center justify-between gap-3">
+                  <dt className="flex items-center gap-2 text-muted-foreground">
+                    <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: status.color }} aria-hidden="true" />
+                    {status.name}
+                  </dt>
+                  <dd className="font-medium tabular-nums">
+                    {status.value.toLocaleString()}
+                    <span className="ml-1.5 text-xs text-muted-foreground">
+                      ({statusTotal > 0 ? Math.round((status.value / statusTotal) * 100) : 0}%)
+                    </span>
+                  </dd>
                 </div>
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={dailyData} margin={{ top: 0, right: 30, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
-                    <XAxis
-                      dataKey="date"
-                      axisLine={false}
-                      tickLine={false}
-                      tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
-                    />
-                    <YAxis
-                      axisLine={false}
-                      tickLine={false}
-                      tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
-                      allowDecimals={false}
-                    />
-                    <RechartsTooltip
-                      cursor={{ fill: "hsl(var(--muted)/0.5)" }}
-                      contentStyle={{ backgroundColor: "hsl(var(--card))", borderColor: "hsl(var(--border))", borderRadius: "8px" }}
-                    />
-                    <Legend />
-                    <Bar dataKey="completed" name="Completed" stackId="a" fill="hsl(var(--primary))" radius={[0, 0, 0, 0]} barSize={24} />
-                    <Bar dataKey="cancelled" name="Cancelled" stackId="a" fill="hsl(var(--destructive))" radius={[4, 4, 0, 0]} barSize={24} />
-                  </BarChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+              ))}
+            </dl>
+          )}
+        </SectionCard>
 
-        <Card className="lg:col-span-3">
-          <CardHeader>
-            <CardTitle>Distance</CardTitle>
-            <CardDescription>Kilometres travelled per day by service</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
+        <SectionCard
+          className="lg:col-span-3"
+          title="Completed and cancelled trips"
+          description={`Daily reliability, ${rangeLabel.toLowerCase()}`}
+        >
+          <div className="h-[300px] w-full">
+            {isLoadingDaily ? (
+              <LoadingState variant="block" label="Loading daily trips" className="h-full" />
+            ) : dailyQuery.isError ? (
+              dailyError
+            ) : dailyData.length === 0 ? (
+              <EmptyState compact className="h-full" icon={Activity} title="No trips in this period" />
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={dailyData} margin={{ top: 0, right: 8, left: 0, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
+                  <XAxis dataKey="date" axisLine={false} tickLine={false} tick={AXIS_TICK} />
+                  <YAxis axisLine={false} tickLine={false} tick={AXIS_TICK} allowDecimals={false} width={40} />
+                  <RechartsTooltip cursor={{ fill: "hsl(var(--muted)/0.5)" }} contentStyle={TOOLTIP_STYLE} />
+                  <Legend />
+                  <Bar dataKey="completed" name="Completed" stackId="a" fill={COLOR_COMPLETED} radius={[0, 0, 0, 0]} barSize={24} />
+                  <Bar dataKey="cancelled" name="Cancelled" stackId="a" fill={COLOR_CANCELLED} radius={[4, 4, 0, 0]} barSize={24} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </SectionCard>
+
+        <SectionCard
+          className="lg:col-span-3"
+          title="Distance"
+          description="Kilometres travelled per day by service"
+        >
+          <div className="space-y-4">
             <div className="h-[300px] w-full">
               {isLoadingDaily ? (
-                <Skeleton className="h-full w-full" />
+                <LoadingState variant="block" label="Loading distance" className="h-full" />
+              ) : dailyQuery.isError ? (
+                dailyError
               ) : distanceData.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-muted-foreground text-sm">
-                  No distance data in this period.
-                </div>
+                <EmptyState compact className="h-full" icon={Route} title="No distance data in this period" />
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={distanceData} margin={{ top: 0, right: 30, left: 0, bottom: 0 }}>
+                  <BarChart data={distanceData} margin={{ top: 0, right: 8, left: 0, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
-                    <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
-                    <YAxis axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
+                    <XAxis dataKey="date" axisLine={false} tickLine={false} tick={AXIS_TICK} />
+                    <YAxis axisLine={false} tickLine={false} tick={AXIS_TICK} width={40} />
                     <RechartsTooltip
                       cursor={{ fill: "hsl(var(--muted)/0.5)" }}
-                      contentStyle={{ backgroundColor: "hsl(var(--card))", borderColor: "hsl(var(--border))", borderRadius: "8px" }}
+                      contentStyle={TOOLTIP_STYLE}
                       formatter={(value: number) => [`${value.toLocaleString()} km`]}
                     />
                     <Legend />
                     <Bar dataKey="ejeepKm" name="E-jeep km" fill="hsl(var(--primary))" barSize={16} />
-                    <Bar dataKey="etrikeKm" name="E-trike km" fill="hsl(var(--accent))" barSize={16} />
+                    <Bar dataKey="etrikeKm" name="E-trike km" fill="hsl(var(--info))" barSize={16} />
                     <Bar dataKey="ctrikeKm" name="C-trike km" fill="hsl(var(--muted-foreground))" barSize={16} />
                   </BarChart>
                 </ResponsiveContainer>
               )}
             </div>
-            {distanceData.length > 0 && (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead className="text-right">E-jeep km</TableHead>
-                    <TableHead className="text-right">E-trike km</TableHead>
-                    <TableHead className="text-right">C-trike km</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {distanceData.map((d) => (
-                    <TableRow key={d.rawDate}>
-                      <TableCell>{d.date}</TableCell>
-                      <TableCell className="text-right">{d.ejeepKm.toLocaleString()}</TableCell>
-                      <TableCell className="text-right">{d.etrikeKm.toLocaleString()}</TableCell>
-                      <TableCell className="text-right">{d.ctrikeKm.toLocaleString()}</TableCell>
-                    </TableRow>
-                  ))}
-                  <TableRow>
-                    <TableCell colSpan={4} className="text-xs text-muted-foreground">
-                      {distanceTotals.partialRuns} runs partly tracked, {distanceTotals.noGpsRuns} without GPS, {distanceTotals.unmeasuredRuns} not yet measured; {distanceTotals.estimatedTrips} trike trips use the booked estimate, {distanceTotals.partialTrips} partly tracked
-                    </TableCell>
-                  </TableRow>
-                </TableBody>
-              </Table>
+            {distanceData.length > 0 && !dailyQuery.isError && (
+              <>
+                <div className="max-h-[360px] overflow-auto rounded-lg border">
+                  <Table>
+                    <TableHeader className="sticky top-0 z-10 bg-surface-sunken">
+                      <TableRow>
+                        <TableHead>Date</TableHead>
+                        <TableHead className="text-right">E-jeep km</TableHead>
+                        <TableHead className="text-right">E-trike km</TableHead>
+                        <TableHead className="text-right">C-trike km</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {distanceData.map((d) => (
+                        <TableRow key={d.rawDate}>
+                          <TableCell className="whitespace-nowrap font-medium">{d.date}</TableCell>
+                          <TableCell className="text-right tabular-nums">{d.ejeepKm.toLocaleString()}</TableCell>
+                          <TableCell className="text-right tabular-nums">{d.etrikeKm.toLocaleString()}</TableCell>
+                          <TableCell className="text-right tabular-nums">{d.ctrikeKm.toLocaleString()}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+                <div className="rounded-lg border bg-surface-sunken p-3 text-xs">
+                  <p className="mb-2 font-medium text-foreground">How complete is this distance?</p>
+                  <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-muted-foreground sm:grid-cols-2">
+                    <DistanceNote label="E-jeep runs partly tracked" value={distanceTotals.partialRuns} />
+                    <DistanceNote label="E-jeep runs without GPS" value={distanceTotals.noGpsRuns} />
+                    <DistanceNote label="E-jeep runs not yet measured" value={distanceTotals.unmeasuredRuns} />
+                    <DistanceNote label="Trike trips using the booked estimate" value={distanceTotals.estimatedTrips} />
+                    <DistanceNote label="Trike trips partly tracked" value={distanceTotals.partialTrips} />
+                  </dl>
+                </div>
+              </>
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </SectionCard>
       </div>
+    </div>
+  )
+}
+
+function DistanceNote({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <dt>{label}</dt>
+      <dd className="font-medium tabular-nums text-foreground">{value.toLocaleString()}</dd>
     </div>
   )
 }

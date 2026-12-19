@@ -10,7 +10,7 @@ import {
   useSetWellnessSetting,
   type WellnessDriver,
 } from "@workspace/api-client-react"
-import { HeartPulse, RefreshCw } from "lucide-react"
+import { Activity, HeartPulse, PowerOff, RefreshCw, ShieldOff, Users } from "lucide-react"
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 
 import {
@@ -24,11 +24,13 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { PageHeader } from "@/components/page-header"
+import { SectionCard } from "@/components/section-card"
+import { EmptyState, LoadingState } from "@/components/query-state"
+import NotAvailable from "@/pages/not-available"
 import { canManageWellness, hasWellnessAccess } from "@/lib/admin-access"
 import { useAuth } from "@/lib/auth-context"
 import { cn } from "@/lib/utils"
@@ -64,8 +66,9 @@ export default function Wellness() {
   // Never mount the queries (each read is audited) without access.
   if (!hasWellnessAccess(user)) {
     return (
+      // Same look as the dashboard's "not available" page; still mounts no wellness query.
       <div className="print:hidden">
-        <p className="text-muted-foreground">Not available for your role</p>
+        <NotAvailable />
       </div>
     )
   }
@@ -102,23 +105,20 @@ function WellnessPage({ isSuperadmin }: { isSuperadmin: boolean }) {
   return (
     // `print:hidden`: health data is never part of a printed page.
     <div className="space-y-6 print:hidden">
-      <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <h1 className="flex items-center gap-2 text-3xl font-bold tracking-tight">
-            <HeartPulse className="h-7 w-7 text-slate-600" aria-hidden="true" />
-            Driver wellness
-          </h1>
-          <p className="mt-1 max-w-2xl text-muted-foreground">
-            Heart rate summaries from the Garmin watches of e-jeep drivers who opted in. This is monitoring only; it
-            is not an assessment of any driver. Every view is recorded in the audit log.
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          {data && (
-            <span role="status" className="text-xs text-muted-foreground">
+      <PageHeader
+        title="Driver wellness"
+        icon={HeartPulse}
+        description="Heart rate summaries from the Garmin watches of e-jeep drivers who opted in. This is monitoring only; it is not an assessment of any driver."
+        meta={[
+          "Every view is recorded in the audit log",
+          "Times are Manila time",
+          data ? (
+            <span key="updated" role="status">
               Updated {formatManilaDateTime(data.generatedAt)}
             </span>
-          )}
+          ) : null,
+        ]}
+        actions={
           <Button
             variant="outline"
             size="sm"
@@ -130,47 +130,59 @@ function WellnessPage({ isSuperadmin }: { isSuperadmin: boolean }) {
             <RefreshCw className={cn("mr-2 h-4 w-4", list.isFetching && "animate-spin")} aria-hidden="true" />
             {cooldown > 0 ? `Refresh (${cooldown} s)` : "Refresh"}
           </Button>
-        </div>
-      </div>
+        }
+      />
 
       {isSuperadmin && <WellnessSwitchCard onChanged={() => void list.refetch()} />}
 
       {state.kind === "loading" && <LoadingRows />}
 
+      {/* Every state below is neutral grey on purpose: no state colours on this page. */}
       {state.kind === "off" && (
-        <Card>
-          <CardContent className="py-10 text-center text-muted-foreground">{OFF_MESSAGE}</CardContent>
-        </Card>
+        <SectionCard>
+          <EmptyState icon={PowerOff} title={OFF_MESSAGE} />
+        </SectionCard>
       )}
 
       {(state.kind === "forbidden" || state.kind === "not_found" || state.kind === "error") && (
-        <Card>
-          <CardContent role="alert" className="py-10 text-center text-muted-foreground">
-            {state.message}
-          </CardContent>
-        </Card>
+        <SectionCard>
+          <div role="alert">
+            <EmptyState
+              icon={state.kind === "forbidden" ? ShieldOff : Activity}
+              title={state.message}
+              description={
+                state.kind === "error"
+                  ? "Use Refresh above to try again (available once a minute)."
+                  : undefined
+              }
+            />
+          </div>
+        </SectionCard>
       )}
 
       {state.kind === "empty" && (
-        <Card>
-          <CardContent className="py-10 text-center text-muted-foreground">{state.message}</CardContent>
-        </Card>
+        <SectionCard>
+          <EmptyState icon={Users} title={state.message} />
+        </SectionCard>
       )}
 
       {state.kind === "ready" && data && (
-        <Card>
-          <CardHeader>
-            <CardTitle>On shift now</CardTitle>
-            <CardDescription>
+        <SectionCard
+          flush
+          title="On shift now"
+          description={
+            <>
               Select a driver to see the last 24 hours. A time in grey italics means the last summary arrived more than{" "}
               {data.staleAfterMinutes} minutes ago.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="p-0">
+            </>
+          }
+          footer={`${data.drivers.length} ${data.drivers.length === 1 ? "driver" : "drivers"} on shift`}
+        >
+          <div className="overflow-x-auto">
             <Table>
-              <TableHeader className="bg-muted/30">
+              <TableHeader className="bg-surface-sunken">
                 <TableRow>
-                  <TableHead scope="col">Driver</TableHead>
+                  <TableHead scope="col" className="sticky left-0 z-10 bg-surface-sunken">Driver</TableHead>
                   <TableHead scope="col" className="text-right">Latest avg (bpm)</TableHead>
                   <TableHead scope="col" className="text-right">Min–max (bpm)</TableHead>
                   <TableHead scope="col">Last summary</TableHead>
@@ -191,8 +203,8 @@ function WellnessPage({ isSuperadmin }: { isSuperadmin: boolean }) {
                 ))}
               </TableBody>
             </Table>
-          </CardContent>
-        </Card>
+          </div>
+        </SectionCard>
       )}
 
       <Dialog open={selected !== null} onOpenChange={(open) => !open && setSelected(null)}>
@@ -210,14 +222,9 @@ function WellnessPage({ isSuperadmin }: { isSuperadmin: boolean }) {
 
 function LoadingRows() {
   return (
-    <Card aria-busy="true">
-      <CardContent className="space-y-3 p-6">
-        <span className="sr-only" role="status">Loading driver wellness</span>
-        {Array.from({ length: 4 }).map((_, i) => (
-          <Skeleton key={i} className="h-10 w-full" />
-        ))}
-      </CardContent>
-    </Card>
+    <SectionCard aria-busy="true">
+      <LoadingState label="Loading driver wellness" rows={4} />
+    </SectionCard>
   )
 }
 
@@ -235,21 +242,21 @@ function DriverRow({
   const stale = isStale(driver.minutesSinceLatest, staleAfter)
   return (
     // The whole row opens the history with the mouse; the name is the keyboard and screen reader button.
-    <TableRow className="cursor-pointer" onClick={onOpen}>
-      <TableCell>
-        <Button variant="link" className="h-auto p-0 font-semibold">
+    <TableRow className="group cursor-pointer" onClick={onOpen}>
+      <TableCell className="sticky left-0 z-10 bg-card transition-colors group-hover:bg-muted">
+        <Button variant="link" className="h-auto p-0 font-semibold text-foreground">
           {driver.name ?? "Unnamed driver"}
           <span className="sr-only">: open the last 24 hours</span>
         </Button>
       </TableCell>
       <TableCell className="text-right tabular-nums">{formatAvgBpm(driver.latest)}</TableCell>
       <TableCell className="text-right tabular-nums">{formatBpmRange(driver.latest)}</TableCell>
-      <TableCell className={cn("tabular-nums", stale && "italic text-slate-500")}>
+      <TableCell className={cn("whitespace-nowrap tabular-nums", stale && "italic text-slate-500")}>
         {minutesAgoLabel(driver.minutesSinceLatest)}
         {stale && driver.minutesSinceLatest != null && <span className="sr-only"> (older than {staleAfter} minutes)</span>}
       </TableCell>
-      <TableCell>{onShiftLabel(driver.shiftStartedAt, driver.drivingTimes.onShiftMinutes, now)}</TableCell>
-      <TableCell>{sinceBreakLabel(driver.shiftStartedAt, driver.drivingTimes.sinceLastBreakMinutes)}</TableCell>
+      <TableCell className="whitespace-nowrap">{onShiftLabel(driver.shiftStartedAt, driver.drivingTimes.onShiftMinutes, now)}</TableCell>
+      <TableCell className="whitespace-nowrap">{sinceBreakLabel(driver.shiftStartedAt, driver.drivingTimes.sinceLastBreakMinutes)}</TableCell>
       <TableCell>
         <Sparkline summaries={driver.shiftSummaries} />
       </TableCell>
@@ -279,14 +286,14 @@ function HistoryPanel({ driverId }: { driverId: string }) {
   })
   const state = historyViewState({ isLoading: history.isLoading, error: history.error, data: history.data })
 
-  if (state.kind === "loading") return <Skeleton className="h-64 w-full" aria-busy="true" />
-  if (state.kind === "off") return <p className="py-8 text-center text-muted-foreground">{OFF_MESSAGE}</p>
-  if (state.kind === "empty") return <p className="py-8 text-center text-muted-foreground">{state.message}</p>
+  if (state.kind === "loading") return <LoadingState variant="block" label="Loading the last 24 hours" className="h-64" />
+  if (state.kind === "off") return <EmptyState compact icon={PowerOff} title={OFF_MESSAGE} />
+  if (state.kind === "empty") return <EmptyState compact icon={Activity} title={state.message} />
   if (state.kind !== "ready" || !history.data) {
     return (
-      <p role="alert" className="py-8 text-center text-muted-foreground">
-        {"message" in state ? state.message : ""}
-      </p>
+      <div role="alert">
+        <EmptyState compact icon={Activity} title={"message" in state ? state.message : ""} />
+      </div>
     )
   }
 
@@ -395,10 +402,10 @@ function WellnessSwitchCard({ onChanged }: { onChanged: () => void }) {
   }
 
   return (
-    <Card>
-      <CardContent className="flex flex-col gap-3 py-5 sm:flex-row sm:items-center sm:justify-between">
+    <SectionCard>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div id="wellness-switch-label" className="font-semibold">Driver wellness monitoring</div>
+          <h2 id="wellness-switch-label" className="text-base font-semibold">Driver wellness monitoring</h2>
           <p id="wellness-switch-help" className="text-sm text-muted-foreground">
             {setting.isError
               ? "The current setting could not be loaded."
@@ -414,7 +421,7 @@ function WellnessSwitchCard({ onChanged }: { onChanged: () => void }) {
           aria-labelledby="wellness-switch-label"
           aria-describedby="wellness-switch-help"
         />
-      </CardContent>
+      </div>
 
       <AlertDialog open={pending !== null} onOpenChange={(open) => !open && close()}>
         <AlertDialogContent>
@@ -437,6 +444,6 @@ function WellnessSwitchCard({ onChanged }: { onChanged: () => void }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Card>
+    </SectionCard>
   )
 }
