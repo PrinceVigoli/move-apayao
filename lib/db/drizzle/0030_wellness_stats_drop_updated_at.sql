@@ -1,0 +1,1 @@
+ALTER TABLE "wellness_stats_monthly" DROP COLUMN "updated_at";

@@ -4091,7 +4091,7 @@ export interface MyWellnessConsent {
 export interface MyWellness {
   /** The global switch. False → hide the "Driver wellness" row. */
   enabled: boolean;
-  /** The current consent note version, to show and to send with consent ("2026-12-15"). */
+  /** The current consent note version, to show and to send with consent ("2026-12-18"). */
   consentVersion: string;
   consent: MyWellnessConsent;
   /** A watch is linked (an active device exists). */
@@ -4102,6 +4102,11 @@ export interface MyWellness {
   pairingPending: boolean;
   /** The last 24 h, oldest first. Empty while the switch is off or without consent. */
   summaries: WellnessSummary[];
+}
+
+export interface WellnessLeftover {
+  /** Consent, a linked watch, a pending code or summaries are still stored. */
+  hasData: boolean;
 }
 
 export interface WellnessConsentBody {

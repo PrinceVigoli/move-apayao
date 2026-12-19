@@ -5,12 +5,13 @@
  * never the browser's. The server re-checks every rule; this only spares the
  * admin a round trip and a rate-limited request.
  */
+import { hasWellnessAccess, type WellnessAccessSubject } from "./admin-access"
 import { isValidDateParam, manilaToday } from "./shift-checks"
 
 export const REPORT_PATH = "/reports"
 export const REPORT_MAX_DAYS = 366
 
-export type ReportKey = "trips" | "drivers" | "ejeep-runs" | "safety" | "sustainability"
+export type ReportKey = "trips" | "drivers" | "ejeep-runs" | "safety" | "sustainability" | "wellness-stats"
 export type ReportFormat = "xlsx" | "pdf"
 
 export interface ReportCard {
@@ -45,7 +46,22 @@ export const REPORTS: readonly ReportCard[] = [
     title: "Environmental impact (estimated)",
     description: "Estimated energy use and emissions avoided, based on the factors on file.",
   },
+  {
+    key: "wellness-stats",
+    title: "Wellness statistics (anonymous)",
+    description:
+      "Monthly heart-rate statistics across e-jeep drivers, for DOST reporting. Whole, finished months only, so choose Last month or a custom range that covers one; groups with fewer than 3 drivers are hidden.",
+  },
 ]
+
+/**
+ * The cards the signed-in account sees. Wellness statistics only for those
+ * with wellness access (a superadmin, or an `admin` with the grant); never a
+ * municipal admin or a developer. The server re-checks on download (403).
+ */
+export function visibleReports(user: WellnessAccessSubject | null | undefined): readonly ReportCard[] {
+  return hasWellnessAccess(user) ? REPORTS : REPORTS.filter((r) => r.key !== "wellness-stats")
+}
 
 export const FORMAT_EXTENSION: Record<ReportFormat, string> = { xlsx: "xlsx", pdf: "pdf" }
 
@@ -165,7 +181,8 @@ export function reportScopeLine(user: { role?: string | null; municipality?: str
 
 /**
  * The toast text for a failed download. The server's own 400 message is
- * shown as is; a 429 and a 403 get fixed wording; anything else is generic.
+ * shown as is; a 429 and a 403 get fixed wording (a 403 for wellness
+ * statistics says the wellness access was removed); anything else is generic.
  */
 export function reportErrorMessage(status: number | null, body: unknown): string {
   const serverMessage =
@@ -174,6 +191,7 @@ export function reportErrorMessage(status: number | null, body: unknown): string
       : null
   if (status === null) return "Could not reach the server. Check your connection and try again."
   if (status === 429) return serverMessage ?? "Too many report downloads. Wait a minute and try again."
+  if (status === 403 && serverMessage === "WELLNESS_ACCESS_REQUIRED") return "Your account no longer has wellness access."
   if (status === 403) return "Your account can't download reports."
   if (status === 400) return serverMessage ?? "Those dates can't be used for a report."
   if (status === 401) return "Your session has ended. Sign in again."

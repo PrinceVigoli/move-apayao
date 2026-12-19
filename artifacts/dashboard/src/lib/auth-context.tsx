@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { getProfile, setAuthTokenGetter, setBaseUrl } from "@workspace/api-client-react"
-import { isDashboardRole, profileErrorEndsSession, shouldClearQueryCache } from "./admin-access"
+import { isDashboardRole, profileErrorEndsSession, shouldClearQueryCache, shouldRecheckProfile } from "./admin-access"
+import { runProfileRecheck } from "./profile-recheck"
 import { runSignOut } from "./sign-out"
 import {
   blockRefreshForSignOut,
@@ -60,6 +61,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AdminUser | null>(() => getStoredUser())
   const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
+  // When the profile was last read (load, sign-in or a re-check), and whether
+  // the load or a re-check is still running; see recheckProfile below.
+  const lastProfileReadAt = useRef(0)
+  const profileReadBusy = useRef(true)
 
   useEffect(() => {
     // Every generated API hook pulls its token from here; the getter
@@ -74,6 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const token = await getAccessToken()
         const current = token ? await fetchCurrentUser() : null
         if (cancelled) return
+        lastProfileReadAt.current = Date.now()
         if (!token || current === null) {
           if (token) await apiSignOut()
           if (cancelled) return
@@ -89,7 +95,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setIsAuthenticated(true)
         }
       }
-      if (!cancelled) setIsLoading(false)
+      if (!cancelled) {
+        profileReadBusy.current = false
+        setIsLoading(false)
+      }
     })()
 
     return () => {
@@ -105,13 +114,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Before the login page navigates: nothing cached for a previous
       // account may render for this one.
       if (shouldClearQueryCache(null, next)) queryClient.clear()
+      lastProfileReadAt.current = Date.now()
       setUser(next)
       setIsAuthenticated(true)
     }
     return { error }
   }
 
-  async function signOut() {
+  const signOut = useCallback(async () => {
     // Final review D-I1: block refresh, stop every poll and clear the cache
     // BEFORE the logout request, so nothing re-mints a session or refills
     // the cache of a signed-out tab (order in lib/sign-out.ts). Dropping the
@@ -126,7 +136,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       logout: apiSignOut,
     })
-  }
+  }, [queryClient])
+
+  // The load reads the profile once; without a re-check a superadmin's
+  // wellness grant or revoke (or a role or town change) would reach this tab's
+  // nav and route guard only after a reload. Re-read it when the tab comes
+  // back into view, at most once a minute, never while the load or another
+  // re-check runs. The server still checks every request either way.
+  const recheckProfile = useCallback(async () => {
+    if (profileReadBusy.current || !hasSession()) return
+    const now = Date.now()
+    if (!shouldRecheckProfile(lastProfileReadAt.current, now)) return
+    lastProfileReadAt.current = now
+    profileReadBusy.current = true
+    try {
+      await runProfileRecheck({
+        hasSession,
+        getStoredUser,
+        fetchCurrentUser,
+        signOut,
+        clearCache: () => queryClient.clear(),
+        applyUser: (next) => {
+          storeUser(next)
+          setUser(next)
+        },
+      })
+    } finally {
+      profileReadBusy.current = false
+    }
+  }, [queryClient, signOut])
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void recheckProfile()
+    }
+    window.addEventListener("focus", onVisible)
+    document.addEventListener("visibilitychange", onVisible)
+    return () => {
+      window.removeEventListener("focus", onVisible)
+      document.removeEventListener("visibilitychange", onVisible)
+    }
+  }, [recheckProfile])
 
   return (
     <AuthContext.Provider value={{ user, isAuthenticated, isLoading, signIn, signOut }}>

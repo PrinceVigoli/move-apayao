@@ -8,8 +8,12 @@ import { hasProvincialAdminAccess } from "../middlewares/auth";
  * driver. Pure helpers and constants; the database side is wellness-db.ts.
  */
 
-/** The consent note's version (a draft; the project team approves the final wording). */
-export const WELLNESS_CONSENT_VERSION = "2026-12-15";
+/**
+ * The consent note's version (DRAFT 2026-12-18: the project team and the DPO
+ * approve the final wording). 2026-12-18 added the anonymous-statistics
+ * point; every driver is asked again and sharing pauses until they agree.
+ */
+export const WELLNESS_CONSENT_VERSION = "2026-12-18";
 /** system_settings key of the global switch. No row means off (the default). */
 export const WELLNESS_SETTING_KEY = "wellness_monitoring_enabled";
 /** Summaries are deleted this many days after they arrive. */
@@ -76,6 +80,33 @@ export function isPlausibleSummary(s: SummaryWindow, now: Date): boolean {
   if (!inBpmRange(s.minBpm) || !inBpmRange(s.maxBpm) || !inBpmRange(s.avgBpm)) return false;
   if (s.minBpm > s.maxBpm || s.avgBpm < s.minBpm || s.avgBpm > s.maxBpm) return false;
   return Number.isInteger(s.sampleCount) && s.sampleCount >= 1 && s.sampleCount <= MAX_SAMPLE_COUNT;
+}
+
+/**
+ * Collection is promised only while the driver is online (privacy notice,
+ * spec "only while online"), so the whole window must lie inside the shift:
+ * it may not start before `shiftStartedAt`, even if it ends after. The ingest
+ * INSERT … SELECT and the admin "this shift" list apply the same rule in SQL.
+ */
+export function isWindowInShift(windowStart: Date, shiftStartedAt: Date | null): boolean {
+  return shiftStartedAt !== null && windowStart.getTime() >= shiftStartedAt.getTime();
+}
+
+/** The last working-day hour; it stands for "6th and later". */
+export const WORKDAY_HOUR_MAX = 6;
+const HOUR_MS = 60 * 60_000;
+
+/**
+ * Wellness statistics: the hour of the driver's working day a window starts
+ * in, `floor((windowStart − workdayStartedAt) / 1 h) + 1`, capped at 6
+ * ("6th and later"). Null when the working-day start is unknown or after the
+ * window. The ingest INSERT … SELECT computes the same in SQL (workday_hour).
+ */
+export function workdayHour(windowStart: Date, workdayStartedAt: Date | null): number | null {
+  if (workdayStartedAt === null) return null;
+  const elapsed = windowStart.getTime() - workdayStartedAt.getTime();
+  if (!Number.isFinite(elapsed) || elapsed < 0) return null;
+  return Math.min(WORKDAY_HOUR_MAX, Math.floor(elapsed / HOUR_MS) + 1);
 }
 
 /** The watch's summary body (`POST /wellness/summaries`). Semantics: isPlausibleSummary. */

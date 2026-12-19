@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
 import { requireDriverApp } from "../lib/app-variant";
 import {
+  sensitiveActionLimiter,
   wellnessIngestLimiter,
   wellnessLinkLimiter,
   wellnessPairingCreateLimiter,
@@ -30,6 +31,7 @@ import {
   createPairing,
   driverServiceClass,
   driverWellnessView,
+  hasWellnessLeftover,
   ingestSummary,
   isWellnessEnabled,
   linkPairing,
@@ -46,6 +48,7 @@ import {
  * OFF by default. Monitoring only: no alert, prompt, block or verdict.
  *
  * - Driver (E-Jeep Driver app): status, consent, withdraw, link the watch.
+ *   Withdraw and the yes/no leftover check also work from the Trike app.
  * - Watch (MOVE Wellness, no account): pairing create/poll, summary ingest
  *   with `Authorization: Device <token>`.
  * - Admin: wellness access is a separate per-account grant
@@ -96,6 +99,22 @@ router.get(
       return;
     }
     res.json(await driverWellnessView(driverId(req)));
+  },
+);
+
+/**
+ * GET /api/drivers/me/wellness/leftover — `{ hasData }`: whether the driver
+ * still has wellness data to delete (consent, watch, pending code or
+ * summaries). Yes/no only, no figures. Any class, switch on or off, and from
+ * either driver app (no requireDriverApp), so the Trike app can offer the
+ * delete above to a driver moved from e-jeep (review M3).
+ */
+router.get(
+  "/drivers/me/wellness/leftover",
+  requireAuth,
+  requireRole("driver"),
+  async (req, res): Promise<void> => {
+    res.json({ hasData: await hasWellnessLeftover(driverId(req)) });
   },
 );
 
@@ -287,6 +306,7 @@ router.put(
   "/admin/settings/wellness",
   requireAuth,
   requireRole("superadmin"),
+  sensitiveActionLimiter,
   async (req, res): Promise<void> => {
     const parsed = SettingBody.safeParse(req.body ?? {});
     if (!parsed.success) {
@@ -299,11 +319,15 @@ router.put(
 
 const AccessBody = z.object({ canViewWellness: z.boolean() }).strict();
 
-/** PATCH /api/admin/users/:id/wellness-access — `{ canViewWellness }`, superadmin only, admin/superadmin targets only. */
+/**
+ * PATCH /api/admin/users/:id/wellness-access — `{ canViewWellness }`, superadmin only.
+ * Granting needs an admin/superadmin target; removal works on any account.
+ */
 router.patch(
   "/admin/users/:id/wellness-access",
   requireAuth,
   requireRole("superadmin"),
+  sensitiveActionLimiter,
   async (req, res): Promise<void> => {
     const id = z.string().uuid().safeParse(req.params.id);
     const body = AccessBody.safeParse(req.body ?? {});

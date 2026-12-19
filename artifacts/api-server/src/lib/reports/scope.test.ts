@@ -94,7 +94,10 @@ async function recordReport(key: (typeof REPORT_KEYS)[number], scope: AdminScope
   return { doc, queries, data: queries.filter((q) => !isControl(q) && !isConfiguration(q)) };
 }
 
-for (const key of REPORT_KEYS) {
+// Wellness statistics are province-wide only (no town to filter by); see below.
+const TOWN_SCOPED_KEYS = REPORT_KEYS.filter((key) => key !== "wellness-stats");
+
+for (const key of TOWN_SCOPED_KEYS) {
   test(`${key}: every data query of a municipal admin's report is filtered to their town in SQL`, async () => {
     const { data, queries } = await recordReport(key, LUNA);
     assert.ok(data.length > 0, "the loader ran its queries");
@@ -243,4 +246,26 @@ test("writeReportPdf renders a municipal admin's report", async () => {
   await writeReportPdf({ ...baseDoc, municipality: "Santa Marcela" }, { generatedAt: now, generatedBy: "Luna Office" }, out);
   const pdf = Buffer.concat(chunks);
   assert.equal(pdf.subarray(0, 4).toString("latin1"), "%PDF");
+});
+
+test("wellness-stats: a town's load is refused before any query; the province's reads only the anonymous month rows", async () => {
+  const town = recordingDatabase();
+  await assert.rejects(REPORTS["wellness-stats"].load(range, now, LUNA, town.database), /province-wide only/);
+  assert.deepEqual(town.queries, []);
+
+  const province = recordingDatabase();
+  const finished = manilaDateRange("2027-01-01", "2027-02-28");
+  const doc = await REPORTS["wellness-stats"].load(finished, now, PROVINCE, province.database);
+  assert.equal(doc.municipality, null);
+  assert.match(province.queries[0]!.text, /^begin isolation level repeatable read read only/i);
+  const data = province.queries.filter((q) => !isControl(q));
+  assert.equal(data.length, 2);
+  // First the processed-day marks (no day is marked here), in the same snapshot.
+  assert.match(data[0]!.text, /from "wellness_stats_days"/);
+  assert.deepEqual(data[0]!.params, ["2027-02-10"]);
+  // 2027-02 is held back (its last days may still be processed); 2027-01 is settled.
+  assert.match(data[1]!.text, /from "wellness_stats_monthly"/);
+  assert.deepEqual(data[1]!.params, ["2027-01"]);
+  for (const q of data) assert.doesNotMatch(q.text, /wellness_summaries|driver|device|users/);
+  assert.match(doc.notes.join("\n"), /not yet fully processed[^\n]*: 2027-02\./);
 });

@@ -3047,8 +3047,9 @@ export const GetEnvironmentalImpactSummaryResponse = zod.object({
 /**
  * Part 9 reports. `trips` (Trips and ridership), `drivers` (Driver and
  * vehicle performance), `ejeep-runs` (E-jeep runs and loops), `safety`
- * (Incidents, feedback and tracker alerts) and `sustainability`
- * (Sustainability, estimated). The file starts with a Summary sheet
+ * (Incidents, feedback and tracker alerts), `sustainability`
+ * (Sustainability, estimated) and `wellness-stats` (Wellness statistics,
+ * anonymous). The file starts with a Summary sheet
  * (period, "Generated <Manila time> by <admin>", notes and the KPIs),
  * then one sheet per detail table. Each detail sheet holds at most
  * 50,000 rows; the Summary always counts every row and says when a sheet
@@ -3070,10 +3071,20 @@ export const GetEnvironmentalImpactSummaryResponse = zod.object({
  * their km in `sustainability`. It shows "Municipality: <name>" under the
  * title, and the filename names the town:
  * move-apayao-<report>_<town>_<from>_to_<to>.<format> (e.g. `santa-marcela`).
+ *
+ * `wellness-stats`: anonymous monthly heart-rate statistics across e-jeep
+ * drivers, for DOST reporting, by time of day and by hour of the working
+ * day. Only superadmins and admins with wellness access
+ * (`can_view_wellness`), province scope; anyone else gets 403
+ * `WELLNESS_ACCESS_REQUIRED` and nothing is audited. It shows only whole
+ * Manila months inside `from`..`to` that ended at least 3 days ago (the
+ * notes name the months left out; with none the file still downloads),
+ * and a group with no day of 3 or more drivers shows "Too few
+ * drivers". It holds no driver, device, day or time.
  * @summary Download a report for a period as a file (provincial or municipal admin)
  */
 export const DownloadAdminReportParams = zod.object({
-  "report": zod.enum(['trips', 'drivers', 'ejeep-runs', 'safety', 'sustainability'])
+  "report": zod.enum(['trips', 'drivers', 'ejeep-runs', 'safety', 'sustainability', 'wellness-stats'])
 })
 
 export const DownloadAdminReportQueryParams = zod.object({
@@ -4095,7 +4106,7 @@ export const GetMyWellnessHeader = zod.object({
 
 export const GetMyWellnessResponse = zod.object({
   "enabled": zod.boolean().describe('The global switch. False → hide the \"Driver wellness\" row.'),
-  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-15\").'),
+  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-18\").'),
   "consent": zod.object({
   "consented": zod.boolean().describe('An active (not withdrawn) consent exists.'),
   "consentedAt": zod.coerce.date().nullable(),
@@ -4128,7 +4139,7 @@ export const GetMyWellnessResponse = zod.object({
  */
 export const WithdrawWellnessResponse = zod.object({
   "enabled": zod.boolean().describe('The global switch. False → hide the \"Driver wellness\" row.'),
-  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-15\").'),
+  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-18\").'),
   "consent": zod.object({
   "consented": zod.boolean().describe('An active (not withdrawn) consent exists.'),
   "consentedAt": zod.coerce.date().nullable(),
@@ -4151,8 +4162,23 @@ export const WithdrawWellnessResponse = zod.object({
 
 
 /**
+ * `hasData` is true while the driver has an active (not withdrawn)
+ * consent, a linked watch, a code waiting for the watch, or any stored
+ * summary. Yes/no only, no figures. Any service class, whether the
+ * switch is on or off, and from either driver app (`X-Move-App` is not
+ * checked): the Trike app uses it to offer "Delete my wellness data"
+ * (DELETE /drivers/me/wellness) to a driver moved from e-jeep to trike.
+ * `no-store`.
+ * @summary Whether I still have wellness data to delete (either driver app)
+ */
+export const GetMyWellnessLeftoverResponse = zod.object({
+  "hasData": zod.boolean().describe('Consent, a linked watch, a pending code or summaries are still stored.')
+})
+
+
+/**
  * `consentVersion` must equal the current version (`MyWellness.consentVersion`,
- * today "2026-12-15"); otherwise 409 `WELLNESS_CONSENT_OUTDATED` with the
+ * today "2026-12-18"); otherwise 409 `WELLNESS_CONSENT_OUTDATED` with the
  * current version. 409 `WELLNESS_DISABLED` while the switch is off.
  * Idempotent; audited `wellness.consented` on a real change.
  * @summary Turn on wellness sharing (explicit, versioned consent)
@@ -4167,7 +4193,7 @@ export const GiveWellnessConsentBody = zod.object({
 
 export const GiveWellnessConsentResponse = zod.object({
   "enabled": zod.boolean().describe('The global switch. False → hide the \"Driver wellness\" row.'),
-  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-15\").'),
+  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-18\").'),
   "consent": zod.object({
   "consented": zod.boolean().describe('An active (not withdrawn) consent exists.'),
   "consentedAt": zod.coerce.date().nullable(),
@@ -4215,7 +4241,7 @@ export const LinkWellnessWatchBody = zod.object({
 
 export const LinkWellnessWatchResponse = zod.object({
   "enabled": zod.boolean().describe('The global switch. False → hide the \"Driver wellness\" row.'),
-  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-15\").'),
+  "consentVersion": zod.string().describe('The current consent note version, to show and to send with consent (\"2026-12-18\").'),
   "consent": zod.object({
   "consented": zod.boolean().describe('An active (not withdrawn) consent exists.'),
   "consentedAt": zod.coerce.date().nullable(),
@@ -4350,7 +4376,7 @@ export const SetWellnessSettingResponse = zod.object({
 
 
 /**
- * Superadmin only. Works on admin and superadmin accounts only (409 `WELLNESS_ACCESS_ADMINS_ONLY` otherwise). Superadmins can always view, whatever the flag. Audited `user.wellness_access_changed`.
+ * Superadmin only. Granting (`canViewWellness: true`) works on admin and superadmin accounts only (409 `WELLNESS_ACCESS_ADMINS_ONLY` otherwise). Removal (`false`) works on any account, so a grant left on a demoted account can be cleared. Superadmins can always view, whatever the flag. Audited `user.wellness_access_changed` when the value changes.
  * @summary Grant or remove wellness access for an admin account (superadmin)
  */
 export const SetUserWellnessAccessParams = zod.object({

@@ -67,6 +67,13 @@ export const driverProfilesTable = pgTable(
     // Set once by startDriverShift (a restore or double tap keeps it) and
     // cleared by endDriverShift; nothing else writes it (rule 12).
     shiftStartedAt: timestamp("shift_started_at", { withTimezone: true }),
+    // Wellness statistics: when the driver's working day started, i.e. their
+    // first going-online of the Manila day. Unlike shift_started_at it is kept
+    // through breaks (going offline and online again the same day) and reset
+    // only by the first going-online of a new Manila day; going offline never
+    // clears it. Ingest uses it for wellness_summaries.workday_hour. Written
+    // only by startDriverShift (rule 12).
+    workdayStartedAt: timestamp("workday_started_at", { withTimezone: true }),
     currentLat: doublePrecision("current_lat"),
     currentLon: doublePrecision("current_lon"),
     lastLocationAt: timestamp("last_location_at", { withTimezone: true }),

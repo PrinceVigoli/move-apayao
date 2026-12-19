@@ -9,6 +9,7 @@ import {
   reportScopeLine,
   reportUrl,
   validateReportRange,
+  visibleReports,
 } from "./reports"
 import { PROVINCIAL_PATHS, navPathsFor, canOpenPath } from "./admin-access"
 
@@ -89,6 +90,7 @@ test("reportErrorMessage shows the server's 400 text and fixed text otherwise", 
   assert.match(reportErrorMessage(429, { error: "Too many report downloads. Wait a minute and try again." }), /Wait a minute/)
   assert.match(reportErrorMessage(429, undefined), /Wait a minute/)
   assert.match(reportErrorMessage(403, { error: "Forbidden" }), /can't download/)
+  assert.equal(reportErrorMessage(403, { error: "WELLNESS_ACCESS_REQUIRED" }), "Your account no longer has wellness access.")
   assert.match(reportErrorMessage(401, {}), /Sign in/)
   assert.match(reportErrorMessage(500, {}), /error 500/)
   assert.match(reportErrorMessage(null, null), /Could not reach/)
@@ -97,9 +99,57 @@ test("reportErrorMessage shows the server's 400 text and fixed text otherwise", 
 test("the report list matches the server's keys", () => {
   assert.deepEqual(
     REPORTS.map((r) => r.key),
-    ["trips", "drivers", "ejeep-runs", "safety", "sustainability"],
+    ["trips", "drivers", "ejeep-runs", "safety", "sustainability", "wellness-stats"],
   )
   for (const r of REPORTS) assert.ok(r.title && r.description)
+})
+
+const OTHER_KEYS = ["trips", "drivers", "ejeep-runs", "safety", "sustainability"]
+
+test("visibleReports: wellness statistics only for superadmins and granted admins", () => {
+  for (const user of [
+    { role: "superadmin" },
+    { role: "superadmin", canViewWellness: false },
+    { role: "admin", canViewWellness: true },
+  ]) {
+    assert.deepEqual(visibleReports(user).map((r) => r.key), [...OTHER_KEYS, "wellness-stats"], JSON.stringify(user))
+  }
+  for (const user of [
+    { role: "admin" },
+    { role: "admin", canViewWellness: false },
+    { role: "municipal_admin" },
+    { role: "municipal_admin", canViewWellness: true },
+    { role: "developer" },
+    { role: "developer", canViewWellness: true },
+  ]) {
+    assert.deepEqual(visibleReports(user).map((r) => r.key), OTHER_KEYS, JSON.stringify(user))
+  }
+  assert.deepEqual(visibleReports(null).map((r) => r.key), OTHER_KEYS)
+})
+
+test("visibleReports leaves the other five cards as they are for everyone", () => {
+  const others = REPORTS.filter((r) => r.key !== "wellness-stats")
+  for (const user of [
+    { role: "superadmin" },
+    { role: "admin", canViewWellness: true },
+    { role: "admin" },
+    { role: "municipal_admin" },
+  ]) {
+    assert.deepEqual(
+      visibleReports(user).filter((r) => r.key !== "wellness-stats"),
+      others,
+      JSON.stringify(user),
+    )
+  }
+})
+
+test("the wellness statistics card says what it is", () => {
+  const card = REPORTS.find((r) => r.key === "wellness-stats")
+  assert.equal(card?.title, "Wellness statistics (anonymous)")
+  assert.equal(
+    card?.description,
+    "Monthly heart-rate statistics across e-jeep drivers, for DOST reporting. Whole, finished months only, so choose Last month or a custom range that covers one; groups with fewer than 3 drivers are hidden.",
+  )
 })
 
 test("Reports follows Analytics in the provincial nav, and is in the municipal admin's nav (Task 35)", () => {

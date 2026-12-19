@@ -29,10 +29,14 @@ module WellnessApi {
     // ---- Limits ----
     // Connect IQ temporal events cannot fire more often than every 5 minutes.
     const TEMPORAL_INTERVAL_SEC = 300;
-    // After a 202 { reason: "offline" } (driver not on shift) the watch backs off to 15 minutes,
+    // After a 202 with an idle reason (see isIdleReason: feature switched off, no current
+    // consent, not an e-jeep driver, or not on shift) the watch backs off to 15 minutes,
     // and returns to 5 minutes after the next 201.
     const BACKOFF_INTERVAL_SEC = 900;
     const REASON_OFFLINE = "offline";
+    const REASON_DISABLED = "disabled";
+    const REASON_NO_CONSENT = "no_consent";
+    const REASON_NOT_ELIGIBLE = "not_eligible";
     // One summary covers at most the last 5 minutes (server allows a window of at most 10 minutes).
     // A window starts no earlier than the end of the last window sent, so windows never overlap.
     const SUMMARY_WINDOW_SEC = 300;
@@ -52,7 +56,7 @@ module WellnessApi {
     const KEY_TOKEN = "deviceToken";
     const KEY_LAST_SENT = "lastSentAt";      // epoch seconds of the last summary the server stored (201)
     const KEY_LAST_WINDOW_END = "lastWindowEnd"; // epoch seconds: end of the last window the server answered (201/202)
-    const KEY_INTERVAL = "intervalSec";      // wanted temporal interval: TEMPORAL_INTERVAL_SEC or BACKOFF_INTERVAL_SEC
+    const KEY_INTERVAL = "intervalSec";      // wanted temporal interval: TEMPORAL_INTERVAL_SEC, or BACKOFF_INTERVAL_SEC after a 202 idle reason
 
     // ---- Build-time setting ----
     const PROPERTY_BASE_URL = "ApiBaseUrl";
@@ -114,7 +118,21 @@ module WellnessApi {
         return storedNumber(KEY_LAST_WINDOW_END);
     }
 
-    // The interval the temporal event should use now (5 min, or 15 min after "offline").
+    // True for a 202 reason that describes the driver's state rather than this one summary:
+    // "offline", "disabled", "no_consent" or "not_eligible". Those last until the driver (or a
+    // superadmin) acts, so the watch backs off. "implausible", "duplicate", null or anything
+    // that is not a String keep the 5-minute interval.
+    function isIdleReason(reason) as Boolean {
+        if (!(reason instanceof String)) {
+            return false;
+        }
+        return REASON_OFFLINE.equals(reason)
+            || REASON_DISABLED.equals(reason)
+            || REASON_NO_CONSENT.equals(reason)
+            || REASON_NOT_ELIGIBLE.equals(reason);
+    }
+
+    // The interval the temporal event should use now (5 min, or 15 min after a 202 idle reason).
     function wantedInterval() as Number {
         var v = storedNumber(KEY_INTERVAL);
         if (v != null && v == BACKOFF_INTERVAL_SEC) {
@@ -124,7 +142,7 @@ module WellnessApi {
     }
 
     // Store the wanted interval and (re-)register the temporal event with it. Called from the
-    // background on 201 / 202 "offline", and from the foreground sync. Re-registering from the
+    // background on 201 / 202 with an idle reason, and from the foreground sync. Re-registering from the
     // background is believed to be allowed but is UNVERIFIED on a device; the foreground
     // sync re-applies KEY_INTERVAL at every app start either way.
     function applyInterval(sec as Number) as Void {

@@ -6,8 +6,10 @@ shows alerts, prompts or verdicts, and never vibrates.
 
 > **Status: untested.** The Connect IQ SDK was not installed on the machine this was
 > written on (`monkeyc` is not on PATH), so this project has **never been compiled, run in
-> the simulator, or run on a watch**. Treat the first build as a review step: expect to
-> fix compiler warnings or errors. Device testing on the pilot Forerunner 55 is a follow-up.
+> the simulator, or run on a watch**, and its unit tests have never been run. Treat the
+> first build as a review step: expect to fix compiler warnings or errors. Device testing
+> on the pilot Forerunner 55 is a follow-up (see "Things to check on the first real device
+> test" at the end).
 
 - Target device: Garmin Forerunner 55 (`fr55`). Minimum Connect IQ API level 3.2.0.
 - Permissions: `Background`, `SensorHistory`, `Communications`.
@@ -22,6 +24,7 @@ shows alerts, prompts or verdicts, and never vibrates.
 | `monkey.jungle` | Build file for the SDK |
 | `source/WellnessApi.mc` | **All server endpoint paths, header names, storage keys and limits** (one place; the server contract is under review) |
 | `source/WellnessSummary.mc` | Reads the last 5 minutes of `SensorHistory` heart rate and builds the summary |
+| `source/WellnessSummaryTest.mc` | `(:test)` unit tests for the summary maths (only compiled with `-t`; see §3) |
 | `source/WellnessServiceDelegate.mc` | Background service: runs every 5 minutes, sends one summary |
 | `source/WellnessController.mc` | Foreground state and the pairing flow |
 | `source/MoveWellnessView.mc`, `source/MoveWellnessDelegate.mc` | The single screen and its buttons |
@@ -37,6 +40,11 @@ is in place the app sends **nothing** and shows "Server not set in this build".
 
 Before building, set it locally to the API base **including `/api`**, for example
 `https://<your api host>/api`.
+
+A watch linked against one server must be linked again after you install a build with a
+different `ApiBaseUrl` (e.g. switching between staging and production). It keeps its old
+token, the new server answers its first summary with 401, and the watch shows "Not
+linked"; open the app on the watch and pair it again (§5).
 
 **TLS notes.** Web requests leave the watch through the Garmin Connect app on the phone,
 and the phone's TLS stack makes the HTTPS connection:
@@ -84,14 +92,30 @@ Keep the key safe and reuse it: a sideloaded app can only be updated with the sa
 
 1. Install the Connect IQ SDK Manager from Garmin's developer site, install a current SDK,
    and download the **Forerunner 55** device in the SDK Manager.
-2. Build from this folder:
+2. Run the unit tests in the simulator. `source/WellnessSummaryTest.mc` holds `(:test)`
+   functions for the summary maths (`WellnessSummary.windowStartSec` and
+   `WellnessSummary.aggregate`: sample filter, window bounds, rounding, ISO times, the seven
+   body fields). From this folder:
 
    ```
-   monkeyc -f monkey.jungle -d fr55 -o bin/MoveWellness.prg -y <path to developer_key.der>
+   monkeyc -f monkey.jungle -d fr55 -o bin/MoveWellnessTest.prg -y <path to developer_key.der> -t
+   connectiq
+   monkeydo bin/MoveWellnessTest.prg fr55 -t
    ```
 
-   or in VS Code: "Monkey C: Build for Device" and pick `fr55`.
-3. Optional: try it in the simulator (`connectiq`, then `monkeydo bin/MoveWellness.prg fr55`).
+   (`connectiq` starts the simulator; leave it running.) Expected: all tests PASS. Like the
+   rest of this app the tests have **never been run**; if the first SDK build reports
+   compile errors, fix those before trusting the results.
+3. Build the release app from this folder:
+
+   ```
+   monkeyc -f monkey.jungle -d fr55 -o bin/MoveWellness.prg -y <path to developer_key.der> -r
+   ```
+
+   or in VS Code: "Monkey C: Build for Device" and pick `fr55`. `-r` makes a release build
+   (debug information stripped). The tests are not in it
+   either way: `(:test)` code is only compiled with `-t`.
+4. Optional: try it in the simulator (`connectiq`, then `monkeydo bin/MoveWellness.prg fr55`).
    The simulator can trigger the background temporal event and fake heart-rate history.
 
 `bin/` and `*.prg` are ignored by Git.
@@ -123,6 +147,11 @@ driver must have turned on wellness sharing in the E-Jeep Driver app (consent).
 3. In the E-Jeep Driver app: Profile -> Driver wellness -> type the code.
 4. Keep the watch app open. Within a few seconds it collects its device token and shows
    **"Sharing"**. The token is stored in `Application.Storage` on the watch.
+5. Then **close MOVE Wellness** with the Back button. Summaries are sent by the background
+   service while the app is closed. Connect IQ generally does not run background events
+   while a watch app is open in the foreground, and the open app only handles pairing, so
+   leaving it open during a shift may send nothing. (Unverified on the Forerunner 55; see
+   check (c) below.)
 
 If the code expires or the token was already handed out, the watch simply asks for a new
 code. If the server answers "not available" (feature switched off) or the phone is not
@@ -174,12 +203,21 @@ Content-Type: application/json
   the driver has consented, and the driver is **online (on shift)** in the driver app;
   otherwise it answers 202 "not stored" and the watch carries on. Kept summaries are
   deleted after 30 days.
-- **Off-shift back-off:** when the server answers 202 with reason `offline` (driver not on
-  shift), the watch re-registers its background event at **15 minutes**, and goes back to
-  5 minutes after the next summary the server stores (201). The background tries to
-  re-register itself; the app also re-applies the stored interval every time it is opened.
-  So while off shift a summary still leaves the watch every 15 minutes and is discarded by
-  the server; unlink the watch to stop it completely.
+- **Idle back-off:** when the server answers 202 with one of these reasons, the watch
+  re-registers its background event at **15 minutes**:
+  - `disabled`: a superadmin switched wellness monitoring off;
+  - `no_consent`: the driver's consent is missing or out of date (e.g. after a new consent
+    version);
+  - `not_eligible`: the driver is not an e-jeep driver;
+  - `offline`: the driver is not on shift.
+
+  It goes back to 5 minutes after the next summary the server stores (201), so sharing
+  resumes within about 15 minutes of the switch going back on, the driver agreeing again or
+  going online. `implausible` and `duplicate` concern a single summary and keep the
+  5-minute interval. The background tries to re-register itself; the app also re-applies
+  the stored interval every time it is opened. So while idle a summary still leaves the
+  watch every 15 minutes and is discarded by the server; unlink the watch to stop it
+  completely.
 - The screen's "Last sent" time is the last summary the server actually stored.
 
 During pairing the watch also sends `POST <ApiBaseUrl>/wellness/pairings` (empty JSON body)
@@ -192,10 +230,61 @@ All endpoint paths are in `source/WellnessApi.mc`.
 - `Communications.makeWebRequest` sends the `Authorization` and `x-poll-secret` headers and
   the JSON body through the Garmin Connect phone app unchanged (Android and iOS).
 - `SensorHistory.getHeartRateHistory` returns readings for the last 5 minutes on the
-  Forerunner 55 outside an activity, and how many (it may record less often than once a minute).
+  Forerunner 55 outside an activity, and how many (it may record less often than once a
+  minute). Measure it with procedure (b) below.
 - The background service can write to `Application.Storage` (API 3.2+) on the watch's firmware.
-- The temporal event keeps firing with the app closed, and battery use over a full shift.
-- `Background.registerForTemporalEvent` (15-minute back-off and return to 5 minutes) and
+  As a safeguard the background also passes its result to `Background.exit` (the last-sent
+  time after a 201, the cleared token after a 401), and the app applies it in
+  `onBackgroundData`, so the screen's "Last sent" and "Not linked" stay right even if the
+  foreground does not see the background's writes. Check with the app open and with it
+  closed: after a 201 "Last sent" updates; after a 401 the screen shows "Not linked".
+- The temporal event keeps firing with the app closed, and battery use over a full shift
+  (procedures (c) and (d) below).
+- `Background.registerForTemporalEvent` (15-minute idle back-off and return to 5 minutes) and
   `Background.deleteTemporalEvent` (after a 401) work when called from the background
   process. If not, the foreground start-up sync applies both the next time the app opens.
+- Idle back-off: with the watch linked and the driver online, have a superadmin switch
+  wellness monitoring off. Requests from the watch (server log) should go from every 5 to
+  every 15 minutes. Switch it back on: after the next stored summary (201) they return to
+  every 5 minutes.
 - The two-line hints fit the round 208x208 screen.
+
+### Procedures (one Forerunner 55 and the pilot phone)
+
+- [ ] **(a) Pairing end to end.**
+  - Fresh install -> the watch shows a 6-character code -> type it in the E-Jeep Driver
+    app -> the watch shows **Sharing** within a few seconds.
+  - Let a code expire (10 minutes) with the app open: the watch shows a new code.
+  - In the driver app tap "Turn off and delete my wellness data": the watch shows **Not
+    linked** after its next send (that send gets a 401). Linking a different watch does the
+    same to the old one.
+- [ ] **(b) Heart-rate sample density.** Outside an activity the watch may store heart-rate
+  history only every minute or two. Measure it on the pilot Forerunner 55; the result is
+  needed for the open decision on whether a summary should require a minimum number of
+  samples (the app currently sends any window with at least one usable reading).
+  1. With the driver **online** (summaries are stored only on shift) and not in an
+     activity, wear the watch for about an hour with the app closed.
+  2. On the dashboard wellness page, read the **Samples** column for each summary, and
+     count the gaps in the 5-minute cadence (a window with no reading sends nothing).
+  3. Write down the typical, lowest and highest samples per 5-minute window and how many
+     windows were missing, and record them with the pilot notes.
+  4. Fallback, to see windows that sent nothing: add a temporary
+     `Toybox.System.println("hr samples: " + times.size());` (fully qualified, because
+     `WellnessSummary.mc` does not import `Toybox.System`) in `WellnessSummary.build` just
+     before `aggregate`, build without `-r`, sideload, create an empty file
+     `GARMIN/APPS/LOGS/MoveWellness.TXT` (same base name as the `.prg`), wear the watch as
+     above and read the file over USB. Remove the `println` before the pilot build.
+
+  If counts are low, raise `TEMPORAL_INTERVAL_SEC` and `SUMMARY_WINDOW_SEC` together, by
+  the same amount (for example both to 600), in `source/WellnessApi.mc`, and re-test. Keep
+  `SUMMARY_WINDOW_SEC` at most 600 (the server's window limit) and below
+  `BACKOFF_INTERVAL_SEC` (900). Raising `SUMMARY_WINDOW_SEC` alone changes nothing: each
+  window starts at the end of the last one sent, so its length is set by how often the
+  event fires.
+- [ ] **(c) Sending with the app closed.** After linking, close the app (Back button) and
+  check that summaries keep arriving on the dashboard. Then try once with the app left
+  open for 15 minutes, to confirm whether the "close the app" step in §5 is needed.
+- [ ] **(d) Battery.** Fully charge the watch, link it, and wear it through one normal shift
+  with the app closed. Note the battery percentage at the start and end of the shift, and
+  again after the next night (which includes the 15-minute idle back-off). Compare with the
+  same watch on a day without MOVE Wellness.

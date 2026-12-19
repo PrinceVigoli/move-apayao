@@ -17,6 +17,7 @@ import { correctCapture } from "./clock-skew";
 import { isUniqueViolation } from "./pg-errors";
 import { logger } from "./logger";
 import { runExclusive } from "./sweeper-lock";
+import { aggregateWellnessStats, type WellnessStatsRun } from "./wellness-stats-db";
 import {
   PAIRING_POLL_SECONDS,
   PAIRING_TTL_MS,
@@ -24,10 +25,12 @@ import {
   WELLNESS_HISTORY_HOURS,
   WELLNESS_RETENTION_DAYS,
   WELLNESS_SETTING_KEY,
+  WORKDAY_HOUR_MAX,
   consentIsCurrent,
   drivingTimes,
   hashWellnessSecret,
   isPlausibleSummary,
+  isWindowInShift,
   newPairingCode,
   newPollSecret,
   newWellnessDeviceToken,
@@ -103,7 +106,11 @@ export type WellnessAccessResult =
   | { kind: "not_found" }
   | { kind: "not_admin" };
 
-/** Superadmin grant or removal, audited as `user.wellness_access_changed`. Admin and superadmin accounts only. */
+/**
+ * Superadmin grant or removal, audited as `user.wellness_access_changed`.
+ * Granting is for admin and superadmin accounts only; removal works on any
+ * account, so a grant left on a demoted account can be cleared.
+ */
 export async function setWellnessAccess(actorId: string, targetId: string, canView: boolean): Promise<WellnessAccessResult> {
   return db.transaction(async (tx) => {
     const [target] = await tx
@@ -112,7 +119,7 @@ export async function setWellnessAccess(actorId: string, targetId: string, canVi
       .where(eq(usersTable.id, targetId))
       .for("update");
     if (!target || target.deletedAt) return { kind: "not_found" as const };
-    if (target.role !== "admin" && target.role !== "superadmin") return { kind: "not_admin" as const };
+    if (canView && target.role !== "admin" && target.role !== "superadmin") return { kind: "not_admin" as const };
     if (target.canViewWellness !== canView) {
       await tx.update(usersTable).set({ canViewWellness: canView, updatedAt: new Date() }).where(eq(usersTable.id, targetId));
       await tx.insert(auditLogsTable).values({
@@ -218,6 +225,36 @@ export async function driverWellnessView(driverId: string): Promise<DriverWellne
     pairingPending: pending?.pending === true,
     summaries: enabled && active ? await lastDaySummaries(db, driverId) : [],
   };
+}
+
+/**
+ * Whether the driver still has wellness data to delete: an active (not
+ * withdrawn) consent, an unrevoked watch, a code waiting for the watch, or
+ * any summary (they stay until the 30-day retention). Yes/no only, never a
+ * figure; any service class, switch on or off. A driver moved from e-jeep to
+ * trike keeps their data until they delete it, and the Trike app uses this
+ * to offer DELETE /drivers/me/wellness (review M3, owner decision: delete in
+ * the app, not on reclass).
+ */
+export async function hasWellnessLeftover(driverId: string): Promise<boolean> {
+  const { rows: [row] } = await db.execute<{ hasData: boolean }>(sql`
+    select (
+      exists (
+        select 1 from ${wellnessConsentsTable}
+        where ${wellnessConsentsTable.driverId} = ${driverId} and ${wellnessConsentsTable.withdrawnAt} is null
+      )
+      or exists (
+        select 1 from ${wellnessDevicesTable}
+        where ${wellnessDevicesTable.driverId} = ${driverId} and ${wellnessDevicesTable.revokedAt} is null
+      )
+      or exists (
+        select 1 from ${wellnessPairingsTable}
+        where ${wellnessPairingsTable.driverId} = ${driverId} and ${wellnessPairingsTable.deviceId} is null
+          and ${wellnessPairingsTable.expiresAt} > now()
+      )
+      or exists (select 1 from ${wellnessSummariesTable} where ${wellnessSummariesTable.driverId} = ${driverId})
+    ) as "hasData"`);
+  return row?.hasData === true;
 }
 
 /**
@@ -477,10 +514,17 @@ export async function ingestSummary(token: string, body: WellnessSummaryInput, s
   if (!isPlausibleSummary(window, serverNow)) return { kind: "ignored", reason: "implausible" };
 
   const { rows } = await db.execute<{ id: number }>(sql`
-    insert into wellness_summaries (driver_id, device_id, window_start, window_end, avg_bpm, min_bpm, max_bpm, sample_count)
+    insert into wellness_summaries (driver_id, device_id, window_start, window_end, avg_bpm, min_bpm, max_bpm, sample_count, workday_hour)
     select d.driver_id, d.id, ${window.windowStart}::timestamptz, ${window.windowEnd}::timestamptz,
            ${window.avgBpm}::double precision, ${window.minBpm}::double precision, ${window.maxBpm}::double precision,
-           ${window.sampleCount}::integer
+           ${window.sampleCount}::integer,
+           -- The hour of the working day the window starts in (workdayHour):
+           -- 1..6, null when the start is unknown or after the window.
+           case
+             when p.workday_started_at is null or ${window.windowStart}::timestamptz < p.workday_started_at then null
+             else least(${WORKDAY_HOUR_MAX}::integer,
+                        floor(extract(epoch from (${window.windowStart}::timestamptz - p.workday_started_at)) / 3600)::integer + 1)
+           end::smallint
     from wellness_devices d
     join wellness_consents c on c.driver_id = d.driver_id
     join driver_profiles p on p.user_id = d.driver_id
@@ -491,17 +535,19 @@ export async function ingestSummary(token: string, body: WellnessSummaryInput, s
       and p.service_class = 'ejeep'
       and p.is_on_shift
       and p.shift_started_at is not null
-      and ${window.windowEnd}::timestamptz >= p.shift_started_at
+      -- The whole window lies inside the shift (isWindowInShift): collection
+      -- is promised only while online, so a window may not start before it.
+      and ${window.windowStart}::timestamptz >= p.shift_started_at
       and exists (select 1 from system_settings s where s.key = ${WELLNESS_SETTING_KEY} and s.value = 'true'::jsonb)
     for share of c
     on conflict (driver_id, window_start) do nothing
     returning id`);
   if (rows.length > 0) return { kind: "stored" };
-  return { kind: "ignored", reason: await whyNotStored(device.id, device.driverId, window.windowEnd) };
+  return { kind: "ignored", reason: await whyNotStored(device.id, device.driverId, window.windowStart) };
 }
 
 /** Explains a summary the insert skipped, in the order the driver can act on. */
-async function whyNotStored(deviceId: string, driverId: string, windowEnd: Date): Promise<IngestRejection> {
+async function whyNotStored(deviceId: string, driverId: string, windowStart: Date): Promise<IngestRejection> {
   if (!(await isWellnessEnabled())) return "disabled";
   const [consent] = await db.select().from(wellnessConsentsTable).where(eq(wellnessConsentsTable.driverId, driverId));
   const [device] = await db.select({ revokedAt: wellnessDevicesTable.revokedAt }).from(wellnessDevicesTable).where(eq(wellnessDevicesTable.id, deviceId));
@@ -515,7 +561,10 @@ async function whyNotStored(deviceId: string, driverId: string, windowEnd: Date)
     .from(driverProfilesTable)
     .where(eq(driverProfilesTable.userId, driverId));
   if (!profile || profile.serviceClass !== "ejeep") return "not_eligible";
-  if (!profile.isOnShift || !profile.shiftStartedAt || windowEnd < profile.shiftStartedAt) return "offline";
+  // A window that began before the shift is "offline" too: the watch already
+  // backs off while offline, and the 202 still advances its lastWindowEnd, so
+  // its next window starts inside the shift and is stored.
+  if (!profile.isOnShift || !isWindowInShift(windowStart, profile.shiftStartedAt)) return "offline";
   return "duplicate";
 }
 
@@ -564,7 +613,7 @@ export async function adminWellnessDrivers(): Promise<{ generatedAt: string; dri
     .where(
       and(
         sql`${wellnessSummariesTable.driverId} in (${ids})`,
-        sql`${wellnessSummariesTable.windowEnd} >= ${driverProfilesTable.shiftStartedAt}`,
+        sql`${wellnessSummariesTable.windowStart} >= ${driverProfilesTable.shiftStartedAt}`,
       ),
     )
     .orderBy(wellnessSummariesTable.windowStart);
@@ -712,8 +761,17 @@ const WELLNESS_RETENTION_JOB = "wellness-retention";
  * lock lets one run at a time, and the `sweeper_runs` row (Manila date, DB
  * time) makes it do the work once a day, not on a 24 h timer every deploy
  * restarts.
+ *
+ * Anonymous statistics (spec 2026-12-18-wellness-statistics-design): the
+ * pass first aggregates the finished days into the statistics tables, THEN
+ * purges, so a day is counted while its raw summaries still exist. If the
+ * statistics step fails, the purge still runs: the 30-day promise comes
+ * first, and the missed days are caught up on a later day while their raw
+ * data remains. `stats` is null when the step failed.
  */
-export async function runWellnessRetention(): Promise<{ summaries: number; pairings: number } | null> {
+export async function runWellnessRetention(): Promise<
+  { summaries: number; pairings: number; stats: WellnessStatsRun | null } | null
+> {
   const outcome = await runExclusive(WELLNESS_RETENTION_JOB, async () => {
     const clock = await db.execute<{ today: string }>(
       sql`select to_char((now() at time zone 'Asia/Manila')::date, 'YYYY-MM-DD') as today`,
@@ -721,12 +779,18 @@ export async function runWellnessRetention(): Promise<{ summaries: number; pairi
     const today = clock.rows[0]!.today;
     const [last] = await db.select().from(sweeperRunsTable).where(eq(sweeperRunsTable.name, WELLNESS_RETENTION_JOB));
     if (last && last.lastRunOn >= today) return null;
+    let stats: WellnessStatsRun | null = null;
+    try {
+      stats = await aggregateWellnessStats();
+    } catch (error) {
+      logger.error({ err: error }, "Wellness statistics failed; the retention purge goes ahead");
+    }
     const totals = await purgeWellnessData();
     await db
       .insert(sweeperRunsTable)
       .values({ name: WELLNESS_RETENTION_JOB, lastRunOn: today })
       .onConflictDoUpdate({ target: sweeperRunsTable.name, set: { lastRunOn: today, lastRunAt: sql`now()` } });
-    return totals;
+    return { ...totals, stats };
   });
   return outcome.ran ? outcome.value : null;
 }
@@ -735,7 +799,11 @@ export function startWellnessRetentionSweeper(): void {
   const run = () =>
     runWellnessRetention()
       .then((totals) => {
-        if (totals && (totals.summaries > 0 || totals.pairings > 0)) logger.info(totals, "Wellness retention removed old data");
+        // Counts only: the statistics step never logs anything about a driver.
+        if (totals?.stats && totals.stats.days > 0) logger.info(totals.stats, "Wellness statistics aggregated");
+        if (totals && (totals.summaries > 0 || totals.pairings > 0)) {
+          logger.info({ summaries: totals.summaries, pairings: totals.pairings }, "Wellness retention removed old data");
+        }
       })
       .catch((error) => logger.error({ err: error }, "Wellness retention failed"));
   void run();

@@ -272,6 +272,7 @@ import type {
   WellnessDriverList,
   WellnessError,
   WellnessIngestResult,
+  WellnessLeftover,
   WellnessLinkBody,
   WellnessPairing,
   WellnessPairingPoll,
@@ -6325,7 +6326,7 @@ export function useGetEnvironmentalImpactSummary<TData = Awaited<ReturnType<type
 
 
 
-export const getDownloadAdminReportUrl = (report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
+export const getDownloadAdminReportUrl = (report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability' | 'wellness-stats',
     params: DownloadAdminReportParams,) => {
   const normalizedParams = new URLSearchParams();
 
@@ -6344,8 +6345,9 @@ export const getDownloadAdminReportUrl = (report: 'trips' | 'drivers' | 'ejeep-r
 /**
  * Part 9 reports. `trips` (Trips and ridership), `drivers` (Driver and
  * vehicle performance), `ejeep-runs` (E-jeep runs and loops), `safety`
- * (Incidents, feedback and tracker alerts) and `sustainability`
- * (Sustainability, estimated). The file starts with a Summary sheet
+ * (Incidents, feedback and tracker alerts), `sustainability`
+ * (Sustainability, estimated) and `wellness-stats` (Wellness statistics,
+ * anonymous). The file starts with a Summary sheet
  * (period, "Generated <Manila time> by <admin>", notes and the KPIs),
  * then one sheet per detail table. Each detail sheet holds at most
  * 50,000 rows; the Summary always counts every row and says when a sheet
@@ -6367,9 +6369,19 @@ export const getDownloadAdminReportUrl = (report: 'trips' | 'drivers' | 'ejeep-r
  * their km in `sustainability`. It shows "Municipality: <name>" under the
  * title, and the filename names the town:
  * move-apayao-<report>_<town>_<from>_to_<to>.<format> (e.g. `santa-marcela`).
+ *
+ * `wellness-stats`: anonymous monthly heart-rate statistics across e-jeep
+ * drivers, for DOST reporting, by time of day and by hour of the working
+ * day. Only superadmins and admins with wellness access
+ * (`can_view_wellness`), province scope; anyone else gets 403
+ * `WELLNESS_ACCESS_REQUIRED` and nothing is audited. It shows only whole
+ * Manila months inside `from`..`to` that ended at least 3 days ago (the
+ * notes name the months left out; with none the file still downloads),
+ * and a group with no day of 3 or more drivers shows "Too few
+ * drivers". It holds no driver, device, day or time.
  * @summary Download a report for a period as a file (provincial or municipal admin)
  */
-export const downloadAdminReport = async (report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
+export const downloadAdminReport = async (report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability' | 'wellness-stats',
     params: DownloadAdminReportParams, options?: RequestInit): Promise<Blob> => {
 
   return customFetch<Blob>(getDownloadAdminReportUrl(report,params),
@@ -6385,7 +6397,7 @@ export const downloadAdminReport = async (report: 'trips' | 'drivers' | 'ejeep-r
 
 
 
-export const getDownloadAdminReportQueryKey = (report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
+export const getDownloadAdminReportQueryKey = (report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability' | 'wellness-stats',
     params?: DownloadAdminReportParams,) => {
     return [
     `/api/admin/reports/${report}`, ...(params ? [params] : [])
@@ -6393,7 +6405,7 @@ export const getDownloadAdminReportQueryKey = (report: 'trips' | 'drivers' | 'ej
     }
 
 
-export const getDownloadAdminReportQueryOptions = <TData = Awaited<ReturnType<typeof downloadAdminReport>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
+export const getDownloadAdminReportQueryOptions = <TData = Awaited<ReturnType<typeof downloadAdminReport>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability' | 'wellness-stats',
     params: DownloadAdminReportParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof downloadAdminReport>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
@@ -6421,7 +6433,7 @@ export type DownloadAdminReportQueryError = ErrorType<BadRequestResponse | Unaut
  */
 
 export function useDownloadAdminReport<TData = Awaited<ReturnType<typeof downloadAdminReport>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | void | NotFoundResponse>>(
- report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability',
+ report: 'trips' | 'drivers' | 'ejeep-runs' | 'safety' | 'sustainability' | 'wellness-stats',
     params: DownloadAdminReportParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof downloadAdminReport>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
@@ -8169,6 +8181,90 @@ export const useWithdrawWellness = <TError = ErrorType<UnauthorizedResponse | Er
       return useMutation(getWithdrawWellnessMutationOptions(options));
     }
 
+export const getGetMyWellnessLeftoverUrl = () => {
+
+
+
+
+  return `/api/drivers/me/wellness/leftover`
+}
+
+/**
+ * `hasData` is true while the driver has an active (not withdrawn)
+ * consent, a linked watch, a code waiting for the watch, or any stored
+ * summary. Yes/no only, no figures. Any service class, whether the
+ * switch is on or off, and from either driver app (`X-Move-App` is not
+ * checked): the Trike app uses it to offer "Delete my wellness data"
+ * (DELETE /drivers/me/wellness) to a driver moved from e-jeep to trike.
+ * `no-store`.
+ * @summary Whether I still have wellness data to delete (either driver app)
+ */
+export const getMyWellnessLeftover = async ( options?: RequestInit): Promise<WellnessLeftover> => {
+
+  return customFetch<WellnessLeftover>(getGetMyWellnessLeftoverUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyWellnessLeftoverQueryKey = () => {
+    return [
+    `/api/drivers/me/wellness/leftover`
+    ] as const;
+    }
+
+
+export const getGetMyWellnessLeftoverQueryOptions = <TData = Awaited<ReturnType<typeof getMyWellnessLeftover>>, TError = ErrorType<UnauthorizedResponse | ErrorResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyWellnessLeftover>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyWellnessLeftoverQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyWellnessLeftover>>> = ({ signal }) => getMyWellnessLeftover({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyWellnessLeftover>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMyWellnessLeftoverQueryResult = NonNullable<Awaited<ReturnType<typeof getMyWellnessLeftover>>>
+export type GetMyWellnessLeftoverQueryError = ErrorType<UnauthorizedResponse | ErrorResponse>
+
+
+/**
+ * @summary Whether I still have wellness data to delete (either driver app)
+ */
+
+export function useGetMyWellnessLeftover<TData = Awaited<ReturnType<typeof getMyWellnessLeftover>>, TError = ErrorType<UnauthorizedResponse | ErrorResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyWellnessLeftover>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMyWellnessLeftoverQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getGiveWellnessConsentUrl = () => {
 
 
@@ -8179,7 +8275,7 @@ export const getGiveWellnessConsentUrl = () => {
 
 /**
  * `consentVersion` must equal the current version (`MyWellness.consentVersion`,
- * today "2026-12-15"); otherwise 409 `WELLNESS_CONSENT_OUTDATED` with the
+ * today "2026-12-18"); otherwise 409 `WELLNESS_CONSENT_OUTDATED` with the
  * current version. 409 `WELLNESS_DISABLED` while the switch is off.
  * Idempotent; audited `wellness.consented` on a real change.
  * @summary Turn on wellness sharing (explicit, versioned consent)
@@ -8669,7 +8765,7 @@ export const setWellnessSetting = async (wellnessSettingBody: WellnessSettingBod
 
 
 
-export const getSetWellnessSettingMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse>,
+export const getSetWellnessSettingMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setWellnessSetting>>, TError,{data: BodyType<WellnessSettingBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof setWellnessSetting>>, TError,{data: BodyType<WellnessSettingBody>}, TContext> => {
 
@@ -8698,12 +8794,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type SetWellnessSettingMutationResult = NonNullable<Awaited<ReturnType<typeof setWellnessSetting>>>
     export type SetWellnessSettingMutationBody = BodyType<WellnessSettingBody>
-    export type SetWellnessSettingMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse>
+    export type SetWellnessSettingMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | void>
 
     /**
  * @summary Turn driver wellness monitoring on or off (superadmin)
  */
-export const useSetWellnessSetting = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse>,
+export const useSetWellnessSetting = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setWellnessSetting>>, TError,{data: BodyType<WellnessSettingBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof setWellnessSetting>>,
@@ -8723,7 +8819,7 @@ export const getSetUserWellnessAccessUrl = (id: string,) => {
 }
 
 /**
- * Superadmin only. Works on admin and superadmin accounts only (409 `WELLNESS_ACCESS_ADMINS_ONLY` otherwise). Superadmins can always view, whatever the flag. Audited `user.wellness_access_changed`.
+ * Superadmin only. Granting (`canViewWellness: true`) works on admin and superadmin accounts only (409 `WELLNESS_ACCESS_ADMINS_ONLY` otherwise). Removal (`false`) works on any account, so a grant left on a demoted account can be cleared. Superadmins can always view, whatever the flag. Audited `user.wellness_access_changed` when the value changes.
  * @summary Grant or remove wellness access for an admin account (superadmin)
  */
 export const setUserWellnessAccess = async (id: string,
@@ -8741,7 +8837,7 @@ export const setUserWellnessAccess = async (id: string,
 
 
 
-export const getSetUserWellnessAccessMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | NotFoundResponse | WellnessError>,
+export const getSetUserWellnessAccessMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | NotFoundResponse | WellnessError | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setUserWellnessAccess>>, TError,{id: string;data: BodyType<WellnessAccessBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof setUserWellnessAccess>>, TError,{id: string;data: BodyType<WellnessAccessBody>}, TContext> => {
 
@@ -8770,12 +8866,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type SetUserWellnessAccessMutationResult = NonNullable<Awaited<ReturnType<typeof setUserWellnessAccess>>>
     export type SetUserWellnessAccessMutationBody = BodyType<WellnessAccessBody>
-    export type SetUserWellnessAccessMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | NotFoundResponse | WellnessError>
+    export type SetUserWellnessAccessMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | NotFoundResponse | WellnessError | void>
 
     /**
  * @summary Grant or remove wellness access for an admin account (superadmin)
  */
-export const useSetUserWellnessAccess = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | NotFoundResponse | WellnessError>,
+export const useSetUserWellnessAccess = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | NotFoundResponse | WellnessError | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setUserWellnessAccess>>, TError,{id: string;data: BodyType<WellnessAccessBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof setUserWellnessAccess>>,

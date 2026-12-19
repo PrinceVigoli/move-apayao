@@ -16,7 +16,7 @@ Branch `feat/passenger-trikes-ejeep-km`. Generated 2026-12-17 from the SDD ledge
      - `CORS_ALLOWED_ORIGINS`, which must include the dashboard.
 4. **Dashboard, then the public website** (served at https://moveapayao.com, with `VITE_API_URL` pointing at the API).
 5. **New native builds** of the Trike Driver, E-Jeep Driver and passenger apps. They use new native modules: expo-speech, expo-sharing and the file system.
-6. **Garmin watch app.** It is uncompiled and needs a Connect IQ SDK build and a Forerunner 55 device test.
+6. **Garmin watch app.** It is uncompiled and needs a Connect IQ SDK build and a Forerunner 55 device test. Driver wellness stays switched off until the access checks and the end-to-end check in LOCAL_VALIDATION.md ("Driver wellness (Part 13): rollout notes and end-to-end check") pass.
 7. **Still to confirm:**
    - the Pudtol–Flora crossing;
    - the newer DOE grid factor (0.7582, versus the 0.8173 used);

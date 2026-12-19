@@ -1,11 +1,14 @@
 import {
   bigserial,
   check,
+  date,
   doublePrecision,
   index,
   integer,
   jsonb,
   pgTable,
+  primaryKey,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -144,6 +147,14 @@ export const wellnessSummariesTable = pgTable(
     minBpm: doublePrecision("min_bpm").notNull(),
     maxBpm: doublePrecision("max_bpm").notNull(),
     sampleCount: integer("sample_count").notNull(),
+    /**
+     * Wellness statistics: the hour of the driver's working day the window
+     * starts in, 1–6 (6 = "6th and later"), from
+     * `driver_profiles.workday_started_at` at ingest (`workdayHour` in the API
+     * server's lib/wellness.ts). Null when the start is unknown or after the
+     * window. Deleted with the row.
+     */
+    workdayHour: smallint("workday_hour"),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
@@ -158,11 +169,60 @@ export const wellnessSummariesTable = pgTable(
       sql`${table.windowEnd} > ${table.windowStart} and ${table.windowEnd} - ${table.windowStart} <= interval '10 minutes'`,
     ),
     sampleCountCheck: check("wellness_summaries_sample_count_check", sql`${table.sampleCount} > 0`),
+    workdayHourCheck: check("wellness_summaries_workday_hour_check", sql`${table.workdayHour} between 1 and 6`),
   }),
 );
+
+/**
+ * Anonymous wellness statistics for the project's DOST reporting (spec
+ * 2026-12-18-wellness-statistics-design): one row per Manila month and cell
+ * (a time-of-day band or an hour of the working day), holding only the sums
+ * of its kept day-cells. A day-cell is kept only if at least 3 drivers each
+ * contributed 30 minutes to it (the API server's lib/wellness-stats.ts).
+ *
+ * No identifier of any kind: no driver, device, name, hashed ID, reading or
+ * write timestamp, or per-day figure. Kept indefinitely: retention and consent
+ * withdrawal do not touch it. Written only by the nightly statistics step
+ * (lib/wellness-stats-db.ts), which runs before the retention purge.
+ */
+export const wellnessStatsMonthlyTable = pgTable(
+  "wellness_stats_monthly",
+  {
+    /** `YYYY-MM`, Manila. */
+    month: text("month").notNull(),
+    dimension: text("dimension").notNull(),
+    cell: text("cell").notNull(),
+    keptDays: integer("kept_days").notNull(),
+    windowCount: integer("window_count").notNull(),
+    coveredSeconds: integer("covered_seconds").notNull(),
+    sumAvg: doublePrecision("sum_avg").notNull(),
+    sumAvgSq: doublePrecision("sum_avg_sq").notNull(),
+    highCount: integer("high_count").notNull(),
+    /** Window counts by average bpm: STATS_HIST_BUCKETS buckets of 10 bpm from 30. */
+    histogram: integer("histogram").array().notNull(),
+    // No updated_at: the time of the last write would date the last kept day
+    // (about two days after it), so a single-day figure could be traced to
+    // the drivers on duty that day.
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.month, table.dimension, table.cell] }),
+    dimensionCheck: check("wellness_stats_monthly_dimension_check", sql`${table.dimension} in ('time_of_day','workday_hour')`),
+  }),
+);
+
+/**
+ * One row per Manila day the statistics step has processed, kept or not, so
+ * each day is aggregated exactly once: the row is inserted first, in the
+ * same transaction as that day's month-row updates.
+ */
+export const wellnessStatsDaysTable = pgTable("wellness_stats_days", {
+  manilaDate: date("manila_date", { mode: "string" }).primaryKey(),
+  processedAt: timestamp("processed_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 export type SystemSetting = typeof systemSettingsTable.$inferSelect;
 export type WellnessConsent = typeof wellnessConsentsTable.$inferSelect;
 export type WellnessDevice = typeof wellnessDevicesTable.$inferSelect;
 export type WellnessPairing = typeof wellnessPairingsTable.$inferSelect;
 export type WellnessSummary = typeof wellnessSummariesTable.$inferSelect;
+export type WellnessStatsMonthly = typeof wellnessStatsMonthlyTable.$inferSelect;

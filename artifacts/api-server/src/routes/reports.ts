@@ -5,7 +5,7 @@ import { requireAuth } from "../middlewares/auth";
 import { requireAdminScope, type AdminScope, type ScopedRequest } from "../lib/admin-scope";
 import type { ManilaRange } from "../lib/manila-time";
 import { reportDownloadLimiter } from "../lib/rate-limit";
-import { reportDefinition, type ReportDefinition } from "../lib/reports";
+import { canDownloadReport, reportDefinition, type ReportDefinition } from "../lib/reports";
 import type { ReportDocument } from "../lib/reports/common";
 import {
   REPORT_CONTENT_TYPES,
@@ -16,6 +16,7 @@ import {
 } from "../lib/reports/range";
 import { writeReportPdf } from "../lib/reports/render-pdf";
 import { writeReportXlsx, type RenderMeta } from "../lib/reports/render-xlsx";
+import { WELLNESS_ACCESS_REQUIRED } from "../lib/wellness";
 
 /**
  * GET /admin/reports/:report?from=YYYY-MM-DD&to=YYYY-MM-DD&format=xlsx|pdf
@@ -29,6 +30,10 @@ import { writeReportXlsx, type RenderMeta } from "../lib/reports/render-xlsx";
  * parameter can widen or change it. A municipal admin's report is filtered
  * in SQL to their town, says "Municipality: <name>" under the title, names
  * the town in the filename, and its audit row records the town.
+ *
+ * `wellness-stats` (anonymous wellness statistics) is only for superadmins
+ * and admins with wellness access, province scope: anyone else gets 403
+ * `WELLNESS_ACCESS_REQUIRED` before anything is loaded or audited.
  */
 const router: IRouter = Router();
 
@@ -119,6 +124,10 @@ export function reportHandler(deps: ReportDeps = appDeps) {
       return;
     }
     const { definition, format } = request;
+    if (!canDownloadReport(definition.key, scopedReq.user, scope)) {
+      res.status(403).json({ error: WELLNESS_ACCESS_REQUIRED });
+      return;
+    }
     const doc = await deps.load(definition, request.range, now, scope);
 
     await deps.audit(reportAuditValues(scopedReq.user.id, request, scope));

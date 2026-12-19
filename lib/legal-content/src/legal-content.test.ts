@@ -117,6 +117,20 @@ describe("required content", () => {
     assert.match(sectionText(privacy, "wellness"), /audit log/);
   });
 
+  // Spec 2026-12-18 (anonymous wellness statistics).
+  it("privacy's wellness section describes the anonymous statistics, without a new notice version", () => {
+    const wellness = sectionText(privacy, "wellness");
+    assert.doesNotMatch(wellness, /Wellness data is not included in routine reports/);
+    assert.match(wellness, /Individual wellness data is not included in routine reports/);
+    assert.match(wellness, /at least three drivers/);
+    assert.match(wellness, /anonymous monthly statistics/);
+    assert.match(wellness, /DOST reporting/);
+    assert.match(wellness, /no names or identifiers/);
+    assert.match(wellness, /kept after the summaries are deleted/);
+    // Drivers are asked again through the wellness consent; nobody re-accepts the whole notice.
+    assert.equal(PRIVACY_VERSION, "2026-12-15");
+  });
+
   // Final review C-I1 and C-I2.
   it("privacy describes driver SOS, the trike passenger photo and on-device chat", () => {
     const sos = sectionText(privacy, "driver-sos");

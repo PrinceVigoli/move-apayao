@@ -122,6 +122,9 @@ export const privacy: LegalDocument = {
         },
       ],
     },
+    // DRAFT 2026-12-18 (anonymous statistics, spec 2026-12-18): the project team and
+    // the DPO approve the wording. PRIVACY_VERSION is deliberately not bumped: the
+    // drivers concerned are asked again through the wellness consent.
     {
       id: "wellness",
       title: "Driver wellness (optional, e-jeep drivers)",
@@ -135,7 +138,7 @@ export const privacy: LegalDocument = {
           items: [
             "**What is collected:** while you are online and have agreed, the watch sends a summary about every 5 minutes: the average, lowest and highest heart rate and the number of readings in that window, with the time. We also use your shift time (when you went online and your last break). The watch app sends only these summaries.",
             "**Why:** so operations staff can see driver fatigue and shift length patterns and support safe operation. The data is for monitoring only. It does not trigger automatic alerts, warnings to you, or automatic action on your account.",
-            "**Who sees it:** you, in the app, and only those MOVE Apayao administrators who have been given wellness access, and superadmins. Each time an administrator views wellness data, the access is recorded in the audit log. Wellness data is not included in routine reports.",
+            "**Who sees it:** you, in the app, and only those MOVE Apayao administrators who have been given wellness access, and superadmins. Each time an administrator views wellness data, the access is recorded in the audit log. Individual wellness data is not included in routine reports. Before deletion, summaries from at least three drivers are combined into anonymous monthly statistics for the project’s DOST reporting; these contain no names or identifiers and are kept after the summaries are deleted.",
             "**How long:** summaries are deleted after 30 days.",
             "**Your choice:** you can turn sharing off at any time in the app. Turning it off deletes your wellness data and disconnects your watch.",
           ],

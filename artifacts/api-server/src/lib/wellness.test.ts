@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import {
   BPM_MAX,
@@ -23,14 +23,17 @@ import {
   isPlausibleSummary,
   isPollSecretFormat,
   isWellnessDeviceTokenFormat,
+  isWindowInShift,
   newPairingCode,
   newPollSecret,
   newWellnessDeviceToken,
   normalisePairingCode,
   readWellnessDeviceAuthorization,
   wellnessIngestRateKey,
+  workdayHour,
   type SummaryWindow,
 } from "./wellness";
+import { WELLNESS_STATS_CONSENT_VERSION } from "./wellness-stats";
 
 const NOW = new Date("2026-12-16T02:00:00.000Z");
 const min = (n: number) => n * 60_000;
@@ -39,7 +42,7 @@ const ago = (ms: number) => new Date(NOW.getTime() - ms);
 // ---- constants (Part 13, verbatim) -------------------------------------------
 
 test("Part 13 constants", () => {
-  assert.equal(WELLNESS_CONSENT_VERSION, "2026-12-15");
+  assert.equal(WELLNESS_CONSENT_VERSION, "2026-12-18");
   assert.equal(WELLNESS_SETTING_KEY, "wellness_monitoring_enabled");
   assert.equal(WELLNESS_RETENTION_DAYS, 30);
   assert.equal(BPM_MIN, 30);
@@ -48,6 +51,11 @@ test("Part 13 constants", () => {
   assert.equal(PAIRING_TTL_MS, min(10));
   assert.equal(BREAK_GAP_MS, min(15));
   assert.equal(PAIRING_CODE_LENGTH, 6);
+});
+
+test("consent under the current note counts toward the anonymous statistics", () => {
+  // The note now tells drivers about the statistics, so agreeing to it must count.
+  assert.ok(WELLNESS_CONSENT_VERSION >= WELLNESS_STATS_CONSENT_VERSION);
 });
 
 // ---- isPlausibleSummary ------------------------------------------------------
@@ -134,6 +142,29 @@ test("WellnessSummaryBody: the watch's JSON shape, with an optional sentAt", () 
   assert.equal(WellnessSummaryBody.safeParse({ ...body, sampleCount: 2.5 }).success, false);
   assert.equal(WellnessSummaryBody.safeParse({ ...body, windowStart: "yesterday" }).success, false);
   assert.equal(WellnessSummaryBody.safeParse({ ...body, extra: 1 }).success, false, "strict: no extra fields");
+});
+
+test("isWindowInShift: the whole window lies inside the shift; one starting before it is out (gap 1)", () => {
+  const shiftStart = ago(min(2));
+  assert.equal(isWindowInShift(ago(min(3)), shiftStart), false, "straddles the shift start");
+  assert.equal(isWindowInShift(new Date(shiftStart.getTime() - 1), shiftStart), false, "1 ms before");
+  assert.equal(isWindowInShift(shiftStart, shiftStart), true, "exactly at the shift start");
+  assert.equal(isWindowInShift(ago(min(1)), shiftStart), true);
+  assert.equal(isWindowInShift(ago(min(1)), null), false, "no shift");
+});
+
+test("workdayHour: hours into the working day, 1 to 6 (6 = 6th and later), null when unknown", () => {
+  const start = new Date("2026-12-16T22:00:00.000Z"); // 06:00 Manila
+  const after = (ms: number) => new Date(start.getTime() + ms);
+  assert.equal(workdayHour(start, null), null, "no working-day start");
+  assert.equal(workdayHour(start, start), 1, "at the start");
+  assert.equal(workdayHour(after(min(60) - 1_000), start), 1, "59 min 59 s");
+  assert.equal(workdayHour(after(min(60)), start), 2, "exactly 60 min");
+  assert.equal(workdayHour(after(min(130)), start), 3, "2 h 10 min");
+  assert.equal(workdayHour(after(min(5 * 60)), start), 6, "5 h");
+  assert.equal(workdayHour(after(min(9 * 60)), start), 6, "9 h");
+  assert.equal(workdayHour(after(min(20 * 60)), start), 6, "20 h");
+  assert.equal(workdayHour(new Date(start.getTime() - 1), start), null, "before the start");
 });
 
 // ---- drivingTimes ------------------------------------------------------------
@@ -318,6 +349,63 @@ test("shift_started_at: set once by startDriverShift, cleared by endDriverShift 
   }
 });
 
+test("workday_started_at: only startDriverShift writes it, on a new Manila day; ingest stores the working-day hour", () => {
+  const src = read("./driver-availability.ts");
+  const start = src.slice(src.indexOf("export async function startDriverShift"), src.indexOf("export interface EndShiftResult"));
+  assert.match(start, /workdayStartedAt: sql`case/);
+  assert.match(start, /\$\{MANILA_TODAY_SQL\}/);
+  const end = src.slice(src.indexOf("export async function endDriverShift"), src.indexOf("export async function afterDriverShiftEnded"));
+  assert.doesNotMatch(end, /workdayStartedAt/, "going offline keeps the working-day start");
+  for (const file of ["../routes/drivers.ts", "../routes/auth.ts", "../routes/account-deletion.ts", "./wellness-db.ts"]) {
+    assert.doesNotMatch(read(file), /workdayStartedAt:/, file);
+  }
+  const db = read("./wellness-db.ts");
+  const ingest = db.slice(db.indexOf("export async function ingestSummary"), db.indexOf("// ---- admin reads"));
+  assert.match(ingest, /insert into wellness_summaries \([^)]*workday_hour\)/);
+  assert.match(ingest, /p\.workday_started_at/);
+});
+
+test("scripts that end a shift clear shift_started_at too, as endDriverShift does (gap 17)", () => {
+  const script = read("../../../../scripts/src/set-user-password.ts");
+  assert.match(script, /\.set\(\{ isOnShift: false, isAvailable: false, shiftStartedAt: null, updatedAt: now \}\)/);
+  // Any script that writes isOnShift on existing driver_profiles rows sets shiftStartedAt too.
+  const dir = new URL("../../../../scripts/src/", import.meta.url);
+  for (const name of readdirSync(dir).filter((n) => n.endsWith(".ts"))) {
+    const src = readFileSync(new URL(name, dir), "utf8");
+    if (/\.update\(driverProfilesTable\)/.test(src) && /isOnShift:/.test(src)) {
+      assert.match(src, /shiftStartedAt:/, name);
+    }
+  }
+});
+
+test("summaries count from the window start: ingest, the offline reason and the admin shift list (gap 1)", () => {
+  const db = read("./wellness-db.ts");
+  const ingest = db.slice(db.indexOf("export async function ingestSummary"), db.indexOf("// ---- admin reads"));
+  assert.match(ingest, /\$\{window\.windowStart\}::timestamptz >= p\.shift_started_at/);
+  assert.doesNotMatch(ingest, /windowEnd\}::timestamptz >= p\.shift_started_at/);
+  assert.match(ingest, /whyNotStored\(device\.id, device\.driverId, window\.windowStart\)/);
+  assert.match(ingest, /!isWindowInShift\(windowStart, profile\.shiftStartedAt\)\) return "offline"/);
+  const list = db.slice(db.indexOf("export async function adminWellnessDrivers"), db.indexOf("export interface AdminWellnessHistory"));
+  assert.match(list, /\$\{wellnessSummariesTable\.windowStart\} >= \$\{driverProfilesTable\.shiftStartedAt\}/);
+});
+
+test("wellness access: granting is admins-only, removal works on any account (gap 23)", () => {
+  const db = read("./wellness-db.ts");
+  const fn = db.slice(db.indexOf("export async function setWellnessAccess"), db.indexOf("// ---- shapes"));
+  assert.match(fn, /if \(canView && target\.role !== "admin" && target\.role !== "superadmin"\) return \{ kind: "not_admin"/);
+});
+
+test("set-staff-role clears a wellness grant, audited, whenever the new role is not admin (gap 23)", () => {
+  const src = read("../../../../scripts/src/set-staff-role.ts");
+  // Superadmin included: otherwise admin -> superadmin -> admin revives the old grant with no new decision.
+  assert.match(src, /const clearWellness = role !== "admin" && existing\.canViewWellness;/);
+  assert.match(src, /\.where\(eq\(usersTable\.email, email\)\)\.for\("update"\)/, "the row is locked before it is read");
+  assert.match(src, /\.\.\.\(clearWellness \? \{ canViewWellness: false \} : \{\}\)/);
+  const audit = src.slice(src.indexOf("if (clearWellness) {"), src.indexOf("await trx.delete(refreshTokensTable)"));
+  assert.match(audit, /action: "user\.wellness_access_changed"/);
+  assert.match(audit, /canViewWellness: false,\s*previous: true,\s*reason: "role_changed"/);
+});
+
 test("driver wellness routes are e-jeep app routes; admin reads need wellness access", () => {
   const src = read("../routes/wellness.ts");
   for (const path of ["/drivers/me/wellness", "/drivers/me/wellness/consent", "/drivers/me/wellness/link"]) {
@@ -326,6 +414,8 @@ test("driver wellness routes are e-jeep app routes; admin reads need wellness ac
   }
   // M3: withdrawal works from any driver app (no requireDriverApp on DELETE).
   assert.match(src, /router\.delete\(\s*"\/drivers\/me\/wellness",\s*requireAuth,\s*requireRole\("driver"\),\s*async/);
+  // ...and so does the yes/no leftover check the Trike app uses to offer it.
+  assert.match(src, /router\.get\(\s*"\/drivers\/me\/wellness\/leftover",\s*requireAuth,\s*requireRole\("driver"\),\s*async/);
   // M1: account deletion locks the consent row right after the driver lock and
   // before the users row, the order ingest uses (consent FOR SHARE, then the
   // 0023 guard's users FOR SHARE), so the two can't deadlock.
@@ -338,8 +428,9 @@ test("driver wellness routes are e-jeep app routes; admin reads need wellness ac
     const re = new RegExp(`"${path.replace(/\//g, "\\/")}",\\s*requireAuth,\\s*requireRole\\("admin"\\),\\s*requireWellnessAccess`);
     assert.match(src, re, path);
   }
-  assert.match(src, /router\.put\(\s*"\/admin\/settings\/wellness",\s*requireAuth,\s*requireRole\("superadmin"\)/);
-  assert.match(src, /router\.patch\(\s*"\/admin\/users\/:id\/wellness-access",\s*requireAuth,\s*requireRole\("superadmin"\)/);
+  // Gap 2: the superadmin writes are rate-limited, after the role check (as POST /auth/admins).
+  assert.match(src, /router\.put\(\s*"\/admin\/settings\/wellness",\s*requireAuth,\s*requireRole\("superadmin"\),\s*sensitiveActionLimiter,/);
+  assert.match(src, /router\.patch\(\s*"\/admin\/users\/:id\/wellness-access",\s*requireAuth,\s*requireRole\("superadmin"\),\s*sensitiveActionLimiter,/);
 });
 
 test("the wellness retention runs under the sweeper lock with a last-run row (A18) and is started at boot", () => {
