@@ -95,6 +95,13 @@ export const links = {
 /* Hero                                                                */
 /* ------------------------------------------------------------------ */
 
+/**
+ * The passenger app is still in closed testing. While this is false the site
+ * describes the passenger app but offers no download for it. Set it to true
+ * when the passenger app opens to the public.
+ */
+export const passengerAppPublic = false;
+
 export const hero = {
   eyebrow: "Pudtol–Luna · Apayao",
   title: "Ride the e-jeep loop or book a trike.",
@@ -102,6 +109,10 @@ export const hero = {
   primaryCta: "Get the passenger app",
   secondaryCta: "All apps",
   note: "Free Android pilot downloads. No passenger account fees.",
+  /* Used while the passenger app is not public (passengerAppPublic). */
+  comingSoonPrimaryCta: "See the two services",
+  comingSoonSecondaryCta: "Driver apps",
+  comingSoonNote: "The passenger app is in testing. It will be available here when it opens to the public.",
 };
 
 /* ------------------------------------------------------------------ */
@@ -240,7 +251,9 @@ export const drivers = {
 export const downloadsIntro = {
   eyebrow: "Download",
   title: "Get the Android apps.",
-  body: "The pilot apps are for Android and are downloaded from this site as APK files. Passengers need one app; drivers install the app for their service.",
+  body: passengerAppPublic
+    ? "The pilot apps are for Android and are downloaded from this site as APK files. Passengers need one app; drivers install the app for their service."
+    : "The driver apps are for Android and are downloaded from this site as APK files; drivers install the app for their service. The passenger app is still in testing and will be added here when it opens to the public.",
 };
 
 export const apps: {
@@ -248,7 +261,10 @@ export const apps: {
   name: string;
   audience: string;
   body: string;
-  packageId: string;
+  /** The app's own launcher icon, served from public/app-icons. */
+  iconSrc: string;
+  /** Shown without a download while the app is not public yet. */
+  comingSoon?: boolean;
   version: string;
   size: string;
   link: AppLink;
@@ -259,7 +275,8 @@ export const apps: {
     name: "MOVE Apayao",
     audience: "Passengers",
     body: "Reserve e-jeep places and book trike rides.",
-    packageId: "com.moveapayao.mobile",
+    iconSrc: "/app-icons/passenger.png",
+    comingSoon: !passengerAppPublic,
     version: "1.0.1",
     size: "About 93 MB",
     link: appLinks.passengerAndroid,
@@ -270,7 +287,7 @@ export const apps: {
     name: "MOVE E-Jeep Driver",
     audience: "Assigned pilot e-jeep operator",
     body: "Run the scheduled loop, boarding and walk-ins.",
-    packageId: "com.moveapayao.driver",
+    iconSrc: "/app-icons/driver.png",
     version: "1.0.1",
     size: "About 94 MB",
     link: appLinks.driverAndroid,
@@ -281,7 +298,7 @@ export const apps: {
     name: "MOVE Trike Driver",
     audience: "Registered trike drivers",
     body: "Receive and complete c-trike and e-trike trips.",
-    packageId: "com.moveapayao.trike",
+    iconSrc: "/app-icons/driver.png",
     version: "1.0.1",
     size: "About 121 MB",
     link: appLinks.trikeDriverAndroid,
