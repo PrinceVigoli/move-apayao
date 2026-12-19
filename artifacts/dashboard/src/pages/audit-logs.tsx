@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { getAccessToken } from "@/lib/session"
-import { formatPHP, formatDate } from "@/lib/utils"
+import { formatPHP } from "@/lib/utils"
+import { humanizeStatus, type StatusTone } from "@/lib/status-display"
 import {
   Table,
   TableBody,
@@ -10,12 +11,18 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Input } from "@/components/ui/input"
+import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Activity, Search, ShieldCheck, UserCog } from "lucide-react"
+import { PageHeader } from "@/components/page-header"
+import { SectionCard } from "@/components/section-card"
+import { StatCard, StatGrid } from "@/components/stat-card"
+import { SearchInput } from "@/components/search-input"
+import { ToneBadge } from "@/components/status-badge"
+import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { Activity, ScrollText, SearchX, UserCog } from "lucide-react"
+
+const PAGE_SIZE = 50
+const COLUMNS = 6
 
 interface AuditLog {
   id: number
@@ -56,13 +63,19 @@ function actionLabel(action: string) {
   }
 }
 
-function actionVariant(action: string): "secondary" | "success" | "destructive" | "outline" {
+/** What staff read: the known label, else the raw key made readable ("wellness.access.granted" -> "Wellness access granted"). */
+function displayActionLabel(action: string) {
+  const known = actionLabel(action)
+  return known === action ? humanizeStatus(action) : known
+}
+
+function actionTone(action: string): StatusTone {
   if (action === "driver.application.approved") return "success"
   if (action === "driver.application.rejected" || action === "driver.access.revoked") {
-    return "destructive"
+    return "danger"
   }
-  if (action.startsWith("driver.")) return "outline"
-  return "secondary"
+  if (action.startsWith("wallet.") || action.startsWith("payment.")) return "info"
+  return "neutral"
 }
 
 function metadataValue(metadata: Record<string, unknown> | null, key: string) {
@@ -70,10 +83,29 @@ function metadataValue(metadata: Record<string, unknown> | null, key: string) {
   return typeof value === "string" && value.trim() ? value : null
 }
 
+const manilaDateTime = new Intl.DateTimeFormat("en-PH", {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "numeric",
+  timeZone: "Asia/Manila",
+})
+
+function formatWhen(value: string) {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : manilaDateTime.format(date)
+}
+
+const CATEGORY_LABEL: Record<string, string> = {
+  all: "All activity",
+  driver: "Driver security",
+  financial: "Financial",
+}
+
 export default function AuditLogs() {
   const [category, setCategory] = useState("all")
   const [search, setSearch] = useState("")
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ["audit-logs"],
     queryFn: fetchAuditLogs,
   })
@@ -91,6 +123,7 @@ export default function AuditLogs() {
       const matchesSearch =
         !q ||
         actionLabel(log.action).toLowerCase().includes(q) ||
+        displayActionLabel(log.action).toLowerCase().includes(q) ||
         (log.actorEmail ?? "").toLowerCase().includes(q) ||
         (log.targetEmail ?? "").toLowerCase().includes(q) ||
         (log.targetName ?? "").toLowerCase().includes(q) ||
@@ -100,128 +133,171 @@ export default function AuditLogs() {
   }, [category, logs, search])
 
   const driverSecurityCount = logs.filter((log) => log.action.startsWith("driver.")).length
+  const filtersActive = category !== "all" || search.trim() !== ""
+
+  const clearFilters = () => {
+    setCategory("all")
+    setSearch("")
+  }
+
+  const footer =
+    isLoading || error
+      ? null
+      : filtersActive
+        ? `${filteredLogs.length} of the latest ${logs.length} entries match. Search and filters look only at the entries loaded here.`
+        : logs.length >= PAGE_SIZE
+          ? `Showing the latest ${PAGE_SIZE} entries. Older activity is not listed here.`
+          : `Showing ${logs.length} ${logs.length === 1 ? "entry" : "entries"}.`
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="flex items-center gap-2 text-3xl font-bold tracking-tight">
-          <ShieldCheck className="h-7 w-7 text-primary" />
-          Audit Logs
-        </h1>
-        <p className="mt-1 text-muted-foreground">
-          Security-sensitive and financial administrator activity, newest first.
-        </p>
-      </div>
+      <PageHeader
+        title="Audit logs"
+        icon={ScrollText}
+        description="Security-sensitive and financial administrator activity, newest first."
+        meta={[`Latest ${PAGE_SIZE} entries`, "Times are Manila time"]}
+      />
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Card>
-          <CardContent className="flex items-center justify-between p-4">
-            <div>
-              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Recorded activity</p>
-              <p className="mt-1 text-2xl font-bold">{logs.length}</p>
-            </div>
-            <Activity className="h-7 w-7 text-primary" />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="flex items-center justify-between p-4">
-            <div>
-              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Driver security actions</p>
-              <p className="mt-1 text-2xl font-bold">{driverSecurityCount}</p>
-            </div>
-            <UserCog className="h-7 w-7 text-amber-600" />
-          </CardContent>
-        </Card>
-      </div>
+      <StatGrid columns={2}>
+        <StatCard
+          label="Recorded activity"
+          icon={Activity}
+          loading={isLoading}
+          value={error ? "—" : logs.length}
+          hint={`Entries loaded (latest ${PAGE_SIZE}) · show all`}
+          onClick={() => setCategory("all")}
+          active={category === "all"}
+        />
+        <StatCard
+          label="Driver security actions"
+          icon={UserCog}
+          loading={isLoading}
+          value={error ? "—" : driverSecurityCount}
+          hint="Approvals, rejections and revoked access · filter"
+          onClick={() => setCategory("driver")}
+          active={category === "driver"}
+        />
+      </StatGrid>
 
-      <Card>
-        <CardHeader className="gap-4 border-b">
-          <div>
-            <CardTitle>Security monitoring</CardTitle>
-            <CardDescription>Who performed each privileged action, who it affected, and why.</CardDescription>
-          </div>
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search administrator, driver, or reason..."
-                className="pl-9"
-              />
-            </div>
+      <SectionCard
+        title="Security monitoring"
+        description="Who performed each privileged action, who it affected, and why."
+        flush
+        footer={footer}
+        actions={
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+            <SearchInput
+              label="Search administrator, driver or reason"
+              placeholder="Administrator, driver or reason…"
+              value={search}
+              onValueChange={setSearch}
+              className="sm:w-64"
+            />
             <Select value={category} onValueChange={setCategory}>
-              <SelectTrigger className="w-full sm:w-48"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-full sm:w-44" aria-label="Activity type">
+                <SelectValue />
+              </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All activity</SelectItem>
-                <SelectItem value="driver">Driver security</SelectItem>
-                <SelectItem value="financial">Financial</SelectItem>
+                <SelectItem value="all">{CATEGORY_LABEL.all}</SelectItem>
+                <SelectItem value="driver">{CATEGORY_LABEL.driver}</SelectItem>
+                <SelectItem value="financial">{CATEGORY_LABEL.financial}</SelectItem>
               </SelectContent>
             </Select>
           </div>
-        </CardHeader>
-        <CardContent className="p-0">
-          {error && <p className="p-6 text-sm text-destructive">Failed to load audit logs.</p>}
-
-          {isLoading && (
-            <div className="space-y-2 p-6">
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-            </div>
-          )}
-
-          {!isLoading && !error && (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Action</TableHead>
-                    <TableHead>Administrator</TableHead>
-                    <TableHead>Target user</TableHead>
-                    <TableHead>Details</TableHead>
-                    <TableHead>Amount</TableHead>
-                    <TableHead>When</TableHead>
+        }
+      >
+        <Table containerClassName="max-h-[70vh]">
+          <TableHeader className="sticky top-0 z-10 bg-surface-sunken">
+            <TableRow>
+              <TableHead>Action</TableHead>
+              <TableHead>Administrator</TableHead>
+              <TableHead>Target user</TableHead>
+              <TableHead>Details</TableHead>
+              <TableHead className="text-right">Amount</TableHead>
+              <TableHead className="whitespace-nowrap">When</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading ? (
+              <TableSkeletonRows columns={COLUMNS} label="Loading audit logs" />
+            ) : error ? (
+              <TableStateRow colSpan={COLUMNS}>
+                <ErrorState
+                  className="m-4"
+                  title="Audit logs could not be loaded"
+                  message="Nothing below is a real empty log: the entries did not load."
+                  details={error instanceof Error ? error.message : undefined}
+                  onRetry={() => refetch()}
+                  retrying={isFetching}
+                />
+              </TableStateRow>
+            ) : filteredLogs.length === 0 ? (
+              <TableStateRow colSpan={COLUMNS}>
+                {logs.length === 0 ? (
+                  <EmptyState
+                    compact
+                    icon={ScrollText}
+                    title="No audit logs yet"
+                    description="Privileged actions such as driver approvals appear here as they happen."
+                  />
+                ) : (
+                  <EmptyState
+                    compact
+                    icon={SearchX}
+                    title="No activity matches these filters"
+                    description={`Filter: ${CATEGORY_LABEL[category] ?? category}${search.trim() ? `, search "${search.trim()}"` : ""}.`}
+                    action={
+                      <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
+                        Clear filters
+                      </Button>
+                    }
+                  />
+                )}
+              </TableStateRow>
+            ) : (
+              filteredLogs.map((log) => {
+                const reason = metadataValue(log.metadata, "reason")
+                const previousStatus = metadataValue(log.metadata, "previousStatus")
+                const newStatus = metadataValue(log.metadata, "newStatus")
+                const label = displayActionLabel(log.action)
+                return (
+                  <TableRow key={log.id}>
+                    <TableCell className="align-top">
+                      <ToneBadge tone={actionTone(log.action)} title={log.action}>
+                        {label}
+                      </ToneBadge>
+                    </TableCell>
+                    <TableCell className="align-top text-sm">
+                      {log.actorEmail ?? <span className="font-mono text-xs">{log.actorId.slice(0, 8)}</span>}
+                    </TableCell>
+                    <TableCell className="align-top text-sm">
+                      <p>
+                        {log.targetName ?? log.targetEmail ?? (log.targetUserId ? (
+                          <span className="font-mono text-xs">{`${log.targetUserId.slice(0, 8)}...`}</span>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        ))}
+                      </p>
+                      {log.targetName && log.targetEmail && <p className="text-xs text-muted-foreground">{log.targetEmail}</p>}
+                    </TableCell>
+                    <TableCell className="max-w-xs align-top text-sm text-muted-foreground">
+                      <p className="whitespace-normal">
+                        {reason ?? (previousStatus && newStatus ? `${previousStatus} to ${newStatus}` : "-")}
+                      </p>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-right align-top font-medium tabular-nums">
+                      {log.amount != null ? formatPHP(log.amount) : <span className="text-muted-foreground">-</span>}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap align-top text-sm tabular-nums text-muted-foreground">
+                      <time dateTime={log.createdAt}>{formatWhen(log.createdAt)}</time>
+                    </TableCell>
                   </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredLogs.length === 0 && (
-                    <TableRow>
-                      <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
-                        {logs.length === 0 ? "No audit logs yet." : "No activity matches these filters."}
-                      </TableCell>
-                    </TableRow>
-                  )}
-                  {filteredLogs.map((log) => {
-                    const reason = metadataValue(log.metadata, "reason")
-                    const previousStatus = metadataValue(log.metadata, "previousStatus")
-                    const newStatus = metadataValue(log.metadata, "newStatus")
-                    return (
-                      <TableRow key={log.id}>
-                        <TableCell>
-                          <Badge variant={actionVariant(log.action)}>{actionLabel(log.action)}</Badge>
-                        </TableCell>
-                        <TableCell className="text-sm">{log.actorEmail ?? log.actorId.slice(0, 8)}</TableCell>
-                        <TableCell className="text-sm">
-                          <p>{log.targetName ?? log.targetEmail ?? (log.targetUserId ? `${log.targetUserId.slice(0, 8)}...` : "-")}</p>
-                          {log.targetName && log.targetEmail && <p className="text-xs text-muted-foreground">{log.targetEmail}</p>}
-                        </TableCell>
-                        <TableCell className="max-w-xs text-sm text-muted-foreground">
-                          <p className="whitespace-normal">
-                            {reason ?? (previousStatus && newStatus ? `${previousStatus} to ${newStatus}` : "-")}
-                          </p>
-                        </TableCell>
-                        <TableCell className="font-medium">{log.amount != null ? formatPHP(log.amount) : "-"}</TableCell>
-                        <TableCell className="text-sm text-muted-foreground">{formatDate(log.createdAt)}</TableCell>
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                )
+              })
+            )}
+          </TableBody>
+        </Table>
+      </SectionCard>
     </div>
   )
 }

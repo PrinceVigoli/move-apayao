@@ -12,7 +12,7 @@ import {
 import { useToast } from "@/hooks/use-toast"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { formatDate } from "@/lib/utils"
 import { CancellationsDialog } from "@/components/cancellation-card"
 import { WellnessAccessToggle } from "@/components/wellness-access-toggle"
@@ -25,13 +25,50 @@ import {
   TableHeader, 
   TableRow 
 } from "@/components/ui/table"
-import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Card, CardContent, CardHeader } from "@/components/ui/card"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Search, UserCircle, ShieldAlert } from "lucide-react"
+import { Check, Copy, ShieldAlert, UserCircle, UserPlus, Users as UsersIcon } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { PageHeader } from "@/components/page-header"
+import { SectionCard } from "@/components/section-card"
+import { SearchInput } from "@/components/search-input"
+import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { useReturnFocus } from "@/hooks/use-return-focus"
+import { StatusBadge, ToneBadge } from "@/components/status-badge"
+
+const USER_LIMIT = 100
+
+/** A shortened user id with a copy button; the full id stays in the title and the clipboard. */
+function CopyableId({ id, name }: { id: string; name: string }) {
+  const [copied, setCopied] = useState(false)
+  const canCopy = typeof navigator !== "undefined" && Boolean(navigator.clipboard)
+  return (
+    <span className="inline-flex items-center justify-end gap-1">
+      <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground" title={id}>
+        {id.substring(0, 8)}…
+      </span>
+      {canCopy && (
+        <button
+          type="button"
+          onClick={() => {
+            void navigator.clipboard.writeText(id).then(
+              () => {
+                setCopied(true)
+                window.setTimeout(() => setCopied(false), 1500)
+              },
+              () => undefined,
+            )
+          }}
+          aria-label={copied ? `User ID of ${name} copied` : `Copy user ID of ${name}`}
+          title="Copy full user ID"
+          className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {copied ? <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+        </button>
+      )}
+    </span>
+  )
+}
 
 export default function Users() {
   const { user: currentUser } = useAuth()
@@ -51,10 +88,12 @@ export default function Users() {
   const [search, setSearch] = useState("")
   const [cancelView, setCancelView] = useState<{ id: string; name: string } | null>(null)
 
-  const { data, isLoading, isError, refetch } = useListUsers(
-    { limit: 100, offset: 0 },
+  const { data, isLoading, isError, isFetching, refetch } = useListUsers(
+    { limit: USER_LIMIT, offset: 0 },
     { query: { queryKey: ["list-users", 100, 0] } }
   )
+
+  const addReturnFocus = useReturnFocus()
 
   function changeAddOpen(open: boolean) {
     if (saving) return
@@ -125,31 +164,44 @@ export default function Users() {
     return matchRole && matchSearch
   })
 
-  const getRoleBadge = (role: string) => {
-    switch (role) {
-      case "superadmin": return <Badge className="bg-sidebar text-sidebar-foreground border-transparent">Superadmin</Badge>
-      case "developer": return <Badge variant="outline">Developer</Badge>
-      case "admin": return <Badge className="bg-sidebar text-sidebar-foreground border-transparent">Admin</Badge>
-      case "municipal_admin": return <Badge variant="outline">Municipal admin</Badge>
-      case "driver": return <Badge className="bg-primary text-primary-foreground border-transparent">Driver</Badge>
-      case "passenger": return <Badge variant="secondary">Passenger</Badge>
-      default: return <Badge variant="outline">{role}</Badge>
-    }
+  const filtersActive = roleFilter !== "all" || search.trim() !== ""
+  const clearFilters = () => {
+    setRoleFilter("all")
+    setSearch("")
   }
+  const footer = isLoading || isError
+    ? null
+    : filtersActive
+      ? `${filtered.length} of the first ${users.length} users match. Search and role filter look only at the users loaded here.`
+      : users.length >= USER_LIMIT
+        ? `Showing the first ${USER_LIMIT} users. Other accounts are not listed here.`
+        : `Showing ${users.length} ${users.length === 1 ? "user" : "users"}.`
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Users</h1>
-          <p className="text-muted-foreground mt-1">
-            Directory of all registered accounts in the system.
-          </p>
-        </div>
+      <PageHeader
+        title="Users"
+        icon={UsersIcon}
+        description="Directory of all registered accounts in the system."
+        meta={[`First ${USER_LIMIT} accounts`]}
+        actions={
+          canCreateAdmins(currentUser?.role) ? (
+            <Button
+              className="gap-2"
+              onClick={(event) => {
+                addReturnFocus.remember(event.currentTarget)
+                changeAddOpen(true)
+              }}
+            >
+              <UserPlus className="h-4 w-4" aria-hidden="true" />
+              Add admin
+            </Button>
+          ) : undefined
+        }
+      />
         {canCreateAdmins(currentUser?.role) && (
           <Dialog open={addOpen} onOpenChange={changeAddOpen}>
-            <DialogTrigger asChild><Button>Add admin</Button></DialogTrigger>
-            <DialogContent>
+            <DialogContent onCloseAutoFocus={addReturnFocus.onCloseAutoFocus}>
               <DialogHeader>
                 <DialogTitle>Add admin</DialogTitle>
                 <DialogDescription>
@@ -159,8 +211,33 @@ export default function Users() {
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={createAdmin} className="space-y-4" noValidate>
-                <div className="space-y-2"><Label htmlFor="admin-name">Full name</Label><Input id="admin-name" value={fullName} onChange={e => setFullName(e.target.value)} required maxLength={100} disabled={saving} autoComplete="off" {...fieldError("fullName")} /></div>
-                <div className="space-y-2"><Label htmlFor="admin-email">Email</Label><Input id="admin-email" type="email" value={email} onChange={e => setEmail(e.target.value)} required maxLength={254} disabled={saving} autoComplete="off" {...fieldError("email")} /></div>
+                <div className="space-y-2">
+                  <Label htmlFor="admin-name">Full name</Label>
+                  <Input
+                    id="admin-name"
+                    value={fullName}
+                    onChange={e => setFullName(e.target.value)}
+                    required
+                    maxLength={100}
+                    disabled={saving}
+                    autoComplete="off"
+                    {...fieldError("fullName")}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="admin-email">Email</Label>
+                  <Input
+                    id="admin-email"
+                    type="email"
+                    value={email}
+                    onChange={e => setEmail(e.target.value)}
+                    required
+                    maxLength={254}
+                    disabled={saving}
+                    autoComplete="off"
+                    {...fieldError("email")}
+                  />
+                </div>
                 <fieldset className="space-y-2" disabled={saving}>
                   <legend className="text-sm font-medium leading-none">Role</legend>
                   <div className="grid grid-cols-2 gap-2 pt-1">
@@ -201,123 +278,168 @@ export default function Users() {
                     <p className="text-xs text-muted-foreground">Required. This can't be changed from the dashboard later.</p>
                   </div>
                 )}
-                <div className="space-y-2"><Label htmlFor="admin-password">Password</Label><Input id="admin-password" type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={12} maxLength={200} disabled={saving} autoComplete="new-password" aria-invalid={errorField === "password" || undefined} aria-describedby={errorField === "password" ? "admin-password-help admin-create-error" : "admin-password-help"} /><p id="admin-password-help" className="text-xs text-muted-foreground">Use at least 12 characters. Share the login details privately with the new admin.</p></div>
-                <div className="space-y-2"><Label htmlFor="admin-confirm-password">Confirm password</Label><Input id="admin-confirm-password" type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} required minLength={12} maxLength={200} disabled={saving} autoComplete="new-password" {...fieldError("confirmPassword")} /></div>
-                {createError && <p id="admin-create-error" role="alert" className="text-sm text-destructive">{createError}</p>}
-                <div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={saving} onClick={() => changeAddOpen(false)}>Cancel</Button><Button type="submit" disabled={saving}>{saving ? "Creating…" : "Create admin"}</Button></div>
+                <div className="space-y-2">
+                  <Label htmlFor="admin-password">Password</Label>
+                  <Input
+                    id="admin-password"
+                    type="password"
+                    value={password}
+                    onChange={e => setPassword(e.target.value)}
+                    required
+                    minLength={12}
+                    maxLength={200}
+                    disabled={saving}
+                    autoComplete="new-password"
+                    aria-invalid={errorField === "password" || undefined}
+                    aria-describedby={errorField === "password" ? "admin-password-help admin-create-error" : "admin-password-help"}
+                  />
+                  <p id="admin-password-help" className="text-xs text-muted-foreground">
+                    Use at least 12 characters. Share the login details privately with the new admin.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="admin-confirm-password">Confirm password</Label>
+                  <Input
+                    id="admin-confirm-password"
+                    type="password"
+                    value={confirmPassword}
+                    onChange={e => setConfirmPassword(e.target.value)}
+                    required
+                    minLength={12}
+                    maxLength={200}
+                    disabled={saving}
+                    autoComplete="new-password"
+                    {...fieldError("confirmPassword")}
+                  />
+                </div>
+                {createError && (
+                  <p
+                    id="admin-create-error"
+                    role="alert"
+                    className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm font-medium text-destructive-strong"
+                  >
+                    {createError}
+                  </p>
+                )}
+                <div className="flex justify-end gap-2">
+                  <Button type="button" variant="outline" disabled={saving} onClick={() => changeAddOpen(false)}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" disabled={saving}>
+                    {saving ? "Creating…" : "Create admin"}
+                  </Button>
+                </div>
               </form>
             </DialogContent>
           </Dialog>
         )}
-      </div>
 
-      <Card>
-        <CardHeader className="pb-3 border-b">
-          <div className="flex flex-col sm:flex-row gap-4 items-center justify-between">
-            <div className="relative w-full sm:max-w-md">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                type="search"
-                placeholder="Search name or email..."
-                className="w-full pl-9 bg-muted/50 border-transparent focus-visible:bg-background focus-visible:border-primary"
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-              />
-            </div>
-            <div className="w-full sm:w-[200px]">
-              <Select value={roleFilter} onValueChange={setRoleFilter}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Filter by role" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Roles</SelectItem>
-                  <SelectItem value="passenger">Passengers</SelectItem>
-                  <SelectItem value="driver">Drivers</SelectItem>
-                  <SelectItem value="admin">Admins</SelectItem>
-                  <SelectItem value="municipal_admin">Municipal admins</SelectItem>
-                  {currentUser?.role === "superadmin" && <SelectItem value="superadmin">Superadmins</SelectItem>}
-                  {currentUser?.role === "superadmin" && <SelectItem value="developer">Developers</SelectItem>}
-                </SelectContent>
-              </Select>
-            </div>
+      <SectionCard
+        title="Accounts"
+        flush
+        footer={footer}
+        actions={
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+            <SearchInput
+              label="Search loaded users by name or email"
+              placeholder="Name or email…"
+              value={search}
+              onValueChange={setSearch}
+            />
+            <Select value={roleFilter} onValueChange={setRoleFilter}>
+              <SelectTrigger aria-label="Role" className="w-full sm:w-[190px]">
+                <SelectValue placeholder="Filter by role" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All roles</SelectItem>
+                <SelectItem value="passenger">Passengers</SelectItem>
+                <SelectItem value="driver">Drivers</SelectItem>
+                <SelectItem value="admin">Admins</SelectItem>
+                <SelectItem value="municipal_admin">Municipal admins</SelectItem>
+                {currentUser?.role === "superadmin" && <SelectItem value="superadmin">Superadmins</SelectItem>}
+                {currentUser?.role === "superadmin" && <SelectItem value="developer">Developers</SelectItem>}
+              </SelectContent>
+            </Select>
           </div>
-        </CardHeader>
-        <CardContent className="p-0">
-          {isError && (
-            <div className="border-b bg-destructive/5 px-6 py-3 text-sm text-destructive">
-              The user directory could not be loaded. Check the API connection and try again.
-            </div>
-          )}
-          <Table>
-            <TableHeader className="bg-muted/30">
-              <TableRow>
-                <TableHead>User</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Joined</TableHead>
-                <TableHead className="text-right">ID</TableHead>
-                <TableHead className="text-right">Cancellations</TableHead>
-                {showWellnessAccess && <TableHead className="text-right">Wellness access</TableHead>}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading ? (
-                Array.from({ length: 5 }).map((_, i) => (
-                  <TableRow key={i}>
-                    <TableCell><div className="flex items-center gap-3"><Skeleton className="h-10 w-10 rounded-full" /><div className="space-y-2"><Skeleton className="h-4 w-32" /><Skeleton className="h-3 w-24" /></div></div></TableCell>
-                    <TableCell><Skeleton className="h-6 w-20 rounded-full" /></TableCell>
-                    <TableCell><Skeleton className="h-6 w-16" /></TableCell>
-                    <TableCell><Skeleton className="h-5 w-24" /></TableCell>
-                    <TableCell className="text-right"><Skeleton className="h-5 w-20 ml-auto" /></TableCell>
-                    <TableCell className="text-right"><Skeleton className="h-8 w-24 ml-auto" /></TableCell>
-                    {showWellnessAccess && <TableCell className="text-right"><Skeleton className="h-5 w-9 ml-auto" /></TableCell>}
-                  </TableRow>
-                ))
-              ) : filtered.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={columnCount} className="h-32 text-center text-muted-foreground">
-                    No users found.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                filtered.map((user) => (
+        }
+      >
+        <Table className={showWellnessAccess ? "min-w-[980px]" : "min-w-[860px]"}>
+          <TableHeader className="bg-surface-sunken">
+            <TableRow className="hover:bg-transparent">
+              <TableHead scope="col">User</TableHead>
+              <TableHead scope="col">Role</TableHead>
+              <TableHead scope="col">Status</TableHead>
+              <TableHead scope="col">Joined</TableHead>
+              <TableHead scope="col" className="text-right">ID</TableHead>
+              <TableHead scope="col" className="text-right">Cancellations</TableHead>
+              {showWellnessAccess && <TableHead scope="col" className="text-right">Wellness access</TableHead>}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading ? (
+              <TableSkeletonRows columns={columnCount} label="Loading users" />
+            ) : isError ? (
+              <TableStateRow colSpan={columnCount}>
+                <ErrorState
+                  className="m-4"
+                  title="The user directory could not be loaded"
+                  message="The list is empty until it loads. Nothing here is placeholder data."
+                  onRetry={() => refetch()}
+                  retrying={isFetching}
+                />
+              </TableStateRow>
+            ) : filtered.length === 0 ? (
+              <TableStateRow colSpan={columnCount}>
+                <EmptyState
+                  compact
+                  icon={UsersIcon}
+                  title={filtersActive ? "No loaded users match" : "No users yet"}
+                  description={filtersActive ? "Search and the role filter look only at the users loaded here." : undefined}
+                  action={
+                    filtersActive ? (
+                      <Button variant="outline" size="sm" onClick={clearFilters}>
+                        Clear search and filter
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              </TableStateRow>
+            ) : (
+              filtered.map((user) => {
+                const displayName = user.fullName || "Unnamed User"
+                return (
                   <TableRow key={user.id}>
                     <TableCell>
                       <div className="flex items-center gap-3">
-                        <Avatar className="h-10 w-10 border border-border">
-                          <AvatarFallback className="bg-secondary text-secondary-foreground font-medium">
-                            {user.fullName?.substring(0, 2).toUpperCase() || <UserCircle className="h-5 w-5" />}
+                        <Avatar className="h-9 w-9 border border-border">
+                          <AvatarFallback className="bg-secondary text-xs font-medium text-secondary-foreground">
+                            {user.fullName?.substring(0, 2).toUpperCase() || <UserCircle className="h-5 w-5" aria-hidden="true" />}
                           </AvatarFallback>
                         </Avatar>
-                        <div className="flex flex-col">
-                          <span className="font-semibold">{user.fullName || "Unnamed User"}</span>
-                          <span className="text-xs text-muted-foreground">{user.email} {user.phone && `• ${user.phone}`}</span>
+                        <div className="flex min-w-0 flex-col">
+                          <span className={user.fullName ? "font-semibold" : "font-semibold text-muted-foreground"}>{displayName}</span>
+                          <span className="truncate text-xs text-muted-foreground">{user.email} {user.phone && `• ${user.phone}`}</span>
                         </div>
                       </div>
                     </TableCell>
                     <TableCell>
-                      {getRoleBadge(user.role)}
+                      <StatusBadge domain="role" status={user.role} />
                       {user.role === "municipal_admin" && user.municipality && (
                         <div className="mt-1 text-xs text-muted-foreground">{user.municipality}</div>
                       )}
                     </TableCell>
                     <TableCell>
                       {user.isActive ? (
-                        <Badge variant="success" className="px-2.5">Active</Badge>
+                        <ToneBadge tone="success">Active</ToneBadge>
                       ) : (
-                        <Badge variant="destructive" className="px-2.5 flex w-fit items-center gap-1">
-                          <ShieldAlert className="w-3 h-3" />
-                          Suspended
-                        </Badge>
+                        <ToneBadge tone="danger" icon={ShieldAlert}>Suspended</ToneBadge>
                       )}
                     </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
+                    <TableCell className="whitespace-nowrap text-sm tabular-nums text-muted-foreground">
                       {formatDate(user.createdAt)}
                     </TableCell>
                     <TableCell className="text-right">
-                      <span className="font-mono text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded" title={user.id}>
-                        {user.id.substring(0, 8)}...
-                      </span>
+                      <CopyableId id={user.id} name={displayName} />
                     </TableCell>
                     <TableCell className="text-right">
                       {user.role === "passenger" ? (
@@ -325,11 +447,12 @@ export default function Users() {
                           size="sm"
                           variant="outline"
                           onClick={() => setCancelView({ id: user.id, name: user.fullName || "Passenger" })}
+                          aria-label={`View cancellations of ${displayName}`}
                         >
                           View
                         </Button>
                       ) : (
-                        <span className="text-xs text-muted-foreground">-</span>
+                        <span className="text-xs text-muted-foreground">—</span>
                       )}
                     </TableCell>
                     {showWellnessAccess && (
@@ -340,12 +463,12 @@ export default function Users() {
                       </TableCell>
                     )}
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+                )
+              })
+            )}
+          </TableBody>
+        </Table>
+      </SectionCard>
 
       <CancellationsDialog
         open={cancelView !== null}

@@ -1,62 +1,209 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getListFeedbackQueryKey, useListFeedback, useUpdateFeedback } from "@workspace/api-client-react";
-import { MessageSquare } from "lucide-react";
+import { ChevronLeft, ChevronRight, MessageSquare, RefreshCw } from "lucide-react";
 import { formatDate } from "@/lib/utils";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { PageHeader } from "@/components/page-header"
+import { navIcon } from "@/components/nav-icons";
+import { SectionCard } from "@/components/section-card";
+import { FilterChips } from "@/components/filter-chips";
+import { StatusBadge, ToneBadge } from "@/components/status-badge";
+import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state";
+
+const PAGE_SIZE = 50;
+const COLUMN_COUNT = 5;
+
+type StatusFilter = "all" | "open" | "reviewing" | "resolved";
 
 const categoryLabels: Record<string, string> = { bug: "App bug", suggestion: "Suggestion", other: "Other feedback" };
+
+const STATUS_OPTIONS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
+  { value: "all", label: "All" },
+  { value: "open", label: "Open" },
+  { value: "reviewing", label: "Reviewing" },
+  { value: "resolved", label: "Resolved" },
+];
+
 export default function Feedback() {
-  const [status, setStatus] = useState<"all" | "open" | "reviewing" | "resolved">("all");
+  const [status, setStatus] = useState<StatusFilter>("all");
   const [offset, setOffset] = useState(0);
   const [error, setError] = useState("");
   const client = useQueryClient();
-  const { data, isLoading, isError, refetch } = useListFeedback({ limit: 50, offset, status: status === "all" ? undefined : status });
+  const { data, isLoading, isError, isFetching, refetch } = useListFeedback({
+    limit: PAGE_SIZE,
+    offset,
+    status: status === "all" ? undefined : status,
+  });
   const update = useUpdateFeedback();
+
   const changeStatus = (id: number, value: string) => {
     if (value !== "open" && value !== "reviewing" && value !== "resolved") return;
     setError("");
-    update.mutate({ id, data: { status: value } }, {
-      onSuccess: () => client.invalidateQueries({ queryKey: getListFeedbackQueryKey() }),
-      onError: () => setError("Could not update the feedback status. Please try again."),
-    });
+    update.mutate(
+      { id, data: { status: value } },
+      {
+        onSuccess: () => client.invalidateQueries({ queryKey: getListFeedbackQueryKey() }),
+        onError: () => setError("Could not update the feedback status. Please try again."),
+      },
+    );
   };
+
+  const changeFilter = (value: StatusFilter) => {
+    setStatus(value);
+    setOffset(0);
+  };
+
+  const page = Math.floor(offset / PAGE_SIZE) + 1;
+  const rows = data?.feedback ?? [];
+  const canGoNext = !(isLoading || isError || rows.length < PAGE_SIZE);
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2"><MessageSquare className="h-8 w-8" />App feedback</h1>
-        <p className="text-muted-foreground mt-1">Review app bugs and suggestions from passengers and follow up on reported problems.</p>
-      </div>
-      {error && <p role="alert" className="text-destructive">{error}</p>}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between gap-4">
-          <Select value={status} onValueChange={value => {
-            if (value === "all" || value === "open" || value === "reviewing" || value === "resolved") { setStatus(value); setOffset(0); }
-          }}>
-            <SelectTrigger className="w-48" aria-label="Filter feedback status"><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem value="all">All statuses</SelectItem><SelectItem value="open">Open</SelectItem><SelectItem value="reviewing">Reviewing</SelectItem><SelectItem value="resolved">Resolved</SelectItem></SelectContent>
-          </Select>
-          <Button variant="outline" onClick={() => refetch()}>Refresh</Button>
-        </CardHeader>
-        <CardContent>
-          {isError ? <p role="alert" className="text-destructive">Could not load feedback. Use Refresh to retry.</p> : <Table>
-            <TableHeader><TableRow><TableHead>Feedback</TableHead><TableHead>Passenger</TableHead><TableHead>App</TableHead><TableHead>Received</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
-            <TableBody>
-              {isLoading ? <TableRow><TableCell colSpan={5}>Loading feedback…</TableCell></TableRow> : !data?.feedback.length ? <TableRow><TableCell colSpan={5} className="py-10 text-center text-muted-foreground">No feedback in this view.</TableCell></TableRow> : data.feedback.map(item => <TableRow key={item.id}>
-                <TableCell className="min-w-64 max-w-xl"><p className="font-semibold">#{item.id} · {categoryLabels[item.category]}</p><p className="whitespace-pre-wrap break-words mt-1">{item.message}</p></TableCell>
-                <TableCell><p>{item.reporterName || "Passenger"}</p><p className="text-xs text-muted-foreground break-all">{item.reporterEmail || item.reporterId}</p></TableCell>
-                <TableCell>{item.platform || "Unknown platform"}<p className="text-xs text-muted-foreground">{item.appVersion || "Version not supplied"}</p></TableCell>
-                <TableCell className="whitespace-nowrap">{formatDate(item.createdAt)}</TableCell>
-                <TableCell><Select value={item.status} onValueChange={value => changeStatus(item.id, value)} disabled={update.isPending}><SelectTrigger className="w-36" aria-label={`Status for feedback ${item.id}`}><SelectValue /></SelectTrigger><SelectContent><SelectItem value="open">Open</SelectItem><SelectItem value="reviewing">Reviewing</SelectItem><SelectItem value="resolved">Resolved</SelectItem></SelectContent></Select></TableCell>
-              </TableRow>)}
-            </TableBody>
-          </Table>}
-          <div className="flex justify-between items-center mt-5"><Button variant="outline" disabled={offset === 0 || isLoading} onClick={() => setOffset(value => Math.max(0, value - 50))}>Previous</Button><span className="text-sm text-muted-foreground">Page {Math.floor(offset / 50) + 1}</span><Button variant="outline" disabled={isLoading || isError || (data?.feedback.length ?? 0) < 50} onClick={() => setOffset(value => value + 50)}>Next</Button></div>
-        </CardContent>
-      </Card>
+      <PageHeader
+        title="App feedback"
+        icon={navIcon("/feedback")}
+        description="Review app bugs and suggestions from passengers and follow up on reported problems."
+        meta={["Newest first", `${PAGE_SIZE} per page`]}
+      />
+
+      <SectionCard
+        title="Feedback inbox"
+        flush
+        actions={
+          <>
+            <FilterChips<StatusFilter>
+              label="Feedback status"
+              size="sm"
+              value={status}
+              onValueChange={changeFilter}
+              options={STATUS_OPTIONS}
+            />
+            <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
+              <RefreshCw className={`mr-2 h-4 w-4 ${isFetching ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" />
+              Refresh
+            </Button>
+          </>
+        }
+        footer={
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>
+              Page {page}
+              {!isLoading && !isError ? ` · ${rows.length} ${rows.length === 1 ? "item" : "items"} on this page` : ""}
+            </span>
+            <nav aria-label="Feedback pages" className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 bg-card"
+                disabled={offset === 0 || isLoading}
+                onClick={() => setOffset((value) => Math.max(0, value - PAGE_SIZE))}
+              >
+                <ChevronLeft className="mr-1 h-4 w-4" aria-hidden="true" />
+                Previous
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 bg-card"
+                disabled={!canGoNext}
+                onClick={() => setOffset((value) => value + PAGE_SIZE)}
+              >
+                Next
+                <ChevronRight className="ml-1 h-4 w-4" aria-hidden="true" />
+              </Button>
+            </nav>
+          </div>
+        }
+      >
+        {error && (
+          <div className="border-b p-4">
+            <ErrorState compact title="Status not changed" message={error} />
+          </div>
+        )}
+        <Table className="min-w-[860px]">
+          <TableHeader className="bg-surface-sunken">
+            <TableRow className="hover:bg-transparent">
+              <TableHead scope="col">Feedback</TableHead>
+              <TableHead scope="col">Passenger</TableHead>
+              <TableHead scope="col">App</TableHead>
+              <TableHead scope="col">Received</TableHead>
+              <TableHead scope="col">Status</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading ? (
+              <TableSkeletonRows columns={COLUMN_COUNT} rows={4} label="Loading feedback" />
+            ) : isError ? (
+              <TableStateRow colSpan={COLUMN_COUNT}>
+                <ErrorState
+                  className="m-4"
+                  title="Could not load feedback"
+                  message="The inbox stays empty until it loads. Nothing here is placeholder data."
+                  onRetry={() => refetch()}
+                  retrying={isFetching}
+                />
+              </TableStateRow>
+            ) : rows.length === 0 ? (
+              <TableStateRow colSpan={COLUMN_COUNT}>
+                <EmptyState
+                  compact
+                  icon={MessageSquare}
+                  title="No feedback in this view"
+                  description={
+                    status === "all"
+                      ? "Feedback sent from the passenger app appears here."
+                      : "Choose another status to see more feedback."
+                  }
+                />
+              </TableStateRow>
+            ) : (
+              rows.map((item) => (
+                <TableRow key={item.id}>
+                  <TableCell className="min-w-64 max-w-xl align-top">
+                    <p className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-semibold tabular-nums text-muted-foreground">#{item.id}</span>
+                      <ToneBadge tone={item.category === "bug" ? "warning" : "neutral"}>
+                        {categoryLabels[item.category] ?? item.category}
+                      </ToneBadge>
+                    </p>
+                    <p className="mt-1.5 whitespace-pre-wrap break-words">{item.message}</p>
+                  </TableCell>
+                  <TableCell className="align-top">
+                    <p>{item.reporterName || "Passenger"}</p>
+                    <p className="break-all text-xs text-muted-foreground">{item.reporterEmail || item.reporterId}</p>
+                  </TableCell>
+                  <TableCell className="align-top">
+                    {item.platform || "Unknown platform"}
+                    <p className="text-xs text-muted-foreground">{item.appVersion || "Version not supplied"}</p>
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap align-top tabular-nums">{formatDate(item.createdAt)}</TableCell>
+                  <TableCell className="align-top">
+                    <Select value={item.status} onValueChange={(value) => changeStatus(item.id, value)} disabled={update.isPending}>
+                      <SelectTrigger className="w-40" aria-label={`Status for feedback ${item.id}`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="open">
+                          <StatusBadge domain="feedback" status="open" />
+                        </SelectItem>
+                        <SelectItem value="reviewing">
+                          <StatusBadge domain="feedback" status="reviewing" />
+                        </SelectItem>
+                        <SelectItem value="resolved">
+                          <StatusBadge domain="feedback" status="resolved" />
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </SectionCard>
     </div>
   );
 }

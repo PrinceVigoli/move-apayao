@@ -148,7 +148,7 @@ test("the wellness statistics card says what it is", () => {
   assert.equal(card?.title, "Wellness statistics (anonymous)")
   assert.equal(
     card?.description,
-    "Monthly heart-rate statistics across e-jeep drivers, for DOST reporting. Whole, finished months only, so choose Last month or a custom range that covers one; groups with fewer than 3 drivers are hidden.",
+    "Monthly heart-rate statistics across E-jeep drivers, for DOST reporting. Whole, finished months only, so choose Last month or a custom range that covers one; groups with fewer than 3 drivers are hidden.",
   )
 })
 

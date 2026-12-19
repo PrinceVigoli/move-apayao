@@ -4,6 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ErrorState } from "@/components/query-state"
 import { formatCancelRate, manilaRangeFromDays, reasonRows } from "@/lib/cancellation"
 
 const RANGE_OPTIONS = [
@@ -41,7 +42,7 @@ export function CancellationsCard({ driverId, passengerId }: Subject) {
   // Not memoised: cheap, and it must follow Manila midnight if the dialog stays open.
   const { startDate, endDate } = manilaRangeFromDays(rangeDays)
   const params = driverId ? { driverId, startDate, endDate } : { passengerId, startDate, endDate }
-  const { data, isLoading, isError } = useGetCancellationStats(params, {
+  const { data, isLoading, isError, isFetching, refetch } = useGetCancellationStats(params, {
     query: { queryKey: ["cancellation-stats", driverId ?? passengerId, startDate, endDate] },
   })
 
@@ -76,12 +77,19 @@ export function CancellationsCard({ driverId, passengerId }: Subject) {
       </CardHeader>
       <CardContent className="space-y-5">
         {isLoading ? (
-          <div className="space-y-2">
+          <div className="space-y-2" role="status">
+            <span className="sr-only">Loading cancellation counts…</span>
             <Skeleton className="h-6 w-40" />
             <Skeleton className="h-16 w-full" />
           </div>
         ) : isError ? (
-          <p className="text-sm text-destructive">Cancellation counts could not be loaded.</p>
+          <ErrorState
+            compact
+            title="Cancellation counts could not be loaded"
+            message="No counts are shown until they load."
+            onRetry={() => refetch()}
+            retrying={isFetching}
+          />
         ) : driver ? (
           <>
             <section aria-label="Driver cancellations" className="space-y-2">

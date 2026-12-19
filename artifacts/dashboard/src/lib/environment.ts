@@ -19,9 +19,9 @@ export const SERVICE_CLASSES = ["ejeep", "ctrike", "etrike"] as const
 export type ServiceClass = (typeof SERVICE_CLASSES)[number]
 
 export const CLASS_LABEL: Record<ServiceClass, string> = {
-  ejeep: "E-Jeep",
+  ejeep: "E-jeep",
   ctrike: "Conventional trike",
-  etrike: "E-Trike",
+  etrike: "E-trike",
 }
 
 export const FUELS = ["gasoline", "diesel"] as const

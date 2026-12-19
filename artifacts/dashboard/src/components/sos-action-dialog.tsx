@@ -118,7 +118,7 @@ export function SosActionDialog({ request, onClose }: { request: SosActionReques
             </span>
           </AlertDialogDescription>
           {errorText && (
-            <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive-strong">
               {errorText}
             </p>
           )}

@@ -1,0 +1,102 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import { GIS_PATH, MUNICIPAL_PATHS, PROVINCIAL_PATHS, WELLNESS_PATH, navPathsFor } from "./admin-access"
+import {
+  NAV_GROUPS,
+  countLabel,
+  environmentLabel,
+  shortEnvironmentLabel,
+  groupNav,
+  isFullBleedPath,
+  isNavActive,
+  navLabelFor,
+} from "./nav"
+
+const allHrefs = NAV_GROUPS.flatMap((group) => group.items.map((item) => item.href))
+
+test("every page a role can see has exactly one nav row", () => {
+  const expected = new Set<string>([...PROVINCIAL_PATHS, WELLNESS_PATH, GIS_PATH])
+  assert.equal(allHrefs.length, new Set(allHrefs).size, "no duplicate hrefs")
+  assert.deepEqual(new Set(allHrefs), expected)
+})
+
+test("groupNav keeps only the role's paths and drops empty groups", () => {
+  const municipal = groupNav(navPathsFor("municipal_admin"))
+  assert.deepEqual(
+    municipal.map((group) => group.id),
+    ["live", "drivers", "reports"],
+  )
+  assert.deepEqual(
+    municipal.flatMap((group) => group.items.map((item) => item.href)).sort(),
+    [...MUNICIPAL_PATHS].sort(),
+  )
+
+  const developer = groupNav(navPathsFor("developer"))
+  assert.deepEqual(developer.map((group) => group.id), ["admin"])
+  assert.deepEqual(developer[0]!.items.map((item) => item.href), [GIS_PATH])
+
+  assert.deepEqual(groupNav(navPathsFor(undefined)), [])
+})
+
+test("wellness appears only when navPathsFor grants it", () => {
+  const has = (paths: string[]) =>
+    groupNav(paths).some((group) => group.items.some((item) => item.href === WELLNESS_PATH))
+  assert.equal(has(navPathsFor("admin")), false)
+  assert.equal(has(navPathsFor("admin", { canViewWellness: true })), true)
+  assert.equal(has(navPathsFor("superadmin")), true)
+  assert.equal(has(navPathsFor("municipal_admin", { canViewWellness: true })), false)
+})
+
+test("SOS comes right after Overview, before the other live pages", () => {
+  const live = groupNav(navPathsFor("admin"))[0]!
+  assert.deepEqual(live.items.slice(0, 2).map((item) => item.href), ["/", "/sos"])
+})
+
+test("isNavActive matches on a segment boundary", () => {
+  assert.equal(isNavActive("/", "/"), true)
+  assert.equal(isNavActive("/trips", "/"), false)
+  assert.equal(isNavActive("/sos", "/sos"), true)
+  assert.equal(isNavActive("/sos/12", "/sos"), true)
+  assert.equal(isNavActive("/sos-export", "/sos"), false)
+  assert.equal(isNavActive("/drivers/abc", "/drivers"), true)
+  assert.equal(isNavActive("/drivers-archive", "/drivers"), false)
+  assert.equal(isNavActive("/drivers/?tab=x", "/drivers"), true)
+  assert.equal(isNavActive("/fleet#map", "/fleet"), true)
+})
+
+test("navLabelFor resolves detail pages to their parent", () => {
+  assert.equal(navLabelFor("/sos/7"), "SOS alerts")
+  assert.equal(navLabelFor("/drivers/u-1"), "Drivers")
+  assert.equal(navLabelFor("/"), "Overview")
+  assert.equal(navLabelFor("/nope"), null)
+})
+
+test("full-bleed pages", () => {
+  assert.equal(isFullBleedPath("/fleet"), true)
+  assert.equal(isFullBleedPath("/gis-intelligence"), true)
+  assert.equal(isFullBleedPath("/drivers"), false)
+})
+
+test("shortEnvironmentLabel", () => {
+  assert.equal(shortEnvironmentLabel("Local"), "LOCAL")
+  assert.equal(shortEnvironmentLabel("Test site"), "TEST")
+  assert.equal(shortEnvironmentLabel("Development"), "DEV")
+})
+
+test("environmentLabel", () => {
+  assert.equal(environmentLabel("admin.moveapayao.com", false), null)
+  assert.equal(environmentLabel("localhost", true), "Local")
+  assert.equal(environmentLabel("app.localhost", false), "Local")
+  assert.equal(environmentLabel("staging-admin.moveapayao.com", false), "Test site")
+  assert.equal(environmentLabel("admin.staging.moveapayao.com", false), "Test site")
+  assert.equal(environmentLabel("devices.moveapayao.com", false), null)
+  assert.equal(environmentLabel("admin.moveapayao.com", true), "Development")
+})
+
+test("countLabel", () => {
+  assert.equal(countLabel(undefined), null)
+  assert.equal(countLabel(0), null)
+  assert.equal(countLabel(-2), null)
+  assert.equal(countLabel(3), "3")
+  assert.equal(countLabel(120), "99+")
+})

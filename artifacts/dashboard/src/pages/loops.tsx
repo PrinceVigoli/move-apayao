@@ -1,6 +1,8 @@
-import React, { useState } from "react"
+import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
+  fixedLoopDirection,
+  formatManilaTime,
   getGetLoopRouteQueryKey,
   getListLoopDriverAssignmentsQueryKey,
   useAssignLoopDriver,
@@ -13,22 +15,32 @@ import {
   useListLoopRoutes,
   useUnassignLoopDriver,
 } from "@workspace/api-client-react"
+import type { LoopRoute } from "@workspace/api-client-react"
 import { formatPHP } from "@/lib/utils"
 import { formatKm, isFullyMeasured } from "@/lib/distance"
 import { useToast } from "@/hooks/use-toast"
-import { 
+import { useReturnFocus } from "@/hooks/use-return-focus"
+import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog"
-import { Badge } from "@/components/ui/badge"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Route, PlusCircle, Navigation, MapPin, Loader2, Trash2, UserPlus } from "lucide-react"
+import {
+  CalendarDays,
+  Loader2,
+  MapPin,
+  MapPinOff,
+  Navigation,
+  PlusCircle,
+  Trash2,
+  UserPlus,
+  Users,
+  Waypoints,
+} from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
@@ -36,6 +48,30 @@ import { Textarea } from "@/components/ui/textarea"
 import { RouteMapPicker, RouteStopsMap, type RouteStop } from "@/components/route-map-picker"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { PageHeader } from "@/components/page-header"
+import { navIcon } from "@/components/nav-icons"
+import { SectionCard } from "@/components/section-card"
+import { EmptyState, ErrorState, LoadingState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { StatusBadge, ToneBadge } from "@/components/status-badge"
+import { cn } from "@/lib/utils"
+
+const RUN_COLUMNS = 5
+
+type CreateErrors = Partial<Record<"name" | "stops", string>>
+
+/**
+ * The route list carries no stop count. A route whose stops were turned into
+ * a road route always has a distance or a saved polyline, so a route with
+ * neither has nothing mapped yet (usually: no stops at all).
+ */
+function isMapped(route: LoopRoute): boolean {
+  return route.distanceKm != null || route.routePolyline != null
+}
+
+/** Fixed-loop fares are not stored per route, so 0 means "not set", not "free". */
+function fareText(baseFare: number): string | null {
+  return baseFare > 0 ? formatPHP(baseFare) : null
+}
 
 export default function Loops() {
   const [isCreateOpen, setIsCreateOpen] = useState(false)
@@ -43,12 +79,15 @@ export default function Loops() {
   const [baseFare, setBaseFare] = useState("40")
   const [description, setDescription] = useState("")
   const [stops, setStops] = useState<RouteStop[]>([])
+  const [createErrors, setCreateErrors] = useState<CreateErrors>({})
   const [selectedRouteId, setSelectedRouteId] = useState<number | null>(null)
   const [selectedDriverId, setSelectedDriverId] = useState("")
+  const [removingId, setRemovingId] = useState<number | null>(null)
   const { toast } = useToast()
   const queryClient = useQueryClient()
+  const createReturnFocus = useReturnFocus()
 
-  const { data, isLoading, refetch } = useListLoopRoutes({
+  const { data, isLoading, isError, isFetching, refetch } = useListLoopRoutes({
     query: { queryKey: ["list-loop-routes"] }
   })
 
@@ -79,15 +118,17 @@ export default function Loops() {
   const unassignDriver = useUnassignLoopDriver()
 
   const routes = data?.routes ?? []
+  const selectedRoute = routes.find((route) => route.id === selectedRouteId) ?? null
   const selectedStops: RouteStop[] = (routeDetail.data?.stops ?? []).map((stop) => ({
     name: stop.name,
     sequence: stop.sequence,
     lat: stop.lat,
     lon: stop.lon,
   }))
-  const assignedDriverIds = new Set(
-    (loopAssignments.data?.assignments ?? []).map((assignment) => assignment.driverId),
-  )
+  const selectedHasGeometry =
+    selectedStops.length > 0 || Boolean(routeDetail.data?.route.routePolyline)
+  const assignments = loopAssignments.data?.assignments ?? []
+  const assignedDriverIds = new Set(assignments.map((assignment) => assignment.driverId))
   const eligibleDrivers = (driverApplications.data?.applications ?? []).filter(
     (driver) =>
       driver.approvalStatus === "approved" &&
@@ -138,6 +179,7 @@ export default function Loops() {
 
   const handleUnassignDriver = (vehicleId: number) => {
     if (selectedRouteId === null) return
+    setRemovingId(vehicleId)
     unassignDriver.mutate(
       { id: selectedRouteId, vehicleId },
       {
@@ -150,6 +192,7 @@ export default function Loops() {
           description: "Could not remove this loop assignment.",
           variant: "destructive",
         }),
+        onSettled: () => setRemovingId(null),
       },
     )
   }
@@ -159,23 +202,20 @@ export default function Loops() {
     setDescription("")
     setBaseFare("40")
     setStops([])
+    setCreateErrors({})
   }
 
   const handleCreate = () => {
-    if (!routeName) {
-      toast({ title: "Error", description: "Route name is required.", variant: "destructive" })
-      return
-    }
-
-    if (stops.length < 2) {
-      toast({ title: "Error", description: "Add at least 2 stops on the map to define a route.", variant: "destructive" })
-      return
-    }
+    const errors: CreateErrors = {}
+    if (!routeName) errors.name = "Route name is required."
+    if (stops.length < 2) errors.stops = "Add at least 2 stops on the map to define a route."
+    setCreateErrors(errors)
+    if (Object.keys(errors).length > 0) return
 
     createMutation.mutate({
-      data: { 
-        name: routeName, 
-        description, 
+      data: {
+        name: routeName,
+        description,
         baseFare: Number(baseFare),
         stops,
       }
@@ -184,205 +224,338 @@ export default function Loops() {
         setIsCreateOpen(false)
         resetForm()
         refetch()
-        toast({ title: "Route Created", description: `${routeName} has been added to the network.` })
+        toast({ title: "Route created", description: `${routeName} has been added to the network.` })
       },
       onError: () => {
-        toast({ title: "Creation Failed", description: "Could not add route.", variant: "destructive" })
+        toast({ title: "Creation failed", description: "Could not add route.", variant: "destructive" })
       }
     })
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-accent flex items-center gap-2">
-            <Route className="h-8 w-8" />
-            Loop Routes
-          </h1>
-          <p className="text-muted-foreground mt-1">
-            Manage fixed-route transit lines across the province.
-          </p>
+      <PageHeader
+        title="Loop routes"
+        icon={navIcon("/loops")}
+        description="Daily E-jeep runs and the loop routes designed for the network."
+        meta={["Times are Manila time"]}
+        actions={
+          <Button
+            className="gap-2"
+            onClick={(event) => {
+              createReturnFocus.remember(event.currentTarget)
+              setIsCreateOpen(true)
+            }}
+          >
+            <PlusCircle className="h-4 w-4" aria-hidden="true" />
+            New loop route
+          </Button>
+        }
+      />
+
+      <SectionCard
+        title="E-jeep runs"
+        description="GPS kilometres per run. ~ means only part of the trail was tracked; a dash means no GPS."
+        flush
+        actions={
+          <div className="flex items-center gap-2">
+            <Label htmlFor="run-date" className="text-sm font-medium text-muted-foreground">
+              Service date
+            </Label>
+            <div className="relative">
+              <CalendarDays
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <Input
+                id="run-date"
+                type="date"
+                value={runDate}
+                onChange={(e) => setRunDate(e.target.value)}
+                className="w-44 pl-9"
+              />
+            </div>
+          </div>
+        }
+        footer={
+          unitTotals.length > 0 ? (
+            <div className="flex flex-wrap gap-x-6 gap-y-1">
+              <span className="font-medium text-foreground">Completed-run totals</span>
+              {unitTotals.map((unit) => (
+                <span key={unit.unitLabel}>
+                  {unit.unitLabel}:{" "}
+                  <span className="font-semibold tabular-nums text-foreground">
+                    {unit.incomplete ? "~" : ""}
+                    {unit.km.toFixed(1)} km
+                  </span>{" "}
+                  over {unit.runs} run{unit.runs === 1 ? "" : "s"}
+                </span>
+              ))}
+            </div>
+          ) : undefined
+        }
+      >
+        <Table className="min-w-[640px]">
+          <TableHeader className="bg-surface-sunken">
+            <TableRow className="hover:bg-transparent">
+              <TableHead scope="col">Unit</TableHead>
+              <TableHead scope="col">Departure</TableHead>
+              <TableHead scope="col">Direction</TableHead>
+              <TableHead scope="col">Status</TableHead>
+              <TableHead scope="col" className="text-right">Distance</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {operatorRuns.isLoading ? (
+              <TableSkeletonRows columns={RUN_COLUMNS} rows={3} label="Loading runs" />
+            ) : operatorRuns.isError ? (
+              <TableStateRow colSpan={RUN_COLUMNS}>
+                <ErrorState
+                  className="m-4"
+                  title="Runs for this date could not be loaded"
+                  onRetry={() => operatorRuns.refetch()}
+                  retrying={operatorRuns.isFetching}
+                />
+              </TableStateRow>
+            ) : runList.length === 0 ? (
+              <TableStateRow colSpan={RUN_COLUMNS}>
+                <EmptyState
+                  compact
+                  icon={CalendarDays}
+                  title="No runs on this date"
+                  description="Pick another service date to see its runs."
+                />
+              </TableStateRow>
+            ) : (
+              runList.map((run) => (
+                <TableRow key={run.id}>
+                  <TableCell className="font-medium">{run.unitLabel}</TableCell>
+                  <TableCell className="whitespace-nowrap tabular-nums">{formatManilaTime(run.departureAt)}</TableCell>
+                  <TableCell className="text-sm">{fixedLoopDirection(run.direction)}</TableCell>
+                  <TableCell>
+                    <StatusBadge domain="fixedLoopRun" status={run.status} />
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {run.status === "completed" ? formatKm(run.distanceKm, run.distanceSource) : "—"}
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </SectionCard>
+
+      <section aria-labelledby="route-designs-heading" className="space-y-4">
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 id="route-designs-heading" className="text-lg font-semibold tracking-tight">
+              Route designs
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Loop routes drawn on the map. Open one to see its stops and assign drivers.
+            </p>
+          </div>
+          {!isLoading && !isError && routes.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              {routes.length} active route{routes.length === 1 ? "" : "s"}
+            </p>
+          )}
         </div>
-        
-        <Dialog
-          open={isCreateOpen}
-          onOpenChange={(open) => {
-            setIsCreateOpen(open)
-            if (!open) resetForm()
-          }}
+
+        {isLoading ? (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" role="status">
+            <span className="sr-only">Loading loop routes…</span>
+            {Array.from({ length: 3 }).map((_, i) => (
+              <Skeleton key={i} className="h-44 w-full rounded-xl" aria-hidden="true" />
+            ))}
+          </div>
+        ) : isError ? (
+          <ErrorState
+            title="Loop routes could not be loaded"
+            message="The route list is empty until it loads. Nothing here is placeholder data."
+            onRetry={() => refetch()}
+            retrying={isFetching}
+          />
+        ) : routes.length === 0 ? (
+          <div className="rounded-xl border border-dashed">
+            <EmptyState
+              icon={Waypoints}
+              title="No loop routes yet"
+              description="Draw a route on the map to add it to the network."
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-2"
+                  onClick={(event) => {
+                    createReturnFocus.remember(event.currentTarget)
+                    setIsCreateOpen(true)
+                  }}
+                >
+                  <PlusCircle className="h-4 w-4" aria-hidden="true" />
+                  New loop route
+                </Button>
+              }
+            />
+          </div>
+        ) : (
+          <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {routes.map((route) => {
+              const mapped = isMapped(route)
+              const fare = fareText(route.baseFare)
+              return (
+                <li
+                  key={route.id}
+                  className="flex flex-col rounded-xl border border-card-border bg-card p-5 text-card-foreground shadow-sm"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <h3 className="flex min-w-0 items-center gap-2 text-base font-semibold leading-tight">
+                      <Navigation className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span className="truncate" title={route.name}>{route.name}</span>
+                    </h3>
+                    {!route.isActive ? (
+                      <ToneBadge tone="neutral" className="shrink-0">Inactive</ToneBadge>
+                    ) : mapped ? (
+                      <ToneBadge tone="success" className="shrink-0">Mapped</ToneBadge>
+                    ) : (
+                      <ToneBadge tone="warning" icon={MapPinOff} className="shrink-0">Not mapped yet</ToneBadge>
+                    )}
+                  </div>
+                  {route.description ? (
+                    <p className="mt-1.5 line-clamp-2 text-sm text-muted-foreground">{route.description}</p>
+                  ) : null}
+
+                  <dl className="mt-4 grid grid-cols-2 gap-3 rounded-lg border bg-surface-sunken p-3 text-sm">
+                    <div>
+                      <dt className="text-xs font-medium text-muted-foreground">Base fare</dt>
+                      <dd className={cn("tabular-nums", fare ? "font-semibold" : "text-muted-foreground")}>
+                        {fare ?? "No fare set"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-medium text-muted-foreground">Road route</dt>
+                      <dd className={cn("tabular-nums", mapped ? "font-semibold" : "text-muted-foreground")}>
+                        {route.distanceKm != null
+                          ? `${route.distanceKm.toFixed(1)} km by road`
+                          : mapped
+                            ? "Saved"
+                            : "No stops mapped"}
+                      </dd>
+                    </div>
+                  </dl>
+                  {!mapped && (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      This route has no road route saved, which usually means it has no stops. Stops are set when a route is created.
+                    </p>
+                  )}
+
+                  <div className="mt-auto pt-4">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="w-full gap-2"
+                      onClick={() => setSelectedRouteId(route.id)}
+                      aria-label={`${mapped ? "Manage route and drivers" : "Check stops and drivers"}: ${route.name}`}
+                    >
+                      {mapped ? <MapPin className="h-4 w-4" aria-hidden="true" /> : <Users className="h-4 w-4" aria-hidden="true" />}
+                      {mapped ? "Manage route & drivers" : "Check stops & drivers"}
+                    </Button>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </section>
+
+      <Dialog
+        open={isCreateOpen}
+        onOpenChange={(open) => {
+          setIsCreateOpen(open)
+          if (!open) resetForm()
+        }}
+      >
+        <DialogContent
+          className="max-h-[92vh] max-w-3xl overflow-y-auto"
+          onCloseAutoFocus={createReturnFocus.onCloseAutoFocus}
         >
-          <DialogTrigger asChild>
-            <Button className="gap-2 bg-accent hover:bg-accent/90 text-accent-foreground border-accent-border">
-              <PlusCircle className="h-4 w-4" />
-              New Loop Route
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-2xl">
-            <DialogHeader>
-              <DialogTitle>Create Loop Route</DialogTitle>
-              <DialogDescription>
-                Define a new fixed route for dispatching vehicles.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="grid gap-6 py-4 md:grid-cols-2">
-              <div className="space-y-4">
-                <div className="grid gap-2">
-                  <Label htmlFor="name">Route Name</Label>
-                  <Input 
-                    id="name" 
-                    placeholder="e.g. Luna Central Loop" 
-                    value={routeName}
-                    onChange={e => setRouteName(e.target.value)}
-                  />
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="fare">Base Fare (PHP)</Label>
-                  <Input 
-                    id="fare" 
-                    type="number" 
+          <DialogHeader>
+            <DialogTitle>New loop route</DialogTitle>
+            <DialogDescription>
+              Click the map to place stops in riding order. The route is published only once a road route is found.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            id="create-loop-route"
+            className="grid gap-6 py-2 md:grid-cols-2"
+            onSubmit={(event) => {
+              event.preventDefault()
+              handleCreate()
+            }}
+            noValidate
+          >
+            <div className="space-y-4">
+              <div className="grid gap-2">
+                <Label htmlFor="name">Route name</Label>
+                <Input
+                  id="name"
+                  placeholder="e.g. Luna Central Loop"
+                  value={routeName}
+                  aria-invalid={createErrors.name ? true : undefined}
+                  aria-describedby={createErrors.name ? "name-error" : undefined}
+                  onChange={e => setRouteName(e.target.value)}
+                />
+                {createErrors.name && (
+                  <p id="name-error" className="text-xs font-medium text-destructive-strong">{createErrors.name}</p>
+                )}
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="fare">Base fare</Label>
+                <div className="relative">
+                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground" aria-hidden="true">₱</span>
+                  <Input
+                    id="fare"
+                    type="number"
+                    min="0"
+                    inputMode="decimal"
                     value={baseFare}
+                    className="pl-7 tabular-nums"
+                    aria-describedby="fare-help"
                     onChange={e => setBaseFare(e.target.value)}
                   />
                 </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="desc">Description</Label>
-                  <Textarea 
-                    id="desc" 
-                    placeholder="Describe the route coverage..."
-                    value={description}
-                    onChange={e => setDescription(e.target.value)}
-                  />
-                </div>
+                <p id="fare-help" className="text-xs text-muted-foreground">
+                  In pesos. Enter 0 if this route has no fare; it then shows as "No fare set". The E-jeep fixed loop does not use this fare.
+                </p>
               </div>
-              <div className="space-y-2">
-                <Label>Route Stops</Label>
-                <RouteMapPicker stops={stops} onChange={setStops} />
+              <div className="grid gap-2">
+                <Label htmlFor="desc">Description <span className="font-normal text-muted-foreground">(optional)</span></Label>
+                <Textarea
+                  id="desc"
+                  placeholder="Describe the route coverage…"
+                  value={description}
+                  onChange={e => setDescription(e.target.value)}
+                />
               </div>
             </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setIsCreateOpen(false)}>Cancel</Button>
-              <Button onClick={handleCreate} disabled={createMutation.isPending} className="bg-accent hover:bg-accent/90 text-accent-foreground">
-                {createMutation.isPending ? "Creating..." : "Save Route"}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {isLoading ? (
-          Array.from({ length: 3 }).map((_, i) => (
-            <Card key={i}>
-              <CardHeader><Skeleton className="h-6 w-3/4" /></CardHeader>
-              <CardContent><Skeleton className="h-20 w-full" /></CardContent>
-            </Card>
-          ))
-        ) : routes.length === 0 ? (
-          <div className="col-span-full h-32 flex items-center justify-center text-muted-foreground border rounded-xl border-dashed">
-            No routes configured yet.
-          </div>
-        ) : (
-          routes.map(route => (
-            <Card key={route.id} className="hover-elevate transition-all border-accent/20">
-              <CardHeader className="pb-3 flex flex-row items-start justify-between space-y-0">
-                <div className="space-y-1">
-                  <CardTitle className="text-lg flex items-center gap-2">
-                    <Navigation className="h-4 w-4 text-accent" />
-                    {route.name}
-                  </CardTitle>
-                  <CardDescription className="line-clamp-2 min-h-[40px]">
-                    {route.description || "No description provided."}
-                  </CardDescription>
-                </div>
-                {route.isActive ? (
-                  <Badge variant="success" className="shrink-0">Active</Badge>
-                ) : (
-                  <Badge variant="secondary" className="shrink-0">Inactive</Badge>
-                )}
-              </CardHeader>
-              <CardContent>
-                <div className="flex justify-between items-center bg-muted/50 p-3 rounded-lg border">
-                  <div className="flex flex-col">
-                    <span className="text-xs text-muted-foreground font-medium">Base Fare</span>
-                    <span className="font-bold text-foreground">{formatPHP(route.baseFare)}</span>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setSelectedRouteId(route.id)}
-                    className="h-auto gap-2 px-2 py-1 text-xs font-medium text-accent hover:text-accent"
-                  >
-                    <MapPin className="h-3 w-3" /> View Stops
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          ))
-        )}
-      </div>
-
-      <Card>
-        <CardHeader className="flex flex-row items-start justify-between space-y-0">
-          <div className="space-y-1">
-            <CardTitle className="text-lg">E-jeep runs</CardTitle>
-            <CardDescription>GPS kilometres per run. ~ means only part of the trail was tracked; a dash means no GPS.</CardDescription>
-          </div>
-          <Input type="date" value={runDate} onChange={(e) => setRunDate(e.target.value)} className="w-40" />
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {operatorRuns.isLoading ? (
-            <Skeleton className="h-24 w-full" />
-          ) : operatorRuns.isError ? (
-            <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-center">
-              <p className="font-semibold text-destructive">Could not load runs for this date.</p>
-              <Button variant="outline" className="mt-3" onClick={() => operatorRuns.refetch()}>Try again</Button>
-            </div>
-          ) : runList.length === 0 ? (
-            <div className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
-              No runs on this date.
-            </div>
-          ) : (
-            <>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Unit</TableHead>
-                    <TableHead>Departure</TableHead>
-                    <TableHead>Direction</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Distance</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {runList.map((run) => (
-                    <TableRow key={run.id}>
-                      <TableCell>{run.unitLabel}</TableCell>
-                      <TableCell>{new Date(run.departureAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Manila" })}</TableCell>
-                      <TableCell>{run.direction === "to_asc" ? "To ASC" : "To Pudtol"}</TableCell>
-                      <TableCell className="capitalize">{run.status.replace("_", " ")}</TableCell>
-                      <TableCell className="text-right">
-                        {run.status === "completed" ? formatKm(run.distanceKm, run.distanceSource) : "—"}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-              {unitTotals.length > 0 && (
-                <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
-                  {unitTotals.map((unit) => (
-                    <span key={unit.unitLabel}>
-                      <span className="text-muted-foreground">{unit.unitLabel} total: </span>
-                      <span className="font-semibold">{unit.incomplete ? "~" : ""}{unit.km.toFixed(1)} km</span>
-                    </span>
-                  ))}
-                </div>
+            <div className="space-y-2">
+              <p className="text-sm font-medium leading-none" id="route-stops-label">Route stops</p>
+              <RouteMapPicker stops={stops} onChange={setStops} />
+              {createErrors.stops && (
+                <p className="text-xs font-medium text-destructive-strong" role="alert">{createErrors.stops}</p>
               )}
-            </>
-          )}
-        </CardContent>
-      </Card>
+            </div>
+          </form>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>Cancel</Button>
+            <Button type="submit" form="create-loop-route" disabled={createMutation.isPending}>
+              {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {createMutation.isPending ? "Creating…" : "Save route"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={selectedRouteId !== null}
@@ -393,22 +566,30 @@ export default function Loops() {
         <DialogContent className="max-h-[92vh] max-w-5xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Navigation className="h-5 w-5 text-accent" />
-              {routeDetail.data?.route.name ?? "Route stops"}
+              <Navigation className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+              {routeDetail.data?.route.name ?? selectedRoute?.name ?? "Loop route"}
             </DialogTitle>
             <DialogDescription>
-              Ordered stops and the published road-following route.
+              Ordered stops, the published road-following route, and the drivers who serve it.
             </DialogDescription>
           </DialogHeader>
 
           {routeDetail.isLoading ? (
-            <div className="flex h-80 items-center justify-center gap-2 text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin" /> Loading route stops…
-            </div>
+            <LoadingState label="Loading route stops" variant="block" className="h-72" />
           ) : routeDetail.isError ? (
-            <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-center">
-              <p className="font-semibold text-destructive">Could not load this route.</p>
-              <Button variant="outline" className="mt-4" onClick={() => routeDetail.refetch()}>Try again</Button>
+            <ErrorState
+              title="This route could not be loaded"
+              message="Driver assignments below still work."
+              onRetry={() => routeDetail.refetch()}
+              retrying={routeDetail.isFetching}
+            />
+          ) : !selectedHasGeometry ? (
+            <div className="rounded-xl border border-dashed">
+              <EmptyState
+                icon={MapPinOff}
+                title="This route has no saved stops"
+                description="Stops are placed on the map when a route is created and cannot be added afterwards here. To give this loop stops, create a new loop route with them."
+              />
             </div>
           ) : (
             <div className="grid gap-5 lg:grid-cols-[1.55fr_0.75fr]">
@@ -420,7 +601,7 @@ export default function Loops() {
                 <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">
                   <span>{selectedStops.length} stop{selectedStops.length === 1 ? "" : "s"}</span>
                   {routeDetail.data?.route.distanceKm != null && (
-                    <span>{routeDetail.data.route.distanceKm.toFixed(1)} km by road</span>
+                    <span className="tabular-nums">{routeDetail.data.route.distanceKm.toFixed(1)} km by road</span>
                   )}
                   {routeDetail.data?.route.routeDurationSeconds != null && (
                     <span>About {Math.max(1, Math.round(routeDetail.data.route.routeDurationSeconds / 60))} minutes</span>
@@ -430,34 +611,39 @@ export default function Loops() {
 
               <div className="max-h-[440px] space-y-2 overflow-y-auto pr-1">
                 {selectedStops.length === 0 ? (
-                  <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+                  <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
                     This route has no saved stops.
-                  </div>
+                  </p>
                 ) : (
-                  [...selectedStops]
-                    .sort((a, b) => a.sequence - b.sequence)
-                    .map((stop) => (
-                      <div key={`${stop.sequence}-${stop.lat}`} className="flex gap-3 rounded-xl border bg-muted/30 p-3">
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-orange-500 text-sm font-bold text-white">
-                          {stop.sequence}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="font-semibold">{stop.name}</p>
-                          <p className="mt-1 font-mono text-[11px] text-muted-foreground">
-                            {stop.lat.toFixed(5)}, {stop.lon.toFixed(5)}
-                          </p>
-                        </div>
-                      </div>
-                    ))
+                  <ol className="space-y-2" aria-label="Stops in riding order">
+                    {[...selectedStops]
+                      .sort((a, b) => a.sequence - b.sequence)
+                      .map((stop) => (
+                        <li key={`${stop.sequence}-${stop.lat}`} className="flex gap-3 rounded-xl border bg-surface-sunken p-3">
+                          <span
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold tabular-nums text-primary-foreground"
+                            aria-hidden="true"
+                          >
+                            {stop.sequence}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-semibold">{stop.name}</p>
+                            <p className="mt-1 font-mono text-[11px] text-muted-foreground">
+                              {stop.lat.toFixed(5)}, {stop.lon.toFixed(5)}
+                            </p>
+                          </div>
+                        </li>
+                      ))}
+                  </ol>
                 )}
               </div>
             </div>
           )}
 
-          <div className="space-y-3 rounded-xl border bg-muted/20 p-4">
+          <section aria-labelledby="assigned-drivers-heading" className="space-y-3 rounded-xl border bg-surface-sunken p-4">
             <div>
-              <h3 className="flex items-center gap-2 font-semibold">
-                <UserPlus className="h-4 w-4 text-accent" /> Assigned drivers
+              <h3 id="assigned-drivers-heading" className="flex items-center gap-2 font-semibold">
+                <UserPlus className="h-4 w-4 text-muted-foreground" aria-hidden="true" /> Assigned drivers
               </h3>
               <p className="mt-1 text-sm text-muted-foreground">
                 A driver must also have an active fleet vehicle assignment for IoT tracking.
@@ -465,60 +651,89 @@ export default function Loops() {
               </p>
             </div>
 
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Select value={selectedDriverId} onValueChange={setSelectedDriverId}>
-                <SelectTrigger className="flex-1">
-                  <SelectValue placeholder="Choose an approved driver" />
-                </SelectTrigger>
-                <SelectContent>
-                  {eligibleDrivers.map((driver) => (
-                    <SelectItem key={driver.userId} value={driver.userId}>
-                      {driver.fullName ?? driver.email}
-                      {driver.plateNumber ? ` - ${driver.plateNumber}` : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <div className="flex-1 space-y-1.5">
+                <Label htmlFor="assign-driver">Add a driver</Label>
+                <Select value={selectedDriverId} onValueChange={setSelectedDriverId}>
+                  <SelectTrigger id="assign-driver" className="bg-card">
+                    <SelectValue
+                      placeholder={
+                        driverApplications.isLoading
+                          ? "Loading approved drivers…"
+                          : eligibleDrivers.length === 0
+                            ? "No approved drivers left to assign"
+                            : "Choose an approved driver"
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {eligibleDrivers.map((driver) => (
+                      <SelectItem key={driver.userId} value={driver.userId}>
+                        {driver.fullName ?? driver.email}
+                        {driver.plateNumber ? ` - ${driver.plateNumber}` : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
               <Button
                 type="button"
                 onClick={handleAssignDriver}
                 disabled={!selectedDriverId || assignDriver.isPending}
               >
-                {assignDriver.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <UserPlus className="mr-2 h-4 w-4" />}
+                {assignDriver.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <UserPlus className="mr-2 h-4 w-4" aria-hidden="true" />}
                 Assign
               </Button>
             </div>
 
             {loopAssignments.isLoading ? (
-              <Skeleton className="h-16 w-full" />
-            ) : (loopAssignments.data?.assignments ?? []).length === 0 ? (
-              <div className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
+              <LoadingState label="Loading assigned drivers" rows={2} />
+            ) : loopAssignments.isError ? (
+              <ErrorState
+                compact
+                title="Assigned drivers could not be loaded"
+                onRetry={() => loopAssignments.refetch()}
+                retrying={loopAssignments.isFetching}
+              />
+            ) : assignments.length === 0 ? (
+              <p className="rounded-lg border border-dashed bg-card p-4 text-center text-sm text-muted-foreground">
                 No drivers assigned. Public live vehicles will remain empty.
-              </div>
+              </p>
             ) : (
-              <div className="space-y-2">
-                {(loopAssignments.data?.assignments ?? []).map((assignment) => (
-                  <div key={assignment.id} className="flex items-center justify-between gap-3 rounded-lg border bg-background p-3">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{assignment.driverName ?? "Approved driver"}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {assignment.plateNumber ?? "No plate recorded"}
-                      </p>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={unassignDriver.isPending}
-                      onClick={() => handleUnassignDriver(assignment.id)}
-                    >
-                      <Trash2 className="mr-2 h-4 w-4" /> Remove
-                    </Button>
-                  </div>
-                ))}
-              </div>
+              <ul className="space-y-2">
+                {assignments.map((assignment) => {
+                  const name = assignment.driverName ?? "Approved driver"
+                  const removing = removingId === assignment.id
+                  return (
+                    <li key={assignment.id} className="flex items-center justify-between gap-3 rounded-lg border bg-card p-3">
+                      <div className="min-w-0">
+                        <p className="truncate font-medium">{name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {assignment.plateNumber ?? "No plate recorded"}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="text-destructive-strong hover:text-destructive-strong"
+                        disabled={unassignDriver.isPending}
+                        onClick={() => handleUnassignDriver(assignment.id)}
+                        aria-label={`Remove ${name} from this loop`}
+                      >
+                        {removing ? (
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
+                        )}
+                        {removing ? "Removing…" : "Remove"}
+                      </Button>
+                    </li>
+                  )
+                })}
+              </ul>
             )}
-          </div>
+          </section>
         </DialogContent>
       </Dialog>
     </div>

@@ -1,46 +1,59 @@
-import React, { useState } from "react"
+import { useState } from "react"
 import { useListSubscriptions, useCreateSubscription, useListUsers } from "@workspace/api-client-react"
-import { formatDate } from "@/lib/utils"
+import { cn, formatDate } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
-import { 
-  Table, 
-  TableBody, 
-  TableCell, 
-  TableHead, 
-  TableHeader, 
-  TableRow 
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow
 } from "@/components/ui/table"
-import { 
+import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog"
-import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Card, CardContent, CardHeader } from "@/components/ui/card"
-import { Skeleton } from "@/components/ui/skeleton"
-import { CreditCard, PlusCircle, Calendar as CalendarIcon, CheckCircle2, XCircle } from "lucide-react"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
+import { Check, ChevronsUpDown, CreditCard, Loader2, PlusCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
+import { PageHeader } from "@/components/page-header"
+import { SectionCard } from "@/components/section-card"
+import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { useReturnFocus } from "@/hooks/use-return-focus"
+import { StatusBadge } from "@/components/status-badge"
+
+const PAGE_SIZE = 50
+const USER_LIMIT = 100
+const COLUMN_COUNT = 5
+
+const formatPlanName = (plan: string) => {
+  return plan.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
+}
 
 export default function Subscriptions() {
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [selectedUserId, setSelectedUserId] = useState<string>("")
   const [selectedPlan, setSelectedPlan] = useState<string>("premium_monthly")
   const [isCreateOpen, setIsCreateOpen] = useState(false)
+  const [userPickerOpen, setUserPickerOpen] = useState(false)
+  const [userError, setUserError] = useState<string | null>(null)
   const { toast } = useToast()
 
-  const { data: usersData, isError: isUsersError } = useListUsers(
-    { limit: 100, offset: 0 },
+  const { data: usersData, isError: isUsersError, isLoading: isUsersLoading, isFetching: isUsersFetching, refetch: refetchUsers } = useListUsers(
+    { limit: USER_LIMIT, offset: 0 },
     { query: { queryKey: ["list-users", 100, 0] } }
   )
 
-  const { data: subsData, isLoading, isError: isSubsError, refetch } = useListSubscriptions(
-    { limit: 50, offset: 0 },
+  const { data: subsData, isLoading, isError: isSubsError, isFetching, refetch } = useListSubscriptions(
+    { limit: PAGE_SIZE, offset: 0 },
     { query: { queryKey: ["list-subscriptions", 50, 0] } }
   )
 
@@ -48,19 +61,30 @@ export default function Subscriptions() {
 
   const subs = subsData?.subscriptions ?? []
   const users = usersData?.users ?? []
+  const selectedUser = users.find((u) => u.id === selectedUserId) ?? null
 
+  // Names come from the first 100 users only; others show a short id instead
+  // of a confident "Unknown User".
   const enrichedSubs = subs.map(s => {
     const user = users.find(u => u.id === s.userId)
-    return { ...s, userName: user?.fullName || "Unknown User" }
+    return { ...s, userName: user?.fullName ?? null }
   })
 
   const filtered = statusFilter === "all" ? enrichedSubs : enrichedSubs.filter(s => s.status === statusFilter)
 
+  const createReturnFocus = useReturnFocus()
+
+  const openCreate = () => {
+    setUserError(null)
+    setIsCreateOpen(true)
+  }
+
   const handleCreate = () => {
     if (!selectedUserId) {
-      toast({ title: "Error", description: "Select a user first.", variant: "destructive" })
+      setUserError("Select a user first.")
       return
     }
+    setUserError(null)
 
     createMutation.mutate({
       data: { userId: selectedUserId, plan: selectedPlan }
@@ -69,169 +93,234 @@ export default function Subscriptions() {
         setIsCreateOpen(false)
         setSelectedUserId("")
         refetch()
-        toast({ title: "Success", description: "Subscription created." })
+        toast({ title: "Subscription created", description: "The plan is now listed below." })
       },
       onError: () => {
-        toast({ title: "Error", description: "Could not create subscription.", variant: "destructive" })
+        toast({ title: "Could not create subscription", description: "Please try again.", variant: "destructive" })
       }
     })
   }
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "active": return <Badge variant="success" className="gap-1"><CheckCircle2 className="w-3 h-3" /> Active</Badge>
-      case "expired": return <Badge variant="secondary" className="gap-1"><CalendarIcon className="w-3 h-3" /> Expired</Badge>
-      case "cancelled": return <Badge variant="destructive" className="gap-1"><XCircle className="w-3 h-3" /> Cancelled</Badge>
-      default: return <Badge variant="outline">{status}</Badge>
-    }
-  }
-
-  const formatPlanName = (plan: string) => {
-    return plan.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
-  }
+  const footer = isLoading || isSubsError
+    ? null
+    : statusFilter !== "all"
+      ? `${filtered.length} of the latest ${subs.length} subscriptions match the status filter. The filter looks only at the subscriptions loaded here.`
+      : subs.length >= PAGE_SIZE
+        ? `Showing the latest ${PAGE_SIZE} subscriptions. Older ones are not listed here.`
+        : `Showing ${subs.length} ${subs.length === 1 ? "subscription" : "subscriptions"}.`
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-blue-600 dark:text-blue-400 flex items-center gap-2">
-            <CreditCard className="h-8 w-8" />
-            Subscriptions
-          </h1>
-          <p className="text-muted-foreground mt-1">
-            Manage passenger and driver recurring plans.
-          </p>
-        </div>
-        
-        <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-          <DialogTrigger asChild>
-            <Button className="gap-2 bg-blue-600 hover:bg-blue-700 text-white border-blue-700">
-              <PlusCircle className="h-4 w-4" />
-              New Subscription
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Create Subscription</DialogTitle>
-              <DialogDescription>
-                Assign a new subscription plan to a user.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="grid gap-4 py-4">
-              <div className="grid gap-2">
-                <Label htmlFor="user">User</Label>
-                <Select value={selectedUserId} onValueChange={setSelectedUserId}>
-                  <SelectTrigger id="user">
-                    <SelectValue placeholder="Select user..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {users.map(u => (
-                      <SelectItem key={u.id} value={u.id}>
-                        {u.fullName} ({u.id.substring(0, 8)})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="plan">Plan</Label>
-                <Select value={selectedPlan} onValueChange={setSelectedPlan}>
-                  <SelectTrigger id="plan">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="basic_weekly">Basic Weekly</SelectItem>
-                    <SelectItem value="premium_monthly">Premium Monthly</SelectItem>
-                    <SelectItem value="premium_yearly">Premium Yearly</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setIsCreateOpen(false)}>Cancel</Button>
-              <Button onClick={handleCreate} disabled={createMutation.isPending} className="bg-blue-600 hover:bg-blue-700">
-                {createMutation.isPending ? "Creating..." : "Create Plan"}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      </div>
+      <PageHeader
+        title="Subscriptions"
+        icon={CreditCard}
+        description="Manage passenger and driver recurring plans."
+        meta={[`Latest ${PAGE_SIZE} subscriptions`]}
+        actions={
+          <Button
+            className="gap-2"
+            onClick={(event) => {
+              createReturnFocus.remember(event.currentTarget)
+              openCreate()
+            }}
+          >
+            <PlusCircle className="h-4 w-4" aria-hidden="true" />
+            New subscription
+          </Button>
+        }
+      />
 
-      <Card>
-        <CardHeader className="pb-3 border-b">
-          <div className="w-full sm:w-[200px]">
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger>
-                <SelectValue placeholder="Filter by status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Statuses</SelectItem>
-                <SelectItem value="active">Active</SelectItem>
-                <SelectItem value="expired">Expired</SelectItem>
-                <SelectItem value="cancelled">Cancelled</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </CardHeader>
-        <CardContent className="p-0">
-          {(isSubsError || isUsersError) && (
-            <div className="border-b bg-destructive/5 px-6 py-3 text-sm text-destructive">
-              Subscription data could not be loaded. Check the API connection and try again.
+      <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+        <DialogContent onCloseAutoFocus={createReturnFocus.onCloseAutoFocus}>
+          <DialogHeader>
+            <DialogTitle>New subscription</DialogTitle>
+            <DialogDescription>
+              Assign a new subscription plan to a user.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-2">
+            <div className="grid gap-2">
+              <Label htmlFor="user">User</Label>
+              <Popover open={userPickerOpen} onOpenChange={setUserPickerOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    id="user"
+                    type="button"
+                    variant="outline"
+                    role="combobox"
+                    aria-expanded={userPickerOpen}
+                    aria-invalid={userError ? true : undefined}
+                    aria-describedby={userError ? "user-error user-help" : "user-help"}
+                    className={cn("w-full justify-between font-normal", !selectedUser && "text-muted-foreground")}
+                  >
+                    <span className="truncate">
+                      {selectedUser
+                        ? `${selectedUser.fullName ?? selectedUser.email} (${selectedUser.id.substring(0, 8)})`
+                        : isUsersLoading
+                          ? "Loading users…"
+                          : "Search and select a user…"}
+                    </span>
+                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-60" aria-hidden="true" />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+                  <Command>
+                    <CommandInput placeholder="Name, email or ID…" />
+                    <CommandList>
+                      <CommandEmpty>No user matches.</CommandEmpty>
+                      <CommandGroup>
+                        {users.map(u => (
+                          <CommandItem
+                            key={u.id}
+                            value={`${u.fullName ?? ""} ${u.email} ${u.id}`}
+                            onSelect={() => {
+                              setSelectedUserId(u.id)
+                              setUserError(null)
+                              setUserPickerOpen(false)
+                            }}
+                          >
+                            <Check
+                              className={cn("mr-2 h-4 w-4", u.id === selectedUserId ? "opacity-100" : "opacity-0")}
+                              aria-hidden="true"
+                            />
+                            <span className="min-w-0 flex-1 truncate">
+                              {u.fullName ?? u.email}
+                              <span className="ml-1 font-mono text-xs text-muted-foreground">({u.id.substring(0, 8)})</span>
+                            </span>
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    </CommandList>
+                  </Command>
+                </PopoverContent>
+              </Popover>
+              <p id="user-help" className="text-xs text-muted-foreground">
+                Lists the first {USER_LIMIT} users.
+              </p>
+              {userError && (
+                <p id="user-error" className="text-xs font-medium text-destructive-strong">{userError}</p>
+              )}
             </div>
-          )}
-          <Table>
-            <TableHeader className="bg-muted/30">
-              <TableRow>
-                <TableHead>User</TableHead>
-                <TableHead>Plan</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Starts At</TableHead>
-                <TableHead className="text-right">Expires At</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading ? (
-                Array.from({ length: 3 }).map((_, i) => (
-                  <TableRow key={i}>
-                    <TableCell><Skeleton className="h-6 w-32" /></TableCell>
-                    <TableCell><Skeleton className="h-6 w-24" /></TableCell>
-                    <TableCell><Skeleton className="h-6 w-20 rounded-full" /></TableCell>
-                    <TableCell><Skeleton className="h-5 w-24" /></TableCell>
-                    <TableCell className="text-right"><Skeleton className="h-5 w-24 ml-auto" /></TableCell>
-                  </TableRow>
-                ))
-              ) : filtered.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="h-32 text-center text-muted-foreground">
-                    No subscriptions found.
+            <div className="grid gap-2">
+              <Label htmlFor="plan">Plan</Label>
+              <Select value={selectedPlan} onValueChange={setSelectedPlan}>
+                <SelectTrigger id="plan">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="basic_weekly">Basic Weekly</SelectItem>
+                  <SelectItem value="premium_monthly">Premium Monthly</SelectItem>
+                  <SelectItem value="premium_yearly">Premium Yearly</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsCreateOpen(false)}>Cancel</Button>
+            <Button onClick={handleCreate} disabled={createMutation.isPending}>
+              {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {createMutation.isPending ? "Creating…" : "Create subscription"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {isUsersError && !isSubsError && (
+        <ErrorState
+          compact
+          title="User names could not be loaded"
+          message="Subscriptions still show below, identified by a short user ID."
+          onRetry={() => refetchUsers()}
+          retrying={isUsersFetching}
+        />
+      )}
+
+      <SectionCard
+        title="All subscriptions"
+        flush
+        footer={footer}
+        actions={
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger aria-label="Subscription status" className="w-full sm:w-[180px]">
+              <SelectValue placeholder="Filter by status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All statuses</SelectItem>
+              <SelectItem value="active">Active</SelectItem>
+              <SelectItem value="expired">Expired</SelectItem>
+              <SelectItem value="cancelled">Cancelled</SelectItem>
+            </SelectContent>
+          </Select>
+        }
+      >
+        <Table className="min-w-[640px]">
+          <TableHeader className="bg-surface-sunken">
+            <TableRow className="hover:bg-transparent">
+              <TableHead scope="col">User</TableHead>
+              <TableHead scope="col">Plan</TableHead>
+              <TableHead scope="col">Status</TableHead>
+              <TableHead scope="col">Starts</TableHead>
+              <TableHead scope="col">Expires</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading ? (
+              <TableSkeletonRows columns={COLUMN_COUNT} rows={3} label="Loading subscriptions" />
+            ) : isSubsError ? (
+              <TableStateRow colSpan={COLUMN_COUNT}>
+                <ErrorState
+                  className="m-4"
+                  title="Subscriptions could not be loaded"
+                  message="The list is empty until it loads. Nothing here is placeholder data."
+                  onRetry={() => refetch()}
+                  retrying={isFetching}
+                />
+              </TableStateRow>
+            ) : filtered.length === 0 ? (
+              <TableStateRow colSpan={COLUMN_COUNT}>
+                <EmptyState
+                  compact
+                  icon={CreditCard}
+                  title={statusFilter === "all" ? "No subscriptions yet" : "No subscriptions with this status"}
+                  description={statusFilter === "all" ? "Use New subscription to assign a plan to a user." : "Choose All statuses to see every loaded subscription."}
+                  action={
+                    statusFilter !== "all" ? (
+                      <Button variant="outline" size="sm" onClick={() => setStatusFilter("all")}>
+                        Show all statuses
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              </TableStateRow>
+            ) : (
+              filtered.map((sub) => (
+                <TableRow key={sub.id}>
+                  <TableCell>
+                    {sub.userName ? (
+                      <div className="font-semibold">{sub.userName}</div>
+                    ) : (
+                      <div className="text-muted-foreground">User {sub.userId.substring(0, 8)}</div>
+                    )}
+                    <div className="font-mono text-xs text-muted-foreground">{sub.userId.substring(0, 8)}</div>
+                  </TableCell>
+                  <TableCell>
+                    <div className="text-sm font-medium">{formatPlanName(sub.plan)}</div>
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge domain="subscription" status={sub.status} />
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap text-sm tabular-nums text-muted-foreground">
+                    {formatDate(sub.startsAt)}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap text-sm tabular-nums text-muted-foreground">
+                    {formatDate(sub.expiresAt)}
                   </TableCell>
                 </TableRow>
-              ) : (
-                filtered.map((sub) => (
-                  <TableRow key={sub.id}>
-                    <TableCell>
-                      <div className="font-semibold">{sub.userName}</div>
-                      <div className="text-xs text-muted-foreground font-mono">{sub.userId.substring(0, 8)}</div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="font-medium text-sm">{formatPlanName(sub.plan)}</div>
-                    </TableCell>
-                    <TableCell>
-                      {getStatusBadge(sub.status)}
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
-                      {formatDate(sub.startsAt)}
-                    </TableCell>
-                    <TableCell className="text-right text-sm text-muted-foreground">
-                      {formatDate(sub.expiresAt)}
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </SectionCard>
     </div>
   )
 }

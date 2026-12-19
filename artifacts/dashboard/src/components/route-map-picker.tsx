@@ -8,8 +8,9 @@ import {
 } from "@vis.gl/react-google-maps"
 import { previewLoopRoute, type DrivingRoute } from "@workspace/api-client-react"
 import { Button } from "@/components/ui/button"
+import { MapUnavailable } from "@/components/map-unavailable"
 import { decodeGooglePolyline, googleMapsBrowserKey, grabMapStyles } from "@/lib/google-maps"
-import { KeyRound, Loader2, MapPinned, Undo2, Trash2 } from "lucide-react"
+import { Loader2, Undo2, Trash2 } from "lucide-react"
 
 export interface RouteStop {
   name: string
@@ -30,9 +31,13 @@ interface RouteStopsMapProps {
 
 const DEFAULT_CENTER = { lat: 18.05, lng: 121.13 }
 const DEFAULT_ZOOM = 10
+// Brand primary (index.css --primary 11 86% 52%) and primary-strong, as hex
+// because Google map overlays cannot read CSS variables.
+const ROUTE_COLOR = "#ee421b"
+const ROUTE_TEXT_COLOR = "#b83214"
 
 function stopMarkerIcon(sequence: number) {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="38" height="44" viewBox="0 0 38 44"><filter id="s" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="3" stdDeviation="2.5" flood-opacity=".28"/></filter><path filter="url(#s)" d="M19 42C14.5 35.5 4 26 4 17a15 15 0 1 1 30 0c0 9-10.5 18.5-15 25Z" fill="#f97316" stroke="white" stroke-width="3"/><circle cx="19" cy="17" r="8" fill="white"/><text x="19" y="21" text-anchor="middle" font-family="Arial,sans-serif" font-size="11" font-weight="700" fill="#c2410c">${sequence}</text></svg>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="38" height="44" viewBox="0 0 38 44"><filter id="s" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="3" stdDeviation="2.5" flood-opacity=".28"/></filter><path filter="url(#s)" d="M19 42C14.5 35.5 4 26 4 17a15 15 0 1 1 30 0c0 9-10.5 18.5-15 25Z" fill="${ROUTE_COLOR}" stroke="white" stroke-width="3"/><circle cx="19" cy="17" r="8" fill="white"/><text x="19" y="21" text-anchor="middle" font-family="Arial,sans-serif" font-size="11" font-weight="700" fill="${ROUTE_TEXT_COLOR}">${sequence}</text></svg>`
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`
 }
 
@@ -85,7 +90,7 @@ export function RouteStopsMap({ stops, routePolyline }: RouteStopsMapProps) {
           >
             <FitGooglePath path={path} />
             {path.length > 1 && (
-              <GooglePolyline path={path} strokeColor="#f97316" strokeOpacity={0.95} strokeWeight={5} />
+              <GooglePolyline path={path} strokeColor={ROUTE_COLOR} strokeOpacity={0.95} strokeWeight={5} />
             )}
             {orderedStops.map((stop) => (
               <GoogleMarker
@@ -98,14 +103,7 @@ export function RouteStopsMap({ stops, routePolyline }: RouteStopsMapProps) {
           </GoogleMap>
         </APIProvider>
       ) : (
-        <div className="flex h-full items-center justify-center bg-[radial-gradient(circle_at_top,#fff4e8,#fafafa_62%)] p-6 text-center">
-          <div>
-            <MapPinned className="mx-auto h-9 w-9 text-orange-500" />
-            <p className="mt-3 font-semibold">Google street map unavailable</p>
-            <p className="mt-1 text-sm text-muted-foreground">Set the dashboard browser key, then restart it.</p>
-            <code className="mt-3 inline-flex items-center gap-1 rounded bg-muted px-2 py-1 text-xs"><KeyRound className="h-3 w-3" /> VITE_GOOGLE_MAPS_BROWSER_API_KEY</code>
-          </div>
-        </div>
+        <MapUnavailable className="rounded-none border-0" title="Street map unavailable" />
       )}
     </div>
   )
@@ -178,7 +176,7 @@ export function RouteMapPicker({ stops, onChange }: RouteMapPickerProps) {
             >
               <FitGooglePath path={googlePath} />
               {googlePath.length > 1 && (
-                <GooglePolyline path={googlePath} strokeColor="#f97316" strokeWeight={4} />
+                <GooglePolyline path={googlePath} strokeColor={ROUTE_COLOR} strokeWeight={4} />
               )}
               {stops.map((stop) => (
                 <GoogleMarker
@@ -191,36 +189,31 @@ export function RouteMapPicker({ stops, onChange }: RouteMapPickerProps) {
             </GoogleMap>
           </APIProvider>
         ) : (
-          <div className="flex h-full items-center justify-center bg-[radial-gradient(circle_at_top,#fff4e8,#fafafa_62%)] p-5 text-center">
-            <div>
-              <MapPinned className="mx-auto h-8 w-8 text-orange-500" />
-              <p className="mt-2 text-sm font-medium">Google route designer unavailable</p>
-              <p className="mt-1 text-xs text-muted-foreground">Add the browser key and restart the dashboard.</p>
-              <code className="mt-2 inline-flex items-center gap-1 rounded bg-muted px-2 py-1 text-[10px]"><KeyRound className="h-3 w-3" /> VITE_GOOGLE_MAPS_BROWSER_API_KEY</code>
-            </div>
-          </div>
+          <MapUnavailable className="rounded-none border-0" title="Route designer unavailable">
+            <p className="text-xs text-muted-foreground">Stops are added by clicking the map, so a new route cannot be drawn here yet.</p>
+          </MapUnavailable>
         )}
       </div>
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground" aria-live="polite">
           {isPreviewing ? (
-            <span className="inline-flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" /> Calculating road route...</span>
+            <span className="inline-flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> Calculating road route…</span>
           ) : googleMapsBrowserKey && preview ? (
             `${preview.distanceKm.toFixed(1)} km ${preview.source === "google_routes" ? "by road" : "straight-line fallback"}`
           ) : !googleMapsBrowserKey ? (
             "Add a Google Maps browser key to preview road distance; stop order is shown for now."
           ) : stops.length === 0 ? (
-            "Click the map to add your first stop."
+            "Click the map to add your first stop, in riding order."
           ) : (
             `${stops.length} stop${stops.length === 1 ? "" : "s"} added.`
           )}
         </p>
         <div className="flex gap-2">
           <Button type="button" variant="outline" size="sm" onClick={() => onChange(stops.slice(0, -1))} disabled={stops.length === 0}>
-            <Undo2 className="mr-1 h-3.5 w-3.5" /> Undo
+            <Undo2 className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> Undo last
           </Button>
           <Button type="button" variant="outline" size="sm" onClick={() => onChange([])} disabled={stops.length === 0}>
-            <Trash2 className="mr-1 h-3.5 w-3.5" /> Clear
+            <Trash2 className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> Clear all
           </Button>
         </div>
       </div>

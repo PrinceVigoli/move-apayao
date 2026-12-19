@@ -228,7 +228,7 @@ export function SosBanner() {
         {liveRegion}
         <SosFeedWarning message={health.message} />
         {banner.handlingCount > 0 && (
-          <div className="flex items-center gap-2 border-b bg-amber-50 px-4 py-2 text-sm text-amber-900 md:px-8 dark:bg-amber-950/40 dark:text-amber-200">
+          <div className="flex items-center gap-2 border-b border-warning/25 bg-warning/10 px-4 py-2 text-sm text-warning md:px-8">
             <BellRing className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>
               {banner.handlingCount === 1 ? "1 acknowledged SOS is" : `${banner.handlingCount} acknowledged SOS are`} still
@@ -259,7 +259,7 @@ export function SosBanner() {
     <>
       {liveRegion}
       <SosFeedWarning message={health.message} />
-      <section aria-label="Open SOS alerts" className="border-b border-red-800 bg-red-600 px-4 py-3 text-white md:px-8">
+      <section aria-label="Open SOS alerts" className="border-b border-black/20 bg-destructive-strong px-4 py-3 text-white md:px-8 dark:bg-destructive">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Siren className="h-5 w-5 shrink-0 motion-safe:animate-pulse" aria-hidden="true" />
           <p className="font-bold">{banner.headline}</p>
@@ -283,7 +283,7 @@ export function SosBanner() {
         {openCount > 1 && (
           <ul className="mt-2 space-y-1.5">
             {rows.map((row) => (
-              <li key={row.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-red-700/60 px-3 py-1.5 text-sm">
+              <li key={row.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-black/15 px-3 py-1.5 text-sm">
                 <span className="font-medium">{row.line}</span>
                 <SosRowActions
                   id={row.id}

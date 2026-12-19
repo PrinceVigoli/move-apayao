@@ -1,21 +1,21 @@
 import { useEffect, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { Leaf } from "lucide-react"
+import { ChevronUp, Info, Leaf, Plus } from "lucide-react"
 import {
   getListEnvironmentalFactorSetsQueryKey,
   useCreateEnvironmentalFactorSet,
   useListEnvironmentalFactorSets,
   type EnvironmentalFactorSet,
 } from "@workspace/api-client-react"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { PageHeader } from "@/components/page-header"
+import { SectionCard } from "@/components/section-card"
+import { EmptyState, ErrorState, LoadingState } from "@/components/query-state"
+import { ToneBadge } from "@/components/status-badge"
 import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/hooks/use-toast"
 import { manilaDate } from "@/lib/cancellation"
@@ -50,25 +50,25 @@ function fuelText(fuel: string | null | undefined) {
 function CurrentSet({ set }: { set: EnvironmentalFactorSet }) {
   const gaps = factorGaps(set.factors)
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Current factor set</CardTitle>
-        <CardDescription>
+    <SectionCard
+      title="Current factor set"
+      description={
+        <>
           In effect since {set.effectiveFrom}. Source: {set.sourceNote}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+        </>
+      }
+      actions={<ToneBadge tone="success" dot>In effect</ToneBadge>}
+    >
+      <div className="space-y-4">
         {gaps.length > 0 && (
-          <Alert>
-            <AlertTitle>Estimates are incomplete</AlertTitle>
-            <AlertDescription>
-              Not set yet: {gaps.map(factorLabel).join("; ")}. Anything that needs these shows "Not available" and is
-              never counted as 0.
-            </AlertDescription>
-          </Alert>
+          <WarningNote title="Estimates are incomplete">
+            Not set yet: {gaps.map(factorLabel).join("; ")}. Anything that needs these shows "Not available" and is
+            never counted as 0.
+          </WarningNote>
         )}
+        <div className="overflow-x-auto rounded-lg border">
         <Table>
-          <TableHeader>
+          <TableHeader className="bg-surface-sunken">
             <TableRow>
               <TableHead>Class</TableHead>
               <TableHead className="text-right">kWh per km</TableHead>
@@ -90,38 +90,50 @@ function CurrentSet({ set }: { set: EnvironmentalFactorSet }) {
             })}
           </TableBody>
         </Table>
-        <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
-          <div>
-            <dt className="text-muted-foreground">Gasoline emission (kg CO₂ per L)</dt>
-            <dd className="font-medium tabular-nums">{formatFactor(set.factors.fuelEmissionKgPerLitre.gasoline)}</dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">Diesel emission (kg CO₂ per L)</dt>
-            <dd className="font-medium tabular-nums">{formatFactor(set.factors.fuelEmissionKgPerLitre.diesel)}</dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">Grid emission (kg CO₂ per kWh)</dt>
-            <dd className="font-medium tabular-nums">{formatFactor(set.factors.gridEmissionKgPerKwh)}</dd>
-          </div>
+        </div>
+        <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
+          <FactorFigure label="Gasoline emission (kg CO₂ per L)" value={formatFactor(set.factors.fuelEmissionKgPerLitre.gasoline)} />
+          <FactorFigure label="Diesel emission (kg CO₂ per L)" value={formatFactor(set.factors.fuelEmissionKgPerLitre.diesel)} />
+          <FactorFigure label="Grid emission (kg CO₂ per kWh)" value={formatFactor(set.factors.gridEmissionKgPerKwh)} />
         </dl>
-      </CardContent>
-    </Card>
+      </div>
+    </SectionCard>
+  )
+}
+
+function FactorFigure({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border bg-surface-sunken/60 px-3 py-2.5">
+      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+      <dd className="mt-0.5 text-lg font-semibold tabular-nums">{value}</dd>
+    </div>
+  )
+}
+
+/** A warning-toned note (token colours), read in place rather than announced. */
+function WarningNote({ title, children }: { title?: string; children: React.ReactNode }) {
+  return (
+    <div role="note" className="flex gap-3 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm">
+      <Info className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+      <div className="min-w-0 space-y-1">
+        {title && <p className="font-medium text-foreground">{title}</p>}
+        <div className="text-foreground/80">{children}</div>
+      </div>
+    </div>
   )
 }
 
 function History({ sets, currentId }: { sets: EnvironmentalFactorSet[]; currentId: number | null }) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>History</CardTitle>
-        <CardDescription>
-          Newest first. A day is calculated with the set in effect on that day. A past set is never edited; add a new
-          one instead.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
+    <SectionCard
+      flush
+      title="History"
+      description="Newest first. A day is calculated with the set in effect on that day. A past set is never edited; add a new one instead."
+      footer={`${sets.length} factor ${sets.length === 1 ? "set" : "sets"}`}
+    >
+      <div className="overflow-x-auto">
         <Table>
-          <TableHeader>
+          <TableHeader className="bg-surface-sunken">
             <TableRow>
               <TableHead>Effective from</TableHead>
               <TableHead>Source note</TableHead>
@@ -132,26 +144,30 @@ function History({ sets, currentId }: { sets: EnvironmentalFactorSet[]; currentI
           <TableBody>
             {sets.map((s) => (
               <TableRow key={s.id}>
-                <TableCell className="whitespace-nowrap">
-                  {s.effectiveFrom}{" "}
-                  {s.id === currentId && <Badge variant="secondary">Current</Badge>}
+                <TableCell className="whitespace-nowrap align-top font-medium">
+                  <span className="inline-flex items-center gap-2">
+                    {s.effectiveFrom}
+                    {s.id === currentId && <ToneBadge tone="success">Current</ToneBadge>}
+                  </span>
                 </TableCell>
-                <TableCell className="max-w-md whitespace-pre-wrap break-words">{s.sourceNote}</TableCell>
-                <TableCell>{s.createdByName ?? "System (seed)"}</TableCell>
-                <TableCell className="whitespace-nowrap">{manilaDate(new Date(s.createdAt))}</TableCell>
+                <TableCell className="max-w-md whitespace-pre-wrap break-words align-top">{s.sourceNote}</TableCell>
+                <TableCell className="align-top">
+                  {s.createdByName ?? <span className="text-muted-foreground">System (seed)</span>}
+                </TableCell>
+                <TableCell className="whitespace-nowrap align-top tabular-nums">{manilaDate(new Date(s.createdAt))}</TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
-      </CardContent>
-    </Card>
+      </div>
+    </SectionCard>
   )
 }
 
 function FieldError({ id, message }: { id: string; message?: string }) {
   if (!message) return null
   return (
-    <p id={`${id}-error`} className="text-sm text-destructive">
+    <p id={`${id}-error`} className="text-sm font-medium text-destructive-strong">
       {message}
     </p>
   )
@@ -198,7 +214,15 @@ function NumberField({
   )
 }
 
-function AddFactorSet({ today, current }: { today: string; current: EnvironmentalFactorSet | null }) {
+function AddFactorSet({
+  today,
+  current,
+  onHide,
+}: {
+  today: string
+  current: EnvironmentalFactorSet | null
+  onHide?: () => void
+}) {
   const { toast } = useToast()
   const queryClient = useQueryClient()
   const create = useCreateEnvironmentalFactorSet()
@@ -261,15 +285,18 @@ function AddFactorSet({ today, current }: { today: string; current: Environmenta
   const corrId = fieldId("correction")
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Add new factor set</CardTitle>
-        <CardDescription>
-          A new set applies from its effective date. It starts from the current values, so change only what the
-          source says. Leave a value blank if it is not known yet; it is then never treated as 0.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
+    <SectionCard
+      title="Add new factor set"
+      description="A new set applies from its effective date. It starts from the current values, so change only what the source says. Leave a value blank if it is not known yet; it is then never treated as 0."
+      actions={
+        onHide ? (
+          <Button type="button" variant="ghost" size="sm" className="gap-1.5" onClick={onHide}>
+            <ChevronUp className="h-4 w-4" aria-hidden="true" />
+            Hide form
+          </Button>
+        ) : undefined
+      }
+    >
         <form onSubmit={submit} noValidate className="space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
@@ -287,8 +314,8 @@ function AddFactorSet({ today, current }: { today: string; current: Environmenta
           </div>
 
           {past && (
-            <div className="rounded-md border border-amber-300 bg-amber-50 p-3 space-y-2">
-              <p className="text-sm text-amber-900">
+            <div className="space-y-2 rounded-lg border border-warning/30 bg-warning/10 p-3">
+              <p className="text-sm text-foreground">
                 {form.effectiveFrom} is before today ({today}). Saving it changes the estimates for days that have
                 already passed. The correction is written to the audit log.
               </p>
@@ -312,7 +339,7 @@ function AddFactorSet({ today, current }: { today: string; current: Environmenta
             const f = form.classes[cls]
             const fuelId = fieldId(`${cls}.baselineFuel`)
             return (
-              <fieldset key={cls} className="space-y-3 rounded-md border p-4">
+              <fieldset key={cls} className="space-y-3 rounded-lg border p-4">
                 <legend className="px-1 text-sm font-semibold">{CLASS_LABEL[cls]}</legend>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <NumberField
@@ -353,7 +380,7 @@ function AddFactorSet({ today, current }: { today: string; current: Environmenta
             )
           })}
 
-          <fieldset className="space-y-3 rounded-md border p-4">
+          <fieldset className="space-y-3 rounded-lg border p-4">
             <legend className="px-1 text-sm font-semibold">Emission factors</legend>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <NumberField
@@ -405,54 +432,93 @@ function AddFactorSet({ today, current }: { today: string; current: Environmenta
             <FieldError id={noteId} message={errors.sourceNote} />
           </div>
 
-          <Button type="submit" disabled={pending}>
-            {pending ? "Saving…" : past ? "Save correction" : "Add factor set"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-3 border-t pt-4">
+            <Button type="submit" disabled={pending}>
+              {pending ? "Saving…" : past ? "Save correction" : "Add factor set"}
+            </Button>
+            {past && (
+              <p className="text-xs text-muted-foreground">Changes estimates for days that have already passed.</p>
+            )}
+          </div>
         </form>
-      </CardContent>
-    </Card>
+    </SectionCard>
   )
 }
 
 export default function EnvironmentPage() {
-  const { data, isLoading, isError } = useListEnvironmentalFactorSets()
+  const { data, isLoading, isError, refetch, isFetching } = useListEnvironmentalFactorSets()
   const current = data ? (data.sets.find((s) => s.id === data.currentId) ?? null) : null
   // Manila "today": the server's clock when we have it, else the browser's Manila date.
   const today = data?.today ?? manilaDate(new Date())
+  // The add form stays mounted (only hidden), so a half-filled form survives
+  // hiding it. With no set in effect it starts open.
+  const [formOpen, setFormOpen] = useState(false)
+  const formRef = useRef<HTMLDivElement>(null)
+  const showForm = formOpen || (data != null && current === null)
+
+  const openForm = () => {
+    setFormOpen(true)
+    requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+      document.getElementById(fieldId("effectiveFrom"))?.focus({ preventScroll: true })
+    })
+  }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="flex items-center gap-2 text-3xl font-bold tracking-tight">
-          <Leaf className="h-7 w-7 text-primary" aria-hidden="true" />
-          Environmental factors
-        </h1>
-        <p className="text-muted-foreground mt-1">
-          The conversion factors behind the estimated energy, fuel and CO₂ figures. {ESTIMATED_LABEL}.
-        </p>
-      </div>
+      <PageHeader
+        title="Environmental factors"
+        icon={Leaf}
+        description={<>The conversion factors behind the estimated energy, fuel and CO₂ figures. {ESTIMATED_LABEL}.</>}
+        meta="Dates are Manila days"
+        actions={
+          data && !isError ? (
+            <Button
+              type="button"
+              className="gap-2"
+              onClick={openForm}
+              aria-expanded={showForm}
+              aria-controls="add-factor-set"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Add factor set
+            </Button>
+          ) : undefined
+        }
+      />
 
       {isLoading ? (
-        <div className="space-y-4">
-          <Skeleton className="h-56 w-full" />
-          <Skeleton className="h-40 w-full" />
-        </div>
+        <LoadingState label="Loading factor sets" rows={5} />
       ) : isError || !data ? (
-        <p role="alert" className="text-sm text-destructive">
-          The factor sets could not be loaded.
-        </p>
+        <ErrorState
+          title="The factor sets could not be loaded"
+          message="Nothing can be added until the current factors load, so a new set always starts from the real values."
+          onRetry={() => refetch()}
+          retrying={isFetching}
+        />
       ) : (
         <>
           {current ? (
             <CurrentSet set={current} />
           ) : (
-            <Alert>
-              <AlertTitle>No factor set is in effect today</AlertTitle>
-              <AlertDescription>Add one below. Until then every estimate shows "Not available".</AlertDescription>
-            </Alert>
+            <SectionCard>
+              <EmptyState
+                compact
+                icon={Leaf}
+                title="No factor set is in effect today"
+                description={'Add one below. Until then every estimate shows "Not available".'}
+              />
+            </SectionCard>
           )}
-          <AddFactorSet key={data.sets[0]?.id ?? "none"} today={today} current={current} />
           <History sets={data.sets} currentId={data.currentId} />
+          <div id="add-factor-set" ref={formRef} hidden={!showForm} className="scroll-mt-6">
+            <AddFactorSet
+              key={data.sets[0]?.id ?? "none"}
+              today={today}
+              current={current}
+              onHide={current ? () => setFormOpen(false) : undefined}
+            />
+          </div>
         </>
       )}
     </div>

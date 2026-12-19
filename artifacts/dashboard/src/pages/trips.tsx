@@ -1,5 +1,6 @@
-import React, { useRef, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { useGetAllTrips, useListTrips } from "@workspace/api-client-react"
+import type { Trip } from "@workspace/api-client-react"
 import {
   CANCEL_ACTOR_LABEL,
   REASON_FILTER_GROUPS,
@@ -11,23 +12,36 @@ import {
   tripListSource,
 } from "@/lib/cancellation"
 import { formatPHP, formatDate } from "@/lib/utils"
-import { 
-  Table, 
-  TableBody, 
-  TableCell, 
-  TableHead, 
-  TableHeader, 
-  TableRow 
-} from "@/components/ui/table"
-import { Badge } from "@/components/ui/badge"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
-import { Skeleton } from "@/components/ui/skeleton"
-import { MapPin, MessageSquare, Search } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { PageHeader } from "@/components/page-header"
+import { navIcon } from "@/components/nav-icons"
+import { SectionCard } from "@/components/section-card"
+import { SearchInput } from "@/components/search-input"
+import { StatusBadge } from "@/components/status-badge"
+import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
 import { TripChatDialog } from "@/components/trip-chat-panel"
-import { Input } from "@/components/ui/input"
-import type { Trip } from "@workspace/api-client-react"
+import { MapPin, MessageSquare, Route } from "lucide-react"
+
+const PAGE_SIZE = 50
+const COLUMN_COUNT = 7
+
+function pointText(address: string | null | undefined, lat: number, lon: number): string {
+  return address || `${lat.toFixed(4)}, ${lon.toFixed(4)}`
+}
+
+/**
+ * The search box filters only the trips already on screen (the latest 50
+ * for the chosen filters). It never changes what is requested from the
+ * server.
+ */
+function matchesSearch(trip: Trip, query: string): boolean {
+  if (!query) return true
+  const id = query.replace(/^#/, "")
+  if (id && String(trip.id).includes(id)) return true
+  return [trip.pickupAddress, trip.dropoffAddress].some((value) => (value ?? "").toLowerCase().includes(query))
+}
 
 export default function Trips() {
   const [statusFilter, setStatusFilter] = useState<string>("all")
@@ -36,10 +50,11 @@ export default function Trips() {
 
   const [cancelledBy, setCancelledBy] = useState<string>("all")
   const [reasonFilter, setReasonFilter] = useState<string>("all")
+  const [search, setSearch] = useState("")
 
   const filterParams = buildTripFilterParams(
     { status: statusFilter, cancelledBy, reason: reasonFilter },
-    { limit: 50, offset: 0 },
+    { limit: PAGE_SIZE, offset: 0 },
   )
   // Any filter is applied by the server (/analytics/trips), never in the
   // browser on a 50-row page. Only the unfiltered list uses /trips, which has
@@ -47,15 +62,17 @@ export default function Trips() {
   const serverFiltered = tripListSource(filterParams) === "analytics"
 
   const plain = useListTrips(
-    { limit: 50, offset: 0 },
+    { limit: PAGE_SIZE, offset: 0 },
     { query: { queryKey: ["list-trips", 50, 0], enabled: !serverFiltered } }
   )
   const filtered = useGetAllTrips(filterParams, {
     query: { queryKey: ["list-trips-filtered", ...tripFilterKey(filterParams)], enabled: serverFiltered },
   })
-  const { data, isLoading, isError } = serverFiltered ? filtered : plain
+  const { data, isLoading, isError, isFetching, refetch } = serverFiltered ? filtered : plain
 
-  const filteredTrips: Trip[] = data?.trips ?? []
+  const loadedTrips: Trip[] = data?.trips ?? []
+  const query = search.trim().toLowerCase()
+  const shownTrips = useMemo(() => loadedTrips.filter((trip) => matchesSearch(trip, query)), [loadedTrips, query])
 
   const reasonOptions = [
     ...new Set(
@@ -81,154 +98,174 @@ export default function Trips() {
     setReasonFilter(value)
     if (value !== "all") setStatusFilter("cancelled")
   }
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "completed": return <Badge variant="success">Completed</Badge>
-      case "in_progress": return <Badge className="bg-primary hover:bg-primary/90 text-primary-foreground border-transparent">In Progress</Badge>
-      case "requested": return <Badge className="bg-accent hover:bg-accent/90 text-accent-foreground border-transparent">Requested</Badge>
-      case "cancelled": return <Badge variant="destructive">Cancelled</Badge>
-      default: return <Badge variant="outline">{status}</Badge>
-    }
+  const clearFilters = () => {
+    changeStatus("all")
+    setSearch("")
   }
+
+  const filtersActive = serverFiltered || statusFilter !== "all"
+
+  const footer = isLoading || isError
+    ? null
+    : query
+      ? `${shownTrips.length} of the latest ${loadedTrips.length} trips match the search. The search looks only at the trips loaded here.`
+      : loadedTrips.length >= PAGE_SIZE
+        ? `Showing the latest ${PAGE_SIZE} trips${filtersActive ? " that match the filters" : ""}. Older trips are not listed here.`
+        : `Showing ${loadedTrips.length} ${loadedTrips.length === 1 ? "trip" : "trips"}${filtersActive ? " that match the filters" : ""}.`
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Trips</h1>
-          <p className="text-muted-foreground mt-1">
-            Monitor all passenger trips across the network.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Trips"
+        icon={navIcon("/trips")}
+        description="Monitor passenger trips across the network, including why trips were cancelled."
+        meta={["Newest first", `Latest ${PAGE_SIZE} trips`]}
+      />
 
-      <Card>
-        <CardHeader className="pb-3 border-b">
-          <div className="flex flex-col sm:flex-row gap-4 items-center justify-between">
-            <div className="relative w-full sm:max-w-sm">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                type="search"
-                placeholder="Search trip ID or address..."
-                className="w-full pl-9 bg-muted/50 border-transparent focus-visible:bg-background focus-visible:border-primary"
-              />
-            </div>
-            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-            <div className="w-full sm:w-[160px]">
-              <Select value={statusFilter} onValueChange={changeStatus}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Filter by status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Statuses</SelectItem>
-                  <SelectItem value="requested">Requested</SelectItem>
-                  <SelectItem value="in_progress">In Progress</SelectItem>
-                  <SelectItem value="completed">Completed</SelectItem>
-                  <SelectItem value="cancelled">Cancelled</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="w-full sm:w-[190px]">
-              <Select value={cancelledBy} onValueChange={changeCancelledBy}>
-                <SelectTrigger aria-label="Cancelled by">
-                  <SelectValue placeholder="Cancelled by" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Anyone cancelled</SelectItem>
-                  {Object.entries(CANCEL_ACTOR_LABEL).map(([role, label]) => (
-                    <SelectItem key={role} value={role}>
-                      Cancelled by {label.toLowerCase()}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="w-full sm:w-[220px]">
-              <Select value={reasonFilter} onValueChange={changeReason}>
-                <SelectTrigger aria-label="Cancel reason">
-                  <SelectValue placeholder="Cancel reason" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Any reason</SelectItem>
-                  {reasonOptions.map((code) => (
-                    <SelectItem key={code} value={code}>
-                      {reasonFilterLabel(code)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            </div>
+      <SectionCard
+        title="Trip log"
+        flush
+        footer={footer}
+        toolbar={
+          <div className="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <SearchInput
+              label="Search loaded trips by ID or address"
+              placeholder="Trip ID or address…"
+              value={search}
+              onValueChange={setSearch}
+              className="sm:w-56"
+            />
+            <Select value={statusFilter} onValueChange={changeStatus}>
+              <SelectTrigger aria-label="Trip status" className="w-full sm:w-[150px]">
+                <SelectValue placeholder="Trip status" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All statuses</SelectItem>
+                <SelectItem value="requested">Requested</SelectItem>
+                <SelectItem value="in_progress">In progress</SelectItem>
+                <SelectItem value="completed">Completed</SelectItem>
+                <SelectItem value="cancelled">Cancelled</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={cancelledBy} onValueChange={changeCancelledBy}>
+              <SelectTrigger aria-label="Cancelled by" className="w-full sm:w-[180px]">
+                <SelectValue placeholder="Cancelled by" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Anyone cancelled</SelectItem>
+                {Object.entries(CANCEL_ACTOR_LABEL).map(([role, label]) => (
+                  <SelectItem key={role} value={role}>
+                    Cancelled by {label.toLowerCase()}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={reasonFilter} onValueChange={changeReason}>
+              <SelectTrigger aria-label="Cancel reason" className="w-full sm:w-[200px]">
+                <SelectValue placeholder="Cancel reason" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Any reason</SelectItem>
+                {reasonOptions.map((code) => (
+                  <SelectItem key={code} value={code}>
+                    {reasonFilterLabel(code)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
-        </CardHeader>
-        <CardContent className="p-0">
-          <Table>
-            <TableHeader className="bg-muted/30">
-              <TableRow>
-                <TableHead className="w-[100px]">ID</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="min-w-[200px]">Route</TableHead>
-                <TableHead>Fare / Dist</TableHead>
-                <TableHead>{serverFiltered ? "Cancellation" : "Rating / Cancellation"}</TableHead>
-                <TableHead>Time</TableHead>
-                <TableHead>Chat</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading ? (
-                Array.from({ length: 5 }).map((_, i) => (
-                  <TableRow key={i}>
-                    <TableCell><Skeleton className="h-5 w-12" /></TableCell>
-                    <TableCell><Skeleton className="h-6 w-20 rounded-full" /></TableCell>
-                    <TableCell><Skeleton className="h-10 w-full" /></TableCell>
-                    <TableCell><Skeleton className="h-10 w-16" /></TableCell>
-                    <TableCell><Skeleton className="h-5 w-12" /></TableCell>
-                    <TableCell><Skeleton className="h-5 w-24" /></TableCell>
-                  </TableRow>
-                ))
-              ) : isError ? (
-                <TableRow>
-                  <TableCell colSpan={7} className="h-32 text-center text-destructive">
-                    Trips could not be loaded. Check the API connection and try again.
-                  </TableCell>
-                </TableRow>
-              ) : filteredTrips.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={7} className="h-32 text-center text-muted-foreground">
-                    No trips found matching your filters.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                filteredTrips.map((trip) => (
-                  <TableRow key={trip.id} className="cursor-pointer hover:bg-muted/50 group">
-                    <TableCell className="font-mono text-xs font-semibold text-muted-foreground group-hover:text-foreground">
-                      #{trip.id}
-                    </TableCell>
+        }
+      >
+        <Table className="min-w-[960px]">
+          <TableHeader className="bg-surface-sunken">
+            <TableRow className="hover:bg-transparent">
+              <TableHead scope="col" className="w-[90px]">Trip</TableHead>
+              <TableHead scope="col">Status</TableHead>
+              <TableHead scope="col" className="min-w-[240px]">Route</TableHead>
+              <TableHead scope="col" className="text-right">Fare / distance</TableHead>
+              <TableHead scope="col">{serverFiltered ? "Cancellation" : "Rating / cancellation"}</TableHead>
+              <TableHead scope="col">Requested</TableHead>
+              <TableHead scope="col" className="text-right">
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading ? (
+              <TableSkeletonRows columns={COLUMN_COUNT} label="Loading trips" />
+            ) : isError ? (
+              <TableStateRow colSpan={COLUMN_COUNT}>
+                <ErrorState
+                  className="m-4"
+                  title="Trips could not be loaded"
+                  message="The trip list is empty until it loads. Nothing here is placeholder data."
+                  onRetry={() => refetch()}
+                  retrying={isFetching}
+                />
+              </TableStateRow>
+            ) : shownTrips.length === 0 ? (
+              <TableStateRow colSpan={COLUMN_COUNT}>
+                <EmptyState
+                  compact
+                  icon={Route}
+                  title={
+                    query
+                      ? "No loaded trips match the search"
+                      : filtersActive
+                        ? "No trips match these filters"
+                        : "No trips yet"
+                  }
+                  description={
+                    query
+                      ? "The search looks at trip numbers and addresses of the trips loaded here."
+                      : filtersActive
+                        ? "Change or clear the filters to see more trips."
+                        : "Trips appear here as soon as passengers request them."
+                  }
+                  action={
+                    query || filtersActive ? (
+                      <Button variant="outline" size="sm" onClick={clearFilters}>
+                        Clear search and filters
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              </TableStateRow>
+            ) : (
+              shownTrips.map((trip) => {
+                const pickup = pointText(trip.pickupAddress, trip.pickupLat, trip.pickupLon)
+                const dropoff = pointText(trip.dropoffAddress, trip.dropoffLat, trip.dropoffLon)
+                return (
+                  <TableRow key={trip.id}>
+                    <TableCell className="font-mono text-xs font-semibold tabular-nums">#{trip.id}</TableCell>
                     <TableCell>
-                      {getStatusBadge(trip.status)}
+                      <StatusBadge domain="trip" status={trip.status} />
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="max-w-[320px]">
                       <div className="flex flex-col gap-1.5 text-sm">
-                        <div className="flex items-start gap-2">
-                          <div className="w-4 flex justify-center mt-0.5">
-                            <div className="w-2 h-2 rounded-full border-2 border-primary" />
-                          </div>
-                          <span className="truncate" title={trip.pickupAddress || ""}>{trip.pickupAddress || `${trip.pickupLat.toFixed(4)}, ${trip.pickupLon.toFixed(4)}`}</span>
+                        <div className="flex min-w-0 items-start gap-2">
+                          <span className="mt-1 flex w-4 shrink-0 justify-center" aria-hidden="true">
+                            <span className="h-2 w-2 rounded-full border-2 border-primary" />
+                          </span>
+                          <span className="sr-only">From </span>
+                          <span className="truncate" title={pickup}>{pickup}</span>
                         </div>
-                        <div className="flex items-start gap-2">
-                          <div className="w-4 flex justify-center mt-0.5">
-                            <MapPin className="w-3.5 h-3.5 text-accent" />
-                          </div>
-                          <span className="truncate text-muted-foreground" title={trip.dropoffAddress || ""}>{trip.dropoffAddress || `${trip.dropoffLat.toFixed(4)}, ${trip.dropoffLon.toFixed(4)}`}</span>
+                        <div className="flex min-w-0 items-start gap-2">
+                          <span className="mt-0.5 flex w-4 shrink-0 justify-center" aria-hidden="true">
+                            <MapPin className="h-3.5 w-3.5 text-accent-strong" />
+                          </span>
+                          <span className="sr-only">To </span>
+                          <span className="truncate text-muted-foreground" title={dropoff}>{dropoff}</span>
                         </div>
                       </div>
                     </TableCell>
-                    <TableCell>
-                      <div className="font-medium">{trip.fareAmount ? formatPHP(trip.fareAmount) : "TBD"}</div>
-                      <div className="text-xs text-muted-foreground">{trip.distanceKm ? `${trip.distanceKm.toFixed(1)} km` : "-"}</div>
+                    <TableCell className="text-right">
+                      <div className="font-medium tabular-nums">{trip.fareAmount ? formatPHP(trip.fareAmount) : "TBD"}</div>
+                      <div className="text-xs tabular-nums text-muted-foreground">
+                        {trip.distanceKm ? `${trip.distanceKm.toFixed(1)} km` : "—"}
+                      </div>
                     </TableCell>
-                    <TableCell className="max-w-[220px]">
+                    <TableCell className="max-w-[240px]">
                       {trip.status === "cancelled" ? (
                         <div className="flex flex-col gap-0.5 text-sm">
                           <span className="font-medium">
@@ -236,7 +273,7 @@ export default function Trips() {
                           </span>
                           {trip.cancelStage ? (
                             <span className="text-xs text-muted-foreground">
-                              Cancelled while {trip.cancelStage.replace("_", " ")}
+                              Cancelled while {trip.cancelStage.replace(/_/g, " ")}
                             </span>
                           ) : null}
                           {trip.cancelDetails ? (
@@ -249,9 +286,14 @@ export default function Trips() {
                         <span className="text-sm text-muted-foreground">—</span>
                       ) : trip.driverRating != null ? (
                         <div className="flex flex-col gap-0.5">
-                          <span className="inline-flex items-center gap-1 text-sm font-medium text-amber-600">
-                            {"★".repeat(trip.driverRating)}
-                            <span className="text-muted-foreground">{trip.driverRating}/5</span>
+                          <span className="inline-flex items-center gap-1 text-sm font-medium">
+                            <span className="text-accent-strong" aria-hidden="true">
+                              {"★".repeat(trip.driverRating)}
+                            </span>
+                            <span className="tabular-nums text-muted-foreground">
+                              <span className="sr-only">Driver rated </span>
+                              {trip.driverRating}/5
+                            </span>
                           </span>
                           {trip.driverRatingComment ? (
                             <span
@@ -266,10 +308,10 @@ export default function Trips() {
                         <span className="text-sm text-muted-foreground">—</span>
                       )}
                     </TableCell>
-                    <TableCell className="text-sm whitespace-nowrap text-muted-foreground">
+                    <TableCell className="whitespace-nowrap text-sm tabular-nums text-muted-foreground">
                       {formatDate(trip.createdAt)}
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="text-right">
                       <Button
                         variant="outline"
                         size="sm"
@@ -284,12 +326,12 @@ export default function Trips() {
                       </Button>
                     </TableCell>
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+                )
+              })
+            )}
+          </TableBody>
+        </Table>
+      </SectionCard>
       <TripChatDialog
         tripId={chatTripId}
         open={chatTripId !== null}

@@ -55,9 +55,9 @@ export function SosFeedWarning({ message, className = "" }: { message: string | 
   return (
     <div
       role="alert"
-      className={`flex items-center gap-2 border-b border-amber-300 bg-amber-100 px-4 py-2 text-sm font-medium text-amber-950 md:px-8 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-100 ${className}`}
+      className={`flex items-center gap-2 border-b border-warning/40 bg-warning/15 px-4 py-2 text-sm font-medium text-foreground md:px-8 ${className}`}
     >
-      <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <WifiOff className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
       <span>
         {message}. Alerts may be missing; retrying every 10 seconds. If this stays, check the connection or sign in
         again.

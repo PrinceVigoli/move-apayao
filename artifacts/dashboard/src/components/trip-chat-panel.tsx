@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
+import { EmptyState, ErrorState } from "@/components/query-state"
 import { AlertTriangle, MapPin, MessageSquare, RefreshCw } from "lucide-react"
 import {
   CHAT_ERROR_TEXT,
@@ -34,7 +35,7 @@ function TranscriptBody({ tripId }: { tripId: number }) {
 
   if (!requested) {
     return (
-      <div className="space-y-3 rounded-md border bg-muted/30 p-4">
+      <div className="space-y-3 rounded-md border bg-surface-sunken p-4">
         <p className="text-sm text-muted-foreground">
           Opening the transcript is logged. MOVE Apayao records that you viewed this trip's chat (who and when, not the
           messages). You cannot send messages from here.
@@ -60,15 +61,13 @@ function TranscriptBody({ tripId }: { tripId: number }) {
   if (error && !data) {
     const kind = chatErrorKind(error)
     return (
-      <div role="alert" className="space-y-3 rounded-md border border-destructive/40 bg-destructive/5 p-4">
-        <p className="text-sm text-destructive">{CHAT_ERROR_TEXT[kind]}</p>
-        {kind === "error" ? (
-          <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching}>
-            <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />
-            Try again
-          </Button>
-        ) : null}
-      </div>
+      <ErrorState
+        compact
+        title="Transcript not shown"
+        message={CHAT_ERROR_TEXT[kind]}
+        onRetry={kind === "error" ? () => refetch() : undefined}
+        retrying={isFetching}
+      />
     )
   }
 
@@ -88,12 +87,12 @@ function TranscriptBody({ tripId }: { tripId: number }) {
         </Button>
       </div>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm font-medium text-destructive-strong">
           {CHAT_ERROR_TEXT[chatErrorKind(error)]} Showing the last loaded transcript.
         </p>
       ) : null}
       {items.length === 0 ? (
-        <p className="rounded-md border p-4 text-sm text-muted-foreground">No chat messages on this trip.</p>
+        <EmptyState compact icon={MessageSquare} title="No chat messages on this trip" className="rounded-md border" />
       ) : (
         <ol tabIndex={0} aria-label={`Chat transcript for trip ${tripId}`} className="max-h-[55vh] space-y-2 overflow-y-auto pr-1">
           {items.map((item) => {
@@ -123,7 +122,7 @@ function TranscriptBody({ tripId }: { tripId: number }) {
                   <span className="font-semibold text-foreground">{ROLE_LABEL[m.senderRole]}</span>
                   <time dateTime={m.createdAt}>{formatChatTime(m.createdAt)}</time>
                   {reported ? (
-                    <Badge variant="destructive" className="gap-1">
+                    <Badge variant="danger" className="gap-1">
                       <AlertTriangle className="h-3 w-3" aria-hidden="true" />
                       Reported (incident {m.reportIncidentIds.map((id) => `#${id}`).join(", ")})
                     </Badge>
@@ -133,7 +132,7 @@ function TranscriptBody({ tripId }: { tripId: number }) {
                   <p className="whitespace-pre-wrap break-words">{content.text}</p>
                 ) : content.type === "quick_reply" ? (
                   <p>
-                    <Badge variant="outline" className="mr-2">Quick reply</Badge>
+                    <Badge variant="neutral" className="mr-2">Quick reply</Badge>
                     {content.text}
                     {content.label ? (
                       <span className="ml-2 text-xs text-muted-foreground">(standard: {content.label})</span>
@@ -147,7 +146,7 @@ function TranscriptBody({ tripId }: { tripId: number }) {
                       href={content.href}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-primary underline underline-offset-2"
+                      className="font-medium text-primary-strong underline underline-offset-2"
                     >
                       Open map<span className="sr-only"> (opens in a new tab)</span>
                     </a>
@@ -156,7 +155,7 @@ function TranscriptBody({ tripId }: { tripId: number }) {
                   <p className="italic text-muted-foreground">{content.text}</p>
                 )}
                 {m.erasePending ? (
-                  <p className="mt-1.5 text-xs font-medium text-amber-700">{ERASE_PENDING_NOTE}</p>
+                  <p className="mt-1.5 text-xs font-medium text-warning">{ERASE_PENDING_NOTE}</p>
                 ) : null}
               </li>
             )
