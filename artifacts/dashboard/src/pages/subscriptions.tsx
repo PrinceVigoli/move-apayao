@@ -27,6 +27,7 @@ import { Label } from "@/components/ui/label"
 import { PageHeader } from "@/components/page-header"
 import { SectionCard } from "@/components/section-card"
 import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { useReturnFocus } from "@/hooks/use-return-focus"
 import { StatusBadge } from "@/components/status-badge"
 
 const PAGE_SIZE = 50
@@ -71,6 +72,8 @@ export default function Subscriptions() {
 
   const filtered = statusFilter === "all" ? enrichedSubs : enrichedSubs.filter(s => s.status === statusFilter)
 
+  const createReturnFocus = useReturnFocus()
+
   const openCreate = () => {
     setUserError(null)
     setIsCreateOpen(true)
@@ -114,7 +117,13 @@ export default function Subscriptions() {
         description="Manage passenger and driver recurring plans."
         meta={[`Latest ${PAGE_SIZE} subscriptions`]}
         actions={
-          <Button className="gap-2" onClick={openCreate}>
+          <Button
+            className="gap-2"
+            onClick={(event) => {
+              createReturnFocus.remember(event.currentTarget)
+              openCreate()
+            }}
+          >
             <PlusCircle className="h-4 w-4" aria-hidden="true" />
             New subscription
           </Button>
@@ -122,7 +131,7 @@ export default function Subscriptions() {
       />
 
       <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-        <DialogContent>
+        <DialogContent onCloseAutoFocus={createReturnFocus.onCloseAutoFocus}>
           <DialogHeader>
             <DialogTitle>New subscription</DialogTitle>
             <DialogDescription>

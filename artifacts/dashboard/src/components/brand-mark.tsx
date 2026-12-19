@@ -30,7 +30,7 @@ export function BrandMark({
             MOVE <span className={onDark ? "text-sidebar-primary" : "text-primary-strong"}>Apayao</span>
           </span>
           {subtitle && (
-            <span className={cn("truncate text-[11px] font-medium", onDark ? "text-sidebar-foreground/55" : "text-muted-foreground")}>
+            <span className={cn("truncate text-[11px] font-medium", onDark ? "text-sidebar-foreground/65" : "text-muted-foreground")}>
               {subtitle}
             </span>
           )}

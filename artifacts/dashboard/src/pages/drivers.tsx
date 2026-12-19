@@ -42,6 +42,7 @@ import {
 } from "@/components/ui/dialog"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { PageHeader } from "@/components/page-header"
+import { navIcon } from "@/components/nav-icons"
 import { SectionCard } from "@/components/section-card"
 import { SearchInput } from "@/components/search-input"
 import { StatCard, StatGrid } from "@/components/stat-card"
@@ -49,6 +50,7 @@ import { StatusBadge, ToneBadge } from "@/components/status-badge"
 import { CountBadge } from "@/components/count-badge"
 import { EmptyState, ErrorState, LoadingState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
 import { countTone } from "@/lib/status-display"
+import { SERVICE_CLASS_LABEL } from "@/lib/service-class"
 import { useToast } from "@/hooks/use-toast"
 import { CancellationsDialog } from "@/components/cancellation-card"
 import { DriverApprovalDialog, type ApprovalRequest } from "@/components/driver-approval-dialog"
@@ -79,16 +81,11 @@ import {
   ShieldCheck,
   Star,
   UserRoundCheck,
-  Users,
   X,
 } from "lucide-react"
 import { Link } from "wouter"
+import { STICKY_FIRST_CELL } from "@/components/table-styles"
 
-const SERVICE_CLASS_LABEL: Record<DriverServiceClass, string> = {
-  ejeep: "E-jeep",
-  ctrike: "C-trike",
-  etrike: "E-trike",
-}
 const SERVICE_CLASS_OPTIONS: DriverServiceClass[] = ["ejeep", "ctrike", "etrike"]
 
 type ApplicationStatus = "pending" | "approved" | "rejected" | "revoked"
@@ -358,7 +355,7 @@ export default function Drivers() {
     setActiveTab("applications")
   }
 
-  const fleetColumns = provincial ? 9 : 8
+  const fleetColumns = provincial ? 8 : 7
 
   const beginMunicipalityEdit = (
     target: { userId: string; fullName?: string | null; municipality?: string | null },
@@ -376,7 +373,7 @@ export default function Drivers() {
     <div className="space-y-6">
       <PageHeader
         title="Drivers"
-        icon={Users}
+        icon={navIcon("/drivers")}
         description={
           provincial
             ? "Review applications and monitor approved drivers from one place."
@@ -490,13 +487,12 @@ export default function Drivers() {
                 : undefined
             }
           >
-            <Table className={provincial ? "min-w-[1080px]" : "min-w-[960px]"}>
+            <Table className={provincial ? "min-w-[980px]" : "min-w-[880px]"}>
               <TableHeader className="bg-surface-sunken">
                 <TableRow className="hover:bg-transparent">
                   <TableHead scope="col" className="sticky left-0 z-10 bg-surface-sunken">Driver</TableHead>
                   <TableHead scope="col">Vehicle</TableHead>
                   {provincial && <TableHead scope="col">Municipality</TableHead>}
-                  <TableHead scope="col" className="text-right">Seats</TableHead>
                   <TableHead scope="col" className="text-right">Rating</TableHead>
                   <TableHead scope="col" className="text-right">Trips</TableHead>
                   <TableHead scope="col">Status</TableHead>
@@ -543,8 +539,8 @@ export default function Drivers() {
                   filteredDrivers.map((driver) => {
                     const name = driver.fullName ?? "Driver"
                     return (
-                      <TableRow key={driver.userId}>
-                        <TableCell className="sticky left-0 z-10 bg-card">
+                      <TableRow key={driver.userId} className="group">
+                        <TableCell className={STICKY_FIRST_CELL}>
                           <div className="flex items-center gap-3">
                             <Avatar className="h-8 w-8">
                               <AvatarFallback className="text-xs">{initials(driver.fullName)}</AvatarFallback>
@@ -569,8 +565,13 @@ export default function Drivers() {
                               {SERVICE_CLASS_LABEL[driver.serviceClass] ?? driver.serviceClass}
                             </ToneBadge>
                           </div>
-                          <div className="mt-0.5 font-mono text-xs text-muted-foreground">
-                            {driver.plateNumber ?? "No plate"}
+                          <div className="mt-0.5 text-xs text-muted-foreground">
+                            <span className="font-mono">{driver.plateNumber ?? "No plate"}</span>
+                            <span aria-hidden="true"> · </span>
+                            <span className="sr-only">, </span>
+                            <span className="tabular-nums">
+                              {driver.capacity} seat{driver.capacity === 1 ? "" : "s"}
+                            </span>
                           </div>
                         </TableCell>
                         {provincial && (
@@ -578,7 +579,6 @@ export default function Drivers() {
                             {driver.municipality ?? <span className="text-muted-foreground">Not set</span>}
                           </TableCell>
                         )}
-                        <TableCell className="text-right tabular-nums">{driver.capacity}</TableCell>
                         <TableCell className="text-right tabular-nums">
                           <span className="inline-flex items-center gap-1">
                             <Star className="h-3.5 w-3.5 fill-accent text-accent-strong" aria-hidden="true" />

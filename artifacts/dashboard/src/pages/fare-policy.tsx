@@ -83,9 +83,11 @@ export default function FarePolicyPage() {
   }, [data?.policy]);
 
   const active = data?.policy;
-  // The form is only usable once the live policy is known, so the built-in
-  // starting values are never mistaken for the active rates.
-  const ready = Boolean(active) && !isLoading;
+  // As before the refresh: the form is usable once loading ends. If the active
+  // policy could not be loaded it starts from the built-in rates, and saving
+  // still activates whatever the form holds as a new version.
+  const ready = !isLoading;
+  const loadFailed = isError && !active;
 
   const number = (key: FareKey) => Number(form[key]);
   const newValues: Record<FareKey, number> = {
@@ -205,30 +207,27 @@ export default function FarePolicyPage() {
     );
   }
 
-  if (isError || !active) {
-    return (
-      <div className="space-y-6">
-        {header}
-        <ErrorState
-          title="The active fare policy could not be loaded"
-          message="The fare form stays hidden until the live rates load, so starting values are never mistaken for the active policy."
-          onRetry={() => refetch()}
-          retrying={isFetching}
-        />
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
       {header}
+
+      {loadFailed && (
+        <ErrorState
+          title="The active fare policy could not be loaded"
+          message="The form below shows the built-in starting rates, not the live ones. Activating saves the values in the form as a new policy version."
+          onRetry={() => refetch()}
+          retrying={isFetching}
+        />
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[1.3fr_0.7fr]">
         <SectionCard
           title="Active fare matrix"
           description="Saving creates an auditable policy version. It only affects future bookings."
           actions={
-            hasChanges ? (
+            !active ? (
+              <ToneBadge tone="neutral">Built-in starting rates</ToneBadge>
+            ) : hasChanges ? (
               <ToneBadge tone="warning">Unsaved changes</ToneBadge>
             ) : (
               <ToneBadge tone="success">Matches the active policy</ToneBadge>
@@ -257,7 +256,7 @@ export default function FarePolicyPage() {
               <Button type="button" variant="outline" onClick={resetForm} disabled={!hasChanges || update.isPending}>
                 Reset to active values
               </Button>
-              <Button type="submit" className="gap-2" disabled={!ready || !hasChanges || update.isPending}>
+              <Button type="submit" className="gap-2" disabled={!ready || update.isPending}>
                 <Save className="h-4 w-4" aria-hidden="true" /> {update.isPending ? "Activating…" : "Activate new policy"}
               </Button>
             </div>
@@ -267,7 +266,13 @@ export default function FarePolicyPage() {
         <div className="space-y-4">
           <SectionCard
             title="Quote preview"
-            description={hasChanges ? "Active rates compared with your edits." : "Examples at the active rates. They update while you edit."}
+            description={
+              !active
+                ? "Examples at the rates in the form. They update while you edit."
+                : hasChanges
+                  ? "Active rates compared with your edits."
+                  : "Examples at the active rates. They update while you edit."
+            }
             flush
           >
             <table className="w-full text-sm">
@@ -281,18 +286,20 @@ export default function FarePolicyPage() {
               </thead>
               <tbody>
                 {SAMPLES.map(([km, passengers]) => {
-                  const current = quote(active, km, passengers);
+                  const current = active ? quote(active, km, passengers) : null;
                   const next = quote(newValues, km, passengers);
                   return (
                     <tr key={`${km}-${passengers}`} className="border-t">
                       <th scope="row" className="px-5 py-3 text-left font-normal text-muted-foreground md:px-6">
                         {km} km · {passengers} passenger{passengers === 1 ? "" : "s"}
                       </th>
-                      <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">{formatPHP(current)}</td>
+                      <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
+                        {current == null ? <span aria-label="Not loaded">—</span> : formatPHP(current)}
+                      </td>
                       <td
                         className={cn(
                           "px-5 py-3 text-right font-semibold tabular-nums md:px-6",
-                          next !== current && "text-primary-strong",
+                          current != null && next !== current && "text-primary-strong",
                         )}
                       >
                         {formatPHP(next)}
@@ -320,7 +327,7 @@ export default function FarePolicyPage() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <dl className="divide-y rounded-lg border text-sm">
-            {nameChanged && (
+            {nameChanged && active && (
               <div className="grid grid-cols-[1fr_auto] gap-2 px-3 py-2">
                 <dt className="text-muted-foreground">Policy name</dt>
                 <dd className="text-right">
@@ -333,7 +340,9 @@ export default function FarePolicyPage() {
               <div key={key} className="grid grid-cols-[1fr_auto] gap-2 px-3 py-2">
                 <dt className="text-muted-foreground">{label}</dt>
                 <dd className="text-right tabular-nums">
-                  {changedKeys.includes(key) ? (
+                  {!active ? (
+                    <span className="font-semibold">{formatPHP(newValues[key] || 0)}</span>
+                  ) : changedKeys.includes(key) ? (
                     <>
                       <span className="text-muted-foreground line-through">{formatPHP(active[key])}</span>{" "}
                       <span className="font-semibold">{formatPHP(newValues[key] || 0)}</span>

@@ -7,7 +7,7 @@
  * "Allow map positions") sees their own town's drivers on the map but never
  * a passenger's position, and has no Trips page: the server sends a null
  * drop-off for them, and the popup shows no trip line (the status already
- * says "On Trip").
+ * says "On trip").
  */
 
 export interface ActiveTripLine {

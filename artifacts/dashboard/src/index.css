@@ -107,7 +107,8 @@
   --secondary-foreground: 153 46% 11%;
 
   --muted: 40 15% 90%;
-  --muted-foreground: 153 10% 45%;
+  /* 38% keeps grey text at 4.5:1 or more on card, background, surface-sunken and muted. */
+  --muted-foreground: 153 10% 38%;
 
   --accent: 44 95% 55%; 
   --accent-foreground: 153 46% 11%;

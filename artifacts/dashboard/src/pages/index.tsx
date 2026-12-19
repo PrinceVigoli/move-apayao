@@ -81,7 +81,7 @@ export default function Overview() {
       icon: Radio,
       label: "Tracker alerts not acknowledged",
       count: trackerAlerts.loaded ? trackerAlerts.unacknowledged : null,
-      detail: "Silent trackers or power cuts on e-jeeps",
+      detail: "Silent trackers or power cuts on E-trikes",
       clearText: "All trackers reporting",
       href: "/trackers",
       tone: "warning",
@@ -104,7 +104,7 @@ export default function Overview() {
       <PageHeader
         title="Overview"
         icon={LayoutDashboard}
-        description="Live control center for Apayao fleet operations."
+        description="Live overview of MOVE Apayao fleet operations."
         meta={[
           <>
             <MapPin className="h-3.5 w-3.5" aria-hidden="true" />

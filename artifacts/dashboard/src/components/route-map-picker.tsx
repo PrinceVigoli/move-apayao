@@ -8,10 +8,9 @@ import {
 } from "@vis.gl/react-google-maps"
 import { previewLoopRoute, type DrivingRoute } from "@workspace/api-client-react"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { MapUnavailable } from "@/components/map-unavailable"
 import { decodeGooglePolyline, googleMapsBrowserKey, grabMapStyles } from "@/lib/google-maps"
-import { Loader2, Undo2, Trash2, X } from "lucide-react"
+import { Loader2, Undo2, Trash2 } from "lucide-react"
 
 export interface RouteStop {
   name: string
@@ -122,23 +121,6 @@ export function RouteMapPicker({ stops, onChange }: RouteMapPickerProps) {
     [stops, onChange],
   )
 
-  // Renaming keeps the same RouteStop shape; removing renumbers the rest so the
-  // sequence stays 1..n in riding order.
-  const renameStop = (index: number, name: string) => {
-    onChange(stops.map((stop, i) => (i === index ? { ...stop, name } : stop)))
-  }
-  const removeStop = (index: number) => {
-    onChange(
-      stops
-        .filter((_, i) => i !== index)
-        .map((stop, i) => ({
-          ...stop,
-          sequence: i + 1,
-          name: stop.name === `Stop ${stop.sequence}` ? `Stop ${i + 1}` : stop.name,
-        })),
-    )
-  }
-
   const stopKey = stops.map((stop) => `${stop.lat.toFixed(5)},${stop.lon.toFixed(5)}`).join("|")
   useEffect(() => {
     if (stops.length < 2 || !googleMapsBrowserKey) {
@@ -235,37 +217,6 @@ export function RouteMapPicker({ stops, onChange }: RouteMapPickerProps) {
           </Button>
         </div>
       </div>
-      {stops.length > 0 && (
-        <ol className="max-h-56 space-y-1.5 overflow-y-auto pr-1" aria-label="Route stops in riding order">
-          {stops.map((stop, index) => (
-            <li key={stop.sequence} className="flex items-center gap-2">
-              <span
-                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground"
-                aria-hidden="true"
-              >
-                {stop.sequence}
-              </span>
-              <Input
-                value={stop.name}
-                onChange={(event) => renameStop(index, event.target.value)}
-                aria-label={`Name of stop ${stop.sequence}`}
-                placeholder={`Stop ${stop.sequence}`}
-                className="h-8 text-sm"
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8 shrink-0"
-                onClick={() => removeStop(index)}
-                aria-label={`Remove stop ${stop.sequence} (${stop.name || "unnamed"})`}
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            </li>
-          ))}
-        </ol>
-      )}
     </div>
   )
 }

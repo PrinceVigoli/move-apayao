@@ -33,6 +33,7 @@ import { PageHeader } from "@/components/page-header"
 import { SectionCard } from "@/components/section-card"
 import { SearchInput } from "@/components/search-input"
 import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { useReturnFocus } from "@/hooks/use-return-focus"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
 
 const USER_LIMIT = 100
@@ -91,6 +92,8 @@ export default function Users() {
     { limit: USER_LIMIT, offset: 0 },
     { query: { queryKey: ["list-users", 100, 0] } }
   )
+
+  const addReturnFocus = useReturnFocus()
 
   function changeAddOpen(open: boolean) {
     if (saving) return
@@ -183,7 +186,13 @@ export default function Users() {
         meta={[`First ${USER_LIMIT} accounts`]}
         actions={
           canCreateAdmins(currentUser?.role) ? (
-            <Button className="gap-2" onClick={() => changeAddOpen(true)}>
+            <Button
+              className="gap-2"
+              onClick={(event) => {
+                addReturnFocus.remember(event.currentTarget)
+                changeAddOpen(true)
+              }}
+            >
               <UserPlus className="h-4 w-4" aria-hidden="true" />
               Add admin
             </Button>
@@ -192,7 +201,7 @@ export default function Users() {
       />
         {canCreateAdmins(currentUser?.role) && (
           <Dialog open={addOpen} onOpenChange={changeAddOpen}>
-            <DialogContent>
+            <DialogContent onCloseAutoFocus={addReturnFocus.onCloseAutoFocus}>
               <DialogHeader>
                 <DialogTitle>Add admin</DialogTitle>
                 <DialogDescription>
@@ -330,7 +339,7 @@ export default function Users() {
         flush
         footer={footer}
         actions={
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
             <SearchInput
               label="Search loaded users by name or email"
               placeholder="Name or email…"

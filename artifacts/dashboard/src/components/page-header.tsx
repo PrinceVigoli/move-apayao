@@ -51,8 +51,8 @@ export function PageHeader({
   )
 
   return (
-    <header className={cn("flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between", className)}>
-      <div className="min-w-0 space-y-1.5">
+    <header className={cn("flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between", className)}>
+      <div className="min-w-0 flex-[1_1_20rem] space-y-1.5">
         {back && (
           <Link
             href={back.href}
@@ -90,7 +90,8 @@ export function PageHeader({
           </div>
         )}
       </div>
-      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+      {/* Wraps under the title when it does not fit beside it, never overflows. */}
+      {actions && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div>}
     </header>
   )
 }

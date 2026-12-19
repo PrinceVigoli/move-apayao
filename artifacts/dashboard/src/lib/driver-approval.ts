@@ -47,7 +47,7 @@ export function approvalErrorCopy(error: unknown, options: { provincial: boolean
     if (runId) {
       return {
         title: "E-jeep run in progress",
-        description: `This driver is on e-jeep run #${runId}. You can revoke access once the run has ended.`,
+        description: `This driver is on E-jeep run #${runId}. You can revoke access once the run has ended.`,
       }
     }
     const tripId = readId(data, "activeTripId")

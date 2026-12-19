@@ -191,7 +191,7 @@ export default function Trackers() {
       <PageHeader
         title="Trackers"
         icon={Radio}
-        description="Hard-wired GPS trackers on e-trikes. Silent and power-cut alerts appear here."
+        description="Hard-wired GPS trackers on E-trikes. Silent and power-cut alerts appear here."
         meta={["Refreshes every minute"]}
         actions={
           <Button onClick={openRegister}>

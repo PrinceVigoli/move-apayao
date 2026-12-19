@@ -162,7 +162,7 @@ export function DriverApprovalDialog({
             {status === "approved"
               ? `${name ?? "This applicant"} will receive driver access. Existing sessions will be signed out.`
               : status === "revoked"
-                ? `${name ?? "This driver"} will immediately lose driver access and be signed out. This is refused while the driver is on a trip, a walk-up trip or an e-jeep run.`
+                ? `${name ?? "This driver"} will immediately lose driver access and be signed out. This is refused while the driver is on a trip, a walk-up trip or an E-jeep run.`
                 : `${name ?? "This applicant"} will not receive driver access.`}
           </AlertDialogDescription>
           {status && status !== "approved" && (

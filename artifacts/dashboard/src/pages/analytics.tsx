@@ -426,8 +426,8 @@ export default function Analytics() {
             </div>
             {distanceData.length > 0 && !dailyQuery.isError && (
               <>
-                <div className="max-h-[360px] overflow-auto rounded-lg border">
-                  <Table>
+                <div className="overflow-hidden rounded-lg border">
+                  <Table containerClassName="max-h-[360px]">
                     <TableHeader className="sticky top-0 z-10 bg-surface-sunken">
                       <TableRow>
                         <TableHead>Date</TableHead>

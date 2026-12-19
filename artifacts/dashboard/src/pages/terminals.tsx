@@ -223,7 +223,7 @@ export default function Terminals() {
                   <TableCell className="text-right tabular-nums">
                     <span className="font-semibold">{terminal.waitingCount}</span>
                     <span className="block text-xs text-muted-foreground">
-                      E-Trike {terminal.waitingByClass.etrike} · C-Trike {terminal.waitingByClass.ctrike}
+                      E-trike {terminal.waitingByClass.etrike} · C-trike {terminal.waitingByClass.ctrike}
                     </span>
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{walkUpsToday(terminal.id) ?? "—"}</TableCell>

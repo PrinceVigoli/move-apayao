@@ -10,6 +10,7 @@ import {
 } from "@workspace/api-client-react"
 import { useToast } from "@/hooks/use-toast"
 import { formatDate } from "@/lib/utils"
+import { SERVICE_CLASS_LABEL } from "@/lib/service-class"
 import { StationMapPicker } from "@/components/station-map-picker"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -30,15 +31,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { BatteryCharging, ExternalLink, Loader2, Pencil, PlusCircle } from "lucide-react"
+import { BatteryCharging, Loader2, Pencil, PlusCircle } from "lucide-react"
 
 const COLUMN_COUNT = 7
 
-const SERVICE_CLASSES: Array<{ value: DriverServiceClass; label: string }> = [
-  { value: "ejeep", label: "E-Jeep" },
-  { value: "ctrike", label: "C-Trike" },
-  { value: "etrike", label: "E-Trike" },
-]
+const SERVICE_CLASSES: Array<{ value: DriverServiceClass; label: string }> = (
+  ["ejeep", "ctrike", "etrike"] as const
+).map((value) => ({ value, label: SERVICE_CLASS_LABEL[value] }))
 
 interface FormState {
   name: string
@@ -177,7 +176,7 @@ export default function ChargingStations() {
       <PageHeader
         title="Charging stations"
         icon={BatteryCharging}
-        description="Pin where E-Jeep and trike drivers can charge."
+        description="Pin where E-jeep and trike drivers can charge."
         actions={
           <Button onClick={openCreate}>
             <PlusCircle className="mr-2 h-4 w-4" aria-hidden="true" /> Add station
@@ -247,16 +246,9 @@ export default function ChargingStations() {
                     </div>
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
-                    <a
-                      href={`https://www.google.com/maps/search/?api=1&query=${station.lat},${station.lon}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 font-mono text-xs tabular-nums text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-                    >
+                    <span className="font-mono text-xs tabular-nums text-muted-foreground">
                       {station.lat.toFixed(5)}, {station.lon.toFixed(5)}
-                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                      <span className="sr-only">(view on Google Maps, opens in a new tab)</span>
-                    </a>
+                    </span>
                   </TableCell>
                   <TableCell className="text-sm">{station.openingHours ?? <span className="text-muted-foreground">—</span>}</TableCell>
                   <TableCell>

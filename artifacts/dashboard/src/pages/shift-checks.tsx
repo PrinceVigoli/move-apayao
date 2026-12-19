@@ -21,11 +21,13 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { PageHeader } from "@/components/page-header"
+import { navIcon } from "@/components/nav-icons"
 import { SectionCard } from "@/components/section-card"
 import { StatCard, StatGrid } from "@/components/stat-card"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
 import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
 import { useAuth } from "@/lib/auth-context"
+import { SERVICE_CLASS_LABEL } from "@/lib/service-class"
 import { isProvincialAdmin, type MunicipalityFilter } from "@/lib/admin-access"
 import { MUNICIPALITY_OPTIONS } from "@/lib/create-admin"
 import { countTone, type StatusTone } from "@/lib/status-display"
@@ -45,11 +47,6 @@ import {
   type ShiftStatusFilter,
 } from "@/lib/shift-checks"
 
-const SERVICE_CLASS_LABEL: Record<string, string> = {
-  ejeep: "E-jeep",
-  ctrike: "C-trike",
-  etrike: "E-trike",
-}
 
 // Neutral wording (Part 15): a failed check needs attention, it is not an
 // emergency. The label always carries the meaning; colour only reinforces it.
@@ -100,6 +97,7 @@ export default function ShiftChecksPage() {
     <div className="space-y-6">
       <PageHeader
         title="Shift checks"
+        icon={navIcon("/shift-checks")}
         description={
           provincial
             ? "Each driver's pre-shift self-check for one day."

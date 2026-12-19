@@ -93,7 +93,7 @@ export function DriverEarningsTab({ driverId, serviceClass }: Props) {
         description={
           <>
             Days are Manila days. Weeks run Monday to Sunday.
-            {view === "earnings" ? " Fares are cash collected by the driver." : " The e-jeep has no fares to show."}
+            {view === "earnings" ? " Fares are cash collected by the driver." : " The E-jeep has no fares to show."}
           </>
         }
       >

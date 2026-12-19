@@ -5,6 +5,7 @@ import {
   NAV_GROUPS,
   countLabel,
   environmentLabel,
+  shortEnvironmentLabel,
   groupNav,
   isFullBleedPath,
   isNavActive,
@@ -74,6 +75,12 @@ test("full-bleed pages", () => {
   assert.equal(isFullBleedPath("/fleet"), true)
   assert.equal(isFullBleedPath("/gis-intelligence"), true)
   assert.equal(isFullBleedPath("/drivers"), false)
+})
+
+test("shortEnvironmentLabel", () => {
+  assert.equal(shortEnvironmentLabel("Local"), "LOCAL")
+  assert.equal(shortEnvironmentLabel("Test site"), "TEST")
+  assert.equal(shortEnvironmentLabel("Development"), "DEV")
 })
 
 test("environmentLabel", () => {

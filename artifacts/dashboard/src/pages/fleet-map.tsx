@@ -15,6 +15,7 @@ import { activeTripLine, fleetScopeLine } from "@/lib/fleet-display"
 import { cn } from "@/lib/utils"
 import { statusDisplay, type StatusTone } from "@/lib/status-display"
 import { PageHeader } from "@/components/page-header"
+import { navIcon } from "@/components/nav-icons"
 import { FilterChips } from "@/components/filter-chips"
 import { SearchInput } from "@/components/search-input"
 import { MapUnavailable } from "@/components/map-unavailable"
@@ -165,6 +166,7 @@ export default function FleetMapPage() {
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <PageHeader
         title="Fleet map"
+        icon={navIcon("/fleet")}
         description="Where every driver is right now, with their status and GPS source."
         meta={[
           <FeedStatus key="feed" loading={isLoading} failed={isError} since={dataUpdatedAt} />,

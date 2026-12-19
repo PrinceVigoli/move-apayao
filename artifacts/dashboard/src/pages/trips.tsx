@@ -16,6 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/page-header"
+import { navIcon } from "@/components/nav-icons"
 import { SectionCard } from "@/components/section-card"
 import { SearchInput } from "@/components/search-input"
 import { StatusBadge } from "@/components/status-badge"
@@ -116,6 +117,7 @@ export default function Trips() {
     <div className="space-y-6">
       <PageHeader
         title="Trips"
+        icon={navIcon("/trips")}
         description="Monitor passenger trips across the network, including why trips were cancelled."
         meta={["Newest first", `Latest ${PAGE_SIZE} trips`]}
       />
@@ -124,8 +126,8 @@ export default function Trips() {
         title="Trip log"
         flush
         footer={footer}
-        actions={
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+        toolbar={
+          <div className="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             <SearchInput
               label="Search loaded trips by ID or address"
               placeholder="Trip ID or address…"

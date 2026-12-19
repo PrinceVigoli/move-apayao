@@ -43,7 +43,7 @@ export default function Login() {
             <BrandMark subtitle="Admin dashboard" />
             <div className="space-y-1">
               <h1 className="text-xl font-bold tracking-tight">Sign in</h1>
-              <p className="text-sm text-muted-foreground">Sign in to the fleet control center</p>
+              <p className="text-sm text-muted-foreground">Sign in to the MOVE Apayao admin dashboard</p>
             </div>
           </div>
 
@@ -59,7 +59,7 @@ export default function Login() {
                 autoComplete="username"
                 autoFocus
                 aria-invalid={error ? true : undefined}
-                className="focus-visible:ring-primary/50"
+                className="focus-visible:ring-primary"
               />
             </div>
             <div className="space-y-2">
@@ -72,7 +72,7 @@ export default function Login() {
                 required
                 autoComplete="current-password"
                 aria-invalid={error ? true : undefined}
-                className="focus-visible:ring-primary/50"
+                className="focus-visible:ring-primary"
               />
             </div>
             {error && (

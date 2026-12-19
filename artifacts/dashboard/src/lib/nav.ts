@@ -141,6 +141,14 @@ export function environmentLabel(hostname: string, isDevBuild: boolean): string 
   return null
 }
 
+/** The environment badge in the collapsed icon rail: a few capitals that fit 76 px. */
+export function shortEnvironmentLabel(label: string): string {
+  if (label === "Local") return "LOCAL"
+  if (label === "Test site") return "TEST"
+  if (label === "Development") return "DEV"
+  return label.slice(0, 5).toUpperCase()
+}
+
 /** Count text for a nav badge: hidden at 0 or less, capped at "99+". */
 export function countLabel(count: number | null | undefined): string | null {
   if (!count || !Number.isFinite(count) || count <= 0) return null

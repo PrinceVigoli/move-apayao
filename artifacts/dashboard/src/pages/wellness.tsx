@@ -34,6 +34,7 @@ import NotAvailable from "@/pages/not-available"
 import { canManageWellness, hasWellnessAccess } from "@/lib/admin-access"
 import { useAuth } from "@/lib/auth-context"
 import { cn } from "@/lib/utils"
+import { STICKY_FIRST_CELL } from "@/components/table-styles"
 import {
   OFF_MESSAGE,
   WELLNESS_DIALOG_PROPS,
@@ -108,7 +109,7 @@ function WellnessPage({ isSuperadmin }: { isSuperadmin: boolean }) {
       <PageHeader
         title="Driver wellness"
         icon={HeartPulse}
-        description="Heart rate summaries from the Garmin watches of e-jeep drivers who opted in. This is monitoring only; it is not an assessment of any driver."
+        description="Heart rate summaries from the Garmin watches of E-jeep drivers who opted in. This is monitoring only; it is not an assessment of any driver."
         meta={[
           "Every view is recorded in the audit log",
           "Times are Manila time",
@@ -243,7 +244,7 @@ function DriverRow({
   return (
     // The whole row opens the history with the mouse; the name is the keyboard and screen reader button.
     <TableRow className="group cursor-pointer" onClick={onOpen}>
-      <TableCell className="sticky left-0 z-10 bg-card transition-colors group-hover:bg-muted">
+      <TableCell className={STICKY_FIRST_CELL}>
         <Button variant="link" className="h-auto p-0 font-semibold text-foreground">
           {driver.name ?? "Unnamed driver"}
           <span className="sr-only">: open the last 24 hours</span>
@@ -251,7 +252,7 @@ function DriverRow({
       </TableCell>
       <TableCell className="text-right tabular-nums">{formatAvgBpm(driver.latest)}</TableCell>
       <TableCell className="text-right tabular-nums">{formatBpmRange(driver.latest)}</TableCell>
-      <TableCell className={cn("whitespace-nowrap tabular-nums", stale && "italic text-slate-500")}>
+      <TableCell className={cn("whitespace-nowrap tabular-nums", stale && "italic text-muted-foreground")}>
         {minutesAgoLabel(driver.minutesSinceLatest)}
         {stale && driver.minutesSinceLatest != null && <span className="sr-only"> (older than {staleAfter} minutes)</span>}
       </TableCell>

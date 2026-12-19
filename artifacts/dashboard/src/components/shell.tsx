@@ -1,32 +1,12 @@
 import * as React from "react"
 import { useLocation, Link as WouterLink } from "wouter"
 import {
-  AlertTriangle,
-  BarChart3,
-  BatteryCharging,
-  Calculator,
-  CarFront,
-  ClipboardCheck,
-  CreditCard,
-  FileDown,
-  HeartPulse,
-  LayoutDashboard,
-  Leaf,
-  LocateFixed,
   LogOut,
   MapPinned,
   Menu,
-  MessageSquare,
-  Network,
   PanelLeftClose,
   PanelLeftOpen,
-  Radio,
-  Route,
-  ScrollText,
   Siren,
-  UserX,
-  Users,
-  Waypoints,
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
@@ -37,43 +17,24 @@ import { useAuth } from "@/lib/auth-context"
 import { getListTrackerAlertsQueryKey, useListTrackerAlerts } from "@workspace/api-client-react"
 import { isProvincialAdmin, navPathsFor, roleLabel } from "@/lib/admin-access"
 import { canSeeSos, SOS_LIST_PATH } from "@/lib/sos"
-import { environmentLabel, groupNav, isFullBleedPath, isNavActive, type NavGroupDef } from "@/lib/nav"
+import { environmentLabel, groupNav, shortEnvironmentLabel, isFullBleedPath, isNavActive, type NavGroupDef } from "@/lib/nav"
 import type { StatusTone } from "@/lib/status-display"
 import { SosBanner } from "./sos-banner"
 import { BrandMark } from "./brand-mark"
 import { CountBadge } from "./count-badge"
 import { PageLoading } from "./query-state"
 import { useSosAttention } from "./attention"
-
-/** One icon per page; no two nav rows share an icon. */
-const NAV_ICONS: Record<string, React.ElementType> = {
-  "/": LayoutDashboard,
-  "/sos": Siren,
-  "/fleet": LocateFixed,
-  "/trips": Route,
-  "/incidents": AlertTriangle,
-  "/trackers": Radio,
-  "/drivers": CarFront,
-  "/shift-checks": ClipboardCheck,
-  "/wellness": HeartPulse,
-  "/loops": Waypoints,
-  "/terminals": MapPinned,
-  "/charging-stations": BatteryCharging,
-  "/fare-policy": Calculator,
-  "/subscriptions": CreditCard,
-  "/analytics": BarChart3,
-  "/reports": FileDown,
-  "/environment": Leaf,
-  "/feedback": MessageSquare,
-  "/account-deletion": UserX,
-  "/users": Users,
-  "/audit-logs": ScrollText,
-  "/gis-intelligence": Network,
-}
+import { navIcon } from "./nav-icons"
 
 const COLLAPSE_KEY = "move-apayao:sidebar-collapsed"
-/** Below this width (tablets, small laptops) the sidebar starts as the icon rail. */
-const RAIL_BY_DEFAULT_BELOW = 1024
+/**
+ * At or below this width (tablets, 1024 and 1280 px laptops) the sidebar starts
+ * as the icon rail, so wide tables fit without sideways scrolling. A choice the
+ * admin made with the collapse button is kept instead.
+ */
+const RAIL_BY_DEFAULT_AT_OR_BELOW = 1280
+/** Tailwind's md breakpoint: from here up the desktop sidebar replaces the menu sheet. */
+const DESKTOP_NAV_QUERY = "(min-width: 768px)"
 
 function readCollapsed(): boolean {
   if (typeof window === "undefined") return false
@@ -84,7 +45,7 @@ function readCollapsed(): boolean {
   } catch {
     // Storage blocked: fall through to the width default.
   }
-  return window.innerWidth < RAIL_BY_DEFAULT_BELOW
+  return window.innerWidth <= RAIL_BY_DEFAULT_AT_OR_BELOW
 }
 
 interface NavBadgeInfo {
@@ -183,7 +144,7 @@ function NavGroups({
               className={cn(
                 collapsed
                   ? "sr-only"
-                  : "mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/45",
+                  : "mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/60",
               )}
             >
               {group.label}
@@ -194,7 +155,7 @@ function NavGroups({
                   <NavRow
                     href={item.href}
                     label={item.label}
-                    Icon={NAV_ICONS[item.href] ?? LayoutDashboard}
+                    Icon={navIcon(item.href)}
                     isActive={isNavActive(location, item.href)}
                     collapsed={collapsed}
                     badge={badges[item.href]}
@@ -214,6 +175,9 @@ function UserBlock({ collapsed }: { collapsed: boolean }) {
   const { user, signOut } = useAuth()
   const initials = (user?.email ?? "?").slice(0, 2).toUpperCase()
   const userRoleLabel = roleLabel(user)
+  const signedInId = React.useId()
+
+  const signedInAs = `Signed in as ${user?.email ?? "admin"}, ${userRoleLabel}`
 
   const signOutButton = (
     <Tooltip delayDuration={200}>
@@ -223,13 +187,22 @@ function UserBlock({ collapsed }: { collapsed: boolean }) {
           size="icon"
           onClick={() => signOut()}
           aria-label="Sign out"
+          {...(collapsed ? { "aria-describedby": signedInId } : {})}
           className="h-9 w-9 shrink-0 text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-sidebar-ring"
         >
           <LogOut className="h-4 w-4" aria-hidden="true" />
         </Button>
       </TooltipTrigger>
       <TooltipContent side={collapsed ? "right" : "top"} sideOffset={8}>
-        Sign out
+        {collapsed ? (
+          <>
+            <span className="block font-semibold">Sign out</span>
+            <span className="block">{userRoleLabel}</span>
+            <span className="block">{user?.email ?? "Admin"}</span>
+          </>
+        ) : (
+          "Sign out"
+        )}
       </TooltipContent>
     </Tooltip>
   )
@@ -237,25 +210,16 @@ function UserBlock({ collapsed }: { collapsed: boolean }) {
   if (collapsed) {
     return (
       <div className="flex flex-col items-center gap-1">
-        <Tooltip delayDuration={200}>
-          <TooltipTrigger asChild>
-            <span
-              tabIndex={0}
-              className="flex h-10 w-10 cursor-default items-center justify-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
-            >
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-sidebar-accent text-[11px] font-semibold">
-                {initials}
-              </span>
-              <span className="sr-only">
-                Signed in as {user?.email ?? "admin"}, {userRoleLabel}
-              </span>
-            </span>
-          </TooltipTrigger>
-          <TooltipContent side="right" sideOffset={8}>
-            <span className="block font-semibold">{userRoleLabel}</span>
-            <span className="block">{user?.email ?? "Admin"}</span>
-          </TooltipContent>
-        </Tooltip>
+        {/* Not focusable: the role and email are read with the sign-out button
+            and shown in its tooltip, so the rail has no extra tab stop. */}
+        <span className="flex h-10 w-10 items-center justify-center" aria-hidden="true">
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-sidebar-accent text-[11px] font-semibold">
+            {initials}
+          </span>
+        </span>
+        <span id={signedInId} className="sr-only">
+          {signedInAs}
+        </span>
         {signOutButton}
       </div>
     )
@@ -268,7 +232,7 @@ function UserBlock({ collapsed }: { collapsed: boolean }) {
       </span>
       <div className="min-w-0 flex-1">
         <div className="truncate font-semibold text-sidebar-foreground">{userRoleLabel}</div>
-        <div className="truncate text-xs text-sidebar-foreground/55">{user?.email}</div>
+        <div className="truncate text-xs text-sidebar-foreground/65">{user?.email}</div>
       </div>
       {signOutButton}
     </div>
@@ -300,9 +264,9 @@ function SidebarBody({
           href="/"
           onClick={onNavigate}
           className="min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
-          aria-label="MOVE Apayao admin console, home"
+          aria-label="MOVE Apayao admin dashboard, home"
         >
-          <BrandMark showName={!collapsed} subtitle="Admin console" onDark />
+          <BrandMark showName={!collapsed} subtitle="Admin dashboard" onDark />
         </WouterLink>
         {onToggleCollapsed && (
           <Tooltip delayDuration={200}>
@@ -334,7 +298,7 @@ function SidebarBody({
             className="inline-flex items-center rounded-md bg-sidebar-primary px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-sidebar-primary-foreground"
             title="This is not the live dashboard"
           >
-            {collapsed ? envLabel.slice(0, 4) : envLabel}
+            {collapsed ? shortEnvironmentLabel(envLabel) : envLabel}
           </span>
         </div>
       )}
@@ -375,6 +339,20 @@ export function Shell({ children }: { children: React.ReactNode }) {
       return next
     })
   }
+
+  // The menu sheet is for narrow screens only. If the window grows past md
+  // while it is open (a tablet rotated, a laptop window resized), close it so
+  // its overlay and scroll lock do not stay over the desktop layout.
+  React.useEffect(() => {
+    if (typeof window.matchMedia !== "function") return
+    const query = window.matchMedia(DESKTOP_NAV_QUERY)
+    const closeOnDesktop = () => {
+      if (query.matches) setMobileOpen(false)
+    }
+    closeOnDesktop()
+    query.addEventListener?.("change", closeOnDesktop)
+    return () => query.removeEventListener?.("change", closeOnDesktop)
+  }, [])
 
   // A new page starts at the top (the content area scrolls, not the window, on desktop).
   React.useEffect(() => {

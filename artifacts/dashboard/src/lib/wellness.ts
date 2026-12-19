@@ -306,7 +306,7 @@ export function listViewState(input: {
 
 export const HISTORY_EMPTY_MESSAGE = "No summaries in the last 24 hours."
 export const HISTORY_NOT_FOUND_MESSAGE =
-  "This driver is not sharing wellness data (not an e-jeep driver, or consent was withdrawn)."
+  "This driver is not sharing wellness data (not an E-jeep driver, or consent was withdrawn)."
 
 /** The 24 h history panel's state; a 404 means the driver is not a consented e-jeep driver. */
 export function historyViewState(input: {

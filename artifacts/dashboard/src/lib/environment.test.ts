@@ -91,8 +91,8 @@ test("noClassNote", () => {
 })
 
 test("factorLabel", () => {
-  assert.equal(factorLabel("ejeep.kwhPerKm"), "E-Jeep energy use (kWh per km)")
-  assert.equal(factorLabel("etrike.baselineFuel"), "E-Trike baseline fuel")
+  assert.equal(factorLabel("ejeep.kwhPerKm"), "E-jeep energy use (kWh per km)")
+  assert.equal(factorLabel("etrike.baselineFuel"), "E-trike baseline fuel")
   assert.equal(factorLabel("fuelEmissionKgPerLitre.diesel"), "diesel emission (kg CO₂ per litre)")
   assert.equal(factorLabel("gridEmissionKgPerKwh"), "grid emission (kg CO₂ per kWh)")
   assert.equal(factorLabel("factorSet"), "a factor set covering the whole period")

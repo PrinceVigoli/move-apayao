@@ -7,7 +7,6 @@ import {
   getListLoopDriverAssignmentsQueryKey,
   useAssignLoopDriver,
   useCreateLoopRoute,
-  useGetFixedLoopService,
   useGetLoopRoute,
   useListDriverApplications,
   useListAdminFixedLoopRuns,
@@ -16,10 +15,11 @@ import {
   useListLoopRoutes,
   useUnassignLoopDriver,
 } from "@workspace/api-client-react"
-import type { FixedLoopStop, LoopRoute } from "@workspace/api-client-react"
+import type { LoopRoute } from "@workspace/api-client-react"
 import { formatPHP } from "@/lib/utils"
 import { formatKm, isFullyMeasured } from "@/lib/distance"
 import { useToast } from "@/hooks/use-toast"
+import { useReturnFocus } from "@/hooks/use-return-focus"
 import {
   Dialog,
   DialogContent,
@@ -30,17 +30,16 @@ import {
 } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
-  Bus,
   CalendarDays,
   Loader2,
   MapPin,
   MapPinOff,
   Navigation,
   PlusCircle,
-  Route,
   Trash2,
   UserPlus,
   Users,
+  Waypoints,
 } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
@@ -50,6 +49,7 @@ import { RouteMapPicker, RouteStopsMap, type RouteStop } from "@/components/rout
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { PageHeader } from "@/components/page-header"
+import { navIcon } from "@/components/nav-icons"
 import { SectionCard } from "@/components/section-card"
 import { EmptyState, ErrorState, LoadingState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
@@ -73,49 +73,6 @@ function fareText(baseFare: number): string | null {
   return baseFare > 0 ? formatPHP(baseFare) : null
 }
 
-function StopList({ title, stops, id }: { title: string; stops: FixedLoopStop[]; id: string }) {
-  return (
-    <div className="min-w-0 rounded-lg border bg-surface-sunken p-4">
-      <h3 id={id} className="text-sm font-semibold">
-        {title}
-      </h3>
-      <p className="mt-0.5 text-xs text-muted-foreground">
-        {stops.length} stop{stops.length === 1 ? "" : "s"} in riding order
-      </p>
-      {stops.length === 0 ? (
-        <p className="mt-3 text-sm text-muted-foreground">No stops are set for this direction.</p>
-      ) : (
-        <ol aria-labelledby={id} className="mt-3 space-y-0">
-          {stops.map((stop, index) => (
-            <li key={stop.key} className="relative flex gap-3 pb-3 last:pb-0">
-              {index < stops.length - 1 && (
-                <span className="absolute left-[11px] top-6 h-[calc(100%-1.25rem)] w-px bg-border" aria-hidden="true" />
-              )}
-              <span
-                className={cn(
-                  "relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold tabular-nums",
-                  index === 0 || index === stops.length - 1
-                    ? "bg-primary text-primary-foreground"
-                    : "border bg-card text-muted-foreground",
-                )}
-                aria-hidden="true"
-              >
-                {index + 1}
-              </span>
-              <span className="min-w-0 pt-0.5 text-sm">
-                <span className="font-medium">{stop.name}</span>
-                {stop.lat == null || stop.lon == null ? (
-                  <span className="ml-2 text-xs text-muted-foreground">(no map position)</span>
-                ) : null}
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
-    </div>
-  )
-}
-
 export default function Loops() {
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [routeName, setRouteName] = useState("")
@@ -128,12 +85,11 @@ export default function Loops() {
   const [removingId, setRemovingId] = useState<number | null>(null)
   const { toast } = useToast()
   const queryClient = useQueryClient()
+  const createReturnFocus = useReturnFocus()
 
   const { data, isLoading, isError, isFetching, refetch } = useListLoopRoutes({
     query: { queryKey: ["list-loop-routes"] }
   })
-  // Read-only: the e-jeep fixed loop's outbound and return stops.
-  const fixedLoop = useGetFixedLoopService()
 
   const createMutation = useCreateLoopRoute()
   const routeDetail = useGetLoopRoute(
@@ -253,7 +209,6 @@ export default function Loops() {
     const errors: CreateErrors = {}
     if (!routeName) errors.name = "Route name is required."
     if (stops.length < 2) errors.stops = "Add at least 2 stops on the map to define a route."
-    else if (stops.some((stop) => !stop.name.trim())) errors.stops = "Give every stop a name."
     setCreateErrors(errors)
     if (Object.keys(errors).length > 0) return
 
@@ -277,72 +232,26 @@ export default function Loops() {
     })
   }
 
-  const service = fixedLoop.data?.service ?? null
-
   return (
     <div className="space-y-6">
       <PageHeader
         title="Loop routes"
-        icon={Route}
-        description="The e-jeep fixed loop, its daily runs, and the loop routes designed for the network."
+        icon={navIcon("/loops")}
+        description="Daily E-jeep runs and the loop routes designed for the network."
         meta={["Times are Manila time"]}
         actions={
-          <Button className="gap-2" onClick={() => setIsCreateOpen(true)}>
+          <Button
+            className="gap-2"
+            onClick={(event) => {
+              createReturnFocus.remember(event.currentTarget)
+              setIsCreateOpen(true)
+            }}
+          >
             <PlusCircle className="h-4 w-4" aria-hidden="true" />
             New loop route
           </Button>
         }
       />
-
-      <SectionCard
-        title="E-jeep fixed loop"
-        description="The live service passengers book. Stops are listed in the order the e-jeep serves them."
-        actions={
-          service ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <ToneBadge tone="neutral" icon={Bus}>
-                {service.unitLabel}
-              </ToneBadge>
-              <StatusBadge
-                domain="fixedLoopRun"
-                status={service.vehicleStatus}
-                label={service.vehicleStatus === "off_duty" ? "Off duty" : undefined}
-              />
-            </div>
-          ) : undefined
-        }
-      >
-        {fixedLoop.isLoading ? (
-          <LoadingState label="Loading the e-jeep loop stops" rows={3} />
-        ) : fixedLoop.isError ? (
-          <ErrorState
-            compact
-            title="The e-jeep loop stops could not be loaded"
-            message="Runs and route designs below still work."
-            onRetry={() => fixedLoop.refetch()}
-            retrying={fixedLoop.isFetching}
-          />
-        ) : !service ? (
-          <EmptyState
-            compact
-            icon={Bus}
-            title="The e-jeep fixed loop is not set up"
-            description="No fixed-loop service is configured on the server yet."
-          />
-        ) : (
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              <span className="font-medium text-foreground">{service.name}</span>
-              {" · "}
-              {service.seatedCapacity} seated, {service.standingCapacity} standing
-            </p>
-            <div className="grid gap-4 md:grid-cols-2">
-              <StopList id="fixed-loop-outbound" title={fixedLoopDirection("to_asc")} stops={service.outboundStops} />
-              <StopList id="fixed-loop-return" title={fixedLoopDirection("to_pudtol")} stops={service.returnStops} />
-            </div>
-          </div>
-        )}
-      </SectionCard>
 
       <SectionCard
         title="E-jeep runs"
@@ -470,11 +379,19 @@ export default function Loops() {
         ) : routes.length === 0 ? (
           <div className="rounded-xl border border-dashed">
             <EmptyState
-              icon={Route}
+              icon={Waypoints}
               title="No loop routes yet"
               description="Draw a route on the map to add it to the network."
               action={
-                <Button variant="outline" size="sm" className="gap-2" onClick={() => setIsCreateOpen(true)}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-2"
+                  onClick={(event) => {
+                    createReturnFocus.remember(event.currentTarget)
+                    setIsCreateOpen(true)
+                  }}
+                >
                   <PlusCircle className="h-4 w-4" aria-hidden="true" />
                   New loop route
                 </Button>
@@ -559,11 +476,14 @@ export default function Loops() {
           if (!open) resetForm()
         }}
       >
-        <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
+        <DialogContent
+          className="max-h-[92vh] max-w-3xl overflow-y-auto"
+          onCloseAutoFocus={createReturnFocus.onCloseAutoFocus}
+        >
           <DialogHeader>
             <DialogTitle>New loop route</DialogTitle>
             <DialogDescription>
-              Click the map to place stops in riding order, then name each stop. The route is published only once a road route is found.
+              Click the map to place stops in riding order. The route is published only once a road route is found.
             </DialogDescription>
           </DialogHeader>
           <form
@@ -606,7 +526,7 @@ export default function Loops() {
                   />
                 </div>
                 <p id="fare-help" className="text-xs text-muted-foreground">
-                  In pesos. Enter 0 if this route has no fare; it then shows as "No fare set". The e-jeep fixed loop does not use this fare.
+                  In pesos. Enter 0 if this route has no fare; it then shows as "No fare set". The E-jeep fixed loop does not use this fare.
                 </p>
               </div>
               <div className="grid gap-2">

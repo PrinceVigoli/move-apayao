@@ -17,6 +17,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/page-header"
+import { navIcon } from "@/components/nav-icons"
 import { SectionCard } from "@/components/section-card"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
 import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
@@ -166,6 +167,7 @@ export default function Incidents() {
     <div className="space-y-6">
       <PageHeader
         title={view.title}
+        icon={navIcon("/incidents")}
         description={view.description}
         meta={["Newest first", "Times are Manila time"]}
       />
@@ -182,7 +184,7 @@ export default function Incidents() {
         flush
         footer={footer}
         actions={
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
             {view.showTypeFilter && (
               <Select value={typeFilter} onValueChange={(value) => setTypeFilter(value as IncidentType | "all")}>
                 <SelectTrigger aria-label="Filter by type" className="w-full sm:w-[180px]">

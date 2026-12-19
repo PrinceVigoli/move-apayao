@@ -8,10 +8,12 @@ import {
 import { Ban, Check, MapPinned, Route, Star, UserX, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/page-header"
+import { navIcon } from "@/components/nav-icons"
 import { SectionCard } from "@/components/section-card"
 import { EmptyState, ErrorState, LoadingState, TableStateRow } from "@/components/query-state"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
 import { cancelActorLabel } from "@/lib/cancellation"
+import { SERVICE_CLASS_LABEL } from "@/lib/service-class"
 import {
   Table,
   TableBody,
@@ -31,7 +33,6 @@ import { formatPHP } from "@/lib/utils"
 import type { ApprovalStatus } from "@/lib/driver-approval"
 import { AUDITED_READ_QUERY_OPTIONS } from "@/lib/driver-earnings"
 
-const SERVICE_CLASS_LABEL: Record<string, string> = { ejeep: "E-jeep", ctrike: "C-trike", etrike: "E-trike" }
 
 function Field({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -97,7 +98,7 @@ export default function DriverDetail() {
   if (isLoading) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Driver" back={back} description="Loading this driver's profile and trips." />
+        <PageHeader title="Driver" icon={navIcon("/drivers")} back={back} description="Loading this driver's profile and trips." />
         <LoadingState label="Loading driver" variant="block" className="h-32" />
         <LoadingState label="Loading trips" rows={5} />
       </div>
@@ -109,7 +110,7 @@ export default function DriverDetail() {
     const notFound = status === 404 || !id
     return (
       <div className="space-y-6">
-        <PageHeader title={notFound ? "Driver not found" : "Driver"} back={back} />
+        <PageHeader title={notFound ? "Driver not found" : "Driver"} icon={navIcon("/drivers")} back={back} />
         {notFound ? (
           <div className="rounded-xl border border-dashed bg-card">
             <EmptyState
@@ -145,6 +146,7 @@ export default function DriverDetail() {
     <div className="space-y-6">
       <PageHeader
         title={name}
+        icon={navIcon("/drivers")}
         back={back}
         meta={[
           <StatusBadge key="approval" domain="application" status={driver.approvalStatus} />,

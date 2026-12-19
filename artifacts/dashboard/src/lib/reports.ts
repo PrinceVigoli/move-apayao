@@ -24,7 +24,7 @@ export const REPORTS: readonly ReportCard[] = [
   {
     key: "trips",
     title: "Trips and ridership",
-    description: "Every trike trip and e-jeep reservation in the period, with totals by service.",
+    description: "Every trike trip and E-jeep reservation in the period, with totals by service.",
   },
   {
     key: "drivers",
@@ -50,7 +50,7 @@ export const REPORTS: readonly ReportCard[] = [
     key: "wellness-stats",
     title: "Wellness statistics (anonymous)",
     description:
-      "Monthly heart-rate statistics across e-jeep drivers, for DOST reporting. Whole, finished months only, so choose Last month or a custom range that covers one; groups with fewer than 3 drivers are hidden.",
+      "Monthly heart-rate statistics across E-jeep drivers, for DOST reporting. Whole, finished months only, so choose Last month or a custom range that covers one; groups with fewer than 3 drivers are hidden.",
   },
 ]
 

@@ -6,7 +6,8 @@ import { formatDate } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { PageHeader } from "@/components/page-header";
+import { PageHeader } from "@/components/page-header"
+import { navIcon } from "@/components/nav-icons";
 import { SectionCard } from "@/components/section-card";
 import { FilterChips } from "@/components/filter-chips";
 import { StatusBadge, ToneBadge } from "@/components/status-badge";
@@ -63,6 +64,7 @@ export default function Feedback() {
     <div className="space-y-6">
       <PageHeader
         title="App feedback"
+        icon={navIcon("/feedback")}
         description="Review app bugs and suggestions from passengers and follow up on reported problems."
         meta={["Newest first", `${PAGE_SIZE} per page`]}
       />

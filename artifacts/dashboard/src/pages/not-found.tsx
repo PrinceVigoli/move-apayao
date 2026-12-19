@@ -1,28 +1,28 @@
 import { Link } from "wouter"
-import { AlertTriangle, Home } from "lucide-react"
+import { Compass, Home } from "lucide-react"
 import { Button } from "@/components/ui/button"
 
 export default function NotFound() {
   return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-4">
-      <div className="w-20 h-20 rounded-full bg-muted flex items-center justify-center mb-6">
-        <AlertTriangle className="h-10 w-10 text-muted-foreground" />
-      </div>
-      <h1 className="text-4xl font-bold tracking-tight mb-2 text-foreground">
-        404
-      </h1>
-      <h2 className="text-2xl font-semibold tracking-tight mb-4 text-foreground/80">
-        Page Not Found
-      </h2>
-      <p className="text-muted-foreground max-w-md mb-8">
-        The route you're looking for doesn't exist in the control center. It might have been moved or deleted.
+    <div className="flex min-h-[60vh] flex-col items-center justify-center px-4 text-center">
+      <span
+        className="mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-muted text-muted-foreground"
+        aria-hidden="true"
+      >
+        <Compass className="h-8 w-8" />
+      </span>
+      <p className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Error 404</p>
+      <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground md:text-3xl">Page not found</h1>
+      <p className="mt-3 max-w-md text-muted-foreground">
+        This page does not exist in the admin dashboard. It may have moved, or the link may be mistyped. Use the
+        menu or go back to the overview.
       </p>
-      <Link href="/">
-        <Button className="gap-2">
-          <Home className="h-4 w-4" />
-          Return to Overview
-        </Button>
-      </Link>
+      <Button asChild className="mt-8 gap-2">
+        <Link href="/">
+          <Home className="h-4 w-4" aria-hidden="true" />
+          Back to overview
+        </Link>
+      </Button>
     </div>
   )
 }
