@@ -1,8 +1,9 @@
-import { Nav, Hero, HowItWorks } from "@/components/Top";
+import { Nav, Hero, Services, HowItWorks } from "@/components/Top";
 import {
   Coverage,
   Features,
   Drivers,
+  Downloads,
   Stakeholders,
   Faq,
   Contact,
@@ -27,19 +28,18 @@ export default function App() {
 
   return (
     <>
-      <a
-        href="#how"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
-      >
+      <a href="#main" className="skip-link">
         Skip to content
       </a>
       <Nav />
-      <main>
+      <main id="main" tabIndex={-1}>
         <Hero />
+        <Services />
         <HowItWorks />
         <Coverage />
         <Features />
         <Drivers />
+        <Downloads />
         <Stakeholders />
         <Faq />
         <Contact />

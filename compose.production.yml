@@ -113,6 +113,7 @@ services:
         VITE_SUPPORT_HOURS: ${SUPPORT_HOURS}
         VITE_PASSENGER_ANDROID_URL: ${PASSENGER_ANDROID_URL:-}
         VITE_DRIVER_ANDROID_URL: ${DRIVER_ANDROID_URL:-}
+        VITE_TRIKE_DRIVER_ANDROID_URL: ${TRIKE_DRIVER_ANDROID_URL:-}
         VITE_STORES_LIVE: ${STORES_LIVE:-false}
     restart: unless-stopped
     networks: [public]

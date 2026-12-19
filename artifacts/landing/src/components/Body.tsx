@@ -2,20 +2,23 @@ import {
   ArrowRight,
   BarChart3,
   Building2,
+  CalendarClock,
   Check,
   ChevronDown,
-  CloudRain,
   Download,
   ExternalLink,
   FileSpreadsheet,
   History,
+  Info,
+  Layers,
   Leaf,
   Mail,
   MapPin,
   Navigation,
   Radio,
+  Receipt,
   ShieldCheck,
-  Star,
+  Smartphone,
   TriangleAlert,
   Users,
   Phone,
@@ -23,16 +26,23 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import {
+  apps,
   coverage,
+  downloadsIntro,
   drivers,
-  faqs,
+  faqGroups,
   features,
   footer,
+  installSteps,
   links,
+  appLinks,
+  playNote,
   publicContact,
   storesAreLive,
   stakeholders,
+  type FeatureTag,
 } from "@/content/site";
+import type { AppLink } from "@/lib/app-links";
 import { BrandLockup } from "@/components/Brand";
 import { CoverageMap } from "@/components/CoverageMap";
 import { Reveal } from "@/components/Motion";
@@ -40,12 +50,24 @@ import { RouteStrip } from "@/components/RouteStrip";
 import { useFeaturedLoop } from "@/lib/loops";
 
 const ICONS: Record<string, LucideIcon> = {
+  Layers,
   MapPin,
   Users,
+  Receipt,
   History,
-  CloudRain,
   TriangleAlert,
-  Star,
+};
+
+const TAG_CLASS: Record<FeatureTag, string> = {
+  Both: "chip",
+  "E-jeep": "chip chip-ejeep",
+  Trike: "chip chip-trike",
+};
+
+const APP_ICONS: Record<string, LucideIcon> = {
+  passenger: Smartphone,
+  "ejeep-driver": CalendarClock,
+  "trike-driver": Navigation,
 };
 
 const PARTNER_METRICS = [
@@ -55,21 +77,27 @@ const PARTNER_METRICS = [
   { icon: ShieldCheck, value: "Trip-linked", label: "Incident records" },
 ];
 
+/**
+ * Button text for an app link: a download when configured, else a request.
+ * Screen readers get the app name through the button's aria-label.
+ */
+function appCtaLabel(link: AppLink): string {
+  if (!link.direct) return "Request pilot access";
+  return storesAreLive ? "Get the app" : "Download APK";
+}
+
 export function Coverage() {
   const { data: featuredLoop, isLoading, error } = useFeaturedLoop();
 
   return (
-    <section
-      id="coverage"
-      className="section-space overflow-hidden bg-muted/45"
-    >
+    <section id="coverage" className="section-space overflow-hidden bg-background">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <div className="grid gap-12 lg:grid-cols-[0.78fr_1.22fr] lg:items-end">
           <Reveal>
             <p className="eyebrow text-primary">{coverage.eyebrow}</p>
-            <h2 className="display mt-4 max-w-xl text-4xl sm:text-5xl">
-              Serving Pudtol today.{" "}
-              <span className="text-primary">Growing with Apayao.</span>
+            <h2 className="display section-title max-w-xl">
+              {coverage.title}{" "}
+              <span className="text-primary">{coverage.titleAccent}</span>
             </h2>
             <p className="mt-6 max-w-xl text-base leading-7 text-muted-foreground">
               {coverage.body}
@@ -84,9 +112,13 @@ export function Coverage() {
               ))}
             </dl>
 
-            <p className="mt-8 flex gap-3 rounded-2xl border border-primary/15 bg-primary/5 p-4 text-sm leading-6 text-muted-foreground">
-              <Leaf size={19} className="mt-0.5 shrink-0 text-primary" />
+            <p className="callout mt-8">
+              <Leaf size={19} aria-hidden="true" />
               {coverage.caveat}
+            </p>
+            <p className="callout callout-trike mt-3">
+              <Navigation size={19} aria-hidden="true" />
+              {coverage.trikeNote}
             </p>
           </Reveal>
 
@@ -95,7 +127,7 @@ export function Coverage() {
             <div className="coverage-shell">
               <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border px-5 py-4 sm:px-6">
                 <div>
-                  <p className="eyebrow text-primary">Live coverage</p>
+                  <p className="eyebrow text-primary">E-jeep route</p>
                   <h3 className="mt-1 text-xl font-bold">
                     {isLoading
                       ? "Loading active loop..."
@@ -103,7 +135,7 @@ export function Coverage() {
                   </h3>
                 </div>
                 <span className="live-badge">
-                  <span />{" "}
+                  <span aria-hidden="true" />{" "}
                   {error
                     ? "Route unavailable"
                     : featuredLoop
@@ -125,13 +157,13 @@ export function Coverage() {
 
 export function Features() {
   return (
-    <section className="section-space bg-background">
+    <section className="section-space bg-muted/45">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
-        <Reveal className="max-w-3xl">
+        <Reveal className="section-head">
           <p className="eyebrow text-primary">What the app does</p>
-          <h2 className="display mt-4 text-4xl sm:text-5xl">
-            Everything you need for a{" "}
-            <span className="text-primary">confident local ride.</span>
+          <h2 className="display section-title">
+            The passenger app,{" "}
+            <span className="text-primary">for both services.</span>
           </h2>
         </Reveal>
 
@@ -141,11 +173,15 @@ export function Features() {
             return (
               <Reveal key={feature.title} delay={(index % 3) * 80}>
                 <article className="feature-card group">
-                  <span className="feature-icon">
-                    <Icon size={21} />
-                  </span>
-                  <span className="feature-index">0{index + 1}</span>
-                  <h3 className="mt-9 text-lg font-bold">{feature.title}</h3>
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="feature-icon" aria-hidden="true">
+                      <Icon size={21} />
+                    </span>
+                    <span className={TAG_CLASS[feature.tag]}>
+                      {feature.tag === "Both" ? "E-jeep + trike" : feature.tag}
+                    </span>
+                  </div>
+                  <h3 className="mt-8 text-lg font-bold">{feature.title}</h3>
                   <p className="mt-3 text-[15px] leading-7 text-muted-foreground">
                     {feature.body}
                   </p>
@@ -161,11 +197,16 @@ export function Features() {
 }
 
 export function Drivers() {
+  const driverLinks: Record<string, AppLink> = {
+    ejeep: appLinks.driverAndroid,
+    trike: appLinks.trikeDriverAndroid,
+  };
+
   return (
-    <section id="drivers" className="section-space bg-background pt-0">
+    <section id="drivers" className="section-space bg-background">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <Reveal>
-          <div className="driver-panel">
+          <div className="driver-panel on-dark">
             <img
               src="/images/move-apayao-driver.webp"
               alt="A MOVE Apayao e-trike driver standing beside his vehicle on a mountain road"
@@ -178,39 +219,176 @@ export function Drivers() {
               aria-hidden="true"
             />
 
-            <div className="driver-content relative z-10 max-w-2xl px-6 py-14 sm:px-12 sm:py-20 lg:px-16 lg:py-24">
+            <div className="driver-content relative z-10 px-6 py-14 sm:px-12 sm:py-16 lg:px-16 lg:py-20">
               <p className="eyebrow text-accent">{drivers.eyebrow}</p>
-              <h2 className="display mt-4 text-4xl text-white sm:text-5xl">
-                Built for drivers.{" "}
-                <span className="text-accent">
-                  Designed for mountain journeys.
-                </span>
+              <h2 className="display section-title mt-4 max-w-2xl text-white">
+                {drivers.title}{" "}
+                <span className="text-accent">{drivers.titleAccent}</span>
               </h2>
-              <p className="mt-6 max-w-xl text-base leading-7 text-white/68">
+              <p className="mt-6 max-w-xl text-base leading-7 text-white/75">
                 {drivers.body}
               </p>
 
-              <ul className="mt-8 grid gap-3 sm:grid-cols-2">
-                {drivers.points.map((point) => (
-                  <li key={point} className="driver-point">
-                    <span>
-                      <Check size={13} strokeWidth={3} />
-                    </span>
-                    {point}
-                  </li>
-                ))}
-              </ul>
-
-              <div className="driver-actions mt-9 flex flex-wrap items-center gap-4">
-                <a href={links.driverAndroid} className="button button-accent">
-                  {drivers.cta}
-                  <ArrowRight size={17} />
-                </a>
-                <p className="max-w-[210px] text-xs leading-5 text-white/55">
-                  {drivers.note}
-                </p>
+              <div className="driver-apps mt-10 grid gap-4 md:grid-cols-2">
+                {drivers.apps.map((app) => {
+                  const link = driverLinks[app.id]!;
+                  const headingId = `driver-app-${app.id}`;
+                  return (
+                    <article
+                      key={app.id}
+                      className="driver-app-card"
+                      aria-labelledby={headingId}
+                    >
+                      <p className="driver-app-audience">{app.audience}</p>
+                      <h3 id={headingId}>{app.name}</h3>
+                      <ul className="mt-5 grid gap-3">
+                        {app.points.map((point) => (
+                          <li key={point} className="driver-point">
+                            <span aria-hidden="true">
+                              <Check size={13} strokeWidth={3} />
+                            </span>
+                            {point}
+                          </li>
+                        ))}
+                      </ul>
+                      <a
+                        href={link.href}
+                        className="button button-accent mt-6 w-full"
+                        aria-label={
+                          link.direct
+                            ? undefined
+                            : `${appCtaLabel(link)}: ${app.name}`
+                        }
+                      >
+                        {link.direct
+                          ? `Download ${app.name.replace(/^MOVE /, "")}`
+                          : appCtaLabel(link)}
+                        <ArrowRight size={17} aria-hidden="true" />
+                      </a>
+                    </article>
+                  );
+                })}
               </div>
+
+              <p className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm leading-6 text-white/75">
+                {drivers.note}
+                <a href="#download" className="text-link text-link-dark">
+                  Install steps and app sizes
+                  <ArrowRight size={14} aria-hidden="true" />
+                </a>
+              </p>
             </div>
+          </div>
+        </Reveal>
+      </div>
+    </section>
+  );
+}
+
+export function Downloads() {
+  return (
+    <section id="download" className="section-space bg-muted/45">
+      <div className="mx-auto max-w-7xl px-5 sm:px-8">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+          <Reveal className="section-head">
+            <p className="eyebrow text-primary">{downloadsIntro.eyebrow}</p>
+            <h2 className="display section-title">{downloadsIntro.title}</h2>
+            <p className="section-lede">{downloadsIntro.body}</p>
+          </Reveal>
+          <Reveal delay={80}>
+            <p className="chip chip-lg">
+              <Smartphone size={15} aria-hidden="true" /> Android only
+            </p>
+          </Reveal>
+        </div>
+
+        <div className="mt-12 grid gap-5 md:grid-cols-3">
+          {apps.map((app, index) => {
+            const Icon = APP_ICONS[app.id] ?? Smartphone;
+            const headingId = `app-${app.id}-title`;
+            const primary = index === 0;
+            return (
+              <Reveal key={app.id} delay={index * 80}>
+                <article
+                  className={`app-card ${primary ? "app-card-primary" : ""}`}
+                  aria-labelledby={headingId}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="feature-icon" aria-hidden="true">
+                      <Icon size={21} />
+                    </span>
+                    <span className="chip">{app.audience}</span>
+                  </div>
+                  <h3 id={headingId} className="mt-6 text-xl font-bold tracking-tight">
+                    {app.name}
+                  </h3>
+                  <p className="mt-2 text-[15px] leading-6 text-muted-foreground">
+                    {app.body}
+                  </p>
+                  <dl className="app-meta">
+                    <div>
+                      <dt>Version</dt>
+                      <dd>{app.version}</dd>
+                    </div>
+                    <div>
+                      <dt>Size</dt>
+                      <dd>{app.size}</dd>
+                    </div>
+                    <div className="app-meta-wide">
+                      <dt>Package</dt>
+                      <dd className="font-mono">{app.packageId}</dd>
+                    </div>
+                  </dl>
+                  <p className="app-update">{app.update}</p>
+                  <a
+                    href={app.link.href}
+                    className={`button mt-auto w-full ${primary ? "button-primary" : "button-outline"}`}
+                    aria-label={`${appCtaLabel(app.link)}: ${app.name}`}
+                  >
+                    {app.link.direct ? (
+                      <Download size={17} aria-hidden="true" />
+                    ) : (
+                      <Mail size={17} aria-hidden="true" />
+                    )}
+                    {appCtaLabel(app.link)}
+                  </a>
+                  {!app.link.direct && (
+                    <p className="app-fallback">
+                      The download link is not published yet. This button opens
+                      an email to the project team.
+                    </p>
+                  )}
+                </article>
+              </Reveal>
+            );
+          })}
+        </div>
+
+        <Reveal delay={60}>
+          <div className="install-panel mt-6">
+            <div>
+              <h3 className="text-xl font-bold tracking-tight">
+                How to install an APK
+              </h3>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                Installing an APK needs your browser to be allowed to install
+                unknown apps.
+              </p>
+            </div>
+            <ol className="install-steps">
+              {installSteps.map((step, index) => (
+                <li key={step}>
+                  <span className="step-number" aria-hidden="true">
+                    {index + 1}
+                  </span>
+                  <span>{step}</span>
+                </li>
+              ))}
+            </ol>
+            <p className="install-note">
+              <Info size={17} aria-hidden="true" />
+              {playNote}
+            </p>
           </div>
         </Reveal>
       </div>
@@ -222,16 +400,16 @@ export function Stakeholders() {
   return (
     <section
       id="partners"
-      className="section-space overflow-hidden bg-foreground text-white"
+      className="section-space on-dark overflow-hidden bg-foreground text-white"
     >
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <div className="grid gap-12 lg:grid-cols-[0.82fr_1.18fr] lg:gap-20">
           <Reveal>
             <p className="eyebrow text-accent">{stakeholders.eyebrow}</p>
-            <h2 className="display mt-4 text-4xl sm:text-5xl">
+            <h2 className="display section-title mt-4">
               {stakeholders.title}
             </h2>
-            <p className="mt-6 max-w-xl text-base leading-7 text-white/65">
+            <p className="mt-6 max-w-xl text-base leading-7 text-white/70">
               {stakeholders.body}
             </p>
           </Reveal>
@@ -241,7 +419,7 @@ export function Stakeholders() {
               {PARTNER_METRICS.map((metric, index) => (
                 <Reveal key={metric.label} delay={index * 70}>
                   <div className="partner-metric">
-                    <metric.icon size={18} />
+                    <metric.icon size={18} aria-hidden="true" />
                     <strong>{metric.value}</strong>
                     <span>{metric.label}</span>
                   </div>
@@ -253,7 +431,7 @@ export function Stakeholders() {
               {stakeholders.items.map((item, index) => (
                 <Reveal key={item.title} delay={(index % 2) * 70}>
                   <article className="partner-card">
-                    <span>0{index + 1}</span>
+                    <span aria-hidden="true">0{index + 1}</span>
                     <h3>{item.title}</h3>
                     <p>{item.body}</p>
                   </article>
@@ -268,63 +446,79 @@ export function Stakeholders() {
 }
 
 export function Faq() {
-  const [open, setOpen] = useState<number | null>(0);
+  const [open, setOpen] = useState<string | null>("0-0");
 
   return (
     <section id="faq" className="section-space bg-muted/45">
       <div className="mx-auto grid max-w-7xl gap-12 px-5 sm:px-8 lg:grid-cols-[0.7fr_1.3fr]">
         <Reveal>
-          <p className="eyebrow text-primary">Questions</p>
-          <h2 className="display mt-4 text-4xl sm:text-5xl">
-            Before you ride.
-          </h2>
-          <p className="mt-5 max-w-sm leading-7 text-muted-foreground">
-            Straight answers about fares, coverage, data, and joining the MOVE
-            Apayao driver community.
-          </p>
-          <div className="mt-8 flex items-center gap-3 text-sm font-semibold text-primary">
-            <span className="grid h-10 w-10 place-items-center rounded-full bg-primary/10">
-              <Navigation size={18} />
-            </span>
-            Local support for every journey
+          <div className="lg:sticky lg:top-28">
+            <p className="eyebrow text-primary">Questions</p>
+            <h2 className="display section-title mt-4">Before you ride.</h2>
+            <p className="mt-5 max-w-sm leading-7 text-muted-foreground">
+              Straight answers about the e-jeep, trikes, fares, the apps and
+              your account.
+            </p>
+            <nav aria-label="FAQ topics" className="mt-8 flex flex-wrap gap-2">
+              {faqGroups.map((group, groupIndex) => (
+                <a
+                  key={group.title}
+                  href={`#faq-group-${groupIndex}`}
+                  className="chip chip-link"
+                >
+                  {group.title}
+                </a>
+              ))}
+            </nav>
           </div>
         </Reveal>
 
-        <Reveal delay={100}>
-          <div className="faq-list">
-            {faqs.map((faq, index) => {
-              const isOpen = open === index;
-              const panelId = `faq-panel-${index}`;
-              return (
-                <article
-                  key={faq.q}
-                  className={`faq-item ${isOpen ? "is-open" : ""}`}
-                >
-                  <h3>
-                    <button
-                      type="button"
-                      onClick={() => setOpen(isOpen ? null : index)}
-                      aria-expanded={isOpen}
-                      aria-controls={panelId}
-                    >
-                      <span>{faq.q}</span>
-                      <ChevronDown size={18} />
-                    </button>
-                  </h3>
-                  <div
-                    id={panelId}
-                    className="faq-answer-grid"
-                    style={{ gridTemplateRows: isOpen ? "1fr" : "0fr" }}
-                  >
-                    <div>
-                      <p>{faq.a}</p>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        </Reveal>
+        <div className="grid gap-10">
+          {faqGroups.map((group, groupIndex) => (
+            <Reveal key={group.title} delay={groupIndex * 60}>
+              <div>
+                <h3 id={`faq-group-${groupIndex}`} className="faq-group-title">
+                  {group.title}
+                </h3>
+                <div className="faq-list mt-4">
+                  {group.items.map((faq, index) => {
+                    const key = `${groupIndex}-${index}`;
+                    const isOpen = open === key;
+                    const panelId = `faq-panel-${key}`;
+                    return (
+                      <article
+                        key={faq.q}
+                        className={`faq-item ${isOpen ? "is-open" : ""}`}
+                      >
+                        <h4>
+                          <button
+                            type="button"
+                            onClick={() => setOpen(isOpen ? null : key)}
+                            aria-expanded={isOpen}
+                            aria-controls={panelId}
+                          >
+                            <span>{faq.q}</span>
+                            <ChevronDown size={18} aria-hidden="true" />
+                          </button>
+                        </h4>
+                        <div
+                          id={panelId}
+                          className="faq-answer-grid"
+                          style={{ gridTemplateRows: isOpen ? "1fr" : "0fr" }}
+                          inert={!isOpen}
+                        >
+                          <div>
+                            <p>{faq.a}</p>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            </Reveal>
+          ))}
+        </div>
       </div>
     </section>
   );
@@ -338,26 +532,26 @@ export function Contact() {
           <div className="contact-panel">
             <div>
               <p className="eyebrow text-primary">Contact and support</p>
-              <h2 className="display mt-4 max-w-xl text-4xl sm:text-5xl">
+              <h2 className="display section-title mt-4 max-w-xl">
                 A DOST project for Apayao.
               </h2>
               <p className="mt-5 max-w-xl leading-7 text-muted-foreground">
-                Ask about pilot access, driver applications, bookings,
-                incidents, or your personal data. Never send a password or
-                one-time code by email.
+                Ask about pilot access, driver accounts, reservations, trike
+                trips, incidents, or your personal data. Never send a password
+                or one-time code by email.
               </p>
             </div>
             <div className="contact-grid">
               {publicContact.supportEmail ? <a href={links.email} className="contact-card">
-                <span>
+                <span aria-hidden="true">
                   <Mail size={20} />
                 </span>
                 <small>Service support</small>
                 <strong>{publicContact.supportEmail}</strong>
-              </a> : <div className="contact-card"><span><Mail size={20} /></span><small>Project support</small><strong>Contact details to be announced</strong></div>}
+              </a> : <div className="contact-card"><span aria-hidden="true"><Mail size={20} /></span><small>Project support</small><strong>Contact details to be announced</strong></div>}
               {links.phone ? (
                 <a href={links.phone} className="contact-card">
-                  <span>
+                  <span aria-hidden="true">
                     <Phone size={20} />
                   </span>
                   <small>Phone</small>
@@ -365,7 +559,7 @@ export function Contact() {
                 </a>
               ) : (
                 <div className="contact-card">
-                  <span>
+                  <span aria-hidden="true">
                     <Building2 size={20} />
                   </span>
                   <small>Pilot area</small>
@@ -378,11 +572,14 @@ export function Contact() {
                 rel="noreferrer"
                 className="contact-card"
               >
-                <span>
+                <span aria-hidden="true">
                   <ExternalLink size={20} />
                 </span>
                 <small>Official DOST website</small>
-                <strong>dost.gov.ph</strong>
+                <strong>
+                  dost.gov.ph
+                  <span className="sr-only"> (opens in a new tab)</span>
+                </strong>
               </a>
             </div>
           </div>
@@ -397,24 +594,20 @@ export function Footer() {
     <footer className="bg-background">
       <div className="mx-auto max-w-7xl px-5 py-14 sm:px-8">
         <Reveal>
-          <div id="download" className="download-banner">
+          <div className="download-banner on-dark">
             <div>
               <p className="eyebrow text-accent">Ready when you are</p>
               <h2 className="display mt-3 text-3xl text-white sm:text-4xl">
-                Move through Apayao with confidence.
+                One app for the e-jeep and trikes.
               </h2>
             </div>
             <div className="download-actions flex flex-wrap gap-3">
               <a href={links.passengerAndroid} className="button button-accent">
-                <Download size={17} />{" "}
-                {storesAreLive ? "Passenger app" : "Passenger pilot access"}
+                <Download size={17} aria-hidden="true" />{" "}
+                Passenger app
               </a>
-              <a
-                href={links.driverAndroid}
-                className="button button-dark-outline"
-              >
-                {storesAreLive ? "Driver app" : "Driver pilot access"}{" "}
-                <ArrowRight size={17} />
+              <a href="#download" className="button button-dark-outline">
+                All three apps <ArrowRight size={17} aria-hidden="true" />
               </a>
             </div>
           </div>
@@ -428,9 +621,12 @@ export function Footer() {
             </p>
           </div>
 
-          <div>
+          <nav aria-label="Explore">
             <p className="eyebrow text-foreground">Explore</p>
             <ul className="mt-4 space-y-2 text-sm text-muted-foreground">
+              <li>
+                <a href="#services">Services</a>
+              </li>
               <li>
                 <a href="#how">How it works</a>
               </li>
@@ -438,13 +634,16 @@ export function Footer() {
                 <a href="#coverage">Coverage</a>
               </li>
               <li>
-                <a href="#drivers">Drive with us</a>
+                <a href="#drivers">For drivers</a>
+              </li>
+              <li>
+                <a href="#download">Download</a>
               </li>
               <li>
                 <a href="#partners">DOST and partners</a>
               </li>
             </ul>
-          </div>
+          </nav>
 
           <div>
             <p className="eyebrow text-foreground">Contact</p>

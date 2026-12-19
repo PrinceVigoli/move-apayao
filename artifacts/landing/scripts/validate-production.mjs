@@ -35,6 +35,9 @@ if (env.VITE_STORES_LIVE === "true") {
   secureUrl("VITE_PASSENGER_ANDROID_URL");
   secureUrl("VITE_DRIVER_ANDROID_URL");
 }
+// The Trike Driver download is optional (the site falls back to a pilot-access
+// email) and never gates VITE_STORES_LIVE, but when set it must use https.
+secureUrl("VITE_TRIKE_DRIVER_ANDROID_URL", false);
 
 if (errors.length) {
   console.error("Landing production configuration is incomplete:\n");

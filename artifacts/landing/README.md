@@ -48,10 +48,16 @@ Canonical, Open Graph, robots, and sitemap origins are generated from
 - [ ] Have the operator's DPO or legal adviser approve the Terms and Privacy
       Notice. Confirm the named personal information controller, retention
       schedule, processors/data-sharing agreements, and privacy request process.
-- [ ] Add preview-build or store URLs. Keep `VITE_STORES_LIVE=false` during the
-      pilot; switch it only when both Android listings are public.
+- [ ] Add preview-build or store URLs for the passenger, E-Jeep Driver and
+      Trike Driver apps (`VITE_PASSENGER_ANDROID_URL`, `VITE_DRIVER_ANDROID_URL`,
+      `VITE_TRIKE_DRIVER_ANDROID_URL`). A blank URL falls back to a pilot-access
+      email. Keep `VITE_STORES_LIVE=false` during the pilot; switch it only when
+      the passenger and E-Jeep Driver listings are public (the Trike Driver URL
+      does not gate it).
 - [ ] Keep public wording aligned with actual behavior. The current pilot uses
-      cash; it does not claim QR/NFC payment or wallet top-up.
+      cash (e-jeep fares are confirmed with the operator; trike fares are paid
+      to the driver at drop-off); it does not claim QR/NFC payment or wallet
+      top-up. Do not publish fare amounts until a fare policy is set.
 - [ ] Test `/`, `/terms`, `/privacy`, and `/reset-password` by opening each URL
       directly after deployment, then verify the Facebook/Messenger link preview.
 
