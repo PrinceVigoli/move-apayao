@@ -5,6 +5,7 @@ import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
 import { Shell } from '@/components/shell';
+import { FullScreenLoading } from '@/components/query-state';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
 import { canOpenPath, homePathFor, loginPathFor, normalisePath } from '@/lib/admin-access';
 import { SOS_LIST_PATH, sosDetailId } from '@/lib/sos';
@@ -64,11 +65,7 @@ function ProtectedApp() {
   }, [isLoading, isAuthenticated, user?.role, location, navigate]);
 
   if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center text-muted-foreground">
-        Loading...
-      </div>
-    );
+    return <FullScreenLoading label="Checking your session" />;
   }
 
   if (!isAuthenticated) {
@@ -168,7 +165,7 @@ function App() {
       <AuthProvider>
         <TooltipProvider>
           <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
-            <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-muted-foreground">Loading…</div>}>
+            <Suspense fallback={<FullScreenLoading />}>
               <Router />
             </Suspense>
           </WouterRouter>
