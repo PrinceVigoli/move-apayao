@@ -37,6 +37,12 @@ import { ILOCANO_READY, LANGUAGES } from "@/content/i18n";
 import { BrandLockup } from "@/components/Brand";
 import { Reveal } from "@/components/Motion";
 import { ProductPhone } from "@/components/ProductPhone";
+import {
+  isModifiedClick,
+  serviceFromHash,
+  serviceHash,
+  SHOW_SERVICE_EVENT,
+} from "@/lib/service-nav";
 
 const NAV = [
   { href: "#services", label: "Services" },
@@ -333,7 +339,26 @@ export function Services() {
                     <Info size={16} aria-hidden="true" />
                     {service.note}
                   </p>
-                  <a href={`#how-${service.id}`} className="text-link">
+                  <a
+                    href={serviceHash(service.id)}
+                    className="text-link"
+                    onClick={(event) => {
+                      if (isModifiedClick(event)) return;
+                      // Handle the click here: a second click on the same
+                      // link leaves the hash unchanged, so "hashchange"
+                      // would not fire again.
+                      event.preventDefault();
+                      const hash = serviceHash(service.id);
+                      if (window.location.hash !== hash) {
+                        window.history.pushState(null, "", hash);
+                      }
+                      window.dispatchEvent(
+                        new CustomEvent<ServiceId>(SHOW_SERVICE_EVENT, {
+                          detail: service.id,
+                        }),
+                      );
+                    }}
+                  >
                     How booking works
                     <ArrowRight size={15} aria-hidden="true" />
                   </a>
@@ -347,14 +372,6 @@ export function Services() {
   );
 }
 
-/** "#how-ejeep" / "#how-trike" select a tab; anything else is ignored. */
-function serviceFromHash(hash: string): ServiceId | null {
-  const id = hash.replace(/^#how-/, "");
-  return hash.startsWith("#how-") && SERVICE_ORDER.includes(id as ServiceId)
-    ? (id as ServiceId)
-    : null;
-}
-
 export function HowItWorks() {
   const [active, setActive] = useState<ServiceId>("ejeep");
   const tabRefs = useRef<Record<ServiceId, HTMLButtonElement | null>>({
@@ -362,26 +379,43 @@ export function HowItWorks() {
     trike: null,
   });
 
-  // Service cards link to #how-ejeep / #how-trike: open that tab and bring
-  // the section into view (no element carries those ids, so the browser
-  // does not scroll by itself).
-  const followHash = useCallback(() => {
-    const service = serviceFromHash(window.location.hash);
-    if (!service) return;
+  // Open a service's tab and bring the section into view (no element carries
+  // the #how-ejeep / #how-trike ids, so the browser does not scroll by itself).
+  // A deep link on page load jumps straight there; clicks scroll smoothly
+  // unless the visitor prefers reduced motion.
+  const showService = useCallback((service: ServiceId, jump = false) => {
     setActive(service);
     const reduced = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     ).matches;
     document
       .getElementById("how")
-      ?.scrollIntoView({ behavior: reduced ? "auto" : "smooth" });
+      ?.scrollIntoView({ behavior: jump || reduced ? "instant" : "smooth" });
   }, []);
 
   useEffect(() => {
-    followHash();
-    window.addEventListener("hashchange", followHash);
-    return () => window.removeEventListener("hashchange", followHash);
-  }, [followHash]);
+    // Card clicks arrive as an event (works on every click, even when the
+    // hash is already set); the hash covers deep links on load and
+    // back/forward navigation.
+    const followHash = (jump = false) => {
+      const service = serviceFromHash(window.location.hash, SERVICE_ORDER);
+      if (service) showService(service, jump);
+    };
+    const onHashChange = () => followHash();
+    const onShow = (event: Event) => {
+      const service = (event as CustomEvent<unknown>).detail;
+      if (SERVICE_ORDER.includes(service as ServiceId)) {
+        showService(service as ServiceId);
+      }
+    };
+    followHash(true);
+    window.addEventListener("hashchange", onHashChange);
+    window.addEventListener(SHOW_SERVICE_EVENT, onShow);
+    return () => {
+      window.removeEventListener("hashchange", onHashChange);
+      window.removeEventListener(SHOW_SERVICE_EVENT, onShow);
+    };
+  }, [showService]);
 
   const onTabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
     const index = SERVICE_ORDER.indexOf(active);
