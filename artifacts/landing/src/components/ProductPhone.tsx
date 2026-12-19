@@ -1,12 +1,5 @@
 import { useMemo } from "react";
-import {
-  AlertTriangle,
-  Check,
-  MessageCircle,
-  Phone,
-  ShieldCheck,
-  Star,
-} from "lucide-react";
+import { Armchair, Check, ShieldCheck, Ticket, Users } from "lucide-react";
 import { decodeGooglePolyline, useFeaturedLoop } from "@/lib/loops";
 
 type GeoPoint = { lat: number; lng: number };
@@ -150,8 +143,7 @@ export function ProductPhone() {
         <div>
           <strong>Pilot e-jeep</strong>
           <span>
-            <ShieldCheck size={9} /> Verified ·{" "}
-            <Star size={9} fill="currentColor" /> 4.9 · Red E-Trike
+            <ShieldCheck size={9} /> Assigned operator · Fixed loop
           </span>
         </div>
         <span className="phone-plate">UNIT 01</span>
@@ -181,17 +173,17 @@ export function ProductPhone() {
 
       <div className="phone-actions" aria-hidden="true">
         <span>
-          <Phone size={11} /> Call
+          <Armchair size={11} /> 19 seats
         </span>
         <span>
-          <MessageCircle size={11} /> Message
+          <Users size={11} /> 10 standing
         </span>
-        <span className="danger">
-          <AlertTriangle size={11} /> Emergency
+        <span className="primary">
+          <Ticket size={11} /> Reserve
         </span>
       </div>
       <div className="phone-connection">
-        <i /> Vehicle GPS · live
+        <i /> Vehicle GPS · when the operator is online
       </div>
     </div>
   );
