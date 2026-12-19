@@ -187,7 +187,7 @@ export function DriverApprovalDialog({
             </div>
           )}
           {errorText && (
-            <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm font-medium text-destructive-strong">
               {errorText}
             </p>
           )}
@@ -202,8 +202,8 @@ export function DriverApprovalDialog({
             aria-busy={pending}
             className={
               status === "approved"
-                ? "bg-emerald-600 text-white hover:bg-emerald-700"
-                : "bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                ? undefined
+                : "bg-destructive-strong text-white hover:bg-destructive-strong/90 dark:bg-destructive"
             }
           >
             {pending

@@ -15,20 +15,22 @@ import {
 import { useToast } from "@/hooks/use-toast"
 import {
   ALERT_KIND_LABEL,
-  CHIP_CLASSES,
   formatRelativeSeen,
   formatVoltage,
   trackerStatusChip,
   vehiclePositionUrl,
 } from "@/lib/tracker-display"
-import { cn, formatDate } from "@/lib/utils"
+import { formatDate } from "@/lib/utils"
+import { toneFromChip, type StatusTone } from "@/lib/status-display"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { PageHeader } from "@/components/page-header"
+import { SectionCard } from "@/components/section-card"
+import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { ToneBadge } from "@/components/status-badge"
+import { CountBadge } from "@/components/count-badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   Dialog,
@@ -39,7 +41,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { ExternalLink, Loader2, PlusCircle, Radio } from "lucide-react"
+import { BellOff, ExternalLink, Loader2, PlusCircle, Radio } from "lucide-react"
+
+const ALERT_COLUMNS = 5
+const TRACKER_COLUMNS = 7
 
 function errorMessage(error: unknown, fallback: string): string {
   const e = error as { data?: { error?: string }; message?: string } | null
@@ -48,7 +53,13 @@ function errorMessage(error: unknown, fallback: string): string {
 
 function StatusChip({ tracker, now }: { tracker: Tracker; now: number }) {
   const chip = trackerStatusChip(tracker.status, tracker.lastSeenAt, now)
-  return <Badge variant="outline" className={cn("font-medium", CHIP_CLASSES[chip.tone])}>{chip.label}</Badge>
+  return <ToneBadge tone={toneFromChip(chip.tone)} dot>{chip.label}</ToneBadge>
+}
+
+/** Open and not yet acknowledged = act now; acknowledged = being handled; closed = history. */
+function alertTone(alert: TrackerAlert): StatusTone {
+  if (alert.endedAt !== null) return "neutral"
+  return alert.acknowledgedAt ? "warning" : "danger"
 }
 
 export default function Trackers() {
@@ -173,141 +184,203 @@ export default function Trackers() {
     return aOpen - bOpen || Date.parse(b.startedAt) - Date.parse(a.startedAt)
   })
 
+  const openUnacknowledged = alerts.filter((alert) => alert.endedAt === null && !alert.acknowledgedAt).length
+
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-            <Radio className="h-6 w-6 text-orange-500" /> Trackers
-          </h1>
-          <p className="text-sm text-muted-foreground">Hard-wired GPS trackers on e-trikes. Silent and power-cut alerts appear here.</p>
-        </div>
-        <Button onClick={openRegister}>
-          <PlusCircle className="mr-2 h-4 w-4" /> Register tracker
-        </Button>
-      </div>
+      <PageHeader
+        title="Trackers"
+        icon={Radio}
+        description="Hard-wired GPS trackers on e-trikes. Silent and power-cut alerts appear here."
+        meta={["Refreshes every minute"]}
+        actions={
+          <Button onClick={openRegister}>
+            <PlusCircle className="mr-2 h-4 w-4" aria-hidden="true" /> Register tracker
+          </Button>
+        }
+      />
 
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0">
-          <CardTitle className="text-base">Alerts</CardTitle>
+      <SectionCard
+        title={
+          <span className="inline-flex items-center gap-2">
+            {showHistory ? "Alerts (open and closed)" : "Open alerts"}
+            {!alertsQuery.isLoading && !alertsQuery.isError && openUnacknowledged > 0 && (
+              <CountBadge
+                count={openUnacknowledged}
+                tone="danger"
+                label={(text) => `${text} not acknowledged`}
+              />
+            )}
+          </span>
+        }
+        description="Open alerts that nobody has acknowledged come first."
+        flush
+        actions={
           <label className="flex items-center gap-2 text-sm">
             <Switch checked={showHistory} onCheckedChange={setShowHistory} />
             Show history
           </label>
-        </CardHeader>
-        <CardContent className="p-0">
-          {alertsQuery.isLoading ? (
-            <div className="space-y-2 p-4"><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" /></div>
-          ) : alertsQuery.isError ? (
-            <div className="p-6 text-center text-sm">
-              <p className="text-destructive">Could not load alerts.</p>
-              <Button variant="outline" size="sm" className="mt-3" onClick={() => void alertsQuery.refetch()}>Retry</Button>
-            </div>
-          ) : sortedAlerts.length === 0 ? (
-            <p className="p-6 text-center text-sm text-muted-foreground">{showHistory ? "No tracker alerts yet." : "No open alerts."}</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Vehicle</TableHead>
-                  <TableHead>Alert</TableHead>
-                  <TableHead>Started</TableHead>
-                  <TableHead>State</TableHead>
-                  <TableHead className="text-right">Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {sortedAlerts.map((alert) => {
-                  const isOpen = alert.endedAt === null
-                  return (
-                    <TableRow key={alert.id}>
-                      <TableCell className="font-medium">
-                        {alert.plateNumber}
-                        <div className="text-xs font-normal text-muted-foreground">{alert.deviceLabel ?? alert.externalId}</div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline" className={cn(CHIP_CLASSES.red)}>{ALERT_KIND_LABEL[alert.kind]}</Badge>
-                      </TableCell>
-                      <TableCell>{formatDate(alert.startedAt)}</TableCell>
-                      <TableCell className="text-sm">
-                        {isOpen ? "Open" : `Closed ${formatDate(alert.endedAt as string)}`}
-                        {alert.acknowledgedAt && (
-                          <div className="text-xs text-muted-foreground">Acknowledged by {alert.acknowledgedByName ?? "an admin"}</div>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {isOpen && !alert.acknowledgedAt && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={acknowledgeMutation.isPending}
-                            onClick={() => handleAcknowledge(alert)}
-                          >
-                            Acknowledge
-                          </Button>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+        }
+      >
+        <Table className="min-w-[680px]">
+          <TableHeader className="bg-surface-sunken">
+            <TableRow className="hover:bg-transparent">
+              <TableHead scope="col">Vehicle</TableHead>
+              <TableHead scope="col">Alert</TableHead>
+              <TableHead scope="col">Started</TableHead>
+              <TableHead scope="col">State</TableHead>
+              <TableHead scope="col" className="text-right">
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {alertsQuery.isLoading ? (
+              <TableSkeletonRows columns={ALERT_COLUMNS} rows={2} label="Loading tracker alerts" />
+            ) : alertsQuery.isError ? (
+              <TableStateRow colSpan={ALERT_COLUMNS}>
+                <ErrorState
+                  className="m-4"
+                  title="Tracker alerts could not be loaded"
+                  message="An empty list here would not mean there are no alerts. Try again before relying on it."
+                  onRetry={() => alertsQuery.refetch()}
+                  retrying={alertsQuery.isFetching}
+                />
+              </TableStateRow>
+            ) : sortedAlerts.length === 0 ? (
+              <TableStateRow colSpan={ALERT_COLUMNS}>
+                <EmptyState
+                  compact
+                  icon={BellOff}
+                  title={showHistory ? "No tracker alerts yet" : "No open alerts"}
+                  description={showHistory ? undefined : "No silent or power-cut alert is open. Turn on Show history to see past alerts."}
+                />
+              </TableStateRow>
+            ) : (
+              sortedAlerts.map((alert) => {
+                const isOpen = alert.endedAt === null
+                const tone = alertTone(alert)
+                return (
+                  <TableRow key={alert.id} className={tone === "danger" ? "bg-destructive/5 hover:bg-destructive/10" : undefined}>
+                    <TableCell className="font-medium">
+                      {alert.plateNumber}
+                      <div className="text-xs font-normal text-muted-foreground">{alert.deviceLabel ?? alert.externalId}</div>
+                    </TableCell>
+                    <TableCell>
+                      <ToneBadge tone={tone}>{ALERT_KIND_LABEL[alert.kind]}</ToneBadge>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-sm tabular-nums">{formatDate(alert.startedAt)}</TableCell>
+                    <TableCell className="text-sm">
+                      {isOpen ? (
+                        <span className="font-medium">{alert.acknowledgedAt ? "Open, being handled" : "Open"}</span>
+                      ) : (
+                        <span className="text-muted-foreground">Closed {formatDate(alert.endedAt as string)}</span>
+                      )}
+                      {alert.acknowledgedAt && (
+                        <div className="text-xs text-muted-foreground">Acknowledged by {alert.acknowledgedByName ?? "an admin"}</div>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {isOpen && !alert.acknowledgedAt && (
+                        <Button
+                          size="sm"
+                          disabled={acknowledgeMutation.isPending}
+                          onClick={() => handleAcknowledge(alert)}
+                          aria-label={`Acknowledge ${ALERT_KIND_LABEL[alert.kind].toLowerCase()} alert for ${alert.plateNumber}`}
+                        >
+                          Acknowledge
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                )
+              })
+            )}
+          </TableBody>
+        </Table>
+      </SectionCard>
 
-      <Card>
-        <CardContent className="p-0">
-          {trackersQuery.isLoading ? (
-            <div className="space-y-2 p-4"><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" /></div>
-          ) : trackersQuery.isError ? (
-            <div className="p-8 text-center text-sm">
-              <p className="text-destructive">Could not load trackers.</p>
-              <Button variant="outline" size="sm" className="mt-3" onClick={() => void trackersQuery.refetch()}>Retry</Button>
-            </div>
-          ) : trackers.length === 0 ? (
-            <p className="p-8 text-center text-sm text-muted-foreground">No trackers registered yet.</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Plate</TableHead>
-                  <TableHead>Label</TableHead>
-                  <TableHead>IMEI</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Last seen</TableHead>
-                  <TableHead>Voltage</TableHead>
-                  <TableHead>Map</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {trackers.map((tracker) => {
-                  const mapUrl = vehiclePositionUrl(tracker.currentLat, tracker.currentLon)
-                  return (
-                    <TableRow key={tracker.id}>
-                      <TableCell className="font-medium">{tracker.plateNumber}</TableCell>
-                      <TableCell>{tracker.label ?? tracker.vehicleLabel ?? "—"}</TableCell>
-                      <TableCell className="tabular-nums">{tracker.externalId}</TableCell>
-                      <TableCell><StatusChip tracker={tracker} now={now} /></TableCell>
-                      <TableCell>{formatRelativeSeen(tracker.lastSeenAt, now)}</TableCell>
-                      <TableCell className="tabular-nums">{formatVoltage(tracker.lastExternalVoltage)}</TableCell>
-                      <TableCell>
-                        {mapUrl ? (
-                          <a href={mapUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm text-primary hover:underline">
-                            View on map <ExternalLink className="h-3 w-3" />
-                          </a>
-                        ) : (
-                          <span className="text-sm text-muted-foreground">No position</span>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+      <SectionCard
+        title="Registered trackers"
+        description="Status comes from the last time each tracker reported in."
+        flush
+        footer={
+          !trackersQuery.isLoading && !trackersQuery.isError && trackers.length > 0
+            ? `${trackers.length} tracker${trackers.length === 1 ? "" : "s"}`
+            : undefined
+        }
+      >
+        <Table className="min-w-[820px]">
+          <TableHeader className="bg-surface-sunken">
+            <TableRow className="hover:bg-transparent">
+              <TableHead scope="col">Plate</TableHead>
+              <TableHead scope="col">Label</TableHead>
+              <TableHead scope="col">IMEI</TableHead>
+              <TableHead scope="col">Status</TableHead>
+              <TableHead scope="col">Last seen</TableHead>
+              <TableHead scope="col" className="text-right">Voltage</TableHead>
+              <TableHead scope="col">Map</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {trackersQuery.isLoading ? (
+              <TableSkeletonRows columns={TRACKER_COLUMNS} rows={3} label="Loading trackers" />
+            ) : trackersQuery.isError ? (
+              <TableStateRow colSpan={TRACKER_COLUMNS}>
+                <ErrorState
+                  className="m-4"
+                  title="Trackers could not be loaded"
+                  onRetry={() => trackersQuery.refetch()}
+                  retrying={trackersQuery.isFetching}
+                />
+              </TableStateRow>
+            ) : trackers.length === 0 ? (
+              <TableStateRow colSpan={TRACKER_COLUMNS}>
+                <EmptyState
+                  compact
+                  icon={Radio}
+                  title="No trackers registered yet"
+                  description="Register a tracker by its IMEI to link it to a vehicle."
+                  action={
+                    <Button variant="outline" size="sm" onClick={openRegister}>
+                      <PlusCircle className="mr-2 h-4 w-4" aria-hidden="true" /> Register tracker
+                    </Button>
+                  }
+                />
+              </TableStateRow>
+            ) : (
+              trackers.map((tracker) => {
+                const mapUrl = vehiclePositionUrl(tracker.currentLat, tracker.currentLon)
+                return (
+                  <TableRow key={tracker.id}>
+                    <TableCell className="font-medium">{tracker.plateNumber}</TableCell>
+                    <TableCell>{tracker.label ?? tracker.vehicleLabel ?? <span className="text-muted-foreground">—</span>}</TableCell>
+                    <TableCell className="font-mono text-xs tabular-nums">{tracker.externalId}</TableCell>
+                    <TableCell><StatusChip tracker={tracker} now={now} /></TableCell>
+                    <TableCell className="whitespace-nowrap text-sm">{formatRelativeSeen(tracker.lastSeenAt, now)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatVoltage(tracker.lastExternalVoltage)}</TableCell>
+                    <TableCell>
+                      {mapUrl ? (
+                        <a
+                          href={mapUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 whitespace-nowrap text-sm font-medium text-primary-strong underline-offset-2 hover:underline"
+                        >
+                          View on map <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                          <span className="sr-only">for {tracker.plateNumber} (opens in a new tab)</span>
+                        </a>
+                      ) : (
+                        <span className="text-sm text-muted-foreground">No position</span>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                )
+              })
+            )}
+          </TableBody>
+        </Table>
+      </SectionCard>
 
       <Dialog open={dialogOpen} onOpenChange={(open) => !registerMutation.isPending && setDialogOpen(open)}>
         <DialogContent className="sm:max-w-md">
@@ -317,9 +390,9 @@ export default function Trackers() {
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
-              <Label>Vehicle</Label>
+              <Label htmlFor="tracker-vehicle">Vehicle</Label>
               <Select value={vehicleId} onValueChange={setVehicleId}>
-                <SelectTrigger><SelectValue placeholder={fleetQuery.isLoading ? "Loading vehicles..." : vehicleOptions.length ? "Pick a vehicle" : "No vehicles without a tracker"} /></SelectTrigger>
+                <SelectTrigger id="tracker-vehicle"><SelectValue placeholder={fleetQuery.isLoading ? "Loading vehicles…" : vehicleOptions.length ? "Pick a vehicle" : "No vehicles without a tracker"} /></SelectTrigger>
                 <SelectContent>
                   {vehicleOptions.map((v) => <SelectItem key={v.id} value={v.id}>{v.text}</SelectItem>)}
                 </SelectContent>
@@ -327,18 +400,23 @@ export default function Trackers() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="tracker-imei">IMEI</Label>
-              <Input id="tracker-imei" inputMode="numeric" maxLength={15} value={imei} onChange={(e) => setImei(e.target.value.replace(/\D/g, ""))} />
+              <Input id="tracker-imei" inputMode="numeric" maxLength={15} value={imei} aria-describedby="tracker-imei-help" className="font-mono tabular-nums" onChange={(e) => setImei(e.target.value.replace(/\D/g, ""))} />
+              <p id="tracker-imei-help" className="text-xs text-muted-foreground">15 digits, printed on the tracker. {imei.length}/15</p>
             </div>
             <div className="space-y-2">
               <Label htmlFor="tracker-label">Label (optional)</Label>
               <Input id="tracker-label" maxLength={100} value={label} onChange={(e) => setLabel(e.target.value)} />
             </div>
-            {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
+            {formError && (
+              <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm font-medium text-destructive-strong">
+                {formError}
+              </p>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)} disabled={registerMutation.isPending}>Cancel</Button>
             <Button onClick={handleRegister} disabled={registerMutation.isPending}>
-              {registerMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {registerMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               Register
             </Button>
           </DialogFooter>

@@ -12,14 +12,15 @@ import { useToast } from "@/hooks/use-toast"
 import { formatDate } from "@/lib/utils"
 import { StationMapPicker } from "@/components/station-map-picker"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Card, CardContent } from "@/components/ui/card"
+import { PageHeader } from "@/components/page-header"
+import { SectionCard } from "@/components/section-card"
+import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { StatusBadge, ToneBadge } from "@/components/status-badge"
 import {
   Dialog,
   DialogContent,
@@ -29,7 +30,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { BatteryCharging, Loader2, PlusCircle } from "lucide-react"
+import { BatteryCharging, ExternalLink, Loader2, Pencil, PlusCircle } from "lucide-react"
+
+const COLUMN_COUNT = 7
 
 const SERVICE_CLASSES: Array<{ value: DriverServiceClass; label: string }> = [
   { value: "ejeep", label: "E-Jeep" },
@@ -92,7 +95,7 @@ const emptyToNull = (value: string) => (value.trim() === "" ? null : value.trim(
 export default function ChargingStations() {
   const { toast } = useToast()
   const queryClient = useQueryClient()
-  const { data, isLoading, isError, refetch } = useListAdminChargingStations()
+  const { data, isLoading, isError, isFetching, refetch } = useListAdminChargingStations()
   const createMutation = useCreateChargingStation()
   const updateMutation = useUpdateChargingStation()
 
@@ -167,71 +170,115 @@ export default function ChargingStations() {
     else createMutation.mutate({ data: body }, callbacks)
   }
 
+  const activeCount = stations.filter((station) => station.isActive).length
+
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-            <BatteryCharging className="h-6 w-6 text-orange-500" /> Charging stations
-          </h1>
-          <p className="text-sm text-muted-foreground">Pin where E-Jeep and trike drivers can charge.</p>
-        </div>
-        <Button onClick={openCreate}>
-          <PlusCircle className="mr-2 h-4 w-4" /> Add station
-        </Button>
-      </div>
+      <PageHeader
+        title="Charging stations"
+        icon={BatteryCharging}
+        description="Pin where E-Jeep and trike drivers can charge."
+        actions={
+          <Button onClick={openCreate}>
+            <PlusCircle className="mr-2 h-4 w-4" aria-hidden="true" /> Add station
+          </Button>
+        }
+      />
 
-      <Card>
-        <CardContent className="p-0">
-          {isLoading ? (
-            <div className="space-y-2 p-4">
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-            </div>
-          ) : isError ? (
-            <div className="p-8 text-center text-sm">
-              <p className="text-destructive">Could not load charging stations.</p>
-              <Button variant="outline" size="sm" className="mt-3" onClick={() => void refetch()}>Retry</Button>
-            </div>
-          ) : stations.length === 0 ? (
-            <p className="p-8 text-center text-sm text-muted-foreground">No charging stations yet. Add the first one.</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Serves</TableHead>
-                  <TableHead>Location</TableHead>
-                  <TableHead>Hours</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Updated</TableHead>
+      <SectionCard
+        title="Stations"
+        description="Drivers see only active stations in their app. Use Edit to change a station or turn it off."
+        flush
+        footer={
+          !isLoading && !isError && stations.length > 0
+            ? `${stations.length} station${stations.length === 1 ? "" : "s"}, ${activeCount} active`
+            : undefined
+        }
+      >
+        <Table className="min-w-[860px]">
+          <TableHeader className="bg-surface-sunken">
+            <TableRow className="hover:bg-transparent">
+              <TableHead scope="col">Name</TableHead>
+              <TableHead scope="col">Serves</TableHead>
+              <TableHead scope="col">Location</TableHead>
+              <TableHead scope="col">Hours</TableHead>
+              <TableHead scope="col">Status</TableHead>
+              <TableHead scope="col">Updated</TableHead>
+              <TableHead scope="col" className="text-right">
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading ? (
+              <TableSkeletonRows columns={COLUMN_COUNT} rows={3} label="Loading charging stations" />
+            ) : isError ? (
+              <TableStateRow colSpan={COLUMN_COUNT}>
+                <ErrorState
+                  className="m-4"
+                  title="Charging stations could not be loaded"
+                  onRetry={() => refetch()}
+                  retrying={isFetching}
+                />
+              </TableStateRow>
+            ) : stations.length === 0 ? (
+              <TableStateRow colSpan={COLUMN_COUNT}>
+                <EmptyState
+                  compact
+                  icon={BatteryCharging}
+                  title="No charging stations yet"
+                  description="Add the first station so drivers know where to charge."
+                  action={
+                    <Button variant="outline" size="sm" onClick={openCreate}>
+                      <PlusCircle className="mr-2 h-4 w-4" aria-hidden="true" /> Add station
+                    </Button>
+                  }
+                />
+              </TableStateRow>
+            ) : (
+              stations.map((station) => (
+                <TableRow key={station.id}>
+                  <TableCell className="font-medium">{station.name}</TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap gap-1">
+                      {SERVICE_CLASSES.filter((c) => station.serves.includes(c.value)).map((c) => (
+                        <ToneBadge key={c.value} tone="neutral">{c.label}</ToneBadge>
+                      ))}
+                    </div>
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    <a
+                      href={`https://www.google.com/maps/search/?api=1&query=${station.lat},${station.lon}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-mono text-xs tabular-nums text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                    >
+                      {station.lat.toFixed(5)}, {station.lon.toFixed(5)}
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      <span className="sr-only">(view on Google Maps, opens in a new tab)</span>
+                    </a>
+                  </TableCell>
+                  <TableCell className="text-sm">{station.openingHours ?? <span className="text-muted-foreground">—</span>}</TableCell>
+                  <TableCell>
+                    <StatusBadge domain="facility" status={station.isActive ? "active" : "inactive"} />
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap text-sm tabular-nums text-muted-foreground">{formatDate(station.updatedAt)}</TableCell>
+                  <TableCell className="text-right">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openEdit(station)}
+                      aria-label={`Edit ${station.name}`}
+                    >
+                      <Pencil className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> Edit
+                    </Button>
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {stations.map((station) => (
-                  <TableRow key={station.id} className="cursor-pointer" onClick={() => openEdit(station)}>
-                    <TableCell className="font-medium">{station.name}</TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap gap-1">
-                        {SERVICE_CLASSES.filter((c) => station.serves.includes(c.value)).map((c) => (
-                          <Badge key={c.value} variant="secondary">{c.label}</Badge>
-                        ))}
-                      </div>
-                    </TableCell>
-                    <TableCell className="tabular-nums">{station.lat.toFixed(5)}, {station.lon.toFixed(5)}</TableCell>
-                    <TableCell>{station.openingHours ?? "—"}</TableCell>
-                    <TableCell>
-                      <Badge variant={station.isActive ? "default" : "outline"}>{station.isActive ? "Active" : "Off"}</Badge>
-                    </TableCell>
-                    <TableCell>{formatDate(station.updatedAt)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </SectionCard>
 
       <Dialog open={dialogOpen} onOpenChange={(open) => !isSaving && setDialogOpen(open)}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
@@ -246,9 +293,9 @@ export default function ChargingStations() {
               <Input id="station-name" value={form.name} maxLength={120} onChange={(e) => patch({ name: e.target.value })} />
             </div>
 
-            <div className="space-y-2">
-              <Label>Serves</Label>
-              <div className="flex flex-wrap gap-4">
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium leading-none">Serves</legend>
+              <div className="flex flex-wrap gap-4 pt-1">
                 {SERVICE_CLASSES.map((c) => (
                   <label key={c.value} className="flex items-center gap-2 text-sm">
                     <Checkbox
@@ -259,7 +306,7 @@ export default function ChargingStations() {
                   </label>
                 ))}
               </div>
-            </div>
+            </fieldset>
 
             <StationMapPicker
               lat={lat}
@@ -284,7 +331,7 @@ export default function ChargingStations() {
                 <Input id="station-charger" value={form.chargerType} maxLength={200} onChange={(e) => patch({ chargerType: e.target.value })} />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="station-spots">Spots</Label>
+                <Label htmlFor="station-spots">Spots <span className="font-normal text-muted-foreground">(1–100, optional)</span></Label>
                 <Input id="station-spots" inputMode="numeric" value={form.spots} onChange={(e) => patch({ spots: e.target.value })} />
               </div>
             </div>
@@ -310,18 +357,25 @@ export default function ChargingStations() {
               <Textarea id="station-notes" value={form.notes} maxLength={200} onChange={(e) => patch({ notes: e.target.value })} />
             </div>
 
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex items-center gap-3 rounded-lg border bg-surface-sunken p-3 text-sm">
               <Switch checked={form.isActive} onCheckedChange={(checked) => patch({ isActive: checked })} />
-              Active
+              <span>
+                <span className="font-medium">Active</span>
+                <span className="block text-xs text-muted-foreground">Drivers only see active stations.</span>
+              </span>
             </label>
 
-            {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
+            {formError && (
+              <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm font-medium text-destructive-strong">
+                {formError}
+              </p>
+            )}
           </div>
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)} disabled={isSaving}>Cancel</Button>
             <Button onClick={handleSave} disabled={isSaving}>
-              {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               {editing ? "Save changes" : "Add station"}
             </Button>
           </DialogFooter>

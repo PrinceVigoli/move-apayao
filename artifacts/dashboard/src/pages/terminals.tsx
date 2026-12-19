@@ -13,13 +13,14 @@ import { useToast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils"
 import { TerminalMapPicker } from "@/components/terminal-map-picker"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { PageHeader } from "@/components/page-header"
+import { SectionCard } from "@/components/section-card"
+import { EmptyState, ErrorState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
+import { StatusBadge } from "@/components/status-badge"
 import {
   Dialog,
   DialogContent,
@@ -29,7 +30,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Loader2, MapPinned, PlusCircle } from "lucide-react"
+import { AlertTriangle, BarChart3, Loader2, MapPinned, Pencil, PlusCircle } from "lucide-react"
+
+const COLUMN_COUNT = 5
 
 const STATS_DAYS = 14
 const DEFAULT_RADIUS_M = 75
@@ -73,7 +76,7 @@ function lastDates(today: string, days: number): string[] {
 export default function Terminals() {
   const { toast } = useToast()
   const queryClient = useQueryClient()
-  const { data, isLoading, isError, refetch } = useListAdminTerminals({ query: { queryKey: getListAdminTerminalsQueryKey(), refetchInterval: 30_000 } })
+  const { data, isLoading, isError, isFetching, refetch } = useListAdminTerminals({ query: { queryKey: getListAdminTerminalsQueryKey(), refetchInterval: 30_000 } })
   const stats = useGetTerminalStats({ days: STATS_DAYS })
   const createMutation = useCreateTerminal()
   const updateMutation = useUpdateTerminal()
@@ -145,107 +148,162 @@ export default function Terminals() {
 
   const closingWithQueue = editing !== null && editing.status === "open" && !form.isOpen && editing.waitingCount > 0
 
+  const waitingTotal = terminals.reduce((sum, terminal) => sum + terminal.waitingCount, 0)
+  const openCount = terminals.filter((terminal) => terminal.status === "open").length
+
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-            <MapPinned className="h-6 w-6 text-orange-500" /> Terminals
-          </h1>
-          <p className="text-sm text-muted-foreground">Trike terminals, their driver queues and how busy they are.</p>
-        </div>
-        <Button onClick={openCreate}>
-          <PlusCircle className="mr-2 h-4 w-4" /> Add terminal
-        </Button>
-      </div>
+      <PageHeader
+        title="Terminals"
+        icon={MapPinned}
+        description="Trike terminals, their driver queues and how busy they are."
+        meta={["Queues refresh every 30 s", "Dates are Manila dates"]}
+        actions={
+          <Button onClick={openCreate}>
+            <PlusCircle className="mr-2 h-4 w-4" aria-hidden="true" /> Add terminal
+          </Button>
+        }
+      />
 
-      <Card>
-        <CardContent className="p-0">
-          {isLoading ? (
-            <div className="space-y-2 p-4">
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-            </div>
-          ) : isError ? (
-            <div className="p-8 text-center text-sm">
-              <p className="text-destructive">Could not load terminals.</p>
-              <Button variant="outline" size="sm" className="mt-3" onClick={() => void refetch()}>Retry</Button>
-            </div>
-          ) : terminals.length === 0 ? (
-            <p className="p-8 text-center text-sm text-muted-foreground">No terminals yet. Add the first one.</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Waiting now</TableHead>
-                  <TableHead>Walk-ups today</TableHead>
+      <SectionCard
+        title="Terminals and queues"
+        description="Who is waiting at each terminal right now."
+        flush
+        footer={
+          !isLoading && !isError && terminals.length > 0
+            ? `${terminals.length} terminal${terminals.length === 1 ? "" : "s"}, ${openCount} open · ${waitingTotal} driver${waitingTotal === 1 ? "" : "s"} waiting`
+            : undefined
+        }
+      >
+        <Table className="min-w-[640px]">
+          <TableHeader className="bg-surface-sunken">
+            <TableRow className="hover:bg-transparent">
+              <TableHead scope="col">Name</TableHead>
+              <TableHead scope="col">Status</TableHead>
+              <TableHead scope="col" className="text-right">Waiting now</TableHead>
+              <TableHead scope="col" className="text-right">Walk-ups today</TableHead>
+              <TableHead scope="col" className="text-right">
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading ? (
+              <TableSkeletonRows columns={COLUMN_COUNT} rows={3} label="Loading terminals" />
+            ) : isError ? (
+              <TableStateRow colSpan={COLUMN_COUNT}>
+                <ErrorState
+                  className="m-4"
+                  title="Terminals could not be loaded"
+                  onRetry={() => refetch()}
+                  retrying={isFetching}
+                />
+              </TableStateRow>
+            ) : terminals.length === 0 ? (
+              <TableStateRow colSpan={COLUMN_COUNT}>
+                <EmptyState
+                  compact
+                  icon={MapPinned}
+                  title="No terminals yet"
+                  description="Add a terminal so trike drivers can queue there."
+                  action={
+                    <Button variant="outline" size="sm" onClick={openCreate}>
+                      <PlusCircle className="mr-2 h-4 w-4" aria-hidden="true" /> Add terminal
+                    </Button>
+                  }
+                />
+              </TableStateRow>
+            ) : (
+              terminals.map((terminal) => (
+                <TableRow key={terminal.id}>
+                  <TableCell className="font-medium">{terminal.name}</TableCell>
+                  <TableCell>
+                    <StatusBadge domain="facility" status={terminal.status} />
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    <span className="font-semibold">{terminal.waitingCount}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      E-Trike {terminal.waitingByClass.etrike} · C-Trike {terminal.waitingByClass.ctrike}
+                    </span>
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">{walkUpsToday(terminal.id) ?? "—"}</TableCell>
+                  <TableCell className="text-right">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openEdit(terminal)}
+                      aria-label={`Edit ${terminal.name}`}
+                    >
+                      <Pencil className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> Edit
+                    </Button>
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {terminals.map((terminal) => (
-                  <TableRow key={terminal.id} className="cursor-pointer" onClick={() => openEdit(terminal)}>
-                    <TableCell className="font-medium">{terminal.name}</TableCell>
-                    <TableCell>
-                      <Badge variant={terminal.status === "open" ? "default" : "outline"}>
-                        {terminal.status === "open" ? "Open" : "Closed"}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="tabular-nums">
-                      <span className="font-medium">{terminal.waitingCount}</span>
-                      <span className="ml-2 text-xs text-muted-foreground">
-                        E-Trike {terminal.waitingByClass.etrike} · C-Trike {terminal.waitingByClass.ctrike}
-                      </span>
-                    </TableCell>
-                    <TableCell className="tabular-nums">{walkUpsToday(terminal.id) ?? "—"}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </SectionCard>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Trips per terminal per day</CardTitle>
-          <p className="text-sm text-muted-foreground">
-            Completed trips booked from each terminal over the last {STATS_DAYS} days (Manila dates). Walk-ups are shown under the trips.
-          </p>
-        </CardHeader>
-        <CardContent className="p-0">
-          {stats.isLoading || isLoading ? (
-            <div className="space-y-2 p-4">
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-            </div>
-          ) : stats.isError ? (
-            <div className="p-8 text-center text-sm">
-              <p className="text-destructive">Could not load trip counts.</p>
-              <Button variant="outline" size="sm" className="mt-3" onClick={() => void stats.refetch()}>Retry</Button>
-            </div>
-          ) : terminals.length === 0 ? (
-            <p className="p-8 text-center text-sm text-muted-foreground">No terminals yet. Add the first one.</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Date</TableHead>
+      <SectionCard
+        title="Trips per terminal per day"
+        description={`Completed trips booked from each terminal over the last ${STATS_DAYS} days (Manila dates). Walk-ups are shown under the trips.`}
+        flush
+      >
+        {stats.isLoading || isLoading ? (
+          <Table>
+            <TableBody>
+              <TableSkeletonRows columns={4} rows={3} label="Loading trip counts" />
+            </TableBody>
+          </Table>
+        ) : stats.isError ? (
+          <ErrorState
+            className="m-4"
+            title="Trip counts could not be loaded"
+            onRetry={() => stats.refetch()}
+            retrying={stats.isFetching}
+          />
+        ) : terminals.length === 0 ? (
+          <EmptyState compact icon={BarChart3} title="No terminals yet" description="Daily counts appear once a terminal exists." />
+        ) : (
+          <div className="max-h-[32rem] overflow-auto">
+            <table className="w-full caption-bottom text-sm">
+              <caption className="sr-only">Completed trips per terminal per day, newest first</caption>
+              <thead className="sticky top-0 z-20 bg-surface-sunken">
+                <tr className="border-b">
+                  <th
+                    scope="col"
+                    className="sticky left-0 z-10 h-10 whitespace-nowrap bg-surface-sunken px-4 text-left align-middle font-medium text-muted-foreground"
+                  >
+                    Date
+                  </th>
                   {terminals.map((terminal) => (
-                    <TableHead key={terminal.id} className="text-right">{terminal.name}</TableHead>
+                    <th
+                      key={terminal.id}
+                      scope="col"
+                      className="h-10 min-w-[7.5rem] px-4 text-right align-middle font-medium text-muted-foreground"
+                    >
+                      {terminal.name}
+                    </th>
                   ))}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
+                </tr>
+              </thead>
+              <tbody>
                 {dates.map((date) => (
-                  <TableRow key={date}>
-                    <TableCell className="tabular-nums">{date}{date === today ? " (today)" : ""}</TableCell>
+                  <tr key={date} className="border-b last:border-0">
+                    <th
+                      scope="row"
+                      className={cn(
+                        "sticky left-0 z-10 whitespace-nowrap px-4 py-3 text-left font-normal tabular-nums",
+                        "bg-card", date === today && "font-medium",
+                      )}
+                    >
+                      {date}
+                      {date === today ? <span className="ml-1 text-xs text-muted-foreground">(today)</span> : ""}
+                    </th>
                     {terminals.map((terminal) => {
                       const cell = counts.get(`${date}|${terminal.id}`)
                       return (
-                        <TableCell key={terminal.id} className="text-right tabular-nums">
+                        <td key={terminal.id} className="px-4 py-3 text-right align-top tabular-nums">
                           <span className={cn(!cell?.trips && "text-muted-foreground")}>{cell?.trips ?? 0}</span>
                           {cell && cell.walkUps > 0 && (
                             <span className="block text-xs text-muted-foreground">+{cell.walkUps} walk-up{cell.walkUps === 1 ? "" : "s"}</span>
@@ -253,16 +311,16 @@ export default function Terminals() {
                           {cell && cell.terminalPickups > 0 && (
                             <span className="block text-xs text-muted-foreground">{cell.terminalPickups} from terminal default</span>
                           )}
-                        </TableCell>
+                        </td>
                       )
                     })}
-                  </TableRow>
+                  </tr>
                 ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+              </tbody>
+            </table>
+          </div>
+        )}
+      </SectionCard>
 
       <Dialog open={dialogOpen} onOpenChange={(open) => !isSaving && setDialogOpen(open)}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
@@ -294,7 +352,7 @@ export default function Terminals() {
                 <Input id="terminal-lon" inputMode="decimal" value={form.lon} onChange={(e) => patch({ lon: e.target.value })} />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="terminal-radius">Radius (m)</Label>
+                <Label htmlFor="terminal-radius">Radius (m, {RADIUS_MIN_M}–{RADIUS_MAX_M})</Label>
                 <Input id="terminal-radius" inputMode="numeric" value={form.radiusM} onChange={(e) => patch({ radiusM: e.target.value })} />
               </div>
             </div>
@@ -304,23 +362,34 @@ export default function Terminals() {
               <Textarea id="terminal-notes" value={form.notes} maxLength={500} onChange={(e) => patch({ notes: e.target.value })} />
             </div>
 
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex items-center gap-3 rounded-lg border bg-surface-sunken p-3 text-sm">
               <Switch checked={form.isOpen} onCheckedChange={(checked) => patch({ isOpen: checked })} />
-              {form.isOpen ? "Open" : "Closed"}
+              <span>
+                <span className="font-medium">{form.isOpen ? "Open" : "Closed"}</span>
+                <span className="block text-xs text-muted-foreground">Drivers can only join the queue at an open terminal.</span>
+              </span>
             </label>
             {closingWithQueue && (
-              <p className="text-sm text-amber-700">
-                Closing this terminal removes the {editing!.waitingCount} waiting driver{editing!.waitingCount === 1 ? "" : "s"} from the queue and notifies them.
-              </p>
+              <div role="note" className="flex gap-3 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+                <p>
+                  <span className="font-semibold text-warning">Drivers are waiting here. </span>
+                  Closing this terminal removes the {editing!.waitingCount} waiting driver{editing!.waitingCount === 1 ? "" : "s"} from the queue and notifies them.
+                </p>
+              </div>
             )}
 
-            {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
+            {formError && (
+              <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm font-medium text-destructive-strong">
+                {formError}
+              </p>
+            )}
           </div>
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)} disabled={isSaving}>Cancel</Button>
             <Button onClick={handleSave} disabled={isSaving}>
-              {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               {editing ? "Save changes" : "Add terminal"}
             </Button>
           </DialogFooter>

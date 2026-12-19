@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { Download, Loader2 } from "lucide-react"
+import { Download, FileDown, Loader2 } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
 import { getAccessToken } from "@/lib/session"
 import { manilaToday } from "@/lib/shift-checks"
@@ -16,7 +16,8 @@ import {
   type DriverExportPeriod,
 } from "@/lib/driver-trip-export"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
+import { SectionCard } from "@/components/section-card"
+import { FilterChips } from "@/components/filter-chips"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 
@@ -66,28 +67,23 @@ export function DriverTripExport({ driverId }: { driverId: string }) {
   }
 
   return (
-    <Card>
-      <CardContent className="space-y-3 py-4">
-        <div>
-          <p className="font-semibold">Trip history export</p>
-          <p className="text-xs text-muted-foreground">
-            The same file the driver can download in their app. Manila days, up to 366 days.
-          </p>
-        </div>
-        <div role="group" aria-label="Export period" className="flex flex-wrap gap-2">
-          {DRIVER_EXPORT_PERIODS.map((p) => (
-            <Button
-              key={p.value}
-              type="button"
-              size="sm"
-              variant={period === p.value ? "default" : "outline"}
-              aria-pressed={period === p.value}
-              onClick={() => setPeriod(p.value)}
-            >
-              {p.label}
-            </Button>
-          ))}
-        </div>
+    <SectionCard
+      title={
+        <span className="inline-flex items-center gap-2">
+          <FileDown className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          Trip history export
+        </span>
+      }
+      description="The same file the driver can download in their app. Manila days, up to 366 days."
+    >
+      <div className="space-y-3">
+        <FilterChips<DriverExportPeriod>
+          label="Export period"
+          size="sm"
+          value={period}
+          onValueChange={setPeriod}
+          options={DRIVER_EXPORT_PERIODS}
+        />
         {period === "custom" && (
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
@@ -113,25 +109,18 @@ export function DriverTripExport({ driverId }: { driverId: string }) {
           </div>
         )}
         {!check.ok && period === "custom" && (from || to) && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm font-medium text-destructive-strong">
             {check.message}
           </p>
         )}
-        <div className="flex flex-wrap items-center gap-2">
-          <div role="group" aria-label="Export format" className="flex gap-2">
-            {DRIVER_EXPORT_FORMATS.map((f) => (
-              <Button
-                key={f.value}
-                type="button"
-                size="sm"
-                variant={format === f.value ? "default" : "outline"}
-                aria-pressed={format === f.value}
-                onClick={() => setFormat(f.value)}
-              >
-                {f.label}
-              </Button>
-            ))}
-          </div>
+        <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+          <FilterChips<DriverExportFormat>
+            label="Export format"
+            size="sm"
+            value={format}
+            onValueChange={setFormat}
+            options={DRIVER_EXPORT_FORMATS}
+          />
           <Button type="button" size="sm" onClick={handleDownload} disabled={busy || !check.ok}>
             {busy ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
@@ -141,7 +130,7 @@ export function DriverTripExport({ driverId }: { driverId: string }) {
             {DRIVER_EXPORT_BUTTON_LABEL}
           </Button>
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </SectionCard>
   )
 }
