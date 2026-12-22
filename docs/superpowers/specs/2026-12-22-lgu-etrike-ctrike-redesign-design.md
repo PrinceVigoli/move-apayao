@@ -195,7 +195,7 @@ The owner corrected the service model: **e-jeep and e-trike are LGU-run public t
   - changing a class to or from e-trike warns which app the driver must use, and unassigns them from their route;
   - the applications tab shows the class.
 - Terminals, fare policy and analytics are relabelled as c-trike only.
-- **E-trike km for the DOST/CO₂ statistics:** see open question 2 in §9. Whatever the answer, duty periods need their own record (a new `etrike_duty_sessions` table: driver, route, started_at, ended_at), because `shift_started_at` is a single column cleared on going offline.
+- **E-trike km for the DOST/CO₂ statistics (owner, 2026-12-22): all km an e-trike drives while its driver is online on an assigned route**, from the GPS trail, including driving to and from the route. E-trike km from trips before the release stay in the same series; reports and the admin statistics page say from which date e-trike km is GPS km on duty. Duty periods need their own record (a new `etrike_duty_sessions` table: driver, route, started_at, ended_at), because `shift_started_at` is a single column cleared on going offline.
 
 ### 5.8 Website
 
@@ -274,5 +274,5 @@ The LGU must enter real e-trike routes and stops before the passenger build is a
 ## 9. Open questions for the owner
 
 1. **Pending branches.** Merge `feat/driver-ui-refresh`, `feat/passenger-ui-refresh`, `fix/driver-shift-restore` and `feat/vehicle-icons-dashboard` as they are (after the "tricycle" fix), before this work starts?
-2. **DOST/CO₂ e-trike km.** Count all km while an e-trike driver is online and assigned, or only km near the route line? Earlier e-trike km came from trips; keep those in the same series?
+2. ~~DOST/CO₂ e-trike km~~: answered, all km while on duty (§5.7).
 3. **C-trike test account on production.** After step 1, testing a trike booking needs an approved c-trike account. Reclass `livetest-trike` to c-trike, or create a second test account with the same script?
