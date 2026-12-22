@@ -13,7 +13,7 @@ import {
   Inter_700Bold,
   useFonts,
 } from "@expo-google-fonts/inter";
-import { Stack, useRouter, useSegments } from "expo-router";
+import { Stack, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { setBaseUrl, setDefaultHeaders } from "@workspace/api-client-react";
 import { WrongAppGate } from "@/components/WrongAppGate";
@@ -86,23 +86,6 @@ const queryClient = new QueryClient({
   },
 });
 
-function useAuthGuard() {
-  const { isAuthenticated, isLoading } = useAuth();
-  const segments = useSegments();
-  const router = useRouter();
-
-  useEffect(() => {
-    if (isLoading) return;
-    const inAuthGroup = segments[0] === "(auth)";
-    // The Terms and Privacy are readable signed out (sign-up links to them).
-    const inLegal = segments[0] === "legal";
-    if (!isAuthenticated && !inAuthGroup && !inLegal) {
-      router.replace("/(auth)/login");
-    } else if (isAuthenticated && inAuthGroup) {
-      router.replace("/(tabs)");
-    }
-  }, [isAuthenticated, isLoading, segments]);
-}
 
 const CHAT_OUTBOX = APP_VARIANT === "trike";
 /** The E-Jeep build has no chat, so no outbox runner (APP_VARIANT is fixed per build). */
@@ -122,7 +105,6 @@ function RootLayoutNav() {
   useEffect(() => {
     if (!isAuthenticated) setConsent(NO_CONSENT);
   }, [isAuthenticated]);
-  useAuthGuard();
   usePushNotifications(isAuthenticated);
   // Part 26 trip chat outbox (Trike only): sends as the driver whose profile
   // was fetched this session (rule 16); null while signed out.
@@ -220,16 +202,29 @@ function RootLayoutNav() {
   return (
     <FixedLoopLiveProvider enabled={isAuthenticated && APP_VARIANT === "ejeep"}>
     <View style={{ flex: 1 }}>
+    {/*
+      Signed-in and signed-out screens are guarded instead of redirected. A
+      redirect let a signed-out cold start mount the tabs first and then tear
+      them down mid-transition, which crashed Android while drawing
+      ("getChildDrawingOrder() returned invalid index", react-native-screens
+      ScreenStack). With guards the router only ever builds the screens the
+      session may see, and the switch on sign-in or sign-out is not animated.
+      The Terms and Privacy stay readable signed out (sign-up links to them).
+    */}
     <Stack screenOptions={{ headerBackTitle: "Back", headerShown: false }}>
-      <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-      <Stack.Screen name="trip/[id]" options={{ headerShown: false }} />
-      <Stack.Screen name="trip/[id]/navigate" options={{ headerShown: false, gestureEnabled: false }} />
-      <Stack.Screen name="trip/[id]/chat" options={{ headerShown: false }} />
+      <Stack.Protected guard={!isAuthenticated}>
+        <Stack.Screen name="(auth)" options={{ headerShown: false, animation: "none" }} />
+      </Stack.Protected>
+      <Stack.Protected guard={isAuthenticated}>
+        <Stack.Screen name="(tabs)" options={{ headerShown: false, animation: "none" }} />
+        <Stack.Screen name="trip/[id]" options={{ headerShown: false }} />
+        <Stack.Screen name="trip/[id]/navigate" options={{ headerShown: false, gestureEnabled: false }} />
+        <Stack.Screen name="trip/[id]/chat" options={{ headerShown: false }} />
+        <Stack.Screen name="account" options={{ headerShown: false }} />
+        <Stack.Screen name="wellness" options={{ headerShown: false }} />
+        <Stack.Screen name="shift-check" options={{ headerShown: false, presentation: "modal" }} />
+      </Stack.Protected>
       <Stack.Screen name="legal/[doc]" options={{ headerShown: false, presentation: "card" }} />
-      <Stack.Screen name="account" options={{ headerShown: false }} />
-      <Stack.Screen name="wellness" options={{ headerShown: false }} />
-      <Stack.Screen name="shift-check" options={{ headerShown: false, presentation: "modal" }} />
     </Stack>
     {/* Task 44 (C16): the shared SOS slot on screens without their own. */}
     {isAuthenticated && !inAuthGroup && <SosOverlay />}
