@@ -47,6 +47,7 @@ import {
   isShiftCheckRequiredError,
   restoreDecision,
   restoreServerResult,
+  restoreStartFailedAction,
   shiftCheckIntro,
 } from "@/lib/shift-check";
 import { openShiftCheck } from "@/lib/shift-check-nav";
@@ -410,6 +411,19 @@ export function DriverStatusProvider({
     const w = workRef.current;
     return w === "unknown" ? "unknown" : w.trip || w.run || w.walkUp || w.sos;
   };
+  // A restore that failed after it may have told the server "available":
+  // idle, end the shift on both sides; with work (or work unknown), keep the
+  // saved shift (rule 13). Either way the driver is told to go online again.
+  const reconcileRestoreFailure = async (startedIn: number) => {
+    // A go-online landed meanwhile and owns the shift now.
+    if (isOnlineRef.current) return;
+    if (restoreStartFailedAction(workNow()) === "offline") {
+      stopBroadcasting();
+      await AsyncStorage.removeItem(SHIFT_ONLINE_KEY).catch(() => undefined);
+      await markWentOffline(startedIn).catch(() => undefined);
+    }
+    setError("Could not restore your shift. Go online again.");
+  };
   const runRestoreRef = useRef<() => Promise<"done" | "stale">>(async () => "done");
   runRestoreRef.current = async () => {
     const saved = await AsyncStorage.getItem(SHIFT_ONLINE_KEY).catch(() => null);
@@ -469,8 +483,16 @@ export function DriverStatusProvider({
         case "resume":
         case "resume_local":
         case "resume_open_check": {
-          const bg = await Location.getBackgroundPermissionsAsync();
-          await startBroadcasting(bg.status === "granted");
+          try {
+            const bg = await Location.getBackgroundPermissionsAsync();
+            await startBroadcasting(bg.status === "granted");
+          } catch (e) {
+            // The server may already have the driver available: reconcile
+            // instead of leaving it on while the app shows offline.
+            console.warn("[shift] restore could not start location sharing:", e instanceof Error ? e.message : e);
+            await reconcileRestoreFailure(startedIn);
+            return "done";
+          }
           if (!restoreWanted()) {
             // Signed out or gated meanwhile: those paths stop broadcasting,
             // but may have run before this start. Otherwise leave it running
@@ -496,6 +518,12 @@ export function DriverStatusProvider({
         case "none":
           return "done";
       }
+    } catch (e) {
+      // Backstop: anything else that throws after the server may have been
+      // told "available" is reconciled the same way, not only logged.
+      console.warn("[shift] restore failed:", e instanceof Error ? e.message : e);
+      await reconcileRestoreFailure(startedIn);
+      return "done";
     } finally {
       setRestoring(false);
     }

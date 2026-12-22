@@ -21,6 +21,7 @@ import {
   parseShiftCheckReason,
   restoreDecision,
   restoreServerResult,
+  restoreStartFailedAction,
   shiftCheckIntro,
   shiftCheckReasonForMutation,
   shouldPromptRunsCheck,
@@ -278,6 +279,16 @@ describe("after a submit: the Go online prompt", () => {
     assert.equal(afterFailAction({ appOnline: true, profile: { isOnShift: true, isAvailable: false } }), "keep");
     assert.equal(afterFailAction({ appOnline: true, profile: null }), "keep");
     assert.equal(afterFailAction({ appOnline: false, profile: { isOnShift: false, isAvailable: false } }), "keep");
+  });
+});
+
+describe("restore: location sharing would not start", () => {
+  it("idle: the shift is ended, so the server never keeps an app that shows offline", () => {
+    assert.equal(restoreStartFailedAction(false), "offline");
+  });
+  it("with active work, or work not known yet, the saved shift is kept (rule 13)", () => {
+    assert.equal(restoreStartFailedAction(true), "keep");
+    assert.equal(restoreStartFailedAction("unknown"), "keep");
   });
 });
 
