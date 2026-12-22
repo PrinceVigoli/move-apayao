@@ -9,6 +9,7 @@ import {
   vehicleDriverAssignmentsTable,
   vehicleLocationPointsTable,
 } from "@workspace/db";
+import { noteEtrikePosition } from "./etrike-position";
 import { getRedis, publishVehicleLocation } from "./redis";
 import { logger } from "./logger";
 import { powerAction, type PowerAction } from "./tracker-health";
@@ -305,6 +306,10 @@ export async function ingestDevicePoint(
           isMocked: false,
         })
         .onConflictDoNothing();
+    }
+    // E-trike reached stops from the vehicle's tracker; a buffered backfill never serves waits.
+    if (!isBufferedBackfill) {
+      await noteEtrikePosition(driverId, { lat: point.lat, lon: point.lon, accuracyM: point.accuracyM }, capturedAt);
     }
   }
 

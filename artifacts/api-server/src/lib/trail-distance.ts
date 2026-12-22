@@ -14,7 +14,8 @@ export interface TrailDistance {
   keptPoints: number;
 }
 
-const MAX_ACCURACY_M = 50;
+/** Fixes reporting a worse accuracy are dropped (trails here, reached-stop detection in etrike-position). */
+export const MAX_ACCURACY_M = 50;
 const MAX_SPEED_KMH = 80;
 const JITTER_FLOOR_M = 10;
 const MIN_KEPT_POINTS = 10;

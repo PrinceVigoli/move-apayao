@@ -68,6 +68,7 @@ import {
   tripForCapture,
 } from "../lib/location-batch";
 import { recordRunDistance, recordTripDistance } from "../lib/trail-distance-db";
+import { noteEtrikePosition } from "../lib/etrike-position";
 import { remeasureDutySessions } from "../lib/etrike-duty-db";
 import { revokeAllUserSessions } from "../lib/tokens";
 import { sendPushToUser } from "../lib/push";
@@ -260,6 +261,8 @@ router.put(
       safePublishDriverLocation(driverId, lat, lon),
       safeStoreGisPoint(driverId, parsed.data),
       mayBeQueued ? applyQueueRadiusPing(driverId, { lat, lon }, capturedAt, now) : undefined,
+      // E-trike reached stops at the clamped capture time: a last-known fix (old capturedAt) reaches nothing.
+      profile?.serviceClass === "etrike" ? noteEtrikePosition(driverId, parsed.data, capturedAt) : undefined,
     ]);
 
     res.json({ ok: true });
@@ -378,10 +381,13 @@ router.post(
   },
 );
 
-/** Moves the live position only when the batch's newest point is newer and under 2 minutes old. */
+/**
+ * Moves the live position only when the batch's newest point is newer and under 2 minutes old. That point alone also
+ * runs e-trike reached-stop detection, so points queued offline never serve waits.
+ */
 async function updateLivePositionFromBatch(
   driverId: string,
-  accepted: { point: { lat: number; lon: number }; capturedAt: Date }[],
+  accepted: { point: { lat: number; lon: number; accuracyM?: number | null; isMocked?: boolean }; capturedAt: Date }[],
   now: Date,
 ): Promise<void> {
   try {
@@ -398,10 +404,11 @@ async function updateLivePositionFromBatch(
       .update(driverProfilesTable)
       .set({ currentLat: lat, currentLon: lon, lastLocationAt: newest.capturedAt, updatedAt: new Date() })
       .where(eq(driverProfilesTable.userId, driverId))
-      .returning({ isAvailable: driverProfilesTable.isAvailable });
+      .returning({ isAvailable: driverProfilesTable.isAvailable, serviceClass: driverProfilesTable.serviceClass });
     await Promise.all([
       applyDispatchGeo(driverId, lat, lon, profile?.isAvailable),
       safePublishDriverLocation(driverId, lat, lon),
+      profile?.serviceClass === "etrike" ? noteEtrikePosition(driverId, newest.point, newest.capturedAt) : undefined,
     ]);
   } catch (err) {
     logger.warn({ err, driverId }, "Batch live position update failed (non-fatal)");

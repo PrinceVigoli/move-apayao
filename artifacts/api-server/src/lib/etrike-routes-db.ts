@@ -24,6 +24,8 @@ import {
   type UpdateEtrikeRouteInput,
 } from "./etrike";
 import { syncDutySession } from "./etrike-duty-db";
+// etrike-live imports loadLiveEtrikeDrivers from here; both sides use the other only inside functions.
+import { clearEtrikeLiveState } from "./etrike-live";
 import { EtrikeError, endWaits, waitingCountsByStop } from "./etrike-waits-db";
 import { ETRIKE_LIVE_FRESH_MS } from "./freshness";
 import { computeDrivingLegs, type DrivingLegs } from "./google-routes";
@@ -467,7 +469,10 @@ function findAssignment(reader: Reader, routeId: number, vehicleId: number) {
     .where(and(eq(loopVehiclesTable.id, vehicleId), eq(loopVehiclesTable.routeId, routeId)));
 }
 
-/** Removes a driver from the route and closes their duty session; never the e-jeep's vehicle row. */
+/**
+ * Removes a driver from the route, closes their duty session and, after
+ * commit, forgets their last stop and Full flag; never the e-jeep's vehicle row.
+ */
 export async function unassignEtrikeDriver(actorId: string, routeId: number, vehicleId: number): Promise<AdminEtrikeRoute> {
   const notFound = () => new EtrikeError(404, "Assignment not found");
   const [row] = await findAssignment(db, routeId, vehicleId);
@@ -481,6 +486,7 @@ export async function unassignEtrikeDriver(actorId: string, routeId: number, veh
     await syncDutySession(trx, row.driverId);
     await audit(trx, actorId, "etrike.driver_unassigned", { routeId, vehicleId }, row.driverId);
   });
+  await clearEtrikeLiveState(row.driverId);
   return adminEtrikeRoute(routeId);
 }
 

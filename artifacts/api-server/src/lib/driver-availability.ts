@@ -20,6 +20,7 @@ import { WALK_UP_OPEN } from "./walk-up";
 import { SHIFT_CHECK_REQUIRED_CODE, checkStopAction, goOnlineDecision } from "./shift-check";
 import { passedCheckToday } from "./shift-check-db";
 import { closeOpenDutySession, syncDutySession } from "./etrike-duty-db";
+import { clearEtrikeLiveState } from "./etrike-live";
 
 /**
  * Single place that keeps `driver_profiles.is_available` and the Redis geo
@@ -193,7 +194,11 @@ export async function endDriverShift(trx: Transaction, driverId: string): Promis
   return { closedQueueDriverId: closed?.driverId ?? null };
 }
 
-/** Post-commit side effects of `endDriverShift`. Never throws. */
+/**
+ * Post-commit side effects of `endDriverShift`: geo removal and, for an
+ * e-trike, forgetting the last stop and Full flag so the next duty starts
+ * "starting soon". Never throws.
+ */
 export async function afterDriverShiftEnded(driverId: string, result: EndShiftResult): Promise<void> {
   if (result.closedQueueDriverId) await clearQueueOutMarks([result.closedQueueDriverId]);
   try {
@@ -201,6 +206,7 @@ export async function afterDriverShiftEnded(driverId: string, result: EndShiftRe
   } catch (err) {
     logger.warn({ err, driverId }, "Redis geo remove failed while ending driver shift");
   }
+  await clearEtrikeLiveState(driverId);
 }
 
 /** Trip statuses that are work in hand: a pending offer (`matched`) is not. */
