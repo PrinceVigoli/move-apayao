@@ -47,8 +47,16 @@ export async function ensureRuns(service: typeof services.$inferSelect, date: st
   if (!validBookingDate(date)) throw new FixedLoopError(400, "Choose a date within the next seven days in Philippine time.");
   const existing = await db.select({ id: runs.id }).from(runs).where(and(eq(runs.serviceId, service.id), eq(runs.serviceDate, date)));
   if (existing.length >= 16) return;
-  await db.insert(runs).values(dailyDepartures(date).map(leg => ({ ...leg, serviceId: service.id, vehicleId: service.vehicleId, unitLabel: service.unitLabel, serviceDate: date, stops: leg.direction === "to_asc" ? service.outboundStops : service.returnStops })))
-    .onConflictDoNothing({ target: [runs.serviceId, runs.departureAt] });
+  // New runs copy the service's stops as committed now, read under a share
+  // lock: an admin stop edit (lib/fixed-loop-stops-db.ts holds the service row
+  // FOR UPDATE) either commits first and these runs copy the new stops, or
+  // waits for this insert and then sees and switches these runs.
+  await db.transaction(async tx => {
+    const [current] = await tx.select().from(services).where(eq(services.id, service.id)).for("share");
+    if (!current) return;
+    await tx.insert(runs).values(dailyDepartures(date).map(leg => ({ ...leg, serviceId: current.id, vehicleId: current.vehicleId, unitLabel: current.unitLabel, serviceDate: date, stops: leg.direction === "to_asc" ? current.outboundStops : current.returnStops })))
+      .onConflictDoNothing({ target: [runs.serviceId, runs.departureAt] });
+  });
 }
 
 export function runResponse(run: FixedRun) {

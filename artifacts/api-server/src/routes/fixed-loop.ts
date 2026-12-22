@@ -16,6 +16,8 @@ import { sendPushToUser } from "../lib/push";
 import { publishFixedLoopChange } from "../lib/fixed-loop-live";
 import { recordRunDistance, runDriverForStart } from "../lib/trail-distance-db";
 import { validateReservationCancel } from "../lib/cancel-reasons";
+import { stopsBodyError, UpdateFixedLoopStopsBody } from "../lib/fixed-loop-stops";
+import { adminStopsResponse, updateServiceStops } from "../lib/fixed-loop-stops-db";
 
 const router: IRouter = Router();
 // Inventory, vehicle location and tickets must be refreshed from the server.
@@ -165,6 +167,23 @@ router.get("/admin/fixed-loop/runs", requireAuth, requireRole("admin"), safe(asy
   if (!row) { res.json({ runs: [] }); return; }
   const departures = await db.select().from(runs).where(and(eq(runs.serviceId, row.service.id), eq(runs.serviceDate, date))).orderBy(asc(runs.departureAt));
   res.json({ runs: departures.map(runResponse) });
+}));
+
+// E-jeep stops editor (admin dashboard). Municipal admins are not included:
+// requireRole("admin") admits only provincial admins and superadmins.
+router.get("/admin/fixed-loop/service", requireAuth, requireRole("admin"), safe(async (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(await adminStopsResponse());
+}));
+
+router.put("/admin/fixed-loop/service/stops", requireAuth, requireRole("admin"), safe(async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const body = UpdateFixedLoopStopsBody.safeParse(req.body);
+  if (!body.success) throw new FixedLoopError(400, stopsBodyError(body.error));
+  const { updatedRunIds, ...result } = await updateServiceStops(req.user.id, body.data);
+  // After the commit: open apps refetch the departures whose stops changed.
+  for (const runId of updatedRunIds) void publishFixedLoopChange(result.service.id, runId);
+  res.json(result);
 }));
 
 router.get("/fixed-loop/runs/:id/manifest", requireAuth, requireRole("driver", "admin"), requireDriverApp("ejeep-driver"), safe(async (req, res) => {

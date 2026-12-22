@@ -2502,6 +2502,107 @@ export interface FixedLoopServiceResponse {
   service: FixedLoopService | null;
 }
 
+export interface AdminFixedLoopService {
+  id: number;
+  name: string;
+  unitLabel: string;
+  enabled: boolean;
+  outboundStops: FixedLoopStop[];
+  returnStops: FixedLoopStop[];
+  /** Content version of both stop lists. Send it as expectedVersion when saving; a save based on an older version is refused with 409. */
+  version: string;
+}
+
+/**
+ * What saving new stops would do to departures that exist now.
+ */
+export type AdminFixedLoopServiceResponseUpcomingDepartures = {
+  /** Scheduled, departing in the future, no reservations; these switch to the new stops. */
+  willUpdate: number;
+  /** Departures that keep their old stops (any reservation, boarding or on route, or today's not yet started). */
+  willKeep: number;
+  /** Future scheduled departures that have at least one reservation (part of willKeep). */
+  withReservations: number;
+};
+
+export type AdminFixedLoopServiceResponseLimits = {
+  minStops: number;
+  maxStops: number;
+  maxNameLength: number;
+};
+
+/**
+ * Map pins must fall inside this latitude/longitude box.
+ */
+export type AdminFixedLoopServiceResponsePinBounds = {
+  minLat: number;
+  maxLat: number;
+  minLon: number;
+  maxLon: number;
+};
+
+export interface AdminFixedLoopServiceResponse {
+  service: AdminFixedLoopService;
+  /** What saving new stops would do to departures that exist now. */
+  upcomingDepartures: AdminFixedLoopServiceResponseUpcomingDepartures;
+  limits: AdminFixedLoopServiceResponseLimits;
+  /** Map pins must fall inside this latitude/longitude box. */
+  pinBounds: AdminFixedLoopServiceResponsePinBounds;
+}
+
+export interface AdminFixedLoopStopInput {
+  /**
+     * The key of an existing stop; omit it for a new stop and the server makes one.
+     * @maxLength 64
+     */
+  key?: string | null;
+  /** 1 to 120 characters after trimming. */
+  name: string;
+  /** Set both lat and lon for a map pin, or neither. */
+  lat?: number | null;
+  lon?: number | null;
+}
+
+export interface UpdateAdminFixedLoopStopsBody {
+  /**
+     * @minLength 1
+     * @maxLength 128
+     */
+  expectedVersion: string;
+  /**
+     * @minItems 2
+     * @maxItems 30
+     */
+  outboundStops: AdminFixedLoopStopInput[];
+  /**
+     * @minItems 2
+     * @maxItems 30
+     */
+  returnStops: AdminFixedLoopStopInput[];
+}
+
+export interface UpdateAdminFixedLoopStopsResponse {
+  service: AdminFixedLoopService;
+  /** False when the saved stops equal the stored ones (nothing was written). */
+  changed: boolean;
+  /** Departures switched to the new stops. */
+  departuresUpdated: number;
+  /** Upcoming departures that kept their old stops. */
+  departuresKept: number;
+}
+
+export type FixedLoopStopsConflictResponseCode = typeof FixedLoopStopsConflictResponseCode[keyof typeof FixedLoopStopsConflictResponseCode];
+
+
+export const FixedLoopStopsConflictResponseCode = {
+  STOPS_VERSION_CONFLICT: 'STOPS_VERSION_CONFLICT',
+} as const;
+
+export interface FixedLoopStopsConflictResponse {
+  error: string;
+  code: FixedLoopStopsConflictResponseCode;
+}
+
 export interface FixedLoopRunsResponse {
   runs: FixedLoopRun[];
 }
