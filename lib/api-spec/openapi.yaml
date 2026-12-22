@@ -4388,7 +4388,9 @@ paths:
         '403':
           description: Access denied
         '409':
-          description: Availability or run state changed
+          description: >
+            Availability or run state changed, or (code STOPS_CHANGED) the
+            departure's stops no longer match pickupKey/dropoffKey
     get:
       security:
         - bearerAuth: []
@@ -4602,6 +4604,85 @@ paths:
           description: Sign-in required
         '403':
           description: Access denied
+  /admin/fixed-loop/service:
+    get:
+      security:
+        - bearerAuth: []
+      tags:
+        - fixed-loop
+      operationId: getAdminFixedLoopService
+      summary: The e-jeep service's stop lists for the stops editor (admin only)
+      description: >
+        Returns the outbound and return stops with their version (send it back
+        as expectedVersion when saving) and how many upcoming departures a save
+        would switch to new stops or leave on their old stops. Municipal admins
+        are not allowed.
+      responses:
+        '200':
+          description: AdminFixedLoopServiceResponse
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminFixedLoopServiceResponse'
+        '401':
+          description: Sign-in required
+        '403':
+          description: Access denied
+        '404':
+          description: The e-jeep service has not been set up
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /admin/fixed-loop/service/stops:
+    put:
+      security:
+        - bearerAuth: []
+      tags:
+        - fixed-loop
+      operationId: updateAdminFixedLoopStops
+      summary: Replace the e-jeep outbound and return stops (admin only)
+      description: >
+        Saves both stop lists. Future scheduled departures with no reservation
+        rows switch to the new stops; departures with any reservation, or that
+        are boarding, on route or finished, keep their old stops. Days not yet
+        created copy the new stops. Writes an audit log entry. Municipal admins
+        are not allowed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAdminFixedLoopStopsBody'
+      responses:
+        '200':
+          description: UpdateAdminFixedLoopStopsResponse
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateAdminFixedLoopStopsResponse'
+        '400':
+          description: Invalid stops; the message names the stop and the problem
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Sign-in required
+        '403':
+          description: Access denied
+        '404':
+          description: The e-jeep service has not been set up
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Another admin changed the stops since they were loaded (code STOPS_VERSION_CONFLICT)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopStopsConflictResponse'
   /fixed-loop/operator/runs:
     get:
       security:
@@ -9193,6 +9274,193 @@ components:
             - $ref: '#/components/schemas/FixedLoopService'
       required:
         - service
+    AdminFixedLoopService:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        unitLabel:
+          type: string
+        enabled:
+          type: boolean
+        outboundStops:
+          type: array
+          items:
+            $ref: '#/components/schemas/FixedLoopStop'
+        returnStops:
+          type: array
+          items:
+            $ref: '#/components/schemas/FixedLoopStop'
+        version:
+          type: string
+          description: >
+            Content version of both stop lists. Send it as expectedVersion when
+            saving; a save based on an older version is refused with 409.
+      required:
+        - id
+        - name
+        - unitLabel
+        - enabled
+        - outboundStops
+        - returnStops
+        - version
+    AdminFixedLoopServiceResponse:
+      type: object
+      properties:
+        service:
+          $ref: '#/components/schemas/AdminFixedLoopService'
+        upcomingDepartures:
+          type: object
+          description: What saving new stops would do to departures that exist now.
+          properties:
+            willUpdate:
+              type: integer
+              description: Scheduled, departing in the future, no reservations; these switch to the new stops.
+            willKeep:
+              type: integer
+              description: Departures that keep their old stops (any reservation, boarding or on route, or today's not yet started).
+            withReservations:
+              type: integer
+              description: Future scheduled departures that have at least one reservation (part of willKeep).
+            byDirection:
+              type: object
+              description: The same counts for outbound (to ASC) and return (to Pudtol) departures.
+              properties:
+                outboundStops:
+                  $ref: '#/components/schemas/FixedLoopDepartureCounts'
+                returnStops:
+                  $ref: '#/components/schemas/FixedLoopDepartureCounts'
+              required:
+                - outboundStops
+                - returnStops
+          required:
+            - willUpdate
+            - willKeep
+            - withReservations
+            - byDirection
+        limits:
+          type: object
+          properties:
+            minStops:
+              type: integer
+            maxStops:
+              type: integer
+            maxNameLength:
+              type: integer
+          required:
+            - minStops
+            - maxStops
+            - maxNameLength
+        pinBounds:
+          type: object
+          description: Map pins must fall inside this latitude/longitude box.
+          properties:
+            minLat:
+              type: number
+            maxLat:
+              type: number
+            minLon:
+              type: number
+            maxLon:
+              type: number
+          required:
+            - minLat
+            - maxLat
+            - minLon
+            - maxLon
+      required:
+        - service
+        - upcomingDepartures
+        - limits
+        - pinBounds
+    FixedLoopDepartureCounts:
+      type: object
+      properties:
+        willUpdate:
+          type: integer
+        willKeep:
+          type: integer
+        withReservations:
+          type: integer
+      required:
+        - willUpdate
+        - willKeep
+        - withReservations
+    AdminFixedLoopStopInput:
+      type: object
+      properties:
+        key:
+          type: string
+          nullable: true
+          maxLength: 64
+          description: The key of an existing stop; omit it for a new stop and the server makes one.
+        name:
+          type: string
+          description: 1 to 120 characters after trimming.
+        lat:
+          type: number
+          nullable: true
+          description: Set both lat and lon for a map pin, or neither.
+        lon:
+          type: number
+          nullable: true
+      required:
+        - name
+    UpdateAdminFixedLoopStopsBody:
+      type: object
+      properties:
+        expectedVersion:
+          type: string
+          minLength: 1
+          maxLength: 128
+        outboundStops:
+          type: array
+          minItems: 2
+          maxItems: 30
+          items:
+            $ref: '#/components/schemas/AdminFixedLoopStopInput'
+        returnStops:
+          type: array
+          minItems: 2
+          maxItems: 30
+          items:
+            $ref: '#/components/schemas/AdminFixedLoopStopInput'
+      required:
+        - expectedVersion
+        - outboundStops
+        - returnStops
+    UpdateAdminFixedLoopStopsResponse:
+      type: object
+      properties:
+        service:
+          $ref: '#/components/schemas/AdminFixedLoopService'
+        changed:
+          type: boolean
+          description: False when the saved stops equal the stored ones (nothing was written).
+        departuresUpdated:
+          type: integer
+          description: Departures switched to the new stops.
+        departuresKept:
+          type: integer
+          description: Upcoming departures that kept their old stops.
+      required:
+        - service
+        - changed
+        - departuresUpdated
+        - departuresKept
+    FixedLoopStopsConflictResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          enum: [STOPS_VERSION_CONFLICT]
+      required:
+        - error
+        - code
     FixedLoopRunsResponse:
       type: object
       properties:
@@ -9511,6 +9779,19 @@ components:
         dropoffIndex:
           type: integer
           minimum: 1
+        pickupKey:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: >
+            Key of the stop at pickupIndex as the app showed it. If the
+            departure's stops have changed since, the booking is refused with
+            409 (code STOPS_CHANGED). Optional for older app builds.
+        dropoffKey:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Key of the stop at dropoffIndex as the app showed it (see pickupKey).
         seats:
           type: array
           items:
@@ -9542,6 +9823,11 @@ components:
         dropoffIndex:
           type: integer
           minimum: 1
+        dropoffKey:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Key of the stop at dropoffIndex as the app showed it; refused with 409 (code STOPS_CHANGED) if it no longer matches.
         seats:
           type: array
           items:
