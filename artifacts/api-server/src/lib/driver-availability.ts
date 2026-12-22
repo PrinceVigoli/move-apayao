@@ -19,6 +19,7 @@ import { RUN_ACTIVE } from "./run-status";
 import { WALK_UP_OPEN } from "./walk-up";
 import { SHIFT_CHECK_REQUIRED_CODE, checkStopAction, goOnlineDecision } from "./shift-check";
 import { passedCheckToday } from "./shift-check-db";
+import { closeOpenDutySession, syncDutySession } from "./etrike-duty-db";
 
 /**
  * Single place that keeps `driver_profiles.is_available` and the Redis geo
@@ -160,6 +161,8 @@ export async function startDriverShift(
       updatedAt: new Date(),
     })
     .where(eq(driverProfilesTable.userId, driverId));
+  // An e-trike driver assigned to an active route is now on duty; a restore or double tap keeps the open session.
+  await syncDutySession(trx, driverId);
 }
 
 export interface EndShiftResult {
@@ -168,7 +171,8 @@ export interface EndShiftResult {
 }
 
 /**
- * Ends the driver's shift inside `trx`: closes any open terminal queue entry
+ * Ends the driver's shift inside `trx`: closes and measures any open e-trike
+ * duty session, closes any open terminal queue entry
  * (reason `offline`) and clears `is_on_shift`, `is_available` and
  * `shift_started_at` (`workday_started_at` is kept). The caller
  * runs `afterDriverShiftEnded` after commit (geo removal, Redis mark).
@@ -176,6 +180,7 @@ export interface EndShiftResult {
  */
 export async function endDriverShift(trx: Transaction, driverId: string): Promise<EndShiftResult> {
   await withDriverLock(trx, driverId);
+  await closeOpenDutySession(trx, driverId);
   const closed = await closeOpenQueueEntry(trx, driverId, "offline");
   const { state } = shiftTransition(
     { onShift: true, available: true, queued: closed !== null },

@@ -68,6 +68,7 @@ import {
   tripForCapture,
 } from "../lib/location-batch";
 import { recordRunDistance, recordTripDistance } from "../lib/trail-distance-db";
+import { remeasureDutySessions } from "../lib/etrike-duty-db";
 import { revokeAllUserSessions } from "../lib/tokens";
 import { sendPushToUser } from "../lib/push";
 import { sendDriverApplicationDecisionEmail } from "../lib/mailer";
@@ -407,7 +408,7 @@ async function updateLivePositionFromBatch(
   }
 }
 
-/** Re-measures each finished trip/run that received points, once per batch. */
+/** Re-measures each finished trip/run and closed e-trike duty session that received points, once per batch. */
 async function remeasureAfterBatch(
   driverId: string,
   captures: Date[],
@@ -435,6 +436,7 @@ async function remeasureAfterBatch(
       );
     for (const tripId of tripIds) void recordTripDistance(tripId);
     for (const runId of runsForCaptures(runs, captures)) void recordRunDistance(runId);
+    void remeasureDutySessions(driverId, from, to);
   } catch (err) {
     logger.warn({ err, driverId }, "Could not queue distance re-measure after batch");
   }
