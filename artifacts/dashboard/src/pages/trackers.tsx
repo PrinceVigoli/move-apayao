@@ -399,9 +399,9 @@ export default function Trackers() {
                 <SelectContent>
                   {vehicleOptions.map((v) => (
                     <SelectItem key={v.id} value={v.id}>
-                      <span className="inline-flex items-center gap-2">
+                      <span className="flex min-w-0 items-center gap-2">
                         <VehicleIcon kind={v.kind} className="h-4 w-4 shrink-0" />
-                        {v.text}
+                        <span className="truncate">{v.text}</span>
                       </span>
                     </SelectItem>
                   ))}
