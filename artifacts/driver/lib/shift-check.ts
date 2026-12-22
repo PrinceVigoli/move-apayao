@@ -437,6 +437,19 @@ export function restoreDecision(input: {
   }
 }
 
+/**
+ * The restore told the server the driver is available, then location
+ * sharing would not start (seen on Android: expo-task-manager threw while
+ * starting the background task). The app cannot show the driver online
+ * without broadcasting, so an idle driver goes offline on the server too
+ * ("offline"): never available on the server while the app shows offline.
+ * Active work, or work not known yet, keeps the saved shift (rule 13) and
+ * the driver is asked to go online again ("keep").
+ */
+export function restoreStartFailedAction(activeWork: boolean | "unknown"): "offline" | "keep" {
+  return activeWork === false ? "offline" : "keep";
+}
+
 /** The server's answer to the restore's go-online, for restoreDecision. */
 export function restoreServerResult(
   err: unknown,
