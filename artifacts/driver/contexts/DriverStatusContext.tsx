@@ -415,14 +415,19 @@ export function DriverStatusProvider({
   // idle, end the shift on both sides; with work (or work unknown), keep the
   // saved shift (rule 13). Either way the driver is told to go online again.
   const reconcileRestoreFailure = async (startedIn: number) => {
-    // A go-online landed meanwhile and owns the shift now.
-    if (isOnlineRef.current) return;
+    // A go-online landed, or is landing, and owns the shift now: leave its
+    // broadcasting and saved shift alone (it cancels pending offlines, which
+    // moves the generation on).
+    if (isOnlineRef.current || goOnlineInFlight.current || offlineGeneration() !== startedIn) return;
     if (restoreStartFailedAction(workNow()) === "offline") {
       stopBroadcasting();
       await AsyncStorage.removeItem(SHIFT_ONLINE_KEY).catch(() => undefined);
       await markWentOffline(startedIn).catch(() => undefined);
     }
-    setError("Could not restore your shift. Go online again.");
+    // Signed out or gated meanwhile: those paths tear down and show their own state.
+    if (authRef.current && !suspendedRef.current) {
+      setError("Could not restore your shift. Go online again.");
+    }
   };
   const runRestoreRef = useRef<() => Promise<"done" | "stale">>(async () => "done");
   runRestoreRef.current = async () => {
@@ -433,6 +438,8 @@ export function DriverStatusProvider({
     // must win over a go-offline this restore queues.
     const startedIn = offlineGeneration();
     setRestoring(true);
+    // Set once the shift is shown online: a later throw must not end it.
+    let resumed = false;
     try {
       let err: unknown = null;
       let fixed = false;
@@ -501,6 +508,7 @@ export function DriverStatusProvider({
             return "stale";
           }
           setIsOnline(true);
+          resumed = true;
           if (decision === "resume_open_check") openShiftCheck("restore");
           return "done";
         }
@@ -522,7 +530,7 @@ export function DriverStatusProvider({
       // Backstop: anything else that throws after the server may have been
       // told "available" is reconciled the same way, not only logged.
       console.warn("[shift] restore failed:", e instanceof Error ? e.message : e);
-      await reconcileRestoreFailure(startedIn);
+      if (!resumed) await reconcileRestoreFailure(startedIn);
       return "done";
     } finally {
       setRestoring(false);
