@@ -23,3 +23,4 @@ export * from "./environmental-factors";
 export * from "./driver-shift-checks";
 export * from "./trip-share-links";
 export * from "./wellness";
+export * from "./etrike";

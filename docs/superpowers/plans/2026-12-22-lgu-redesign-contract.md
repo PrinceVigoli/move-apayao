@@ -48,19 +48,19 @@ Names, shapes and values here are binding. A plan may add private helpers, but i
     - `id serial PK`
     - `route_id int NOT NULL → loop_routes`
     - `stop_id int NOT NULL → loop_stops`
-    - `passenger_id text NOT NULL → users`
+    - `passenger_id uuid NOT NULL → users`
     - `client_request_id text NOT NULL`
     - `status text NOT NULL` CHECK in (`waiting`, `served`, `expired`, `cancelled`)
     - `created_at timestamptz NOT NULL DEFAULT now()`
     - `expires_at timestamptz NOT NULL`
     - `ended_at timestamptz NULL`
     - `ended_reason text NULL` CHECK in (`served`, `passenger_cancelled`, `expired`, `stop_retired`, `route_inactive`, `account_deleted`)
-    - `served_by_driver_id text NULL → users`
+    - `served_by_driver_id uuid NULL → users`
   - Unique `(passenger_id, client_request_id)`; partial unique `(passenger_id) WHERE status = 'waiting'`; index `(stop_id) WHERE status = 'waiting'`.
 - `etrike_duty_sessions`:
   - Columns:
     - `id serial PK`
-    - `driver_id text NOT NULL → users`
+    - `driver_id uuid NOT NULL → users`
     - `route_id int NOT NULL → loop_routes`
     - `started_at timestamptz NOT NULL`
     - `ended_at timestamptz NULL`
@@ -155,3 +155,4 @@ Endpoints (operationId → method and path → auth → response):
 ## 6. Recorded deviations
 
 - Spec §5.6 "Juan accepted, 3 min away" (Plan D ruling D-4): the server has no driver-to-pickup ETA. After acceptance the "N min away" is computed on the phone from the live tracking location with the §2 leg fallback (straight-line metres × 1.3 at 20 km/h, rounded, at least 1), and the line falls back to `Juan accepted` until the first location arrives. A server ETA is out of contract and deferred.
+- Ruling R1 (Plan A1): user FKs are uuid, as `users.id` is uuid; a text FK cannot reference it.
