@@ -655,7 +655,7 @@ export const GetNearbyDriversQueryParams = zod.object({
   "lat": zod.coerce.number(),
   "lon": zod.coerce.number(),
   "radius": zod.coerce.number().default(getNearbyDriversQueryRadiusDefault),
-  "vehicleClass": zod.enum(['any', 'etrike', 'ctrike']).default(getNearbyDriversQueryVehicleClassDefault).describe('Trike class to list. Omitted means any trike (e-jeep drivers are never listed).')
+  "vehicleClass": zod.enum(['any', 'etrike', 'ctrike']).default(getNearbyDriversQueryVehicleClassDefault).describe('Trike class to list. Omitted means any on-demand trike (c-trikes only; e-jeep and e-trike drivers are never listed). `etrike` returns an empty list: e-trikes run fixed LGU routes now.')
 })
 
 export const GetNearbyDriversResponse = zod.object({
@@ -673,7 +673,8 @@ export const GetNearbyDriversResponse = zod.object({
   "fullName": zod.string().nullish(),
   "avatarUrl": zod.string().nullish(),
   "distanceKm": zod.number()
-}))
+})),
+  "minimumFare": zod.number().describe('Minimum fare of the active fare policy (₱), for the passenger\'s \'from ₱X\' line.')
 })
 
 

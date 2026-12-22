@@ -101,6 +101,20 @@ test("province is unchanged: every driver, positions and drop-off", () => {
   assert.equal(stale?.lastSeenSecondsAgo, 240);
 });
 
+test("an online e-trike or e-jeep shows available without is_available; a c-trike still needs it", () => {
+  const [e, j, c] = shapeLiveDrivers(
+    [
+      row({ userId: "e", serviceClass: "etrike", isAvailable: false }),
+      row({ userId: "j", serviceClass: "ejeep", isAvailable: false }),
+      row({ userId: "c", serviceClass: "ctrike", isAvailable: false }),
+    ],
+    PROVINCE,
+    NOW,
+  );
+  assert.deepEqual([e?.status, j?.status, c?.status], ["available", "available", "offline"]);
+  assert.equal(shapeLiveDrivers([row({ userId: "o", isOnShift: false, isAvailable: false })], PROVINCE, NOW)[0]?.status, "offline");
+});
+
 interface Captured {
   status: number;
   body: any;

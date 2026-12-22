@@ -653,7 +653,10 @@ paths:
         - name: vehicleClass
           in: query
           required: false
-          description: Trike class to list. Omitted means any trike (e-jeep drivers are never listed).
+          description: >-
+            Trike class to list. Omitted means any on-demand trike (c-trikes
+            only; e-jeep and e-trike drivers are never listed). `etrike`
+            returns an empty list: e-trikes run fixed LGU routes now.
           schema:
             type: string
             enum: [any, etrike, ctrike]
@@ -2299,6 +2302,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TripResponse"
+        "409":
+          description: "`ETRIKE_HOP_ON`: e-trikes are hop-on routes now"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     get:
       operationId: listTrips
       tags: [trips]
@@ -7932,7 +7941,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/NearbyDriver"
-      required: [drivers]
+        minimumFare:
+          type: number
+          description: Minimum fare of the active fare policy (₱), for the passenger's 'from ₱X' line.
+      required: [drivers, minimumFare]
 
     # ── Trips ────────────────────────────────────────────────────────────────
 

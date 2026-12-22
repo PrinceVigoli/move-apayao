@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import { hasProvincialAdminAccess } from "../middlewares/auth";
 import { canActOnDriver, type AdminScope, type ScopedRequest } from "./admin-scope";
+import { isOnDemandClass } from "./service-class";
 
 /**
  * The fleet map and Drivers list feed (GET /admin/drivers/live), Part 14 as
@@ -63,9 +64,12 @@ export function shapeLiveDrivers(rows: readonly LiveDriverRow[], scope: AdminSco
       // 3 minutes — the app may have died mid-shift, and an operator should
       // see that as a stale/offline marker, not a healthy green one.
       const stale = smartphoneLastSeenMs == null || smartphoneLastSeenMs > LIVE_STALE_MS;
+      // E-trikes and e-jeeps take no on-demand trips, so they are never
+      // `is_available`: for them being on shift is being out on the road.
+      const working = isOnDemandClass(r.serviceClass) ? r.isAvailable : true;
       const status: LiveDriverStatus = r.activeTripId != null
         ? "on_trip"
-        : r.isOnShift && r.isAvailable && !stale
+        : r.isOnShift && working && !stale
           ? "available"
           : "offline";
       const hasIotPosition = r.vehicleLat != null && r.vehicleLon != null;

@@ -10,7 +10,7 @@ import {
   walkUpTripsTable,
 } from "@workspace/db";
 
-import type { ServiceClass } from "./service-class";
+import { ON_DEMAND_CLASSES, type ServiceClass } from "./service-class";
 import { DISPATCH_LOCATION_FRESH_MS } from "./freshness";
 import { shiftCheckValidSql } from "./shift-check-db";
 import { DRIVER_ACTIVE } from "./trip-status";
@@ -69,6 +69,12 @@ export async function getEligibleDriverProfiles(
   } = {},
 ) {
   if (driverIds.length === 0) return [];
+  // Only on-demand classes (c-trikes) are ever dispatchable: e-trikes run
+  // fixed LGU routes and e-jeeps fixed loops. A requested class list can only
+  // narrow this; an empty intersection matches nobody (inArray with [] would
+  // be invalid SQL).
+  const classes = ON_DEMAND_CLASSES.filter((c) => !options.classes || options.classes.includes(c));
+  if (classes.length === 0) return [];
   const requireAvailable = options.requireAvailable ?? true;
   const requireFreshLocation = options.requireFreshLocation ?? true;
   const filters = [
@@ -80,17 +86,13 @@ export async function getEligibleDriverProfiles(
     eq(usersTable.role, "driver"),
     hasCurrentSubscription,
     hasNoActiveTrip,
+    inArray(driverProfilesTable.serviceClass, classes),
     sql<boolean>`not exists (
       select 1 from ${fixedLoopServicesTable}
       inner join ${loopVehiclesTable} on ${fixedLoopServicesTable.vehicleId} = ${loopVehiclesTable.id}
       where ${loopVehiclesTable.driverId} = ${driverProfilesTable.userId}
     )`,
   ];
-  if (options.classes) {
-    // An empty list matches nobody (inArray with [] would be invalid SQL).
-    if (options.classes.length === 0) return [];
-    filters.push(inArray(driverProfilesTable.serviceClass, options.classes));
-  }
   if (requireAvailable) filters.push(eq(driverProfilesTable.isAvailable, true));
   if (requireFreshLocation) {
     filters.push(

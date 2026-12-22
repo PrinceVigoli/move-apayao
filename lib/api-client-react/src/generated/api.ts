@@ -5743,7 +5743,7 @@ export const createTrip = async (createTripBody: CreateTripBody, options?: Reque
 
 
 
-export const getCreateTripMutationOptions = <TError = ErrorType<unknown>,
+export const getCreateTripMutationOptions = <TError = ErrorType<ErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTrip>>, TError,{data: BodyType<CreateTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createTrip>>, TError,{data: BodyType<CreateTripBody>}, TContext> => {
 
@@ -5772,12 +5772,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateTripMutationResult = NonNullable<Awaited<ReturnType<typeof createTrip>>>
     export type CreateTripMutationBody = BodyType<CreateTripBody>
-    export type CreateTripMutationError = ErrorType<unknown>
+    export type CreateTripMutationError = ErrorType<ErrorResponse>
 
     /**
  * @summary Request a trip (passenger only)
  */
-export const useCreateTrip = <TError = ErrorType<unknown>,
+export const useCreateTrip = <TError = ErrorType<ErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTrip>>, TError,{data: BodyType<CreateTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof createTrip>>,

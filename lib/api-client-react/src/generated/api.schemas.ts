@@ -1435,6 +1435,8 @@ export interface NearbyDriver {
 
 export interface NearbyDriversResponse {
   drivers: NearbyDriver[];
+  /** Minimum fare of the active fare policy (₱), for the passenger's 'from ₱X' line. */
+  minimumFare: number;
 }
 
 /**
@@ -4545,7 +4547,7 @@ lat: number;
 lon: number;
 radius?: number;
 /**
- * Trike class to list. Omitted means any trike (e-jeep drivers are never listed).
+ * Trike class to list. Omitted means any on-demand trike (c-trikes only; e-jeep and e-trike drivers are never listed). `etrike` returns an empty list: e-trikes run fixed LGU routes now.
  */
 vehicleClass?: GetNearbyDriversVehicleClass;
 };

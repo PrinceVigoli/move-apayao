@@ -9,7 +9,6 @@ import {
   trikeTerminalQueueTable,
   trikeTerminalsTable,
   walkUpTripsTable,
-  TERMINAL_QUEUE_CLASSES,
   TERMINAL_RADIUS_MAX_M,
   TERMINAL_RADIUS_MIN_M,
   TERMINAL_STATUSES,
@@ -32,6 +31,7 @@ import {
   TERMINAL_STATS_MAX_DAYS,
   terminalDailyStats,
 } from "../lib/terminal-stats";
+import { isOnDemandClass } from "../lib/service-class";
 import { WALK_UP_OPEN } from "../lib/walk-up";
 import {
   clearQueueOutMarks,
@@ -59,8 +59,9 @@ function totalWaiting(byClass: WaitingByClass): number {
   return byClass.ctrike + byClass.etrike;
 }
 
+/** Only c-trikes queue now; the table still accepts etrike for old rows. */
 function isQueueClass(value: string): value is TerminalQueueClass {
-  return (TERMINAL_QUEUE_CLASSES as readonly string[]).includes(value);
+  return isOnDemandClass(value);
 }
 
 function toAdminJson(row: TerminalRow, waiting: WaitingByClass) {
@@ -332,7 +333,7 @@ router.get("/terminals", requireAuth, readIntensiveLimiter, async (_req, res): P
 /* Driver queue (trike app only)                                       */
 /* ------------------------------------------------------------------ */
 
-const NOT_A_TRIKE_DRIVER = { error: "Terminal queues are for trike drivers." };
+const NOT_A_TRIKE_DRIVER = { error: "Terminal queues are for c-trike drivers." };
 
 async function loadDriverPosition(driverId: string) {
   const [profile] = await db

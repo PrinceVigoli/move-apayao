@@ -16,7 +16,7 @@ import {
   type AuthenticatedRequest,
 } from "../middlewares/auth";
 import { publishTripUpdate } from "../lib/redis";
-import { REQUESTED_CLASSES } from "../lib/service-class";
+import { ETRIKE_HOP_ON_BODY, REQUESTED_CLASSES } from "../lib/service-class";
 import { requireDriverApp } from "../lib/app-variant";
 import { markDriverAvailable } from "../lib/driver-availability";
 import { shiftCheckStillValid } from "../lib/driver-eligibility";
@@ -231,6 +231,13 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
     .limit(1);
   if (retry) {
     res.status(200).json({ trip: retry, idempotentReplay: true });
+    return;
+  }
+
+  // E-trikes are hop-on routes now: an old passenger app asking for one is
+  // told to update, and no trip is created.
+  if (body.vehicleClass === "etrike") {
+    res.status(409).json(ETRIKE_HOP_ON_BODY);
     return;
   }
 

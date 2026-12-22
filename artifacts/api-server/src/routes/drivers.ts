@@ -13,7 +13,6 @@ import {
   vehicleDriverAssignmentsTable,
   walkUpTripsTable,
   tripRatingsTable,
-  TERMINAL_QUEUE_CLASSES,
   APAYAO_MUNICIPALITIES,
 } from "@workspace/db";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
@@ -53,7 +52,14 @@ import { LIVE_POSITION_MAX_AGE_MS } from "../lib/freshness";
 import { DRIVER_BUSY_TRIP_STATUSES, getEligibleDriverProfiles } from "../lib/driver-eligibility";
 import { RUN_ACTIVE } from "../lib/run-status";
 import { CAPTURE as TRIP_CAPTURE, DRIVER_ACTIVE } from "../lib/trip-status";
-import { REQUESTED_CLASSES, SERVICE_CLASSES, allowedClassesFor, type ServiceClass } from "../lib/service-class";
+import {
+  REQUESTED_CLASSES,
+  SERVICE_CLASSES,
+  allowedClassesFor,
+  isOnDemandClass,
+  type ServiceClass,
+} from "../lib/service-class";
+import { getActiveFarePolicy } from "./fare-policy";
 import { logger } from "../lib/logger";
 import {
   batchCaptureTime,
@@ -241,14 +247,12 @@ router.put(
 
     // Terminal queue radius rule (A4 c): only this live route drives it, and
     // only for a point captured under 2 minutes ago. A future capturedAt
-    // (device clock ahead) counts as now. Only trike drivers can be queued,
-    // so e-jeep pings skip the lookup.
+    // (device clock ahead) counts as now. Only c-trike drivers can be queued,
+    // so e-jeep and e-trike pings skip the lookup.
     const now = new Date();
     const supplied = parsed.data.capturedAt ? new Date(parsed.data.capturedAt) : now;
     const capturedAt = supplied > now ? now : supplied;
-    const mayBeQueued =
-      profile?.serviceClass !== undefined &&
-      (TERMINAL_QUEUE_CLASSES as readonly string[]).includes(profile.serviceClass);
+    const mayBeQueued = profile?.serviceClass !== undefined && isOnDemandClass(profile.serviceClass);
 
     await Promise.all([
       geoUpdate,
@@ -443,7 +447,8 @@ const NearbyDriversQuery = z.object({
   lat: z.coerce.number().min(-90).max(90),
   lon: z.coerce.number().min(-180).max(180),
   radius: z.coerce.number().positive().max(25).default(5),
-  // Omitted means any trike (ejeep drivers are never listed here).
+  // Omitted means any on-demand trike (c-trikes only; e-jeep and e-trike
+  // drivers are never listed here).
   vehicleClass: z.enum(REQUESTED_CLASSES).default("any"),
 });
 
@@ -458,6 +463,15 @@ router.get("/drivers/nearby", requireAuth, requireRole("passenger"), readIntensi
   }
   const { lat, lon, radius: radiusKm, vehicleClass } = parsed.data;
   const allowedClasses = allowedClassesFor(vehicleClass);
+  // The passenger's "from ₱X" line (Plan D ruling D-1), on every 200 below.
+  const { minimumFare } = await getActiveFarePolicy();
+
+  // E-trikes run fixed LGU routes now: an old app asking for them gets an
+  // empty list without touching the geo index.
+  if (vehicleClass === "etrike") {
+    res.json({ drivers: [], source: "redis_geo", minimumFare });
+    return;
+  }
 
   const nearby = await safeFindNearestDrivers(lat, lon, radiusKm, 20);
   if (nearby === null) {
@@ -465,7 +479,7 @@ router.get("/drivers/nearby", requireAuth, requireRole("passenger"), readIntensi
     return;
   }
   if (nearby.length === 0) {
-    res.json({ drivers: [], source: "redis_geo" });
+    res.json({ drivers: [], source: "redis_geo", minimumFare });
     return;
   }
 
@@ -481,7 +495,7 @@ router.get("/drivers/nearby", requireAuth, requireRole("passenger"), readIntensi
   await Promise.all(staleIds.map((id) => safeRemoveDriverGeo(id)));
 
   if (eligibleIds.length === 0) {
-    res.json({ drivers: [], source: "redis_geo" });
+    res.json({ drivers: [], source: "redis_geo", minimumFare });
     return;
   }
 
@@ -512,7 +526,7 @@ router.get("/drivers/nearby", requireAuth, requireRole("passenger"), readIntensi
       distanceKm: nearby.find((n) => n.driverId === id)?.distanceKm ?? 0,
     }));
 
-  res.json({ drivers, source: "redis_geo" });
+  res.json({ drivers, source: "redis_geo", minimumFare });
 });
 
 /**

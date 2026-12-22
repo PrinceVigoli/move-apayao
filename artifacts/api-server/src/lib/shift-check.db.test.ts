@@ -38,7 +38,7 @@ async function setup() {
     const user = await createUser("driver");
     await db.execute(sql`
       insert into driver_profiles (user_id, vehicle_type, service_class, approval_status, municipality, license_number, plate_number)
-      values (${user.id}, 'e-trike', 'etrike', 'approved', ${municipality}, 'LIC', 'PLATE')`);
+      values (${user.id}, 'c-trike', 'ctrike', 'approved', ${municipality}, 'LIC', 'PLATE')`);
     return user;
   };
 
@@ -366,7 +366,7 @@ test("round 2 B: commitOffer refuses a driver whose shift is held for the check"
       insert into trips (passenger_id, pickup_lat, pickup_lon, dropoff_lat, dropoff_lon, status)
       values (${passenger.id}, 18.2, 121.1, 18.21, 121.1, 'requested') returning id`);
     const { commitOffer } = await import("./dispatch");
-    const target = { driverId: driver.id, mode: "nearest" as const, ttlMs: 30_000, serviceClass: "etrike" };
+    const target = { driverId: driver.id, mode: "nearest" as const, ttlMs: 30_000, serviceClass: "ctrike" };
     assert.equal((await commitOffer(trip!.id, target, null)).kind, "driver_busy");
     await t.db.execute(t.sql`update driver_profiles set shift_check_date = null where user_id = ${driver.id}`);
     assert.equal((await commitOffer(trip!.id, target, null)).kind, "matched", "an old-build shift still gets offers");

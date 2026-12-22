@@ -15,7 +15,7 @@ import {
 
 /**
  * Walk-up trips (Part 11): a passenger without the app boards at a terminal
- * and the trike driver records the trip. Trike-only, like the trip actions.
+ * and the c-trike driver records the trip. C-trike only, like the trip actions.
  */
 const router: IRouter = Router();
 
@@ -32,7 +32,7 @@ router.post("/drivers/walk-up-trips", ...driverOnly, async (req, res): Promise<v
   const result = await startWalkUp(authReq.user.id, parsed.data);
   switch (result.kind) {
     case "not_trike":
-      res.status(403).json({ error: "Walk-up trips are for trike drivers." });
+      res.status(403).json({ error: "Walk-up trips are for c-trike drivers." });
       return;
     case "offline":
       res.status(409).json({ error: "Go online to start a walk-up trip." });
