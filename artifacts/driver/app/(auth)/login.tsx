@@ -13,6 +13,8 @@ import { useRouter } from "expo-router";
 import { useColors } from "@/hooks/useColors";
 import { Button } from "@/components/ui/Button";
 import { PremiumField } from "@/components/PremiumField";
+import { Notice } from "@/components/ui/Notice";
+import { minTarget, space, typography } from "@/constants/theme";
 import { BrandHero } from "@/components/BrandHero";
 import { useAuth } from "@/contexts/AuthContext";
 import { WrongAppGate } from "@/components/WrongAppGate";
@@ -86,6 +88,7 @@ export default function LoginScreen() {
         <View style={styles.form}>
           <PremiumField
             icon="user"
+            label="Email or phone"
             value={identifier}
             onChangeText={(v) => { setIdentifier(v); setWrongApp(false); }}
             placeholder="Email or phone"
@@ -94,6 +97,7 @@ export default function LoginScreen() {
           />
           <PremiumField
             icon="lock"
+            label="Password"
             value={password}
             onChangeText={(v) => { setPassword(v); setWrongApp(false); }}
             placeholder="Password"
@@ -103,18 +107,14 @@ export default function LoginScreen() {
         </View>
         {wrongApp && <WrongAppGate inline />}
         {error && (
-          <View style={[styles.notice, { borderColor: colors.destructive }]}>
-            <Text style={[styles.noticeText, { color: colors.destructive }]}>
-              {error}
-            </Text>
-          </View>
+          <Notice tone="error" style={styles.notice}>
+            {error}
+          </Notice>
         )}
         {info && (
-          <View style={[styles.notice, { borderColor: colors.primary }]}>
-            <Text style={[styles.noticeText, { color: colors.primaryStrong }]}>
-              {info}
-            </Text>
-          </View>
+          <Notice tone="success" announce style={styles.notice}>
+            {info}
+          </Notice>
         )}
         <Button
           title="Sign in"
@@ -123,34 +123,31 @@ export default function LoginScreen() {
           onPress={handleLogin}
           style={styles.primaryButton}
         />
-        <Pressable onPress={handleReset} style={styles.linkButton}>
+        <Pressable
+          onPress={handleReset}
+          accessibilityRole="button"
+          accessibilityHint="Sends a reset link to the email above"
+          style={({ pressed }) => [styles.linkButton, pressed && { opacity: 0.7 }]}
+        >
           <Text style={[styles.link, { color: colors.accent }]}>
             Forgot password?
           </Text>
         </Pressable>
-        <View style={[styles.divider, { borderColor: colors.border }]}>
-          <Text
-            style={[
-              styles.or,
-              {
-                color: colors.mutedForeground,
-                backgroundColor: colors.background,
-              },
-            ]}
-          >
-            OR
-          </Text>
+        <View style={styles.divider} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+          <View style={[styles.rule, { backgroundColor: colors.border }]} />
+          <Text style={[styles.or, { color: colors.mutedForeground }]}>or</Text>
+          <View style={[styles.rule, { backgroundColor: colors.border }]} />
         </View>
         <View style={styles.footer}>
-          <Text style={{ color: colors.mutedForeground }}>
-            New to driving with us?{" "}
+          <Text style={[styles.footerText, { color: colors.mutedForeground }]}>
+            New to driving with us?
           </Text>
-          <Text
-            style={[styles.link, { color: colors.accent }]}
+          <Button
+            title="Apply to become a driver"
+            variant="outline"
             onPress={() => router.push("/(auth)/signup")}
-          >
-            Apply to become a driver
-          </Text>
+            wrap
+          />
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -166,32 +163,24 @@ const styles = StyleSheet.create({
     top: -190,
     alignSelf: "center",
   },
-  content: { flexGrow: 1, paddingHorizontal: 24 },
-  heading: { alignItems: "center", marginBottom: 28 },
-  title: { fontSize: 29, fontFamily: "Inter_700Bold", letterSpacing: -0.7 },
-  subtitle: { fontSize: 14, fontFamily: "Inter_400Regular", marginTop: 7 },
-  form: { gap: 12 },
-  notice: { borderRadius: 14, borderWidth: 1, padding: 12, marginTop: 12 },
-  noticeText: {
-    fontSize: 13,
-    fontFamily: "Inter_500Medium",
-    textAlign: "center",
-  },
-  primaryButton: { marginTop: 18 },
-  linkButton: { alignSelf: "center", padding: 14 },
-  link: { fontFamily: "Inter_600SemiBold", fontSize: 14 },
-  divider: { borderTopWidth: 1, marginTop: 14, alignItems: "center" },
-  or: {
-    paddingHorizontal: 14,
-    marginTop: -7,
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 10,
-    letterSpacing: 1.2,
-  },
-  footer: {
-    flexDirection: "row",
+  content: { flexGrow: 1, paddingHorizontal: space.xxl },
+  heading: { alignItems: "center", marginBottom: space.xxl },
+  title: { ...typography.title, fontSize: 28, lineHeight: 34 },
+  subtitle: { ...typography.bodySm, marginTop: 6, textAlign: "center" },
+  form: { gap: space.lg },
+  notice: { marginTop: space.md },
+  primaryButton: { marginTop: space.xl },
+  linkButton: {
+    alignSelf: "center",
+    minHeight: minTarget,
+    paddingHorizontal: space.lg,
     justifyContent: "center",
-    flexWrap: "wrap",
-    marginTop: 28,
+    marginTop: space.xs,
   },
+  link: { ...typography.label, fontSize: 15 },
+  divider: { flexDirection: "row", alignItems: "center", gap: space.md, marginTop: space.sm },
+  rule: { flex: 1, height: 1 },
+  or: { ...typography.overline },
+  footer: { gap: space.sm, marginTop: space.xl, alignItems: "stretch" },
+  footerText: { ...typography.bodySm, textAlign: "center" },
 });

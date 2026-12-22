@@ -1,8 +1,9 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { Feather } from "@expo/vector-icons";
+import { StyleSheet, Text, View } from "react-native";
 import { Municipality } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
+import { ChoiceChip, ChoiceGroup } from "@/components/ui/ChoiceChip";
+import { minTarget, space, typography } from "@/constants/theme";
 import { MUNICIPALITY_LABEL } from "@/lib/municipality";
 
 /** The seven towns of Apayao, from the generated OpenAPI enum (Part 14). */
@@ -29,64 +30,33 @@ export function MunicipalityPicker({
         nativeID="municipality-label"
         style={[styles.label, { color: colors.mutedForeground }]}
       >
-        {MUNICIPALITY_LABEL.toUpperCase()}
+        {MUNICIPALITY_LABEL}
       </Text>
-      <View
-        accessibilityRole="radiogroup"
-        accessibilityLabel={MUNICIPALITY_LABEL}
-        style={styles.grid}
-      >
-        {MUNICIPALITY_OPTIONS.map((town) => {
-          const checked = value === town;
-          return (
-            <Pressable
-              key={town}
-              onPress={() => onChange(town)}
-              disabled={disabled}
-              accessibilityRole="radio"
-              accessibilityState={{ checked, disabled }}
-              accessibilityLabel={`${MUNICIPALITY_LABEL}: ${town}`}
-              style={[
-                styles.option,
-                {
-                  borderColor: checked ? colors.accent : colors.border,
-                  backgroundColor: checked ? colors.secondary : colors.card,
-                  opacity: disabled ? 0.6 : 1,
-                },
-              ]}
-            >
-              <Feather
-                name={checked ? "check-circle" : "circle"}
-                size={18}
-                color={checked ? colors.accent : colors.mutedForeground}
-              />
-              <Text style={[styles.town, { color: colors.foreground }]}>{town}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <ChoiceGroup label={MUNICIPALITY_LABEL}>
+        {MUNICIPALITY_OPTIONS.map((town) => (
+          <ChoiceChip
+            key={town}
+            variant="card"
+            label={town}
+            selected={value === town}
+            onPress={() => onChange(town)}
+            disabled={disabled}
+            accessibilityLabel={`${MUNICIPALITY_LABEL}: ${town}`}
+            style={styles.option}
+          />
+        ))}
+      </ChoiceGroup>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  label: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 11,
-    letterSpacing: 1,
-    marginBottom: 12,
-  },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  label: { ...typography.overline, marginBottom: space.md },
   option: {
-    width: "48%",
-    minHeight: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 12,
+    flexGrow: 1,
+    flexBasis: "45%",
+    minHeight: minTarget,
+    paddingHorizontal: space.md,
     paddingVertical: 10,
   },
-  town: { flex: 1, fontFamily: "Inter_600SemiBold", fontSize: 14 },
 });

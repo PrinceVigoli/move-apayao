@@ -28,6 +28,8 @@ import { useColors } from "@/hooks/useColors";
 import { useSessionData } from "@/hooks/useSessionData";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
+import { font, minTarget, space, typography } from "@/constants/theme";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useAuth } from "@/contexts/AuthContext";
 import { APP_VARIANT } from "@/lib/app-variant";
@@ -77,21 +79,7 @@ export default function WellnessScreen() {
 
   return (
     <View style={[styles.page, { backgroundColor: colors.background }]}>
-      <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
-        <Pressable
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          hitSlop={12}
-          style={styles.back}
-        >
-          <Feather name="arrow-left" size={24} color={colors.foreground} />
-        </Pressable>
-        <Text style={[styles.title, { color: colors.foreground }]} accessibilityRole="header">
-          Driver wellness
-        </Text>
-        <View style={styles.back} />
-      </View>
+      <ScreenHeader title="Driver wellness" onBack={() => router.back()} />
       {APP_VARIANT === "ejeep" ? (
         <WellnessBody bottomInset={insets.bottom} />
       ) : (
@@ -471,7 +459,7 @@ function WellnessBody({ bottomInset }: { bottomInset: number }) {
             styles.input,
             {
               color: colors.foreground,
-              borderColor: codeError ? colors.destructive : colors.input,
+              borderColor: codeError ? colors.destructiveText : colors.borderStrong,
               backgroundColor: colors.card,
             },
           ]}
@@ -486,7 +474,7 @@ function WellnessBody({ bottomInset }: { bottomInset: number }) {
         )}
         {codeError && (
           <Text
-            style={[styles.error, { color: colors.destructive }]}
+            style={[styles.error, { color: colors.destructiveText }]}
             accessibilityLiveRegion="assertive"
             accessibilityRole="alert"
           >
@@ -814,29 +802,20 @@ function WellnessBody({ bottomInset }: { bottomInset: number }) {
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 12,
-    paddingBottom: 8,
-  },
-  back: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
-  title: { flex: 1, textAlign: "center", fontSize: 18, fontFamily: "Inter_700Bold" },
-  body: { padding: 18 },
-  card: { padding: 16, gap: 10, marginBottom: 16 },
-  h2: { fontSize: 17, fontFamily: "Inter_700Bold", flexShrink: 1 },
-  p: { fontSize: 14, lineHeight: 20, fontFamily: "Inter_400Regular" },
-  small: { fontSize: 13, lineHeight: 18, fontFamily: "Inter_500Medium" },
-  bullet: { fontSize: 14, lineHeight: 20, fontFamily: "Inter_500Medium", paddingLeft: 4 },
+  body: { padding: space.screenX },
+  card: { padding: space.lg, gap: 10, marginBottom: space.lg },
+  h2: { ...typography.h3, fontFamily: font.bold, flexShrink: 1 },
+  p: { ...typography.body, fontSize: 15 },
+  small: { ...typography.caption },
+  bullet: { ...typography.body, fontSize: 15, fontFamily: font.medium, paddingLeft: space.xs },
   point: { gap: 2 },
-  pointLabel: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
-  linkRow: { minHeight: 44, justifyContent: "center" },
-  link: { fontSize: 14, fontFamily: "Inter_600SemiBold", textDecorationLine: "underline" },
-  step: { flexDirection: "row", gap: 8, alignItems: "flex-start" },
-  stepNum: { fontSize: 14, lineHeight: 20, fontFamily: "Inter_700Bold", minWidth: 18 },
+  pointLabel: { ...typography.label, fontSize: 15 },
+  linkRow: { minHeight: minTarget, justifyContent: "center" },
+  link: { ...typography.label, fontSize: 15, textDecorationLine: "underline" },
+  step: { flexDirection: "row", gap: space.sm, alignItems: "flex-start" },
+  stepNum: { ...typography.label, fontSize: 15, lineHeight: 22, fontFamily: font.bold, minWidth: 18 },
   stepText: { flex: 1 },
-  inputLabel: { fontSize: 14, fontFamily: "Inter_600SemiBold", marginTop: 6 },
+  inputLabel: { ...typography.label, marginTop: 6 },
   input: {
     minHeight: 52,
     borderWidth: 1.5,
@@ -847,9 +826,9 @@ const styles = StyleSheet.create({
     letterSpacing: 4,
     fontFamily: "Inter_700Bold",
   },
-  error: { fontSize: 14, lineHeight: 20, fontFamily: "Inter_500Medium" },
+  error: { ...typography.bodySm, fontFamily: font.medium },
   iconLine: { flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" },
-  section: { fontSize: 17, fontFamily: "Inter_600SemiBold", marginBottom: 10, marginTop: 4 },
+  section: { ...typography.h3, marginBottom: 10, marginTop: space.xs },
   hourRow: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -858,7 +837,7 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 10,
   },
-  hourLabel: { fontSize: 14, fontFamily: "Inter_500Medium" },
-  hourValue: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
+  hourLabel: { ...typography.bodySm, fontFamily: font.medium },
+  hourValue: { ...typography.label },
   deleteBlock: { marginTop: 4, marginBottom: 16 },
 });

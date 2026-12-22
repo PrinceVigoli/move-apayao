@@ -2,6 +2,7 @@ import React from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
+import { font, space, typography } from "@/constants/theme";
 import { APP_DISPLAY_NAME } from "@/lib/app-variant";
 
 export function BrandHero({ compact = false }: { compact?: boolean }) {
@@ -29,8 +30,8 @@ export function BrandHero({ compact = false }: { compact?: boolean }) {
 }
 
 const styles = StyleSheet.create({
-  wrap: { alignItems: "center", paddingTop: 30, paddingBottom: 24 },
-  compact: { paddingTop: 8, paddingBottom: 14 },
+  wrap: { alignItems: "center", paddingTop: 30, paddingBottom: space.xxl },
+  compact: { paddingTop: space.sm, paddingBottom: 14 },
   mark: {
     width: 76,
     height: 76,
@@ -40,6 +41,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginBottom: 14,
   },
-  brand: { fontFamily: "Inter_700Bold", fontSize: 27, letterSpacing: -0.8 },
-  tagline: { fontFamily: "Inter_400Regular", fontSize: 13, marginTop: 6 },
+  brand: { ...typography.title, fontSize: 27, lineHeight: 33, letterSpacing: -0.8, textAlign: "center" },
+  tagline: { ...typography.caption, fontFamily: font.regular, marginTop: 6 },
 });

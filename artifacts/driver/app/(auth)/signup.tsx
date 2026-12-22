@@ -14,6 +14,9 @@ import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { Button } from "@/components/ui/Button";
 import { PremiumField } from "@/components/PremiumField";
+import { Notice } from "@/components/ui/Notice";
+import { ChoiceChip, ChoiceGroup } from "@/components/ui/ChoiceChip";
+import { font, minTarget, radius, space, typography, withAlpha } from "@/constants/theme";
 import { BrandHero } from "@/components/BrandHero";
 import { SosNotSentCard } from "@/components/SosNotSentCard";
 import { useAuth } from "@/contexts/AuthContext";
@@ -73,7 +76,7 @@ export default function DriverSignupScreen() {
     if (inFlight.current) return;
     setError(null);
     if (!plateNumber.trim() || !licenseNumber.trim())
-      return setError("Plate number and licence number are required.");
+      return setError("Plate number and license number are required.");
     if (!isMunicipalityChoice(municipality, MUNICIPALITY_OPTIONS))
       return setError(MUNICIPALITY_REQUIRED_MESSAGE);
     if (!consentComplete(consent, false))
@@ -120,20 +123,29 @@ export default function DriverSignupScreen() {
         <View style={styles.top}>
           <Pressable
             onPress={() => (step === 2 ? setStep(1) : router.back())}
-            style={[styles.back, { backgroundColor: colors.card }]}
+            accessibilityRole="button"
+            accessibilityLabel={step === 2 ? "Back to step 1" : "Back"}
+            style={({ pressed }) => [
+              styles.back,
+              { backgroundColor: pressed ? colors.muted : colors.card, borderColor: colors.border },
+            ]}
           >
-            <Feather name="arrow-left" size={20} color={colors.foreground} />
+            <Feather name="arrow-left" size={22} color={colors.foreground} />
           </Pressable>
           <BrandHero compact />
-          <View style={{ width: 42 }} />
+          <View style={{ width: minTarget }} />
         </View>
-        <Text style={[styles.title, { color: colors.foreground }]}>
+        <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
           Driver application
         </Text>
         <Text style={[styles.stepText, { color: colors.primaryStrong }]}>
           Step {step} of 2
         </Text>
-        <View style={styles.progress}>
+        <View
+          style={styles.progress}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
           <View
             style={[styles.progressLine, { backgroundColor: colors.border }]}
           />
@@ -153,7 +165,7 @@ export default function DriverSignupScreen() {
               { backgroundColor: colors.accent },
             ]}
           >
-            <Text style={styles.dotText}>1</Text>
+            <Text style={[styles.dotText, { color: colors.accentForeground }]}>1</Text>
           </View>
           <View
             style={[
@@ -166,53 +178,62 @@ export default function DriverSignupScreen() {
             ]}
           >
             <Text
-              style={[styles.dotText, step === 1 && { color: colors.accent }]}
+              style={[
+                styles.dotText,
+                { color: step === 1 ? colors.accent : colors.accentForeground },
+              ]}
             >
               2
             </Text>
           </View>
         </View>
         {info ? (
-          <View style={[styles.successCard, { borderColor: colors.warning }]}>
+          <View
+            style={[styles.successCard, { borderColor: colors.warning, backgroundColor: colors.card }]}
+            accessibilityLiveRegion="polite"
+          >
             <View
               style={[
                 styles.pendingIcon,
-                { backgroundColor: colors.warning + "22" },
+                { backgroundColor: withAlpha(colors.warning, 0.14) },
               ]}
             >
               <Feather name="clock" size={28} color={colors.warning} />
             </View>
-            <Text style={[styles.successTitle, { color: colors.foreground }]}>
+            <Text accessibilityRole="header" style={[styles.successTitle, { color: colors.foreground }]}>
               Application pending
             </Text>
             <Text
               style={[styles.successText, { color: colors.mutedForeground }]}
             >
-              We&apos;ll notify you after an administrator verifies your licence
+              We&apos;ll notify you after an administrator verifies your license
               and vehicle.
             </Text>
             <Button
               title="Back to sign in"
               onPress={() => router.replace("/(auth)/login")}
-              style={{ marginTop: 20, alignSelf: "stretch" }}
+              style={{ marginTop: space.xl, alignSelf: "stretch" }}
             />
           </View>
         ) : step === 1 ? (
           <>
             <Text
+              accessibilityRole="header"
               style={[styles.sectionLabel, { color: colors.mutedForeground }]}
             >
-              PERSONAL INFORMATION
+              Personal information
             </Text>
             <View style={styles.form}>
               <PremiumField
                 icon="user"
+                label="Full name"
                 value={fullName}
                 onChangeText={setFullName}
                 placeholder="Full name"
               />
               <PremiumField
                 icon="mail"
+                label="Email"
                 value={email}
                 onChangeText={setEmail}
                 placeholder="Email"
@@ -221,6 +242,7 @@ export default function DriverSignupScreen() {
               />
               <PremiumField
                 icon="phone"
+                label="Phone (optional)"
                 value={phone}
                 onChangeText={setPhone}
                 placeholder="Phone (optional)"
@@ -228,70 +250,51 @@ export default function DriverSignupScreen() {
               />
               <PremiumField
                 icon="lock"
+                label="Password"
+                hint="At least 8 characters."
                 value={password}
                 onChangeText={setPassword}
                 placeholder="Password"
                 secure
               />
             </View>
+            {error && (
+              <Notice tone="error" style={styles.error}>
+                {error}
+              </Notice>
+            )}
             <Button
               title="Continue"
               size="lg"
               onPress={next}
-              style={{ marginTop: 20 }}
+              style={{ marginTop: space.xl }}
             />
           </>
         ) : (
           <>
             <Text
+              accessibilityRole="header"
               style={[styles.sectionLabel, { color: colors.mutedForeground }]}
             >
-              VEHICLE INFORMATION
+              Vehicle information
             </Text>
-            <View style={styles.vehicles}>
+            <ChoiceGroup label="Vehicle type" direction="column" style={styles.vehicles}>
               {VEHICLES.map((vehicle) => (
-                <Pressable
+                <ChoiceChip
                   key={vehicle.value}
+                  variant="card"
+                  icon="truck"
+                  label={vehicle.label}
+                  description={`${vehicle.seats} seats`}
+                  selected={vehicleType === vehicle.value}
                   onPress={() => setVehicleType(vehicle.value)}
-                  style={[
-                    styles.vehicle,
-                    {
-                      borderColor:
-                        vehicleType === vehicle.value
-                          ? colors.accent
-                          : colors.border,
-                      backgroundColor:
-                        vehicleType === vehicle.value
-                          ? colors.secondary
-                          : colors.card,
-                    },
-                  ]}
-                >
-                  <Feather
-                    name="truck"
-                    size={18}
-                    color={
-                      vehicleType === vehicle.value
-                        ? colors.accent
-                        : colors.mutedForeground
-                    }
-                  />
-                  <Text
-                    style={[styles.vehicleName, { color: colors.foreground }]}
-                  >
-                    {vehicle.label}
-                  </Text>
-                  <Text
-                    style={[styles.seats, { color: colors.mutedForeground }]}
-                  >
-                    {vehicle.seats} seats
-                  </Text>
-                </Pressable>
+                />
               ))}
-            </View>
+            </ChoiceGroup>
             <View style={styles.form}>
               <PremiumField
                 icon="credit-card"
+                label="Plate number"
                 value={plateNumber}
                 onChangeText={setPlateNumber}
                 placeholder="Plate number"
@@ -299,70 +302,52 @@ export default function DriverSignupScreen() {
               />
               <PremiumField
                 icon="file-text"
+                label="License number"
                 value={licenseNumber}
                 onChangeText={setLicenseNumber}
-                placeholder="Licence number"
+                placeholder="License number"
                 autoCapitalize="characters"
               />
               <PremiumField
                 icon="droplet"
+                label="Vehicle color (optional)"
                 value={vehicleColor}
                 onChangeText={setVehicleColor}
                 placeholder="Vehicle color (optional)"
               />
             </View>
-            <View style={{ marginTop: 18 }}>
+            <View style={{ marginTop: space.xl }}>
               <MunicipalityPicker
                 value={municipality}
                 onChange={setMunicipality}
                 disabled={loading}
               />
             </View>
-            <View
-              style={[
-                styles.review,
-                {
-                  borderColor: colors.warning,
-                  backgroundColor: colors.warning + "0D",
-                },
-              ]}
+            <Notice
+              tone="info"
+              icon="shield"
+              title="Verification & review"
+              announce={false}
+              style={styles.review}
             >
-              <Feather name="shield" size={22} color={colors.warning} />
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.reviewTitle, { color: colors.warning }]}>
-                  Verification & review
-                </Text>
-                <Text
-                  style={[styles.reviewText, { color: colors.mutedForeground }]}
-                >
-                  Your application will be reviewed to keep every journey safe
-                  and trusted.
-                </Text>
-              </View>
-            </View>
+              Your application will be reviewed to keep every journey safe and
+              trusted.
+            </Notice>
             <ConsentBlock value={consent} onChange={setConsent} />
+            {error && (
+              <Notice tone="error" style={styles.error}>
+                {error}
+              </Notice>
+            )}
             <Button
               title="Submit application"
               size="lg"
               loading={loading}
               disabled={loading}
               onPress={submit}
-              style={{ marginTop: 18 }}
+              style={{ marginTop: space.xl }}
             />
           </>
-        )}
-        {error && (
-          <View style={[styles.error, { borderColor: colors.destructive }]}>
-            <Text
-              style={{
-                color: colors.destructive,
-                fontFamily: "Inter_500Medium",
-                textAlign: "center",
-              }}
-            >
-              {error}
-            </Text>
-          </View>
         )}
       </ScrollView>
     </KeyboardAvoidingView>
@@ -370,30 +355,27 @@ export default function DriverSignupScreen() {
 }
 const styles = StyleSheet.create({
   page: { flex: 1 },
-  content: { flexGrow: 1, paddingHorizontal: 24 },
+  content: { flexGrow: 1, paddingHorizontal: space.xxl },
   top: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    marginBottom: space.sm,
   },
   back: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: minTarget,
+    height: minTarget,
+    borderRadius: minTarget / 2,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
-  title: { textAlign: "center", fontSize: 27, fontFamily: "Inter_700Bold" },
-  stepText: {
-    textAlign: "center",
-    fontSize: 13,
-    fontFamily: "Inter_600SemiBold",
-    marginTop: 7,
-  },
+  title: { ...typography.title, fontSize: 27, lineHeight: 33, textAlign: "center" },
+  stepText: { ...typography.label, textAlign: "center", marginTop: 6 },
   progress: {
     height: 58,
     marginHorizontal: 28,
-    marginTop: 12,
+    marginTop: space.md,
     justifyContent: "center",
   },
   progressLine: { height: 2 },
@@ -409,43 +391,16 @@ const styles = StyleSheet.create({
   },
   dotOne: { left: -1 },
   dotTwo: { right: -1 },
-  dotText: { fontFamily: "Inter_700Bold", color: "#0E1B2E" },
-  sectionLabel: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 11,
-    letterSpacing: 1,
-    marginBottom: 12,
-  },
-  form: { gap: 11 },
-  vehicles: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-    marginBottom: 14,
-  },
-  vehicle: { width: "48%", borderWidth: 1, borderRadius: 15, padding: 13 },
-  vehicleName: { fontFamily: "Inter_600SemiBold", marginTop: 8 },
-  seats: { fontSize: 11, marginTop: 2 },
-  review: {
-    flexDirection: "row",
-    gap: 12,
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 14,
-    marginTop: 16,
-  },
-  reviewTitle: { fontFamily: "Inter_700Bold", fontSize: 13 },
-  reviewText: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 11,
-    lineHeight: 16,
-    marginTop: 3,
-  },
-  error: { borderWidth: 1, borderRadius: 14, padding: 12, marginTop: 14 },
+  dotText: { fontFamily: font.bold, fontSize: 14 },
+  sectionLabel: { ...typography.overline, marginBottom: space.md, marginTop: space.sm },
+  form: { gap: space.lg },
+  vehicles: { marginBottom: space.lg },
+  review: { marginTop: space.lg },
+  error: { marginTop: space.lg },
   successCard: {
     borderWidth: 1,
-    borderRadius: 22,
-    padding: 24,
+    borderRadius: radius.xl,
+    padding: space.xxl,
     alignItems: "center",
     marginTop: 28,
   },
@@ -456,12 +411,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  successTitle: { fontFamily: "Inter_700Bold", fontSize: 22, marginTop: 16 },
-  successText: {
-    textAlign: "center",
-    fontFamily: "Inter_400Regular",
-    fontSize: 14,
-    lineHeight: 21,
-    marginTop: 8,
-  },
+  successTitle: { ...typography.h2, fontSize: 22, lineHeight: 28, marginTop: space.lg },
+  successText: { ...typography.bodySm, fontSize: 15, lineHeight: 22, textAlign: "center", marginTop: space.sm },
 });
