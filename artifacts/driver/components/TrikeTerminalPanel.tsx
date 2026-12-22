@@ -13,7 +13,6 @@ import {
   Text,
   StyleSheet,
   Pressable,
-  Modal,
   TextInput,
   Alert,
   ActivityIndicator,
@@ -42,6 +41,7 @@ import { useColors } from "@/hooks/useColors";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { Button } from "@/components/ui/Button";
+import { BottomSheet } from "@/components/ui/BottomSheet";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { isOfflineFailure, offlineAwareErrorMessage } from "@/lib/offline-errors";
 import {
@@ -59,7 +59,7 @@ import {
   type WalkUpRequestKey,
 } from "@/lib/trike-home";
 import { isShiftCheckRequiredError } from "@/lib/shift-check";
-import { space } from "@/constants/theme";
+import { font, minTarget, radius, space, typography } from "@/constants/theme";
 
 /**
  * A 409 that is not SHIFT_CHECK_REQUIRED (already queued, walk-up open...).
@@ -329,7 +329,7 @@ function Panel({ hasActiveTrip, hasOffer }: PanelProps) {
         <View style={cardStyle} accessibilityRole="summary">
           <View style={styles.cardHeader}>
             <Feather name="map-pin" size={20} color={colors.accent} />
-            <Text style={[styles.overline, { color: colors.mutedForeground }]}>NEAREST TERMINAL</Text>
+            <Text accessibilityRole="header" style={[styles.overline, { color: colors.mutedForeground }]}>Nearest terminal</Text>
           </View>
           {card.kind === "loading" ? (
             <ActivityIndicator color={colors.accent} accessibilityLabel="Loading terminals" style={{ marginVertical: 12 }} />
@@ -339,7 +339,7 @@ function Panel({ hasActiveTrip, hasOffer }: PanelProps) {
             <>
               <Text style={[styles.title, { color: colors.foreground }]}>{card.terminalName}</Text>
               <Text
-                style={[styles.place, { color: colors.primaryStrong }]}
+                style={[styles.place, { color: colors.primaryText }]}
                 accessibilityLiveRegion="polite"
                 accessibilityLabel={card.label.replace("·", ",")}
               >
@@ -382,10 +382,14 @@ function Panel({ hasActiveTrip, hasOffer }: PanelProps) {
               onPress={() => setNotice(null)}
               accessibilityRole="button"
               accessibilityLabel={`${notice} Dismiss`}
-              style={[styles.notice, { borderColor: colors.border }]}
+              style={({ pressed }) => [
+                styles.notice,
+                { borderColor: colors.borderStrong, backgroundColor: pressed ? colors.muted : "transparent" },
+              ]}
             >
-              <Feather name="info" size={16} color={colors.mutedForeground} />
-              <Text style={[styles.noticeText, { color: colors.mutedForeground }]}>{notice}</Text>
+              <Feather name="info" size={18} color={colors.foreground} />
+              <Text style={[styles.noticeText, { color: colors.foreground }]}>{notice}</Text>
+              <Feather name="x" size={18} color={colors.mutedForeground} />
             </Pressable>
           ) : null}
         </View>
@@ -408,14 +412,14 @@ function Panel({ hasActiveTrip, hasOffer }: PanelProps) {
       ) : null}
 
       {/* Passenger count picker */}
-      <Modal visible={pickerOpen} transparent animationType="fade" onRequestClose={closePicker}>
-        <View style={styles.backdrop}>
-          <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.title, { color: colors.foreground }]} accessibilityRole="header">
-              Walk-up trip
-            </Text>
-            <Text style={[styles.body, { color: colors.mutedForeground }]}>How many passengers?</Text>
-            <View style={styles.chips} accessibilityRole="radiogroup">
+      <BottomSheet
+        visible={pickerOpen}
+        onRequestClose={closePicker}
+        animationType="fade"
+        title="Walk-up trip"
+        subtitle="How many passengers?"
+      >
+            <View style={styles.chips} accessibilityRole="radiogroup" accessibilityLabel="Passengers">
               {WALK_UP_PASSENGER_COUNTS.map((n) => {
                 const selected = n === passengers;
                 return (
@@ -429,7 +433,7 @@ function Panel({ hasActiveTrip, hasOffer }: PanelProps) {
                       styles.chip,
                       {
                         backgroundColor: selected ? colors.accent : colors.background,
-                        borderColor: selected ? colors.accent : colors.input,
+                        borderColor: selected ? colors.accent : colors.borderStrong,
                       },
                     ]}
                   >
@@ -440,18 +444,17 @@ function Panel({ hasActiveTrip, hasOffer }: PanelProps) {
             </View>
             <Button title="Start walk-up trip" size="lg" onPress={onStart} loading={start.isPending} disabled={walkUpOpen !== false || hasActiveTrip} />
             <Button title="Close" variant="ghost" onPress={closePicker} disabled={start.isPending} />
-          </View>
-        </View>
-      </Modal>
+      </BottomSheet>
 
       {/* Finish with fare entry */}
-      <Modal visible={fareOpen && !!walkUp} transparent animationType="fade" onRequestClose={() => setFareOpen(false)}>
-        <View style={styles.backdrop}>
-          <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.title, { color: colors.foreground }]} accessibilityRole="header">
-              Finish walk-up trip
-            </Text>
-            <Text style={[styles.body, { color: colors.mutedForeground }]} nativeID="fareLabel">
+      <BottomSheet
+        visible={fareOpen && !!walkUp}
+        onRequestClose={() => setFareOpen(false)}
+        animationType="fade"
+        title="Finish walk-up trip"
+        keyboardAvoiding
+      >
+            <Text style={[styles.label, { color: colors.foreground }]} nativeID="fareLabel">
               Fare collected (₱)
             </Text>
             <TextInput
@@ -468,11 +471,11 @@ function Panel({ hasActiveTrip, hasOffer }: PanelProps) {
               maxLength={10}
               style={[
                 styles.input,
-                { color: colors.foreground, borderColor: fareError ? colors.destructive : colors.input, backgroundColor: colors.background },
+                { color: colors.foreground, borderColor: fareError ? colors.destructiveText : colors.borderStrong, backgroundColor: colors.background },
               ]}
             />
             {fareError ? (
-              <Text style={[styles.body, { color: colors.destructive }]} accessibilityLiveRegion="assertive">
+              <Text style={[styles.body, { color: colors.destructiveText }]} accessibilityLiveRegion="assertive">
                 {fareError}
               </Text>
             ) : null}
@@ -485,15 +488,13 @@ function Panel({ hasActiveTrip, hasOffer }: PanelProps) {
             />
             <Button
               title="Cancel walk-up"
-              variant="ghost"
+              variant="destructiveOutline"
               onPress={() => walkUp && onCancelWalkUp(walkUp)}
               loading={cancel.isPending}
               disabled={complete.isPending}
             />
             <Button title="Back" variant="ghost" onPress={() => setFareOpen(false)} disabled={complete.isPending || cancel.isPending} />
-          </View>
-        </View>
-      </Modal>
+      </BottomSheet>
     </View>
   );
 }
@@ -518,10 +519,10 @@ function WalkUpInProgress({
   const elapsed = formatElapsed(trip.startedAt, now);
   const pax = `${trip.passengerCount} passenger${trip.passengerCount === 1 ? "" : "s"}`;
   return (
-    <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.accent }]}>
+    <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.accent, borderWidth: 2 }]}>
       <View style={styles.cardHeader}>
         <Feather name="user-check" size={20} color={colors.accent} />
-        <Text style={[styles.overline, { color: colors.mutedForeground }]}>WALK-UP TRIP IN PROGRESS</Text>
+        <Text accessibilityRole="header" style={[styles.overline, { color: colors.mutedForeground }]}>Walk-up trip in progress</Text>
       </View>
       <Text
         style={[styles.elapsed, { color: colors.foreground }]}
@@ -531,37 +532,37 @@ function WalkUpInProgress({
       </Text>
       <Text style={[styles.body, { color: colors.mutedForeground }]}>{pax}</Text>
       <Button title="Finish" size="lg" onPress={onFinish} disabled={busy} accessibilityHint="Enter the fare and finish the trip" style={styles.action} />
-      <Button title="Cancel walk-up" variant="ghost" onPress={onCancel} disabled={busy} />
+      <Button title="Cancel walk-up" variant="destructiveOutline" onPress={onCancel} disabled={busy} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   wrap: { marginHorizontal: space.screenX, marginTop: space.lg, gap: space.md },
-  card: { borderWidth: 1, borderRadius: 20, padding: 16, gap: 6 },
-  cardHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
-  overline: { fontFamily: "Inter_600SemiBold", fontSize: 11, letterSpacing: 0.7, flexShrink: 1 },
-  title: { fontFamily: "Inter_700Bold", fontSize: 18, marginTop: 4 },
-  body: { fontFamily: "Inter_500Medium", fontSize: 14 },
-  place: { fontFamily: "Inter_700Bold", fontSize: 22 },
-  elapsed: { fontFamily: "Inter_700Bold", fontSize: 34, fontVariant: ["tabular-nums"] },
+  card: { borderWidth: 1, borderRadius: radius.lg, padding: space.lg, gap: 6 },
+  cardHeader: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  overline: { ...typography.overline, flexShrink: 1 },
+  title: { ...typography.h3, fontFamily: font.bold, fontSize: 18, marginTop: space.xs },
+  body: { ...typography.bodySm, fontFamily: font.medium },
+  label: { ...typography.label },
+  place: { ...typography.value },
+  elapsed: { ...typography.display, fontSize: 34, lineHeight: 40, fontVariant: ["tabular-nums"] },
   action: { marginTop: 10 },
   walkUpButton: {},
   notice: {
     marginTop: 10,
     borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-    minHeight: 48,
+    borderRadius: radius.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: 10,
+    minHeight: minTarget,
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: space.sm,
   },
-  noticeText: { flex: 1, fontFamily: "Inter_500Medium", fontSize: 13 },
-  backdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.55)" },
-  sheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, padding: 20, paddingBottom: 32, gap: 12 },
+  noticeText: { ...typography.caption, flex: 1 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginVertical: 6 },
-  chip: { minWidth: 56, minHeight: 56, borderRadius: 16, borderWidth: 1.5, alignItems: "center", justifyContent: "center", paddingHorizontal: 12 },
-  chipText: { fontFamily: "Inter_700Bold", fontSize: 20 },
-  input: { borderWidth: 1.5, borderRadius: 14, minHeight: 56, paddingHorizontal: 16, fontSize: 22, fontFamily: "Inter_600SemiBold" },
+  chip: { minWidth: 56, minHeight: 56, borderRadius: radius.md, borderWidth: 1.5, alignItems: "center", justifyContent: "center", paddingHorizontal: space.md },
+  chipText: { ...typography.value, fontSize: 20 },
+  input: { borderWidth: 1.5, borderRadius: radius.md, minHeight: 56, paddingHorizontal: space.lg, fontSize: 22, fontFamily: font.semibold },
 });

@@ -8,10 +8,10 @@ import React, { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { setLocationCadence } from "@/lib/location-task";
 import {
-  ActivityIndicator,
   Alert,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
   View,
 } from "react-native";
@@ -40,6 +40,15 @@ import { useDriverGate } from "@/contexts/DriverGateContext";
 import { newWorkBlockedMessage } from "@/lib/driver-gates";
 import { Feather } from "@expo/vector-icons";
 import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { ChoiceChip, ChoiceGroup } from "@/components/ui/ChoiceChip";
+import { Notice } from "@/components/ui/Notice";
+import { SkeletonList, StateView } from "@/components/ui/StateView";
+import { StatRow, StatTile } from "@/components/ui/StatTile";
+import { StatusPill } from "@/components/ui/StatusPill";
+import { font, minTarget, radius, space, typography, withAlpha } from "@/constants/theme";
+import { APP_DISPLAY_NAME } from "@/lib/app-variant";
+import { statusLabel } from "@/lib/status-label";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { useShiftCheckStatus } from "@/hooks/useShiftCheckStatus";
 import {
@@ -54,6 +63,8 @@ import { reservationCancelNote } from "@/lib/cancel-reasons";
 import { FixedLoopPlacePicker } from "./FixedLoopPlacePicker";
 import { PassengerPickupMap } from "./PassengerPickupMap";
 import { SosButton } from "./SosButton";
+
+const BRAND_NAME = APP_DISPLAY_NAME.replace(/ Driver$/, "");
 
 /** Runs opened the pre-shift check for this user and Manila day (once per app session). */
 let runsCheckPromptedKey: string | null = null;
@@ -315,268 +326,154 @@ export default function FixedLoopOperatorPanel({
       runs[0];
     setRunId(next.id);
   }, [runId, departures.data]);
-  const box = {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: 20,
-    padding: 20,
-    gap: 14,
-  } as const;
-  const title = (text: string) => (
-    <Text
-      style={{
-        color: colors.foreground,
-        fontFamily: "Inter_700Bold",
-        fontSize: 21,
-      }}
-    >
+  const sectionTitle = (text: string) => (
+    <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.foreground }]}>
       {text}
     </Text>
   );
-  const statusText = (status: string) =>
-    status.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+  const today = getManilaDate();
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.background }}
       contentContainerStyle={{
-        padding: 20,
-        paddingTop: insets.top + 16,
+        paddingHorizontal: space.screenX,
+        paddingTop: insets.top + space.lg,
         paddingBottom: insets.bottom + 120,
-        gap: 22,
+        gap: space.xl,
       }}
     >
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-        }}
-      >
-        <Text
-          style={{
-            color: colors.foreground,
-            fontFamily: "Inter_700Bold",
-            fontSize: 24,
-          }}
-        >
-          MOVE <Text style={{ fontFamily: "Inter_400Regular" }}>Driver</Text>
-        </Text>
+      <View style={styles.header}>
+        <View style={styles.headerText}>
+          <Text accessibilityRole="header" style={[styles.brand, { color: colors.foreground }]}>
+            {BRAND_NAME} <Text style={{ color: colors.accent }}>Driver</Text>
+          </Text>
+          <Text style={[styles.greeting, { color: colors.foreground }]}>Hello, {firstName}</Text>
+        </View>
         {/* Task 44: hold-to-send SOS on the Runs screen (Part 17). */}
         <SosButton style={{ marginLeft: "auto" }} />
-        <View
-          style={{
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            backgroundColor: colors.accent,
-            justifyContent: "center",
-            alignItems: "center",
-          }}
-        >
-          <Text
-            style={{
-              color: colors.accentForeground,
-              fontFamily: "Inter_700Bold",
-              fontSize: 19,
-            }}
-          >
-            {firstName[0]?.toUpperCase()}
-          </Text>
-        </View>
       </View>
-      <View style={{ gap: 10 }}>
-        <Text
-          style={{
-            color: colors.foreground,
-            fontFamily: "Inter_500Medium",
-            fontSize: 16,
-          }}
-        >
-          Hello, {firstName}
-        </Text>
-        <Text
-          style={{
-            color: colors.foreground,
-            fontFamily: "Inter_700Bold",
-            fontSize: 31,
-            lineHeight: 37,
-            letterSpacing: -0.8,
-          }}
-        >
-          {run?.status === "boarding"
-            ? "Let's get everyone onboard."
-            : run?.status === "on_route"
-              ? "A good journey ahead."
-              : "Ready for your next run?"}
-        </Text>
-      </View>
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 12,
-          flexWrap: "wrap",
-        }}
-      >
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 7,
-            flex: 1,
-            minWidth: 150,
-          }}
-        >
-          <Feather
-            name={driver.isOnline ? "navigation" : "map-pin"}
-            size={17}
-            color={driver.isOnline ? colors.accent : colors.mutedForeground}
-          />
-          <Text
-            style={{
-              color: driver.isOnline ? colors.accent : colors.mutedForeground,
-              fontFamily: "Inter_600SemiBold",
-              fontSize: 13,
-            }}
+      <Text style={[styles.hero, { color: colors.foreground }]}>
+        {run?.status === "boarding"
+          ? "Let's get everyone onboard."
+          : run?.status === "on_route"
+            ? "A good journey ahead."
+            : "Ready for your next run?"}
+      </Text>
+      <Card style={{ gap: space.md }}>
+        <View style={styles.gpsRow}>
+          <View
+            style={[
+              styles.gpsIcon,
+              { backgroundColor: driver.isOnline ? withAlpha(colors.accent, 0.16) : colors.muted },
+            ]}
           >
-            {driver.isOnline ? "GPS sharing on" : "GPS sharing off"}
-          </Text>
+            <Feather
+              name={driver.isOnline ? "navigation" : "map-pin"}
+              size={20}
+              color={driver.isOnline ? colors.accent : colors.mutedForeground}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.gpsTitle, { color: colors.foreground }]}>
+              {driver.isOnline ? "You're online" : "You're offline"}
+            </Text>
+            <Text
+              style={[
+                styles.gpsSub,
+                { color: driver.isOnline ? colors.primaryText : colors.mutedForeground },
+              ]}
+            >
+              {driver.isOnline ? "GPS sharing on" : "GPS sharing off"}
+            </Text>
+          </View>
         </View>
         <Button
           title={driver.isOnline ? "Go offline" : "Go online"}
-          variant="outline"
-          size="sm"
+          variant={driver.isOnline ? "outline" : "default"}
+          size="lg"
+          icon={
+            <Feather
+              name="power"
+              size={18}
+              color={driver.isOnline ? colors.foreground : colors.accentForeground}
+            />
+          }
           onPress={() =>
             driver.isOnline ? driver.goOffline() : driver.goOnline()
           }
           loading={driver.toggling || driver.restoring}
           disabled={pending || (driver.isOnline && active)}
         />
-      </View>
-      {driver.error && (
-        <Text accessibilityRole="alert" style={{ color: colors.destructive }}>
-          {driver.error}
-        </Text>
-      )}
+      </Card>
+      {driver.error && <Notice tone="error">{driver.error}</Notice>}
       {showDoneLine(shiftCheck?.today, Date.now()) && (
-        <Text style={{ color: colors.success, fontFamily: "Inter_600SemiBold", fontSize: 13 }}>
+        <Notice tone="success" announce={false}>
           {SHIFT_CHECK_DONE_LINE}
-        </Text>
+        </Notice>
       )}
       {!service.enabled && (
-        <Text style={{ color: colors.warning }}>
+        <Notice tone="warning" announce={false}>
           This service has not been enabled by the operator.
-        </Text>
+        </Notice>
       )}
       {runId && manifest.isError && (
-        <View style={box}>
-          <Text style={{ color: colors.foreground }}>
-            Could not load this run.
-          </Text>
-          <Button
-            title="Retry manifest"
-            variant="outline"
-            onPress={() => manifest.refetch()}
+        <Card padding={0}>
+          <StateView
+            kind="error"
+            title="Couldn't load this run."
+            body="Check your signal and try again."
+            action={{ title: "Try again", onPress: () => manifest.refetch() }}
+            style={styles.cardState}
           />
-        </View>
+        </Card>
       )}
       {runId && manifest.isLoading && (
-        <ActivityIndicator color={colors.accent} />
+        <View accessible accessibilityLabel="Loading this run">
+          <SkeletonList rows={1} rowHeight={220} />
+        </View>
       )}
       {run && (
-        <View
-          style={{
-            ...box,
-            backgroundColor: colors.secondary,
-            borderColor: colors.primary,
-          }}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            <Text
-              style={{
-                color: colors.secondaryForeground,
-                fontFamily: "Inter_600SemiBold",
-                fontSize: 12,
-                letterSpacing: 1,
-                flex: 1,
-              }}
-            >
-              {run.status === "scheduled"
-                ? "YOUR DEPARTURE"
-                : statusText(run.status).toUpperCase()}
+        <Card tone="secondary" padding={space.xl} style={[styles.runCard, { borderColor: colors.primary }]}>
+          <View style={styles.runTop}>
+            <Text style={[styles.runOverline, { color: colors.secondaryForeground }]}>
+              {run.status === "scheduled" ? "Your departure" : statusLabel(run.status)}
             </Text>
-            <Feather name="truck" size={25} color={colors.accent} />
+            <Feather name="truck" size={24} color={colors.accent} />
           </View>
-          <Text
-            style={{
-              color: colors.foreground,
-              fontFamily: "Inter_700Bold",
-              fontSize: 36,
-            }}
-          >
+          <Text style={[styles.runTime, { color: colors.foreground }]}>
             {formatManilaTime(run.departureAt)}
           </Text>
-          <Text
-            style={{
-              color: colors.foreground,
-              fontFamily: "Inter_700Bold",
-              fontSize: 22,
-            }}
-          >
+          <Text style={[styles.runDirection, { color: colors.foreground }]}>
             {fixedLoopDirection(run.direction)}
           </Text>
-          <Text style={{ color: colors.secondaryForeground, fontSize: 13 }}>
+          <Text style={[styles.runVia, { color: colors.secondaryForeground }]}>
             {run.direction === "to_asc"
               ? "Via Payanan Road"
               : "Via national highway"}{" "}
             · {service.unitLabel}
           </Text>
-          <View
-            style={{
-              borderTopWidth: 1,
-              borderTopColor: colors.border,
-              paddingTop: 16,
-              flexDirection: "row",
-              gap: 12,
-            }}
-          >
+          <StatRow style={[styles.runMetrics, { borderTopColor: withAlpha(colors.secondaryForeground, 0.2) }]}>
             {[
-              { value: `${seated} / 19`, label: "Seated onboard" },
-              { value: `${standingCount} / 10`, label: "Standing onboard" },
+              { value: `${seated} / 19`, label: "Seated onboard", spoken: `Seated onboard, ${seated} of 19` },
+              { value: `${standingCount} / 10`, label: "Standing onboard", spoken: `Standing onboard, ${standingCount} of 10` },
             ].map((metric) => (
-              <View key={metric.label} style={{ flex: 1, gap: 5 }}>
-                <Text
-                  style={{
-                    color: colors.foreground,
-                    fontFamily: "Inter_700Bold",
-                    fontSize: 27,
-                  }}
-                >
-                  {metric.value}
-                </Text>
-                <Text
-                  style={{ color: colors.secondaryForeground, fontSize: 12 }}
-                >
-                  {metric.label}
-                </Text>
-              </View>
+              <StatTile
+                key={metric.label}
+                label={metric.label}
+                value={metric.value}
+                accessibilityLabel={metric.spoken}
+                variant="flat"
+                style={[styles.metric, { backgroundColor: withAlpha(colors.background, 0.35) }]}
+              />
             ))}
-          </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Feather name="map-pin" size={17} color={colors.accent} />
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text style={{ color: colors.secondaryForeground, fontSize: 12 }}>
+          </StatRow>
+          <View style={styles.stopRow}>
+            <Feather name="map-pin" size={20} color={colors.accent} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[styles.stopLabel, { color: colors.secondaryForeground }]}>
                 Current stop
               </Text>
-              <Text
-                style={{
-                  color: colors.foreground,
-                  fontFamily: "Inter_600SemiBold",
-                  fontSize: 16,
-                }}
-              >
+              <Text style={[styles.stopName, { color: colors.foreground }]}>
                 {run.stops[run.currentStopIndex]?.name}
               </Text>
             </View>
@@ -600,332 +497,238 @@ export default function FixedLoopOperatorPanel({
           {run.status === "on_route" &&
             run.currentStopIndex < run.stops.length - 1 && (
               <>
-                <Text
-                  style={{
-                    color: colors.secondaryForeground,
-                    fontSize: 14,
-                    lineHeight: 21,
-                  }}
-                >
-                  Next: {run.stops[run.currentStopIndex + 1]?.name}
-                </Text>
+                <View style={styles.stopRow}>
+                  <Feather name="arrow-right-circle" size={20} color={colors.accent} />
+                  <Text style={[styles.nextStop, { color: colors.foreground }]}>
+                    Next: {run.stops[run.currentStopIndex + 1]?.name}
+                  </Text>
+                </View>
                 <Button
                   title="Confirm arrival & alighting"
                   size="lg"
+                  wrap
                   disabled={pending}
                   onPress={() => act("next_stop")}
                 />
               </>
             )}
           {run.status === "scheduled" && !driver.isOnline && (
-            <Text style={{ color: colors.warning, fontSize: 13 }}>
+            <Notice tone="warning" announce={false}>
               Go online to open boarding and share the vehicle location.
-            </Text>
+            </Notice>
           )}
-        </View>
+        </Card>
       )}
-      <View style={{ gap: 14 }}>
-        {title("Daily runs")}
+      <View style={{ gap: space.md }}>
+        {sectionTitle("Daily runs")}
         <ScrollView
           horizontal
-          contentContainerStyle={{ gap: 8, paddingBottom: 4 }}
+          contentContainerStyle={{ paddingBottom: space.xs }}
           showsHorizontalScrollIndicator={false}
         >
-          {Array.from({ length: 7 }, (_, i) =>
-            manilaDatePlus(getManilaDate(), i),
-          ).map((day) => (
-            <Pressable
-              key={day}
-              accessibilityRole="button"
-              accessibilityState={{ selected: day === date }}
-              onPress={() => {
-                setDate(day);
-                setRunId(null);
-              }}
-              style={{
-                minHeight: 44,
-                justifyContent: "center",
-                paddingHorizontal: 16,
-                borderRadius: 12,
-                backgroundColor: day === date ? colors.accent : colors.card,
-              }}
-            >
-              <Text
-                style={{
-                  color:
-                    day === date ? colors.accentForeground : colors.foreground,
-                  fontFamily: "Inter_600SemiBold",
-                  fontSize: 13,
+          <ChoiceGroup label="Day" style={styles.noWrap}>
+            {Array.from({ length: 7 }, (_, i) =>
+              manilaDatePlus(today, i),
+            ).map((day) => (
+              <ChoiceChip
+                key={day}
+                label={day === today ? "Today" : formatManilaDay(day)}
+                selected={day === date}
+                onPress={() => {
+                  setDate(day);
+                  setRunId(null);
                 }}
-              >
-                {day === getManilaDate() ? "Today" : formatManilaDay(day)}
-              </Text>
-            </Pressable>
-          ))}
+              />
+            ))}
+          </ChoiceGroup>
         </ScrollView>
         {departures.isLoading ? (
-          <ActivityIndicator color={colors.accent} />
+          <View accessible accessibilityLabel="Loading runs">
+            <SkeletonList rows={1} rowHeight={110} />
+          </View>
         ) : departures.isError ? (
-          <Button
-            title="Retry runs"
-            variant="outline"
-            onPress={() => departures.refetch()}
-          />
+          <Card padding={0}>
+            <StateView
+              kind="error"
+              title="Couldn't load runs."
+              body="Check your signal and try again."
+              action={{ title: "Try again", onPress: () => departures.refetch() }}
+              style={styles.cardState}
+            />
+          </Card>
         ) : (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: 10, paddingBottom: 4 }}
+            contentContainerStyle={{ gap: 10, paddingBottom: space.xs }}
           >
-            {departures.data?.runs.map((item) => (
-              <Pressable
-                key={item.id}
-                accessibilityRole="button"
-                accessibilityState={{ selected: item.id === runId }}
-                onPress={() => {
-                  setRunId(item.id);
-                  setDropoff(item.stops.length - 1);
-                }}
-                style={{
-                  padding: 16,
-                  borderWidth: 1,
-                  borderColor:
-                    item.id === runId ? colors.accent : colors.border,
-                  borderRadius: 16,
-                  backgroundColor: colors.card,
-                  width: 186,
-                  gap: 8,
-                }}
-              >
-                <View
-                  style={{ flexDirection: "row", alignItems: "center", gap: 7 }}
+            {departures.data?.runs.map((item) => {
+              const selected = item.id === runId;
+              const route = item.direction === "to_asc" ? "Pudtol → ASC" : "ASC → Pudtol";
+              return (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={`${formatManilaTime(item.departureAt)}, ${route}, ${statusLabel(item.status)}`}
+                  onPress={() => {
+                    setRunId(item.id);
+                    setDropoff(item.stops.length - 1);
+                  }}
+                  style={({ pressed }) => [
+                    styles.runChip,
+                    {
+                      borderColor: selected ? colors.accent : colors.border,
+                      borderWidth: selected ? 2 : 1,
+                      backgroundColor: pressed ? colors.muted : colors.card,
+                    },
+                  ]}
                 >
-                  <Feather name="clock" size={16} color={colors.accent} />
-                  <Text
-                    style={{
-                      color: colors.foreground,
-                      fontFamily: "Inter_700Bold",
-                      fontSize: 18,
-                    }}
-                  >
-                    {formatManilaTime(item.departureAt)}
-                  </Text>
-                </View>
-                <Text style={{ color: colors.foreground, fontSize: 13 }}>
-                  {item.direction === "to_asc"
-                    ? "Pudtol → ASC"
-                    : "ASC → Pudtol"}
-                </Text>
-                <Text style={{ color: colors.accent, fontSize: 12 }}>
-                  {statusText(item.status)}
-                </Text>
-              </Pressable>
-            ))}
+                  <View style={styles.runChipTop}>
+                    <Feather name="clock" size={18} color={colors.accent} />
+                    <Text style={[styles.runChipTime, { color: colors.foreground }]}>
+                      {formatManilaTime(item.departureAt)}
+                    </Text>
+                  </View>
+                  <Text style={[styles.runChipRoute, { color: colors.foreground }]}>{route}</Text>
+                  <StatusPill status={item.status} />
+                </Pressable>
+              );
+            })}
           </ScrollView>
         )}
         {!departures.isLoading &&
           !departures.isError &&
           !departures.data?.runs.length && (
-            <Text style={{ color: colors.mutedForeground }}>
+            <Text style={[styles.muted, { color: colors.mutedForeground }]}>
               No runs scheduled for this date.
             </Text>
           )}
       </View>
       {run && (
         <>
-          <View style={{ gap: 14 }}>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 8,
-              }}
-            >
-              {title("Passenger manifest")}
-              <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>
+          <View style={{ gap: space.md }}>
+            <View style={styles.manifestHead}>
+              {sectionTitle("Passenger manifest")}
+              <Text style={[styles.muted, { color: colors.mutedForeground }]}>
                 {tickets.length} bookings
               </Text>
             </View>
             <PassengerPickupMap key={run.id} run={run} />
             {!tickets.length && (
-              <View style={box}>
-                <Feather
-                  name="users"
-                  size={26}
-                  color={colors.mutedForeground}
-                />
-                <Text
-                  style={{
-                    color: colors.foreground,
-                    fontFamily: "Inter_600SemiBold",
-                  }}
-                >
+              <Card style={{ gap: space.sm }}>
+                <Feather name="users" size={26} color={colors.mutedForeground} />
+                <Text style={[styles.cardTitle, { color: colors.foreground }]}>
                   A fresh start for this run
                 </Text>
-                <Text style={{ color: colors.mutedForeground, lineHeight: 21 }}>
+                <Text style={[styles.body, { color: colors.mutedForeground }]}>
                   Reservations and recorded walk-ins will appear here.
                 </Text>
-              </View>
+              </Card>
             )}
-            {tickets.map((ticket) => (
-              <View key={ticket.id} style={box}>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    gap: 12,
-                    alignItems: "center",
-                  }}
-                >
-                  <View
-                    style={{
-                      width: 40,
-                      height: 40,
-                      borderRadius: 20,
-                      backgroundColor: colors.secondary,
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <Feather name="user" size={21} color={colors.accent} />
+            {tickets.map((ticket) => {
+              const canBoard =
+                ticket.status === "confirmed" &&
+                active &&
+                ticket.pickupIndex === run.currentStopIndex;
+              const canNoShow =
+                ticket.status === "confirmed" &&
+                run.status === "on_route" &&
+                ticket.pickupIndex <= run.currentStopIndex;
+              return (
+                <Card key={ticket.id} style={{ gap: space.md }}>
+                  <View style={styles.ticketHead}>
+                    <View style={[styles.ticketAvatar, { backgroundColor: colors.secondary }]}>
+                      <Feather name="user" size={21} color={colors.accent} />
+                    </View>
+                    <View style={{ flex: 1, gap: space.xs }}>
+                      <Text style={[styles.cardTitle, { color: colors.foreground }]}>
+                        {ticket.passengerName || "Passenger"}
+                      </Text>
+                      <View style={styles.ticketMeta}>
+                        <StatusPill status={ticket.status} />
+                        <Text style={[styles.caption, { color: colors.mutedForeground }]}>
+                          {ticket.reference}
+                        </Text>
+                      </View>
+                    </View>
                   </View>
-                  <View style={{ flex: 1, gap: 4 }}>
-                    <Text
-                      style={{
-                        color: colors.foreground,
-                        fontFamily: "Inter_700Bold",
-                        fontSize: 16,
-                      }}
-                    >
-                      {ticket.passengerName || "Passenger"}
-                    </Text>
-                    <Text
-                      style={{
-                        color:
-                          ticket.status === "boarded"
-                            ? colors.success
-                            : colors.mutedForeground,
-                        fontSize: 12,
-                      }}
-                    >
-                      {statusText(ticket.status)} · {ticket.reference}
-                    </Text>
-                  </View>
-                </View>
-                <Text
-                  style={{
-                    color: colors.mutedForeground,
-                    fontSize: 13,
-                    lineHeight: 20,
-                  }}
-                >
-                  {ticket.pickupName} → {ticket.dropoffName}
-                </Text>
-                <Text style={{ color: colors.foreground, fontSize: 14 }}>
-                  Seats {ticket.seats.join(", ") || "—"} · Standing{" "}
-                  {ticket.standing.map((n) => `S${n}`).join(", ") || "—"}
-                </Text>
-                {!!reservationCancelNote(ticket) && (
-                  // Part 23: the passenger's optional reason, for information
-                  // only; the driver doesn't act on it.
-                  <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>
-                    {reservationCancelNote(ticket)}
+                  <Text style={[styles.body, { color: colors.mutedForeground }]}>
+                    {ticket.pickupName} → {ticket.dropoffName}
                   </Text>
-                )}
-                {ticket.status === "confirmed" &&
-                  active &&
-                  ticket.pickupIndex === run.currentStopIndex && (
-                    <Button
-                      title="Confirm boarded"
-                      size="sm"
-                      disabled={pending}
-                      onPress={() => check(ticket, "board")}
-                    />
+                  <Text style={[styles.places, { color: colors.foreground }]}>
+                    Seats {ticket.seats.join(", ") || "—"} · Standing{" "}
+                    {ticket.standing.map((n) => `S${n}`).join(", ") || "—"}
+                  </Text>
+                  {!!reservationCancelNote(ticket) && (
+                    // Part 23: the passenger's optional reason, for information
+                    // only; the driver doesn't act on it.
+                    <Text style={[styles.body, { color: colors.mutedForeground }]}>
+                      {reservationCancelNote(ticket)}
+                    </Text>
                   )}
-                {ticket.status === "confirmed" &&
-                  run.status === "on_route" &&
-                  ticket.pickupIndex <= run.currentStopIndex && (
-                    <Button
-                      title="Mark no-show"
-                      variant="outline"
-                      size="sm"
-                      disabled={pending}
-                      onPress={() => check(ticket, "no_show")}
-                    />
+                  {(canBoard || canNoShow) && (
+                    <View style={styles.ticketActions}>
+                      {canBoard && (
+                        <Button
+                          title="Confirm boarded"
+                          disabled={pending}
+                          onPress={() => check(ticket, "board")}
+                          style={styles.ticketAction}
+                          wrap
+                        />
+                      )}
+                      {canNoShow && (
+                        <Button
+                          title="Mark no-show"
+                          variant="destructiveOutline"
+                          disabled={pending}
+                          onPress={() => check(ticket, "no_show")}
+                          style={styles.ticketAction}
+                          wrap
+                        />
+                      )}
+                    </View>
                   )}
-              </View>
-            ))}
+                </Card>
+              );
+            })}
           </View>
           {active && run.currentStopIndex < run.stops.length - 1 && (
-            <View style={box}>
-              <View
-                style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
-              >
+            <Card style={{ gap: space.md }}>
+              <View style={styles.walkInHead}>
                 <Feather name="user-plus" size={22} color={colors.accent} />
-                {title("Record walk-ins")}
+                {sectionTitle("Record walk-ins")}
               </View>
-              <Text
-                style={{
-                  color: colors.mutedForeground,
-                  fontSize: 13,
-                  lineHeight: 21,
-                }}
-              >
+              <Text style={[styles.body, { color: colors.mutedForeground }]}>
                 Boarding at {run.stops[run.currentStopIndex]?.name}. Choose
                 their drop-off and places.
               </Text>
-              {run.stops.map(
-                (stop, index) =>
-                  index > run.currentStopIndex && (
-                    <Pressable
-                      key={stop.key}
-                      accessibilityRole="radio"
-                      accessibilityState={{
-                        checked: index === dropoff,
-                        disabled: pending,
-                      }}
-                      onPress={() => setDropoff(index)}
-                      disabled={pending}
-                      style={{
-                        minHeight: 48,
-                        padding: 13,
-                        borderRadius: 12,
-                        borderWidth: 1,
-                        borderColor:
-                          index === dropoff ? colors.accent : colors.border,
-                        flexDirection: "row",
-                        gap: 10,
-                        alignItems: "center",
-                      }}
-                    >
-                      <Feather
-                        name={index === dropoff ? "check-circle" : "circle"}
-                        size={18}
-                        color={
-                          index === dropoff
-                            ? colors.accent
-                            : colors.mutedForeground
-                        }
+              <ChoiceGroup label="Drop-off stop" direction="column">
+                {run.stops.map(
+                  (stop, index) =>
+                    index > run.currentStopIndex && (
+                      <ChoiceChip
+                        key={stop.key}
+                        variant="card"
+                        label={stop.name}
+                        selected={index === dropoff}
+                        onPress={() => setDropoff(index)}
+                        disabled={pending}
+                        style={styles.dropoffRow}
                       />
-                      <Text
-                        style={{
-                          color: colors.foreground,
-                          flex: 1,
-                          lineHeight: 21,
-                        }}
-                      >
-                        {stop.name}
-                      </Text>
-                    </Pressable>
-                  ),
-              )}
+                    ),
+                )}
+              </ChoiceGroup>
               {availability.isLoading ? (
-                <ActivityIndicator color={colors.accent} />
+                <StateView kind="loading" title="Checking free places…" style={styles.inlineState} />
               ) : availability.isError || !availability.data ? (
-                <Button
-                  title="Refresh availability"
-                  variant="outline"
-                  onPress={() => availability.refetch()}
+                <StateView
+                  kind={availability.isError ? "error" : "empty"}
+                  title={availability.isError ? "Couldn't load free places." : "Free places not loaded yet."}
+                  body="Check your signal and try again."
+                  action={{ title: "Try again", onPress: () => availability.refetch() }}
+                  style={styles.inlineState}
                 />
               ) : (
                 <FixedLoopPlacePicker
@@ -942,6 +745,8 @@ export default function FixedLoopOperatorPanel({
               )}
               <Button
                 title={`Record ${seats.length + standing.length} walk-in passenger${seats.length + standing.length === 1 ? "" : "s"}`}
+                size="lg"
+                wrap
                 onPress={recordWalkIn}
                 loading={walkIn.isPending}
                 disabled={
@@ -951,12 +756,12 @@ export default function FixedLoopOperatorPanel({
                   seats.length + standing.length === 0
                 }
               />
-            </View>
+            </Card>
           )}
           {!["completed", "cancelled"].includes(run.status) && (
             <Button
               title="Cancel this run"
-              variant="ghost"
+              variant="destructiveOutline"
               disabled={pending}
               onPress={() => act("cancel")}
             />
@@ -966,3 +771,54 @@ export default function FixedLoopOperatorPanel({
     </ScrollView>
   );
 }
+
+const styles = StyleSheet.create({
+  header: { flexDirection: "row", alignItems: "flex-start", gap: space.md },
+  headerText: { flex: 1, gap: space.xs },
+  brand: { ...typography.h2 },
+  greeting: { ...typography.h3, fontFamily: font.medium },
+  hero: { ...typography.h2, marginTop: -space.sm },
+  gpsRow: { flexDirection: "row", alignItems: "center", gap: space.md },
+  gpsIcon: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
+  gpsTitle: { ...typography.h3 },
+  gpsSub: { ...typography.caption },
+  cardState: { paddingVertical: space.xl },
+  runCard: { gap: space.md },
+  runTop: { flexDirection: "row", alignItems: "center", gap: 10 },
+  runOverline: { ...typography.overline, flex: 1 },
+  runTime: { ...typography.display, fontSize: 36, lineHeight: 42 },
+  runDirection: { ...typography.h2, fontSize: 22, lineHeight: 28 },
+  runVia: { ...typography.bodySm },
+  runMetrics: { borderTopWidth: 1, paddingTop: space.lg },
+  metric: { flexBasis: 120, borderWidth: 0 },
+  stopRow: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  stopLabel: { ...typography.overline },
+  stopName: { ...typography.h3 },
+  nextStop: { ...typography.bodyStrong, flex: 1 },
+  sectionTitle: { ...typography.h2, flexShrink: 1 },
+  noWrap: { flexWrap: "nowrap" },
+  runChip: { padding: space.lg, borderRadius: radius.lg, width: 186, gap: space.sm },
+  runChipTop: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  runChipTime: { ...typography.h3, fontFamily: font.bold, fontSize: 19 },
+  runChipRoute: { ...typography.bodySm, fontFamily: font.medium },
+  muted: { ...typography.bodySm },
+  manifestHead: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.sm,
+  },
+  cardTitle: { ...typography.bodyStrong, fontFamily: font.bold },
+  body: { ...typography.bodySm },
+  caption: { ...typography.caption },
+  places: { ...typography.body, fontSize: 15 },
+  ticketHead: { flexDirection: "row", gap: space.md, alignItems: "center" },
+  ticketAvatar: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
+  ticketMeta: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
+  ticketActions: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  ticketAction: { flexGrow: 1, flexBasis: 140 },
+  walkInHead: { flexDirection: "row", alignItems: "center", gap: 10 },
+  dropoffRow: { minHeight: minTarget, paddingVertical: space.md },
+  inlineState: { paddingVertical: space.lg, paddingHorizontal: 0 },
+});
