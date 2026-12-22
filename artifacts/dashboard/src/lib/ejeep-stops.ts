@@ -22,6 +22,8 @@ export type StopDirection = "outboundStops" | "returnStops"
 export const STOP_DIRECTIONS: readonly StopDirection[] = ["outboundStops", "returnStops"]
 
 export const DIRECTION_WORD: Record<StopDirection, string> = { outboundStops: "Outbound", returnStops: "Return" }
+/** The route each list rides, as the apps show it (fixedLoopDirection). */
+export const DIRECTION_ROUTE: Record<StopDirection, string> = { outboundStops: "Pudtol → ASC", returnStops: "ASC → Pudtol" }
 
 export interface DraftStop {
   /** Local id for React keys and focus; never sent. */
@@ -212,6 +214,54 @@ export function addExistingPlace(
   return { draft: insertAt(draft, direction, stop, position), stop }
 }
 
+/** Saved stops of this direction that the draft no longer has, in saved order. */
+export function removedStops(
+  original: Pick<AdminFixedLoopService, "outboundStops" | "returnStops">,
+  draft: StopsDraft,
+  direction: StopDirection,
+): FixedLoopStop[] {
+  const here = new Set(draft[direction].flatMap((s) => (s.key === null ? [] : [s.key])))
+  return original[direction].filter((s) => !here.has(s.key))
+}
+
+/**
+ * Puts a removed saved stop back with its key (and so its identity on the
+ * server), after the nearest saved stop before it that is still in the list.
+ * Name and pin come from the other direction when the place is still there
+ * (they must match), otherwise from the saved stop.
+ */
+export function restoreStop(
+  original: Pick<AdminFixedLoopService, "outboundStops" | "returnStops">,
+  draft: StopsDraft,
+  direction: StopDirection,
+  key: string,
+): { draft: StopsDraft; stop: DraftStop; position: number } | null {
+  const saved = original[direction]
+  const savedIndex = saved.findIndex((s) => s.key === key)
+  if (savedIndex < 0 || draft[direction].some((s) => s.key === key)) return null
+  const other = direction === "outboundStops" ? draft.returnStops : draft.outboundStops
+  const twin = other.find((s) => s.placeId === placeIdForKey(key))
+  const source = saved[savedIndex]!
+  const pin = twin ? pinOf(twin) : pinOf(source)
+  const stop: DraftStop = {
+    id: nextLocalId("s"),
+    placeId: placeIdForKey(key),
+    key,
+    name: twin ? twin.name : source.name,
+    lat: pin?.lat ?? null,
+    lon: pin?.lon ?? null,
+  }
+  let position = 0
+  for (let i = savedIndex - 1; i >= 0; i--) {
+    const at = draft[direction].findIndex((s) => s.key === saved[i]!.key)
+    if (at >= 0) {
+      position = at + 1
+      break
+    }
+  }
+  return { draft: insertAt(draft, direction, stop, position), stop, position }
+}
+
 /** Place ids that appear in both directions. */
 export function sharedPlaceIds(draft: StopsDraft): Set<string> {
   const outbound = new Set(draft.outboundStops.map((s) => s.placeId))
@@ -323,8 +373,8 @@ export function validateDraft(draft: StopsDraft, limits: StopLimits, bounds: Pin
 export interface DirectionChanges {
   added: string[]
   removed: string[]
-  /** Stops kept in this direction whose order changed (the fewest that explain it). */
-  moved: string[]
+  /** Stops kept in this direction whose order changed (the fewest that explain it), with their new stop number. */
+  moved: Array<{ name: string; position: number }>
 }
 
 export interface StopsChangeSummary {
@@ -373,7 +423,9 @@ export function summariseChanges(
     const kept = after.filter((s) => s.key !== null && beforeIndex.has(s.key))
     const order = kept.map((s) => beforeIndex.get(s.key!)!)
     const inPlace = longestIncreasing(order)
-    const moved = kept.filter((_, i) => !inPlace.has(i)).map((s) => normaliseName(s.name))
+    const moved = kept
+      .filter((_, i) => !inPlace.has(i))
+      .map((s) => ({ name: normaliseName(s.name), position: after.indexOf(s) + 1 }))
     directions[direction] = { added, removed, moved }
   }
 
@@ -412,15 +464,15 @@ export function summariseChanges(
 
 const list = (names: string[]) => names.join(", ")
 
-/** The summary as short lines, e.g. "Outbound: added Luna Town Hall". */
+/** The summary as short lines, e.g. "Pudtol → ASC: added Luna Town Hall". */
 export function changeLines(summary: StopsChangeSummary): string[] {
   const lines: string[] = []
   for (const direction of STOP_DIRECTIONS) {
-    const word = DIRECTION_WORD[direction]
+    const route = DIRECTION_ROUTE[direction]
     const changes = summary.directions[direction]
-    if (changes.added.length) lines.push(`${word}: added ${list(changes.added)}`)
-    if (changes.removed.length) lines.push(`${word}: removed ${list(changes.removed)}`)
-    if (changes.moved.length) lines.push(`${word}: moved ${list(changes.moved)}`)
+    if (changes.added.length) lines.push(`${route}: added ${list(changes.added)}`)
+    if (changes.removed.length) lines.push(`${route}: removed ${list(changes.removed)}`)
+    for (const m of changes.moved) lines.push(`${route}: moved ${m.name} to stop ${m.position}`)
   }
   for (const r of summary.renamed) lines.push(`Renamed "${r.from}" to "${r.to}"`)
   if (summary.pinsAdded.length) lines.push(`Map pin added: ${list(summary.pinsAdded)}`)
@@ -429,20 +481,94 @@ export function changeLines(summary: StopsChangeSummary): string[] {
   return lines
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-
-/** The effect of saving on existing departures, from the GET counts. */
-export function departureEffectText(counts: { willUpdate: number; willKeep: number; withReservations: number }): string {
-  const switching = `Departures without bookings switch to the new stops (${plural(counts.willUpdate, "departure")} now).`
-  if (counts.willKeep === 0) return `${switching} No departure keeps the old stops.`
-  const others = Math.max(0, counts.willKeep - counts.withReservations)
-  const reasons: string[] = []
-  if (counts.withReservations > 0) reasons.push(`${counts.withReservations} with bookings`)
-  if (others > 0) reasons.push(`${others} under way or due to leave now`)
-  return `${switching} ${plural(counts.willKeep, "departure")} ${counts.willKeep === 1 ? "keeps" : "keep"} the old stops (${reasons.join("; ")}), so tickets and trip history stay valid.`
+/** Directions whose stored list would change (a shared place's rename changes both). */
+export function changedDirections(
+  original: Pick<AdminFixedLoopService, "outboundStops" | "returnStops">,
+  draft: StopsDraft,
+): StopDirection[] {
+  return STOP_DIRECTIONS.filter((d) => canonical(original[d]) !== canonical(draft[d]))
 }
 
-/** The toast after a save. */
+/** Each changed direction's stop names before and after, in riding order. */
+export function orderChanges(
+  original: Pick<AdminFixedLoopService, "outboundStops" | "returnStops">,
+  draft: StopsDraft,
+): Array<{ direction: StopDirection; before: string[]; after: string[] }> {
+  return changedDirections(original, draft).map((direction) => ({
+    direction,
+    before: original[direction].map((s) => s.name),
+    after: draft[direction].map((s) => normaliseName(s.name)),
+  }))
+}
+
+export interface DepartureCounts {
+  willUpdate: number
+  willKeep: number
+  withReservations: number
+}
+
+/** The departures of the given directions only (an edit leaves the other direction's departures alone). */
+export function countsFor(byDirection: Record<StopDirection, DepartureCounts>, directions: StopDirection[]): DepartureCounts {
+  return directions.reduce(
+    (sum, d) => ({
+      willUpdate: sum.willUpdate + byDirection[d].willUpdate,
+      willKeep: sum.willKeep + byDirection[d].willKeep,
+      withReservations: sum.withReservations + byDirection[d].withReservations,
+    }),
+    { willUpdate: 0, willKeep: 0, withReservations: 0 },
+  )
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
+/** "3 booked, 2 under way or leaving now" for the departures that keep their stops. */
+export function keptBreakdown(counts: DepartureCounts): string {
+  const others = Math.max(0, counts.willKeep - counts.withReservations)
+  const parts: string[] = []
+  if (counts.withReservations > 0) parts.push(`${counts.withReservations} booked`)
+  if (others > 0) parts.push(`${others} under way or leaving now`)
+  return parts.join(", ")
+}
+
+/**
+ * What saving does to departures, passengers and drivers, as sentences for
+ * the confirmation dialog. Counts come from the GET (per direction) and cover
+ * only the directions the draft changes.
+ */
+export function departureEffectLines(
+  byDirection: Record<StopDirection, DepartureCounts>,
+  directions: StopDirection[],
+  summary: StopsChangeSummary,
+): string[] {
+  const counts = countsFor(byDirection, directions)
+  const lines: string[] = []
+  lines.push(
+    counts.willUpdate > 0
+      ? `${plural(counts.willUpdate, "upcoming departure")} with no bookings ${counts.willUpdate === 1 ? "switches" : "switch"} to the new stops.`
+      : "No existing departure switches to the new stops.",
+  )
+  if (counts.willKeep > 0) {
+    lines.push(
+      `${plural(counts.willKeep, "departure")} ${counts.willKeep === 1 ? "keeps" : "keep"} the old stops (${keptBreakdown(counts)}), so tickets and trip history stay valid.`,
+    )
+    for (const d of directions) {
+      const kept = byDirection[d].willKeep
+      const removed = summary.directions[d].removed
+      if (kept > 0 && removed.length > 0) {
+        lines.push(
+          `${DIRECTION_ROUTE[d]}: ${plural(kept, "booked or under-way departure")} still ${kept === 1 ? "stops" : "stop"} at ${list(removed)}. Tell the drivers.`,
+        )
+      }
+    }
+    lines.push("New bookings use the new stops right away, except on the departures that keep the old stops.")
+  } else {
+    lines.push("No departure keeps the old stops. New bookings use the new stops right away.")
+  }
+  lines.push("Days not created yet use the new stops automatically.")
+  return lines
+}
+
+/** The result of a save, for the toast and the lasting note in the card. */
 export function savedText(result: { changed: boolean; departuresUpdated: number; departuresKept: number }): string {
   if (!result.changed) return "Nothing changed: the stops already matched."
   const kept =

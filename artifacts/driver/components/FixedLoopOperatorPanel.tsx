@@ -274,6 +274,8 @@ export default function FixedLoopOperatorPanel({
         id: run.id,
         data: {
           dropoffIndex: dropoff,
+          // The stop the operator chose; refused if the run's stops changed.
+          dropoffKey: run.stops[dropoff]?.key,
           seats,
           standing,
           requestId: request.current!.key,

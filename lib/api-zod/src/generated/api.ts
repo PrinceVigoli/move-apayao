@@ -5037,6 +5037,10 @@ export const GetFixedLoopAvailabilityResponse = zod.object({
 export const createFixedLoopReservationBodyPickupIndexMin = 0;
 
 
+export const createFixedLoopReservationBodyPickupKeyMax = 64;
+
+export const createFixedLoopReservationBodyDropoffKeyMax = 64;
+
 export const createFixedLoopReservationBodySeatsItemMax = 19;
 
 export const createFixedLoopReservationBodySeatsMax = 19;
@@ -5054,6 +5058,8 @@ export const CreateFixedLoopReservationBody = zod.object({
   "runId": zod.number().min(1),
   "pickupIndex": zod.number().min(createFixedLoopReservationBodyPickupIndexMin),
   "dropoffIndex": zod.number().min(1),
+  "pickupKey": zod.string().min(1).max(createFixedLoopReservationBodyPickupKeyMax).optional().describe('Key of the stop at pickupIndex as the app showed it. If the departure\'s stops have changed since, the booking is refused with 409 (code STOPS_CHANGED). Optional for older app builds.\n'),
+  "dropoffKey": zod.string().min(1).max(createFixedLoopReservationBodyDropoffKeyMax).optional().describe('Key of the stop at dropoffIndex as the app showed it (see pickupKey).'),
   "seats": zod.array(zod.number().min(1).max(createFixedLoopReservationBodySeatsItemMax)).max(createFixedLoopReservationBodySeatsMax).optional(),
   "standing": zod.array(zod.number().min(1).max(createFixedLoopReservationBodyStandingItemMax)).max(createFixedLoopReservationBodyStandingMax).optional(),
   "requestId": zod.string().min(createFixedLoopReservationBodyRequestIdMin).max(createFixedLoopReservationBodyRequestIdMax)
@@ -5373,7 +5379,19 @@ export const GetAdminFixedLoopServiceResponse = zod.object({
   "upcomingDepartures": zod.object({
   "willUpdate": zod.number().describe('Scheduled, departing in the future, no reservations; these switch to the new stops.'),
   "willKeep": zod.number().describe('Departures that keep their old stops (any reservation, boarding or on route, or today\'s not yet started).'),
-  "withReservations": zod.number().describe('Future scheduled departures that have at least one reservation (part of willKeep).')
+  "withReservations": zod.number().describe('Future scheduled departures that have at least one reservation (part of willKeep).'),
+  "byDirection": zod.object({
+  "outboundStops": zod.object({
+  "willUpdate": zod.number(),
+  "willKeep": zod.number(),
+  "withReservations": zod.number()
+}),
+  "returnStops": zod.object({
+  "willUpdate": zod.number(),
+  "willKeep": zod.number(),
+  "withReservations": zod.number()
+})
+}).describe('The same counts for outbound (to ASC) and return (to Pudtol) departures.')
 }).describe('What saving new stops would do to departures that exist now.'),
   "limits": zod.object({
   "minStops": zod.number(),
@@ -5554,6 +5572,8 @@ export const RecordFixedLoopWalkInParams = zod.object({
 })
 
 
+export const recordFixedLoopWalkInBodyDropoffKeyMax = 64;
+
 export const recordFixedLoopWalkInBodySeatsItemMax = 19;
 
 export const recordFixedLoopWalkInBodySeatsMax = 19;
@@ -5569,6 +5589,7 @@ export const recordFixedLoopWalkInBodyRequestIdMax = 100;
 
 export const RecordFixedLoopWalkInBody = zod.object({
   "dropoffIndex": zod.number().min(1),
+  "dropoffKey": zod.string().min(1).max(recordFixedLoopWalkInBodyDropoffKeyMax).optional().describe('Key of the stop at dropoffIndex as the app showed it; refused with 409 (code STOPS_CHANGED) if it no longer matches.'),
   "seats": zod.array(zod.number().min(1).max(recordFixedLoopWalkInBodySeatsItemMax)).max(recordFixedLoopWalkInBodySeatsMax).optional(),
   "standing": zod.array(zod.number().min(1).max(recordFixedLoopWalkInBodyStandingItemMax)).max(recordFixedLoopWalkInBodyStandingMax).optional(),
   "requestId": zod.string().min(recordFixedLoopWalkInBodyRequestIdMin).max(recordFixedLoopWalkInBodyRequestIdMax)

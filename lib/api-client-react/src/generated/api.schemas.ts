@@ -2513,6 +2513,20 @@ export interface AdminFixedLoopService {
   version: string;
 }
 
+export interface FixedLoopDepartureCounts {
+  willUpdate: number;
+  willKeep: number;
+  withReservations: number;
+}
+
+/**
+ * The same counts for outbound (to ASC) and return (to Pudtol) departures.
+ */
+export type AdminFixedLoopServiceResponseUpcomingDeparturesByDirection = {
+  outboundStops: FixedLoopDepartureCounts;
+  returnStops: FixedLoopDepartureCounts;
+};
+
 /**
  * What saving new stops would do to departures that exist now.
  */
@@ -2523,6 +2537,8 @@ export type AdminFixedLoopServiceResponseUpcomingDepartures = {
   willKeep: number;
   /** Future scheduled departures that have at least one reservation (part of willKeep). */
   withReservations: number;
+  /** The same counts for outbound (to ASC) and return (to Pudtol) departures. */
+  byDirection: AdminFixedLoopServiceResponseUpcomingDeparturesByDirection;
 };
 
 export type AdminFixedLoopServiceResponseLimits = {
@@ -2782,6 +2798,18 @@ export interface CreateFixedLoopReservationBody {
   /** @minimum 1 */
   dropoffIndex: number;
   /**
+     * Key of the stop at pickupIndex as the app showed it. If the departure's stops have changed since, the booking is refused with 409 (code STOPS_CHANGED). Optional for older app builds.
+     * @minLength 1
+     * @maxLength 64
+     */
+  pickupKey?: string;
+  /**
+     * Key of the stop at dropoffIndex as the app showed it (see pickupKey).
+     * @minLength 1
+     * @maxLength 64
+     */
+  dropoffKey?: string;
+  /**
      * @maxItems 19
      * @items.minimum 1
      * @items.maximum 19
@@ -2803,6 +2831,12 @@ export interface CreateFixedLoopReservationBody {
 export interface RecordFixedLoopWalkInBody {
   /** @minimum 1 */
   dropoffIndex: number;
+  /**
+     * Key of the stop at dropoffIndex as the app showed it; refused with 409 (code STOPS_CHANGED) if it no longer matches.
+     * @minLength 1
+     * @maxLength 64
+     */
+  dropoffKey?: string;
   /**
      * @maxItems 19
      * @items.minimum 1

@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
-  fixedLoopDirection,
   getGetAdminFixedLoopServiceQueryKey,
   getListAdminFixedLoopRunsQueryKey,
   useGetAdminFixedLoopService,
   useUpdateAdminFixedLoopStops,
 } from "@workspace/api-client-react"
-import type { AdminFixedLoopService, AdminFixedLoopServiceResponse } from "@workspace/api-client-react"
+import type { AdminFixedLoopService, AdminFixedLoopServiceResponse, FixedLoopStop } from "@workspace/api-client-react"
 import {
   AlertTriangle,
   ArrowDown,
   ArrowLeftRight,
   ArrowUp,
   Bus,
+  CheckCircle2,
+  Info,
   Loader2,
   MapPin,
   MapPinOff,
@@ -22,25 +23,33 @@ import {
   RotateCcw,
   Save,
   Trash2,
+  Undo2,
 } from "lucide-react"
 import {
   DEFAULT_LIMITS,
+  DIRECTION_ROUTE,
   DIRECTION_WORD,
   STOP_DIRECTIONS,
   addExistingPlace,
   addNewPlace,
   changeLines,
-  departureEffectText,
+  changedDirections,
+  countsFor,
+  departureEffectLines,
   draftFromService,
   hasPin,
   isDraftChanged,
+  keptBreakdown,
   moveStop,
   nameProblem,
   normaliseName,
+  orderChanges,
   parsePinInput,
   pinProblem,
   removeStop,
+  removedStops,
   renamePlace,
+  restoreStop,
   reusablePlaces,
   savedText,
   setPlacePin,
@@ -48,6 +57,7 @@ import {
   summariseChanges,
   toRequestBody,
   validateDraft,
+  type DepartureCounts as Counts,
   type DraftIssues,
   type DraftStop,
   type Pin,
@@ -56,6 +66,7 @@ import {
   type StopLimits,
   type StopsDraft,
 } from "@/lib/ejeep-stops"
+import { googleMapsBrowserKey } from "@/lib/google-maps"
 import { useToast } from "@/hooks/use-toast"
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes"
 import { SectionCard } from "@/components/section-card"
@@ -91,17 +102,15 @@ const DEFAULT_BOUNDS: PinBounds = { minLat: 17.5, maxLat: 18.7, minLon: 120.6, m
 
 const LEAVE_MESSAGE = "You have unsaved changes to the e-jeep stops. Leave this page and lose them?"
 
-const DIRECTION_CODE: Record<StopDirection, string> = { outboundStops: "to_asc", returnStops: "to_pudtol" }
 const DIRECTION_NOTE: Record<StopDirection, string> = { outboundStops: "outbound", returnStops: "return" }
 
-/** "Pudtol → ASC (outbound)" from the shared direction label. */
-function directionHeading(direction: StopDirection): string {
-  const route = fixedLoopDirection(DIRECTION_CODE[direction]).split(" · ")[0]
-  return `${route} (${DIRECTION_NOTE[direction]})`
-}
+/** "Pudtol → ASC (outbound)": the same route label as the apps and the change summary. */
+const directionHeading = (direction: StopDirection) => `${DIRECTION_ROUTE[direction]} (${DIRECTION_NOTE[direction]})`
 
 const formatPin = (stop: { lat: number | null; lon: number | null }) =>
   stop.lat === null || stop.lon === null ? "" : `${stop.lat.toFixed(5)}, ${stop.lon.toFixed(5)}`
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 interface ApiErrorLike {
   status?: number
@@ -118,15 +127,23 @@ function serverMessage(error: unknown): string | null {
   return typeof data?.error === "string" && data.error.trim() ? data.error : null
 }
 
-type FocusTarget = { stopId: string; part: "up" | "down" | "name" | "pin" | "clear" | "remove" } | { add: StopDirection }
+type FocusTarget =
+  | { stopId: string; part: "up" | "down" | "name" | "pin" | "clear" | "remove" }
+  | { add: StopDirection }
+  | { id: string }
 
 type PinTarget = { direction: StopDirection; stopId: string }
 
+/** A lasting note at the top of the editor; it also takes focus after a save or a discard. */
+type Notice = { kind: "saved" | "discarded" | "remote"; title: string; text: string }
+
+const restoreFocusId = (direction: StopDirection, key: string) => `restore:${direction}:${key}`
+
 /**
- * The e-jeep (fixed loop) stops editor on the Loop routes page: both
- * directions' stops, edited as a draft and saved together. Rules and the
- * change summary live in lib/ejeep-stops.ts; the server checks everything
- * again and decides which departures switch.
+ * The e-jeep stops editor on the Loop routes page: both directions' stops,
+ * edited as a draft and saved together. Rules and the change summary live in
+ * lib/ejeep-stops.ts; the server checks everything again and decides which
+ * departures switch.
  */
 export function EjeepStopsEditor() {
   const { toast } = useToast()
@@ -156,9 +173,12 @@ export function EjeepStopsEditor() {
   const [pinTarget, setPinTarget] = useState<PinTarget | null>(null)
   const [addTarget, setAddTarget] = useState<StopDirection | null>(null)
   const [announcement, setAnnouncement] = useState("")
+  const [notice, setNotice] = useState<Notice | null>(null)
   /** Where focus goes when the save dialog closes after a save attempt (Save itself may be disabled then). */
-  const afterSaveFocus = useRef<"content" | "reload" | "error" | null>(null)
-  const contentRef = useRef<HTMLDivElement>(null)
+  const afterSaveFocus = useRef<"notice" | "reload" | "error" | null>(null)
+  /** The discard went through: focus the notice, as the Discard button is disabled now. */
+  const afterResetFocus = useRef(false)
+  const noticeRef = useRef<HTMLDivElement>(null)
   const reloadRef = useRef<HTMLButtonElement>(null)
   const serverErrorRef = useRef<HTMLDivElement>(null)
 
@@ -182,8 +202,8 @@ export function EjeepStopsEditor() {
     setServerError(null)
   }, [])
 
-  // Follow the server while there are no edits; with edits, never overwrite
-  // them: flag that the stored stops moved on instead.
+  // Follow the server while there are no edits (and say so); with edits,
+  // never overwrite them: flag that the stored stops moved on instead.
   const latest = query.data?.service
   useEffect(() => {
     if (!latest) return
@@ -192,13 +212,22 @@ export function EjeepStopsEditor() {
       setRemoteChanged(false)
       return
     }
-    if (!dirty) loadService(latest)
-    else setRemoteChanged(true)
+    if (dirty) {
+      setRemoteChanged(true)
+      return
+    }
+    loadService(latest)
+    setNotice({
+      kind: "remote",
+      title: "The stops were updated by another admin",
+      text: "The latest saved stops are shown below.",
+    })
+    setAnnouncement("The e-jeep stops were updated by another admin. The latest stops are shown.")
   }, [latest, base, dirty, loadService])
 
   // ------------------------------------------------------------- focus
   const focusables = useRef(new Map<string, HTMLElement>())
-  /** Focus after a list edit (moved, removed, pin cleared). */
+  /** Focus after a list edit (moved, removed, restored, pin cleared). */
   const pendingFocus = useRef<FocusTarget | null>(null)
   /** Focus when the pin or add dialog closes (Radix would return it to the opener). */
   const dialogFocus = useRef<FocusTarget | null>(null)
@@ -211,15 +240,17 @@ export function EjeepStopsEditor() {
   )
   const focusTarget = useCallback((target: FocusTarget) => {
     const ids =
-      "add" in target
-        ? [`add:${target.add}`]
-        : target.part === "up"
-          ? [`${target.stopId}:up`, `${target.stopId}:down`, `${target.stopId}:name`]
-          : target.part === "down"
-            ? [`${target.stopId}:down`, `${target.stopId}:up`, `${target.stopId}:name`]
-            : target.part === "clear"
-              ? [`${target.stopId}:pin`]
-              : [`${target.stopId}:${target.part}`, `${target.stopId}:name`]
+      "id" in target
+        ? [target.id]
+        : "add" in target
+          ? [`add:${target.add}`]
+          : target.part === "up"
+            ? [`${target.stopId}:up`, `${target.stopId}:down`, `${target.stopId}:name`]
+            : target.part === "down"
+              ? [`${target.stopId}:down`, `${target.stopId}:up`, `${target.stopId}:name`]
+              : target.part === "clear"
+                ? [`${target.stopId}:pin`]
+                : [`${target.stopId}:${target.part}`, `${target.stopId}:name`]
     for (const id of ids) {
       const element = focusables.current.get(id)
       if (element && !(element as HTMLButtonElement).disabled) {
@@ -247,6 +278,8 @@ export function EjeepStopsEditor() {
   const edit = (next: StopsDraft, message?: string, focus?: FocusTarget) => {
     setDraft(next)
     setServerError(null)
+    // "Discarded" and "updated by another admin" are about the list as it was; a save result stays.
+    setNotice((current) => (current?.kind === "saved" ? current : null))
     if (message) setAnnouncement(message)
     if (focus) pendingFocus.current = focus
   }
@@ -269,7 +302,7 @@ export function EjeepStopsEditor() {
             <EmptyState
               icon={Bus}
               title="The e-jeep service is not set up yet"
-              description="There is no e-jeep fixed-loop service to edit. Once the technical team creates it, its stops can be edited here."
+              description="There is no e-jeep service to edit. Once the technical team sets it up, its stops can be edited here."
             />
           </div>
         ) : status === 403 ? (
@@ -280,7 +313,7 @@ export function EjeepStopsEditor() {
         ) : (
           <ErrorState
             title="The e-jeep stops could not be loaded"
-            message="Nothing can be edited until they load. The runs and routes on this page still work."
+            message="Nothing can be edited until they load. The departures and routes on this page still work."
             onRetry={() => query.refetch()}
             retrying={query.isFetching}
             details={serverMessage(query.error) ?? (query.error as ApiErrorLike | null)?.message}
@@ -290,7 +323,7 @@ export function EjeepStopsEditor() {
     )
   }
 
-  const counts = query.data.upcomingDepartures
+  const byDirection = query.data.upcomingDepartures.byDirection
   const canSave = dirty && issues.messages.length === 0 && !stale && !save.isPending
 
   const pinStop = pinTarget ? draft[pinTarget.direction].find((s) => s.id === pinTarget.stopId) ?? null : null
@@ -301,6 +334,7 @@ export function EjeepStopsEditor() {
       const result = await query.refetch()
       if (result.data?.service) {
         loadService(result.data.service)
+        setNotice(null)
         setAnnouncement("Loaded the latest e-jeep stops.")
       } else {
         toast({ title: "Could not reload the stops", description: "Try again in a moment.", variant: "destructive" })
@@ -328,10 +362,13 @@ export function EjeepStopsEditor() {
             old ? { ...old, service: result.service } : old,
           )
           loadService(result.service)
-          afterSaveFocus.current = "content"
+          const text = savedText(result)
+          const time = new Date().toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" })
+          setNotice({ kind: "saved", title: result.changed ? `Stops saved at ${time}` : "No changes saved", text })
+          afterSaveFocus.current = "notice"
           setConfirmOpen(false)
-          toast({ title: result.changed ? "E-jeep stops saved" : "No changes saved", description: savedText(result) })
-          setAnnouncement(result.changed ? "E-jeep stops saved." : "Nothing changed.")
+          toast({ title: result.changed ? "E-jeep stops saved" : "No changes saved", description: text })
+          setAnnouncement(result.changed ? `E-jeep stops saved. ${text}` : text)
           void queryClient.invalidateQueries({ queryKey: getGetAdminFixedLoopServiceQueryKey() })
           void queryClient.invalidateQueries({ queryKey: [getListAdminFixedLoopRunsQueryKey()[0]] })
         },
@@ -357,30 +394,47 @@ export function EjeepStopsEditor() {
 
   const summary = summariseChanges(base, draft)
   const lines = changeLines(summary)
+  const changed = changedDirections(base, draft)
+  const orders = orderChanges(base, draft)
+  const effectLines = departureEffectLines(byDirection, changed, summary)
+
+  const statusText = stale
+    ? "Saving is off until you reload the latest stops."
+    : issues.messages.length > 0
+      ? `Fix ${plural(issues.messages.length, "problem")} listed above before saving.`
+      : dirty
+        ? `${plural(summary.count || 1, "unsaved change")}. You will see what changes before anything is saved.`
+        : "No changes yet. Edit a stop to begin."
 
   return (
-    <EditorCard
-      enabled={base.enabled}
-      dirty={dirty}
-      actions={
-        <>
-          <Button type="button" variant="outline" size="sm" className="gap-2" disabled={!dirty || save.isPending} onClick={() => setResetOpen(true)}>
-            <RotateCcw className="h-4 w-4" aria-hidden="true" />
-            Reset
-          </Button>
-          <Button type="button" size="sm" className="gap-2" disabled={!canSave} onClick={openConfirm} aria-describedby="ejeep-save-hint">
-            <Save className="h-4 w-4" aria-hidden="true" />
-            Save changes
-          </Button>
-        </>
-      }
-    >
+    <EditorCard enabled={base.enabled} dirty={dirty}>
       <p className="sr-only" aria-live="polite" role="status">
         {announcement}
       </p>
 
-      <div ref={contentRef} tabIndex={-1} aria-label="E-jeep stops editor" className="space-y-4 outline-none">
-        <DepartureCounts counts={counts} />
+      <div className="space-y-4">
+        {notice && (
+          <div
+            ref={noticeRef}
+            tabIndex={-1}
+            className={cn(
+              "flex gap-3 rounded-lg border p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              notice.kind === "saved" ? "border-success/40 bg-success/10" : "bg-surface-sunken",
+            )}
+          >
+            {notice.kind === "saved" ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+            ) : (
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            )}
+            <div className="min-w-0">
+              <p className="font-semibold text-foreground">{notice.title}</p>
+              <p className="text-foreground/80">{notice.text}</p>
+            </div>
+          </div>
+        )}
+
+        <DepartureCounts byDirection={byDirection} directions={changed} />
 
         {stale && (
           <div role="alert" className="flex flex-col gap-3 rounded-lg border border-warning/40 bg-warning/10 p-4 text-sm sm:flex-row sm:items-start">
@@ -388,9 +442,19 @@ export function EjeepStopsEditor() {
             <div className="min-w-0 flex-1 space-y-1">
               <p className="font-semibold text-foreground">Another admin changed the e-jeep stops after you opened them</p>
               <p className="text-foreground/80">
-                Your edits are still shown below, but they cannot be saved over the newer stops. Reload to see the
-                current stops; this discards your edits, so note anything you want to redo first.
+                Your edits are still shown below, but they cannot be saved over the newer stops. Reloading shows the
+                current stops and discards your edits.
               </p>
+              {lines.length > 0 && (
+                <div className="pt-1">
+                  <p className="font-medium text-foreground">Your changes, to redo after reloading:</p>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-5 text-foreground/80">
+                    {lines.map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
             <Button ref={reloadRef} type="button" size="sm" variant="outline" className="shrink-0 gap-2 self-start bg-card" onClick={() => void reloadLatest()} disabled={reloading}>
               {reloading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="h-4 w-4" aria-hidden="true" />}
@@ -418,6 +482,7 @@ export function EjeepStopsEditor() {
               key={direction}
               direction={direction}
               stops={draft[direction]}
+              removed={removedStops(base, draft, direction)}
               base={base}
               issues={issues}
               limits={limits}
@@ -437,11 +502,30 @@ export function EjeepStopsEditor() {
               onRemove={(index) => {
                 const list = draft[direction]
                 const stop = list[index]!
+                const name = normaliseName(stop.name) || "Stop"
+                const saved = stop.key !== null && base[direction].some((s) => s.key === stop.key)
                 const neighbour = list[index + 1] ?? list[index - 1]
+                // A saved stop goes to the "Removed" list with a Restore button,
+                // which takes focus so a slip is undone with one key press.
                 edit(
                   removeStop(draft, direction, index),
-                  `${normaliseName(stop.name) || "Stop"} removed from the ${DIRECTION_NOTE[direction]} stops.`,
-                  neighbour ? { stopId: neighbour.id, part: "remove" } : { add: direction },
+                  saved
+                    ? `${name} removed from the ${DIRECTION_NOTE[direction]} stops. Press Restore to put it back.`
+                    : `${name} removed from the ${DIRECTION_NOTE[direction]} stops.`,
+                  saved
+                    ? { id: restoreFocusId(direction, stop.key!) }
+                    : neighbour
+                      ? { stopId: neighbour.id, part: "remove" }
+                      : { add: direction },
+                )
+              }}
+              onRestore={(key) => {
+                const result = restoreStop(base, draft, direction, key)
+                if (!result) return
+                edit(
+                  result.draft,
+                  `${normaliseName(result.stop.name)} restored as ${DIRECTION_NOTE[direction]} stop ${result.position + 1}.`,
+                  { stopId: result.stop.id, part: "name" },
                 )
               }}
               onClearPin={(stop) =>
@@ -463,7 +547,36 @@ export function EjeepStopsEditor() {
           ))}
         </div>
 
-        <SaveHint id="ejeep-save-hint" dirty={dirty} issues={issues} stale={stale} />
+        {issues.messages.length > 0 && <IssueList id="ejeep-save-hint" issues={issues} />}
+
+        {/* The save bar follows the operator down the page while there are edits. */}
+        <div
+          className={cn(
+            "flex flex-col gap-3 rounded-lg border bg-card p-3 sm:flex-row sm:items-center sm:justify-between",
+            dirty && "sticky bottom-3 z-10 border-primary/30 shadow-lg",
+          )}
+        >
+          <p id="ejeep-save-status" className={cn("text-sm", dirty ? "font-medium text-foreground" : "text-muted-foreground")}>
+            {statusText}
+          </p>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <Button type="button" variant="outline" size="sm" className="gap-2" disabled={!dirty || save.isPending} onClick={() => setResetOpen(true)}>
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              Discard changes
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="gap-2"
+              disabled={!canSave}
+              onClick={openConfirm}
+              aria-describedby={issues.messages.length > 0 ? "ejeep-save-status ejeep-save-hint" : "ejeep-save-status"}
+            >
+              <Save className="h-4 w-4" aria-hidden="true" />
+              Save changes
+            </Button>
+          </div>
+        </div>
       </div>
 
       <PinDialog
@@ -474,9 +587,8 @@ export function EjeepStopsEditor() {
         onCloseAutoFocus={onDialogCloseAutoFocus}
         onSave={(pin) => {
           if (!pinStop) return
-          setDraft(setPlacePin(draft, pinStop.placeId, pin))
-          setServerError(null)
-          setAnnouncement(
+          edit(
+            setPlacePin(draft, pinStop.placeId, pin),
             `Map pin set for ${normaliseName(pinStop.name)}${shared.has(pinStop.placeId) ? " in both directions" : ""}.`,
           )
           setPinTarget(null)
@@ -486,24 +598,39 @@ export function EjeepStopsEditor() {
       <AddStopDialog
         direction={addTarget}
         draft={draft}
+        removed={addTarget ? removedStops(base, draft, addTarget) : []}
         limits={limits}
         bounds={bounds}
         onClose={() => setAddTarget(null)}
         onCloseAutoFocus={onDialogCloseAutoFocus}
         onAdd={(result, direction) => {
-          setDraft(result.draft)
-          setServerError(null)
           const position = result.draft[direction].findIndex((s) => s.id === result.stop.id) + 1
-          setAnnouncement(`${result.stop.name} added as ${DIRECTION_NOTE[direction]} stop ${position}.`)
+          edit(result.draft, `${result.stop.name} added as ${DIRECTION_NOTE[direction]} stop ${position}.`)
+          dialogFocus.current = { stopId: result.stop.id, part: "name" }
+          setAddTarget(null)
+        }}
+        onRestore={(key, direction) => {
+          const result = restoreStop(base, draft, direction, key)
+          if (!result) return
+          edit(result.draft, `${normaliseName(result.stop.name)} restored as ${DIRECTION_NOTE[direction]} stop ${result.position + 1}.`)
           dialogFocus.current = { stopId: result.stop.id, part: "name" }
           setAddTarget(null)
         }}
       />
 
       <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
-        <AlertDialogContent>
+        <AlertDialogContent
+          onCloseAutoFocus={(event) => {
+            if (!afterResetFocus.current) return
+            afterResetFocus.current = false
+            if (noticeRef.current) {
+              event.preventDefault()
+              noticeRef.current.focus()
+            }
+          }}
+        >
           <AlertDialogHeader>
-            <AlertDialogTitle>Discard your changes?</AlertDialogTitle>
+            <AlertDialogTitle>Discard changes?</AlertDialogTitle>
             <AlertDialogDescription>
               Your edits to the e-jeep stops are lost and the saved stops are shown again.
             </AlertDialogDescription>
@@ -515,8 +642,10 @@ export function EjeepStopsEditor() {
               variant="destructive"
               onClick={() => {
                 loadService(query.data?.service ?? base)
+                setNotice({ kind: "discarded", title: "Changes discarded", text: "The saved stops are shown again." })
+                setAnnouncement("Changes discarded. The saved stops are shown again.")
+                afterResetFocus.current = true
                 setResetOpen(false)
-                setAnnouncement("Changes discarded.")
               }}
             >
               Discard changes
@@ -532,12 +661,12 @@ export function EjeepStopsEditor() {
         }}
       >
         <AlertDialogContent
-          className="max-h-[90vh] max-w-xl overflow-y-auto"
+          className="max-h-[90vh] max-w-2xl overflow-y-auto"
           onCloseAutoFocus={(event) => {
             const target = afterSaveFocus.current
             afterSaveFocus.current = null
             const element =
-              target === "reload" ? reloadRef.current : target === "error" ? serverErrorRef.current : target === "content" ? contentRef.current : null
+              target === "reload" ? reloadRef.current : target === "error" ? serverErrorRef.current : target === "notice" ? noticeRef.current : null
             if (element) {
               event.preventDefault()
               element.focus()
@@ -553,7 +682,7 @@ export function EjeepStopsEditor() {
           <div className="space-y-4 text-sm">
             <section aria-labelledby="ejeep-confirm-changes">
               <h3 id="ejeep-confirm-changes" className="font-semibold">
-                {summary.count === 1 ? "1 change" : `${summary.count} changes`}
+                {plural(summary.count, "change")}
               </h3>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-foreground/90">
                 {lines.map((line) => (
@@ -561,10 +690,29 @@ export function EjeepStopsEditor() {
                 ))}
               </ul>
             </section>
+            {orders.length > 0 && (
+              <section aria-labelledby="ejeep-confirm-order" className="space-y-3">
+                <h3 id="ejeep-confirm-order" className="font-semibold">
+                  Stops in riding order
+                </h3>
+                {orders.map((order) => (
+                  <div key={order.direction} className="rounded-lg border p-3">
+                    <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      {directionHeading(order.direction)}
+                    </h4>
+                    <StopOrder label="Now" names={order.before} muted />
+                    <StopOrder label="After saving" names={order.after} />
+                  </div>
+                ))}
+              </section>
+            )}
             <section aria-labelledby="ejeep-confirm-effect" className="rounded-lg border bg-surface-sunken p-3">
-              <h3 id="ejeep-confirm-effect" className="font-semibold">Effect on departures</h3>
-              <p className="mt-1 text-foreground/90">{departureEffectText(counts)}</p>
-              <p className="mt-1 text-muted-foreground">Days not created yet use the new stops automatically.</p>
+              <h3 id="ejeep-confirm-effect" className="font-semibold">What passengers and drivers get</h3>
+              <ul className="mt-1 list-disc space-y-1 pl-5 text-foreground/90">
+                {effectLines.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
             </section>
             {remoteChanged && (
               <p role="alert" className="rounded-lg border border-warning/40 bg-warning/10 p-3 font-medium">
@@ -576,7 +724,7 @@ export function EjeepStopsEditor() {
             <AlertDialogCancel disabled={save.isPending}>Keep editing</AlertDialogCancel>
             <Button type="button" onClick={handleSave} disabled={save.isPending || remoteChanged} className="gap-2">
               {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />}
-              {save.isPending ? "Saving…" : "Save stops"}
+              {save.isPending ? "Saving…" : "Save changes"}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -587,21 +735,12 @@ export function EjeepStopsEditor() {
 
 // ---------------------------------------------------------------- layout pieces
 
-function EditorCard({
-  enabled,
-  dirty = false,
-  actions,
-  children,
-}: {
-  enabled?: boolean
-  dirty?: boolean
-  actions?: React.ReactNode
-  children: React.ReactNode
-}) {
+function EditorCard({ enabled, dirty = false, children }: { enabled?: boolean; dirty?: boolean; children: React.ReactNode }) {
   return (
     <SectionCard
       id="ejeep-stops"
-      className="relative"
+      // Visible overflow so the save bar can stick to the bottom of the window.
+      className="relative overflow-visible"
       title={
         <span className="flex flex-wrap items-center gap-2">
           E-jeep stops
@@ -614,64 +753,91 @@ function EditorCard({
         </span>
       }
       description="Where the e-jeep stops in each direction, in riding order. Passengers book between these stops."
-      actions={actions}
     >
       {children}
     </SectionCard>
   )
 }
 
-function DepartureCounts({ counts }: { counts: { willUpdate: number; willKeep: number; withReservations: number } }) {
-  const items = [
-    { label: "Would switch to new stops", value: counts.willUpdate, hint: "Upcoming, no bookings yet" },
-    { label: "Keep their current stops", value: counts.willKeep, hint: "Booked, under way or leaving now" },
-    { label: "Have bookings", value: counts.withReservations, hint: "Part of the kept departures" },
-  ]
+/** One direction's stop names as "1 A → 2 B → 3 C". */
+function StopOrder({ label, names, muted = false }: { label: string; names: string[]; muted?: boolean }) {
+  return (
+    <div className="mt-2 grid gap-1 sm:grid-cols-[6.5rem_1fr]">
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+      <ol className={cn("flex flex-wrap items-center gap-x-1.5 gap-y-1", muted ? "text-muted-foreground" : "text-foreground")} aria-label={`${label}: ${names.length} stops`}>
+        {names.map((name, index) => (
+          <li key={`${index}-${name}`} className="flex items-center gap-1.5">
+            {index > 0 && <span aria-hidden="true">→</span>}
+            <span>
+              <span className="tabular-nums font-semibold">{index + 1}</span> {name}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  )
+}
+
+function DepartureCounts({
+  byDirection,
+  directions,
+}: {
+  byDirection: Record<StopDirection, Counts>
+  directions: StopDirection[]
+}) {
+  if (directions.length === 0) {
+    return (
+      <section aria-labelledby="ejeep-departures-heading" className="rounded-lg border border-dashed p-3">
+        <h3 id="ejeep-departures-heading" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          Effect on upcoming departures
+        </h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          No changes yet. Once you edit a direction, this shows how many of its departures would switch to the new stops.
+        </p>
+      </section>
+    )
+  }
+  const counts = countsFor(byDirection, directions)
+  const scope = directions.length === STOP_DIRECTIONS.length ? "both directions" : DIRECTION_ROUTE[directions[0]!]
+  const kept = keptBreakdown(counts)
   return (
     <section aria-labelledby="ejeep-departures-heading" className="rounded-lg border bg-surface-sunken p-3">
       <h3 id="ejeep-departures-heading" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        Upcoming departures if you save now
+        If you save now ({scope})
       </h3>
-      <dl className="mt-2 grid gap-3 sm:grid-cols-3">
-        {items.map((item) => (
-          <div key={item.label}>
-            <dt className="text-xs text-muted-foreground">{item.label}</dt>
-            <dd className="text-lg font-semibold tabular-nums">{item.value}</dd>
-            <dd className="text-xs text-muted-foreground">{item.hint}</dd>
-          </div>
-        ))}
+      <dl className="mt-2 grid gap-3 sm:grid-cols-2">
+        <div>
+          <dt className="text-xs text-muted-foreground">Switch to the new stops</dt>
+          <dd className="text-lg font-semibold tabular-nums">{counts.willUpdate}</dd>
+          <dd className="text-xs text-muted-foreground">Upcoming, no bookings yet</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted-foreground">Keep their current stops</dt>
+          <dd className="text-lg font-semibold tabular-nums">{counts.willKeep}</dd>
+          <dd className="text-xs text-muted-foreground">{kept || "None booked or under way"}</dd>
+        </div>
       </dl>
     </section>
   )
 }
 
-function SaveHint({ id, dirty, issues, stale }: { id: string; dirty: boolean; issues: DraftIssues; stale: boolean }) {
-  if (issues.messages.length > 0) {
-    return (
-      <div id={id} className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
-        <p className="font-semibold text-destructive-strong">Fix {issues.messages.length === 1 ? "this" : "these"} before saving</p>
-        <ul className="mt-1 list-disc space-y-0.5 pl-5 text-foreground/90">
-          {issues.messages.map((message) => (
-            <li key={message}>{message}</li>
-          ))}
-        </ul>
-      </div>
-    )
-  }
+function IssueList({ id, issues }: { id: string; issues: DraftIssues }) {
   return (
-    <p id={id} className="text-xs text-muted-foreground">
-      {stale
-        ? "Saving is off until you reload the latest stops."
-        : dirty
-          ? "Review and save when ready. You will see a summary first."
-          : "No changes yet. Save turns on once you change something."}
-    </p>
+    <div id={id} className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
+      <p className="font-semibold text-destructive-strong">Fix {issues.messages.length === 1 ? "this" : "these"} before saving</p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-foreground/90">
+        {issues.messages.map((message) => (
+          <li key={message}>{message}</li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
 interface StopColumnProps {
   direction: StopDirection
   stops: DraftStop[]
+  removed: FixedLoopStop[]
   base: AdminFixedLoopService
   issues: DraftIssues
   limits: StopLimits
@@ -681,6 +847,7 @@ interface StopColumnProps {
   onRename: (stop: DraftStop, name: string) => void
   onMove: (index: number, delta: -1 | 1) => void
   onRemove: (index: number) => void
+  onRestore: (key: string) => void
   onClearPin: (stop: DraftStop) => void
   onOpenPin: (stop: DraftStop) => void
   onOpenAdd: () => void
@@ -689,6 +856,7 @@ interface StopColumnProps {
 function StopColumn({
   direction,
   stops,
+  removed,
   base,
   issues,
   limits,
@@ -698,11 +866,13 @@ function StopColumn({
   onRename,
   onMove,
   onRemove,
+  onRestore,
   onClearPin,
   onOpenPin,
   onOpenAdd,
 }: StopColumnProps) {
   const headingId = useId()
+  const removedHeadingId = useId()
   const word = DIRECTION_WORD[direction]
   const atMin = stops.length <= limits.minStops
   const atMax = stops.length >= limits.maxStops
@@ -766,6 +936,37 @@ function StopColumn({
         ))}
       </ol>
 
+      {removed.length > 0 && (
+        <section aria-labelledby={removedHeadingId} className="rounded-lg border border-dashed p-3">
+          <h4 id={removedHeadingId} className="text-xs font-semibold text-muted-foreground">
+            Removed from this direction (not saved yet)
+          </h4>
+          <ul className="mt-2 space-y-1.5">
+            {removed.map((stop) => (
+              <li key={stop.key} className="flex items-center justify-between gap-2 text-sm">
+                <span className="min-w-0 truncate text-muted-foreground">
+                  {stop.name}
+                  {hasPin(stop) ? " · pinned" : ""}
+                </span>
+                <Button
+                  ref={registerFocus(restoreFocusId(direction, stop.key))}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="shrink-0 gap-1.5"
+                  onClick={() => onRestore(stop.key)}
+                  disabled={atMax}
+                  aria-label={`Restore ${stop.name} to the ${DIRECTION_NOTE[direction]} stops`}
+                >
+                  <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Restore
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <p className="text-xs text-muted-foreground">
         {atMin
           ? `Each direction needs at least ${limits.minStops} stops, so stops cannot be removed until you add another.`
@@ -814,6 +1015,7 @@ function StopRow({
 }: StopRowProps) {
   const inputId = useId()
   const errorId = `${inputId}-error`
+  const badgesId = `${inputId}-badges`
   const pinned = hasPin(stop)
   const label = normaliseName(stop.name) || `stop ${index + 1}`
   const where = `${DIRECTION_WORD[direction]} stop ${index + 1}`
@@ -838,7 +1040,7 @@ function StopRow({
               value={stop.name}
               onChange={(event) => onRename(event.target.value)}
               aria-invalid={error ? true : undefined}
-              aria-describedby={error ? errorId : undefined}
+              aria-describedby={error ? `${errorId} ${badgesId}` : badgesId}
               autoComplete="off"
               className="h-10 min-w-0 flex-[1_1_12rem] font-medium"
             />
@@ -885,7 +1087,7 @@ function StopRow({
               {error}
             </p>
           )}
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <div id={badgesId} className="flex min-w-0 flex-wrap items-center gap-1.5">
             {pinned ? (
               <ToneBadge tone="success" icon={MapPin}>
                 Pinned
@@ -900,8 +1102,9 @@ function StopRow({
                 Both directions
               </ToneBadge>
             )}
-            {isNew && <ToneBadge tone="brand">New here</ToneBadge>}
+            {isNew && <ToneBadge tone="brand">Added (not saved)</ToneBadge>}
             {pinned && <span className="font-mono text-[11px] text-muted-foreground">{formatPin(stop)}</span>}
+            {isShared && <span className="text-[11px] text-muted-foreground">Renaming changes both directions.</span>}
           </div>
         </div>
       </div>
@@ -941,12 +1144,18 @@ const IconAction = ({
 
 // ---------------------------------------------------------------- pin fields and dialogs
 
+/**
+ * Latitude and longitude with a map. A problem is shown once the operator
+ * leaves a field, picks on the map or submits (`revealSignal` changes), not
+ * on every keystroke: typing "1" on the way to "18.3" is not an error yet.
+ */
 function PinFields({
   idPrefix,
   latText,
   lonText,
   markerTitle,
   error,
+  revealSignal,
   onChange,
 }: {
   idPrefix: string
@@ -954,21 +1163,34 @@ function PinFields({
   lonText: string
   markerTitle: string
   error: string | null
+  revealSignal: number
   onChange: (latText: string, lonText: string) => void
 }) {
+  const [revealed, setRevealed] = useState(false)
+  useEffect(() => {
+    if (revealSignal > 0) setRevealed(true)
+  }, [revealSignal])
   const parsed = parsePinInput(latText, lonText)
   const pin = "pin" in parsed ? parsed.pin : null
   const errorId = `${idPrefix}-pin-error`
+  const helpId = `${idPrefix}-pin-help`
+  const shown = revealed ? error : null
+  const mapAvailable = Boolean(googleMapsBrowserKey)
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground" id={`${idPrefix}-pin-help`}>
-        Click the map to drop the pin, or type the coordinates.
+      <p className="text-sm text-muted-foreground" id={helpId}>
+        {mapAvailable
+          ? "Click the map to drop the pin, or type the coordinates."
+          : "Type the latitude and longitude; the map is not available here."}
       </p>
       <StationMapPicker
         lat={pin?.lat ?? null}
         lon={pin?.lon ?? null}
         markerTitle={markerTitle}
-        onChange={(lat, lon) => onChange(lat.toFixed(7), lon.toFixed(7))}
+        onChange={(lat, lon) => {
+          setRevealed(true)
+          onChange(lat.toFixed(7), lon.toFixed(7))
+        }}
       />
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="grid gap-1.5">
@@ -978,9 +1200,13 @@ function PinFields({
             inputMode="decimal"
             placeholder="e.g. 18.3311841"
             value={latText}
-            onChange={(event) => onChange(event.target.value, lonText)}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? errorId : `${idPrefix}-pin-help`}
+            onChange={(event) => {
+              setRevealed(false)
+              onChange(event.target.value, lonText)
+            }}
+            onBlur={() => setRevealed(true)}
+            aria-invalid={shown ? true : undefined}
+            aria-describedby={shown ? errorId : helpId}
             className="font-mono"
           />
         </div>
@@ -991,16 +1217,20 @@ function PinFields({
             inputMode="decimal"
             placeholder="e.g. 121.372348"
             value={lonText}
-            onChange={(event) => onChange(latText, event.target.value)}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? errorId : `${idPrefix}-pin-help`}
+            onChange={(event) => {
+              setRevealed(false)
+              onChange(latText, event.target.value)
+            }}
+            onBlur={() => setRevealed(true)}
+            aria-invalid={shown ? true : undefined}
+            aria-describedby={shown ? errorId : helpId}
             className="font-mono"
           />
         </div>
       </div>
-      {error && (
+      {shown && (
         <p id={errorId} className="text-xs font-medium text-destructive-strong" role="alert">
-          {error}
+          {shown}
         </p>
       )}
     </div>
@@ -1023,6 +1253,8 @@ function pinFieldsError(
   return { pin: parsed.pin, error: pinProblem(parsed.pin, bounds), incomplete: false }
 }
 
+const focusById = (id: string) => document.getElementById(id)?.focus()
+
 function PinDialog({
   stop,
   shared,
@@ -1040,7 +1272,7 @@ function PinDialog({
 }) {
   const [latText, setLatText] = useState("")
   const [lonText, setLonText] = useState("")
-  const [touched, setTouched] = useState(false)
+  const [submits, setSubmits] = useState(0)
   const stopId = stop?.id ?? null
   // Keep the last stop's title while the dialog animates closed.
   const lastStop = useRef(stop)
@@ -1051,22 +1283,31 @@ function PinDialog({
     if (!stop) return
     setLatText(stop.lat === null ? "" : String(stop.lat))
     setLonText(stop.lon === null ? "" : String(stop.lon))
-    setTouched(false)
+    setSubmits(0)
     // Only when a different stop opens, not on every draft change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stopId])
 
   const { pin, error, incomplete } = pinFieldsError(latText, lonText, bounds)
+  const submitted = submits > 0
   const missing = pin === null && !error
   const name = shown ? normaliseName(shown.name) || "this stop" : ""
 
   return (
     <Dialog open={stop !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto" onCloseAutoFocus={onCloseAutoFocus}>
+      <DialogContent
+        className="max-h-[92vh] max-w-2xl overflow-y-auto"
+        onCloseAutoFocus={onCloseAutoFocus}
+        // Start in the latitude field: the map only pans from the keyboard.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          focusById("ejeep-pin-lat")
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Map pin for {name}</DialogTitle>
           <DialogDescription>
-            A pin shows passengers where to wait and gives better distance figures.
+            A pin gives better distance (km) figures for trips. Passengers and drivers see the stop name, not the pin.
             {shared ? " This place is in both directions, so the pin changes in both." : ""}
           </DialogDescription>
         </DialogHeader>
@@ -1075,8 +1316,12 @@ function PinDialog({
           noValidate
           onSubmit={(event) => {
             event.preventDefault()
-            setTouched(true)
-            if (pin && !error) onSave(pin)
+            if (pin && !error) {
+              onSave(pin)
+              return
+            }
+            setSubmits((n) => n + 1)
+            focusById("ejeep-pin-lat")
           }}
         >
           <PinFields
@@ -1084,10 +1329,11 @@ function PinDialog({
             latText={latText}
             lonText={lonText}
             markerTitle={name}
+            revealSignal={submits}
             error={
-              incomplete && !touched
+              incomplete && !submitted
                 ? null
-                : error ?? (touched && missing ? "Drop a pin on the map or type both coordinates." : null)
+                : error ?? (submitted && missing ? "Drop a pin on the map or type both coordinates." : null)
             }
             onChange={(lat, lon) => {
               setLatText(lat)
@@ -1099,7 +1345,7 @@ function PinDialog({
           <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="ejeep-pin-form" disabled={Boolean(error) && !incomplete}>
+          <Button type="submit" form="ejeep-pin-form">
             Use this pin
           </Button>
         </DialogFooter>
@@ -1114,19 +1360,24 @@ const END = "end"
 function AddStopDialog({
   direction,
   draft,
+  removed,
   limits,
   bounds,
   onClose,
   onCloseAutoFocus,
   onAdd,
+  onRestore,
 }: {
   direction: StopDirection | null
   draft: StopsDraft
+  /** Saved stops removed from this direction: offered for restore instead of a new place. */
+  removed: FixedLoopStop[]
   limits: StopLimits
   bounds: PinBounds
   onClose: () => void
   onCloseAutoFocus: (event: Event) => void
   onAdd: (result: { draft: StopsDraft; stop: DraftStop }, direction: StopDirection) => void
+  onRestore: (key: string, direction: StopDirection) => void
 }) {
   const [mode, setMode] = useState<AddMode>("new")
   const [name, setName] = useState("")
@@ -1134,7 +1385,9 @@ function AddStopDialog({
   const [lonText, setLonText] = useState("")
   const [placeId, setPlaceId] = useState("")
   const [position, setPosition] = useState(END)
-  const [submitted, setSubmitted] = useState(false)
+  const [submits, setSubmits] = useState(0)
+  const nameRef = useRef<HTMLInputElement>(null)
+  const placeRef = useRef<HTMLButtonElement>(null)
   // Keep rendering the last direction while the dialog animates closed.
   const [shownDirection, setShownDirection] = useState<StopDirection>("outboundStops")
 
@@ -1147,36 +1400,44 @@ function AddStopDialog({
     setLonText("")
     setPlaceId("")
     setPosition(END)
-    setSubmitted(false)
+    setSubmits(0)
   }, [direction])
 
+  const submitted = submits > 0
   const target = direction ?? shownDirection
   const stops = draft[target]
   const reusable = reusablePlaces(draft, target)
   const otherWord = target === "outboundStops" ? "return" : "outbound"
   const pinState = pinFieldsError(latText, lonText, bounds)
   const clean = normaliseName(name)
-  const duplicate = clean
-    ? stops.findIndex((s) => normaliseName(s.name).toLocaleLowerCase("en") === clean.toLocaleLowerCase("en"))
-    : -1
+  const same = (other: string) => normaliseName(other).toLocaleLowerCase("en") === clean.toLocaleLowerCase("en")
+  const duplicate = clean ? stops.findIndex((s) => same(s.name)) : -1
   const nameError =
     nameProblem(name, limits) ?? (duplicate >= 0 ? `Stop ${duplicate + 1} in this direction already has this name.` : null)
-  const sameAsOther =
-    mode === "new" && clean
-      ? reusable.find((s) => normaliseName(s.name).toLocaleLowerCase("en") === clean.toLocaleLowerCase("en"))
-      : undefined
+  const sameAsOther = mode === "new" && clean ? reusable.find((s) => same(s.name)) : undefined
+  const wasRemoved = mode === "new" && clean ? removed.find((s) => same(s.name)) : undefined
   const at = position === END ? undefined : Number(position)
+  const nameHintId = wasRemoved ? "ejeep-add-name-restore" : sameAsOther ? "ejeep-add-name-hint" : undefined
 
   const submit = () => {
-    setSubmitted(true)
     if (!direction) return
     if (mode === "new") {
-      if (nameError || pinState.error) return
-      onAdd(addNewPlace(draft, direction, { name, pin: pinState.pin }, at), direction)
+      if (!nameError && !pinState.error) {
+        onAdd(addNewPlace(draft, direction, { name, pin: pinState.pin }, at), direction)
+        return
+      }
+      setSubmits((n) => n + 1)
+      // Focus the first field that needs attention; its message is announced.
+      if (nameError) nameRef.current?.focus()
+      else focusById("ejeep-add-lat")
     } else {
-      if (!placeId) return
-      const result = addExistingPlace(draft, direction, placeId, at)
-      if (result) onAdd(result, direction)
+      const result = placeId ? addExistingPlace(draft, direction, placeId, at) : null
+      if (result) {
+        onAdd(result, direction)
+        return
+      }
+      setSubmits((n) => n + 1)
+      placeRef.current?.focus()
     }
   }
 
@@ -1221,24 +1482,44 @@ function AddStopDialog({
                 <Label htmlFor="ejeep-add-name">Stop name</Label>
                 <Input
                   id="ejeep-add-name"
+                  ref={nameRef}
                   value={name}
                   placeholder="e.g. Luna Town Hall"
                   onChange={(event) => setName(event.target.value)}
                   aria-invalid={submitted && nameError ? true : undefined}
-                  aria-describedby={submitted && nameError ? "ejeep-add-name-error" : sameAsOther ? "ejeep-add-name-hint" : undefined}
+                  aria-describedby={[submitted && nameError ? "ejeep-add-name-error" : null, nameHintId].filter(Boolean).join(" ") || undefined}
                   autoComplete="off"
                   autoFocus
                 />
                 {submitted && nameError && (
-                  <p id="ejeep-add-name-error" className="text-xs font-medium text-destructive-strong">
+                  <p id="ejeep-add-name-error" className="text-xs font-medium text-destructive-strong" role="alert">
                     {nameError}
                   </p>
                 )}
-                {sameAsOther && (
-                  <p id="ejeep-add-name-hint" className="text-xs text-muted-foreground">
-                    "{normaliseName(sameAsOther.name)}" is already a stop in the {otherWord} direction. If it is the same place,
-                    choose "A place already in the {otherWord} direction" so both lists share it.
-                  </p>
+                {wasRemoved ? (
+                  <div id="ejeep-add-name-restore" className="flex flex-col gap-2 rounded-md border bg-surface-sunken p-2 text-xs sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-foreground/80">
+                      "{wasRemoved.name}" was removed from this direction. Restore it to keep its saved identity
+                      {hasPin(wasRemoved) ? " and map pin" : ""}.
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="shrink-0 gap-1.5"
+                      onClick={() => direction && onRestore(wasRemoved.key, direction)}
+                    >
+                      <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      Restore it
+                    </Button>
+                  </div>
+                ) : (
+                  sameAsOther && (
+                    <p id="ejeep-add-name-hint" className="text-xs text-muted-foreground">
+                      "{normaliseName(sameAsOther.name)}" is already a stop in the {otherWord} direction. If it is the same place,
+                      choose "A place already in the {otherWord} direction" so both lists share it.
+                    </p>
+                  )
                 )}
               </div>
               <fieldset className="space-y-2">
@@ -1250,6 +1531,7 @@ function AddStopDialog({
                   latText={latText}
                   lonText={lonText}
                   markerTitle={clean || "New stop"}
+                  revealSignal={submits}
                   error={pinState.incomplete && !submitted ? null : pinState.error}
                   onChange={(lat, lon) => {
                     setLatText(lat)
@@ -1262,7 +1544,12 @@ function AddStopDialog({
             <div className="grid gap-1.5">
               <Label htmlFor="ejeep-add-place">Place</Label>
               <Select value={placeId} onValueChange={setPlaceId}>
-                <SelectTrigger id="ejeep-add-place" aria-describedby="ejeep-add-place-help">
+                <SelectTrigger
+                  id="ejeep-add-place"
+                  ref={placeRef}
+                  aria-invalid={submitted && !placeId ? true : undefined}
+                  aria-describedby={submitted && !placeId ? "ejeep-add-place-error ejeep-add-place-help" : "ejeep-add-place-help"}
+                >
                   <SelectValue placeholder="Choose a place" />
                 </SelectTrigger>
                 <SelectContent>
@@ -1278,7 +1565,7 @@ function AddStopDialog({
                 It keeps the same name and pin as in the {otherWord} direction; later edits change both.
               </p>
               {submitted && !placeId && (
-                <p className="text-xs font-medium text-destructive-strong" role="alert">
+                <p id="ejeep-add-place-error" className="text-xs font-medium text-destructive-strong" role="alert">
                   Choose a place.
                 </p>
               )}

@@ -130,7 +130,13 @@ test("a save switches only future scheduled departures with no reservations and 
 
     const before = await adminStopsResponse(t.key);
     assert.deepEqual(before.service.outboundStops, OUTBOUND);
-    assert.deepEqual(before.upcomingDepartures, { willUpdate: 2, willKeep: 3, withReservations: 2 });
+    assert.deepEqual(before.upcomingDepartures, {
+      willUpdate: 2, willKeep: 3, withReservations: 2,
+      byDirection: {
+        outboundStops: { willUpdate: 1, willKeep: 1, withReservations: 1 },
+        returnStops: { willUpdate: 1, willKeep: 2, withReservations: 1 },
+      },
+    });
 
     const result = await updateServiceStops(admin.id, { expectedVersion: before.service.version, outboundStops: NEW_OUTBOUND, returnStops: NEW_RETURN }, t.key);
     assert.equal(result.changed, true);
@@ -207,6 +213,37 @@ test("a stale version is refused with 409 and nothing changes", { skip }, async 
       (error: unknown) => error instanceof FixedLoopError && error.status === 400 && /outside the Apayao service area/.test(error.message),
     );
     assert.equal((await t.audits()).length, 1);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("an edit to one direction leaves the other direction's departures alone; keys still on departures are not reused", { skip }, async () => {
+  const t = await setup();
+  try {
+    const { adminStopsResponse, updateServiceStops } = await import("./fixed-loop-stops-db");
+    const admin = await t.createUser("admin");
+    const passenger = await t.createUser("passenger");
+    const outbound = await t.createRun("to_asc", 120);
+    const freeReturn = await t.createRun("to_pudtol", 150);
+    const bookedReturn = await t.createRun("to_pudtol", 180);
+    await t.reserve(bookedReturn, passenger.id);
+    const { service } = await adminStopsResponse(t.key);
+
+    // Only the outbound list changes: no return departure is rewritten or counted as kept.
+    const first = await updateServiceStops(admin.id, { expectedVersion: service.version, outboundStops: [A, C], returnStops: RETURN }, t.key);
+    assert.deepEqual([first.departuresUpdated, first.departuresKept], [1, 0]);
+    assert.deepEqual(first.updatedRunIds, [outbound]);
+    assert.deepEqual((await t.runStops(freeReturn)).stops, RETURN);
+
+    // Now the return list drops the gym: the booked return departure keeps it.
+    const second = await updateServiceStops(admin.id, { expectedVersion: first.service.version, outboundStops: [A, C], returnStops: [C, A] }, t.key);
+    assert.deepEqual([second.departuresUpdated, second.departuresKept], [1, 1]);
+    assert.deepEqual((await t.runStops(bookedReturn)).stops, RETURN);
+
+    // A new "Gym" is a new place: "gym" still names the old one on that departure.
+    const third = await updateServiceStops(admin.id, { expectedVersion: second.service.version, outboundStops: [A, { name: "Gym" }, C], returnStops: [C, A] }, t.key);
+    assert.equal(third.service.outboundStops[1]!.key, "gym_2");
   } finally {
     await t.cleanup();
   }
@@ -308,6 +345,12 @@ test("HTTP: only provincial admins reach the stops editor; errors are 400 and 40
       assert.deepEqual(saved.json.service.returnStops, [C, A]);
       assert.equal(saved.json.updatedRunIds, undefined);
       assert.deepEqual((await t.runStops(free)).stops, [C, A]);
+
+      // A booking made from the old stops (College -> Gym, indexes 0 and 1) is refused: index 1 is now Market.
+      const outdated = await call("POST", "/fixed-loop/reservations", passenger.token, {
+        runId: free, pickupIndex: 0, dropoffIndex: 1, pickupKey: C.key, dropoffKey: B.key, seats: [1], standing: [], requestId: `stale-${randomUUID()}`,
+      });
+      assert.deepEqual([outdated.status, outdated.json.code], [409, "STOPS_CHANGED"]);
 
       const stale = await call("PUT", "/admin/fixed-loop/service/stops", admin.token, { expectedVersion: version, outboundStops: OUTBOUND, returnStops: RETURN });
       assert.equal(stale.status, 409);

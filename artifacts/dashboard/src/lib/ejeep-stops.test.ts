@@ -5,7 +5,13 @@ import {
   addExistingPlace,
   addNewPlace,
   changeLines,
-  departureEffectText,
+  changedDirections,
+  countsFor,
+  departureEffectLines,
+  keptBreakdown,
+  orderChanges,
+  removedStops,
+  restoreStop,
   draftFromService,
   isDraftChanged,
   moveStop,
@@ -187,7 +193,7 @@ test("the change summary lists additions, removals, moves, renames and pins", ()
   draft = setPlacePin(draft, byName(draft, "outboundStops", "Apayao State College").placeId, null)
 
   const summary = summariseChanges(SERVICE, draft)
-  assert.deepEqual(summary.directions.outboundStops, { added: ["Luna Town Hall"], removed: [], moved: ["Dagupan Gym"] })
+  assert.deepEqual(summary.directions.outboundStops, { added: ["Luna Town Hall"], removed: [], moved: [{ name: "Dagupan Gym", position: 3 }] })
   assert.deepEqual(summary.directions.returnStops, { added: ["Capitol"], removed: ["Tumog NHS"], moved: [] })
   assert.deepEqual(summary.renamed, [{ from: "Pudtol Public Market", to: "Pudtol Market" }])
   assert.deepEqual(summary.pinsAdded, ["Dagupan Gym"])
@@ -195,32 +201,79 @@ test("the change summary lists additions, removals, moves, renames and pins", ()
   assert.deepEqual(summary.pinsCleared, ["Apayao State College"])
   assert.equal(summary.count, 8)
   assert.deepEqual(changeLines(summary), [
-    "Outbound: added Luna Town Hall",
-    "Outbound: moved Dagupan Gym",
-    "Return: added Capitol",
-    "Return: removed Tumog NHS",
+    "Pudtol → ASC: added Luna Town Hall",
+    "Pudtol → ASC: moved Dagupan Gym to stop 3",
+    "ASC → Pudtol: added Capitol",
+    "ASC → Pudtol: removed Tumog NHS",
     'Renamed "Pudtol Public Market" to "Pudtol Market"',
     "Map pin added: Dagupan Gym",
     "Map pin moved: Capitol",
     "Map pin removed: Apayao State College",
   ])
+  assert.deepEqual(changedDirections(SERVICE, draft), ["outboundStops", "returnStops"])
+  assert.deepEqual(orderChanges(SERVICE, draft)[1], {
+    direction: "returnStops",
+    before: ["Apayao State College", "Tumog NHS", "Dagupan Gym", "Pudtol Public Market"],
+    after: ["Apayao State College", "Capitol", "Dagupan Gym", "Pudtol Market"],
+  })
 })
 
 test("moving one stop from the end to the start reports just that stop", () => {
   let draft = draftFromService(SERVICE)
   for (let i = 4; i > 0; i--) draft = moveStop(draft, "outboundStops", i, -1)
-  assert.deepEqual(summariseChanges(SERVICE, draft).directions.outboundStops.moved, ["Apayao State College"])
+  assert.deepEqual(summariseChanges(SERVICE, draft).directions.outboundStops.moved, [{ name: "Apayao State College", position: 1 }])
+  assert.deepEqual(changedDirections(SERVICE, draft), ["outboundStops"], "the return list is untouched")
+})
+
+test("a removed saved stop can be restored with its key and pin, near its old place", () => {
+  let draft = draftFromService(SERVICE)
+  draft = removeStop(draft, "outboundStops", 3) // Capitol (pinned, outbound only)
+  draft = removeStop(draft, "outboundStops", 1) // Dagupan Gym (both directions)
+  assert.deepEqual(removedStops(SERVICE, draft, "outboundStops").map((s) => s.key), ["dagupan_gym", "capitol"])
+  assert.deepEqual(removedStops(SERVICE, draft, "returnStops"), [])
+
+  const capitol = restoreStop(SERVICE, draft, "outboundStops", "capitol")!
+  assert.equal(capitol.position, 2, "after Luna NHS, the saved stop before it")
+  assert.deepEqual(
+    { key: capitol.stop.key, name: capitol.stop.name, lat: capitol.stop.lat, lon: capitol.stop.lon },
+    { key: "capitol", name: "Capitol", lat: 18.3311841, lon: 121.372348 },
+  )
+  draft = capitol.draft
+
+  // A shared place takes its current name and pin from the other direction.
+  draft = renamePlace(draft, byName(draft, "returnStops", "Dagupan Gym").placeId, "Dagupan Gymnasium")
+  const gym = restoreStop(SERVICE, draft, "outboundStops", "dagupan_gym")!
+  assert.equal(gym.position, 1)
+  assert.equal(gym.stop.name, "Dagupan Gymnasium")
+  draft = gym.draft
+  assert.ok(sharedPlaceIds(draft).has(gym.stop.placeId))
+  assert.deepEqual(draft.outboundStops.map((s) => s.key), ["pudtol_market", "dagupan_gym", "luna_nhs", "capitol", "asc"])
+  assert.equal(restoreStop(SERVICE, draft, "outboundStops", "capitol"), null, "already back")
+  assert.deepEqual(summariseChanges(SERVICE, draft).directions.outboundStops, { added: [], removed: [], moved: [] })
 })
 
 test("effect and result texts", () => {
-  assert.equal(
-    departureEffectText({ willUpdate: 12, willKeep: 3, withReservations: 2 }),
-    "Departures without bookings switch to the new stops (12 departures now). 3 departures keep the old stops (2 with bookings; 1 under way or due to leave now), so tickets and trip history stay valid.",
-  )
-  assert.equal(
-    departureEffectText({ willUpdate: 1, willKeep: 0, withReservations: 0 }),
-    "Departures without bookings switch to the new stops (1 departure now). No departure keeps the old stops.",
-  )
+  const byDirection = {
+    outboundStops: { willUpdate: 12, willKeep: 3, withReservations: 2 },
+    returnStops: { willUpdate: 10, willKeep: 1, withReservations: 1 },
+  }
+  let draft = draftFromService(SERVICE)
+  draft = removeStop(draft, "outboundStops", 2) // Luna NHS
+  const summary = summariseChanges(SERVICE, draft)
+  assert.deepEqual(countsFor(byDirection, ["outboundStops"]), byDirection.outboundStops)
+  assert.equal(keptBreakdown(byDirection.outboundStops), "2 booked, 1 under way or leaving now")
+  assert.deepEqual(departureEffectLines(byDirection, ["outboundStops"], summary), [
+    "12 upcoming departures with no bookings switch to the new stops.",
+    "3 departures keep the old stops (2 booked, 1 under way or leaving now), so tickets and trip history stay valid.",
+    "Pudtol → ASC: 3 booked or under-way departures still stop at Luna NHS. Tell the drivers.",
+    "New bookings use the new stops right away, except on the departures that keep the old stops.",
+    "Days not created yet use the new stops automatically.",
+  ])
+  assert.deepEqual(departureEffectLines({ ...byDirection, outboundStops: { willUpdate: 1, willKeep: 0, withReservations: 0 } }, ["outboundStops"], summary), [
+    "1 upcoming departure with no bookings switches to the new stops.",
+    "No departure keeps the old stops. New bookings use the new stops right away.",
+    "Days not created yet use the new stops automatically.",
+  ])
   assert.equal(
     savedText({ changed: true, departuresUpdated: 2, departuresKept: 1 }),
     "2 departures switched to the new stops. 1 departure kept the old stops because it has bookings or is under way. New days use the new stops.",

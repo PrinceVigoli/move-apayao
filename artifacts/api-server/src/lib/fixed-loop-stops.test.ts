@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  countRunOutcomes, prepareStops, runStopsOutcome, slugKey, stopsBodyError, stopsVersion,
+  countRunOutcomes, countRunOutcomesByDirection, prepareStops, runStopsOutcome, sameStops, slugKey, stopKeysMismatch, stopsBodyError, stopsVersion,
   STOP_PIN_BOUNDS, UpdateFixedLoopStopsBody, type StopInput, type StopLists,
 } from "./fixed-loop-stops";
 
@@ -158,4 +158,38 @@ test("only future scheduled departures without any reservation switch to new sto
   assert.equal(runStopsOutcome(run("completed", earlier), now), "ignore");
   assert.equal(runStopsOutcome(run("cancelled", later), now), "ignore");
   assert.deepEqual(countRunOutcomes([run("scheduled", later), run("scheduled", later, 2), run("on_route", earlier), run("completed", earlier)], now), { willUpdate: 1, willKeep: 2, withReservations: 1 });
+});
+
+test("counts are also split by direction", () => {
+  const now = new Date("2026-12-22T02:00:00Z");
+  const later = new Date("2026-12-22T08:00:00Z");
+  const run = (direction: "to_asc" | "to_pudtol", reservationCount = 0) => ({ direction, status: "scheduled", departureAt: later, reservationCount, serviceDate: "2026-12-22" });
+  assert.deepEqual(countRunOutcomesByDirection([run("to_asc"), run("to_asc", 1), run("to_pudtol")], now), {
+    willUpdate: 2, willKeep: 1, withReservations: 1,
+    byDirection: {
+      outboundStops: { willUpdate: 1, willKeep: 1, withReservations: 1 },
+      returnStops: { willUpdate: 1, willKeep: 0, withReservations: 0 },
+    },
+  });
+});
+
+test("sameStops compares key, name, pin and order", () => {
+  assert.ok(sameStops(CURRENT.outboundStops, CURRENT.outboundStops.map(s => ({ ...s }))));
+  assert.ok(!sameStops(CURRENT.outboundStops, [...CURRENT.outboundStops].reverse()));
+  assert.ok(!sameStops([market, asc], [market, { ...asc, lat: 18.4 }]));
+  assert.ok(!sameStops([market, asc], [{ ...market, name: "Market" }, asc]));
+});
+
+test("a new stop never takes a key that departures still carry", () => {
+  const result = prepareStops(CURRENT, { outboundStops: [market, { name: "Old Plaza" }, asc], returnStops: CURRENT.returnStops }, ["old_plaza", "old_plaza_2"]);
+  if (!result.ok) assert.fail(result.error);
+  assert.equal(result.value.outboundStops[1]!.key, "old_plaza_3");
+});
+
+test("a booking naming stop keys is refused when the departure's stops changed", () => {
+  const stops = CURRENT.outboundStops;
+  assert.equal(stopKeysMismatch(stops, [{ index: 0, key: "pudtol_market" }, { index: 3, key: "capitol" }]), false);
+  assert.equal(stopKeysMismatch(stops, [{ index: 0, key: "pudtol_market" }, { index: 3, key: "luna_nhs" }]), true);
+  assert.equal(stopKeysMismatch(stops, [{ index: 9, key: "asc" }]), true, "a key beyond the list is a mismatch");
+  assert.equal(stopKeysMismatch(stops, [{ index: 0 }, { index: 3, key: null }]), false, "older apps send no keys");
 });

@@ -3,6 +3,7 @@ import { db, auditLogsTable, driverProfilesTable, fixedLoopPlacesTable as places
 import { BOOKING_DAYS, dailyDepartures, FIXED_LOOP_KEY, SEATED_CAPACITY, STANDING_CAPACITY, validBookingDate } from "./fixed-loop-schedule";
 import { getBestDriverLocations } from "./vehicles";
 import { receiptSnapshotFields } from "./receipt";
+import { STOPS_CHANGED, stopKeysMismatch } from "./fixed-loop-stops";
 
 export type FixedRun = typeof runs.$inferSelect;
 export type Reservation = typeof reservations.$inferSelect;
@@ -119,8 +120,11 @@ export async function requireOperator(user: { id: string; role: string }, run: F
   if (user.role !== "driver" || assignment?.driverId !== user.id || assignment.approval !== "approved") throw new FixedLoopError(403, "This run is assigned to another operator.");
 }
 
-export async function allocate(tx: Transaction, run: FixedRun, actorId: string, body: { requestId: string; pickupIndex: number; dropoffIndex: number; seats: number[]; standing: number[] }, source: "app" | "walk_in") {
+export async function allocate(tx: Transaction, run: FixedRun, actorId: string, body: { requestId: string; pickupIndex: number; dropoffIndex: number; pickupKey?: string | null; dropoffKey?: string | null; seats: number[]; standing: number[] }, source: "app" | "walk_in") {
   assertJourney(run, body.pickupIndex, body.dropoffIndex);
+  if (stopKeysMismatch(run.stops, [{ index: body.pickupIndex, key: body.pickupKey }, { index: body.dropoffIndex, key: body.dropoffKey }])) {
+    throw new FixedLoopError(409, "The stops for this departure changed. Check your pickup and drop-off again.", STOPS_CHANGED);
+  }
   const [existing] = await tx.select().from(reservations).where(and(eq(reservations.bookedById, actorId), eq(reservations.requestId, body.requestId)));
   if (existing) {
     if (existing.runId !== run.id || existing.source !== source || existing.pickupIndex !== body.pickupIndex || existing.dropoffIndex !== body.dropoffIndex) throw new FixedLoopError(409, "This request was already used for a different reservation.");

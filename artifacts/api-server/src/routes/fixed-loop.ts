@@ -39,8 +39,11 @@ function idParam(value: unknown) {
 const Index = z.coerce.number().int().min(0).max(30);
 const seatNumbers = (capacity: number) => z.array(z.number().int().min(1).max(capacity)).max(capacity).refine(v => new Set(v).size === v.length, "Do not select the same place twice.").default([]);
 const Selection = z.object({ seats: seatNumbers(19), standing: seatNumbers(10), requestId: z.string().min(10).max(100) });
-const BookingBody = Selection.extend({ runId: z.number().int().positive(), pickupIndex: z.number().int().min(0), dropoffIndex: z.number().int().positive() }).refine(b => b.seats.length + b.standing.length > 0, "Choose at least one place.");
-const WalkInBody = Selection.extend({ dropoffIndex: z.number().int().positive() }).refine(b => b.seats.length + b.standing.length > 0, "Choose at least one place.");
+// pickupKey/dropoffKey: the stop keys the app showed; a booking is refused if
+// the departure's stops changed since (optional for older app builds).
+const StopKey = z.string().min(1).max(64).nullish();
+const BookingBody = Selection.extend({ runId: z.number().int().positive(), pickupIndex: z.number().int().min(0), dropoffIndex: z.number().int().positive(), pickupKey: StopKey, dropoffKey: StopKey }).refine(b => b.seats.length + b.standing.length > 0, "Choose at least one place.");
+const WalkInBody = Selection.extend({ dropoffIndex: z.number().int().positive(), dropoffKey: StopKey }).refine(b => b.seats.length + b.standing.length > 0, "Choose at least one place.");
 
 router.get("/fixed-loop/service", requireAuth, safe(async (_req, res) => { res.json(await serviceResponse()); }));
 
@@ -180,10 +183,13 @@ router.put("/admin/fixed-loop/service/stops", requireAuth, requireRole("admin"),
   res.setHeader("Cache-Control", "no-store");
   const body = UpdateFixedLoopStopsBody.safeParse(req.body);
   if (!body.success) throw new FixedLoopError(400, stopsBodyError(body.error));
-  const { updatedRunIds, ...result } = await updateServiceStops(req.user.id, body.data);
-  // After the commit: open apps refetch the departures whose stops changed.
-  for (const runId of updatedRunIds) void publishFixedLoopChange(result.service.id, runId);
-  res.json(result);
+  const saved = await updateServiceStops(req.user.id, body.data);
+  // After the commit, one message for the whole service (runId 0): every open
+  // app refetches all e-jeep data on any change message, so one per switched
+  // departure (up to 112) would only repeat the same refetch. The service
+  // stops (routes tab) changed even when no departure switched.
+  if (saved.changed) void publishFixedLoopChange(saved.service.id, 0);
+  res.json({ service: saved.service, changed: saved.changed, departuresUpdated: saved.departuresUpdated, departuresKept: saved.departuresKept });
 }));
 
 router.get("/fixed-loop/runs/:id/manifest", requireAuth, requireRole("driver", "admin"), requireDriverApp("ejeep-driver"), safe(async (req, res) => {

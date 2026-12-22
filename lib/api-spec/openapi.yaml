@@ -4388,7 +4388,9 @@ paths:
         '403':
           description: Access denied
         '409':
-          description: Availability or run state changed
+          description: >
+            Availability or run state changed, or (code STOPS_CHANGED) the
+            departure's stops no longer match pickupKey/dropoffKey
     get:
       security:
         - bearerAuth: []
@@ -9322,10 +9324,22 @@ components:
             withReservations:
               type: integer
               description: Future scheduled departures that have at least one reservation (part of willKeep).
+            byDirection:
+              type: object
+              description: The same counts for outbound (to ASC) and return (to Pudtol) departures.
+              properties:
+                outboundStops:
+                  $ref: '#/components/schemas/FixedLoopDepartureCounts'
+                returnStops:
+                  $ref: '#/components/schemas/FixedLoopDepartureCounts'
+              required:
+                - outboundStops
+                - returnStops
           required:
             - willUpdate
             - willKeep
             - withReservations
+            - byDirection
         limits:
           type: object
           properties:
@@ -9361,6 +9375,19 @@ components:
         - upcomingDepartures
         - limits
         - pinBounds
+    FixedLoopDepartureCounts:
+      type: object
+      properties:
+        willUpdate:
+          type: integer
+        willKeep:
+          type: integer
+        withReservations:
+          type: integer
+      required:
+        - willUpdate
+        - willKeep
+        - withReservations
     AdminFixedLoopStopInput:
       type: object
       properties:
@@ -9752,6 +9779,19 @@ components:
         dropoffIndex:
           type: integer
           minimum: 1
+        pickupKey:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: >
+            Key of the stop at pickupIndex as the app showed it. If the
+            departure's stops have changed since, the booking is refused with
+            409 (code STOPS_CHANGED). Optional for older app builds.
+        dropoffKey:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Key of the stop at dropoffIndex as the app showed it (see pickupKey).
         seats:
           type: array
           items:
@@ -9783,6 +9823,11 @@ components:
         dropoffIndex:
           type: integer
           minimum: 1
+        dropoffKey:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Key of the stop at dropoffIndex as the app showed it; refused with 409 (code STOPS_CHANGED) if it no longer matches.
         seats:
           type: array
           items:

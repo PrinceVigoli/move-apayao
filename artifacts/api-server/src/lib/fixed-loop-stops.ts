@@ -111,8 +111,16 @@ type Draft = { key: string | null; name: string; lat: number | null; lon: number
 /**
  * Validates and normalises an edit against the current stops. Returns the
  * lists to store (every stop with a key) or the first problem as a message.
+ *
+ * `retiredKeys` are keys that departures (kept or past) still carry but the
+ * service lists no longer have. A new stop never takes one, so a key never
+ * names two different places across departures.
  */
-export function prepareStops(current: StopLists, input: { outboundStops: StopInput[]; returnStops: StopInput[] }): { ok: true; value: StopLists } | { ok: false; error: string } {
+export function prepareStops(
+  current: StopLists,
+  input: { outboundStops: StopInput[]; returnStops: StopInput[] },
+  retiredKeys: Iterable<string> = [],
+): { ok: true; value: StopLists } | { ok: false; error: string } {
   const knownKeys = new Set([...current.outboundStops, ...current.returnStops].map(s => s.key));
   const drafts: Record<Direction, Draft[]> = { outboundStops: [], returnStops: [] };
 
@@ -178,7 +186,7 @@ export function prepareStops(current: StopLists, input: { outboundStops: StopInp
 
   // New stops get a key. A new stop with exactly the same name and pin as a
   // stop in the other direction is the same place, so it shares that key.
-  const taken = new Set(knownKeys);
+  const taken = new Set([...knownKeys, ...retiredKeys]);
   const signature = (d: Draft) => JSON.stringify([d.name, d.lat, d.lon]);
   const keyBySignature = new Map<string, string>();
   for (const direction of ["outboundStops", "returnStops"] as const) {
@@ -227,7 +235,9 @@ export function runStopsOutcome(run: RunForStops, now: Date): "update" | "keep" 
   return run.serviceDate >= manilaDate(now) ? "keep" : "ignore";
 }
 
-export function countRunOutcomes(runs: RunForStops[], now: Date) {
+export type DepartureCounts = { willUpdate: number; willKeep: number; withReservations: number };
+
+export function countRunOutcomes(runs: RunForStops[], now: Date): DepartureCounts {
   let willUpdate = 0;
   let willKeep = 0;
   let withReservations = 0;
@@ -238,4 +248,31 @@ export function countRunOutcomes(runs: RunForStops[], now: Date) {
     if (run.status === "scheduled" && run.departureAt.getTime() > now.getTime() && run.reservationCount > 0) withReservations++;
   }
   return { willUpdate, willKeep, withReservations };
+}
+
+export type RunDirection = "to_asc" | "to_pudtol";
+/** The service list a departure in this direction copies. */
+export const LIST_OF_RUN: Record<RunDirection, Direction> = { to_asc: "outboundStops", to_pudtol: "returnStops" };
+
+/** The totals plus the same counts per direction, so the editor can show only the directions an edit changes. */
+export function countRunOutcomesByDirection(runs: Array<RunForStops & { direction: RunDirection }>, now: Date) {
+  const of = (direction: Direction) => countRunOutcomes(runs.filter(r => LIST_OF_RUN[r.direction] === direction), now);
+  return { ...countRunOutcomes(runs, now), byDirection: { outboundStops: of("outboundStops"), returnStops: of("returnStops") } };
+}
+
+/** Whether two stop lists hold the same stops (key, name and pin) in the same order. */
+export function sameStops(a: FixedLoopStop[], b: FixedLoopStop[]): boolean {
+  const canonical = (list: FixedLoopStop[]) => JSON.stringify(list.map(s => [s.key, s.name, s.lat ?? null, s.lon ?? null]));
+  return canonical(a) === canonical(b);
+}
+
+/**
+ * A booking may name the stops it was made for (pickupKey, dropoffKey). If
+ * the departure's stops changed since the app loaded them, the indexes would
+ * point at other stops, so the booking is refused instead. Older app builds
+ * send no keys and are not checked.
+ */
+export const STOPS_CHANGED = "STOPS_CHANGED";
+export function stopKeysMismatch(stops: FixedLoopStop[], picks: Array<{ index: number; key?: string | null }>): boolean {
+  return picks.some(({ index, key }) => key != null && stops[index]?.key !== key);
 }
