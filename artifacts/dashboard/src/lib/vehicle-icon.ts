@@ -8,7 +8,7 @@ import { SERVICE_CLASS_LABEL } from "./service-class"
  * lucide-react has no jeepney or tricycle glyph and no icon package may be
  * added, so:
  * - E-jeep: Bus.
- * - C-trike, and a trike of unknown class ("any"...): Motorbike.
+ * - C-trike (incl. "tricycle"), and a trike of unknown class ("any"...): Motorbike.
  * - E-trike: Motorbike with a small Zap (charge) badge, see `chargeBadge`.
  * - Anything else: Truck, the neutral vehicle icon the dashboard used before.
  */
@@ -51,9 +51,8 @@ function classify(value: string | null | undefined): VehicleKind {
   const v = squash(value)
   if (v === "") return "vehicle"
   if (v === "ejeep" || v === "ejeepney" || v === "jeepney" || v === "jeep") return "ejeep"
-  // "tricycle" is an LGU e-trike, as on the server (serviceClassForVehicleType).
-  if (v === "etrike" || v === "etricycle" || v === "tricycle") return "etrike"
-  if (v === "ctrike" || v === "ctricycle") return "ctrike"
+  if (v === "etrike" || v === "etricycle") return "etrike"
+  if (v === "ctrike" || v === "ctricycle" || v === "tricycle") return "ctrike"
   if (v === "any" || v.includes("trike") || v.includes("tricycle")) return "trike"
   if (v.includes("jeep")) return "ejeep"
   return "vehicle"

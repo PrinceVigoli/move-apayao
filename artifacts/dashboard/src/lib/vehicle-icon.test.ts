@@ -20,10 +20,10 @@ test("vehicle-type strings map to a kind in any case or spacing", () => {
   for (const value of ["jeepney", "e-jeepney", "E-Jeepney", "  E-JEEPNEY  ", "e jeepney", "E-jeep"]) {
     assert.equal(vehicleKind(value), "ejeep", value)
   }
-  for (const value of ["e-trike", "E-Trike", " e-trike ", "E TRIKE", "e_trike", "tricycle", "Tricycle ", "TRICYCLE"]) {
+  for (const value of ["e-trike", "E-Trike", " e-trike ", "E TRIKE", "e_trike"]) {
     assert.equal(vehicleKind(value), "etrike", value)
   }
-  for (const value of ["c-trike", "C-Trike", "  c-trike"]) {
+  for (const value of ["c-trike", "C-Trike", "  c-trike", "tricycle", "Tricycle ", "TRICYCLE"]) {
     assert.equal(vehicleKind(value), "ctrike", value)
   }
 })
