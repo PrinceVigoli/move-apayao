@@ -37,8 +37,10 @@ export function WrongAppGate({
   const content = (
     <>
       {!inline && sos}
-      <Feather name="alert-circle" size={inline ? 28 : 44} color={colors.destructive} />
-      <Text style={[styles.title, { color: colors.foreground }]}>{WRONG_APP_TITLE}</Text>
+      <Feather name="alert-circle" size={inline ? 28 : 44} color={colors.destructiveText} />
+      <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
+        {WRONG_APP_TITLE}
+      </Text>
       <Text style={[styles.body, { color: colors.mutedForeground }]}>{WRONG_APP_BODY}</Text>
       <Button title={GET_OTHER_APP_LABEL} size="lg" onPress={openOtherAppStore} style={styles.button} />
       {onSignOut && (
@@ -71,6 +73,6 @@ const styles = StyleSheet.create({
   page: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 28, gap: 12 },
   inline: { alignItems: "center", gap: 10, borderWidth: 1, borderRadius: 14, padding: 16, marginTop: 12 },
   title: { fontSize: 22, fontFamily: "Inter_700Bold", textAlign: "center", marginTop: 8 },
-  body: { fontSize: 15, fontFamily: "Inter_400Regular", textAlign: "center", marginBottom: 8 },
+  body: { fontSize: 15, lineHeight: 22, fontFamily: "Inter_400Regular", textAlign: "center", marginBottom: 8 },
   button: { alignSelf: "stretch" },
 });

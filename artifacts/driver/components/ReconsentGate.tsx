@@ -128,7 +128,9 @@ export function ReconsentGate({
       >
         {sos}
         <Feather name="file-text" size={40} color={colors.accent} style={{ alignSelf: "center" }} />
-        <Text style={[styles.title, { color: colors.foreground }]}>{RECONSENT_TITLE}</Text>
+        <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
+          {RECONSENT_TITLE}
+        </Text>
         <Text style={[styles.body, { color: colors.mutedForeground }]}>
           Please read the summary and agree to continue driving.
         </Text>
@@ -139,7 +141,7 @@ export function ReconsentGate({
           onOpenDocument={setLegalDoc}
         />
         {error && (
-          <Text style={[styles.error, { color: colors.destructive }]} accessibilityRole="alert">
+          <Text style={[styles.error, { color: colors.destructiveText }]} accessibilityRole="alert">
             {error}
           </Text>
         )}
@@ -168,5 +170,5 @@ export function ReconsentGate({
 const styles = StyleSheet.create({
   title: { fontSize: 22, fontFamily: "Inter_700Bold", textAlign: "center", marginTop: 12 },
   body: { fontSize: 14, fontFamily: "Inter_400Regular", textAlign: "center", marginTop: 8 },
-  error: { fontSize: 13, fontFamily: "Inter_500Medium", textAlign: "center", marginTop: 14 },
+  error: { fontSize: 15, lineHeight: 21, fontFamily: "Inter_500Medium", textAlign: "center", marginTop: 14 },
 });
