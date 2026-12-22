@@ -28,7 +28,7 @@ const KINDS: Record<string, Exclude<VehicleKind, "unknown">> = {
   jeep: "ejeep",
   etrike: "etrike",
   ctrike: "ctrike",
-  tricycle: "etrike", // an LGU e-trike, as on the server (serviceClassForVehicleType)
+  tricycle: "ctrike",
   trike: "trike",
 };
 

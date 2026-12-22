@@ -14,7 +14,7 @@ describe("vehicleIconName", () => {
     assert.equal(vehicleIconName({ vehicleType: "jeepney" }), "jeepney");
     assert.equal(vehicleIconName({ vehicleType: "e-trike" }), "rickshaw-electric");
     assert.equal(vehicleIconName({ vehicleType: "c-trike" }), "rickshaw");
-    assert.equal(vehicleIconName({ vehicleType: "tricycle" }), "rickshaw-electric");
+    assert.equal(vehicleIconName({ vehicleType: "tricycle" }), "rickshaw");
   });
 
   it("ignores case, whitespace, hyphens and underscores", () => {
@@ -50,7 +50,7 @@ describe("vehicleIconName", () => {
 describe("vehicleKind and vehicleKindLabel", () => {
   it("names each kind", () => {
     assert.equal(vehicleKind({ serviceClass: "ejeep" }), "ejeep");
-    assert.equal(vehicleKind({ vehicleType: "tricycle" }), "etrike");
+    assert.equal(vehicleKind({ vehicleType: "tricycle" }), "ctrike");
     assert.equal(vehicleKind({}), "unknown");
     assert.equal(vehicleKindLabel({ serviceClass: "ejeep" }), "E-jeep");
     assert.equal(vehicleKindLabel({ vehicleType: "e-trike" }), "E-trike");
