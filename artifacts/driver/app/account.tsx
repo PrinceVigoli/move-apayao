@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
@@ -15,6 +15,9 @@ import { useColors } from "@/hooks/useColors";
 import { PremiumField } from "@/components/PremiumField";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
+import { SectionTitle } from "@/components/ui/TabScreen";
+import { space, typography } from "@/constants/theme";
 import { useAuth } from "@/contexts/AuthContext";
 import { openLegalDocument } from "@/lib/legal";
 
@@ -112,40 +115,47 @@ export default function AccountScreen() {
   };
 
   return (
-    <View style={[styles.page, { backgroundColor: colors.background }]}> 
-      <View style={[styles.header, { paddingTop: insets.top + 10 }]}> 
-        <Pressable onPress={() => router.back()} accessibilityLabel="Back">
-          <Feather name="arrow-left" size={24} color={colors.foreground} />
-        </Pressable>
-        <Text style={[styles.title, { color: colors.foreground }]}>Account & security</Text>
-        <View style={{ width: 24 }} />
-      </View>
-      <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: insets.bottom + 36 }}>
-        <Text style={[styles.section, { color: colors.foreground }]}>Personal information</Text>
+    <View style={[styles.page, { backgroundColor: colors.background }]}>
+      <ScreenHeader title="Account & security" onBack={() => router.back()} />
+      <ScrollView
+        contentContainerStyle={{ padding: space.screenX, paddingBottom: insets.bottom + space.xxxl }}
+        keyboardShouldPersistTaps="handled"
+      >
+        <SectionTitle title="Personal information" style={styles.firstSection} />
         <Card style={styles.card}>
-          <PremiumField icon="user" value={fullName} onChangeText={setFullName} placeholder="Full name" />
-          <PremiumField icon="phone" value={phone} onChangeText={setPhone} placeholder="Phone number" keyboardType="phone-pad" />
+          <PremiumField icon="user" label="Full name" value={fullName} onChangeText={setFullName} autoComplete="name" />
+          <PremiumField icon="phone" label="Phone number" value={phone} onChangeText={setPhone} placeholder="09XX XXX XXXX" keyboardType="phone-pad" />
           <Button title="Save profile" onPress={saveProfile} loading={updateProfile.isPending} />
         </Card>
 
-        <Text style={[styles.section, { color: colors.foreground }]}>Change password</Text>
+        <SectionTitle title="Change password" />
         <Card style={styles.card}>
-          <PremiumField icon="lock" value={currentPassword} onChangeText={setCurrentPassword} placeholder="Current password" secure />
-          <PremiumField icon="shield" value={newPassword} onChangeText={setNewPassword} placeholder="New password" secure />
+          <PremiumField icon="lock" label="Current password" value={currentPassword} onChangeText={setCurrentPassword} secure />
+          <PremiumField icon="shield" label="New password" hint="At least 8 characters." value={newPassword} onChangeText={setNewPassword} secure />
           <Button title="Change password" onPress={savePassword} loading={changePassword.isPending} />
         </Card>
 
-        <Text style={[styles.section, { color: colors.destructive }]}>Delete account and personal data</Text>
+        <SectionTitle title="Delete account and personal data" />
         <Card style={styles.card}>
-          <Text style={{ color: colors.mutedForeground, lineHeight: 19 }}>Request permanent deletion on our secure website. Verify your account there and keep your private request reference to follow its progress. Active journeys or balances must be resolved first.</Text>
-          <Button title="Request account deletion" variant="destructive" onPress={() => openLegalDocument("delete-account").catch(() => Alert.alert("Could not open page", "Open https://moveapayao.com/delete-account in your browser."))} />
+          <Text style={[styles.body, { color: colors.mutedForeground }]}>
+            Request permanent deletion on our secure website. Verify your account there and keep your private request reference to follow its progress. Active journeys or balances must be resolved first.
+          </Text>
+          <Button
+            title="Request account deletion"
+            variant="destructiveOutline"
+            icon={<Feather name="external-link" size={18} color={colors.destructiveText} />}
+            accessibilityHint="Opens the MOVE Apayao website"
+            wrap
+            onPress={() => openLegalDocument("delete-account").catch(() => Alert.alert("Could not open page", "Open https://moveapayao.com/delete-account in your browser."))}
+          />
         </Card>
-        <Text style={[styles.section, { color: colors.destructive }]}>Deactivate account</Text>
+
+        <SectionTitle title="Deactivate account" />
         <Card style={styles.card}>
-          <Text style={{ color: colors.mutedForeground, lineHeight: 19 }}>
+          <Text style={[styles.body, { color: colors.mutedForeground }]}>
             Deactivation blocks sign-in immediately. Contact operations if the account needs to be restored.
           </Text>
-          <PremiumField icon="lock" value={deactivatePassword} onChangeText={setDeactivatePassword} placeholder="Confirm password" secure />
+          <PremiumField icon="lock" label="Your password" value={deactivatePassword} onChangeText={setDeactivatePassword} secure />
           <Button title="Deactivate account" variant="destructive" onPress={confirmDeactivate} loading={deactivate.isPending} />
         </Card>
       </ScrollView>
@@ -155,8 +165,7 @@ export default function AccountScreen() {
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 18, paddingBottom: 14 },
-  title: { fontFamily: "Inter_700Bold", fontSize: 19 },
-  section: { fontFamily: "Inter_700Bold", fontSize: 15, marginTop: 18, marginBottom: 10 },
-  card: { gap: 12, padding: 14 },
+  firstSection: { marginTop: space.sm },
+  card: { gap: space.md },
+  body: { ...typography.bodySm },
 });

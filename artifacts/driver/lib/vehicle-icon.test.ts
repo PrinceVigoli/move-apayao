@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { vehicleIconName, vehicleKind, vehicleKindLabel } from "./vehicle-icon";
+
+describe("vehicleIconName", () => {
+  it("gives each service class its own icon", () => {
+    assert.equal(vehicleIconName({ serviceClass: "ejeep" }), "jeepney");
+    assert.equal(vehicleIconName({ serviceClass: "etrike" }), "rickshaw-electric");
+    assert.equal(vehicleIconName({ serviceClass: "ctrike" }), "rickshaw");
+  });
+
+  it("maps vehicle type codes", () => {
+    assert.equal(vehicleIconName({ vehicleType: "e-jeepney" }), "jeepney");
+    assert.equal(vehicleIconName({ vehicleType: "jeepney" }), "jeepney");
+    assert.equal(vehicleIconName({ vehicleType: "e-trike" }), "rickshaw-electric");
+    assert.equal(vehicleIconName({ vehicleType: "c-trike" }), "rickshaw");
+    assert.equal(vehicleIconName({ vehicleType: "tricycle" }), "rickshaw");
+  });
+
+  it("ignores case, whitespace, hyphens and underscores", () => {
+    assert.equal(vehicleIconName({ vehicleType: "  E-TRIKE " }), "rickshaw-electric");
+    assert.equal(vehicleIconName({ vehicleType: "e trike" }), "rickshaw-electric");
+    assert.equal(vehicleIconName({ vehicleType: "E_Jeepney" }), "jeepney");
+    assert.equal(vehicleIconName({ vehicleType: "\tC-Trike\n" }), "rickshaw");
+    assert.equal(vehicleIconName({ serviceClass: " ETRIKE " }), "rickshaw-electric");
+  });
+
+  it("prefers the service class over the vehicle type", () => {
+    assert.equal(vehicleIconName({ serviceClass: "etrike", vehicleType: "c-trike" }), "rickshaw-electric");
+    assert.equal(vehicleIconName({ serviceClass: "bogus", vehicleType: "c-trike" }), "rickshaw");
+  });
+
+  it("uses the plain trike icon for any trike and a neutral icon otherwise", () => {
+    assert.equal(vehicleIconName({ vehicleType: "trike" }), "rickshaw");
+    assert.equal(vehicleIconName({ variant: "trike" }), "rickshaw");
+    assert.equal(vehicleIconName({ vehicleType: "bus", variant: "trike" }), "rickshaw");
+    assert.equal(vehicleIconName({ variant: "ejeep" }), "jeepney");
+    assert.equal(vehicleIconName({ vehicleType: "bus" }), "car");
+    assert.equal(vehicleIconName({}), "car");
+  });
+
+  it("treats null, undefined and empty as unknown", () => {
+    assert.equal(vehicleIconName({ serviceClass: null, vehicleType: null, variant: null }), "car");
+    assert.equal(vehicleIconName({ serviceClass: undefined, vehicleType: undefined }), "car");
+    assert.equal(vehicleIconName({ serviceClass: "", vehicleType: "   " }), "car");
+    assert.equal(vehicleIconName({ serviceClass: null, variant: "trike" }), "rickshaw");
+  });
+});
+
+describe("vehicleKind and vehicleKindLabel", () => {
+  it("names each kind", () => {
+    assert.equal(vehicleKind({ serviceClass: "ejeep" }), "ejeep");
+    assert.equal(vehicleKind({ vehicleType: "tricycle" }), "ctrike");
+    assert.equal(vehicleKind({}), "unknown");
+    assert.equal(vehicleKindLabel({ serviceClass: "ejeep" }), "E-jeep");
+    assert.equal(vehicleKindLabel({ vehicleType: "e-trike" }), "E-trike");
+    assert.equal(vehicleKindLabel({ vehicleType: "c-trike" }), "C-trike");
+    assert.equal(vehicleKindLabel({ variant: "trike" }), "Trike");
+    assert.equal(vehicleKindLabel({ vehicleType: null }), "Vehicle");
+  });
+});

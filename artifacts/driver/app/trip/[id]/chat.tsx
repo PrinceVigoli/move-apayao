@@ -32,6 +32,10 @@ import {
   type TripChatMessage,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
+import palette from "@/constants/colors";
+import { minTarget, withAlpha } from "@/constants/theme";
+import { Button } from "@/components/ui/Button";
+import { StateView } from "@/components/ui/StateView";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useTypingLock } from "@/hooks/useTypingLock";
 import { claimChatSurface } from "@/lib/chat-surface";
@@ -85,7 +89,7 @@ import { SosButton } from "@/components/SosButton";
 const FINAL_REASONS = new Set(["cancelled", "expired", "reassigned"]);
 /** A second tap on the same quick reply this soon is ignored (single-flight). */
 const QUICK_REPLY_DEBOUNCE_MS = 1500;
-const MIN_TARGET = 44;
+const MIN_TARGET = minTarget;
 /** The rate-limit notice counts down each second; the screen reader hears it once. */
 const RATE_LIMIT_A11Y = "You're sending messages quickly. They'll go out shortly.";
 
@@ -139,6 +143,8 @@ export default function DriverTripChatScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const colors = useColors();
+  const ownBubbleFill = withAlpha(colors.accent, 0.18);
+  const ownBubbleEdge = withAlpha(colors.accent, 0.45);
   const queryClient = useQueryClient();
   const offline = useIsOffline();
   const visible = useScreenVisible();
@@ -421,13 +427,7 @@ export default function DriverTripChatScreen() {
         <Feather name="lock" size={28} color={colors.mutedForeground} />
         <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>This chat isn't available.</Text>
         <SosButton style={{ marginTop: 12 }} />
-        <Pressable
-          onPress={goBack}
-          accessibilityRole="button"
-          style={[styles.retryButton, { borderColor: colors.border }]}
-        >
-          <Text style={[styles.loadEarlierText, { color: colors.primaryStrong }]}>Go back</Text>
-        </Pressable>
+        <Button title="Go back" variant="outline" onPress={goBack} style={styles.stateButton} />
       </View>
     );
   }
@@ -479,8 +479,15 @@ export default function DriverTripChatScreen() {
           onAccessibilityAction={onAction}
           style={[
             styles.bubble,
+            // Your own messages get a lime-tinted surface with a lime edge, so
+            // "mine vs theirs" reads from colour as well as from alignment.
             mine
-              ? { backgroundColor: colors.primary, borderBottomRightRadius: 6 }
+              ? {
+                  backgroundColor: ownBubbleFill,
+                  borderColor: ownBubbleEdge,
+                  borderWidth: 1,
+                  borderBottomRightRadius: 6,
+                }
               : { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderBottomLeftRadius: 6 },
             isLocation && { borderColor: colors.primary, borderWidth: 1.5 },
           ]}
@@ -499,7 +506,7 @@ export default function DriverTripChatScreen() {
             <Text
               style={[
                 styles.bubbleText,
-                { color: mine ? colors.primaryForeground : colors.foreground },
+                { color: mine ? colors.secondaryForeground : colors.foreground },
                 m.kind === "deleted" && styles.italic,
               ]}
             >
@@ -508,7 +515,7 @@ export default function DriverTripChatScreen() {
                     s.url ? (
                       <Text
                         key={i}
-                        style={[styles.inlineLink, { color: mine ? colors.primaryForeground : colors.primaryStrong }]}
+                        style={[styles.inlineLink, { color: colors.primaryText }]}
                         onPress={() => confirmOpenLink(s.url!)}
                         accessibilityRole="link"
                       >
@@ -559,25 +566,27 @@ export default function DriverTripChatScreen() {
           style={[
             styles.bubble,
             {
-              backgroundColor: failed ? colors.card : colors.primary,
-              borderColor: failed ? colors.destructive : colors.primary,
+              // Pending reads from the dashed edge and the clock line below,
+              // not from fading the text.
+              backgroundColor: failed ? colors.card : ownBubbleFill,
+              borderColor: failed ? colors.destructiveText : colors.borderStrong,
               borderWidth: 1,
+              borderStyle: failed ? "solid" : "dashed",
               borderBottomRightRadius: 6,
-              opacity: failed ? 1 : 0.75,
             },
           ]}
         >
-          <Text style={[styles.bubbleText, { color: failed ? colors.foreground : colors.primaryForeground }]}>
+          <Text style={[styles.bubbleText, { color: failed ? colors.foreground : colors.secondaryForeground }]}>
             {content}
           </Text>
         </Pressable>
         <View style={[styles.meta, styles.metaMine]} importantForAccessibility="no-hide-descendants">
           {failed ? (
-            <Feather name="alert-circle" size={12} color={colors.destructive} />
+            <Feather name="alert-circle" size={14} color={colors.destructiveText} />
           ) : (
-            <Feather name="clock" size={12} color={colors.mutedForeground} />
+            <Feather name="clock" size={14} color={colors.mutedForeground} />
           )}
-          <Text style={[styles.metaText, { color: failed ? colors.destructive : colors.mutedForeground }]}>{state}</Text>
+          <Text style={[styles.metaText, { color: failed ? colors.destructiveText : colors.mutedForeground }]}>{state}</Text>
         </View>
       </View>
     );
@@ -607,44 +616,34 @@ export default function DriverTripChatScreen() {
       style={[styles.loadEarlier, { borderColor: colors.border }]}
     >
       {loadingEarlier ? (
-        <ActivityIndicator color={colors.primary} />
+        <ActivityIndicator color={colors.accent} />
       ) : (
         <Text style={[styles.loadEarlierText, { color: colors.primaryStrong }]}>Load earlier</Text>
       )}
     </Pressable>
   ) : null;
 
+  // The SOS button stays in the header in every state (no extra one here).
   const empty = !snapshot ? (
-    forbidden ? (
-      <View style={styles.empty}>
-        <Feather name="lock" size={28} color={colors.mutedForeground} />
-        <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>This chat isn't available.</Text>
-      </View>
-    ) : offline ? (
-      <View style={styles.empty}>
-        <Feather name="wifi-off" size={28} color={colors.mutedForeground} />
-        <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-          You're offline. The chat will load when you reconnect.
-        </Text>
-      </View>
-    ) : chatQuery.isError ? (
-      <View style={styles.empty}>
-        <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-          {offlineAwareErrorMessage(chatQuery.error, "Couldn't load the chat.")}
-        </Text>
-        <Pressable
-          onPress={() => void chatQuery.refetch()}
-          accessibilityRole="button"
-          style={[styles.retryButton, { borderColor: colors.border }]}
-        >
-          <Text style={[styles.loadEarlierText, { color: colors.primaryStrong }]}>Try again</Text>
-        </Pressable>
-      </View>
-    ) : (
-      <View style={styles.empty}>
-        <ActivityIndicator color={colors.primary} accessibilityLabel="Loading chat" />
-      </View>
-    )
+    <View style={styles.empty}>
+      {forbidden ? (
+        <StateView kind="empty" icon="lock" title="This chat isn't available." />
+      ) : offline ? (
+        <StateView
+          kind="offline"
+          title="You're offline."
+          body="The chat will load when you reconnect."
+        />
+      ) : chatQuery.isError ? (
+        <StateView
+          kind="error"
+          title={offlineAwareErrorMessage(chatQuery.error, "Couldn't load the chat.")}
+          action={{ title: "Try again", onPress: () => void chatQuery.refetch() }}
+        />
+      ) : (
+        <StateView kind="loading" title="Loading chat" />
+      )}
+    </View>
   ) : (
     <View style={styles.empty}>
       <Feather name="message-circle" size={28} color={colors.mutedForeground} />
@@ -688,9 +687,9 @@ export default function DriverTripChatScreen() {
             onPress={() => void Linking.openURL(`tel:${phone}`).catch(() => undefined)}
             accessibilityRole="button"
             accessibilityLabel="Call passenger"
-            style={[styles.iconButton, styles.callButton, { borderColor: colors.border }]}
+            style={[styles.iconButton, styles.callButton, { borderColor: colors.borderStrong }]}
           >
-            <Feather name="phone" size={18} color={colors.primary} />
+            <Feather name="phone" size={20} color={colors.primaryText} />
           </Pressable>
         )}
       </View>
@@ -734,7 +733,7 @@ export default function DriverTripChatScreen() {
             <Feather
               name={movingLocked ? "alert-triangle" : composer.mode === "closed" ? "lock" : offline ? "wifi-off" : "info"}
               size={movingLocked ? 18 : 14}
-              color={movingLocked ? "#1a1300" : colors.mutedForeground}
+              color={movingLocked ? colors.warningForeground : colors.mutedForeground}
             />
             <Text
               style={[
@@ -827,7 +826,7 @@ export default function DriverTripChatScreen() {
             {counterVisible && (
               // Not a live region: it would speak on every keystroke (Task 67 review m3).
               <Text
-                style={[styles.counter, { color: composer.remaining < 0 ? colors.destructive : colors.mutedForeground }]}
+                style={[styles.counter, { color: composer.remaining < 0 ? colors.destructiveText : colors.mutedForeground }]}
               >
                 {composer.remaining < 0
                   ? `${-composer.remaining} characters over the limit`
@@ -860,7 +859,7 @@ const styles = StyleSheet.create({
   },
   callButton: { borderWidth: 1, borderRadius: MIN_TARGET / 2, marginRight: 4 },
   title: { fontFamily: "Inter_700Bold", fontSize: 17 },
-  subtitle: { fontFamily: "Inter_400Regular", fontSize: 12, marginTop: 1 },
+  subtitle: { fontFamily: "Inter_400Regular", fontSize: 13, marginTop: 1 },
   listContent: { paddingHorizontal: 14, paddingVertical: 12, gap: 6, flexGrow: 1 },
   row: { maxWidth: "82%", marginVertical: 2 },
   rowMine: { alignSelf: "flex-end", alignItems: "flex-end" },
@@ -881,7 +880,7 @@ const styles = StyleSheet.create({
   locationTitle: { fontFamily: "Inter_700Bold", fontSize: 16 },
   meta: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3, paddingHorizontal: 4 },
   metaMine: { justifyContent: "flex-end" },
-  metaText: { fontFamily: "Inter_400Regular", fontSize: 11 },
+  metaText: { fontFamily: "Inter_400Regular", fontSize: 12 },
   divider: { flexDirection: "row", alignItems: "center", gap: 8, marginVertical: 10 },
   dividerLine: { flex: 1, height: StyleSheet.hairlineWidth },
   dividerText: { fontFamily: "Inter_600SemiBold", fontSize: 12 },
@@ -897,14 +896,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   loadEarlierText: { fontFamily: "Inter_600SemiBold", fontSize: 14 },
-  retryButton: {
-    minHeight: MIN_TARGET,
-    paddingHorizontal: 20,
-    borderRadius: 22,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  stateButton: { alignSelf: "stretch", maxWidth: 320, width: "100%" },
   empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: 32 },
   emptyText: { fontFamily: "Inter_400Regular", fontSize: 14, textAlign: "center", lineHeight: 20 },
   notice: {
@@ -916,7 +908,7 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   noticeText: { flex: 1, fontFamily: "Inter_500Medium", fontSize: 13, lineHeight: 18 },
-  noticeTextMoving: { fontFamily: "Inter_700Bold", fontSize: 16, lineHeight: 21, color: "#1a1300" },
+  noticeTextMoving: { fontFamily: "Inter_700Bold", fontSize: 16, lineHeight: 21, color: palette.dark.warningForeground },
   composerWrap: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 8 },
   quickRow: { paddingHorizontal: 10, gap: 8, alignItems: "center" },
   chip: {

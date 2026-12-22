@@ -7,16 +7,19 @@ import {
   Alert,
   Pressable,
   Linking,
-  Platform,
   TextInput,
-  Modal,
-  KeyboardAvoidingView,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { BottomSheet } from "@/components/ui/BottomSheet";
+import { ChoiceChip, ChoiceGroup } from "@/components/ui/ChoiceChip";
+import { StateView } from "@/components/ui/StateView";
+import { StatusPill } from "@/components/ui/StatusPill";
+import { StatRow, StatTile } from "@/components/ui/StatTile";
+import { font, minTarget, radius, space, typography, withAlpha } from "@/constants/theme";
 import { RouteMap } from "@/components/RouteMap";
 import { LocationSettingsChip } from "@/components/LocationSettingsChip";
 import { SosButton } from "@/components/SosButton";
@@ -52,6 +55,7 @@ import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
 import { uuidV4 } from "@/lib/trike-home";
 import { isShiftCheckRequiredError } from "@/lib/shift-check";
 import { APP_VARIANT } from "@/lib/app-variant";
+import { vehicleIconName } from "@/lib/vehicle-icon";
 import { openExternalNavigation } from "@/lib/external-maps";
 import { wasNavigationUsed } from "@/lib/navigation-resume";
 import { useScreenVisible, useTripChatQuery } from "@/hooks/useTripChat";
@@ -106,7 +110,7 @@ export default function DriverTripScreen() {
       },
     },
   });
-  const { data, isLoading } = tripQuery;
+  const { data, isLoading, isError } = tripQuery;
   const trip = data?.trip;
   // Rule 16: accept only an offer fetched this session, never a restored copy.
   const sessionTrip = useSessionData(tripQuery, !!tripId)?.trip;
@@ -126,6 +130,8 @@ export default function DriverTripScreen() {
   // From the server's offerExpiresAt: 20 s for a terminal offer, 30 s for a
   // nearest offer (the server picks the TTL per offer mode).
   const offerSeconds = useOfferSecondsLeft(trip);
+  // Display only: the countdown turns amber for the last 10 seconds.
+  const offerUrgent = offerSeconds <= 10;
 
   // Part 23 driver cancel (accepted or arrived) and the no-show flow.
   const cancelTrip = useCancelTrip();
@@ -488,9 +494,21 @@ export default function DriverTripScreen() {
   };
 
   if (isLoading || !trip) {
+    const failed = !isLoading && isError;
     return (
       <View style={[styles.center, { backgroundColor: colors.background }]}>
-        <Text style={{ color: colors.mutedForeground }}>Loading trip…</Text>
+        {failed ? (
+          <StateView
+            kind="error"
+            title="Couldn't load this trip."
+            body="Check your signal and try again."
+            action={{ title: "Try again", onPress: () => void tripQuery.refetch() }}
+            secondaryAction={{ title: "Go back", onPress: () => router.back() }}
+            fill
+          />
+        ) : (
+          <StateView kind="loading" title="Loading trip…" fill />
+        )}
         {/* Task 44 (C16): this route gets no shared slot, so its own SOS. */}
         <SosButton style={{ position: "absolute", left: 16 + 44 + 12, top: insets.top + 8 }} />
       </View>
@@ -500,6 +518,13 @@ export default function DriverTripScreen() {
   const driverCoord = location
     ? { latitude: location.lat, longitude: location.lon }
     : null;
+  // The driver's own vehicle on the map; the build's vehicle (any trike in
+  // the Trike build) until the profile loads.
+  const driverIcon = vehicleIconName({
+    serviceClass: profileQuery.data?.driverProfile?.serviceClass,
+    vehicleType: profileQuery.data?.driverProfile?.vehicleType,
+    variant: APP_VARIANT,
+  });
   const isMatched = trip.status === "matched";
   const isAccepted = trip.status === "accepted";
   const isArrived = trip.status === "arrived";
@@ -520,10 +545,10 @@ export default function DriverTripScreen() {
       style={[styles.chatRow, { backgroundColor: colors.background, borderColor: colors.border }]}
     >
       <View style={[styles.chatIcon, { backgroundColor: colors.secondary }]}>
-        <Feather name="message-circle" size={20} color={colors.primaryStrong} />
+        <Feather name="message-circle" size={20} color={colors.primaryText} />
         {chatUnread > 0 && (
           <View style={[styles.badge, { backgroundColor: colors.destructive, borderColor: colors.card }]}>
-            <Text style={styles.badgeText}>{unreadLabel}</Text>
+            <Text style={[styles.badgeText, { color: colors.destructiveForeground }]}>{unreadLabel}</Text>
           </View>
         )}
       </View>
@@ -541,6 +566,7 @@ export default function DriverTripScreen() {
         dropoff={{ latitude: trip.dropoffLat, longitude: trip.dropoffLon }}
         routePolyline={trip.routePolyline}
         driver={driverCoord}
+        driverIcon={driverIcon}
         // Part 24: follow the driver at street level while the trip is
         // active; otherwise frame the whole route.
         followDriver={isAccepted || isArrived || isActive}
@@ -551,9 +577,12 @@ export default function DriverTripScreen() {
 
       <Pressable
         onPress={() => router.back()}
+        accessibilityRole="button"
+        accessibilityLabel="Back"
+        hitSlop={4}
         style={[
           styles.backBtn,
-          { top: insets.top + 12, backgroundColor: colors.card },
+          { top: insets.top + 12, backgroundColor: colors.card, borderColor: colors.border },
         ]}
       >
         <Feather name="arrow-left" size={22} color={colors.foreground} />
@@ -565,13 +594,13 @@ export default function DriverTripScreen() {
       <SosButton style={{ position: "absolute", left: 16 + 44 + 12, top: insets.top + 8 }} />
 
       <ScrollView
-        style={[styles.sheet, { backgroundColor: colors.card }]}
+        style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}
         contentContainerStyle={{
-          padding: 20,
-          paddingBottom: insets.bottom + 24,
+          padding: space.xl,
+          paddingBottom: insets.bottom + space.xxl,
         }}
       >
-        <View style={[styles.grabber, { backgroundColor: colors.border }]} />
+        <View style={[styles.grabber, { backgroundColor: colors.borderStrong }]} />
 
         {/* Task 41 (I1): in the sheet's own flow, above the trip details, so it
             covers neither the back and recenter buttons on the map nor the
@@ -580,7 +609,7 @@ export default function DriverTripScreen() {
         <LocationSettingsChip style={{ marginBottom: 12 }} />
 
         <View style={styles.header}>
-          <Text style={[styles.title, { color: colors.foreground }]}>
+          <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
             {isMatched
               ? "New ride request"
               : isAccepted
@@ -595,30 +624,23 @@ export default function DriverTripScreen() {
           </Text>
           {isMatched ? (
             <View
-              style={[styles.timer, { borderColor: colors.accent }]}
+              style={[
+                styles.timer,
+                {
+                  borderColor: offerUrgent ? colors.warning : colors.accent,
+                  backgroundColor: offerUrgent ? withAlpha(colors.warning, 0.14) : "transparent",
+                },
+              ]}
               accessible
               accessibilityLabel={`${offerSeconds} seconds left to respond`}
             >
-              <Text style={[styles.timerText, { color: colors.accent }]}>
+              <Text style={[styles.timerText, { color: offerUrgent ? colors.warning : colors.accent }]}>
                 {offerSeconds}
               </Text>
+              <Text style={[styles.timerUnit, { color: colors.mutedForeground }]}>sec</Text>
             </View>
           ) : (
-            <View
-              style={[
-                styles.statusBadge,
-                { backgroundColor: colors.secondary },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.statusBadgeText,
-                  { color: colors.primaryStrong },
-                ]}
-              >
-                {trip.status.replace("_", " ")}
-              </Text>
-            </View>
+            <StatusPill status={trip.status} />
           )}
         </View>
 
@@ -635,7 +657,7 @@ export default function DriverTripScreen() {
 
         <Card style={styles.detailsCard}>
           <View style={styles.locRow}>
-            <Feather name="navigation" size={18} color={colors.primary} />
+            <Feather name="navigation" size={20} color={colors.primaryText} />
             <View style={{ flex: 1 }}>
               <Text
                 style={[styles.locLabel, { color: colors.mutedForeground }]}
@@ -653,12 +675,9 @@ export default function DriverTripScreen() {
                 }
                 accessibilityRole="button"
                 accessibilityLabel="Directions to the pickup in Google Maps"
-                style={[
-                  styles.navBtn,
-                  { backgroundColor: colors.primary + "18" },
-                ]}
+                style={[styles.navBtn, { backgroundColor: colors.secondary }]}
               >
-                <Feather name="navigation-2" size={16} color={colors.primary} />
+                <Feather name="navigation-2" size={20} color={colors.primaryText} />
               </Pressable>
             )}
           </View>
@@ -666,12 +685,12 @@ export default function DriverTripScreen() {
           <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
           <View style={styles.locRow}>
-            <Feather name="map-pin" size={18} color={colors.destructive} />
+            <Feather name="map-pin" size={20} color={colors.destructiveText} />
             <View style={{ flex: 1 }}>
               <Text
                 style={[styles.locLabel, { color: colors.mutedForeground }]}
               >
-                Dropoff
+                Drop-off
               </Text>
               <Text style={[styles.locValue, { color: colors.foreground }]}>
                 {trip.dropoffAddress || "Destination"}
@@ -684,80 +703,50 @@ export default function DriverTripScreen() {
                 }
                 accessibilityRole="button"
                 accessibilityLabel="Directions to the drop-off in Google Maps"
-                style={[
-                  styles.navBtn,
-                  { backgroundColor: colors.destructive + "18" },
-                ]}
+                style={[styles.navBtn, { backgroundColor: withAlpha(colors.destructiveText, 0.14) }]}
               >
                 <Feather
                   name="navigation-2"
-                  size={16}
-                  color={colors.destructive}
+                  size={20}
+                  color={colors.destructiveText}
                 />
               </Pressable>
             )}
           </View>
         </Card>
 
-        <View style={styles.statsRow}>
-          <View style={[styles.stat, { backgroundColor: colors.background }]}>
-            <Feather name="navigation" size={17} color={colors.primaryStrong} />
-            <Text style={[styles.statValue, { color: colors.foreground }]}>
-              {trip.distanceKm?.toFixed(1) ?? "--"} km
-            </Text>
-            <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>
-              trip distance
-            </Text>
-          </View>
-          <View style={[styles.stat, { backgroundColor: colors.background }]}>
-            <Text style={[styles.statValue, { color: colors.foreground }]}>
-              ₱{trip.fareAmount?.toFixed(0) ?? "--"}
-            </Text>
-            <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>
-              estimated fare
-            </Text>
-          </View>
-          <View style={[styles.stat, { backgroundColor: colors.background }]}>
-            <Feather name="briefcase" size={17} color={colors.primaryStrong} />
-            <Text style={[styles.statValue, { color: colors.foreground }]}>
-              Cash
-            </Text>
-            <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>
-              payment
-            </Text>
-          </View>
-        </View>
-
-        <Card style={styles.fareCard}>
-          <View style={styles.fareRow}>
-            <Text style={[styles.fareLabel, { color: colors.mutedForeground }]}>
-              Fare
-            </Text>
-            <Text style={[styles.fareValue, { color: colors.foreground }]}>
-              {trip.fareAmount != null
-                ? `₱${trip.fareAmount.toFixed(2)}`
-                : "--"}
-            </Text>
-          </View>
-          <View style={styles.fareRow}>
-            <Text style={[styles.fareLabel, { color: colors.mutedForeground }]}>
-              Distance
-            </Text>
-            <Text style={[styles.fareValueSm, { color: colors.foreground }]}>
-              {trip.distanceKm != null
-                ? `${trip.distanceKm.toFixed(1)} km`
-                : "--"}
-            </Text>
-          </View>
-        </Card>
+        <StatRow style={styles.statsRow}>
+          <StatTile
+            icon="navigation"
+            label="Distance"
+            value={trip.distanceKm != null ? `${trip.distanceKm.toFixed(1)} km` : "--"}
+            variant="flat"
+            style={styles.statTile}
+          />
+          <StatTile
+            label="Est. fare"
+            value={trip.fareAmount != null ? `₱${trip.fareAmount.toFixed(2)}` : "--"}
+            accessibilityLabel={`Estimated fare, ${trip.fareAmount != null ? `${trip.fareAmount.toFixed(2)} pesos` : "not available"}`}
+            variant="flat"
+            style={styles.statTile}
+          />
+          <StatTile
+            icon="briefcase"
+            label="Payment"
+            value="Cash"
+            variant="flat"
+            style={styles.statTile}
+          />
+        </StatRow>
 
         {/* Ended trips: the chat stays readable (and open 30 min after completion). */}
         {!(isAccepted || isArrived || isActive) && chatButton}
 
         {isMatched && (
-          <View style={{ gap: 10, marginTop: 20 }}>
+          <View style={{ gap: 10, marginTop: space.xl }}>
             <Button
               title="Accept ride"
+              size="lg"
               onPress={onAccept}
               loading={acceptTrip.isPending}
               // The countdown is display only: the server decides expiry
@@ -779,7 +768,7 @@ export default function DriverTripScreen() {
             <View
               style={[
                 styles.passengerCard,
-                { backgroundColor: colors.background },
+                { backgroundColor: colors.background, borderColor: colors.border },
               ]}
             >
               <View
@@ -809,11 +798,15 @@ export default function DriverTripScreen() {
               {!!data?.passenger?.phone &&
                 ["accepted", "arrived", "in_progress"].includes(trip.status) && (
                   <Pressable
+                    accessibilityRole="button"
                     accessibilityLabel="Call passenger"
-                    style={[styles.circleAction, { borderColor: colors.border }]}
+                    style={({ pressed }) => [
+                      styles.circleAction,
+                      { borderColor: colors.borderStrong, backgroundColor: pressed ? colors.muted : "transparent" },
+                    ]}
                     onPress={() => Linking.openURL(`tel:${data.passenger?.phone}`)}
                   >
-                    <Feather name="phone" size={16} color={colors.primaryStrong} />
+                    <Feather name="phone" size={20} color={colors.primaryText} />
                   </Pressable>
                 )}
             </View>
@@ -825,6 +818,7 @@ export default function DriverTripScreen() {
                   onPress={openNavigation}
                   icon={<Feather name="navigation" size={17} color={colors.accentForeground} />}
                   accessibilityHint="Opens turn-by-turn directions in MOVE"
+                  size="lg"
                   style={{ marginTop: 14 }}
                 />
               )}
@@ -854,6 +848,7 @@ export default function DriverTripScreen() {
             {isAccepted && (
               <Button
                 title="I've arrived at pickup"
+                size="lg"
                 onPress={onArrive}
                 loading={arriveTrip.isPending}
                 style={{ marginTop: 14 }}
@@ -861,8 +856,8 @@ export default function DriverTripScreen() {
             )}
             {isArrived && (
               <Card style={styles.pinEntryCard}>
-                <Text style={[styles.pinEntryTitle, { color: colors.foreground }]}>Verify passenger pickup</Text>
-                <Text style={[styles.passengerMeta, { color: colors.mutedForeground }]}>Ask the passenger for the 4-digit PIN before starting.</Text>
+                <Text accessibilityRole="header" style={[styles.pinEntryTitle, { color: colors.foreground }]}>Verify passenger pickup</Text>
+                <Text style={[styles.pinHelp, { color: colors.mutedForeground }]}>Ask the passenger for the 4-digit PIN before starting.</Text>
                 <TextInput
                   value={pickupCode}
                   onChangeText={(value) => setPickupCode(value.replace(/\D/g, "").slice(0, 4))}
@@ -870,9 +865,11 @@ export default function DriverTripScreen() {
                   maxLength={4}
                   placeholder="0000"
                   placeholderTextColor={colors.mutedForeground}
-                  style={[styles.pinInput, { color: colors.foreground, borderColor: colors.border }]}
+                  accessibilityLabel="Passenger PIN"
+                  accessibilityHint="Enter the 4-digit PIN the passenger gives you"
+                  style={[styles.pinInput, { color: colors.foreground, borderColor: colors.borderStrong, backgroundColor: colors.background }]}
                 />
-                <Button title="Verify & start trip" onPress={onStart} loading={startTrip.isPending} />
+                <Button title="Verify & start trip" size="lg" onPress={onStart} loading={startTrip.isPending} />
               </Card>
             )}
             {isArrived && (
@@ -893,7 +890,7 @@ export default function DriverTripScreen() {
                     : noShow.hint}
                 </Text>
                 {!!noShowFarHint && (
-                  <Text style={[styles.hintText, { color: colors.destructive }]}>
+                  <Text style={[styles.hintText, { color: colors.destructiveText }]}>
                     {noShowFarHint}
                   </Text>
                 )}
@@ -902,6 +899,7 @@ export default function DriverTripScreen() {
             {isActive && (
               <Button
                 title="Complete trip"
+                size="lg"
                 onPress={onComplete}
                 loading={completeTrip.isPending}
                 style={{ marginTop: 14 }}
@@ -910,13 +908,15 @@ export default function DriverTripScreen() {
             {(isAccepted || isArrived) && (
               <Button
                 title="Cancel trip"
-                variant="ghost"
+                // Neutral, not red: on this screen red is for Emergency only,
+                // and the extra gap below keeps the two apart.
+                variant="outline"
                 onPress={openCancel}
                 loading={cancelPending}
                 // Rule 16: only a trip fetched this session.
                 disabled={!canCancel}
                 accessibilityHint="Opens the list of reasons to cancel this trip"
-                style={{ marginTop: 9 }}
+                style={{ marginTop: 9, marginBottom: space.md }}
               />
             )}
             <Button
@@ -926,213 +926,164 @@ export default function DriverTripScreen() {
               // Call 911); with an SOS open, its screen.
               onPress={sos.open}
               accessibilityHint="Opens the SOS screen: hold to alert the MOVE office, or call 911"
-              icon={<Feather name="alert-triangle" size={17} color="#fff" />}
+              icon={<Feather name="alert-triangle" size={17} color={colors.destructiveForeground} />}
               style={{ marginTop: 9 }}
             />
           </>
         )}
       </ScrollView>
-      <Modal
+      <BottomSheet
         visible={noShowVisible}
-        transparent
-        animationType="slide"
         onRequestClose={closeSheets}
+        title="Passenger not here?"
       >
-        <View style={styles.modalOverlay}>
-          <View
-            accessibilityViewIsModal
-            style={[styles.ratingSheet, { backgroundColor: colors.card, paddingBottom: insets.bottom + 24 }]}
-          >
-            <ScrollView contentContainerStyle={{ gap: 12 }}>
-              <Text accessibilityRole="header" style={[styles.ratingTitle, { color: colors.foreground }]}>
-                Passenger not here?
-              </Text>
-              <Text style={[styles.sheetBody, { color: colors.mutedForeground }]}>
-                {passengerPhone
-                  ? "Try calling the passenger first. If they still don't come, you can cancel. They'll be told you waited 5 minutes at the pickup."
-                  : "If the passenger still doesn't come, you can cancel. They'll be told you waited 5 minutes at the pickup."}
-              </Text>
-              {!!noShowFarHint && (
-                <Text style={[styles.sheetBody, { color: colors.destructive }]}>{noShowFarHint}</Text>
-              )}
-              {!!passengerPhone && (
-                <Button
-                  title="Call passenger"
-                  variant="outline"
-                  wrap
-                  icon={<Feather name="phone" size={17} color={colors.primaryStrong} />}
-                  onPress={() => Linking.openURL(`tel:${passengerPhone}`)}
-                />
-              )}
-              <Button
-                title="Cancel — passenger didn't show"
-                variant="destructive"
-                wrap
-                loading={cancelPending}
-                disabled={noShow.kind !== "ready"}
-                accessibilityHint={noShow.kind === "ready" ? undefined : noShow.hint}
-                onPress={() => sendCancel("passenger_no_show", "")}
-              />
-              <Button title="Keep waiting" variant="ghost" disabled={cancelPending} onPress={closeSheets} />
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
-      <Modal
+        <Text style={[styles.sheetBody, { color: colors.mutedForeground }]}>
+          {passengerPhone
+            ? "Try calling the passenger first. If they still don't come, you can cancel. They'll be told you waited 5 minutes at the pickup."
+            : "If the passenger still doesn't come, you can cancel. They'll be told you waited 5 minutes at the pickup."}
+        </Text>
+        {!!noShowFarHint && (
+          <Text style={[styles.sheetBody, { color: colors.destructiveText }]}>{noShowFarHint}</Text>
+        )}
+        {!!passengerPhone && (
+          <Button
+            title="Call passenger"
+            variant="outline"
+            wrap
+            icon={<Feather name="phone" size={17} color={colors.primaryText} />}
+            onPress={() => Linking.openURL(`tel:${passengerPhone}`)}
+          />
+        )}
+        <Button
+          title="Cancel — passenger didn't show"
+          variant="destructive"
+          wrap
+          loading={cancelPending}
+          disabled={noShow.kind !== "ready"}
+          accessibilityHint={noShow.kind === "ready" ? undefined : noShow.hint}
+          onPress={() => sendCancel("passenger_no_show", "")}
+        />
+        <Button title="Keep waiting" variant="ghost" disabled={cancelPending} onPress={closeSheets} />
+      </BottomSheet>
+      <BottomSheet
         visible={cancelVisible}
-        transparent
-        animationType="slide"
         onRequestClose={closeSheets}
+        title="Cancel this trip?"
+        subtitle="Choose a reason. The passenger sees only a short, neutral note."
+        keyboardAvoiding
+        gap={10}
       >
-        <KeyboardAvoidingView
-          style={{ flex: 1 }}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-        >
-          <View style={styles.modalOverlay}>
-            <View
-              accessibilityViewIsModal
-              style={[
-                styles.ratingSheet,
-                { backgroundColor: colors.card, paddingBottom: insets.bottom + 24, maxHeight: "90%" },
-              ]}
-            >
-              <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 10 }}>
-                <Text accessibilityRole="header" style={[styles.ratingTitle, { color: colors.foreground }]}>
-                  Cancel this trip?
-                </Text>
-                <Text style={[styles.sheetBody, { color: colors.mutedForeground }]}>
-                  Choose a reason. The passenger sees only a short, neutral note.
-                </Text>
-                {!canCancel ? (
-                  <Text style={[styles.sheetBody, { color: colors.foreground }]}>
-                    This trip can no longer be cancelled in the app.
-                  </Text>
-                ) : (
-                  <View accessibilityRole="radiogroup">
-                    {DRIVER_CANCEL_REASONS.map((option) => {
-                      const selected = cancelReason === option.code;
-                      const blocked =
-                        option.code === "passenger_no_show" && noShow.kind !== "ready";
-                      const hint = blocked
-                        ? noShow.hint
-                        : "hint" in option
-                          ? option.hint
-                          : undefined;
-                      const disabled = blocked || cancelPending;
-                      return (
-                        <Pressable
-                          key={option.code}
-                          onPress={() => setCancelReason(option.code)}
-                          disabled={disabled}
-                          accessibilityRole="radio"
-                          accessibilityLabel={option.label}
-                          accessibilityHint={hint}
-                          accessibilityState={{ selected, disabled }}
-                          style={[
-                            styles.reasonRow,
-                            {
-                              borderColor: colors.border,
-                              backgroundColor: selected ? colors.secondary : "transparent",
-                              opacity: blocked ? 0.55 : 1,
-                            },
-                          ]}
-                        >
-                          <View style={{ flex: 1, gap: 2 }}>
-                            <Text style={[styles.reasonText, { color: colors.foreground }]}>
-                              {option.label}
-                            </Text>
-                            {!!hint && (
-                              <Text style={[styles.hintText, { color: colors.mutedForeground }]}>
-                                {hint}
-                              </Text>
-                            )}
-                          </View>
-                          <Feather
-                            name={selected ? "check-circle" : "circle"}
-                            size={20}
-                            color={selected ? colors.accent : colors.mutedForeground}
-                          />
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                )}
-                {cancelReason === "other" && canCancel && (
-                  <TextInput
-                    value={cancelDetails}
-                    onChangeText={setCancelDetails}
-                    placeholder="What happened? (at least 5 characters)"
-                    placeholderTextColor={colors.mutedForeground}
-                    multiline
-                    maxLength={CANCEL_DETAILS_MAX}
-                    editable={!cancelPending}
-                    accessibilityLabel="Details for other reason, required"
-                    style={[
-                      styles.detailsInput,
-                      { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.background },
-                    ]}
-                  />
-                )}
-                {!cancelReady.ok && !!cancelReady.message && !!cancelReason && (
-                  <Text
-                    accessibilityLiveRegion="polite"
-                    style={[styles.hintText, { color: colors.destructive }]}
-                  >
-                    {cancelReady.message}
-                  </Text>
-                )}
-                <Button
-                  title="Cancel trip"
-                  variant="destructive"
-                  onPress={submitCancel}
-                  loading={cancelPending}
-                  disabled={!cancelReady.ok}
-                  accessibilityHint={cancelReady.ok ? undefined : "Choose a reason first"}
+        {!canCancel ? (
+          <Text style={[styles.sheetBody, { color: colors.foreground }]}>
+            This trip can no longer be cancelled in the app.
+          </Text>
+        ) : (
+          <ChoiceGroup label="Reason" direction="column">
+            {DRIVER_CANCEL_REASONS.map((option) => {
+              const selected = cancelReason === option.code;
+              const blocked =
+                option.code === "passenger_no_show" && noShow.kind !== "ready";
+              const hint = blocked
+                ? noShow.hint
+                : "hint" in option
+                  ? option.hint
+                  : undefined;
+              const disabled = blocked || cancelPending;
+              return (
+                <ChoiceChip
+                  key={option.code}
+                  variant="card"
+                  label={option.label}
+                  description={hint}
+                  selected={selected}
+                  onPress={() => setCancelReason(option.code)}
+                  disabled={disabled}
+                  accessibilityLabel={option.label}
+                  accessibilityHint={hint}
                 />
-                <Button title="Keep trip" variant="ghost" disabled={cancelPending} onPress={closeSheets} />
-              </ScrollView>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-      <Modal visible={rateVisible} transparent animationType="slide" onRequestClose={() => setRateVisible(false)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.ratingSheet, { backgroundColor: colors.card, paddingBottom: insets.bottom + 24 }]}>
-            <Text style={[styles.ratingTitle, { color: colors.foreground }]}>Rate the passenger</Text>
-            <Text style={[styles.passengerMeta, { color: colors.mutedForeground }]}>Feedback is private and helps resolve repeated service issues.</Text>
-            <View style={styles.starsRow}>
-              {[1, 2, 3, 4, 5].map((star) => (
-                <Pressable key={star} onPress={() => setRating(star)}>
-                  <Feather name="star" size={38} color={star <= rating ? colors.accent : colors.border} />
-                </Pressable>
-              ))}
-            </View>
-            <View style={styles.tagWrap}>
-              {PASSENGER_RATING_TAGS.map((tag) => {
-                const selected = ratingTags.includes(tag);
-                return (
-                  <Pressable
-                    key={tag}
-                    onPress={() => setRatingTags((items) => selected ? items.filter((item) => item !== tag) : [...items, tag])}
-                    style={[styles.tag, { borderColor: selected ? colors.accent : colors.border }]}
-                  >
-                    <Text style={{ color: colors.foreground }}>{tag}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <Button title="Submit rating" onPress={submitPassengerRating} loading={rateTrip.isPending} />
-            <Button title="Skip" variant="ghost" onPress={() => { setRateVisible(false); router.back(); }} />
-          </View>
+              );
+            })}
+          </ChoiceGroup>
+        )}
+        {cancelReason === "other" && canCancel && (
+          <TextInput
+            value={cancelDetails}
+            onChangeText={setCancelDetails}
+            placeholder="What happened? (at least 5 characters)"
+            placeholderTextColor={colors.mutedForeground}
+            multiline
+            maxLength={CANCEL_DETAILS_MAX}
+            editable={!cancelPending}
+            accessibilityLabel="Details for other reason, required"
+            style={[
+              styles.detailsInput,
+              { color: colors.foreground, borderColor: colors.borderStrong, backgroundColor: colors.background },
+            ]}
+          />
+        )}
+        {!cancelReady.ok && !!cancelReady.message && !!cancelReason && (
+          <Text
+            accessibilityLiveRegion="polite"
+            style={[styles.hintText, { color: colors.destructiveText }]}
+          >
+            {cancelReady.message}
+          </Text>
+        )}
+        <Button
+          title="Cancel trip"
+          variant="destructive"
+          onPress={submitCancel}
+          loading={cancelPending}
+          disabled={!cancelReady.ok}
+          accessibilityHint={cancelReady.ok ? undefined : "Choose a reason first"}
+        />
+        <Button title="Keep trip" variant="ghost" disabled={cancelPending} onPress={closeSheets} />
+      </BottomSheet>
+      <BottomSheet
+        visible={rateVisible}
+        onRequestClose={() => setRateVisible(false)}
+        title="Rate the passenger"
+        subtitle="Feedback is private and helps resolve repeated service issues."
+        gap={14}
+      >
+        <View style={styles.starsRow} accessibilityRole="radiogroup" accessibilityLabel="Rating">
+          {[1, 2, 3, 4, 5].map((star) => (
+            <Pressable
+              key={star}
+              onPress={() => setRating(star)}
+              accessibilityRole="radio"
+              accessibilityLabel={`${star} ${star === 1 ? "star" : "stars"}`}
+              accessibilityState={{ checked: star === rating }}
+              style={styles.star}
+            >
+              <Feather name="star" size={38} color={star <= rating ? colors.accent : colors.borderStrong} />
+            </Pressable>
+          ))}
         </View>
-      </Modal>
+        <View style={styles.tagWrap}>
+          {PASSENGER_RATING_TAGS.map((tag) => {
+            const selected = ratingTags.includes(tag);
+            return (
+              <ChoiceChip
+                key={tag}
+                role="checkbox"
+                label={tag}
+                selected={selected}
+                onPress={() => setRatingTags((items) => selected ? items.filter((item) => item !== tag) : [...items, tag])}
+              />
+            );
+          })}
+        </View>
+        <Button title="Submit rating" onPress={submitPassengerRating} loading={rateTrip.isPending} />
+        <Button title="Skip" variant="ghost" onPress={() => { setRateVisible(false); router.back(); }} />
+      </BottomSheet>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  center: { flex: 1, alignItems: "center", justifyContent: "center" },
+  center: { flex: 1 },
   map: { height: "52%", width: "100%" },
   backBtn: {
     position: "absolute",
@@ -1140,6 +1091,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
     elevation: 4,
@@ -1154,8 +1106,10 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     maxHeight: "70%",
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    borderWidth: 1,
+    borderBottomWidth: 0,
     elevation: 12,
     shadowColor: "#000",
     shadowOpacity: 0.15,
@@ -1167,140 +1121,110 @@ const styles = StyleSheet.create({
     height: 4,
     borderRadius: 2,
     alignSelf: "center",
-    marginBottom: 16,
+    marginBottom: space.lg,
   },
   header: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 16,
+    gap: space.md,
+    marginBottom: space.lg,
   },
-  title: { fontSize: 22, fontFamily: "Inter_700Bold" },
+  title: { ...typography.h2, fontSize: 22, lineHeight: 28, flexShrink: 1 },
   timer: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    minWidth: 64,
+    minHeight: 64,
+    borderRadius: 32,
     borderWidth: 4,
+    paddingHorizontal: space.xs,
     alignItems: "center",
     justifyContent: "center",
   },
-  timerText: { fontFamily: "Inter_700Bold", fontSize: 17 },
-  statusBadge: { borderRadius: 14, paddingHorizontal: 11, paddingVertical: 7 },
-  statusBadgeText: {
-    fontFamily: "Inter_700Bold",
-    fontSize: 10,
-    textTransform: "uppercase",
-  },
-  detailsCard: { padding: 16 },
-  locRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  locLabel: { fontSize: 12, fontFamily: "Inter_500Medium", marginBottom: 2 },
-  locValue: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
+  timerText: { ...typography.value, lineHeight: 26 },
+  timerUnit: { ...typography.overline, fontSize: 12, lineHeight: 14, letterSpacing: 0.4 },
+  detailsCard: { padding: space.lg },
+  locRow: { flexDirection: "row", alignItems: "center", gap: space.md },
+  locLabel: { ...typography.overline, marginBottom: 2 },
+  locValue: { ...typography.bodyStrong },
   navBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: minTarget,
+    height: minTarget,
+    borderRadius: minTarget / 2,
     alignItems: "center",
     justifyContent: "center",
   },
-  divider: { height: 1, marginVertical: 14, marginLeft: 30 },
-  fareCard: { padding: 16, gap: 10, marginTop: 16 },
-  fareRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  fareLabel: { fontSize: 14, fontFamily: "Inter_400Regular" },
-  fareValue: { fontSize: 22, fontFamily: "Inter_700Bold" },
-  fareValueSm: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
-  pinEntryCard: { padding: 14, gap: 10, marginTop: 14 },
-  pinEntryTitle: { fontFamily: "Inter_700Bold", fontSize: 16 },
+  divider: { height: 1, marginVertical: 14, marginLeft: 32 },
+  statsRow: { marginTop: 14, gap: space.sm },
+  statTile: { flexBasis: 96, padding: space.md },
+  pinEntryCard: { gap: space.md, marginTop: 14 },
+  pinEntryTitle: { ...typography.h3, fontFamily: font.bold },
+  pinHelp: { ...typography.bodySm },
   pinInput: {
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingVertical: 12,
+    borderWidth: 1.5,
+    borderRadius: radius.md,
+    minHeight: 60,
+    paddingVertical: space.md,
     textAlign: "center",
-    fontFamily: "Inter_700Bold",
-    fontSize: 26,
+    fontFamily: font.bold,
+    fontSize: 28,
     letterSpacing: 8,
   },
-  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", justifyContent: "flex-end" },
-  ratingSheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 22, gap: 14 },
-  ratingTitle: { fontFamily: "Inter_700Bold", fontSize: 22 },
-  starsRow: { flexDirection: "row", justifyContent: "center", gap: 8, marginVertical: 8 },
-  tagWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  tag: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 },
+  starsRow: { flexDirection: "row", justifyContent: "center", gap: space.xs, marginVertical: space.xs },
+  star: { minWidth: 52, minHeight: 52, alignItems: "center", justifyContent: "center" },
+  tagWrap: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   noticeCard: { flexDirection: "row", alignItems: "center", gap: 10, padding: 14, marginBottom: 14 },
-  noticeText: { flex: 1, fontFamily: "Inter_600SemiBold", fontSize: 15, lineHeight: 21 },
-  hintText: { fontFamily: "Inter_400Regular", fontSize: 13, lineHeight: 18 },
-  sheetBody: { fontFamily: "Inter_400Regular", fontSize: 15, lineHeight: 21 },
-  reasonRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    minHeight: 52,
-    paddingVertical: 12,
-    paddingHorizontal: 8,
-    borderTopWidth: 1,
-    borderRadius: 8,
-  },
-  reasonText: { fontFamily: "Inter_600SemiBold", fontSize: 15 },
+  noticeText: { ...typography.bodyStrong, fontSize: 15, lineHeight: 21, flex: 1 },
+  hintText: { ...typography.caption, fontFamily: font.regular },
+  sheetBody: { ...typography.body, fontSize: 15, lineHeight: 21 },
   detailsInput: {
     minHeight: 80,
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
+    borderWidth: 1.5,
+    borderRadius: radius.sm,
+    padding: space.md,
+    fontFamily: font.regular,
     fontSize: 15,
     textAlignVertical: "top",
   },
-  statsRow: { flexDirection: "row", gap: 8, marginTop: 14 },
-  stat: {
-    flex: 1,
-    minHeight: 76,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 7,
-  },
-  statValue: { fontFamily: "Inter_700Bold", fontSize: 13, marginTop: 3 },
-  statLabel: { fontFamily: "Inter_400Regular", fontSize: 8, marginTop: 2 },
   passengerCard: {
     marginTop: 14,
-    padding: 12,
-    borderRadius: 16,
+    padding: space.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 9,
+    gap: space.md,
   },
   passengerAvatar: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  passengerName: { fontFamily: "Inter_700Bold", fontSize: 13 },
-  passengerMeta: { fontFamily: "Inter_400Regular", fontSize: 10, marginTop: 3 },
-  circleAction: {
     width: 44,
     height: 44,
     borderRadius: 22,
-    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  passengerName: { ...typography.bodyStrong },
+  passengerMeta: { ...typography.caption, fontFamily: font.regular, marginTop: 2 },
+  circleAction: {
+    width: minTarget,
+    height: minTarget,
+    borderRadius: minTarget / 2,
+    borderWidth: 1.5,
     alignItems: "center",
     justifyContent: "center",
   },
   chatRow: {
     marginTop: 10,
     minHeight: 56,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 16,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderRadius: radius.md,
     borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: space.md,
   },
   chatIcon: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
-  chatRowText: { flex: 1, fontFamily: "Inter_600SemiBold", fontSize: 15 },
+  chatRowText: { ...typography.bodyStrong, fontSize: 15, flex: 1 },
   badge: {
     position: "absolute",
     top: -4,
@@ -1313,5 +1237,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  badgeText: { color: "#fff", fontFamily: "Inter_700Bold", fontSize: 11 },
+  badgeText: { fontFamily: font.bold, fontSize: 12 },
 });

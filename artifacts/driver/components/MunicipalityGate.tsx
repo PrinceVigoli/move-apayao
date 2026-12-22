@@ -115,7 +115,7 @@ export function MunicipalityGate({
           disabled={save.isPending}
         />
         {error && (
-          <Text style={[styles.error, { color: colors.destructive }]} accessibilityRole="alert">
+          <Text style={[styles.error, { color: colors.destructiveText }]} accessibilityRole="alert">
             {error}
           </Text>
         )}
@@ -151,5 +151,5 @@ const styles = StyleSheet.create({
     marginBottom: 20,
     lineHeight: 20,
   },
-  error: { fontSize: 13, fontFamily: "Inter_500Medium", textAlign: "center", marginTop: 14 },
+  error: { fontSize: 15, lineHeight: 21, fontFamily: "Inter_500Medium", textAlign: "center", marginTop: 14 },
 });

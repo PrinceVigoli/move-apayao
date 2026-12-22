@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/components/ui/Button";
 import { OfflineBanner, useOfflineBannerStatus } from "@/components/OfflineBanner";
 import { useColors } from "@/hooks/useColors";
+import { space, typography } from "@/constants/theme";
 import {
   LOCATION_GATE_BODY,
   LOCATION_GATE_TITLE,
@@ -179,13 +180,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  title: { fontSize: 22, fontFamily: "Inter_700Bold", textAlign: "center", marginTop: 12 },
-  body: {
-    fontSize: 15,
-    fontFamily: "Inter_400Regular",
-    textAlign: "center",
-    marginTop: 8,
-    lineHeight: 22,
-  },
-  reason: { fontSize: 14, fontFamily: "Inter_600SemiBold", textAlign: "center", marginTop: 12 },
+  title: { ...typography.title, textAlign: "center", marginTop: space.md },
+  body: { ...typography.body, textAlign: "center", marginTop: space.sm },
+  reason: { ...typography.bodyStrong, textAlign: "center", marginTop: space.md },
 });

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Image, Text, View } from "react-native";
 import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
 import { useQuery } from "@tanstack/react-query";
-import { Feather } from "@expo/vector-icons";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import {
   getPassengerMapPins,
   getPassengerAvatar,
@@ -13,6 +13,10 @@ import { useColors } from "@/hooks/useColors";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { Button } from "@/components/ui/Button";
 import { streetRegion } from "@/components/RouteMap";
+import { vehicleIconName } from "@/lib/vehicle-icon";
+
+/** Shown only inside the E-Jeep operator panel: the driver's marker is an e-jeep. */
+const EJEEP_ICON = vehicleIconName({ serviceClass: "ejeep" });
 
 function PassengerMarker({ pin }: { pin: PassengerMapPin }) {
   const colors = useColors();
@@ -245,7 +249,7 @@ export function PassengerPickupMap({ run }: { run: FixedLoopRun }) {
                 backgroundColor: colors.accent,
               }}
             >
-              <Feather name="truck" size={22} color={colors.accentForeground} />
+              <MaterialCommunityIcons name={EJEEP_ICON} size={22} color={colors.accentForeground} />
             </View>
           </Marker>
         )}

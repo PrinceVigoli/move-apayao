@@ -6,6 +6,7 @@ import {
   useGetMyWorkSummary,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
+import { font, space, typography } from "@/constants/theme";
 import { Card } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { PeriodPicker } from "@/components/PeriodPicker";
@@ -51,7 +52,7 @@ function WorkSummary({ enabled }: { enabled: boolean }) {
       <Text style={[styles.sectionTitle, { color: colors.foreground }]} accessibilityRole="header">
         My work
       </Text>
-      <Card style={{ marginBottom: 20 }}>
+      <Card style={{ marginBottom: space.xl, gap: space.md }}>
         <PeriodPicker selection={selection} onChange={setSelection} />
         {data && (offline || isError) ? <SavedDataNote offline={offline} /> : null}
         {data ? (
@@ -66,7 +67,7 @@ function WorkSummary({ enabled }: { enabled: boolean }) {
             {data.runs === 0 ? (
               <Text style={[styles.empty, { color: colors.mutedForeground }]}>No completed runs in this period.</Text>
             ) : data.byDay.length > 1 ? (
-              <View style={{ marginTop: 12 }}>
+              <View>
                 {data.byDay.map((d) => (
                   <View
                     key={d.date}
@@ -96,18 +97,18 @@ function WorkSummary({ enabled }: { enabled: boolean }) {
             onResetPeriod={() => setSelection({ period: "today" })}
           />
         )}
-        <ExportTripsButton style={{ marginTop: 14 }} />
+        <ExportTripsButton />
       </Card>
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  sectionTitle: { fontSize: 18, fontFamily: "Inter_600SemiBold", marginBottom: 12, marginTop: 4 },
-  period: { fontSize: 13, fontFamily: "Inter_500Medium", marginBottom: 10 },
-  caveat: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 8 },
-  empty: { fontSize: 14, fontFamily: "Inter_400Regular", marginTop: 12 },
-  dayRow: { paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
-  dayDate: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
-  daySub: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 2 },
+  sectionTitle: { ...typography.section, marginBottom: space.md, marginTop: space.xs },
+  period: { ...typography.caption },
+  caveat: { ...typography.caption, fontFamily: font.regular },
+  empty: { ...typography.bodySm },
+  dayRow: { paddingVertical: 10, minHeight: 48, borderBottomWidth: StyleSheet.hairlineWidth },
+  dayDate: { ...typography.bodyStrong, fontSize: 15 },
+  daySub: { ...typography.caption, fontFamily: font.regular, marginTop: 2 },
 });

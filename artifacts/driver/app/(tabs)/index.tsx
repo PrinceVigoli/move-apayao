@@ -16,7 +16,7 @@ import { SosButton } from "@/components/SosButton";
 import { driverTabBarHeight } from "@/lib/tab-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { Feather } from "@expo/vector-icons";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { RouteMap } from "@/components/RouteMap";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
@@ -31,7 +31,12 @@ import * as Haptics from "expo-haptics";
 import { getManilaDate, useListFixedLoopOperatorRuns } from "@workspace/api-client-react";
 import FixedLoopOperatorPanel from "@/components/FixedLoopOperatorPanel";
 import { Button } from "@/components/ui/Button";
-import { APP_VARIANT } from "@/lib/app-variant";
+import { Card } from "@/components/ui/Card";
+import { Notice } from "@/components/ui/Notice";
+import { StateView } from "@/components/ui/StateView";
+import { StatRow, StatTile } from "@/components/ui/StatTile";
+import { minTarget, radius, space, typography, withAlpha } from "@/constants/theme";
+import { APP_DISPLAY_NAME, APP_VARIANT } from "@/lib/app-variant";
 import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
 import { OfflineMapSetupSheet, useOfflineMapPrompt } from "@/components/OfflineMapSetupSheet";
 import { TrikeTerminalPanel } from "@/components/TrikeTerminalPanel";
@@ -39,6 +44,10 @@ import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
 import { useShiftCheckStatus } from "@/hooks/useShiftCheckStatus";
 import { SHIFT_CHECK_DONE_LINE, showDoneLine } from "@/lib/shift-check";
 import { offlineBlockedMessage } from "@/lib/trike-home";
+import { vehicleIconName, vehicleKindLabel } from "@/lib/vehicle-icon";
+
+/** "MOVE Trike" / "MOVE E-Jeep": the build's name without the trailing "Driver". */
+const BRAND_NAME = APP_DISPLAY_NAME.replace(/ Driver$/, "");
 
 export default function DriveScreen() {
   const offlineMap = useOfflineMapPrompt();
@@ -65,18 +74,47 @@ export default function DriveScreen() {
 }
 
 function DriveContent() {
-  const colors = useColors();
   const profile = useGetProfile();
   const isEjeep = APP_VARIANT === "ejeep";
   // Only the E-Jeep build ever calls the operator endpoints.
   const assignment = useListFixedLoopOperatorRuns({ date: getManilaDate() }, { query: { queryKey: getListFixedLoopOperatorRunsQueryKey({ date: getManilaDate() }), enabled: isEjeep && profile.data?.user.role === "driver", refetchInterval: useFixedLoopPoll(15_000) } });
   if (!isEjeep) return <OnDemandDriveScreen />;
-  // Task 44: the SOS button stays reachable in every Runs state (Part 17).
-  if (profile.isLoading || assignment.isLoading) return <View style={{ flex: 1, justifyContent: "center", gap: 24, backgroundColor: colors.background }}><SosButton style={{ alignSelf: "center" }} /><ActivityIndicator color={colors.primary} /></View>;
-  if (profile.isError || assignment.isError) return <View style={{ flex: 1, justifyContent: "center", padding: 24, gap: 16, backgroundColor: colors.background }}><SosButton style={{ alignSelf: "center" }} /><Text style={{ color: colors.foreground }}>Could not load your service assignment.</Text><Button title="Retry" onPress={() => { profile.refetch(); assignment.refetch(); }} /></View>;
+  // Task 44: the SOS button stays reachable in every Runs state (Part 17),
+  // first in each state view.
+  if (profile.isLoading || assignment.isLoading)
+    return (
+      <StateView
+        fill
+        kind="loading"
+        title="Loading your runs…"
+        leading={<SosButton style={{ alignSelf: "center" }} />}
+      />
+    );
+  if (profile.isError || assignment.isError)
+    return (
+      <StateView
+        fill
+        kind="error"
+        title="Couldn't load your service assignment."
+        body="Check your signal and try again."
+        leading={<SosButton style={{ alignSelf: "center" }} />}
+        action={{ title: "Try again", onPress: () => { profile.refetch(); assignment.refetch(); } }}
+      />
+    );
   const service = assignment.data?.service;
   // Always the operator view; the panel needs a service, so an unassigned driver gets a notice.
-  if (!service) return <View style={{ flex: 1, justifyContent: "center", padding: 24, gap: 12, backgroundColor: colors.background }}><SosButton style={{ alignSelf: "center", marginBottom: 12 }} /><Text style={{ color: colors.foreground, fontFamily: "Inter_700Bold", fontSize: 18, textAlign: "center" }}>No service assigned yet</Text><Text style={{ color: colors.mutedForeground, textAlign: "center" }}>An administrator has not assigned you to an e-jeep service. Pull to refresh or check back soon.</Text><Button title="Refresh" variant="outline" onPress={() => { assignment.refetch(); }} /></View>;
+  if (!service)
+    return (
+      <StateView
+        fill
+        kind="empty"
+        icon="calendar"
+        title="No service assigned yet"
+        body="An administrator has not assigned you to an E-jeep service. Tap Refresh or check back soon."
+        leading={<SosButton style={{ alignSelf: "center", marginBottom: space.md }} />}
+        action={{ title: "Refresh", onPress: () => { assignment.refetch(); } }}
+      />
+    );
   return <FixedLoopOperatorPanel service={service} />;
 }
 
@@ -120,10 +158,19 @@ function OnDemandDriveScreen() {
     [data],
   );
   const offerSeconds = useOfferSecondsLeft(incoming);
+  // Display only: the countdown turns amber for the last 10 seconds.
+  const timerColor = offerSeconds <= 10 ? colors.warning : colors.accent;
   const shiftCheck = useShiftCheckStatus();
   const checkDone = showDoneLine(shiftCheck?.today, Date.now());
   const todayRow = earnings?.earnings?.[0];
   const firstName = profile?.user?.fullName?.split(" ")[0] || "Driver";
+  const myVehicle = {
+    serviceClass: profile?.driverProfile?.serviceClass,
+    vehicleType: profile?.driverProfile?.vehicleType,
+    variant: APP_VARIANT,
+  };
+  const vehicleIcon = vehicleIconName(myVehicle);
+  const vehicleLabel = vehicleKindLabel(myVehicle);
   const coord = location
     ? { latitude: location.lat, longitude: location.lon }
     : null;
@@ -137,6 +184,19 @@ function OnDemandDriveScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     isOnline ? goOffline() : goOnline();
   };
+
+  // Presentation only: the online control is a lime call to action while
+  // offline and a calm green "on" state while online.
+  const switchFg = isOnline ? colors.foreground : colors.accentForeground;
+  const switchSub = toggling
+    ? "One moment…"
+    : isOnline
+      ? "Receiving ride requests"
+      : "Start receiving ride requests";
+  const pickupText = incoming?.pickupAddress || "Pickup location";
+  const dropoffText = incoming?.dropoffAddress || "Destination";
+  const fareText = `₱${incoming?.fareAmount?.toFixed(0) ?? "--"}`;
+
   return (
     <View style={[styles.page, { backgroundColor: colors.background }]}>
       <ScrollView
@@ -145,185 +205,136 @@ function OnDemandDriveScreen() {
             refreshing={isRefetching}
             onRefresh={refetch}
             tintColor={colors.accent}
+            colors={[colors.accentForeground]}
+            progressBackgroundColor={colors.accent}
           />
         }
         contentContainerStyle={{
-          paddingTop: insets.top + 14,
+          paddingTop: insets.top + space.lg,
           paddingBottom: insets.bottom + 110,
         }}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
-          <View>
-            <Text style={[styles.brand, { color: colors.foreground }]}>
-              MOVE <Text style={{ color: colors.accent }}>Driver</Text>
+          <View style={styles.headerText}>
+            <Text accessibilityRole="header" style={[styles.brand, { color: colors.foreground }]}>
+              {BRAND_NAME} <Text style={{ color: colors.accent }}>Driver</Text>
             </Text>
             <View style={styles.greetingRow}>
               <View
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
                 style={[styles.avatar, { backgroundColor: colors.secondary }]}
               >
                 <Text style={[styles.avatarText, { color: colors.accent }]}>
                   {firstName[0]?.toUpperCase()}
                 </Text>
               </View>
-              <View>
+              <View style={styles.greetingText}>
                 <Text style={[styles.greeting, { color: colors.foreground }]}>
-                  Good morning, {firstName}
+                  Hello, {firstName}
                 </Text>
-                <View style={styles.statusLine}>
-                  <View
-                    style={[
-                      styles.statusDot,
-                      {
-                        backgroundColor: isOnline
-                          ? colors.success
-                          : colors.mutedForeground,
-                      },
-                    ]}
-                  />
-                  <Text
-                    style={[
-                      styles.statusSmall,
-                      {
-                        color: isOnline
-                          ? colors.primaryStrong
-                          : colors.mutedForeground,
-                      },
-                    ]}
-                  >
-                    {isOnline ? "You're online" : "You're offline"}
-                  </Text>
-                </View>
+
               </View>
             </View>
           </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <View style={styles.headerActions}>
             {/* Task 44: hold-to-send SOS (Part 17). */}
             <SosButton />
-            <Pressable style={[styles.bell, { backgroundColor: colors.card }]}>
-              <Feather name="bell" size={20} color={colors.foreground} />
-            </Pressable>
           </View>
         </View>
-        <View style={styles.metrics}>
-          <View
-            style={[
-              styles.metric,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
-            <Text
-              style={[styles.metricLabel, { color: colors.mutedForeground }]}
-            >
-              EARNINGS TODAY
-            </Text>
-            <Text style={[styles.metricValue, { color: colors.foreground }]}>
-              ₱{(todayRow?.totalEarnings ?? 0).toFixed(0)}
-            </Text>
-            <Text
-              style={[styles.metricLink, { color: colors.primaryStrong }]}
-              onPress={() => router.push("/earnings")}
-            >
-              View breakdown ›
-            </Text>
-          </View>
-          <View
-            style={[
-              styles.metric,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
-            <Text
-              style={[styles.metricLabel, { color: colors.mutedForeground }]}
-            >
-              TRIPS COMPLETED
-            </Text>
-            <Text style={[styles.metricValue, { color: colors.foreground }]}>
-              {todayRow?.tripCount ?? 0}{" "}
-              <Text style={styles.tripUnit}>trips</Text>
-            </Text>
-            <Text
-              style={[styles.metricLink, { color: colors.primaryStrong }]}
-              onPress={() => router.push("/earnings")}
-            >
-              View history ›
-            </Text>
-          </View>
-        </View>
+
+        <StatRow style={styles.section}>
+          <StatTile
+            label="Earnings today"
+            value={`₱${(todayRow?.totalEarnings ?? 0).toFixed(0)}`}
+            actionLabel="View breakdown"
+            link
+            onPress={() => router.push("/earnings")}
+          />
+          <StatTile
+            label="Trips completed"
+            value={`${todayRow?.tripCount ?? 0}`}
+            unit="trips"
+            actionLabel="View earnings"
+            link
+            onPress={() => router.push("/earnings")}
+          />
+        </StatRow>
+
         <Pressable
           onPress={toggle}
           disabled={toggling || offlineBlocked}
           accessibilityRole="switch"
+          accessibilityLabel="Online for ride requests"
           accessibilityState={{ checked: isOnline, disabled: toggling || offlineBlocked }}
-          style={[
+          style={({ pressed }) => [
             styles.onlineSwitch,
+            styles.section,
             {
-              backgroundColor: isOnline ? colors.primary : colors.card,
-              borderColor: isOnline ? colors.accent : colors.border,
+              backgroundColor: isOnline ? colors.secondary : colors.accent,
+              borderColor: colors.accent,
+              transform: [{ scale: pressed ? 0.98 : 1 }],
             },
+            !isOnline && styles.raised,
           ]}
         >
           <View
             style={[
               styles.signal,
-              {
-                backgroundColor: isOnline ? colors.accent + "30" : colors.muted,
-              },
+              { backgroundColor: isOnline ? withAlpha(colors.accent, 0.18) : withAlpha(colors.accentForeground, 0.12) },
             ]}
           >
             {toggling ? (
-              <ActivityIndicator color={colors.accent} />
+              <ActivityIndicator color={switchFg} />
             ) : (
-              <Feather
-                name={isOnline ? "radio" : "power"}
-                size={24}
-                color={isOnline ? colors.accent : colors.mutedForeground}
-              />
+              <Feather name={isOnline ? "radio" : "power"} size={24} color={isOnline ? colors.accent : switchFg} />
             )}
           </View>
-          <Text style={[styles.onlineText, { color: colors.foreground }]}>
-            {isOnline ? "Online" : "Go online"}
-          </Text>
+          <View style={styles.onlineTextCol}>
+            <Text style={[styles.onlineText, { color: switchFg }]}>
+              {isOnline ? "You're online" : "Go online"}
+            </Text>
+            <Text style={[styles.onlineSub, { color: isOnline ? colors.secondaryForeground : switchFg }]}>
+              {switchSub}
+            </Text>
+          </View>
           <View
             style={[
-              styles.knob,
+              styles.track,
               {
-                backgroundColor: isOnline
-                  ? colors.accent
-                  : colors.mutedForeground,
+                backgroundColor: isOnline ? colors.accent : withAlpha(colors.accentForeground, 0.22),
+                alignItems: isOnline ? "flex-end" : "flex-start",
               },
             ]}
-          />
+          >
+            <View style={[styles.knob, { backgroundColor: colors.accentForeground }]} />
+          </View>
         </Pressable>
         {offlineBlocked && (
-          <Text style={[styles.checkDone, { color: colors.mutedForeground }]}>
+          <Notice tone="info" icon="lock" style={styles.noticeGap}>
             {offlineBlockedMessage({
               trip: !!active || (work !== "unknown" && work.trip),
               walkUp: work !== "unknown" && work.walkUp,
             })}
-          </Text>
+          </Notice>
         )}
         {checkDone && (
-          <Text style={[styles.checkDone, { color: colors.success }]}>{SHIFT_CHECK_DONE_LINE}</Text>
+          <Notice tone="success" style={styles.noticeGap}>
+            {SHIFT_CHECK_DONE_LINE}
+          </Notice>
         )}
         {error && (
-          <View style={[styles.error, { borderColor: colors.destructive }]}>
-            <Feather name="alert-circle" size={17} color={colors.destructive} />
-            <Text style={{ color: colors.destructive, flex: 1 }}>{error}</Text>
-          </View>
+          <Notice tone="error" style={styles.noticeGap}>
+            {error}
+          </Notice>
         )}
+
         <TrikeTerminalPanel hasActiveTrip={!!active} hasOffer={!!incoming} />
-        <View
-          style={[
-            styles.mapCard,
-            {
-              backgroundColor: colors.card,
-              borderColor: incoming ? colors.accent : colors.border,
-            },
-          ]}
-        >
+
+        <Card tone={incoming ? "highlight" : "default"} padding={0} style={styles.section}>
           <View style={styles.mapHeader}>
-            <Text style={[styles.mapTitle, { color: colors.foreground }]}>
+            <Text accessibilityRole="header" style={[styles.mapTitle, { color: colors.foreground }]}>
               {incoming
                 ? "New ride request"
                 : active
@@ -333,8 +344,12 @@ function OnDemandDriveScreen() {
                     : "Your service area"}
             </Text>
             {incoming && (
-              <View style={[styles.count, { backgroundColor: colors.accent }]}>
-                <Text style={styles.countText}>1</Text>
+              <View
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                style={[styles.count, { backgroundColor: colors.accent }]}
+              >
+                <Text maxFontSizeMultiplier={1.2} style={[styles.countText, { color: colors.accentForeground }]}>1</Text>
               </View>
             )}
           </View>
@@ -348,6 +363,7 @@ function OnDemandDriveScreen() {
                     latitude: coord.latitude,
                     longitude: coord.longitude,
                     label: "You",
+                    icon: vehicleIcon,
                   },
                 ]}
                 interactive
@@ -361,12 +377,8 @@ function OnDemandDriveScreen() {
                   { backgroundColor: colors.muted },
                 ]}
               >
-                <Feather
-                  name="map-pin"
-                  size={30}
-                  color={colors.mutedForeground}
-                />
-                <Text style={{ color: colors.mutedForeground }}>
+                <Feather name="map-pin" size={30} color={colors.mutedForeground} />
+                <Text style={[styles.mapEmptyText, { color: colors.mutedForeground }]}>
                   Go online to locate your vehicle
                 </Text>
               </View>
@@ -375,104 +387,79 @@ function OnDemandDriveScreen() {
           {incoming && (
             <Pressable
               onPress={() => router.push(`/trip/${incoming.id}`)}
-              style={[styles.request, { backgroundColor: colors.background }]}
+              accessibilityRole="button"
+              accessibilityLabel={`New ride request. Pickup: ${pickupText}. Drop-off: ${dropoffText}. Fare ${fareText}. ${offerSeconds} seconds left to respond.`}
+              accessibilityHint="Opens the request"
+              style={({ pressed }) => [
+                styles.request,
+                { backgroundColor: pressed ? colors.muted : colors.background },
+              ]}
             >
-              <View style={styles.route}>
-                <View
-                  style={[styles.routeDot, { backgroundColor: colors.success }]}
-                />
-                <View
-                  style={[styles.routeLine, { backgroundColor: colors.border }]}
-                />
+              <View style={styles.offerTop}>
+                <Text style={[styles.fareValue, { color: colors.foreground }]}>{fareText}</Text>
                 <View
                   style={[
-                    styles.routeDot,
-                    { backgroundColor: colors.destructive },
-                  ]}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text
-                  style={[styles.routeLabel, { color: colors.primaryStrong }]}
-                >
-                  PICKUP
-                </Text>
-                <Text
-                  style={[styles.routeAddress, { color: colors.foreground }]}
-                  numberOfLines={1}
-                >
-                  {incoming.pickupAddress || "Pickup location"}
-                </Text>
-                <Text
-                  style={[
-                    styles.routeLabel,
-                    { color: colors.destructive, marginTop: 10 },
+                    styles.timer,
+                    { backgroundColor: withAlpha(timerColor, 0.14), borderColor: timerColor },
                   ]}
                 >
-                  DROP-OFF
-                </Text>
-                <Text
-                  style={[styles.routeAddress, { color: colors.foreground }]}
-                  numberOfLines={1}
-                >
-                  {incoming.dropoffAddress || "Destination"}
-                </Text>
+                  <Feather name="clock" size={18} color={timerColor} />
+                  <Text style={[styles.offerTimer, { color: timerColor }]}>{offerSeconds} s</Text>
+                </View>
               </View>
-              <View style={styles.fare}>
-                <Text style={[styles.fareValue, { color: colors.foreground }]}>
-                  ₱{incoming.fareAmount?.toFixed(0) ?? "--"}
-                </Text>
-                <Text
-                  style={[styles.offerTimer, { color: colors.accent }]}
-                  accessibilityLabel={`${offerSeconds} seconds left to respond`}
-                >
-                  {offerSeconds} s
-                </Text>
-                <Feather name="chevron-right" size={20} color={colors.accent} />
+              <View style={styles.stop}>
+                <Feather name="circle" size={16} color={colors.success} style={styles.stopIcon} />
+                <View style={styles.stopText}>
+                  <Text style={[styles.routeLabel, { color: colors.mutedForeground }]}>Pickup</Text>
+                  <Text style={[styles.routeAddress, { color: colors.foreground }]} numberOfLines={2}>
+                    {pickupText}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.stop}>
+                <Feather name="map-pin" size={16} color={colors.destructiveText} style={styles.stopIcon} />
+                <View style={styles.stopText}>
+                  <Text style={[styles.routeLabel, { color: colors.mutedForeground }]}>Drop-off</Text>
+                  <Text style={[styles.routeAddress, { color: colors.foreground }]} numberOfLines={2}>
+                    {dropoffText}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.openRow}>
+                <Text style={[styles.openText, { color: colors.primaryText }]}>View request</Text>
+                <Feather name="chevron-right" size={20} color={colors.primaryText} />
               </View>
             </Pressable>
           )}
           {active && (
-            <Pressable
+            <Button
+              title="Continue active trip"
+              size="lg"
+              wrap
+              icon={<Feather name="navigation" size={18} color={colors.accentForeground} />}
               onPress={() => router.push(`/trip/${active.id}`)}
-              style={[styles.continue, { backgroundColor: colors.primary }]}
-            >
-              <Feather name="navigation" size={18} color={colors.accent} />
-              <Text style={styles.continueText}>Continue active trip</Text>
-              <Feather name="arrow-right" size={18} color="#fff" />
-            </Pressable>
+              style={styles.continue}
+            />
           )}
-        </View>
-        <View
-          style={[
-            styles.vehicle,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
+        </Card>
+
+        <Card
+          style={[styles.section, styles.vehicle]}
+          accessible
+          accessibilityLabel={`Your vehicle: ${vehicleLabel}, Registered MOVE vehicle`}
         >
-          <View
-            style={[styles.vehicleIcon, { backgroundColor: colors.secondary }]}
-          >
-            <Feather name="truck" size={24} color={colors.accent} />
+          <View style={[styles.vehicleIcon, { backgroundColor: colors.secondary }]}>
+            <MaterialCommunityIcons name={vehicleIcon} size={24} color={colors.accent} />
           </View>
-          <View style={{ flex: 1 }}>
-            <Text
-              style={[
-                styles.vehicleOverline,
-                { color: colors.mutedForeground },
-              ]}
-            >
-              YOUR VEHICLE
+          <View style={styles.vehicleText}>
+            <Text style={[styles.vehicleOverline, { color: colors.mutedForeground }]}>
+              Your vehicle
             </Text>
             <Text style={[styles.vehicleName, { color: colors.foreground }]}>
               Registered MOVE vehicle
             </Text>
           </View>
-          <Feather
-            name="chevron-right"
-            size={20}
-            color={colors.mutedForeground}
-          />
-        </View>
+        </Card>
       </ScrollView>
     </View>
   );
@@ -480,149 +467,137 @@ function OnDemandDriveScreen() {
 const styles = StyleSheet.create({
   page: { flex: 1 },
   chipWrap: { position: "absolute", left: 0, right: 0, alignItems: "center" },
+  section: { marginHorizontal: space.screenX, marginTop: space.lg },
   header: {
-    paddingHorizontal: 18,
+    paddingHorizontal: space.screenX,
     flexDirection: "row",
     justifyContent: "space-between",
+    gap: space.md,
   },
-  brand: { fontFamily: "Inter_700Bold", fontSize: 20 },
+  headerText: { flex: 1 },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: 10 },
+  brand: { ...typography.h2 },
   greetingRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 11,
-    marginTop: 18,
+    gap: space.md,
+    marginTop: space.lg,
   },
   avatar: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
   },
-  avatarText: { fontFamily: "Inter_700Bold", fontSize: 17 },
-  greeting: { fontFamily: "Inter_600SemiBold", fontSize: 15 },
-  statusLine: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    marginTop: 5,
-  },
-  statusDot: { width: 7, height: 7, borderRadius: 4 },
-  statusSmall: { fontFamily: "Inter_500Medium", fontSize: 11 },
-  bell: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  metrics: {
-    flexDirection: "row",
-    gap: 10,
-    paddingHorizontal: 18,
-    marginTop: 20,
-  },
-  metric: { flex: 1, borderWidth: 1, borderRadius: 18, padding: 15 },
-  metricLabel: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 9,
-    letterSpacing: 0.7,
-  },
-  metricValue: { fontFamily: "Inter_700Bold", fontSize: 25, marginTop: 7 },
-  tripUnit: { fontSize: 15 },
-  metricLink: { fontFamily: "Inter_500Medium", fontSize: 10, marginTop: 8 },
+  avatarText: { ...typography.h3, fontFamily: typography.h2.fontFamily },
+  greetingText: { flex: 1 },
+  greeting: { ...typography.h3 },
   onlineSwitch: {
-    marginHorizontal: 18,
-    marginTop: 12,
-    height: 64,
-    borderRadius: 32,
+    minHeight: 72,
+    borderRadius: radius.xl,
     borderWidth: 2,
     flexDirection: "row",
     alignItems: "center",
-    padding: 5,
+    gap: space.md,
+    paddingVertical: space.sm,
+    paddingLeft: space.sm,
+    paddingRight: space.lg,
+  },
+  raised: {
+    elevation: 3,
+    shadowColor: "#000",
+    shadowOpacity: 0.18,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
   },
   signal: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  onlineText: {
-    flex: 1,
-    fontFamily: "Inter_700Bold",
-    fontSize: 19,
-    marginLeft: 14,
-  },
-  knob: { width: 42, height: 42, borderRadius: 21 },
-  checkDone: { marginHorizontal: 22, marginTop: 8, fontFamily: "Inter_600SemiBold", fontSize: 13 },
-  error: {
-    marginHorizontal: 18,
-    marginTop: 12,
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 12,
-    flexDirection: "row",
-    gap: 8,
-  },
-  mapCard: { margin: 18, borderWidth: 1, borderRadius: 20, overflow: "hidden" },
-  mapHeader: {
+    width: 52,
     height: 52,
-    paddingHorizontal: 15,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  mapTitle: { fontFamily: "Inter_700Bold", fontSize: 14 },
-  count: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    borderRadius: 26,
     alignItems: "center",
     justifyContent: "center",
   },
-  countText: { color: "#0E1B2E", fontFamily: "Inter_700Bold" },
-  map: { height: 240 },
-  mapEmpty: { alignItems: "center", justifyContent: "center", gap: 10 },
-  request: { flexDirection: "row", padding: 15, gap: 12 },
-  route: { width: 14, alignItems: "center", paddingTop: 4 },
-  routeDot: { width: 9, height: 9, borderRadius: 5 },
-  routeLine: { width: 2, height: 45 },
-  routeLabel: { fontFamily: "Inter_700Bold", fontSize: 9 },
-  routeAddress: { fontFamily: "Inter_600SemiBold", fontSize: 13, marginTop: 2 },
-  fare: { justifyContent: "center", alignItems: "flex-end" },
-  fareValue: { fontFamily: "Inter_700Bold", fontSize: 18 },
-  offerTimer: { fontFamily: "Inter_700Bold", fontSize: 13, marginTop: 2 },
-  continue: {
-    margin: 12,
-    borderRadius: 14,
-    height: 50,
-    paddingHorizontal: 15,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
+  onlineTextCol: { flex: 1, gap: 2 },
+  onlineText: { ...typography.h2 },
+  onlineSub: { ...typography.caption },
+  track: {
+    width: 52,
+    height: 30,
+    borderRadius: 15,
+    padding: 3,
+    justifyContent: "center",
   },
-  continueText: { color: "#fff", flex: 1, fontFamily: "Inter_700Bold" },
-  vehicle: {
-    marginHorizontal: 18,
-    borderWidth: 1,
-    borderRadius: 18,
-    padding: 14,
+  knob: { width: 24, height: 24, borderRadius: 12 },
+  noticeGap: { marginHorizontal: space.screenX, marginTop: space.sm },
+  mapHeader: {
+    minHeight: 52,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: space.sm,
+  },
+  mapTitle: { ...typography.h3, flexShrink: 1 },
+  count: {
+    minWidth: 26,
+    minHeight: 26,
+    borderRadius: 13,
+    paddingHorizontal: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  countText: { ...typography.label },
+  map: { height: 240 },
+  mapEmpty: { alignItems: "center", justifyContent: "center", gap: 10, padding: space.lg },
+  mapEmptyText: { ...typography.bodySm, textAlign: "center" },
+  request: { padding: space.lg, gap: space.md },
+  offerTop: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.sm,
+  },
+  fareValue: { ...typography.display },
+  timer: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 40,
+    paddingHorizontal: space.md,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  offerTimer: { ...typography.value },
+  stop: { flexDirection: "row", alignItems: "flex-start", gap: space.md },
+  stopIcon: { marginTop: 2 },
+  stopText: { flex: 1, gap: 2 },
+  routeLabel: { ...typography.overline },
+  routeAddress: { ...typography.bodyStrong },
+  openRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 2,
+    minHeight: 24,
+  },
+  openText: { ...typography.label },
+  continue: { margin: space.md },
+  vehicle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+    padding: space.lg,
   },
   vehicleIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
+    width: minTarget,
+    height: minTarget,
+    borderRadius: radius.md,
     alignItems: "center",
     justifyContent: "center",
   },
-  vehicleOverline: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 9,
-    letterSpacing: 0.7,
-  },
-  vehicleName: { fontFamily: "Inter_600SemiBold", fontSize: 14, marginTop: 4 },
+  vehicleText: { flex: 1, gap: 2 },
+  vehicleOverline: { ...typography.overline },
+  vehicleName: { ...typography.bodyStrong },
 });

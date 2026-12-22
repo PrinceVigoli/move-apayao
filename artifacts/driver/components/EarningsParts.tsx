@@ -1,8 +1,10 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
-import { Button } from "@/components/ui/Button";
+import { Notice } from "@/components/ui/Notice";
+import { StateView } from "@/components/ui/StateView";
+import { StatRow, StatTile } from "@/components/ui/StatTile";
+import { font, space, typography } from "@/constants/theme";
 import { WRONG_APP_BODY, WRONG_APP_TITLE } from "@/lib/wrong-app";
 import { OFFLINE_ACTION_MESSAGE } from "@/lib/offline-errors";
 import {
@@ -19,21 +21,19 @@ import {
  */
 
 export function StatGrid({ stats }: { stats: StatItem[] }) {
-  const colors = useColors();
   return (
-    <View style={styles.statGrid}>
+    <StatRow>
       {stats.map((s) => (
-        <View
+        <StatTile
           key={s.key}
-          accessible
+          label={s.label}
+          value={s.value}
           accessibilityLabel={s.a11y}
-          style={[styles.stat, { borderColor: colors.border, backgroundColor: colors.muted }]}
-        >
-          <Text style={[styles.statValue, { color: colors.foreground }]}>{s.value}</Text>
-          <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>{s.label}</Text>
-        </View>
+          variant="flat"
+          style={styles.stat}
+        />
       ))}
-    </View>
+    </StatRow>
   );
 }
 
@@ -64,16 +64,12 @@ export function MoneyRows({ lines, total, totalLabel }: { lines: MoneyLine[]; to
 
 /** Saved data on screen while offline, or after a refresh that failed. */
 export function SavedDataNote({ offline }: { offline: boolean }) {
-  const colors = useColors();
   return (
-    <View style={[styles.note, { borderColor: colors.warning }]} accessibilityRole="text">
-      <Feather name="clock" size={15} color={colors.warning} />
-      <Text style={[styles.noteText, { color: colors.foreground }]}>
-        {offline
-          ? "Saved information. It will update when you have signal."
-          : "Couldn't refresh. Showing saved information."}
-      </Text>
-    </View>
+    <Notice tone="warning" icon="clock" announce={false} style={styles.note}>
+      {offline
+        ? "Saved information. It will update when you have signal."
+        : "Couldn't refresh. Showing saved information."}
+    </Notice>
   );
 }
 
@@ -89,7 +85,6 @@ export function LoadProblem({
   onRetry: () => void;
   onResetPeriod: () => void;
 }) {
-  const colors = useColors();
   let title = "Couldn't load this period.";
   let body: string | null = "Please try again.";
   if (kind === "offline" || kind === "offline_waiting") {
@@ -102,21 +97,21 @@ export function LoadProblem({
     title = "That period can't be shown.";
     body = serverMessage ?? "Choose another period.";
   }
+  const offlineKind = kind === "offline" || kind === "offline_waiting";
   return (
-    <View style={styles.problem} accessibilityRole="alert">
-      <Feather
-        name={kind === "offline" || kind === "offline_waiting" ? "wifi-off" : "alert-circle"}
-        size={36}
-        color={colors.mutedForeground}
-      />
-      <Text style={[styles.problemTitle, { color: colors.foreground }]}>{title}</Text>
-      {body ? <Text style={[styles.problemBody, { color: colors.mutedForeground }]}>{body}</Text> : null}
-      {kind === "bad_request" ? (
-        <Button title="Show today" variant="outline" onPress={onResetPeriod} wrap />
-      ) : kind === "wrong_app" || kind === "offline_waiting" ? null : (
-        <Button title="Try again" variant="outline" onPress={onRetry} wrap />
-      )}
-    </View>
+    <StateView
+      kind={offlineKind ? "offline" : "error"}
+      title={title}
+      body={body ?? undefined}
+      action={
+        kind === "bad_request"
+          ? { title: "Show today", onPress: onResetPeriod }
+          : kind === "wrong_app" || kind === "offline_waiting"
+            ? undefined
+            : { title: "Try again", onPress: onRetry }
+      }
+      style={styles.problem}
+    />
   );
 }
 
@@ -127,40 +122,20 @@ export function serverErrorText(err: unknown): string | undefined {
 }
 
 const styles = StyleSheet.create({
-  statGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  stat: {
-    flexGrow: 1,
-    flexBasis: "45%",
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 14,
-    padding: 12,
-  },
-  statValue: { fontSize: 20, fontFamily: "Inter_700Bold" },
-  statLabel: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 2 },
+  stat: { flexBasis: "40%" },
   moneyRow: {
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "center",
-    columnGap: 12,
+    columnGap: space.md,
+    minHeight: 44,
     paddingVertical: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  moneyLabel: { fontSize: 15, fontFamily: "Inter_400Regular", flexShrink: 1 },
-  moneyValue: { fontSize: 15, fontFamily: "Inter_600SemiBold", marginLeft: "auto" },
-  bold: { fontFamily: "Inter_700Bold" },
-  note: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    marginBottom: 14,
-  },
-  noteText: { flex: 1, fontSize: 13, fontFamily: "Inter_500Medium" },
-  problem: { alignItems: "center", gap: 10, paddingVertical: 36, paddingHorizontal: 12 },
-  problemTitle: { fontSize: 17, fontFamily: "Inter_600SemiBold", textAlign: "center" },
-  problemBody: { fontSize: 14, fontFamily: "Inter_400Regular", textAlign: "center" },
+  moneyLabel: { ...typography.body, fontSize: 15, flexShrink: 1 },
+  moneyValue: { ...typography.bodyStrong, fontSize: 15, marginLeft: "auto" },
+  bold: { fontFamily: font.bold },
+  note: { marginBottom: space.md },
+  problem: { paddingVertical: space.xxl, paddingHorizontal: space.md },
 });

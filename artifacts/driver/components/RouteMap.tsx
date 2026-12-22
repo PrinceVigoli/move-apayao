@@ -7,16 +7,23 @@ import MapView, {
   type Region,
 } from "react-native-maps";
 import { useColors } from "@/hooks/useColors";
-import { Feather } from "@expo/vector-icons";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { decodeRoutePolyline } from "@workspace/api-client-react";
+import { APP_VARIANT } from "@/lib/app-variant";
+import { vehicleIconName, type VehicleIconName } from "@/lib/vehicle-icon";
 
 type LatLng = { latitude: number; longitude: number };
+
+/** A vehicle whose own type is not passed in: the build's vehicle (any trike, or an e-jeep). */
+const DEFAULT_VEHICLE_ICON = vehicleIconName({ variant: APP_VARIANT });
 
 export type NearbyDriverPin = {
   id: string;
   latitude: number;
   longitude: number;
   label?: string;
+  /** Vehicle glyph from lib/vehicle-icon; defaults to the build's vehicle. */
+  icon?: VehicleIconName;
 };
 
 interface RouteMapProps {
@@ -27,6 +34,8 @@ interface RouteMapProps {
   routePolyline?: string | null;
   /** Assigned driver being tracked (single moving pin). */
   driver?: LatLng | null;
+  /** Glyph for the driver pin (lib/vehicle-icon); defaults to the build's vehicle. */
+  driverIcon?: VehicleIconName;
   /** Nearby-available-drivers mode: multiple pins, no route line. */
   nearbyDrivers?: NearbyDriverPin[];
   /** The passenger's own location (blue dot style pin). */
@@ -91,6 +100,7 @@ export function RouteMap({
   dropoff,
   routePolyline,
   driver,
+  driverIcon = DEFAULT_VEHICLE_ICON,
   nearbyDrivers,
   userLocation,
   followDriver = false,
@@ -211,7 +221,7 @@ export function RouteMap({
               <View
                 style={[styles.driverInner, { backgroundColor: colors.accent }]}
               >
-                <Feather name="truck" size={14} color="#fff" />
+                <MaterialCommunityIcons name={driverIcon} size={14} color="#fff" />
               </View>
             </View>
           </Marker>
@@ -233,8 +243,8 @@ export function RouteMap({
                   { backgroundColor: colors.primary },
                 ]}
               >
-                <Feather
-                  name="truck"
+                <MaterialCommunityIcons
+                  name={d.icon ?? DEFAULT_VEHICLE_ICON}
                   size={13}
                   color={colors.primaryForeground}
                 />

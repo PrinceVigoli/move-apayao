@@ -2,6 +2,7 @@ import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
+import { font, minTarget, radius, space, typography } from "@/constants/theme";
 import { useRouter } from "expo-router";
 import type { LegalDocumentKey } from "@workspace/legal-content";
 
@@ -50,7 +51,7 @@ export function ConsentBlock({
   const router = useRouter();
   const openDocument = (doc: LegalDocumentKey) =>
     onOpenDocument ? onOpenDocument(doc) : router.push({ pathname: "/legal/[doc]", params: { doc } });
-  const link = { color: colors.accent, fontFamily: "Inter_600SemiBold" } as const;
+  const link = { color: colors.accent, fontFamily: font.semibold } as const;
   return (
     <View style={styles.wrap}>
       <View style={[styles.summary, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -116,16 +117,19 @@ function ConsentCheck({
         accessibilityRole="checkbox"
         accessibilityLabel={label}
         accessibilityState={{ checked }}
-        hitSlop={10}
-        style={[
-          styles.box,
-          {
-            borderColor: checked ? colors.accent : colors.border,
-            backgroundColor: checked ? colors.accent : "transparent",
-          },
-        ]}
+        style={styles.target}
       >
-        {checked && <Feather name="check" size={13} color="#fff" />}
+        <View
+          style={[
+            styles.box,
+            {
+              borderColor: checked ? colors.accent : colors.borderStrong,
+              backgroundColor: checked ? colors.accent : "transparent",
+            },
+          ]}
+        >
+          {checked && <Feather name="check" size={16} color={colors.accentForeground} />}
+        </View>
       </Pressable>
       <Text style={[styles.label, { color: colors.foreground }]} onPress={onToggle}>
         {children}
@@ -135,21 +139,30 @@ function ConsentCheck({
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: 12, marginTop: 16 },
-  summary: { borderWidth: 1, borderRadius: 14, padding: 14, gap: 6 },
-  summaryTitle: { fontSize: 13, fontFamily: "Inter_700Bold", marginBottom: 2 },
-  bulletRow: { flexDirection: "row", gap: 8 },
-  bullet: { fontSize: 13, lineHeight: 18 },
-  summaryText: { flex: 1, fontSize: 12, lineHeight: 18, fontFamily: "Inter_400Regular" },
-  row: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
-  box: {
-    width: 22,
-    height: 22,
-    borderRadius: 7,
-    borderWidth: 1,
+  wrap: { gap: space.md, marginTop: space.lg },
+  summary: { borderWidth: 1, borderRadius: radius.md, padding: 14, gap: 6 },
+  summaryTitle: { ...typography.label, fontFamily: font.bold, marginBottom: 2 },
+  bulletRow: { flexDirection: "row", gap: space.sm },
+  bullet: { ...typography.bodySm },
+  summaryText: { ...typography.bodySm, flex: 1 },
+  row: { flexDirection: "row", alignItems: "flex-start", gap: space.xs },
+  // 48 dp touch target around a 24 dp box; the negative margin keeps the
+  // box aligned with the summary card edge.
+  target: {
+    width: minTarget,
+    minHeight: minTarget,
+    marginLeft: -space.md,
+    marginTop: -space.md,
     alignItems: "center",
     justifyContent: "center",
-    marginTop: 1,
   },
-  label: { flex: 1, fontSize: 12, lineHeight: 18, fontFamily: "Inter_400Regular" },
+  box: {
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  label: { ...typography.bodySm, flex: 1, paddingTop: 2 },
 });

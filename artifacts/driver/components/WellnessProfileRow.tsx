@@ -1,6 +1,5 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { Feather } from "@expo/vector-icons";
+import { StyleSheet } from "react-native";
 import { useRouter } from "expo-router";
 import {
   getGetMyWellnessLeftoverQueryKey,
@@ -8,7 +7,9 @@ import {
   useGetMyWellness,
   useGetMyWellnessLeftover,
 } from "@workspace/api-client-react";
-import { useColors } from "@/hooks/useColors";
+import { Card } from "@/components/ui/Card";
+import { ListRow } from "@/components/ui/ListRow";
+import { space } from "@/constants/theme";
 import { useSessionData } from "@/hooks/useSessionData";
 import { APP_VARIANT } from "@/lib/app-variant";
 import {
@@ -61,39 +62,21 @@ function TrikeRow({ serviceClass }: { serviceClass: string | null | undefined })
 }
 
 function RowView({ status, hint }: { status: string; hint: string }) {
-  const colors = useColors();
   const router = useRouter();
   return (
-    <Pressable
-      onPress={() => router.push("/wellness" as never)}
-      accessibilityRole="button"
-      accessibilityLabel={`Driver wellness, ${status}`}
-      accessibilityHint={hint}
-      style={[styles.row, { borderColor: colors.border }]}
-    >
-      <Feather name="heart" size={18} color={colors.primaryStrong} />
-      <View style={styles.text}>
-        <Text style={[styles.label, { color: colors.foreground }]}>Driver wellness</Text>
-        <Text style={[styles.status, { color: colors.mutedForeground }]}>{status}</Text>
-      </View>
-      <Feather name="chevron-right" size={18} color={colors.mutedForeground} />
-    </Pressable>
+    <Card padding={space.sm} style={styles.card}>
+      <ListRow
+        icon="heart"
+        label="Driver wellness"
+        value={status}
+        onPress={() => router.push("/wellness" as never)}
+        accessibilityLabel={`Driver wellness, ${status}`}
+        accessibilityHint={hint}
+      />
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
-  row: {
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    minHeight: 52,
-    marginBottom: 20,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  text: { flex: 1 },
-  label: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
-  status: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 2 },
+  card: { paddingVertical: space.xs, marginTop: space.md },
 });

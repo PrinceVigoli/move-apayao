@@ -31,6 +31,7 @@ import {
   type NavigationRoute,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
+import palette from "@/constants/colors";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/Button";
@@ -838,7 +839,7 @@ export default function NavigateScreen() {
 
         {offRoute.offRoute && (
           <View style={[styles.notice, { backgroundColor: colors.warning }]} accessibilityLiveRegion="polite">
-            <Feather name="alert-triangle" size={18} color="#1a1300" />
+            <Feather name="alert-triangle" size={18} color={colors.warningForeground} />
             <Text style={styles.noticeTextDark}>
               {offRoute.waitingForSignal
                 ? `Off route — reconnect to reroute${
@@ -883,7 +884,7 @@ export default function NavigateScreen() {
             </Text>
             {nudge === "pickup" ? (
               <Button
-                title="Mark Arrived"
+                title="I've arrived at pickup"
                 size="lg"
                 onPress={onMarkArrived}
                 loading={arriveTrip.isPending}
@@ -1019,7 +1020,7 @@ const styles = StyleSheet.create({
   chatBannerHint: { fontSize: 13, fontFamily: "Inter_500Medium", marginTop: 2 },
   chatBannerClose: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   noticeText: { flex: 1, fontSize: 15, fontFamily: "Inter_500Medium" },
-  noticeTextDark: { flex: 1, fontSize: 16, fontFamily: "Inter_600SemiBold", color: "#1a1300" },
+  noticeTextDark: { flex: 1, fontSize: 16, fontFamily: "Inter_600SemiBold", color: palette.dark.warningForeground },
   card: { padding: 14, borderRadius: 18, borderWidth: 1, gap: 12, ...shadow },
   cardTitle: { fontSize: 17, lineHeight: 23, fontFamily: "Inter_600SemiBold" },
   nudgeTitle: { fontSize: 22, fontFamily: "Inter_700Bold" },

@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { useIsOffline } from "@/lib/network";
+import { typography } from "@/constants/theme";
 
 export type OfflineBannerStatus = "offline" | "back-online" | "hidden";
 
@@ -46,7 +47,7 @@ export function OfflineBanner({ status }: { status: OfflineBannerStatus }) {
 
   const isOffline = status === "offline";
   const background = isOffline ? colors.warning : colors.success;
-  const foreground = isOffline ? colors.accentForeground : colors.successForeground;
+  const foreground = isOffline ? colors.warningForeground : colors.successForeground;
 
   return (
     <View
@@ -80,8 +81,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     alignItems: "center",
   },
-  text: {
-    fontFamily: "Inter_500Medium",
-    fontSize: 13,
-  },
+  // caption is 13/18: with the 6 dp padding the bar stays 30 dp tall, which
+  // DeferredGateBanner uses to sit below it.
+  text: { ...typography.caption, textAlign: "center" },
 });

@@ -28,6 +28,8 @@ import {
 } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/Button";
 import { SosButton } from "@/components/SosButton";
+import { Notice } from "@/components/ui/Notice";
+import { font, minTarget, radius, space, typography, withAlpha } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
@@ -306,7 +308,7 @@ export default function ShiftCheckScreen() {
       {action === "continue_go_online" ? (
         <View style={styles.row}>
           <ActivityIndicator color={colors.accent} />
-          <Text style={{ color: colors.mutedForeground }}>Going online…</Text>
+          <Text style={[styles.body, { color: colors.mutedForeground }]}>Going online…</Text>
         </View>
       ) : (
         <View style={styles.actions}>
@@ -329,7 +331,8 @@ export default function ShiftCheckScreen() {
   if (!status) {
     body = statusQuery.isError ? (
       <View style={styles.result}>
-        <Text style={{ color: colors.foreground, textAlign: "center" }}>
+        <Feather name="wifi-off" size={40} color={colors.mutedForeground} />
+        <Text style={[styles.message, { color: colors.foreground }]}>
           Could not load the checklist. Check your connection and try again.
         </Text>
         <View style={styles.actions}>
@@ -364,13 +367,13 @@ export default function ShiftCheckScreen() {
           <View style={[styles.failedBox, { borderColor: colors.border, backgroundColor: colors.card }]}>
             <Text style={[styles.groupLabel, { color: colors.mutedForeground }]}>Answered No</Text>
             {failedItems.map((id) => (
-              <Text key={id} style={{ color: colors.foreground, fontSize: 15, lineHeight: 21 }}>
+              <Text key={id} style={[styles.body, { color: colors.foreground }]}>
                 • {labelOf(id)}
               </Text>
             ))}
           </View>
         )}
-        <Text style={{ color: colors.foreground, textAlign: "center", fontSize: 15, lineHeight: 21 }}>
+        <Text style={[styles.body, { color: colors.foreground, textAlign: "center" }]}>
           {failLine}
         </Text>
         <View style={styles.actions}>
@@ -383,9 +386,9 @@ export default function ShiftCheckScreen() {
     body = (
       <View style={{ gap: 22 }}>
         {lastFailedToday && (
-          <Text style={{ color: colors.warning, fontSize: 14, lineHeight: 20 }}>
+          <Notice tone="warning" announce={false}>
             Your last check today did not pass. Retake it once the problem is fixed.
-          </Text>
+          </Notice>
         )}
         {groups.map((group) => (
           <View key={group.id} style={{ gap: 12 }}>
@@ -417,8 +420,8 @@ export default function ShiftCheckScreen() {
                           style={[
                             styles.choice,
                             {
-                              borderColor: selected ? tint : colors.input,
-                              backgroundColor: selected ? tint + "26" : "transparent",
+                              borderColor: selected ? tint : colors.borderStrong,
+                              backgroundColor: selected ? withAlpha(tint, 0.15) : "transparent",
                             },
                           ]}
                         >
@@ -454,20 +457,24 @@ export default function ShiftCheckScreen() {
             placeholderTextColor={colors.mutedForeground}
             style={[
               styles.note,
-              { color: colors.foreground, borderColor: colors.input, backgroundColor: colors.card },
+              { color: colors.foreground, borderColor: colors.borderStrong, backgroundColor: colors.card },
             ]}
           />
-          <Text style={{ color: colors.mutedForeground, fontSize: 12, alignSelf: "flex-end" }}>
+          <Text style={[styles.caption, { color: colors.mutedForeground, alignSelf: "flex-end" }]}>
             {note.length}/{SHIFT_CHECK_NOTE_MAX}
           </Text>
         </View>
         {error && (
-          <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: colors.destructive }}>
+          <Text
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            style={[styles.body, { color: colors.destructiveText }]}
+          >
             {error}
           </Text>
         )}
         {!answered.complete && (
-          <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>
+          <Text style={[styles.caption, { color: colors.mutedForeground }]}>
             {answered.missing.length} of {items.length} items still to answer.
           </Text>
         )}
@@ -506,7 +513,7 @@ export default function ShiftCheckScreen() {
           <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
             {SHIFT_CHECK_TITLE}
           </Text>
-          <Text style={{ color: colors.mutedForeground, fontSize: 15, lineHeight: 21 }}>
+          <Text style={[styles.body, { color: colors.mutedForeground }]}>
             {shiftCheckIntro(reason)}
           </Text>
         </View>
@@ -519,28 +526,38 @@ export default function ShiftCheckScreen() {
 const styles = StyleSheet.create({
   page: { flex: 1 },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 12 },
-  closeButton: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
-  title: { fontFamily: "Inter_700Bold", fontSize: 26 },
-  groupLabel: { fontFamily: "Inter_600SemiBold", fontSize: 13, letterSpacing: 0.4, textTransform: "uppercase" },
-  item: { borderWidth: 1, borderRadius: 16, padding: 14, gap: 12 },
-  itemLabel: { fontFamily: "Inter_500Medium", fontSize: 16, lineHeight: 22 },
+  closeButton: { minWidth: minTarget, minHeight: minTarget, alignItems: "center", justifyContent: "center" },
+  title: { ...typography.title, fontSize: 26, lineHeight: 32 },
+  body: { ...typography.body, fontSize: 15, lineHeight: 21 },
+  caption: { ...typography.caption },
+  groupLabel: { ...typography.overline, fontSize: 13 },
+  item: { borderWidth: 1, borderRadius: radius.lg, padding: 14, gap: space.md },
+  itemLabel: { ...typography.body, fontFamily: font.medium, lineHeight: 22 },
   choices: { flexDirection: "row", gap: 10 },
   choice: {
     flex: 1,
-    minHeight: 48,
+    minHeight: minTarget,
     borderWidth: 1.5,
-    borderRadius: 12,
+    borderRadius: radius.sm,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
+    gap: space.sm,
   },
-  choiceText: { fontFamily: "Inter_600SemiBold", fontSize: 16 },
-  note: { minHeight: 88, borderWidth: 1.5, borderRadius: 12, padding: 12, fontSize: 15, textAlignVertical: "top" },
-  result: { alignItems: "center", gap: 16, paddingVertical: 24 },
-  resultTitle: { fontFamily: "Inter_700Bold", fontSize: 22, textAlign: "center" },
-  message: { fontSize: 16, lineHeight: 23, textAlign: "center" },
-  failedBox: { alignSelf: "stretch", borderWidth: 1, borderRadius: 14, padding: 14, gap: 6 },
+  choiceText: { ...typography.bodyStrong, fontFamily: font.semibold },
+  note: {
+    minHeight: 88,
+    borderWidth: 1.5,
+    borderRadius: radius.sm,
+    padding: space.md,
+    fontSize: 15,
+    fontFamily: font.regular,
+    textAlignVertical: "top",
+  },
+  result: { alignItems: "center", gap: space.lg, paddingVertical: space.xxl },
+  resultTitle: { ...typography.h2, fontSize: 22, textAlign: "center" },
+  message: { ...typography.body, lineHeight: 23, textAlign: "center" },
+  failedBox: { alignSelf: "stretch", borderWidth: 1, borderRadius: radius.md, padding: 14, gap: 6 },
   actions: { alignSelf: "stretch", gap: 10 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
 });

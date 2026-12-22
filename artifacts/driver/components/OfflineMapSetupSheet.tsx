@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Linking, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, StyleSheet, Text, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { Button } from "@/components/ui/Button";
+import { BottomSheet } from "@/components/ui/BottomSheet";
+import { Notice } from "@/components/ui/Notice";
+import { space, typography } from "@/constants/theme";
 
 const STORAGE_KEY = "moveapayao.offlineMapSetup";
 const DONE = "done";
@@ -70,74 +72,50 @@ interface Props {
 
 export function OfflineMapSetupSheet({ visible, onDone, onLater }: Props) {
   const colors = useColors();
-  const insets = useSafeAreaInsets();
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onLater}>
-      <View style={styles.backdrop}>
-        <View
-          style={[
-            styles.sheet,
-            { backgroundColor: colors.card, paddingBottom: insets.bottom + 20 },
-          ]}
-        >
-          <View style={[styles.iconWrap, { backgroundColor: colors.secondary }]}>
-            <Feather name="map" size={24} color={colors.accent} />
-          </View>
-          <Text style={[styles.title, { color: colors.foreground }]}>
-            Save the Apayao map for offline use
-          </Text>
-          <Text style={[styles.body, { color: colors.mutedForeground }]}>
-            Signal drops in many parts of Apayao. Save the map in Google Maps once, on Wi-Fi, so directions keep working without signal.
-          </Text>
-          {STEPS.map((step, i) => (
-            <View key={step} style={styles.step}>
-              <Text style={[styles.stepNum, { color: colors.primaryStrong }]}>{i + 1}</Text>
-              <Text style={[styles.stepText, { color: colors.foreground }]}>{step}</Text>
+    <BottomSheet
+      visible={visible}
+      onRequestClose={onLater}
+      title="Save the Apayao map for offline use"
+      subtitle="Signal drops in many parts of Apayao. Save the map in Google Maps once, on Wi-Fi, so directions keep working without signal."
+      scroll
+      gap={space.sm}
+    >
+      <View style={styles.steps}>
+        {STEPS.map((step, i) => (
+          <View key={step} style={styles.step}>
+            <View style={[styles.stepNum, { backgroundColor: colors.secondary }]}>
+              <Text maxFontSizeMultiplier={1.2} style={[styles.stepNumText, { color: colors.primaryText }]}>
+                {i + 1}
+              </Text>
             </View>
-          ))}
-          <Text style={[styles.note, { color: colors.mutedForeground }]}>
-            Keep Auto-update on in Offline maps settings so the saved map stays current.
-          </Text>
-          <Button
-            title="Open Google Maps"
-            onPress={() => {
-              Linking.openURL(MAPS_URL).catch(() => {});
-            }}
-            style={{ marginTop: 16 }}
-          />
-          <Button title="I've saved the map" variant="outline" onPress={onDone} style={{ marginTop: 10 }} />
-          <Pressable
-            onPress={onLater}
-            accessibilityRole="button"
-            style={styles.later}
-            hitSlop={8}
-          >
-            <Text style={{ color: colors.mutedForeground, fontFamily: "Inter_600SemiBold" }}>
-              Remind me later
-            </Text>
-          </Pressable>
-        </View>
+            <Text style={[styles.stepText, { color: colors.foreground }]}>{step}</Text>
+          </View>
+        ))}
       </View>
-    </Modal>
+      <Notice tone="info" icon="refresh-cw" announce={false}>
+        Keep Auto-update on in Offline maps settings so the saved map stays current.
+      </Notice>
+      <Button
+        title="Open Google Maps"
+        size="lg"
+        icon={<Feather name="external-link" size={18} color={colors.accentForeground} />}
+        accessibilityHint="Opens Google Maps"
+        onPress={() => {
+          Linking.openURL(MAPS_URL).catch(() => {});
+        }}
+        style={{ marginTop: space.sm }}
+      />
+      <Button title="I've saved the map" variant="outline" size="lg" onPress={onDone} />
+      <Button title="Remind me later" variant="ghost" onPress={onLater} />
+    </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.5)" },
-  sheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 22 },
-  iconWrap: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 14,
-  },
-  title: { fontFamily: "Inter_700Bold", fontSize: 19 },
-  body: { fontFamily: "Inter_400Regular", fontSize: 14, marginTop: 6, marginBottom: 14, lineHeight: 20 },
-  step: { flexDirection: "row", gap: 10, paddingVertical: 4 },
-  stepNum: { fontFamily: "Inter_700Bold", fontSize: 14, width: 16 },
-  stepText: { flex: 1, fontFamily: "Inter_500Medium", fontSize: 14, lineHeight: 20 },
-  note: { fontFamily: "Inter_400Regular", fontSize: 13, lineHeight: 18, marginTop: 10 },
-  later: { alignItems: "center", paddingVertical: 14 },
+  steps: { gap: space.sm, marginTop: space.xs },
+  step: { flexDirection: "row", gap: space.md, alignItems: "flex-start" },
+  stepNum: { minWidth: 26, minHeight: 26, borderRadius: 13, alignItems: "center", justifyContent: "center" },
+  stepNumText: { ...typography.label },
+  stepText: { ...typography.body, fontSize: 15, lineHeight: 22, flex: 1 },
 });

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useColors } from "@/hooks/useColors";
+import { font, minTarget, radius, space, typography } from "@/constants/theme";
 
 export function FixedLoopPlacePicker({
   availableSeats,
@@ -23,14 +24,14 @@ export function FixedLoopPlacePicker({
   const selected = type === "seated" ? seats : standing;
   const capacity = type === "seated" ? 19 : 10;
   return (
-    <View style={{ gap: 16 }}>
+    <View style={{ gap: space.lg }}>
       <View
         accessibilityRole="tablist"
         style={{
           flexDirection: "row",
           backgroundColor: colors.muted,
-          padding: 4,
-          borderRadius: 14,
+          padding: space.xs,
+          borderRadius: radius.md,
         }}
       >
         {(["seated", "standing"] as const).map((value) => (
@@ -41,19 +42,19 @@ export function FixedLoopPlacePicker({
             onPress={() => setType(value)}
             style={{
               flex: 1,
-              minHeight: 46,
+              minHeight: minTarget,
               justifyContent: "center",
               alignItems: "center",
-              borderRadius: 11,
-              backgroundColor: type === value ? colors.primary : "transparent",
+              borderRadius: radius.sm,
+              backgroundColor: type === value ? colors.accent : "transparent",
             }}
           >
             <Text
               style={{
+                ...typography.label,
+                fontSize: 15,
                 color:
-                  type === value ? colors.primaryForeground : colors.foreground,
-                fontFamily: "Inter_600SemiBold",
-                fontSize: 14,
+                  type === value ? colors.accentForeground : colors.foreground,
               }}
             >
               {value === "seated" ? "Seated" : "Standing"} (
@@ -62,12 +63,12 @@ export function FixedLoopPlacePicker({
           </Pressable>
         ))}
       </View>
-      <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>
+      <Text style={{ ...typography.caption, color: colors.mutedForeground }}>
         {available.length} of {capacity}{" "}
         {type === "seated" ? "seats" : "standing places"} available for your
         journey
       </Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
         {Array.from({ length: capacity }, (_, i) => i + 1).map((number) => {
           const free = available.includes(number),
             checked = selected.includes(number);
@@ -89,15 +90,15 @@ export function FixedLoopPlacePicker({
               }}
               style={{
                 width: "17%",
-                minWidth: 44,
-                minHeight: 48,
-                borderRadius: 12,
-                borderWidth: 1,
+                minWidth: minTarget,
+                minHeight: minTarget,
+                borderRadius: radius.sm,
+                borderWidth: checked ? 2 : 1.5,
                 alignItems: "center",
                 justifyContent: "center",
-                borderColor: checked ? colors.primary : colors.border,
+                borderColor: checked ? colors.accent : free ? colors.borderStrong : colors.border,
                 backgroundColor: checked
-                  ? colors.primary
+                  ? colors.accent
                   : free
                     ? colors.card
                     : colors.muted,
@@ -106,12 +107,13 @@ export function FixedLoopPlacePicker({
             >
               <Text
                 style={{
+                  ...typography.label,
+                  fontSize: 15,
                   color: checked
-                    ? colors.primaryForeground
+                    ? colors.accentForeground
                     : free
                       ? colors.foreground
                       : colors.mutedForeground,
-                  fontFamily: "Inter_600SemiBold",
                   textDecorationLine: !free ? "line-through" : "none",
                 }}
               >
@@ -123,34 +125,38 @@ export function FixedLoopPlacePicker({
           );
         })}
       </View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
+      <View
+        style={{ flexDirection: "row", flexWrap: "wrap", gap: space.lg }}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
         {[
-          ["Available", colors.card],
-          ["Taken", colors.muted],
-          ["Selected", colors.primary],
-        ].map(([title, color]) => (
+          ["Available", colors.card, colors.borderStrong],
+          ["Taken", colors.muted, colors.border],
+          ["Selected", colors.accent, colors.accent],
+        ].map(([title, color, edge]) => (
           <View
             key={title}
             style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
           >
             <View
               style={{
-                width: 13,
-                height: 13,
+                width: 14,
+                height: 14,
                 borderRadius: 4,
                 backgroundColor: color,
-                borderWidth: 1,
-                borderColor: colors.border,
+                borderWidth: 1.5,
+                borderColor: edge,
               }}
             />
-            <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+            <Text style={{ ...typography.caption, color: colors.mutedForeground }}>
               {title}
             </Text>
           </View>
         ))}
       </View>
       <Text
-        style={{ color: colors.mutedForeground, fontSize: 12, lineHeight: 19 }}
+        style={{ ...typography.caption, fontFamily: font.regular, color: colors.mutedForeground }}
       >
         Places are confirmed when your reservation succeeds. You can select both
         seated and standing places.

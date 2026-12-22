@@ -24,6 +24,7 @@ import {
   retryEarnings,
   totalsLines,
   tripKey,
+  tripListDay,
   unmeasuredCaveat,
   workSummaryParams,
   workSummaryStats,
@@ -61,6 +62,19 @@ describe("Manila days", () => {
     assert.equal(manilaToday(Date.parse("2026-12-16T16:00:00Z")), "2026-12-17");
     assert.equal(manilaDateOfIso("2026-12-31T16:30:00.000Z"), "2027-01-01");
     assert.equal(manilaDateOfIso("2026-12-31T15:30:00.000Z"), "2026-12-31");
+  });
+
+  it("tripListDay adds the year only for other years and never throws", () => {
+    const now = Date.parse("2026-12-22T04:00:00Z");
+    const thisYear = tripListDay("2026-12-21T02:00:00Z", now);
+    assert.match(thisYear, /Dec 21/);
+    assert.doesNotMatch(thisYear, /2026/);
+    // 16:30Z on Dec 31 is already Jan 1 in Manila: this year, no year shown.
+    assert.match(tripListDay("2025-12-31T16:30:00Z", now), /Jan 1/);
+    assert.doesNotMatch(tripListDay("2025-12-31T16:30:00Z", now), /2025|2026/);
+    assert.match(tripListDay("2025-06-01T02:00:00Z", now), /2025/);
+    assert.equal(tripListDay("not a date", now), "—");
+    assert.equal(tripListDay("", now), "—");
   });
 
   it("addDays and daysInclusive cross months, years and leap days", () => {
