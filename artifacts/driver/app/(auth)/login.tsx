@@ -17,7 +17,6 @@ import { BrandHero } from "@/components/BrandHero";
 import { useAuth } from "@/contexts/AuthContext";
 import { WrongAppGate } from "@/components/WrongAppGate";
 import { SosNotSentCard } from "@/components/SosNotSentCard";
-import { APP_DISPLAY_NAME } from "@/lib/app-variant";
 import { isWrongAppError } from "@/lib/wrong-app";
 
 export default function LoginScreen() {
@@ -76,8 +75,9 @@ export default function LoginScreen() {
         <SosNotSentCard />
         <BrandHero />
         <View style={styles.heading}>
-          <Text style={[styles.title, { color: colors.foreground }]}>
-            {APP_DISPLAY_NAME}
+          {/* BrandHero above already shows the app name; this is the form title. */}
+          <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
+            Sign in
           </Text>
           <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
             Sign in to your approved driver account.

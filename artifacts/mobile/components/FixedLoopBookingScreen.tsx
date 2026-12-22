@@ -122,6 +122,13 @@ export default function FixedLoopBookingScreen() {
       return valid.length === previous.length ? previous : valid;
     });
   }, [availability.data]);
+  // An admin can shorten a departure's stop list before anyone books it.
+  const stopCount = run?.stops.length ?? 0;
+  useEffect(() => {
+    if (stopCount < 2 || dropoffIndex < stopCount) return;
+    setPickupIndex(0);
+    setDropoffIndex(stopCount - 1);
+  }, [stopCount, dropoffIndex]);
   const chooseRun = (value: FixedLoopRun) => {
     setRunId(value.id);
     setPickupIndex(0);
@@ -139,10 +146,17 @@ export default function FixedLoopBookingScreen() {
       seats.length + standing.length === 0
     )
       return;
+    // The stops the passenger was shown: if an admin changed this
+    // departure's stops since, the server refuses (409) instead of booking
+    // the same indexes on other stops.
+    const pickupKey = run.stops[pickupIndex]?.key;
+    const dropoffKey = run.stops[dropoffIndex]?.key;
     const fingerprint = JSON.stringify({
       runId: run.id,
       pickupIndex,
       dropoffIndex,
+      pickupKey,
+      dropoffKey,
       seats,
       standing,
     });
@@ -154,6 +168,8 @@ export default function FixedLoopBookingScreen() {
           runId: run.id,
           pickupIndex,
           dropoffIndex,
+          pickupKey,
+          dropoffKey,
           seats,
           standing,
           requestId: request.current!.key,
@@ -170,6 +186,7 @@ export default function FixedLoopBookingScreen() {
         },
         onError: (error) => {
           availability.refetch();
+          departures.refetch();
           client.invalidateQueries({
             queryKey: getListMyFixedLoopReservationsQueryKey(),
           });

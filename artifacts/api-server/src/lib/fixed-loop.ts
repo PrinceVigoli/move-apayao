@@ -3,6 +3,7 @@ import { db, auditLogsTable, driverProfilesTable, fixedLoopPlacesTable as places
 import { BOOKING_DAYS, dailyDepartures, FIXED_LOOP_KEY, SEATED_CAPACITY, STANDING_CAPACITY, validBookingDate } from "./fixed-loop-schedule";
 import { getBestDriverLocations } from "./vehicles";
 import { receiptSnapshotFields } from "./receipt";
+import { STOPS_CHANGED, stopKeysMismatch } from "./fixed-loop-stops";
 
 export type FixedRun = typeof runs.$inferSelect;
 export type Reservation = typeof reservations.$inferSelect;
@@ -47,8 +48,16 @@ export async function ensureRuns(service: typeof services.$inferSelect, date: st
   if (!validBookingDate(date)) throw new FixedLoopError(400, "Choose a date within the next seven days in Philippine time.");
   const existing = await db.select({ id: runs.id }).from(runs).where(and(eq(runs.serviceId, service.id), eq(runs.serviceDate, date)));
   if (existing.length >= 16) return;
-  await db.insert(runs).values(dailyDepartures(date).map(leg => ({ ...leg, serviceId: service.id, vehicleId: service.vehicleId, unitLabel: service.unitLabel, serviceDate: date, stops: leg.direction === "to_asc" ? service.outboundStops : service.returnStops })))
-    .onConflictDoNothing({ target: [runs.serviceId, runs.departureAt] });
+  // New runs copy the service's stops as committed now, read under a share
+  // lock: an admin stop edit (lib/fixed-loop-stops-db.ts holds the service row
+  // FOR UPDATE) either commits first and these runs copy the new stops, or
+  // waits for this insert and then sees and switches these runs.
+  await db.transaction(async tx => {
+    const [current] = await tx.select().from(services).where(eq(services.id, service.id)).for("share");
+    if (!current) return;
+    await tx.insert(runs).values(dailyDepartures(date).map(leg => ({ ...leg, serviceId: current.id, vehicleId: current.vehicleId, unitLabel: current.unitLabel, serviceDate: date, stops: leg.direction === "to_asc" ? current.outboundStops : current.returnStops })))
+      .onConflictDoNothing({ target: [runs.serviceId, runs.departureAt] });
+  });
 }
 
 export function runResponse(run: FixedRun) {
@@ -111,8 +120,11 @@ export async function requireOperator(user: { id: string; role: string }, run: F
   if (user.role !== "driver" || assignment?.driverId !== user.id || assignment.approval !== "approved") throw new FixedLoopError(403, "This run is assigned to another operator.");
 }
 
-export async function allocate(tx: Transaction, run: FixedRun, actorId: string, body: { requestId: string; pickupIndex: number; dropoffIndex: number; seats: number[]; standing: number[] }, source: "app" | "walk_in") {
+export async function allocate(tx: Transaction, run: FixedRun, actorId: string, body: { requestId: string; pickupIndex: number; dropoffIndex: number; pickupKey?: string | null; dropoffKey?: string | null; seats: number[]; standing: number[] }, source: "app" | "walk_in") {
   assertJourney(run, body.pickupIndex, body.dropoffIndex);
+  if (stopKeysMismatch(run.stops, [{ index: body.pickupIndex, key: body.pickupKey }, { index: body.dropoffIndex, key: body.dropoffKey }])) {
+    throw new FixedLoopError(409, "The stops for this departure changed. Check your pickup and drop-off again.", STOPS_CHANGED);
+  }
   const [existing] = await tx.select().from(reservations).where(and(eq(reservations.bookedById, actorId), eq(reservations.requestId, body.requestId)));
   if (existing) {
     if (existing.runId !== run.id || existing.source !== source || existing.pickupIndex !== body.pickupIndex || existing.dropoffIndex !== body.dropoffIndex) throw new FixedLoopError(409, "This request was already used for a different reservation.");

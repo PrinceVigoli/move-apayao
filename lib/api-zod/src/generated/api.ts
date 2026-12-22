@@ -5037,6 +5037,10 @@ export const GetFixedLoopAvailabilityResponse = zod.object({
 export const createFixedLoopReservationBodyPickupIndexMin = 0;
 
 
+export const createFixedLoopReservationBodyPickupKeyMax = 64;
+
+export const createFixedLoopReservationBodyDropoffKeyMax = 64;
+
 export const createFixedLoopReservationBodySeatsItemMax = 19;
 
 export const createFixedLoopReservationBodySeatsMax = 19;
@@ -5054,6 +5058,8 @@ export const CreateFixedLoopReservationBody = zod.object({
   "runId": zod.number().min(1),
   "pickupIndex": zod.number().min(createFixedLoopReservationBodyPickupIndexMin),
   "dropoffIndex": zod.number().min(1),
+  "pickupKey": zod.string().min(1).max(createFixedLoopReservationBodyPickupKeyMax).optional().describe('Key of the stop at pickupIndex as the app showed it. If the departure\'s stops have changed since, the booking is refused with 409 (code STOPS_CHANGED). Optional for older app builds.\n'),
+  "dropoffKey": zod.string().min(1).max(createFixedLoopReservationBodyDropoffKeyMax).optional().describe('Key of the stop at dropoffIndex as the app showed it (see pickupKey).'),
   "seats": zod.array(zod.number().min(1).max(createFixedLoopReservationBodySeatsItemMax)).max(createFixedLoopReservationBodySeatsMax).optional(),
   "standing": zod.array(zod.number().min(1).max(createFixedLoopReservationBodyStandingItemMax)).max(createFixedLoopReservationBodyStandingMax).optional(),
   "requestId": zod.string().min(createFixedLoopReservationBodyRequestIdMin).max(createFixedLoopReservationBodyRequestIdMax)
@@ -5346,6 +5352,121 @@ export const ListAdminFixedLoopRunsResponse = zod.object({
 })
 
 
+/**
+ * Returns the outbound and return stops with their version (send it back as expectedVersion when saving) and how many upcoming departures a save would switch to new stops or leave on their old stops. Municipal admins are not allowed.
+ * @summary The e-jeep service's stop lists for the stops editor (admin only)
+ */
+export const GetAdminFixedLoopServiceResponse = zod.object({
+  "service": zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "unitLabel": zod.string(),
+  "enabled": zod.boolean(),
+  "outboundStops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "returnStops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "version": zod.string().describe('Content version of both stop lists. Send it as expectedVersion when saving; a save based on an older version is refused with 409.\n')
+}),
+  "upcomingDepartures": zod.object({
+  "willUpdate": zod.number().describe('Scheduled, departing in the future, no reservations; these switch to the new stops.'),
+  "willKeep": zod.number().describe('Departures that keep their old stops (any reservation, boarding or on route, or today\'s not yet started).'),
+  "withReservations": zod.number().describe('Future scheduled departures that have at least one reservation (part of willKeep).'),
+  "byDirection": zod.object({
+  "outboundStops": zod.object({
+  "willUpdate": zod.number(),
+  "willKeep": zod.number(),
+  "withReservations": zod.number()
+}),
+  "returnStops": zod.object({
+  "willUpdate": zod.number(),
+  "willKeep": zod.number(),
+  "withReservations": zod.number()
+})
+}).describe('The same counts for outbound (to ASC) and return (to Pudtol) departures.')
+}).describe('What saving new stops would do to departures that exist now.'),
+  "limits": zod.object({
+  "minStops": zod.number(),
+  "maxStops": zod.number(),
+  "maxNameLength": zod.number()
+}),
+  "pinBounds": zod.object({
+  "minLat": zod.number(),
+  "maxLat": zod.number(),
+  "minLon": zod.number(),
+  "maxLon": zod.number()
+}).describe('Map pins must fall inside this latitude\/longitude box.')
+})
+
+
+/**
+ * Saves both stop lists. Future scheduled departures with no reservation rows switch to the new stops; departures with any reservation, or that are boarding, on route or finished, keep their old stops. Days not yet created copy the new stops. Writes an audit log entry. Municipal admins are not allowed.
+ * @summary Replace the e-jeep outbound and return stops (admin only)
+ */
+export const updateAdminFixedLoopStopsBodyExpectedVersionMax = 128;
+
+export const updateAdminFixedLoopStopsBodyOutboundStopsItemKeyMax = 64;
+
+export const updateAdminFixedLoopStopsBodyOutboundStopsMin = 2;
+export const updateAdminFixedLoopStopsBodyOutboundStopsMax = 30;
+
+export const updateAdminFixedLoopStopsBodyReturnStopsItemKeyMax = 64;
+
+export const updateAdminFixedLoopStopsBodyReturnStopsMin = 2;
+export const updateAdminFixedLoopStopsBodyReturnStopsMax = 30;
+
+
+
+export const UpdateAdminFixedLoopStopsBody = zod.object({
+  "expectedVersion": zod.string().min(1).max(updateAdminFixedLoopStopsBodyExpectedVersionMax),
+  "outboundStops": zod.array(zod.object({
+  "key": zod.string().max(updateAdminFixedLoopStopsBodyOutboundStopsItemKeyMax).nullish().describe('The key of an existing stop; omit it for a new stop and the server makes one.'),
+  "name": zod.string().describe('1 to 120 characters after trimming.'),
+  "lat": zod.number().nullish().describe('Set both lat and lon for a map pin, or neither.'),
+  "lon": zod.number().nullish()
+})).min(updateAdminFixedLoopStopsBodyOutboundStopsMin).max(updateAdminFixedLoopStopsBodyOutboundStopsMax),
+  "returnStops": zod.array(zod.object({
+  "key": zod.string().max(updateAdminFixedLoopStopsBodyReturnStopsItemKeyMax).nullish().describe('The key of an existing stop; omit it for a new stop and the server makes one.'),
+  "name": zod.string().describe('1 to 120 characters after trimming.'),
+  "lat": zod.number().nullish().describe('Set both lat and lon for a map pin, or neither.'),
+  "lon": zod.number().nullish()
+})).min(updateAdminFixedLoopStopsBodyReturnStopsMin).max(updateAdminFixedLoopStopsBodyReturnStopsMax)
+})
+
+export const UpdateAdminFixedLoopStopsResponse = zod.object({
+  "service": zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "unitLabel": zod.string(),
+  "enabled": zod.boolean(),
+  "outboundStops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "returnStops": zod.array(zod.object({
+  "key": zod.string(),
+  "name": zod.string(),
+  "lat": zod.number().nullish(),
+  "lon": zod.number().nullish()
+})),
+  "version": zod.string().describe('Content version of both stop lists. Send it as expectedVersion when saving; a save based on an older version is refused with 409.\n')
+}),
+  "changed": zod.boolean().describe('False when the saved stops equal the stored ones (nothing was written).'),
+  "departuresUpdated": zod.number().describe('Departures switched to the new stops.'),
+  "departuresKept": zod.number().describe('Upcoming departures that kept their old stops.')
+})
+
+
 export const ListFixedLoopOperatorRunsQueryParams = zod.object({
   "date": zod.date().optional()
 })
@@ -5451,6 +5572,8 @@ export const RecordFixedLoopWalkInParams = zod.object({
 })
 
 
+export const recordFixedLoopWalkInBodyDropoffKeyMax = 64;
+
 export const recordFixedLoopWalkInBodySeatsItemMax = 19;
 
 export const recordFixedLoopWalkInBodySeatsMax = 19;
@@ -5466,6 +5589,7 @@ export const recordFixedLoopWalkInBodyRequestIdMax = 100;
 
 export const RecordFixedLoopWalkInBody = zod.object({
   "dropoffIndex": zod.number().min(1),
+  "dropoffKey": zod.string().min(1).max(recordFixedLoopWalkInBodyDropoffKeyMax).optional().describe('Key of the stop at dropoffIndex as the app showed it; refused with 409 (code STOPS_CHANGED) if it no longer matches.'),
   "seats": zod.array(zod.number().min(1).max(recordFixedLoopWalkInBodySeatsItemMax)).max(recordFixedLoopWalkInBodySeatsMax).optional(),
   "standing": zod.array(zod.number().min(1).max(recordFixedLoopWalkInBodyStandingItemMax)).max(recordFixedLoopWalkInBodyStandingMax).optional(),
   "requestId": zod.string().min(recordFixedLoopWalkInBodyRequestIdMin).max(recordFixedLoopWalkInBodyRequestIdMax)
