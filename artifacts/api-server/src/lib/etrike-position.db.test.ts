@@ -316,9 +316,11 @@ test("a tracker fix runs the same detection", { skip }, async () => {
   try {
     const { ingestDevicePoint } = await import("./iot-ingest");
     const device = await t.createTracker(t.d.id);
-    await t.noteEtrikePosition(t.d.id, A, new Date(Date.now() - 1_000));
+    // Stop A is reached before the backfilled point, so only the backfill gate can keep that point from serving B.
+    await t.noteEtrikePosition(t.d.id, A, new Date(Date.now() - 100_000));
     const w = await t.wait(t.p1, t.idB);
-    const old = new Date(Date.now() - 5 * 60_000);
+    // 90 s old: a buffered backfill for the tracker (over 60 s), yet young enough for the 2-minute live-position rule.
+    const old = new Date(Date.now() - 90_000);
     await ingestDevicePoint(device, { eventId: randomUUID(), capturedAt: old, lat: B.lat, lon: B.lon }, new Date()); // buffered backfill
     assert.equal((await t.waitRow(w)).status, "waiting");
     const now = new Date();

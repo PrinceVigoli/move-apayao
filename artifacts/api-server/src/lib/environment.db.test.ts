@@ -5,8 +5,8 @@ import test from "node:test";
 /**
  * Factor sets and the km loader against a real Postgres with PostGIS and the
  * migrated schema. Skipped unless TEST_DATABASE_URL points at a disposable
- * database. Dates are in 2034 so no other data falls in the ranges. Cleans up
- * every row it creates.
+ * database. Dates are in 2034 (2035-03-01 for the e-trike duty km), so no
+ * other test file's data falls in the ranges. Cleans up every row it creates.
  */
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 const skip = TEST_DATABASE_URL ? false : "TEST_DATABASE_URL is not set";
@@ -296,44 +296,49 @@ test("e-trike duty sessions add GPS km to the impact days, the first-session dat
 
     const { rows: [route] } = await db.execute<{ id: number }>(sql`insert into loop_routes (name) values (${`etkm ${run}`}) returning id`);
     routeId = route!.id;
-    // Manila 2033-08-01 is 2033-07-31T16:00Z to 2033-08-01T16:00Z.
+    // Manila 2035-03-01 (2035-02-28T16:00Z to 2035-03-01T16:00Z) is a date no other test file uses (ruling 76).
     await db.execute(sql`insert into etrike_duty_sessions (driver_id, route_id, started_at, ended_at, distance_km)
-      values (${driver.id}, ${routeId}, '2033-08-01T02:00:00Z', '2033-08-01T05:00:00Z', 2.5)`);
+      values (${driver.id}, ${routeId}, '2035-03-01T02:00:00Z', '2035-03-01T05:00:00Z', 2.5)`);
     await db.execute(sql`insert into etrike_duty_sessions (driver_id, route_id, started_at, ended_at, distance_km)
-      values (${driver.id}, ${routeId}, '2033-08-01T06:00:00Z', '2033-08-01T07:00:00Z', null)`);
-    await db.execute(sql`insert into etrike_duty_sessions (driver_id, route_id, started_at) values (${driver.id}, ${routeId}, '2033-08-01T08:00:00Z')`);
+      values (${driver.id}, ${routeId}, '2035-03-01T06:00:00Z', '2035-03-01T07:00:00Z', null)`);
+    await db.execute(sql`insert into etrike_duty_sessions (driver_id, route_id, started_at) values (${driver.id}, ${routeId}, '2035-03-01T08:00:00Z')`);
+    // The earliest session: 2000-01-01 in UTC, 2000-01-02 in Manila, before any other data and outside the range.
+    await db.execute(sql`insert into etrike_duty_sessions (driver_id, route_id, started_at, ended_at, distance_km)
+      values (${driver.id}, ${routeId}, '2000-01-01T20:00:00Z', '2000-01-01T21:00:00Z', 1)`);
 
-    const range = manilaDateRange("2033-08-01", "2033-08-01");
+    const range = manilaDateRange("2035-03-01", "2035-03-01");
     const days = await loadImpactDays(db, range);
     const etrike = days.filter((d) => d.serviceClass === "etrike");
-    assert.deepEqual(etrike, [{ date: "2033-08-01", serviceClass: "etrike", km: 2.5, measuredCount: 1, unmeasuredCount: 1 }]);
+    assert.deepEqual(etrike, [{ date: "2035-03-01", serviceClass: "etrike", km: 2.5, measuredCount: 1, unmeasuredCount: 1 }]);
 
     const scoped = await loadImpactDays(db, range, { kind: "municipality", municipality: "Pudtol" });
     assert.equal(scoped.some((d) => d.serviceClass === "etrike"), false);
     const own = await loadImpactDays(db, range, { kind: "municipality", municipality: "Luna" });
     assert.equal(own.find((d) => d.serviceClass === "etrike")?.km, 2.5);
 
-    const from = await loadEtrikeGpsKmFrom(db);
-    assert.ok(from !== null && from <= "2033-08-01");
+    // The Manila date of the earliest started_at, not its UTC date.
+    assert.equal(await loadEtrikeGpsKmFrom(db), "2000-01-02");
 
     const { default: app } = await import("../app");
     const server = app.listen(0);
     try {
       const { port } = server.address() as import("node:net").AddressInfo;
       const token = await signAccessToken({ sub: admin.id, email: admin.email, role: "admin" });
-      const res = await fetch(`http://127.0.0.1:${port}/api/analytics/daily?startDate=2033-08-01&endDate=2033-08-01`, {
+      const res = await fetch(`http://127.0.0.1:${port}/api/analytics/daily?startDate=2035-03-01&endDate=2035-03-01`, {
         headers: { authorization: `Bearer ${token}` },
       });
       assert.equal(res.status, 200);
       const body: any = await res.json();
       assert.equal(body.dailyDistance[0].etrikeKm, 2.5);
-      assert.equal(typeof body.etrikeGpsKmFrom, "string");
+      assert.equal(body.etrikeGpsKmFrom, "2000-01-02");
     } finally {
       server.close();
     }
   } finally {
-    await db.execute(sql`delete from etrike_duty_sessions where route_id = ${routeId}`);
-    await db.execute(sql`delete from driver_profiles where user_id in (${sql.join(userIds.map((u) => sql`${u}`), sql`, `)})`);
+    if (routeId !== null) await db.execute(sql`delete from etrike_duty_sessions where route_id = ${routeId}`);
+    if (userIds.length) {
+      await db.execute(sql`delete from driver_profiles where user_id in (${sql.join(userIds.map((u) => sql`${u}`), sql`, `)})`);
+    }
     if (routeId !== null) await db.execute(sql`delete from loop_routes where id = ${routeId}`);
     for (const id of userIds) await db.execute(sql`delete from users where id = ${id}`);
   }

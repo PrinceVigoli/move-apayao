@@ -116,18 +116,37 @@ async function setup() {
     if (userIds.length) await db.execute(dsql`delete from users where id in (${list(userIds)})`);
   };
 
-  return { createUser, admin, createRoute, createLegacyRoute, createLegacyVehicle, createEjeepService, deactivate: (id: number) => routes.updateEtrikeRoute(admin.id, id, { isActive: false }), sql, cleanup };
+  /** An approved driver of the class, with no route. */
+  const createDriver = async (serviceClass: "etrike" | "ejeep") => {
+    const driver = await createUser("driver");
+    await sql`
+      insert into driver_profiles (user_id, vehicle_type, service_class, approval_status, municipality, license_number, plate_number)
+      values (${driver.id}, ${serviceClass === "etrike" ? "e-trike" : "e-jeep"}, ${serviceClass}, 'approved', 'Luna', 'LIC', 'ET-7')`;
+    return driver;
+  };
+
+  /** Assigns an e-trike driver through the e-trike admin path; returns the loop_vehicles id. */
+  const assignEtrike = async (routeId: number, driverId: string) => {
+    const route = await routes.assignEtrikeDriver(admin.id, routeId, driverId);
+    return route.assignments.find((a) => a.driverId === driverId)!.vehicleId;
+  };
+
+  return { createUser, admin, createRoute, createLegacyRoute, createLegacyVehicle, createEjeepService, createDriver, assignEtrike, deactivate: (id: number) => routes.updateEtrikeRoute(admin.id, id, { isActive: false }), sql, cleanup };
 }
 
 type Result = { status: number; json: any; headers: Headers };
-async function withApi<T>(fn: (api: (method: string, path: string, token?: string) => Promise<Result>) => Promise<T>): Promise<T> {
+async function withApi<T>(fn: (api: (method: string, path: string, token?: string, body?: unknown) => Promise<Result>) => Promise<T>): Promise<T> {
   const { default: app } = await import("../app");
   const server = app.listen(0);
   const { port } = server.address() as AddressInfo;
-  const api = async (method: string, path: string, token?: string): Promise<Result> => {
+  const api = async (method: string, path: string, token?: string, body?: unknown): Promise<Result> => {
     const res = await fetch(`http://127.0.0.1:${port}/api${path}`, {
       method,
-      headers: token ? { authorization: `Bearer ${token}` } : {},
+      headers: {
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();
     let json: any = null;
@@ -182,6 +201,33 @@ test("legacy loops hide e-trike routes and stop being public for positions", { s
       assert.equal((await api("GET", `/loops/${legacyId}/vehicles`)).status, 401);
       assert.equal((await api("GET", `/loops/${legacyId}/vehicles`, passenger.token)).status, 200);
     });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("legacy loop writes never touch an e-trike route (installed e-jeep driver v8, old admin pages)", { skip }, async () => {
+  const t = await setup();
+  try {
+    const route = await t.createRoute();
+    const etrike = await t.createDriver("etrike");
+    const vehicleId = await t.assignEtrike(route.id, etrike.id);
+    const free = await t.createDriver("ejeep");
+    await withApi(async (api) => {
+      // Assigning through the legacy admin page.
+      const assign = await api("POST", `/admin/loops/${route.id}/vehicles`, t.admin.token, { driverId: free.id });
+      assert.equal(assign.status, 404);
+      // Removing the e-trike's assignment through the legacy admin page.
+      const remove = await api("DELETE", `/admin/loops/${route.id}/vehicles/${vehicleId}`, t.admin.token);
+      assert.equal(remove.status, 404);
+      // A loop location report from an installed driver app.
+      const report = await api("PUT", `/loops/${route.id}/vehicles/location`, etrike.token, { vehicleId, lat: 18.3, lon: 121.37 });
+      assert.equal(report.status, 404);
+    });
+    const vehicles = await t.sql<{ driver_id: string; status: string; current_lat: number | null }>`
+      select driver_id, status, current_lat from loop_vehicles where route_id = ${route.id}`;
+    assert.deepEqual(vehicles.map((v) => v.driver_id), [etrike.id]);
+    assert.equal(vehicles[0]!.current_lat, null);
   } finally {
     await t.cleanup();
   }
