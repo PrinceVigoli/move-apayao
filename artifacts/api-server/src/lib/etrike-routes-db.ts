@@ -157,7 +157,8 @@ export async function liveVehicleCounts(routeIds: number[]): Promise<Map<number,
   return counts;
 }
 
-function toSummary(route: LoopRoute, stopCount: number, liveVehicleCount: number): EtrikeRouteSummary {
+/** The contract `EtrikeRouteSummary` of a route row. */
+export function toEtrikeRouteSummary(route: LoopRoute, stopCount: number, liveVehicleCount: number): EtrikeRouteSummary {
   return { id: route.id, name: route.name, fare: route.baseFare, municipality: route.municipality, stopCount, liveVehicleCount };
 }
 
@@ -179,7 +180,7 @@ export async function listEtrikeRouteSummaries(): Promise<EtrikeRouteSummary[]> 
     liveVehicleCounts(ids),
   ]);
   const stops = new Map(stopCounts.map((s) => [s.routeId, s.count]));
-  return routes.map((r) => toSummary(r, stops.get(r.id) ?? 0, live.get(r.id) ?? 0));
+  return routes.map((r) => toEtrikeRouteSummary(r, stops.get(r.id) ?? 0, live.get(r.id) ?? 0));
 }
 
 /** The e-trike route row, or null (another kind of route, missing, or inactive with `activeOnly`). */
@@ -215,7 +216,7 @@ async function toAdminRoutes(routes: LoopRoute[]): Promise<AdminEtrikeRoute[]> {
   return routes.map((route) => {
     const stops = stopsByRoute.get(route.id) ?? [];
     return {
-      ...toSummary(route, stops.length, live.get(route.id) ?? 0),
+      ...toEtrikeRouteSummary(route, stops.length, live.get(route.id) ?? 0),
       description: route.description,
       isActive: route.isActive,
       stopsVersion: route.stopsVersion,

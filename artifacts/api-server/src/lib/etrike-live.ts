@@ -112,7 +112,7 @@ export async function clearEtrikeLiveState(driverId: string): Promise<void> {
 }
 
 /** The driver's stored state; a store failure reads as none, so the route still shows the e-trike ("starting soon"). */
-async function readLiveState(driverId: string): Promise<{ progress: EtrikeProgress | null; full: boolean }> {
+export async function readLiveState(driverId: string): Promise<{ progress: EtrikeProgress | null; full: boolean }> {
   const store = getEtrikeLiveStore();
   try {
     const [progress, full] = await Promise.all([store.getProgress(driverId), store.getFull(driverId)]);
