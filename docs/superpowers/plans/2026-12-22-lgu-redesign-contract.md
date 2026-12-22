@@ -108,6 +108,8 @@ Endpoints (operationId → method and path → auth → response):
 | `adminGetEtrikeWaitStats` | `GET /admin/etrike/routes/{id}/waits?date=YYYY-MM-DD` | admin | `EtrikeWaitStats` (Manila date) |
 | `getPublicServiceMap` | `GET /public/service-map` | none | `PublicServiceMap` |
 
+- Wait and c-trike trip (spec §5.3, A1 final review): a wait never runs alongside a c-trike trip, in either order. `createEtrikeWait` during an active trip is 409 `ACTIVE_TRIP`. A successful `POST /trips` (201) ends the passenger's live wait in the same transaction: status `cancelled`, `endedReason: "passenger_cancelled"`. The booking is not refused. `GET /etrike/waits/current` returns that ended wait for 2 minutes. Plan D's passenger app must treat a wait that ends this way as the passenger's own choice and show no "An e-trike reached your stop" message for it.
+- `createEtrikeWait` idempotency holds under a retry racing its first request: when the live wait already has the same `clientRequestId`, the answer is 200 with that wait, never 409 `ALREADY_WAITING`.
 - Route fields (A1 R16): route `name` 1–120, `description` ≤ 1000, `fare` > 0 and ≤ 1000 with at most 2 decimals.
 - In `adminUpdateEtrikeRoute`, `description` and `municipality` are nullable; null clears them.
 - Request bodies are the named schemas `AdminCreateEtrikeRouteBody`, `AdminUpdateEtrikeRouteBody` and `AdminAssignEtrikeDriverBody`.

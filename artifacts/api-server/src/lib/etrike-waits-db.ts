@@ -82,6 +82,12 @@ async function liveWait(reader: Reader, passengerId: string): Promise<EtrikeWait
 const alreadyWaiting = (wait: EtrikeWait) =>
   new EtrikeError(409, "You are already waiting for an e-trike.", "ALREADY_WAITING", { wait: toEtrikeWait(wait) });
 
+/** The passenger's live wait answers a create: its own request replays it, any other is refused. */
+function replayOrRefuse(live: EtrikeWait, clientRequestId: string): { created: false; wait: EtrikeWaitView } {
+  if (live.clientRequestId === clientRequestId) return { created: false, wait: toEtrikeWait(live) };
+  throw alreadyWaiting(live);
+}
+
 /**
  * Starts a wait at a stop of an active e-trike route. The same
  * `clientRequestId` replays its wait (`created: false`) whatever its status.
@@ -108,8 +114,10 @@ export async function createEtrikeWait(
         if (trip) {
           throw new EtrikeError(409, "Finish or cancel your c-trike ride before waiting for an e-trike.", "ACTIVE_TRIP");
         }
+        // Each statement reads its own snapshot (READ COMMITTED): the same request may have
+        // committed after the clientRequestId check above, and is then replayed, not refused.
         const live = await liveWait(trx, passengerId);
-        if (live) throw alreadyWaiting(live);
+        if (live) return replayOrRefuse(live, input.clientRequestId);
 
         const [route] = await trx
           .select({ id: loopRoutesTable.id })
@@ -151,7 +159,7 @@ export async function createEtrikeWait(
       const same = await byRequest(db, passengerId, input.clientRequestId);
       if (same) return { created: false, wait: toEtrikeWait(same) };
       const live = await liveWait(db, passengerId);
-      if (live) throw alreadyWaiting(live);
+      if (live) return replayOrRefuse(live, input.clientRequestId);
       // The winner ended in between: try once more from the start.
       if (attempt > 0) throw err;
     }
@@ -200,11 +208,14 @@ export async function serveWaitsAtStop(stopId: number, driverId: string): Promis
   return served.length;
 }
 
-/** Cancels the live waits at some stops, on a route or of a passenger, in `trx`, with the given reason. Returns how many. */
+/**
+ * Cancels the live waits at some stops, on a route or of a passenger, in `trx`, with the given reason. Returns how many.
+ * `passenger_cancelled` here is the passenger booking a c-trike (POST /trips), which ends their wait.
+ */
 export async function endWaits(
   trx: Transaction,
   where: { stopIds: number[] } | { routeId: number } | { passengerId: string },
-  reason: Extract<EtrikeWaitEndReason, "stop_retired" | "route_inactive" | "account_deleted">,
+  reason: Extract<EtrikeWaitEndReason, "stop_retired" | "route_inactive" | "account_deleted" | "passenger_cancelled">,
 ): Promise<number> {
   let scope: SQL;
   if ("stopIds" in where) {

@@ -171,6 +171,44 @@ test("racing waits: one 201, one ALREADY_WAITING", { skip }, async () => {
   }
 });
 
+test("a retry replays the wait its first request committed between the retry's two checks", { skip }, async () => {
+  const t = await setup();
+  try {
+    const { routeId, s1 } = await t.createRouteWithStops();
+    const p = await t.createUser("passenger");
+    const { sql: dsql } = await import("drizzle-orm");
+    let retry: ReturnType<typeof t.createEtrikeWait> | undefined;
+    let firstId = 0;
+    // The retry runs its clientRequestId check, then blocks on its active-trip query (trips is locked)
+    // before it looks for a live wait. The first request commits in that window. The lock is held
+    // for milliseconds, only until the retry is seen waiting.
+    await t.db.transaction(async (trx) => {
+      await trx.execute(dsql`lock table trips in access exclusive mode`);
+      retry = t.createEtrikeWait(p.id, { routeId, stopId: s1, clientRequestId: "late-0001" });
+      retry.catch(() => undefined);
+      let blocked = false;
+      for (let i = 0; i < 400 && !blocked; i++) {
+        const [w] = await t.sql<{ n: number }>`
+          select count(*)::int as n from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock' and query like 'select "id" from "trips"%'`;
+        blocked = w!.n > 0;
+        if (!blocked) await new Promise((r) => setTimeout(r, 5));
+      }
+      assert.ok(blocked, "the retry reached its active-trip query");
+      const [row] = await t.sql<{ id: number }>`
+        insert into etrike_waits (route_id, stop_id, passenger_id, client_request_id, status, expires_at)
+        values (${routeId}, ${s1}, ${p.id}, 'late-0001', 'waiting', now() + interval '20 minutes') returning id`;
+      firstId = row!.id;
+    });
+    const replay = await retry!;
+    assert.equal(replay.created, false);
+    assert.equal(replay.wait.id, firstId);
+    assert.equal(replay.wait.status, "waiting");
+  } finally {
+    await t.cleanup();
+  }
+});
+
 test("an expired-but-unswept wait never blocks or counts", { skip }, async () => {
   const t = await setup();
   try {

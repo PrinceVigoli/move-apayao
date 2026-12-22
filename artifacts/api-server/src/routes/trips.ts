@@ -17,6 +17,7 @@ import {
 } from "../middlewares/auth";
 import { publishTripUpdate } from "../lib/redis";
 import { ETRIKE_HOP_ON_BODY, REQUESTED_CLASSES } from "../lib/service-class";
+import { endWaits } from "../lib/etrike-waits-db";
 import { requireDriverApp } from "../lib/app-variant";
 import { markDriverAvailable } from "../lib/driver-availability";
 import { shiftCheckStillValid } from "../lib/driver-eligibility";
@@ -320,13 +321,19 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
   };
 
   // The trip is created `requested`; the offer to a driver is a separate
-  // match commit under that driver's lock (lib/dispatch.ts, A1).
+  // match commit under that driver's lock (lib/dispatch.ts, A1). An e-trike
+  // wait never runs alongside a c-trike trip (spec §5.3): the passenger's live
+  // wait ends with the booking, so no e-trike stops for them.
   let trip: Trip;
   try {
-    [trip] = await db
-      .insert(tripsTable)
-      .values({ ...tripValues, status: "requested" })
-      .returning();
+    trip = await db.transaction(async (trx) => {
+      const [created] = await trx
+        .insert(tripsTable)
+        .values({ ...tripValues, status: "requested" })
+        .returning();
+      await endWaits(trx, { passengerId: authReq.user.id }, "passenger_cancelled");
+      return created!;
+    });
   } catch (err) {
     const constraint = uniqueConstraint(err);
     if (constraint === "trips_client_request_id_unique_idx") {

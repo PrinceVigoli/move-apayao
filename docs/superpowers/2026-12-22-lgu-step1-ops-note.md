@@ -81,7 +81,11 @@ parts:
   response bodies (`/fixed-loop/service`, `/fixed-loop/runs`) are
   byte-identical before and after e-trike activity: a route is created, a
   driver is assigned and brought online, a location is posted at stop 1, and a
-  wait is created.
+  wait is created. This test creates the real pilot service key and removes it
+  again, so it skips itself on a database that already holds that service. It
+  takes turns with `fixed-loop-stops.db.test.ts`, the other test that creates
+  the key, so a parallel run does not make it skip. The comparison counts as
+  evidence only from a run where this test passed and was not skipped.
 - The `vehicleClass=etrike` and `any` cases in
   `artifacts/api-server/src/lib/on-demand.db.test.ts`.
 
