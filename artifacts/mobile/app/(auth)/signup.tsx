@@ -1,19 +1,22 @@
 import React, { useRef, useState } from "react";
 import {
   View,
-  Text,
   StyleSheet,
   Platform,
   KeyboardAvoidingView,
   ScrollView,
-  Pressable,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
+import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
-import { PremiumField } from "@/components/PremiumField";
+import { FormField } from "@/components/ui/FormField";
+import { IconButton } from "@/components/ui/IconButton";
+import { InlineNotice } from "@/components/ui/InlineNotice";
+import { SectionHeader } from "@/components/ui/SectionHeader";
+import { radius, spacing } from "@/constants/theme";
 import { BrandHero } from "@/components/BrandHero";
 import { useAuth } from "@/contexts/AuthContext";
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal";
@@ -81,24 +84,26 @@ export default function SignupScreen() {
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 28 },
+          { paddingTop: insets.top + spacing.xs, paddingBottom: insets.bottom + spacing.xl },
         ]}
         keyboardShouldPersistTaps="handled"
       >
-        <Pressable
+        <IconButton
+          icon="arrow-left"
           onPress={() => router.back()}
-          style={[styles.back, { backgroundColor: colors.card }]}
-        >
-          <Feather name="arrow-left" size={20} color={colors.foreground} />
-        </Pressable>
+          accessibilityLabel="Back"
+          variant="tinted"
+          iconSize={22}
+          style={styles.back}
+        />
         <BrandHero compact />
         <View style={styles.heading}>
-          <Text style={[styles.title, { color: colors.foreground }]}>
+          <AppText variant="title" center accessibilityRole="header">
             Let&apos;s get you started
-          </Text>
-          <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
+          </AppText>
+          <AppText variant="body" tone="muted" center>
             Create an account and book your next ride.
-          </Text>
+          </AppText>
         </View>
         <View
           style={[
@@ -114,25 +119,26 @@ export default function SignupScreen() {
                   { backgroundColor: colors.secondary },
                 ]}
               >
-                <Feather name={icon} size={16} color={colors.primary} />
+                <Feather name={icon} size={18} color={colors.primaryStrong} />
               </View>
-              <Text
-                style={[styles.benefitText, { color: colors.primaryStrong }]}
-              >
+              <AppText variant="caption" tone="primary" center>
                 {label}
-              </Text>
+              </AppText>
             </View>
           ))}
         </View>
+        <SectionHeader title="Your details" size="label" style={styles.section} />
         <View style={styles.form}>
-          <PremiumField
+          <FormField
+            label="Full name"
             icon="user"
             value={fullName}
             onChangeText={setFullName}
             placeholder="Full name"
             autoComplete="name"
           />
-          <PremiumField
+          <FormField
+            label="Email"
             icon="mail"
             value={email}
             onChangeText={setEmail}
@@ -141,7 +147,8 @@ export default function SignupScreen() {
             keyboardType="email-address"
             autoComplete="email"
           />
-          <PremiumField
+          <FormField
+            label="Phone (optional)"
             icon="phone"
             value={phone}
             onChangeText={setPhone}
@@ -149,30 +156,23 @@ export default function SignupScreen() {
             keyboardType="phone-pad"
             autoComplete="tel"
           />
-          <PremiumField
+          <FormField
+            label="Password"
             icon="lock"
             value={password}
             onChangeText={setPassword}
             placeholder="Password"
             secure
             autoComplete="password-new"
+            hint="Use 8 or more characters. You can sign in with email or phone."
           />
         </View>
-        <Text style={[styles.hint, { color: colors.mutedForeground }]}>
-          Use 8 or more characters. You can sign in with email or phone.
-        </Text>
+        <SectionHeader title="Agreements" size="label" style={styles.section} />
         <ConsentBlock value={consent} onChange={setConsent} showAge />
         {error && (
-          <View
-            style={[
-              styles.notice,
-              { backgroundColor: colors.destructive + "12" },
-            ]}
-          >
-            <Text style={[styles.noticeText, { color: colors.destructive }]}>
-              {error}
-            </Text>
-          </View>
+          <InlineNotice tone="error" style={styles.notice}>
+            {error}
+          </InlineNotice>
         )}
         <Button
           title="Create account"
@@ -180,18 +180,17 @@ export default function SignupScreen() {
           loading={loading}
           disabled={loading}
           onPress={submit}
-          style={{ marginTop: 18 }}
+          style={{ marginTop: spacing.lg }}
         />
         <View style={styles.footer}>
-          <Text style={{ color: colors.mutedForeground }}>
-            Already have an account?{" "}
-          </Text>
-          <Text
-            style={[styles.link, { color: colors.primaryStrong }]}
+          <AppText variant="bodySm" tone="muted" center>
+            Already have an account?
+          </AppText>
+          <Button
+            title="Sign in"
+            variant="outline"
             onPress={() => router.replace("/(auth)/login")}
-          >
-            Sign in
-          </Text>
+          />
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -199,54 +198,26 @@ export default function SignupScreen() {
 }
 const styles = StyleSheet.create({
   page: { flex: 1 },
-  content: { flexGrow: 1, paddingHorizontal: 24 },
-  back: {
-    position: "absolute",
-    top: 18,
-    left: 20,
-    zIndex: 2,
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  heading: { alignItems: "center", marginBottom: 18 },
-  title: { fontSize: 27, fontFamily: "Inter_700Bold", letterSpacing: -0.6 },
-  subtitle: { fontSize: 14, fontFamily: "Inter_400Regular", marginTop: 6 },
+  content: { flexGrow: 1, paddingHorizontal: spacing.xl },
+  back: { marginLeft: -spacing.xxs },
+  heading: { gap: spacing.xxs, marginBottom: spacing.lg },
   benefits: {
     flexDirection: "row",
     borderWidth: 1,
-    borderRadius: 18,
-    padding: 14,
-    marginBottom: 18,
+    borderRadius: radius.lg,
+    padding: spacing.sm,
+    gap: spacing.xs,
   },
   benefit: { flex: 1, alignItems: "center", gap: 6 },
   benefitIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
   },
-  benefitText: {
-    fontSize: 10,
-    fontFamily: "Inter_600SemiBold",
-    textAlign: "center",
-  },
-  form: { gap: 11 },
-  hint: {
-    fontSize: 11,
-    fontFamily: "Inter_400Regular",
-    marginTop: 8,
-    marginLeft: 4,
-  },
-  notice: { borderRadius: 14, padding: 12, marginTop: 12 },
-  noticeText: {
-    fontSize: 13,
-    fontFamily: "Inter_500Medium",
-    textAlign: "center",
-  },
-  footer: { flexDirection: "row", justifyContent: "center", marginTop: 20 },
-  link: { fontFamily: "Inter_600SemiBold" },
+  section: { marginTop: spacing.xl, marginBottom: spacing.sm },
+  form: { gap: spacing.md },
+  notice: { marginTop: spacing.md },
+  footer: { gap: spacing.xs, marginTop: spacing.xl },
 });

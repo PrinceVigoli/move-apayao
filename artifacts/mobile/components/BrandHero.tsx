@@ -53,5 +53,5 @@ const styles = StyleSheet.create({
   },
   river: { position: "absolute", bottom: 3, transform: [{ rotate: "145deg" }] },
   brand: { fontFamily: "Inter_700Bold", fontSize: 27, letterSpacing: -0.8 },
-  tagline: { fontFamily: "Inter_400Regular", fontSize: 13, marginTop: 6 },
+  tagline: { fontFamily: "Inter_400Regular", fontSize: 14, lineHeight: 20, marginTop: 6 },
 });

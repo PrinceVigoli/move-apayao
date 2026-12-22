@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { useIsOffline } from "@/lib/network";
 
@@ -59,6 +60,13 @@ export function OfflineBanner({ status }: { status: OfflineBannerStatus }) {
         accessibilityLiveRegion="polite"
         style={[styles.bar, { backgroundColor: background }]}
       >
+        <Feather
+          name={isOffline ? "wifi-off" : "wifi"}
+          size={14}
+          color={foreground}
+          importantForAccessibility="no"
+          accessibilityElementsHidden
+        />
         <Text style={[styles.text, { color: foreground }]}>
           {isOffline ? "You're offline. Showing saved information." : "Back online"}
         </Text>
@@ -76,12 +84,18 @@ const styles = StyleSheet.create({
     elevation: 1000,
   },
   bar: {
+    minHeight: 30,
     paddingVertical: 6,
     paddingHorizontal: 16,
+    flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
   },
   text: {
-    fontFamily: "Inter_500Medium",
+    fontFamily: "Inter_600SemiBold",
     fontSize: 13,
+    lineHeight: 18,
+    flexShrink: 1,
   },
 });

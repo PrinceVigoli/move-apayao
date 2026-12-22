@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 import {
   View,
-  Text,
   StyleSheet,
   Platform,
   KeyboardAvoidingView,
@@ -10,9 +9,13 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
+import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
+import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
-import { PremiumField } from "@/components/PremiumField";
+import { FormField } from "@/components/ui/FormField";
+import { InlineNotice } from "@/components/ui/InlineNotice";
+import { MIN_TARGET, radius, spacing } from "@/constants/theme";
 import { BrandHero } from "@/components/BrandHero";
 import { useAuth } from "@/contexts/AuthContext";
 
@@ -61,21 +64,22 @@ export default function LoginScreen() {
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 28 },
+          { paddingTop: insets.top + spacing.xs, paddingBottom: insets.bottom + spacing.xl },
         ]}
         keyboardShouldPersistTaps="handled"
       >
         <BrandHero />
         <View style={styles.heading}>
-          <Text style={[styles.title, { color: colors.foreground }]}>
+          <AppText variant="title" center accessibilityRole="header">
             Welcome back
-          </Text>
-          <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
+          </AppText>
+          <AppText variant="body" tone="muted" center>
             Sign in to continue your journey.
-          </Text>
+          </AppText>
         </View>
         <View style={styles.form}>
-          <PremiumField
+          <FormField
+            label="Email or phone"
             icon="user"
             value={identifier}
             onChangeText={setIdentifier}
@@ -83,7 +87,8 @@ export default function LoginScreen() {
             autoCapitalize="none"
             autoComplete="username"
           />
-          <PremiumField
+          <FormField
+            label="Password"
             icon="lock"
             value={password}
             onChangeText={setPassword}
@@ -92,24 +97,27 @@ export default function LoginScreen() {
             autoComplete="password"
           />
         </View>
+        <Pressable
+          onPress={handleReset}
+          accessibilityRole="button"
+          style={({ pressed }) => [
+            styles.linkButton,
+            pressed && { backgroundColor: colors.secondary },
+          ]}
+        >
+          <AppText variant="label" tone="primary">
+            Forgot password?
+          </AppText>
+        </Pressable>
         {error && (
-          <View
-            style={[
-              styles.notice,
-              { backgroundColor: colors.destructive + "12" },
-            ]}
-          >
-            <Text style={[styles.noticeText, { color: colors.destructive }]}>
-              {error}
-            </Text>
-          </View>
+          <InlineNotice tone="error" style={styles.notice}>
+            {error}
+          </InlineNotice>
         )}
         {info && (
-          <View style={[styles.notice, { backgroundColor: colors.secondary }]}>
-            <Text style={[styles.noticeText, { color: colors.primaryStrong }]}>
-              {info}
-            </Text>
-          </View>
+          <InlineNotice tone="success" style={styles.notice}>
+            {info}
+          </InlineNotice>
         )}
         <Button
           title="Sign in"
@@ -118,58 +126,60 @@ export default function LoginScreen() {
           onPress={handleLogin}
           style={styles.primaryButton}
         />
-        <Pressable onPress={handleReset} style={styles.linkButton}>
-          <Text style={[styles.link, { color: colors.primaryStrong }]}>
-            Forgot password?
-          </Text>
-        </Pressable>
         <View style={styles.footer}>
-          <Text style={{ color: colors.mutedForeground }}>
-            Don&apos;t have an account?{" "}
-          </Text>
-          <Text
-            style={[styles.link, { color: colors.primaryStrong }]}
+          <AppText variant="bodySm" tone="muted" center>
+            Don&apos;t have an account?
+          </AppText>
+          <Button
+            title="Create your account"
+            variant="outline"
             onPress={() => router.push("/(auth)/signup")}
-          >
-            Create your account
-          </Text>
+          />
         </View>
         <View style={[styles.trust, { borderColor: colors.border }]}>
-          <Text style={[styles.trustText, { color: colors.mutedForeground }]}>
-            LOCAL & TRUSTED · ZERO EMISSION · SAFE & SECURE
-          </Text>
+          {TRUST.map((item) => (
+            <View key={item.label} style={styles.trustItem}>
+              <Feather name={item.icon} size={16} color={colors.primaryStrong} />
+              <AppText variant="caption" tone="muted" center>
+                {item.label}
+              </AppText>
+            </View>
+          ))}
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
+const TRUST = [
+  { icon: "map-pin", label: "Local & trusted" },
+  { icon: "wind", label: "Zero emission" },
+  { icon: "shield", label: "Safe & secure" },
+] as const;
+
 const styles = StyleSheet.create({
   page: { flex: 1 },
-  content: { flexGrow: 1, paddingHorizontal: 24 },
-  heading: { alignItems: "center", marginBottom: 24 },
-  title: { fontSize: 29, fontFamily: "Inter_700Bold", letterSpacing: -0.7 },
-  subtitle: { fontSize: 14, fontFamily: "Inter_400Regular", marginTop: 7 },
-  form: { gap: 12 },
-  notice: { borderRadius: 14, padding: 12, marginTop: 12 },
-  noticeText: {
-    fontSize: 13,
-    fontFamily: "Inter_500Medium",
-    textAlign: "center",
+  content: { flexGrow: 1, paddingHorizontal: spacing.xl },
+  heading: { gap: spacing.xxs, marginBottom: spacing.xl },
+  form: { gap: spacing.md },
+  notice: { marginTop: spacing.xs },
+  primaryButton: { marginTop: spacing.md },
+  linkButton: {
+    alignSelf: "flex-end",
+    minHeight: MIN_TARGET,
+    justifyContent: "center",
+    paddingHorizontal: spacing.sm,
+    marginRight: -spacing.sm,
+    borderRadius: radius.md,
   },
-  primaryButton: { marginTop: 18 },
-  linkButton: { alignSelf: "center", padding: 14 },
-  link: { fontFamily: "Inter_600SemiBold", fontSize: 14 },
-  footer: { flexDirection: "row", justifyContent: "center", marginTop: 18 },
+  footer: { gap: spacing.xs, marginTop: spacing.xl },
   trust: {
     borderTopWidth: 1,
     marginTop: "auto",
-    paddingTop: 22,
-    alignItems: "center",
+    paddingTop: spacing.lg,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: spacing.xs,
   },
-  trustText: {
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 9,
-    letterSpacing: 0.8,
-  },
+  trustItem: { flex: 1, alignItems: "center", gap: spacing.xxs },
 });
