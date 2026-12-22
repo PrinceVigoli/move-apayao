@@ -1,6 +1,8 @@
 import React from "react";
-import { View, Text, StyleSheet, useColorScheme } from "react-native";
+import { View, Text, StyleSheet } from "react-native";
 import { useColors } from "@/hooks/useColors";
+import type { StatusTone } from "@/constants/colors";
+import { radius } from "@/constants/theme";
 
 type Variant =
   | "default"
@@ -8,45 +10,50 @@ type Variant =
   | "warning"
   | "destructive"
   | "outline"
-  | "secondary";
+  | "secondary"
+  | "info";
 
 interface BadgeProps {
   label: string;
   variant?: Variant;
+  /**
+   * Capitalise the first letter of each word (legacy behaviour for raw enum
+   * labels). StatusPill passes already-formatted labels with this off.
+   */
+  capitalize?: boolean;
+  /** Optional leading icon (12–14dp). */
+  icon?: React.ReactNode;
 }
+
+const TONE: Record<Exclude<Variant, "outline">, StatusTone> = {
+  default: "brand",
+  success: "success",
+  warning: "warning",
+  destructive: "destructive",
+  secondary: "neutral",
+  info: "info",
+};
 
 /**
  * Status pill.
  *
  * Uses a tinted background with strongly-coloured text rather than white on a
- * saturated fill. The previous approach put white on amber (2.15:1) and white
- * on green (2.54:1) — both well below the readable threshold at badge text
- * sizes, and these pills carry trip status, so they have to be legible at a
- * glance. Every pairing below clears 4.5:1 in both schemes.
+ * saturated fill: these pills carry trip status, so they have to be legible
+ * at a glance outdoors. Every tone pairing (colors.tones) clears 4.5:1.
+ * The palette is light-only, so there is no dark-mode branch.
+ *
+ * Prefer <StatusPill status={...}/> for API enums: it maps "in_progress" to
+ * "In progress" and picks the tone for you.
  */
-const LIGHT: Record<Exclude<Variant, "outline">, { bg: string; fg: string }> = {
-  default: { bg: "#fdeae6", fg: "#b82c0d" },
-  success: { bg: "#e4f4ea", fg: "#0f7a43" },
-  warning: { bg: "#fdf1dd", fg: "#7a4a06" },
-  destructive: { bg: "#fbe9e9", fg: "#b02020" },
-  secondary: { bg: "#f2f0ed", fg: "#5c7067" },
-};
-
-const DARK: Record<Exclude<Variant, "outline">, { bg: string; fg: string }> = {
-  default: { bg: "#33201a", fg: "#f6a58e" },
-  success: { bg: "#153228", fg: "#6ee7b7" },
-  warning: { bg: "#33280f", fg: "#fbd570" },
-  destructive: { bg: "#331a1a", fg: "#fca5a5" },
-  secondary: { bg: "#24382f", fg: "#a8bdb4" },
-};
-
-export function Badge({ label, variant = "default" }: BadgeProps) {
+export function Badge({
+  label,
+  variant = "default",
+  capitalize = true,
+  icon,
+}: BadgeProps) {
   const colors = useColors();
-  const isDark = useColorScheme() === "dark";
-
-  const palette = isDark ? DARK : LIGHT;
   const isOutline = variant === "outline";
-  const tone = isOutline ? null : palette[variant];
+  const tone = isOutline ? null : colors.tones[TONE[variant]];
 
   return (
     <View
@@ -54,16 +61,18 @@ export function Badge({ label, variant = "default" }: BadgeProps) {
         styles.container,
         {
           backgroundColor: isOutline ? "transparent" : tone!.bg,
-          borderColor: isOutline ? colors.border : "transparent",
+          borderColor: isOutline ? colors.borderStrong : "transparent",
           borderWidth: isOutline ? 1 : 0,
         },
       ]}
       accessibilityRole="text"
     >
+      {icon}
       <Text
         style={[
           styles.text,
           { color: isOutline ? colors.mutedForeground : tone!.fg },
+          capitalize && styles.capitalize,
         ]}
       >
         {label}
@@ -74,15 +83,19 @@ export function Badge({ label, variant = "default" }: BadgeProps) {
 
 const styles = StyleSheet.create({
   container: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 999,
+    borderRadius: radius.pill,
     alignSelf: "flex-start",
   },
   text: {
-    fontSize: 12,
+    fontSize: 13,
+    lineHeight: 17,
     fontFamily: "Inter_600SemiBold",
-    letterSpacing: 0.3,
-    textTransform: "capitalize",
+    letterSpacing: 0.2,
   },
+  capitalize: { textTransform: "capitalize" },
 });
