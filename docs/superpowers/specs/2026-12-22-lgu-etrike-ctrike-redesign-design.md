@@ -214,7 +214,7 @@ The owner corrected the service model: **e-jeep and e-trike are LGU-run public t
 
 ### 5.10 Release order
 
-0. **Merge the pending branches first**, then build on top: passenger UI refresh, driver UI refresh, driver shift-restore fix, admin vehicle icons. They rewrite many of the same files.
+0. ~~Merge the pending branches first~~: done (PRs #11–#14, main a60f042).
 1. **Server, admin system and website**, in one deploy:
    - database migration (new columns and table; no data deleted);
    - on-demand becomes c-trike only;
@@ -271,8 +271,8 @@ The LGU must enter real e-trike routes and stops before the passenger build is a
   - phone tests on the local test server before any production deploy.
 - **Admin and website:** existing test suites, plus tests for the new pages and the public map endpoint.
 
-## 9. Open questions for the owner
+## 9. Owner answers (all questions closed)
 
-1. **Pending branches.** Merge `feat/driver-ui-refresh`, `feat/passenger-ui-refresh`, `fix/driver-shift-restore` and `feat/vehicle-icons-dashboard` as they are (after the "tricycle" fix), before this work starts?
+1. ~~Pending branches~~: answered, all four merged into main as PRs #11–#14 (a60f042); this work builds on top.
 2. ~~DOST/CO₂ e-trike km~~: answered, all km while on duty (§5.7).
 3. ~~C-trike test account~~: answered, a new account `livetest-ctrike` (§5.10).
