@@ -32,6 +32,7 @@ import type { Municipality } from "@workspace/api-client-react";
 import { MUNICIPALITY_OPTIONS, MunicipalityPicker } from "@/components/MunicipalityPicker";
 import { MUNICIPALITY_REQUIRED_MESSAGE, isMunicipalityChoice } from "@/lib/municipality";
 import { vehicleTypeLabel } from "@/lib/vehicle-label";
+import { vehicleIconName } from "@/lib/vehicle-icon";
 
 const VEHICLES =
   APP_VARIANT === "trike"
@@ -284,7 +285,7 @@ export default function DriverSignupScreen() {
                 <ChoiceChip
                   key={vehicle.value}
                   variant="card"
-                  icon="truck"
+                  icon={{ mci: vehicleIconName({ vehicleType: vehicle.value }) }}
                   label={vehicle.label}
                   description={`${vehicle.seats} seats`}
                   selected={vehicleType === vehicle.value}

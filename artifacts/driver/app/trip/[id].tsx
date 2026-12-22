@@ -55,6 +55,7 @@ import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
 import { uuidV4 } from "@/lib/trike-home";
 import { isShiftCheckRequiredError } from "@/lib/shift-check";
 import { APP_VARIANT } from "@/lib/app-variant";
+import { vehicleIconName } from "@/lib/vehicle-icon";
 import { openExternalNavigation } from "@/lib/external-maps";
 import { wasNavigationUsed } from "@/lib/navigation-resume";
 import { useScreenVisible, useTripChatQuery } from "@/hooks/useTripChat";
@@ -517,6 +518,13 @@ export default function DriverTripScreen() {
   const driverCoord = location
     ? { latitude: location.lat, longitude: location.lon }
     : null;
+  // The driver's own vehicle on the map; the build's vehicle (any trike in
+  // the Trike build) until the profile loads.
+  const driverIcon = vehicleIconName({
+    serviceClass: profileQuery.data?.driverProfile?.serviceClass,
+    vehicleType: profileQuery.data?.driverProfile?.vehicleType,
+    variant: APP_VARIANT,
+  });
   const isMatched = trip.status === "matched";
   const isAccepted = trip.status === "accepted";
   const isArrived = trip.status === "arrived";
@@ -558,6 +566,7 @@ export default function DriverTripScreen() {
         dropoff={{ latitude: trip.dropoffLat, longitude: trip.dropoffLon }}
         routePolyline={trip.routePolyline}
         driver={driverCoord}
+        driverIcon={driverIcon}
         // Part 24: follow the driver at street level while the trip is
         // active; otherwise frame the whole route.
         followDriver={isAccepted || isArrived || isActive}

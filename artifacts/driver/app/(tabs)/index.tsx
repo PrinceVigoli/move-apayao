@@ -16,7 +16,7 @@ import { SosButton } from "@/components/SosButton";
 import { driverTabBarHeight } from "@/lib/tab-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { Feather } from "@expo/vector-icons";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { RouteMap } from "@/components/RouteMap";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
@@ -44,6 +44,7 @@ import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
 import { useShiftCheckStatus } from "@/hooks/useShiftCheckStatus";
 import { SHIFT_CHECK_DONE_LINE, showDoneLine } from "@/lib/shift-check";
 import { offlineBlockedMessage } from "@/lib/trike-home";
+import { vehicleIconName, vehicleKindLabel } from "@/lib/vehicle-icon";
 
 /** "MOVE Trike" / "MOVE E-Jeep": the build's name without the trailing "Driver". */
 const BRAND_NAME = APP_DISPLAY_NAME.replace(/ Driver$/, "");
@@ -163,6 +164,13 @@ function OnDemandDriveScreen() {
   const checkDone = showDoneLine(shiftCheck?.today, Date.now());
   const todayRow = earnings?.earnings?.[0];
   const firstName = profile?.user?.fullName?.split(" ")[0] || "Driver";
+  const myVehicle = {
+    serviceClass: profile?.driverProfile?.serviceClass,
+    vehicleType: profile?.driverProfile?.vehicleType,
+    variant: APP_VARIANT,
+  };
+  const vehicleIcon = vehicleIconName(myVehicle);
+  const vehicleLabel = vehicleKindLabel(myVehicle);
   const coord = location
     ? { latitude: location.lat, longitude: location.lon }
     : null;
@@ -355,6 +363,7 @@ function OnDemandDriveScreen() {
                     latitude: coord.latitude,
                     longitude: coord.longitude,
                     label: "You",
+                    icon: vehicleIcon,
                   },
                 ]}
                 interactive
@@ -437,10 +446,10 @@ function OnDemandDriveScreen() {
         <Card
           style={[styles.section, styles.vehicle]}
           accessible
-          accessibilityLabel="Your vehicle: Registered MOVE vehicle"
+          accessibilityLabel={`Your vehicle: ${vehicleLabel}, Registered MOVE vehicle`}
         >
           <View style={[styles.vehicleIcon, { backgroundColor: colors.secondary }]}>
-            <Feather name="truck" size={24} color={colors.accent} />
+            <MaterialCommunityIcons name={vehicleIcon} size={24} color={colors.accent} />
           </View>
           <View style={styles.vehicleText}>
             <Text style={[styles.vehicleOverline, { color: colors.mutedForeground }]}>

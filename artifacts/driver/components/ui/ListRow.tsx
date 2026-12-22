@@ -3,8 +3,7 @@ import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } fro
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { radius, space, typography } from "@/constants/theme";
-
-type FeatherName = React.ComponentProps<typeof Feather>["name"];
+import { UiIcon, type IconSpec } from "./Icon";
 
 interface ListRowProps {
   label: string;
@@ -12,8 +11,8 @@ interface ListRowProps {
   value?: string | null;
   /** Secondary line under the label/value. */
   subtitle?: string | null;
-  /** Leading Feather icon. */
-  icon?: FeatherName;
+  /** Leading icon: a Feather name, or `{ mci }` for a MaterialCommunityIcons glyph. */
+  icon?: IconSpec;
   /** Custom leading element (avatar, status dot); overrides `icon`. */
   leading?: React.ReactNode;
   /** Custom trailing element (a StatusPill, a switch); shown before the chevron. */
@@ -67,7 +66,7 @@ export function ListRow({
       {leading ??
         (icon ? (
           <View style={[styles.iconWrap, { backgroundColor: colors.muted }]}>
-            <Feather name={icon} size={18} color={destructive ? colors.destructiveText : colors.primaryText} />
+            <UiIcon icon={icon} size={18} color={destructive ? colors.destructiveText : colors.primaryText} />
           </View>
         ) : null)}
       <View style={[styles.textCol, inlineValue && styles.inlineCol]}>

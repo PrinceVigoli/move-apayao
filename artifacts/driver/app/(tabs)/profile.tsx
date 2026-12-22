@@ -23,6 +23,7 @@ import { confirmSignOutWithSos } from "@/lib/sos-sign-out";
 import { WorkSummaryCard } from "@/components/WorkSummaryCard";
 import { WellnessProfileRow } from "@/components/WellnessProfileRow";
 import { vehicleTypeLabel } from "@/lib/vehicle-label";
+import { vehicleIconName } from "@/lib/vehicle-icon";
 
 export default function ProfileScreen() {
   const colors = useColors();
@@ -137,7 +138,13 @@ export default function ProfileScreen() {
 
       <SectionTitle title="Vehicle" />
       <Card padding={space.sm} style={styles.card}>
-        <ListRow icon="truck" label="Type" value={vehicleTypeLabel(dp?.vehicleType)} inlineValue divider />
+        <ListRow
+          icon={{ mci: vehicleIconName({ serviceClass: dp?.serviceClass, vehicleType: dp?.vehicleType, variant: APP_VARIANT }) }}
+          label="Type"
+          value={vehicleTypeLabel(dp?.vehicleType)}
+          inlineValue
+          divider
+        />
         <ListRow icon="hash" label="Plate" value={dp?.plateNumber || "—"} inlineValue divider />
         <ListRow icon="droplet" label="Color" value={dp?.vehicleColor || "—"} inlineValue divider />
         <ListRow icon="credit-card" label="License" value={dp?.licenseNumber || "—"} inlineValue />

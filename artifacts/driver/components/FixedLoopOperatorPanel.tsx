@@ -38,7 +38,7 @@ import { useColors } from "@/hooks/useColors";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { useDriverGate } from "@/contexts/DriverGateContext";
 import { newWorkBlockedMessage } from "@/lib/driver-gates";
-import { Feather } from "@expo/vector-icons";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ChoiceChip, ChoiceGroup } from "@/components/ui/ChoiceChip";
@@ -63,8 +63,11 @@ import { reservationCancelNote } from "@/lib/cancel-reasons";
 import { FixedLoopPlacePicker } from "./FixedLoopPlacePicker";
 import { PassengerPickupMap } from "./PassengerPickupMap";
 import { SosButton } from "./SosButton";
+import { vehicleIconName } from "@/lib/vehicle-icon";
 
 const BRAND_NAME = APP_DISPLAY_NAME.replace(/ Driver$/, "");
+/** This panel is the E-Jeep operator view, so its vehicle is always an e-jeep. */
+const EJEEP_ICON = vehicleIconName({ serviceClass: "ejeep" });
 
 /** Runs opened the pre-shift check for this user and Manila day (once per app session). */
 let runsCheckPromptedKey: string | null = null;
@@ -444,7 +447,7 @@ export default function FixedLoopOperatorPanel({
             <Text style={[styles.runOverline, { color: colors.secondaryForeground }]}>
               {run.status === "scheduled" ? "Your departure" : statusLabel(run.status)}
             </Text>
-            <Feather name="truck" size={24} color={colors.accent} />
+            <MaterialCommunityIcons name={EJEEP_ICON} size={24} color={colors.accent} />
           </View>
           <Text style={[styles.runTime, { color: colors.foreground }]}>
             {formatManilaTime(run.departureAt)}

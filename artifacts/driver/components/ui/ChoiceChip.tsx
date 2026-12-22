@@ -3,8 +3,7 @@ import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } fro
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { minTarget, radius, space, typography } from "@/constants/theme";
-
-type FeatherName = React.ComponentProps<typeof Feather>["name"];
+import { UiIcon, type IconSpec } from "./Icon";
 
 interface ChoiceChipProps {
   label: string;
@@ -16,7 +15,8 @@ interface ChoiceChipProps {
   variant?: "chip" | "card";
   /** Second line, shown on the card variant. */
   description?: string;
-  icon?: FeatherName;
+  /** Leading icon: a Feather name, or `{ mci }` for a MaterialCommunityIcons glyph. */
+  icon?: IconSpec;
   disabled?: boolean;
   /** Spoken label; defaults to label + description. */
   accessibilityLabel?: string;
@@ -84,7 +84,7 @@ export function ChoiceChip({
         <Feather name="check" size={16} color={colors.accent} />
       ) : null}
       {icon ? (
-        <Feather name={icon} size={18} color={selected ? colors.accent : colors.mutedForeground} />
+        <UiIcon icon={icon} size={18} color={selected ? colors.accent : colors.mutedForeground} />
       ) : null}
       <View style={isCard ? styles.cardText : styles.chipText}>
         <Text
