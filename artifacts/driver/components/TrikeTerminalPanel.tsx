@@ -59,6 +59,7 @@ import {
   type WalkUpRequestKey,
 } from "@/lib/trike-home";
 import { isShiftCheckRequiredError } from "@/lib/shift-check";
+import { space } from "@/constants/theme";
 
 /**
  * A 409 that is not SHIFT_CHECK_REQUIRED (already queued, walk-up open...).
@@ -536,7 +537,7 @@ function WalkUpInProgress({
 }
 
 const styles = StyleSheet.create({
-  wrap: { marginHorizontal: 18, marginTop: 12, gap: 12 },
+  wrap: { marginHorizontal: space.screenX, marginTop: space.lg, gap: space.md },
   card: { borderWidth: 1, borderRadius: 20, padding: 16, gap: 6 },
   cardHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
   overline: { fontFamily: "Inter_600SemiBold", fontSize: 11, letterSpacing: 0.7, flexShrink: 1 },

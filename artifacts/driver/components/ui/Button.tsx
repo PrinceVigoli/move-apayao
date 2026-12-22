@@ -8,18 +8,39 @@ import {
   Animated,
 } from "react-native";
 import { useColors } from "@/hooks/useColors";
+import { font, minTarget, radius } from "@/constants/theme";
 import * as Haptics from "expo-haptics";
+
+export type ButtonVariant =
+  | "default"
+  | "secondary"
+  | "outline"
+  | "ghost"
+  | "destructive"
+  | "destructiveOutline";
 
 interface ButtonProps {
   onPress: () => void;
   title: string;
-  variant?: "default" | "secondary" | "outline" | "ghost" | "destructive";
+  /**
+   * - default: the screen's one primary action (lime fill).
+   * - secondary: a filled but quieter action.
+   * - outline: a secondary action with a visible edge.
+   * - ghost: a low-emphasis action ("Back", "Keep waiting").
+   * - destructive: a red fill, for the final step of a destructive flow.
+   * - destructiveOutline: red label and edge, for an action that starts a
+   *   destructive flow ("Cancel this run", "Sign out", "Mark no-show").
+   */
+  variant?: ButtonVariant;
+  /** Every size is at least 48 dp tall; `lg` (56) for the main action on a screen. */
   size?: "sm" | "md" | "lg";
   loading?: boolean;
   disabled?: boolean;
   icon?: React.ReactNode;
   style?: any;
   accessibilityHint?: string;
+  /** Spoken label when it should say more than `title`. Defaults to `title`. */
+  accessibilityLabel?: string;
   /** Let a long label wrap instead of truncating (large font sizes). */
   wrap?: boolean;
 }
@@ -34,8 +55,8 @@ interface ButtonProps {
  * finger, not under it.
  *
  * Coloured text (ghost/outline) uses `primaryStrong` rather than `primary`:
- * the button-surface colour isn't dark enough to read as small text on a
- * light background.
+ * the button-surface colour isn't dark enough to read as text on the dark
+ * surfaces. Outline edges use `borderStrong` (3:1 against the surface).
  */
 export function Button({
   onPress,
@@ -47,6 +68,7 @@ export function Button({
   icon,
   style,
   accessibilityHint,
+  accessibilityLabel,
   wrap = false,
 }: ButtonProps) {
   const colors = useColors();
@@ -85,11 +107,22 @@ export function Button({
         ? colors.secondaryForeground
         : variant === "destructive"
           ? colors.destructiveForeground
-          : variant === "ghost"
-            ? colors.primaryStrong
-            : colors.foreground;
+          : variant === "destructiveOutline"
+            ? colors.destructiveText
+            : variant === "ghost"
+              ? colors.primaryStrong
+              : colors.foreground;
 
-  const height = size === "sm" ? 40 : size === "lg" ? 56 : 48;
+  const borderColor =
+    variant === "outline"
+      ? colors.borderStrong
+      : variant === "destructiveOutline"
+        ? colors.destructiveText
+        : "transparent";
+  const bordered = variant === "outline" || variant === "destructiveOutline";
+
+  // sm is a compact label, never a smaller target: every size clears 48 dp.
+  const height = size === "lg" ? 56 : minTarget;
   const fontSize = size === "sm" ? 14 : size === "lg" ? 17 : 16;
 
   return (
@@ -100,20 +133,21 @@ export function Button({
         onPressOut={() => animate(1)}
         disabled={inactive}
         accessibilityRole="button"
-        accessibilityLabel={title}
+        accessibilityLabel={accessibilityLabel ?? title}
         accessibilityHint={accessibilityHint}
         accessibilityState={{ disabled: inactive, busy: loading }}
         style={[
           styles.button,
           {
             backgroundColor,
-            borderColor: variant === "outline" ? colors.input : "transparent",
-            borderWidth: variant === "outline" ? 1.5 : 0,
+            borderColor,
+            borderWidth: bordered ? 1.5 : 0,
             // minHeight, not height: at large font scales the label grows
             // the button instead of being clipped.
             minHeight: height,
             paddingVertical: 6,
-            borderRadius: colors.radius,
+            paddingHorizontal: size === "sm" ? 14 : 18,
+            borderRadius: radius.lg,
             opacity: disabled ? 0.45 : 1,
           },
           isFilled && !disabled && styles.raised,
@@ -142,7 +176,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     flexDirection: "row",
-    paddingHorizontal: 18,
   },
   raised: {
     elevation: 3,
@@ -155,10 +188,13 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 1,
   },
   iconContainer: { marginRight: 8 },
   text: {
-    fontFamily: "Inter_600SemiBold",
+    fontFamily: font.semibold,
     letterSpacing: 0.1,
+    textAlign: "center",
+    flexShrink: 1,
   },
 });

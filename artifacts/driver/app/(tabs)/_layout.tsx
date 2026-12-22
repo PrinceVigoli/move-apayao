@@ -23,9 +23,11 @@ export default function DriverTabLayout() {
         tabBarInactiveTintColor: colors.mutedForeground,
         headerShown: false,
         tabBarHideOnKeyboard: true,
+        tabBarLabelStyle: { fontFamily: "Inter_600SemiBold", fontSize: 12 },
         tabBarStyle: {
           position: "absolute",
-          backgroundColor: colors.card,
+          // One colour: the same as tabBarBackground below, which paints over it.
+          backgroundColor: colors.background,
           borderTopWidth: 1,
           borderTopColor: colors.border,
           elevation: 12,

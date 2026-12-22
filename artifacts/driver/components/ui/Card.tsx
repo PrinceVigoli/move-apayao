@@ -1,42 +1,55 @@
 import React from "react";
-import { View, StyleSheet, ViewProps, useColorScheme } from "react-native";
+import { View, StyleSheet, type ViewProps } from "react-native";
 import { useColors } from "@/hooks/useColors";
+import { radius, space } from "@/constants/theme";
+
+export type CardTone = "default" | "highlight" | "secondary";
 
 interface CardProps extends ViewProps {
   children: React.ReactNode;
-  /** `flat` drops the shadow — use inside an already-elevated sheet. */
+  /**
+   * Kept for API compatibility. The app is dark-only, where shadows don't
+   * show, so separation always comes from the border.
+   */
   elevation?: "raised" | "flat";
+  /**
+   * - default: card surface with a hairline-strength border.
+   * - highlight: accent border, for the thing that needs attention now
+   *   (an incoming offer, the active trip or run).
+   * - secondary: green-tinted surface, for confirmations and "you're set".
+   */
+  tone?: CardTone;
+  /** Inner padding in dp. Defaults to 16; pass 0 for edge-to-edge content (maps, lists). */
+  padding?: number;
 }
 
 /**
- * Surface container.
- *
- * In light mode a card is separated from the page by a soft shadow rather
- * than a hard border, which keeps busy screens (trip details, driver
- * dashboard) from looking like a stack of boxes. In dark mode shadows are
- * invisible, so separation comes from the border instead — this is why the
- * two schemes are handled differently rather than sharing one style.
+ * Surface container. The driver app is dark-only (app.json
+ * userInterfaceStyle "dark"; useColors always returns the dark palette), so
+ * there is one look: card fill, 1 dp border, radius.lg corners.
  */
 export function Card({
   children,
   style,
-  elevation = "raised",
+  elevation: _elevation,
+  tone = "default",
+  padding = space.lg,
   ...props
 }: CardProps) {
   const colors = useColors();
-  const isDark = useColorScheme() === "dark";
+  const backgroundColor = tone === "secondary" ? colors.secondary : colors.card;
+  const borderColor = tone === "highlight" ? colors.accent : colors.border;
 
   return (
     <View
       style={[
         styles.card,
         {
-          backgroundColor: colors.card,
-          borderColor: colors.border,
-          borderRadius: colors.radius + 2,
-          borderWidth: isDark ? 1 : StyleSheet.hairlineWidth,
+          backgroundColor,
+          borderColor,
+          borderWidth: tone === "highlight" ? 2 : 1,
+          padding,
         },
-        !isDark && elevation === "raised" && styles.raised,
         style,
       ]}
       {...props}
@@ -48,14 +61,7 @@ export function Card({
 
 const styles = StyleSheet.create({
   card: {
-    padding: 16,
+    borderRadius: radius.lg,
     overflow: "hidden",
-  },
-  raised: {
-    elevation: 2,
-    shadowColor: "#0f291d",
-    shadowOpacity: 0.07,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 3 },
   },
 });
