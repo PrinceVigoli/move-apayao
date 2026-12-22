@@ -51,6 +51,8 @@ import { CountBadge } from "@/components/count-badge"
 import { EmptyState, ErrorState, LoadingState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
 import { countTone } from "@/lib/status-display"
 import { SERVICE_CLASS_LABEL } from "@/lib/service-class"
+import { vehicleKind } from "@/lib/vehicle-icon"
+import { VehicleIcon } from "@/components/vehicle-icon"
 import { useToast } from "@/hooks/use-toast"
 import { CancellationsDialog } from "@/components/cancellation-card"
 import { DriverApprovalDialog, type ApprovalRequest } from "@/components/driver-approval-dialog"
@@ -560,6 +562,10 @@ export default function Drivers() {
                         </TableCell>
                         <TableCell>
                           <div className="flex flex-wrap items-center gap-1.5">
+                            <VehicleIcon
+                              kind={vehicleKind(driver.serviceClass, driver.vehicleType)}
+                              className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                            />
                             <span className="capitalize">{driver.vehicleType}</span>
                             <ToneBadge tone="neutral">
                               {SERVICE_CLASS_LABEL[driver.serviceClass] ?? driver.serviceClass}
@@ -748,9 +754,15 @@ export default function Drivers() {
                       <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
                         <div>
                           <dt className="text-xs text-muted-foreground">Vehicle</dt>
-                          <dd className="capitalize">
-                            {application.vehicleColor ? `${application.vehicleColor} ` : ""}
-                            {application.vehicleType}
+                          <dd className="flex items-center gap-1.5 capitalize">
+                            <VehicleIcon
+                              kind={vehicleKind(application.serviceClass, application.vehicleType)}
+                              className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                            />
+                            <span>
+                              {application.vehicleColor ? `${application.vehicleColor} ` : ""}
+                              {application.vehicleType}
+                            </span>
                           </dd>
                         </div>
                         <div>
@@ -849,9 +861,15 @@ export default function Drivers() {
                               </div>
                             </TableCell>
                             <TableCell>
-                              <p className="capitalize">
-                                {application.vehicleColor ? `${application.vehicleColor} ` : ""}
-                                {application.vehicleType}
+                              <p className="flex items-center gap-1.5 capitalize">
+                                <VehicleIcon
+                                  kind={vehicleKind(application.serviceClass, application.vehicleType)}
+                                  className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                                />
+                                <span>
+                                  {application.vehicleColor ? `${application.vehicleColor} ` : ""}
+                                  {application.vehicleType}
+                                </span>
                               </p>
                               <p className="text-xs tabular-nums text-muted-foreground">{application.capacity} passenger seats</p>
                             </TableCell>
@@ -934,7 +952,10 @@ export default function Drivers() {
             <SelectContent>
               {SERVICE_CLASS_OPTIONS.map((option) => (
                 <SelectItem key={option} value={option}>
-                  {SERVICE_CLASS_LABEL[option]}
+                  <span className="inline-flex items-center gap-2">
+                    <VehicleIcon kind={vehicleKind(option)} className="h-4 w-4 shrink-0" />
+                    {SERVICE_CLASS_LABEL[option]}
+                  </span>
                 </SelectItem>
               ))}
             </SelectContent>

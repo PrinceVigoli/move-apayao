@@ -21,6 +21,8 @@ import {
   vehiclePositionUrl,
 } from "@/lib/tracker-display"
 import { formatDate } from "@/lib/utils"
+import { vehicleKind } from "@/lib/vehicle-icon"
+import { VehicleIcon } from "@/components/vehicle-icon"
 import { toneFromChip, type StatusTone } from "@/lib/status-display"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -108,6 +110,7 @@ export default function Trackers() {
         .filter((v) => v.isActive && !v.hasActiveTracker)
         .map((v) => ({
           id: v.id,
+          kind: vehicleKind(v.vehicleType),
           text: `${v.plateNumber} · ${v.vehicleType}${v.assignedDriverName ? ` · ${v.assignedDriverName}` : ""}`,
         })),
     [fleetQuery.data],
@@ -394,7 +397,14 @@ export default function Trackers() {
               <Select value={vehicleId} onValueChange={setVehicleId}>
                 <SelectTrigger id="tracker-vehicle"><SelectValue placeholder={fleetQuery.isLoading ? "Loading vehicles…" : vehicleOptions.length ? "Pick a vehicle" : "No vehicles without a tracker"} /></SelectTrigger>
                 <SelectContent>
-                  {vehicleOptions.map((v) => <SelectItem key={v.id} value={v.id}>{v.text}</SelectItem>)}
+                  {vehicleOptions.map((v) => (
+                    <SelectItem key={v.id} value={v.id}>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <VehicleIcon kind={v.kind} className="h-4 w-4 shrink-0" />
+                        <span className="truncate">{v.text}</span>
+                      </span>
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>

@@ -12,7 +12,6 @@ import {
   ArrowDown,
   ArrowLeftRight,
   ArrowUp,
-  Bus,
   CheckCircle2,
   Info,
   Loader2,
@@ -25,6 +24,7 @@ import {
   Trash2,
   Undo2,
 } from "lucide-react"
+import { VEHICLE_KIND_ICON } from "@/lib/vehicle-icon"
 import {
   DEFAULT_LIMITS,
   DIRECTION_ROUTE,
@@ -300,7 +300,7 @@ export function EjeepStopsEditor() {
         {status === 404 ? (
           <div className="rounded-xl border border-dashed">
             <EmptyState
-              icon={Bus}
+              icon={VEHICLE_KIND_ICON.ejeep}
               title="The e-jeep service is not set up yet"
               description="There is no e-jeep service to edit. Once the technical team sets it up, its stops can be edited here."
             />
