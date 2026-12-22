@@ -287,6 +287,7 @@ export async function finishWalkUp(
     const [latest] = await db.select().from(walkUpTripsTable).where(eq(walkUpTripsTable.id, walkUpId)).limit(1);
     const decided = walkUpReplayOutcome(latest ?? null, driverId, target);
     if (decided.kind === "not_found") return decided;
+    if (decided.kind === "replay") return { kind: "replay", walkUp: await withRecordedDistance(decided.row) };
     return { kind: decided.kind, walkUp: decided.row };
   }
 
@@ -311,7 +312,9 @@ export async function forceCloseWalkUp(
   const [current] = await db.select().from(walkUpTripsTable).where(eq(walkUpTripsTable.id, walkUpId)).limit(1);
   if (!current) return { kind: "not_found" };
   if (!(WALK_UP_OPEN as readonly string[]).includes(current.status)) {
-    return current.status === input.outcome ? { kind: "replay", walkUp: current } : { kind: "conflict" };
+    return current.status === input.outcome
+      ? { kind: "replay", walkUp: await withRecordedDistance(current) }
+      : { kind: "conflict" };
   }
 
   const closed = await db.transaction(async (trx) => {
@@ -339,11 +342,27 @@ export async function forceCloseWalkUp(
 
   if (!closed) {
     const [latest] = await db.select().from(walkUpTripsTable).where(eq(walkUpTripsTable.id, walkUpId)).limit(1);
-    return latest?.status === input.outcome ? { kind: "replay", walkUp: latest } : { kind: "conflict" };
+    return latest?.status === input.outcome
+      ? { kind: "replay", walkUp: await withRecordedDistance(latest) }
+      : { kind: "conflict" };
   }
   if (input.outcome === "completed") await recordWalkUpDistance(closed.id);
   await markDriverAvailable(closed.driverId);
   return { kind: "closed", walkUp: closed };
+}
+
+/**
+ * A replay of a completed walk-up returns the row with its GPS distance. The
+ * request that closed it records the distance after its commit, so a
+ * concurrent retry can read the row in between (distance_source still null).
+ * Recording is idempotent (same trail, same window), so the replay records it
+ * too and re-reads; this also fills a distance the closer never wrote.
+ */
+async function withRecordedDistance(row: WalkUpTrip): Promise<WalkUpTrip> {
+  if (row.status !== "completed" || row.distanceSource !== null) return row;
+  await recordWalkUpDistance(row.id);
+  const [stored] = await db.select().from(walkUpTripsTable).where(eq(walkUpTripsTable.id, row.id)).limit(1);
+  return stored ?? row;
 }
 
 /**

@@ -271,6 +271,81 @@ test("walk-up: retried start replays, complete twice returns the same row, queue
   }
 });
 
+test("walk-up: a replayed complete waits for the GPS distance the winner is still recording", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver();
+    const started = await t.walkUps.startWalkUp(driver.id, {
+      passengerCount: 2,
+      clientRequestId: `walkup-${randomUUID()}`,
+    });
+    assert.equal(started.kind, "started");
+    if (started.kind !== "started") return;
+    await started.after();
+    const id = started.walkUp.id;
+
+    // Hold the trail table so the winner stalls after its commit, before it
+    // writes distance_source: the window a concurrent retry used to read.
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => (locked = resolve));
+    const holder = t.db.transaction(async (trx) => {
+      await trx.execute(t.sql`lock table driver_location_points in access exclusive mode`);
+      locked();
+      await released;
+    });
+    await isLocked;
+
+    const lockWaiters = async () => {
+      const { rows } = await t.db.execute<{ n: number }>(t.sql`
+        select count(*)::int as n from pg_locks
+        where relation = 'driver_location_points'::regclass and not granted`);
+      return rows[0]!.n;
+    };
+    const until = async (check: () => Promise<boolean>, what: string) => {
+      for (let i = 0; i < 200; i++) {
+        if (await check()) return;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      assert.fail(`timed out waiting for ${what}`);
+    };
+
+    await withApi(async (call) => {
+      try {
+        const winner = call("POST", `/drivers/walk-up-trips/${id}/complete`, driver.token, { fare: 30 });
+        await until(async () => (await lockWaiters()) >= 1, "the winner to stall on the trail");
+        const { rows } = await t.db.execute<{ status: string; distance_source: string | null }>(
+          t.sql`select status, distance_source from walk_up_trips where id = ${id}`,
+        );
+        assert.equal(rows[0]!.status, "completed", "the winner committed");
+        assert.equal(rows[0]!.distance_source, null, "the winner has not recorded the distance yet");
+
+        let retrySettled = false;
+        const retry = call("POST", `/drivers/walk-up-trips/${id}/complete`, driver.token, { fare: 30 }).finally(() => {
+          retrySettled = true;
+        });
+        // Either the retry answers at once (the bug) or it waits behind the trail too.
+        await until(async () => retrySettled || (await lockWaiters()) >= 2, "the retry to answer or wait");
+        release();
+        await holder;
+
+        const [w, r] = await Promise.all([winner, retry]);
+        assert.deepEqual([w.status, r.status], [200, 200]);
+        assert.equal(r.json.idempotentReplay, true);
+        assert.equal(r.json.walkUp.id, w.json.walkUp.id);
+        assert.equal(w.json.walkUp.distanceSource, "no_gps");
+        assert.equal(r.json.walkUp.distanceSource, "no_gps", "the replay returns the row with its distance");
+      } finally {
+        release();
+        await holder.catch(() => undefined);
+      }
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
 test("decline releases a terminal offer, keeps the place, and never re-offers that driver (A2, A3, C11)", { skip }, async () => {
   const t = await setup();
   try {
