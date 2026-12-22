@@ -8,15 +8,11 @@ import {
 } from "@workspace/api-client-react"
 import { Loader2, MapPin, PlusCircle } from "lucide-react"
 import { formatPHP } from "@/lib/utils"
-import { MUNICIPALITY_OPTIONS } from "@/lib/create-admin"
 import { draftFromPicker, toStopInputs, validateEtrikeDraft } from "@/lib/etrike-stops"
 import {
   ETRIKE_ROUTES_POLL_MS,
-  NO_MUNICIPALITY_VALUE,
   createRouteBody,
   etrikeAdminErrorText,
-  municipalityFormValue,
-  municipalitySelectValue,
   routeWaitingNow,
   upsertRouteInList,
   validateRouteDetails,
@@ -34,12 +30,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
-import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { RouteMapPicker, type RouteStop } from "@/components/route-map-picker"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { RouteMapPicker, RouteStopsMap, type RouteStop } from "@/components/route-map-picker"
+import {
+  EtrikeRouteDetails,
+  EtrikeRouteDrivers,
+  EtrikeRouteFields,
+  EtrikeRouteWaits,
+} from "@/components/etrike-route-panels"
 import { PageHeader } from "@/components/page-header"
 import { navIcon } from "@/components/nav-icons"
 import { EmptyState, ErrorState } from "@/components/query-state"
@@ -47,26 +46,18 @@ import { ToneBadge } from "@/components/status-badge"
 
 const EMPTY_FORM: RouteDetailsForm = { name: "", fare: "", description: "", municipality: "" }
 
-function FieldError({ id, message }: { id: string; message?: string }) {
-  if (!message) return null
-  return (
-    <p id={id} className="text-xs font-medium text-destructive-strong">
-      {message}
-    </p>
-  )
-}
-
 export default function EtrikeRoutes() {
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [form, setForm] = useState<RouteDetailsForm>(EMPTY_FORM)
   const [stops, setStops] = useState<RouteStop[]>([])
   const [errors, setErrors] = useState<RouteDetailsErrors>({})
   const [stopsError, setStopsError] = useState<string | null>(null)
-  // The route whose Manage dialog is open (the dialog itself comes in a later task).
+  // The route whose Manage dialog is open.
   const [selectedRouteId, setSelectedRouteId] = useState<number | null>(null)
   const { toast } = useToast()
   const queryClient = useQueryClient()
   const createReturnFocus = useReturnFocus()
+  const manageReturnFocus = useReturnFocus()
   const PageIcon = navIcon("/etrike-routes")
 
   const listKey = getAdminListEtrikeRoutesQueryKey()
@@ -76,6 +67,8 @@ export default function EtrikeRoutes() {
   const createMutation = useAdminCreateEtrikeRoute()
 
   const routes = data?.routes ?? []
+  // Read from the polled list, so every tab shows the latest saved route.
+  const selectedRoute = routes.find((route) => route.id === selectedRouteId) ?? null
 
   const setField = (field: keyof RouteDetailsForm, value: string) => setForm((prev) => ({ ...prev, [field]: value }))
 
@@ -205,7 +198,10 @@ export default function EtrikeRoutes() {
                   variant="outline"
                   size="sm"
                   className="w-full gap-2"
-                  onClick={() => setSelectedRouteId(route.id)}
+                  onClick={(event) => {
+                    manageReturnFocus.remember(event.currentTarget)
+                    setSelectedRouteId(route.id)
+                  }}
                   aria-label={`Manage: ${route.name}`}
                 >
                   <MapPin className="h-4 w-4" aria-hidden="true" />
@@ -243,79 +239,7 @@ export default function EtrikeRoutes() {
             }}
             noValidate
           >
-            <div className="space-y-4">
-              <div className="grid gap-2">
-                <Label htmlFor="etrike-route-name">Route name</Label>
-                <Input
-                  id="etrike-route-name"
-                  placeholder="e.g. Luna Town Loop"
-                  value={form.name}
-                  aria-invalid={errors.name ? true : undefined}
-                  aria-describedby={errors.name ? "etrike-route-name-error" : undefined}
-                  onChange={(e) => setField("name", e.target.value)}
-                />
-                <FieldError id="etrike-route-name-error" message={errors.name} />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="etrike-route-fare">Fare</Label>
-                <div className="relative">
-                  <span
-                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground"
-                    aria-hidden="true"
-                  >
-                    ₱
-                  </span>
-                  <Input
-                    id="etrike-route-fare"
-                    inputMode="decimal"
-                    placeholder="15"
-                    value={form.fare}
-                    className="pl-7 tabular-nums"
-                    aria-invalid={errors.fare ? true : undefined}
-                    aria-describedby={errors.fare ? "etrike-route-fare-error" : undefined}
-                    onChange={(e) => setField("fare", e.target.value)}
-                  />
-                </div>
-                <FieldError id="etrike-route-fare-error" message={errors.fare} />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="etrike-route-municipality">Municipality</Label>
-                <Select
-                  value={municipalitySelectValue(form.municipality)}
-                  onValueChange={(v) => setField("municipality", municipalityFormValue(v))}
-                >
-                  <SelectTrigger
-                    id="etrike-route-municipality"
-                    aria-invalid={errors.municipality ? true : undefined}
-                    aria-describedby={errors.municipality ? "etrike-route-municipality-error" : undefined}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {MUNICIPALITY_OPTIONS.map((m) => (
-                      <SelectItem key={m} value={m}>
-                        {m}
-                      </SelectItem>
-                    ))}
-                    <SelectItem value={NO_MUNICIPALITY_VALUE}>No municipality</SelectItem>
-                  </SelectContent>
-                </Select>
-                <FieldError id="etrike-route-municipality-error" message={errors.municipality} />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="etrike-route-description">
-                  Description <span className="font-normal text-muted-foreground">(optional)</span>
-                </Label>
-                <Textarea
-                  id="etrike-route-description"
-                  value={form.description}
-                  aria-invalid={errors.description ? true : undefined}
-                  aria-describedby={errors.description ? "etrike-route-description-error" : undefined}
-                  onChange={(e) => setField("description", e.target.value)}
-                />
-                <FieldError id="etrike-route-description-error" message={errors.description} />
-              </div>
-            </div>
+            <EtrikeRouteFields idPrefix="etrike-route" form={form} errors={errors} onChange={setField} />
             <div className="space-y-2">
               <p className="text-sm font-medium leading-none">Route stops</p>
               <RouteMapPicker stops={stops} onChange={setStops} />
@@ -335,6 +259,56 @@ export default function EtrikeRoutes() {
               {createMutation.isPending ? "Creating…" : "Create route"}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={selectedRoute !== null} onOpenChange={(open) => !open && setSelectedRouteId(null)}>
+        <DialogContent
+          className="max-h-[92vh] max-w-5xl overflow-y-auto"
+          onCloseAutoFocus={manageReturnFocus.onCloseAutoFocus}
+        >
+          {selectedRoute && (
+            <>
+              <DialogHeader>
+                <DialogTitle>{selectedRoute.name}</DialogTitle>
+                <DialogDescription>
+                  {selectedRoute.municipality ?? "No municipality"} · {formatPHP(selectedRoute.fare)} ·{" "}
+                  {selectedRoute.isActive ? "Active" : "Inactive"}
+                </DialogDescription>
+              </DialogHeader>
+              <Tabs defaultValue="stops">
+                <TabsList>
+                  <TabsTrigger value="stops">Stops</TabsTrigger>
+                  <TabsTrigger value="details">Details</TabsTrigger>
+                  <TabsTrigger value="drivers">Drivers</TabsTrigger>
+                  <TabsTrigger value="waiting">Waiting</TabsTrigger>
+                </TabsList>
+                {/* Kept mounted while hidden, so the stops editor's unsaved draft survives a tab switch. */}
+                <TabsContent value="stops" forceMount className="space-y-4 data-[state=inactive]:hidden">
+                  <RouteStopsMap stops={selectedRoute.stops} routePolyline={selectedRoute.polyline} />
+                  {/* The stops editor goes here. */}
+                  <ol className="space-y-2" aria-label="Stops in riding order">
+                    {selectedRoute.stops.map((stop) => (
+                      <li key={stop.id} className="flex items-center gap-3 rounded-lg border bg-surface-sunken p-3 text-sm">
+                        <span className="w-6 shrink-0 text-right font-semibold tabular-nums">{stop.sequence}</span>
+                        <span className="min-w-0 flex-1 truncate font-medium">{stop.name}</span>
+                        <span className="shrink-0 tabular-nums text-muted-foreground">{stop.waitingCount} waiting</span>
+                      </li>
+                    ))}
+                  </ol>
+                </TabsContent>
+                <TabsContent value="details">
+                  <EtrikeRouteDetails route={selectedRoute} />
+                </TabsContent>
+                <TabsContent value="drivers">
+                  <EtrikeRouteDrivers route={selectedRoute} routes={routes} />
+                </TabsContent>
+                <TabsContent value="waiting">
+                  <EtrikeRouteWaits route={selectedRoute} />
+                </TabsContent>
+              </Tabs>
+            </>
+          )}
         </DialogContent>
       </Dialog>
     </div>

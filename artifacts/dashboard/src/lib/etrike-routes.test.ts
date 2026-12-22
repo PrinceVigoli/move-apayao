@@ -1,15 +1,20 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import type { AdminEtrikeRoute } from "@workspace/api-client-react"
+import type { AdminEtrikeRoute, DriverApplication } from "@workspace/api-client-react"
 import {
+  assignableEtrikeDrivers,
   createRouteBody,
+  deactivateWarning,
+  detailsFormFor,
   etrikeAdminErrorText,
   manilaToday,
   municipalityFormValue,
   municipalitySelectValue,
   routeWaitingNow,
+  updateRouteBody,
   upsertRouteInList,
   validateRouteDetails,
+  waitTotals,
   type RouteDetailsForm,
 } from "./etrike-routes"
 
@@ -55,4 +60,36 @@ test("admin error texts name the contract codes; other errors show the server te
   assert.equal(etrikeAdminErrorText(e("EJEEP_VEHICLE"), "f"), "This is the e-jeep's vehicle link and cannot be removed here.")
   assert.equal(etrikeAdminErrorText({ status: 400, data: { error: "Name too long" } }, "f"), "Name too long")
   assert.equal(etrikeAdminErrorText(new Error("boom"), "Could not save the route."), "Could not save the route.")
+})
+
+const r = { id: 3, name: "Luna Loop", fare: 15.5, municipality: "Luna", description: null, isActive: true, stopsVersion: 2,
+  stopCount: 2, liveVehicleCount: 0, polyline: null, assignments: [],
+  stops: [{ waitingCount: 2 }, { waitingCount: 0 }] } as unknown as AdminEtrikeRoute
+test("details form and update body: only what changed", () => {
+  assert.deepEqual(detailsFormFor(r), { name: "Luna Loop", fare: "15.5", description: "", municipality: "Luna" })
+  const same = { name: "Luna Loop", fare: 15.5, description: null, municipality: "Luna" as const }
+  assert.equal(updateRouteBody(r, same), null)
+  assert.deepEqual(updateRouteBody(r, { ...same, fare: 20, name: "Luna Town Loop" }), { name: "Luna Town Loop", fare: 20 })
+  assert.deepEqual(updateRouteBody(r, { ...same, municipality: null }), { municipality: null })
+  const described = { ...r, description: "Riverside" } as AdminEtrikeRoute
+  assert.deepEqual(updateRouteBody(described, same), { description: null })
+})
+test("turning a route off says who is waiting", () => {
+  assert.equal(deactivateWarning(r), "2 passengers waiting on this route are told their wait ended. The route disappears from the passenger app until you turn it back on.")
+  assert.equal(deactivateWarning({ stops: [{ waitingCount: 1 }] } as AdminEtrikeRoute), "1 passenger waiting on this route is told their wait ended. The route disappears from the passenger app until you turn it back on.")
+  assert.equal(deactivateWarning({ stops: [] }), "No one is waiting on this route. It disappears from the passenger app until you turn it back on.")
+})
+test("only approved, active e-trike drivers who serve no route can be assigned", () => {
+  const a = (userId: string, fullName: string, over: Partial<DriverApplication> = {}) =>
+    ({ userId, fullName, email: `${userId}@x.ph`, approvalStatus: "approved", isActive: true, serviceClass: "etrike", ...over }) as DriverApplication
+  const apps = [a("u1", "Ana"), a("u2", "Carl", { serviceClass: "ctrike" }), a("u3", "Dina", { approvalStatus: "pending" }),
+    a("u4", "Eli", { isActive: false }), a("u5", "Ben"), a("u6", "Abe")]
+  const routes = [{ assignments: [] }, { assignments: [{ vehicleId: 9, driverId: "u5", driverName: "Ben", plateNumber: null }] }]
+  assert.deepEqual(assignableEtrikeDrivers(apps, routes).map((x) => x.fullName), ["Abe", "Ana"])
+})
+test("wait totals add up the stops", () => {
+  const stats = { routeId: 3, date: "2026-12-22", stops: [
+    { stopId: 1, name: "A", waitingNow: 1, waits: 5, served: 3, expired: 1, cancelled: 0 },
+    { stopId: 2, name: "B", waitingNow: 0, waits: 2, served: 1, expired: 0, cancelled: 1 } ] }
+  assert.deepEqual(waitTotals(stats), { waitingNow: 1, waits: 7, served: 4, expired: 1, cancelled: 1 })
 })

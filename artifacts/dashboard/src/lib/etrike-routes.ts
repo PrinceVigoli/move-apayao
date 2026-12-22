@@ -1,6 +1,8 @@
 /**
  * The E-trike routes page's rules (pure, so they are unit tested): the route
- * details form, the create body, the polled list cache and the error texts.
+ * details form, the create and update bodies, the off-switch warning, the
+ * drivers an admin may assign, waiting totals, the polled list cache and the
+ * error texts.
  * The server is the source of truth; the form checks mirror its zod rules
  * (contract §3: name 1–120 characters, description at most 1000, a fare more
  * than ₱0 and at most ₱1,000 with at most 2 decimals) so a refusal is rare.
@@ -9,6 +11,9 @@
 import type {
   AdminCreateEtrikeRouteBody,
   AdminEtrikeRoute,
+  AdminUpdateEtrikeRouteBody,
+  DriverApplication,
+  EtrikeWaitStats,
   Municipality,
   ReplaceEtrikeStopsBody,
 } from "@workspace/api-client-react"
@@ -119,6 +124,81 @@ export function createRouteBody(
     ...(details.municipality !== null ? { municipality: details.municipality } : {}),
     stops,
   }
+}
+
+/** The details form prefilled from a saved route; no description or municipality is `""`. */
+export function detailsFormFor(route: AdminEtrikeRoute): RouteDetailsForm {
+  return {
+    name: route.name,
+    fare: String(route.fare),
+    description: route.description ?? "",
+    municipality: route.municipality ?? "",
+  }
+}
+
+/**
+ * The update body with only the fields that changed, or null when nothing
+ * did. An empty and a missing description are the same; a cleared
+ * description or municipality is sent as `null`, which clears it.
+ */
+export function updateRouteBody(route: AdminEtrikeRoute, details: RouteDetails): AdminUpdateEtrikeRouteBody | null {
+  const body: AdminUpdateEtrikeRouteBody = {}
+  if (details.name !== route.name) body.name = details.name
+  if (details.fare !== route.fare) body.fare = details.fare
+  if (details.description !== (route.description || null)) body.description = details.description
+  if (details.municipality !== (route.municipality ?? null)) body.municipality = details.municipality
+  return Object.keys(body).length > 0 ? body : null
+}
+
+/** What turning the route off does, shown before the admin confirms. */
+export function deactivateWarning(route: Pick<AdminEtrikeRoute, "stops">): string {
+  const waiting = routeWaitingNow(route)
+  if (waiting === 0) return "No one is waiting on this route. It disappears from the passenger app until you turn it back on."
+  const who = waiting === 1 ? "1 passenger waiting on this route is" : `${waiting} passengers waiting on this route are`
+  return `${who} told their wait ended. The route disappears from the passenger app until you turn it back on.`
+}
+
+/**
+ * Drivers the "Assign driver" list may offer: approved, active e-trike
+ * drivers who serve no e-trike route yet (the server refuses anyone else),
+ * sorted by name.
+ */
+export function assignableEtrikeDrivers(
+  applications: readonly DriverApplication[],
+  routes: ReadonlyArray<Pick<AdminEtrikeRoute, "assignments">>,
+): DriverApplication[] {
+  const assigned = new Set(routes.flatMap((route) => route.assignments.map((a) => a.driverId)))
+  const label = (driver: DriverApplication) => driver.fullName ?? driver.email
+  return applications
+    .filter(
+      (driver) =>
+        driver.approvalStatus === "approved" &&
+        driver.isActive &&
+        driver.serviceClass === "etrike" &&
+        !assigned.has(driver.userId),
+    )
+    .sort((a, b) => label(a).localeCompare(label(b), "en"))
+}
+
+export interface WaitTotals {
+  waitingNow: number
+  waits: number
+  served: number
+  expired: number
+  cancelled: number
+}
+
+/** The waiting table's footer: each column summed over the stops. */
+export function waitTotals(stats: EtrikeWaitStats): WaitTotals {
+  const totals: WaitTotals = { waitingNow: 0, waits: 0, served: 0, expired: 0, cancelled: 0 }
+  for (const stop of stats.stops) {
+    totals.waitingNow += stop.waitingNow
+    totals.waits += stop.waits
+    totals.served += stop.served
+    totals.expired += stop.expired
+    totals.cancelled += stop.cancelled
+  }
+  return totals
 }
 
 type RouteList = { routes: AdminEtrikeRoute[] }
