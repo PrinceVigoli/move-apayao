@@ -18,6 +18,7 @@ import {
 import { OfflineBanner, useOfflineBannerStatus } from "@/components/OfflineBanner";
 import { LegalDocumentView } from "@/components/LegalDocumentView";
 import { useColors } from "@/hooks/useColors";
+import { space, typography } from "@/constants/theme";
 import type { LegalDocumentKey } from "@workspace/legal-content";
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
@@ -168,7 +169,7 @@ export function ReconsentGate({
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: 22, fontFamily: "Inter_700Bold", textAlign: "center", marginTop: 12 },
-  body: { fontSize: 14, fontFamily: "Inter_400Regular", textAlign: "center", marginTop: 8 },
-  error: { fontSize: 15, lineHeight: 21, fontFamily: "Inter_500Medium", textAlign: "center", marginTop: 14 },
+  title: { ...typography.title, textAlign: "center", marginTop: space.md },
+  body: { ...typography.body, textAlign: "center", marginTop: space.sm },
+  error: { ...typography.bodyStrong, textAlign: "center", marginTop: space.md },
 });

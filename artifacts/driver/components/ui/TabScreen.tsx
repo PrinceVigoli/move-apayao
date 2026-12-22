@@ -99,12 +99,31 @@ export function PageTitle({ title, eyebrow, subtitle, right, style }: PageTitleP
   );
 }
 
-/** A section heading inside a screen (marked as a header for screen readers). */
-export function SectionTitle({ title, style }: { title: string; style?: StyleProp<ViewStyle> }) {
+/**
+ * A section heading inside a screen (marked as a header for screen readers).
+ * - group (default): quiet uppercase label over a group of settings rows.
+ * - section: a content section ("By day", "Daily runs"), `typography.section`.
+ */
+export function SectionTitle({
+  title,
+  variant = "group",
+  style,
+}: {
+  title: string;
+  variant?: "group" | "section";
+  style?: StyleProp<ViewStyle>;
+}) {
   const colors = useColors();
+  const isSection = variant === "section";
   return (
     <View style={[styles.section, style]}>
-      <Text accessibilityRole="header" style={[styles.sectionText, { color: colors.mutedForeground }]}>
+      <Text
+        accessibilityRole="header"
+        style={[
+          isSection ? styles.sectionHeading : styles.sectionText,
+          { color: isSection ? colors.foreground : colors.mutedForeground },
+        ]}
+      >
         {title}
       </Text>
     </View>
@@ -123,7 +142,10 @@ const styles = StyleSheet.create({
   eyebrow: { ...typography.overline },
   title: { ...typography.title },
   subtitle: { ...typography.bodySm },
-  right: { flexShrink: 0 },
+  // May shrink so a wide control (Export at a large font size) wraps its own
+  // label instead of squeezing the title to a word per line.
+  right: { flexShrink: 1, maxWidth: "45%" },
   section: { marginTop: space.xxl, marginBottom: space.sm },
   sectionText: { ...typography.overline },
+  sectionHeading: { ...typography.section },
 });

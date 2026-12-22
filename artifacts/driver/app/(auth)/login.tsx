@@ -91,7 +91,6 @@ export default function LoginScreen() {
             label="Email or phone"
             value={identifier}
             onChangeText={(v) => { setIdentifier(v); setWrongApp(false); }}
-            placeholder="Email or phone"
             autoCapitalize="none"
             autoComplete="username"
           />
@@ -100,7 +99,6 @@ export default function LoginScreen() {
             label="Password"
             value={password}
             onChangeText={(v) => { setPassword(v); setWrongApp(false); }}
-            placeholder="Password"
             secure
             autoComplete="password"
           />

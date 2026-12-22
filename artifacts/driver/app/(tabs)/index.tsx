@@ -109,7 +109,7 @@ function DriveContent() {
         kind="empty"
         icon="calendar"
         title="No service assigned yet"
-        body="An administrator has not assigned you to an e-jeep service. Tap Refresh or check back soon."
+        body="An administrator has not assigned you to an E-jeep service. Tap Refresh or check back soon."
         leading={<SosButton style={{ alignSelf: "center", marginBottom: space.md }} />}
         action={{ title: "Refresh", onPress: () => { assignment.refetch(); } }}
       />
@@ -157,6 +157,8 @@ function OnDemandDriveScreen() {
     [data],
   );
   const offerSeconds = useOfferSecondsLeft(incoming);
+  // Display only: the countdown turns amber for the last 10 seconds.
+  const timerColor = offerSeconds <= 10 ? colors.warning : colors.accent;
   const shiftCheck = useShiftCheckStatus();
   const checkDone = showDoneLine(shiftCheck?.today, Date.now());
   const todayRow = earnings?.earnings?.[0];
@@ -224,22 +226,7 @@ function OnDemandDriveScreen() {
                 <Text style={[styles.greeting, { color: colors.foreground }]}>
                   Hello, {firstName}
                 </Text>
-                <View style={styles.statusLine}>
-                  <View
-                    style={[
-                      styles.statusDot,
-                      { backgroundColor: isOnline ? colors.success : colors.mutedForeground },
-                    ]}
-                  />
-                  <Text
-                    style={[
-                      styles.statusSmall,
-                      { color: isOnline ? colors.primaryText : colors.mutedForeground },
-                    ]}
-                  >
-                    {isOnline ? "You're online" : "You're offline"}
-                  </Text>
-                </View>
+
               </View>
             </View>
           </View>
@@ -261,7 +248,7 @@ function OnDemandDriveScreen() {
             label="Trips completed"
             value={`${todayRow?.tripCount ?? 0}`}
             unit="trips"
-            actionLabel="View history"
+            actionLabel="View earnings"
             link
             onPress={() => router.push("/earnings")}
           />
@@ -354,7 +341,7 @@ function OnDemandDriveScreen() {
                 importantForAccessibility="no-hide-descendants"
                 style={[styles.count, { backgroundColor: colors.accent }]}
               >
-                <Text style={[styles.countText, { color: colors.accentForeground }]}>1</Text>
+                <Text maxFontSizeMultiplier={1.2} style={[styles.countText, { color: colors.accentForeground }]}>1</Text>
               </View>
             )}
           </View>
@@ -404,11 +391,11 @@ function OnDemandDriveScreen() {
                 <View
                   style={[
                     styles.timer,
-                    { backgroundColor: withAlpha(colors.accent, 0.14), borderColor: colors.accent },
+                    { backgroundColor: withAlpha(timerColor, 0.14), borderColor: timerColor },
                   ]}
                 >
-                  <Feather name="clock" size={18} color={colors.accent} />
-                  <Text style={[styles.offerTimer, { color: colors.accent }]}>{offerSeconds} s</Text>
+                  <Feather name="clock" size={18} color={timerColor} />
+                  <Text style={[styles.offerTimer, { color: timerColor }]}>{offerSeconds} s</Text>
                 </View>
               </View>
               <View style={styles.stop}>
@@ -497,14 +484,6 @@ const styles = StyleSheet.create({
   avatarText: { ...typography.h3, fontFamily: typography.h2.fontFamily },
   greetingText: { flex: 1 },
   greeting: { ...typography.h3 },
-  statusLine: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginTop: 2,
-  },
-  statusDot: { width: 8, height: 8, borderRadius: 4 },
-  statusSmall: { ...typography.caption },
   onlineSwitch: {
     minHeight: 72,
     borderRadius: radius.xl,
@@ -553,7 +532,7 @@ const styles = StyleSheet.create({
   mapTitle: { ...typography.h3, flexShrink: 1 },
   count: {
     minWidth: 26,
-    height: 26,
+    minHeight: 26,
     borderRadius: 13,
     paddingHorizontal: 6,
     alignItems: "center",

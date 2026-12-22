@@ -85,7 +85,9 @@ export function OfflineMapSetupSheet({ visible, onDone, onLater }: Props) {
         {STEPS.map((step, i) => (
           <View key={step} style={styles.step}>
             <View style={[styles.stepNum, { backgroundColor: colors.secondary }]}>
-              <Text style={[styles.stepNumText, { color: colors.primaryText }]}>{i + 1}</Text>
+              <Text maxFontSizeMultiplier={1.2} style={[styles.stepNumText, { color: colors.primaryText }]}>
+                {i + 1}
+              </Text>
             </View>
             <Text style={[styles.stepText, { color: colors.foreground }]}>{step}</Text>
           </View>
@@ -113,7 +115,7 @@ export function OfflineMapSetupSheet({ visible, onDone, onLater }: Props) {
 const styles = StyleSheet.create({
   steps: { gap: space.sm, marginTop: space.xs },
   step: { flexDirection: "row", gap: space.md, alignItems: "flex-start" },
-  stepNum: { width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center" },
+  stepNum: { minWidth: 26, minHeight: 26, borderRadius: 13, alignItems: "center", justifyContent: "center" },
   stepNumText: { ...typography.label },
   stepText: { ...typography.body, fontSize: 15, lineHeight: 22, flex: 1 },
 });

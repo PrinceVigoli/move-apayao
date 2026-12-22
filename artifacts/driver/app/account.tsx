@@ -123,15 +123,15 @@ export default function AccountScreen() {
       >
         <SectionTitle title="Personal information" style={styles.firstSection} />
         <Card style={styles.card}>
-          <PremiumField icon="user" label="Full name" value={fullName} onChangeText={setFullName} placeholder="Full name" autoComplete="name" />
-          <PremiumField icon="phone" label="Phone number" value={phone} onChangeText={setPhone} placeholder="Phone number" keyboardType="phone-pad" />
+          <PremiumField icon="user" label="Full name" value={fullName} onChangeText={setFullName} autoComplete="name" />
+          <PremiumField icon="phone" label="Phone number" value={phone} onChangeText={setPhone} placeholder="09XX XXX XXXX" keyboardType="phone-pad" />
           <Button title="Save profile" onPress={saveProfile} loading={updateProfile.isPending} />
         </Card>
 
         <SectionTitle title="Change password" />
         <Card style={styles.card}>
-          <PremiumField icon="lock" label="Current password" value={currentPassword} onChangeText={setCurrentPassword} placeholder="Current password" secure />
-          <PremiumField icon="shield" label="New password" hint="At least 8 characters." value={newPassword} onChangeText={setNewPassword} placeholder="New password" secure />
+          <PremiumField icon="lock" label="Current password" value={currentPassword} onChangeText={setCurrentPassword} secure />
+          <PremiumField icon="shield" label="New password" hint="At least 8 characters." value={newPassword} onChangeText={setNewPassword} secure />
           <Button title="Change password" onPress={savePassword} loading={changePassword.isPending} />
         </Card>
 
@@ -155,7 +155,7 @@ export default function AccountScreen() {
           <Text style={[styles.body, { color: colors.mutedForeground }]}>
             Deactivation blocks sign-in immediately. Contact operations if the account needs to be restored.
           </Text>
-          <PremiumField icon="lock" label="Your password" value={deactivatePassword} onChangeText={setDeactivatePassword} placeholder="Confirm password" secure />
+          <PremiumField icon="lock" label="Your password" value={deactivatePassword} onChangeText={setDeactivatePassword} secure />
           <Button title="Deactivate account" variant="destructive" onPress={confirmDeactivate} loading={deactivate.isPending} />
         </Card>
       </ScrollView>

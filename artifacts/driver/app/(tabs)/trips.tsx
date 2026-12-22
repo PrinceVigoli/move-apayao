@@ -3,13 +3,13 @@ import { View, Text, StyleSheet, Pressable, RefreshControl } from "react-native"
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
-import { formatManilaDay, useListTrips } from "@workspace/api-client-react";
+import { useListTrips } from "@workspace/api-client-react";
 import { ExportTripsButton } from "@/components/ExportTripsSheet";
 import { PageTitle, TabScreen } from "@/components/ui/TabScreen";
 import { SkeletonList, StateView } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { radius, space, typography } from "@/constants/theme";
-import { manilaDateOfIso } from "@/lib/earnings-view";
+import { tripListDay } from "@/lib/earnings-view";
 import { statusLabel } from "@/lib/status-label";
 
 export default function DriverTripsScreen() {
@@ -34,7 +34,7 @@ export default function DriverTripsScreen() {
           {trips.map((trip) => {
             const done = trip.status === "completed";
             const destination = trip.dropoffAddress || "Trip destination";
-            const day = formatManilaDay(manilaDateOfIso(trip.createdAt));
+            const day = tripListDay(trip.createdAt);
             const fare = `₱${trip.fareAmount?.toFixed(0) ?? "--"}`;
             return (
               <Pressable

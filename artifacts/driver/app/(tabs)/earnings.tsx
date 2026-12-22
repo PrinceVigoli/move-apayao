@@ -268,7 +268,7 @@ const styles = StyleSheet.create({
   totalLabel: { ...typography.label, fontFamily: font.medium },
   totalValue: { ...typography.display, fontSize: 34, lineHeight: 40, marginTop: 2 },
   caveat: { ...typography.caption, fontFamily: font.regular, marginTop: space.sm },
-  sectionTitle: { ...typography.h3, fontSize: 18, marginTop: space.xxl, marginBottom: space.md },
+  sectionTitle: { ...typography.section, marginTop: space.xxl, marginBottom: space.md },
   dayRow: {
     flexDirection: "row",
     flexWrap: "wrap",

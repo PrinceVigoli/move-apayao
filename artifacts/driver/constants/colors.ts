@@ -14,6 +14,10 @@ const driverPalette = {
   mutedForeground: "#9EAEB0",
   accent: "#A6F04D",
   accentForeground: "#0A1723",
+  /**
+   * Red fill (SOS, Emergency, destructive confirms). White on it is about
+   * 4:1: put only large text on it (bold 19 px or more, as Button does).
+   */
   destructive: "#EF3935",
   destructiveForeground: "#FFFFFF",
   success: "#36D77D",

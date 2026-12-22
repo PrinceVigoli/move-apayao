@@ -31,16 +31,17 @@ import { APP_VARIANT } from "@/lib/app-variant";
 import type { Municipality } from "@workspace/api-client-react";
 import { MUNICIPALITY_OPTIONS, MunicipalityPicker } from "@/components/MunicipalityPicker";
 import { MUNICIPALITY_REQUIRED_MESSAGE, isMunicipalityChoice } from "@/lib/municipality";
+import { vehicleTypeLabel } from "@/lib/vehicle-label";
 
 const VEHICLES =
   APP_VARIANT === "trike"
     ? [
-        { value: "e-trike", label: "E-Trike", seats: 4 },
-        { value: "c-trike", label: "C-Trike (converted)", seats: 4 },
+        { value: "e-trike", label: vehicleTypeLabel("e-trike"), seats: 4 },
+        { value: "c-trike", label: `${vehicleTypeLabel("c-trike")} (converted)`, seats: 4 },
       ]
     : [
-        { value: "e-jeepney", label: "E-Jeepney", seats: 20 },
-        { value: "jeepney", label: "Jeepney", seats: 12 },
+        { value: "e-jeepney", label: vehicleTypeLabel("e-jeepney"), seats: 20 },
+        { value: "jeepney", label: vehicleTypeLabel("jeepney"), seats: 12 },
       ];
 export default function DriverSignupScreen() {
   const insets = useSafeAreaInsets();
@@ -165,7 +166,7 @@ export default function DriverSignupScreen() {
               { backgroundColor: colors.accent },
             ]}
           >
-            <Text style={[styles.dotText, { color: colors.accentForeground }]}>1</Text>
+            <Text maxFontSizeMultiplier={1.2} style={[styles.dotText, { color: colors.accentForeground }]}>1</Text>
           </View>
           <View
             style={[
@@ -178,6 +179,7 @@ export default function DriverSignupScreen() {
             ]}
           >
             <Text
+              maxFontSizeMultiplier={1.2}
               style={[
                 styles.dotText,
                 { color: step === 1 ? colors.accent : colors.accentForeground },
@@ -229,14 +231,14 @@ export default function DriverSignupScreen() {
                 label="Full name"
                 value={fullName}
                 onChangeText={setFullName}
-                placeholder="Full name"
+                placeholder="e.g. Juan Dela Cruz"
               />
               <PremiumField
                 icon="mail"
                 label="Email"
                 value={email}
                 onChangeText={setEmail}
-                placeholder="Email"
+                placeholder="name@example.com"
                 autoCapitalize="none"
                 keyboardType="email-address"
               />
@@ -245,7 +247,7 @@ export default function DriverSignupScreen() {
                 label="Phone (optional)"
                 value={phone}
                 onChangeText={setPhone}
-                placeholder="Phone (optional)"
+                placeholder="09XX XXX XXXX"
                 keyboardType="phone-pad"
               />
               <PremiumField
@@ -254,7 +256,6 @@ export default function DriverSignupScreen() {
                 hint="At least 8 characters."
                 value={password}
                 onChangeText={setPassword}
-                placeholder="Password"
                 secure
               />
             </View>
@@ -297,7 +298,7 @@ export default function DriverSignupScreen() {
                 label="Plate number"
                 value={plateNumber}
                 onChangeText={setPlateNumber}
-                placeholder="Plate number"
+                placeholder="e.g. ABC 1234"
                 autoCapitalize="characters"
               />
               <PremiumField
@@ -305,7 +306,6 @@ export default function DriverSignupScreen() {
                 label="License number"
                 value={licenseNumber}
                 onChangeText={setLicenseNumber}
-                placeholder="License number"
                 autoCapitalize="characters"
               />
               <PremiumField
@@ -313,7 +313,7 @@ export default function DriverSignupScreen() {
                 label="Vehicle color (optional)"
                 value={vehicleColor}
                 onChangeText={setVehicleColor}
-                placeholder="Vehicle color (optional)"
+                placeholder="e.g. White"
               />
             </View>
             <View style={{ marginTop: space.xl }}>

@@ -65,6 +65,12 @@ export const typography = {
   title: { fontFamily: font.bold, fontSize: 24, lineHeight: 30, letterSpacing: -0.3 },
   /** Section and sheet titles (20/26). */
   h2: { fontFamily: font.bold, fontSize: 20, lineHeight: 26 },
+  /**
+   * Content section headings inside a screen ("By day", "Daily runs",
+   * "Passenger manifest") (18/24 bold). Groups of settings rows use the
+   * quieter `overline` instead (SectionTitle's default).
+   */
+  section: { fontFamily: font.bold, fontSize: 18, lineHeight: 24 },
   /** Card titles, list-row labels that matter, glanceable values (17/23). */
   h3: { fontFamily: font.semibold, fontSize: 17, lineHeight: 23 },
   /** Default reading text (16/22). */

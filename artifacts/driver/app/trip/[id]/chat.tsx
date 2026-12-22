@@ -33,8 +33,9 @@ import {
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import palette from "@/constants/colors";
-import { minTarget } from "@/constants/theme";
+import { minTarget, withAlpha } from "@/constants/theme";
 import { Button } from "@/components/ui/Button";
+import { StateView } from "@/components/ui/StateView";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useTypingLock } from "@/hooks/useTypingLock";
 import { claimChatSurface } from "@/lib/chat-surface";
@@ -142,6 +143,8 @@ export default function DriverTripChatScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const colors = useColors();
+  const ownBubbleFill = withAlpha(colors.accent, 0.18);
+  const ownBubbleEdge = withAlpha(colors.accent, 0.45);
   const queryClient = useQueryClient();
   const offline = useIsOffline();
   const visible = useScreenVisible();
@@ -476,8 +479,15 @@ export default function DriverTripChatScreen() {
           onAccessibilityAction={onAction}
           style={[
             styles.bubble,
+            // Your own messages get a lime-tinted surface with a lime edge, so
+            // "mine vs theirs" reads from colour as well as from alignment.
             mine
-              ? { backgroundColor: colors.secondary, borderBottomRightRadius: 6 }
+              ? {
+                  backgroundColor: ownBubbleFill,
+                  borderColor: ownBubbleEdge,
+                  borderWidth: 1,
+                  borderBottomRightRadius: 6,
+                }
               : { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderBottomLeftRadius: 6 },
             isLocation && { borderColor: colors.primary, borderWidth: 1.5 },
           ]}
@@ -558,7 +568,7 @@ export default function DriverTripChatScreen() {
             {
               // Pending reads from the dashed edge and the clock line below,
               // not from fading the text.
-              backgroundColor: failed ? colors.card : colors.secondary,
+              backgroundColor: failed ? colors.card : ownBubbleFill,
               borderColor: failed ? colors.destructiveText : colors.borderStrong,
               borderWidth: 1,
               borderStyle: failed ? "solid" : "dashed",
@@ -606,38 +616,34 @@ export default function DriverTripChatScreen() {
       style={[styles.loadEarlier, { borderColor: colors.border }]}
     >
       {loadingEarlier ? (
-        <ActivityIndicator color={colors.primary} />
+        <ActivityIndicator color={colors.accent} />
       ) : (
         <Text style={[styles.loadEarlierText, { color: colors.primaryStrong }]}>Load earlier</Text>
       )}
     </Pressable>
   ) : null;
 
+  // The SOS button stays in the header in every state (no extra one here).
   const empty = !snapshot ? (
-    forbidden ? (
-      <View style={styles.empty}>
-        <Feather name="lock" size={28} color={colors.mutedForeground} />
-        <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>This chat isn't available.</Text>
-      </View>
-    ) : offline ? (
-      <View style={styles.empty}>
-        <Feather name="wifi-off" size={28} color={colors.mutedForeground} />
-        <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-          You're offline. The chat will load when you reconnect.
-        </Text>
-      </View>
-    ) : chatQuery.isError ? (
-      <View style={styles.empty}>
-        <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-          {offlineAwareErrorMessage(chatQuery.error, "Couldn't load the chat.")}
-        </Text>
-        <Button title="Try again" variant="outline" onPress={() => void chatQuery.refetch()} style={styles.stateButton} />
-      </View>
-    ) : (
-      <View style={styles.empty}>
-        <ActivityIndicator color={colors.primary} accessibilityLabel="Loading chat" />
-      </View>
-    )
+    <View style={styles.empty}>
+      {forbidden ? (
+        <StateView kind="empty" icon="lock" title="This chat isn't available." />
+      ) : offline ? (
+        <StateView
+          kind="offline"
+          title="You're offline."
+          body="The chat will load when you reconnect."
+        />
+      ) : chatQuery.isError ? (
+        <StateView
+          kind="error"
+          title={offlineAwareErrorMessage(chatQuery.error, "Couldn't load the chat.")}
+          action={{ title: "Try again", onPress: () => void chatQuery.refetch() }}
+        />
+      ) : (
+        <StateView kind="loading" title="Loading chat" />
+      )}
+    </View>
   ) : (
     <View style={styles.empty}>
       <Feather name="message-circle" size={28} color={colors.mutedForeground} />
@@ -820,7 +826,7 @@ export default function DriverTripChatScreen() {
             {counterVisible && (
               // Not a live region: it would speak on every keystroke (Task 67 review m3).
               <Text
-                style={[styles.counter, { color: composer.remaining < 0 ? colors.destructive : colors.mutedForeground }]}
+                style={[styles.counter, { color: composer.remaining < 0 ? colors.destructiveText : colors.mutedForeground }]}
               >
                 {composer.remaining < 0
                   ? `${-composer.remaining} characters over the limit`

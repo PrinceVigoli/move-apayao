@@ -104,7 +104,7 @@ function WorkSummary({ enabled }: { enabled: boolean }) {
 }
 
 const styles = StyleSheet.create({
-  sectionTitle: { ...typography.h3, fontSize: 18, marginBottom: space.md, marginTop: space.xs },
+  sectionTitle: { ...typography.section, marginBottom: space.md, marginTop: space.xs },
   period: { ...typography.caption },
   caveat: { ...typography.caption, fontFamily: font.regular },
   empty: { ...typography.bodySm },

@@ -129,6 +129,8 @@ export default function DriverTripScreen() {
   // From the server's offerExpiresAt: 20 s for a terminal offer, 30 s for a
   // nearest offer (the server picks the TTL per offer mode).
   const offerSeconds = useOfferSecondsLeft(trip);
+  // Display only: the countdown turns amber for the last 10 seconds.
+  const offerUrgent = offerSeconds <= 10;
 
   // Part 23 driver cancel (accepted or arrived) and the no-show flow.
   const cancelTrip = useCancelTrip();
@@ -613,11 +615,17 @@ export default function DriverTripScreen() {
           </Text>
           {isMatched ? (
             <View
-              style={[styles.timer, { borderColor: colors.accent }]}
+              style={[
+                styles.timer,
+                {
+                  borderColor: offerUrgent ? colors.warning : colors.accent,
+                  backgroundColor: offerUrgent ? withAlpha(colors.warning, 0.14) : "transparent",
+                },
+              ]}
               accessible
               accessibilityLabel={`${offerSeconds} seconds left to respond`}
             >
-              <Text style={[styles.timerText, { color: colors.accent }]}>
+              <Text style={[styles.timerText, { color: offerUrgent ? colors.warning : colors.accent }]}>
                 {offerSeconds}
               </Text>
               <Text style={[styles.timerUnit, { color: colors.mutedForeground }]}>sec</Text>
@@ -630,8 +638,8 @@ export default function DriverTripScreen() {
         {isCancelled && (
           // Only the server's neutral label: never the passenger's reason
           // code or details (Part 23).
-          <Card tone="secondary" style={styles.noticeCard}>
-            <Feather name="x-circle" size={20} color={colors.secondaryForeground} />
+          <Card style={styles.noticeCard}>
+            <Feather name="x-circle" size={20} color={colors.mutedForeground} />
             <Text style={[styles.noticeText, { color: colors.foreground }]}>
               {cancelledTripNotice(trip)}
             </Text>
@@ -891,13 +899,15 @@ export default function DriverTripScreen() {
             {(isAccepted || isArrived) && (
               <Button
                 title="Cancel trip"
-                variant="destructiveOutline"
+                // Neutral, not red: on this screen red is for Emergency only,
+                // and the extra gap below keeps the two apart.
+                variant="outline"
                 onPress={openCancel}
                 loading={cancelPending}
                 // Rule 16: only a trip fetched this session.
                 disabled={!canCancel}
                 accessibilityHint="Opens the list of reasons to cancel this trip"
-                style={{ marginTop: 9 }}
+                style={{ marginTop: 9, marginBottom: space.md }}
               />
             )}
             <Button

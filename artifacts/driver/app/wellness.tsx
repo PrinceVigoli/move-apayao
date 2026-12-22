@@ -31,6 +31,8 @@ import { Card } from "@/components/ui/Card";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import { font, minTarget, space, typography } from "@/constants/theme";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { StateView } from "@/components/ui/StateView";
+import { isOfflineFailure } from "@/lib/offline-errors";
 import { useAuth } from "@/contexts/AuthContext";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { isWrongAppError } from "@/lib/wrong-app";
@@ -569,12 +571,13 @@ function WellnessBody({ bottomInset }: { bottomInset: number }) {
     if (query.isError) {
       const view = wellnessErrorView(query.error, "load");
       return scroll(
-        <Card style={styles.card}>
-          <Text style={[styles.h2, { color: colors.foreground }]} accessibilityRole="header">
-            {view.title}
-          </Text>
-          <Text style={[styles.p, { color: colors.mutedForeground }]}>{view.message}</Text>
-          <Button title="Try again" variant="outline" onPress={() => void query.refetch()} loading={query.isFetching} />
+        <Card padding={0}>
+          <StateView
+            kind={isOfflineFailure(query.error) ? "offline" : "error"}
+            title={view.title}
+            body={view.message}
+            action={{ title: "Try again", onPress: () => void query.refetch(), loading: query.isFetching }}
+          />
         </Card>,
       );
     }

@@ -404,6 +404,12 @@ export default function FixedLoopOperatorPanel({
           loading={driver.toggling || driver.restoring}
           disabled={pending || (driver.isOnline && active)}
         />
+        {driver.isOnline && active && (
+          // Says why "Go offline" is disabled (same rule as Trike Home).
+          <Notice tone="info" icon="lock" announce={false}>
+            You can go offline after this run ends.
+          </Notice>
+        )}
       </Card>
       {driver.error && <Notice tone="error">{driver.error}</Notice>}
       {showDoneLine(shiftCheck?.today, Date.now()) && (
@@ -600,9 +606,15 @@ export default function FixedLoopOperatorPanel({
         {!departures.isLoading &&
           !departures.isError &&
           !departures.data?.runs.length && (
-            <Text style={[styles.muted, { color: colors.mutedForeground }]}>
-              No runs scheduled for this date.
-            </Text>
+            <Card padding={0}>
+              <StateView
+                kind="empty"
+                icon="calendar"
+                title="No runs scheduled for this date."
+                body="Pick another day above."
+                style={styles.cardState}
+              />
+            </Card>
           )}
       </View>
       {run && (
@@ -611,7 +623,7 @@ export default function FixedLoopOperatorPanel({
             <View style={styles.manifestHead}>
               {sectionTitle("Passenger manifest")}
               <Text style={[styles.muted, { color: colors.mutedForeground }]}>
-                {tickets.length} bookings
+                {tickets.length} {tickets.length === 1 ? "booking" : "bookings"}
               </Text>
             </View>
             <PassengerPickupMap key={run.id} run={run} />
@@ -795,7 +807,7 @@ const styles = StyleSheet.create({
   stopLabel: { ...typography.overline },
   stopName: { ...typography.h3 },
   nextStop: { ...typography.bodyStrong, flex: 1 },
-  sectionTitle: { ...typography.h2, flexShrink: 1 },
+  sectionTitle: { ...typography.section, flexShrink: 1 },
   noWrap: { flexWrap: "nowrap" },
   runChip: { padding: space.lg, borderRadius: radius.lg, width: 186, gap: space.sm },
   runChipTop: { flexDirection: "row", alignItems: "center", gap: space.sm },

@@ -1,11 +1,41 @@
 import React from "react";
-import { Platform, StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import { useColors } from "@/hooks/useColors";
 import { Feather } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { driverTabBarHeight } from "@/lib/tab-bar";
+import { font } from "@/constants/theme";
+
+/**
+ * Tab label. The bar has a fixed height (the SOS slot and the Home chip are
+ * placed from driverTabBarHeight), so the label follows the system font size
+ * only up to 1.3x instead of clipping at the largest sizes.
+ */
+function TabLabel({
+  color,
+  position,
+  children,
+}: {
+  color: string;
+  position: "beside-icon" | "below-icon";
+  children: string;
+}) {
+  return (
+    <Text
+      maxFontSizeMultiplier={1.3}
+      numberOfLines={1}
+      style={[
+        styles.tabLabel,
+        { color },
+        position === "beside-icon" && styles.tabLabelBeside,
+      ]}
+    >
+      {children}
+    </Text>
+  );
+}
 
 export default function DriverTabLayout() {
   const colors = useColors();
@@ -23,7 +53,7 @@ export default function DriverTabLayout() {
         tabBarInactiveTintColor: colors.mutedForeground,
         headerShown: false,
         tabBarHideOnKeyboard: true,
-        tabBarLabelStyle: { fontFamily: "Inter_600SemiBold", fontSize: 12 },
+        tabBarLabel: (props) => <TabLabel {...props} />,
         tabBarStyle: {
           position: "absolute",
           // One colour: the same as tabBarBackground below, which paints over it.
@@ -95,3 +125,8 @@ export default function DriverTabLayout() {
     </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  tabLabel: { fontFamily: font.semibold, fontSize: 12, textAlign: "center" },
+  tabLabelBeside: { fontSize: 13, marginStart: 5 },
+});

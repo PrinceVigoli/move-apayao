@@ -48,6 +48,24 @@ export function manilaDateOfIso(iso: string): string {
   return manilaToday(Date.parse(iso));
 }
 
+/**
+ * The day a trip happened, for the Trips list: "Tue, Dec 22", plus the year
+ * when it isn't this year ("Sun, Jun 1, 2025"). A timestamp that doesn't
+ * parse shows "—" instead of throwing (manilaDateOfIso would).
+ */
+export function tripListDay(iso: string, nowMs: number = Date.now()): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "—";
+  const sameYear = manilaToday(ms).slice(0, 4) === manilaToday(nowMs).slice(0, 4);
+  return new Intl.DateTimeFormat("en-PH", {
+    timeZone: "Asia/Manila",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" as const }),
+  }).format(new Date(ms));
+}
+
 function dayMs(date: string): number {
   return Date.parse(`${date}T00:00:00Z`);
 }

@@ -2,6 +2,7 @@ import React, { useEffect } from "react";
 import { AccessibilityInfo, Platform, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
+import { typography } from "@/constants/theme";
 import { APP_VARIANT } from "@/lib/app-variant";
 import type { DriverGate } from "@/lib/driver-gates";
 import { LOCATION_DEFERRED_UNKNOWN, locationDeferredWorkCopy } from "@/lib/location-gate";
@@ -67,5 +68,5 @@ export function DeferredGateBanner({
 const styles = StyleSheet.create({
   overlay: { position: "absolute", left: 0, right: 0, zIndex: 999, elevation: 999 },
   bar: { paddingVertical: 6, paddingHorizontal: 16, borderBottomWidth: 1, alignItems: "center" },
-  text: { fontFamily: "Inter_500Medium", fontSize: 12, textAlign: "center" },
+  text: { ...typography.caption, textAlign: "center" },
 });
