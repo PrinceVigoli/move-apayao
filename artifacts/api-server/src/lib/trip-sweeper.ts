@@ -6,6 +6,7 @@ import { runExclusive } from "./sweeper-lock";
 import { OFFER_TTL_MS, dispatchTrip, rematchTrip } from "./dispatch";
 import { cancelNotice, systemCancelReason } from "./cancel-reasons";
 import { sendPushToUser } from "./push";
+import { expireEtrikeWaits } from "./etrike-waits-db";
 
 /**
  * Background sweep that rescues trips stuck in `requested` or in an
@@ -23,6 +24,8 @@ import { sendPushToUser } from "./push";
  *      offer expired unanswered, else `no_driver_found` (nobody offered, or
  *      every offer declined). The passenger gets
  *      a clear terminal answer instead of an indefinite wait, and can re-book.
+ *   3. Expire e-trike waits past their 20 minutes (`expireEtrikeWaits`), in
+ *      its own try/catch so a failure there never skips the trip steps.
  *
  * Every transition publishes a trip update on Redis pub/sub, which the
  * passenger's SSE tracking stream and query refreshes pick up.
@@ -106,6 +109,13 @@ async function sweepPass(): Promise<void> {
     await expireUnmatchedTrips();
   } catch (err) {
     logger.error({ err }, "Trip sweeper pass failed");
+  }
+
+  // --- 3. Expire e-trike waits past their expiry ---------------------------
+  try {
+    await expireEtrikeWaits();
+  } catch (err) {
+    logger.error({ err }, "E-trike wait expiry failed");
   }
 }
 
