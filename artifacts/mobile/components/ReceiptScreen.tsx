@@ -1,7 +1,6 @@
 import React, { useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import {
   getGetFixedLoopReservationReceiptQueryKey,
@@ -12,7 +11,14 @@ import {
   useGetTripReceipt,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
+import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { InlineNotice } from "@/components/ui/InlineNotice";
+import { Screen } from "@/components/ui/Screen";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
+import { ErrorState, LoadingState } from "@/components/ui/StateView";
+import { radius, spacing } from "@/constants/theme";
 import { isDeviceOffline, isOfflineFailure } from "@/lib/offline-errors";
 import { ReceiptShareError, downloadAndShareReceiptPdf } from "@/lib/receipt-download";
 import {
@@ -41,7 +47,7 @@ type Status = { tone: "ok" | "error"; text: string } | null;
  */
 export function ReceiptScreen({ kind, id }: Props) {
   const colors = useColors();
-  const insets = useSafeAreaInsets();
+
   const router = useRouter();
   const valid = Number.isInteger(id) && id > 0;
 
@@ -131,134 +137,120 @@ export function ReceiptScreen({ kind, id }: Props) {
     : "";
 
   return (
-    <View style={[styles.page, { backgroundColor: colors.background }]}>
-      <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          onPress={() => router.back()}
-          hitSlop={8}
-        >
-          <Feather name="arrow-left" size={24} color={colors.foreground} />
-        </Pressable>
-        <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
-          Receipt
-        </Text>
-      </View>
-      <ScrollView
-        contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 32, gap: 16 }}
-      >
-        {query.isLoading && valid ? (
-          <ActivityIndicator color={colors.primary} />
-        ) : !valid || !view ? (
-          <View style={{ gap: 14 }}>
-            <Text style={{ color: colors.mutedForeground, lineHeight: 22 }}>
-              {valid ? loadFailure : "We couldn't find this receipt."}
-            </Text>
-            {valid && (
-              <Button title="Retry" variant="outline" onPress={() => query.refetch()} />
-            )}
-          </View>
-        ) : (
-          <>
-            <View
-              style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
-            >
-              <Text style={[styles.number, { color: colors.primaryStrong }]} selectable>
-                {view.number}
-              </Text>
-              <Text style={[styles.heading, { color: colors.mutedForeground }]}>
-                {view.heading}
-              </Text>
+    <Screen gap={spacing.md}>
+      <ScreenHeader title="Receipt" onBack={() => router.back()} />
+      {query.isLoading && valid ? (
+        <LoadingState label="Loading receipt…" />
+      ) : !valid || !view ? (
+        <ErrorState
+          icon="file-text"
+          title={valid ? "Could not load this receipt" : "Receipt not found"}
+          message={valid ? loadFailure : "We couldn't find this receipt."}
+          onRetry={valid ? () => query.refetch() : undefined}
+          retrying={query.isRefetching}
+        />
+      ) : (
+        <>
+          <Card style={styles.card}>
+            <View style={styles.head}>
+              <View style={[styles.headIcon, { backgroundColor: colors.secondary }]}>
+                <Feather name="file-text" size={20} color={colors.primaryStrong} />
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <AppText variant="headline" tone="primary" selectable>
+                  {view.number}
+                </AppText>
+                <AppText variant="caption" tone="muted">
+                  {view.heading}
+                </AppText>
+              </View>
+            </View>
+            <View style={[styles.divider, { borderColor: colors.border }]}>
               {view.rows.map((row) => (
                 <View key={row.label} style={styles.row}>
-                  <Text style={[styles.rowLabel, { color: colors.mutedForeground }]}>
+                  <AppText variant="bodySm" tone="muted" style={styles.rowLabel}>
                     {row.label}
-                  </Text>
-                  <Text style={[styles.rowValue, { color: colors.foreground }]}>{row.value}</Text>
+                  </AppText>
+                  <AppText variant="bodySm" style={styles.rowValue}>{row.value}</AppText>
                 </View>
               ))}
-              {view.fareLines.length > 0 && (
-                <View style={[styles.divider, { borderColor: colors.border }]}>
-                  {view.fareLines.map((line) => (
-                    <View key={line.label} style={styles.row}>
-                      <Text style={[styles.rowLabel, { color: colors.mutedForeground }]}>
-                        {line.label}
-                      </Text>
-                      <Text style={[styles.rowValue, { color: colors.foreground }]}>
-                        {line.amount}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
-              )}
-              {view.total && (
-                <View style={[styles.divider, { borderColor: colors.border }]}>
-                  <View style={styles.row}>
-                    <Text style={[styles.totalLabel, { color: colors.foreground }]}>
-                      {view.total.label}
-                    </Text>
-                    <Text style={[styles.totalValue, { color: colors.foreground }]}>
-                      {view.total.value}
-                    </Text>
-                  </View>
-                </View>
-              )}
-              {view.note && (
-                <View style={[styles.divider, { borderColor: colors.border }]}>
-                  <Text style={[styles.rowValue, { color: colors.foreground, textAlign: "left" }]}>
-                    {view.note}
-                  </Text>
-                </View>
-              )}
-              <Text style={[styles.footer, { color: colors.mutedForeground }]}>{view.footer}</Text>
             </View>
-
-            {status && (
-              <Text
-                accessibilityLiveRegion="polite"
-                style={{
-                  color: status.tone === "ok" ? colors.success : colors.destructive,
-                  fontFamily: "Inter_600SemiBold",
-                  lineHeight: 21,
-                }}
-              >
-                {status.text}
-              </Text>
+            {view.fareLines.length > 0 && (
+              <View style={[styles.divider, { borderColor: colors.border }]}>
+                {view.fareLines.map((line) => (
+                  <View key={line.label} style={styles.row}>
+                    <AppText variant="bodySm" tone="muted" style={styles.rowLabel}>
+                      {line.label}
+                    </AppText>
+                    <AppText variant="bodySm" style={styles.rowValue}>
+                      {line.amount}
+                    </AppText>
+                  </View>
+                ))}
+              </View>
             )}
-            <Button
-              title="Share PDF"
-              loading={sharing}
-              disabled={emailPending}
-              onPress={() => void sharePdf()}
-              icon={<Feather name="share-2" size={18} color={colors.primaryForeground} />}
-            />
-            <Button
-              title="Email to me"
-              variant="outline"
-              loading={emailPending}
-              disabled={sharing}
-              onPress={emailToMe}
-            />
-          </>
-        )}
-      </ScrollView>
-    </View>
+            {view.total && (
+              <View style={[styles.divider, { borderColor: colors.border }]}>
+                <View style={[styles.row, styles.totalRow]}>
+                  <AppText variant="subtitle" style={{ flex: 1 }}>
+                    {view.total.label}
+                  </AppText>
+                  <AppText variant="headline">
+                    {view.total.value}
+                  </AppText>
+                </View>
+              </View>
+            )}
+            {view.note && (
+              <View style={[styles.divider, { borderColor: colors.border }]}>
+                <AppText variant="bodySm">
+                  {view.note}
+                </AppText>
+              </View>
+            )}
+            <AppText variant="caption" tone="muted" style={styles.footer}>{view.footer}</AppText>
+          </Card>
+
+          {status && (
+            <InlineNotice tone={status.tone === "ok" ? "success" : "error"}>
+              {status.text}
+            </InlineNotice>
+          )}
+          <Button
+            title="Share PDF"
+            loading={sharing}
+            disabled={emailPending}
+            onPress={() => void sharePdf()}
+            icon={<Feather name="share-2" size={18} color={emailPending ? colors.mutedForeground : colors.primaryForeground} />}
+          />
+          <Button
+            title="Email to me"
+            variant="outline"
+            loading={emailPending}
+            disabled={sharing}
+            onPress={emailToMe}
+            icon={<Feather name="mail" size={18} color={sharing ? colors.mutedForeground : colors.foreground} />}
+          />
+        </>
+      )}
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1 },
-  header: { flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 18, paddingBottom: 12 },
-  title: { fontFamily: "Inter_700Bold", fontSize: 23 },
-  card: { borderRadius: 18, borderWidth: 1, padding: 22, gap: 10 },
-  number: { fontFamily: "Inter_700Bold", fontSize: 22 },
-  heading: { fontFamily: "Inter_600SemiBold", fontSize: 13, marginBottom: 6 },
-  row: { flexDirection: "row", justifyContent: "space-between", gap: 16 },
-  rowLabel: { fontFamily: "Inter_400Regular", fontSize: 14, width: 108 },
-  rowValue: { fontFamily: "Inter_500Medium", fontSize: 14, flex: 1, textAlign: "right" },
-  divider: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10, marginTop: 4, gap: 10 },
-  totalLabel: { fontFamily: "Inter_700Bold", fontSize: 16, flex: 1 },
-  totalValue: { fontFamily: "Inter_700Bold", fontSize: 18 },
-  footer: { fontFamily: "Inter_400Regular", fontSize: 12, lineHeight: 18, marginTop: 8 },
+  card: { padding: spacing.lg, gap: spacing.sm },
+  head: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  headIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  row: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", columnGap: spacing.md, rowGap: 2 },
+  rowLabel: { flexShrink: 1, minWidth: 96 },
+  rowValue: { fontFamily: "Inter_500Medium", flexGrow: 1, flexShrink: 1, textAlign: "right" },
+  totalRow: { alignItems: "center" },
+  divider: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing.sm, gap: spacing.xs },
+  footer: { marginTop: spacing.xxs },
 });

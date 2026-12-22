@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Alert, Image, Text, View } from "react-native";
+import { Alert, Image, View } from "react-native";
+import { Feather } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import * as ImageManipulator from "expo-image-manipulator";
 import { useQueryClient } from "@tanstack/react-query";
@@ -7,7 +8,9 @@ import {
   getGetProfileQueryKey,
   useUpdateProfile,
 } from "@workspace/api-client-react";
+import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
+import { spacing } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
 
 export function ProfilePhotoEditor({
@@ -87,7 +90,7 @@ export function ProfilePhotoEditor({
     }
   };
   return (
-    <View style={{ alignItems: "center", gap: 12, paddingVertical: 12 }}>
+    <View style={{ alignItems: "center", gap: spacing.sm, paddingVertical: spacing.xs }}>
       {avatarUrl ? (
         <Image
           accessibilityLabel="Your profile photo"
@@ -105,31 +108,27 @@ export function ProfilePhotoEditor({
             alignItems: "center",
           }}
         >
-          <Text style={{ color: colors.primaryForeground, fontSize: 32 }}>
+          <AppText variant="numeral" tone="onPrimary">
             {name[0]?.toUpperCase() || "P"}
-          </Text>
+          </AppText>
         </View>
       )}
-      <Text
-        style={{
-          color: colors.mutedForeground,
-          textAlign: "center",
-          lineHeight: 20,
-        }}
-      >
+      <AppText variant="bodySm" tone="muted" center>
         Your assigned driver can see your photo when you share your pickup
         location.
-      </Text>
+      </AppText>
       <Button
         title={avatarUrl ? "Change photo" : "Upload profile photo"}
         variant="outline"
+        icon={<Feather name="camera" size={18} color={colors.foreground} />}
         onPress={choose}
         loading={busy}
+        style={{ alignSelf: "stretch" }}
       />
       {!!avatarUrl && (
         <Button
           title="Remove photo"
-          variant="outline"
+          variant="ghost"
           size="sm"
           onPress={remove}
           disabled={busy}

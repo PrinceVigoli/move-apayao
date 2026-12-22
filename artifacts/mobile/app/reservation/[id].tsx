@@ -2,14 +2,13 @@ import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
 import { getGetFixedLoopReservationQueryKey } from "@workspace/api-client-react";
 import React, { useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
   ScrollView,
-  Text,
+  StyleSheet,
   TextInput,
   View,
 } from "react-native";
@@ -28,6 +27,15 @@ import {
 import { useColors } from "@/hooks/useColors";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { Button } from "@/components/ui/Button";
+import { AppText } from "@/components/ui/AppText";
+import { BottomSheet } from "@/components/ui/BottomSheet";
+import { Card } from "@/components/ui/Card";
+import { InlineNotice } from "@/components/ui/InlineNotice";
+import { Screen } from "@/components/ui/Screen";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
+import { ErrorState, LoadingState } from "@/components/ui/StateView";
+import { StatusPill } from "@/components/ui/StatusPill";
+import { radius, spacing, type as typeScale } from "@/constants/theme";
 import { PassengerLocationSharing } from "@/components/PassengerLocationSharing";
 import { useSessionData } from "@/hooks/useSessionData";
 import {
@@ -108,120 +116,91 @@ export default function ReservationScreen() {
   };
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <View
-        style={{
-          paddingTop: insets.top + 12,
-          padding: 18,
-          flexDirection: "row",
-          gap: 14,
-          alignItems: "center",
-        }}
-      >
-        <Pressable accessibilityLabel="Back" onPress={() => router.back()}>
-          <Feather name="arrow-left" size={24} color={colors.foreground} />
-        </Pressable>
-        <Text
-          style={{
-            color: colors.foreground,
-            fontFamily: "Inter_700Bold",
-            fontSize: 23,
-          }}
-        >
-          Your reservation
-        </Text>
-      </View>
-      <ScrollView
-        contentContainerStyle={{
-          padding: 20,
-          paddingBottom: insets.bottom + 32,
-          gap: 16,
-        }}
-      >
+      <Screen gap={spacing.md} refreshing={query.isRefetching} onRefresh={valid ? () => query.refetch() : undefined}>
+        <ScreenHeader title="Your reservation" onBack={() => router.back()} />
         {query.isLoading ? (
-          <ActivityIndicator color={colors.primary} />
+          <LoadingState label="Loading your reservation…" />
         ) : !valid || query.isError || !ticket ? (
-          <View style={{ gap: 14 }}>
-            <Text style={{ color: colors.mutedForeground }}>
-              This reservation could not be loaded.
-            </Text>
-            <Button
-              title="Retry"
-              variant="outline"
-              onPress={() => query.refetch()}
-            />
-          </View>
+          <ErrorState
+            title="This reservation could not be loaded."
+            message="Check your connection and try again."
+            onRetry={() => query.refetch()}
+            retrying={query.isRefetching}
+          />
         ) : (
           <>
-            <View
-              style={{
-                backgroundColor: colors.card,
-                borderRadius: 18,
-                padding: 22,
-                gap: 14,
-                borderWidth: 1,
-                borderColor: colors.border,
-              }}
-            >
-              <Text
-                selectable
-                style={{
-                  color: colors.primaryStrong,
-                  fontFamily: "Inter_700Bold",
-                  fontSize: 25,
-                }}
-              >
-                {ticket.reference}
-              </Text>
-              <Text
-                style={{
-                  color: colors.foreground,
-                  fontFamily: "Inter_600SemiBold",
-                  textTransform: "capitalize",
-                }}
-              >
-                {ticket.status.replace("_", " ")}
-              </Text>
-              <Text
-                style={{
-                  color: colors.foreground,
-                  fontFamily: "Inter_700Bold",
-                  fontSize: 20,
-                }}
-              >
-                {formatManilaDay(ticket.run.serviceDate)} ·{" "}
-                {formatManilaTime(ticket.run.departureAt)}
-              </Text>
-              <Text style={{ color: colors.mutedForeground }}>
-                {fixedLoopDirection(ticket.run.direction)}
-              </Text>
-              <Text style={{ color: colors.foreground, lineHeight: 23 }}>
-                Pickup: {ticket.pickupName}
-                {"\n"}Drop-off: {ticket.dropoffName}
-              </Text>
-              <Text style={{ color: colors.foreground }}>
-                Seats: {ticket.seats.length ? ticket.seats.join(", ") : "None"}
-              </Text>
-              <Text style={{ color: colors.foreground }}>
-                Standing places:{" "}
-                {ticket.standing.length
-                  ? ticket.standing.map((n) => `S${n}`).join(", ")
-                  : "None"}
-              </Text>
-              <Text style={{ color: colors.mutedForeground }}>
-                {ticket.run.unitLabel}
-              </Text>
-            </View>
+            <Card style={styles.ticket}>
+              <View style={styles.ticketTop}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <AppText variant="overline" tone="muted">
+                    Reference
+                  </AppText>
+                  <AppText selectable variant="title" tone="primary">
+                    {ticket.reference}
+                  </AppText>
+                </View>
+                <StatusPill status={ticket.status} />
+              </View>
+              <View style={{ gap: 2 }}>
+                <AppText variant="headline">
+                  {formatManilaDay(ticket.run.serviceDate)} ·{" "}
+                  {formatManilaTime(ticket.run.departureAt)}
+                </AppText>
+                <AppText variant="bodySm" tone="muted">
+                  {fixedLoopDirection(ticket.run.direction)}
+                </AppText>
+              </View>
+              <View style={[styles.divider, { backgroundColor: colors.border }]} />
+              <DetailRow label="Pickup" value={ticket.pickupName} />
+              <DetailRow label="Drop-off" value={ticket.dropoffName} />
+              <DetailRow
+                label="Seats"
+                value={ticket.seats.length ? ticket.seats.join(", ") : "None"}
+              />
+              <DetailRow
+                label="Standing places"
+                value={
+                  ticket.standing.length
+                    ? ticket.standing.map((n) => `S${n}`).join(", ")
+                    : "None"
+                }
+              />
+              <DetailRow label="Vehicle" value={ticket.run.unitLabel} />
+            </Card>
             {["confirmed", "boarded"].includes(ticket.status) && (
-              <Text style={{ color: colors.mutedForeground, lineHeight: 22 }}>
-                Show this reference to the driver for check-in. The time shown
-                is departure from {ticket.run.stops[0]?.name}; follow the
-                vehicle location for pickup at your selected stop.
-              </Text>
+              <InlineNotice tone="info" icon="check-square" live="none">
+                {`Show this reference to the driver for check-in. The time shown is departure from ${ticket.run.stops[0]?.name}; follow the vehicle location for pickup at your selected stop.`}
+              </InlineNotice>
             )}
+            <Button
+              title="Track the e-jeep"
+              size="lg"
+              icon={<Feather name="navigation" size={18} color={colors.primaryForeground} />}
+              onPress={() => router.push("/(tabs)" as never)}
+            />
+            {ticket.status === "confirmed" &&
+              ["scheduled", "boarding", "on_route"].includes(
+                ticket.run.status,
+              ) && <PassengerLocationSharing reservationId={id} />}
+            {ticket.status === "completed" && (
+              <Button
+                title="Receipt"
+                variant="outline"
+                icon={<Feather name="file-text" size={18} color={colors.foreground} />}
+                onPress={() =>
+                  router.push(`/reservation/${id}/receipt` as never)
+                }
+              />
+            )}
+            <Button
+              title="My reservations"
+              variant="outline"
+              onPress={() => router.push("/reservations" as never)}
+            />
             {ticket.status === "confirmed" && ticket.run.bookingOpen && (
               <Button
                 title="Cancel reservation"
-                variant="outline"
+                variant="destructiveOutline"
                 loading={cancel.isPending}
                 disabled={
                   !(
@@ -232,31 +211,9 @@ export default function ReservationScreen() {
                 onPress={openCancel}
               />
             )}
-            {ticket.status === "confirmed" &&
-              ["scheduled", "boarding", "on_route"].includes(
-                ticket.run.status,
-              ) && <PassengerLocationSharing reservationId={id} />}
-            {ticket.status === "completed" && (
-              <Button
-                title="Receipt"
-                variant="outline"
-                onPress={() =>
-                  router.push(`/reservation/${id}/receipt` as never)
-                }
-              />
-            )}
-            <Button
-              title="Track the e-jeep"
-              onPress={() => router.push("/(tabs)" as never)}
-            />
-            <Button
-              title="My reservations"
-              variant="outline"
-              onPress={() => router.push("/reservations" as never)}
-            />
           </>
         )}
-      </ScrollView>
+      </Screen>
       <Modal
         visible={cancelOpen}
         transparent
@@ -267,136 +224,134 @@ export default function ReservationScreen() {
           style={{ flex: 1 }}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
-          <View
-            style={{
-              flex: 1,
-              backgroundColor: "rgba(0,0,0,0.45)",
-              justifyContent: "flex-end",
-            }}
-          >
-            {/* Backdrop behind the sheet, hidden from screen readers; "Keep
-                reservation" closes it (review M3). */}
-            <Pressable
-              style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
-              onPress={closeCancel}
-              importantForAccessibility="no"
-              accessibilityElementsHidden
-            />
-            <View
-              accessibilityViewIsModal
-              style={{
-                backgroundColor: colors.card,
-                borderTopLeftRadius: 24,
-                borderTopRightRadius: 24,
-                paddingHorizontal: 22,
-                paddingTop: 24,
-                maxHeight: "90%",
-              }}
+          {/* Backdrop behind the sheet is hidden from screen readers; "Keep
+              reservation" closes it (review M3). */}
+          <BottomSheet onBackdropPress={closeCancel} padBottomInset={false}>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingBottom: insets.bottom + spacing.sm, gap: spacing.xs }}
             >
-              <ScrollView
-                keyboardShouldPersistTaps="handled"
-                contentContainerStyle={{ paddingBottom: insets.bottom + 12, gap: 6 }}
-              >
-                <Text
-                  accessibilityRole="header"
-                  style={{
-                    color: colors.foreground,
-                    fontFamily: "Inter_700Bold",
-                    fontSize: 22,
-                  }}
-                >
-                  Cancel reservation?
-                </Text>
-                <Text style={{ color: colors.mutedForeground, lineHeight: 21, marginBottom: 10 }}>
-                  Your selected places will be released for other passengers.
-                  A reason is optional.
-                </Text>
-                <View accessibilityRole="radiogroup">
-                  {RESERVATION_CANCEL_REASONS.map(({ code, label }) => {
-                    const selected = reason === code;
-                    return (
-                      <Pressable
-                        key={code}
-                        onPress={() => setReason(selected ? null : code)}
-                        disabled={cancel.isPending}
-                        accessibilityRole="radio"
-                        accessibilityLabel={label}
-                        accessibilityHint={selected ? "Tap again to clear" : undefined}
-                        accessibilityState={{ selected, disabled: cancel.isPending }}
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 12,
-                          minHeight: 52,
-                          paddingVertical: 12,
-                          paddingHorizontal: 8,
-                          borderTopWidth: 1,
-                          borderColor: colors.border,
-                          borderRadius: 8,
-                          backgroundColor: selected ? colors.secondary : "transparent",
-                        }}
-                      >
-                        <Text
-                          style={{
-                            flex: 1,
-                            color: colors.foreground,
-                            fontFamily: "Inter_500Medium",
-                            fontSize: 15,
-                          }}
-                        >
-                          {label}
-                        </Text>
-                        <Feather
-                          name={selected ? "check-circle" : "circle"}
-                          size={20}
-                          color={selected ? colors.primary : colors.mutedForeground}
-                        />
-                      </Pressable>
-                    );
-                  })}
-                </View>
-                {reason === "other" && (
-                  <TextInput
-                    value={details}
-                    onChangeText={setDetails}
-                    placeholder="Anything to add? (optional)"
-                    placeholderTextColor={colors.mutedForeground}
-                    multiline
-                    maxLength={CANCEL_DETAILS_MAX}
-                    editable={!cancel.isPending}
-                    accessibilityLabel="Details, optional"
-                    style={{
-                      minHeight: 80,
-                      borderWidth: 1,
-                      borderRadius: 12,
-                      padding: 12,
-                      marginTop: 8,
-                      fontSize: 15,
-                      textAlignVertical: "top",
+              <AppText variant="headline" accessibilityRole="header">
+                Cancel reservation?
+              </AppText>
+              <AppText variant="bodySm" tone="muted" style={{ marginBottom: spacing.xs }}>
+                Your selected places will be released for other passengers.
+                A reason is optional.
+              </AppText>
+              <View accessibilityRole="radiogroup" style={{ gap: spacing.xs }}>
+                {RESERVATION_CANCEL_REASONS.map(({ code, label }) => {
+                  const selected = reason === code;
+                  return (
+                    <Pressable
+                      key={code}
+                      onPress={() => setReason(selected ? null : code)}
+                      disabled={cancel.isPending}
+                      accessibilityRole="radio"
+                      accessibilityLabel={label}
+                      accessibilityHint={selected ? "Tap again to clear" : undefined}
+                      accessibilityState={{ selected, disabled: cancel.isPending }}
+                      style={({ pressed }) => [
+                        styles.reason,
+                        {
+                          borderColor: selected ? colors.primary : colors.borderStrong,
+                          borderWidth: selected ? 2 : 1,
+                          backgroundColor: selected
+                            ? colors.secondary
+                            : pressed
+                              ? colors.muted
+                              : colors.card,
+                        },
+                      ]}
+                    >
+                      <AppText variant="body" style={{ flex: 1 }}>
+                        {label}
+                      </AppText>
+                      <Feather
+                        name={selected ? "check-circle" : "circle"}
+                        size={20}
+                        color={selected ? colors.primary : colors.mutedForeground}
+                      />
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {reason === "other" && (
+                <TextInput
+                  value={details}
+                  onChangeText={setDetails}
+                  placeholder="Anything to add? (optional)"
+                  placeholderTextColor={colors.mutedForeground}
+                  multiline
+                  maxLength={CANCEL_DETAILS_MAX}
+                  editable={!cancel.isPending}
+                  accessibilityLabel="Details, optional"
+                  style={[
+                    styles.details,
+                    typeScale.body,
+                    {
                       color: colors.foreground,
-                      borderColor: colors.border,
+                      borderColor: colors.borderStrong,
                       backgroundColor: colors.background,
-                    }}
-                  />
-                )}
-                <Button
-                  title="Cancel reservation"
-                  variant="destructive"
-                  loading={cancel.isPending}
-                  onPress={submitCancel}
-                  style={{ marginTop: 14 }}
+                    },
+                  ]}
                 />
-                <Button
-                  title="Keep reservation"
-                  variant="ghost"
-                  disabled={cancel.isPending}
-                  onPress={closeCancel}
-                />
-              </ScrollView>
-            </View>
-          </View>
+              )}
+              <Button
+                title="Cancel reservation"
+                variant="destructive"
+                loading={cancel.isPending}
+                onPress={submitCancel}
+                style={{ marginTop: spacing.sm }}
+              />
+              <Button
+                title="Keep reservation"
+                variant="ghost"
+                disabled={cancel.isPending}
+                onPress={closeCancel}
+              />
+            </ScrollView>
+          </BottomSheet>
         </KeyboardAvoidingView>
       </Modal>
     </View>
   );
 }
+
+function DetailRow({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.detailRow}>
+      <AppText variant="bodySm" tone="muted" style={styles.detailLabel}>
+        {label}
+      </AppText>
+      <AppText variant="bodyStrong" style={styles.detailValue}>
+        {value}
+      </AppText>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  ticket: { gap: spacing.sm, padding: spacing.lg },
+  ticketTop: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm },
+  divider: { height: StyleSheet.hairlineWidth, marginVertical: spacing.xxs },
+  detailRow: { flexDirection: "row", flexWrap: "wrap", columnGap: spacing.sm, rowGap: 2 },
+  detailLabel: { minWidth: 96, flexShrink: 0, paddingTop: 2 },
+  detailValue: { flex: 1, minWidth: 140 },
+  reason: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    minHeight: 52,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+  },
+  details: {
+    minHeight: 88,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing.sm,
+    marginTop: spacing.xs,
+    textAlignVertical: "top",
+  },
+});
