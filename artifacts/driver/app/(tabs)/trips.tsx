@@ -1,148 +1,124 @@
 import React from "react";
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  Pressable,
-  RefreshControl,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { View, Text, StyleSheet, Pressable, RefreshControl } from "react-native";
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
-import { useListTrips } from "@workspace/api-client-react";
+import { formatManilaDay, useListTrips } from "@workspace/api-client-react";
 import { ExportTripsButton } from "@/components/ExportTripsSheet";
+import { PageTitle, TabScreen } from "@/components/ui/TabScreen";
+import { SkeletonList, StateView } from "@/components/ui/StateView";
+import { StatusPill } from "@/components/ui/StatusPill";
+import { radius, space, typography } from "@/constants/theme";
+import { manilaDateOfIso } from "@/lib/earnings-view";
+import { statusLabel } from "@/lib/status-label";
 
 export default function DriverTripsScreen() {
   const colors = useColors();
-  const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { data, isRefetching, refetch } = useListTrips({ limit: 50 });
+  const { data, isLoading, isError, isRefetching, refetch } = useListTrips({ limit: 50 });
+  const trips = data?.trips ?? [];
   return (
-    <View style={[styles.page, { backgroundColor: colors.background }]}>
-      <ScrollView
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefetching}
-            onRefresh={refetch}
-            tintColor={colors.accent}
-          />
-        }
-        contentContainerStyle={{
-          paddingTop: insets.top + 22,
-          paddingHorizontal: 18,
-          paddingBottom: insets.bottom + 105,
-        }}
-      >
-        <Text style={[styles.eyebrow, { color: colors.primaryStrong }]}>
-          DRIVER ACTIVITY
-        </Text>
-        <Text style={[styles.title, { color: colors.foreground }]}>
-          Your trips
-        </Text>
-        <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-          Requests, active rides, and completed journeys.
-        </Text>
-        <ExportTripsButton style={{ marginTop: 14, alignSelf: "flex-start" }} />
+    <TabScreen
+      refreshControl={
+        <RefreshControl refreshing={isRefetching} onRefresh={refetch} tintColor={colors.accent} />
+      }
+    >
+      <PageTitle
+        eyebrow="Driver activity"
+        title="Your trips"
+        subtitle="Requests, active rides, and completed journeys."
+        right={<ExportTripsButton />}
+      />
+      {trips.length > 0 ? (
         <View style={styles.list}>
-          {(data?.trips ?? []).map((trip) => (
-            <Pressable
-              key={trip.id}
-              onPress={() => router.push(`/trip/${trip.id}`)}
-              style={[
-                styles.row,
-                { backgroundColor: colors.card, borderColor: colors.border },
-              ]}
-            >
-              <View
-                style={[
-                  styles.icon,
+          {trips.map((trip) => {
+            const done = trip.status === "completed";
+            const destination = trip.dropoffAddress || "Trip destination";
+            const day = formatManilaDay(manilaDateOfIso(trip.createdAt));
+            const fare = `₱${trip.fareAmount?.toFixed(0) ?? "--"}`;
+            return (
+              <Pressable
+                key={trip.id}
+                onPress={() => router.push(`/trip/${trip.id}`)}
+                accessibilityRole="button"
+                accessibilityLabel={`${destination}, ${day}, ${statusLabel(trip.status)}, fare ${fare}`}
+                accessibilityHint="Opens the trip details"
+                style={({ pressed }) => [
+                  styles.row,
                   {
-                    backgroundColor:
-                      trip.status === "completed"
-                        ? colors.secondary
-                        : colors.accent + "1A",
+                    backgroundColor: pressed ? colors.muted : colors.card,
+                    borderColor: colors.border,
                   },
                 ]}
               >
-                <Feather
-                  name={trip.status === "completed" ? "check" : "navigation"}
-                  size={18}
-                  color={
-                    trip.status === "completed"
-                      ? colors.primaryStrong
-                      : colors.accent
-                  }
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text
-                  style={[styles.address, { color: colors.foreground }]}
-                  numberOfLines={1}
+                <View
+                  style={[styles.icon, { backgroundColor: done ? colors.secondary : colors.muted }]}
                 >
-                  {trip.dropoffAddress || "Trip destination"}
-                </Text>
-                <Text style={[styles.meta, { color: colors.mutedForeground }]}>
-                  {new Date(trip.createdAt).toLocaleDateString()} ·{" "}
-                  {trip.status.replace("_", " ")}
-                </Text>
-              </View>
-              <Text style={[styles.fare, { color: colors.foreground }]}>
-                ₱{trip.fareAmount?.toFixed(0) ?? "--"}
-              </Text>
-              <Feather
-                name="chevron-right"
-                size={18}
-                color={colors.mutedForeground}
-              />
-            </Pressable>
-          ))}
+                  <Feather
+                    name={done ? "check" : "navigation"}
+                    size={18}
+                    color={done ? colors.primaryText : colors.accent}
+                  />
+                </View>
+                <View style={styles.textCol}>
+                  <Text style={[styles.address, { color: colors.foreground }]} numberOfLines={2}>
+                    {destination}
+                  </Text>
+                  <View style={styles.metaRow}>
+                    <Text style={[styles.meta, { color: colors.mutedForeground }]}>{day}</Text>
+                    <StatusPill status={trip.status} />
+                  </View>
+                </View>
+                <Text style={[styles.fare, { color: colors.foreground }]}>{fare}</Text>
+                <Feather name="chevron-right" size={20} color={colors.mutedForeground} />
+              </Pressable>
+            );
+          })}
         </View>
-        {!data?.trips?.length && (
-          <View style={styles.empty}>
-            <Feather name="map" size={40} color={colors.mutedForeground} />
-            <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
-              No trips yet
-            </Text>
-            <Text style={{ color: colors.mutedForeground }}>
-              Go online to receive ride requests.
-            </Text>
-          </View>
-        )}
-      </ScrollView>
-    </View>
+      ) : isLoading ? (
+        <View accessible accessibilityLabel="Loading your trips">
+          <SkeletonList rows={4} />
+        </View>
+      ) : isError ? (
+        <StateView
+          kind="error"
+          title="Couldn't load your trips."
+          body="Check your signal and try again."
+          action={{ title: "Try again", onPress: () => void refetch() }}
+        />
+      ) : (
+        <StateView
+          kind="empty"
+          icon="map"
+          title="No trips yet"
+          body="Go online to receive ride requests."
+        />
+      )}
+    </TabScreen>
   );
 }
+
 const styles = StyleSheet.create({
-  page: { flex: 1 },
-  eyebrow: { fontFamily: "Inter_700Bold", fontSize: 10, letterSpacing: 1.2 },
-  title: { fontFamily: "Inter_700Bold", fontSize: 29, marginTop: 5 },
-  subtitle: { fontFamily: "Inter_400Regular", fontSize: 13, marginTop: 5 },
-  list: { gap: 10, marginTop: 22 },
+  list: { gap: space.md },
   row: {
     borderWidth: 1,
-    borderRadius: 17,
-    padding: 13,
+    borderRadius: radius.lg,
+    padding: space.md,
+    minHeight: 72,
     flexDirection: "row",
     alignItems: "center",
-    gap: 11,
+    gap: space.md,
   },
   icon: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
     alignItems: "center",
     justifyContent: "center",
   },
-  address: { fontFamily: "Inter_600SemiBold", fontSize: 13 },
-  meta: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 10,
-    textTransform: "capitalize",
-    marginTop: 4,
-  },
-  fare: { fontFamily: "Inter_700Bold", fontSize: 15 },
-  empty: { alignItems: "center", paddingTop: 80, gap: 10 },
-  emptyTitle: { fontFamily: "Inter_700Bold", fontSize: 18 },
+  textCol: { flex: 1, gap: space.xs },
+  address: { ...typography.bodyStrong, fontSize: 15, lineHeight: 21 },
+  metaRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
+  meta: { ...typography.caption },
+  fare: { ...typography.h3 },
 });

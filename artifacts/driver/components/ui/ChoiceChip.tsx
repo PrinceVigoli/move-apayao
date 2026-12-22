@@ -20,6 +20,8 @@ interface ChoiceChipProps {
   disabled?: boolean;
   /** Spoken label; defaults to label + description. */
   accessibilityLabel?: string;
+  /** Spoken hint, e.g. "Opens a date range picker". */
+  accessibilityHint?: string;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -40,6 +42,7 @@ export function ChoiceChip({
   icon,
   disabled = false,
   accessibilityLabel,
+  accessibilityHint,
   style,
 }: ChoiceChipProps) {
   const colors = useColors();
@@ -51,6 +54,7 @@ export function ChoiceChip({
       disabled={disabled}
       accessibilityRole={role}
       accessibilityLabel={spoken}
+      accessibilityHint={accessibilityHint}
       accessibilityState={{ checked: selected, disabled }}
       style={({ pressed }) => [
         isCard ? styles.card : styles.chip,

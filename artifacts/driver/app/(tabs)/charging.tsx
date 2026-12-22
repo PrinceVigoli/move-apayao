@@ -1,15 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  RefreshControl,
-  Linking,
-} from "react-native";
+import { View, Text, StyleSheet, RefreshControl, Linking } from "react-native";
 import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import {
   useListDriverChargingStations,
@@ -21,6 +13,10 @@ import { useLocation, APAYAO_FALLBACK } from "@/hooks/useLocation";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { Notice } from "@/components/ui/Notice";
+import { StateView } from "@/components/ui/StateView";
+import { PageTitle, TabScreen } from "@/components/ui/TabScreen";
+import { font, radius, space, typography } from "@/constants/theme";
 
 import { CHARGING_CACHE_KEY as CACHE_KEY } from "@/lib/session";
 
@@ -64,7 +60,6 @@ function openDirections(lat: number, lon: number) {
 }
 
 export default function ChargingScreen() {
-  const insets = useSafeAreaInsets();
   const colors = useColors();
   const loc = useLocation();
 
@@ -149,199 +144,154 @@ export default function ChargingScreen() {
   const failed = isError && !data && !showingCache;
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <ScrollView
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefetching}
-            onRefresh={() => void refetch()}
-            tintColor={colors.primary}
+    <TabScreen
+      refreshControl={
+        <RefreshControl
+          refreshing={isRefetching}
+          onRefresh={() => void refetch()}
+          tintColor={colors.accent}
+        />
+      }
+    >
+      <PageTitle title="Charging" subtitle="Charging stations for your vehicle" />
+
+      {showingCache && (
+        <Notice tone="warning" icon="wifi-off" announce={false} style={styles.note}>
+          Saved list. It will update when you have signal.
+        </Notice>
+      )}
+
+      {loading ? (
+        <View
+          style={{ gap: space.md }}
+          accessible
+          accessibilityLabel="Loading charging stations"
+        >
+          <Skeleton style={{ height: 220 }} />
+          <Skeleton style={{ height: 96 }} />
+          <Skeleton style={{ height: 96 }} />
+        </View>
+      ) : failed ? (
+        <Card>
+          <StateView
+            kind="error"
+            title="Couldn't load charging stations."
+            body="Check your signal and try again."
+            action={{ title: "Try again", onPress: () => void refetch() }}
+            style={styles.state}
           />
-        }
-        contentContainerStyle={{
-          paddingTop: insets.top + 24,
-          paddingBottom: insets.bottom + 100,
-          paddingHorizontal: 16,
-        }}
-      >
-        <Text style={[styles.title, { color: colors.foreground }]}>
-          Charging
-        </Text>
-        <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-          Charging stations for your vehicle
-        </Text>
-
-        {showingCache && (
+        </Card>
+      ) : stations.length === 0 ? (
+        <Card>
+          <StateView
+            kind="empty"
+            icon="zap"
+            title="No charging stations yet"
+            body="Stations will show here once they are added. Pull down to check again."
+            style={styles.state}
+          />
+        </Card>
+      ) : (
+        <>
           <View
-            style={[
-              styles.note,
-              { backgroundColor: colors.muted, borderColor: colors.border },
-            ]}
+            style={[styles.map, { backgroundColor: colors.muted, borderColor: colors.border }]}
+            accessible
+            accessibilityLabel={`Map of ${stations.length} charging ${stations.length === 1 ? "station" : "stations"}. The list below has the same stations.`}
           >
-            <Feather name="wifi-off" size={14} color={colors.mutedForeground} />
-            <Text style={[styles.noteText, { color: colors.mutedForeground }]}>
-              Showing saved list — you're offline.
-            </Text>
-          </View>
-        )}
-
-        {loading ? (
-          <View style={{ gap: 12 }}>
-            <Skeleton style={{ height: 220 }} />
-            <Skeleton style={{ height: 96 }} />
-            <Skeleton style={{ height: 96 }} />
-          </View>
-        ) : failed ? (
-          <Card style={styles.stateCard}>
-            <Feather name="alert-circle" size={28} color={colors.destructive} />
-            <Text style={[styles.stateText, { color: colors.foreground }]}>
-              Couldn't load charging stations.
-            </Text>
-            <Button title="Retry" onPress={() => void refetch()} />
-          </Card>
-        ) : stations.length === 0 ? (
-          <Card style={styles.stateCard}>
-            <Feather name="zap" size={28} color={colors.mutedForeground} />
-            <Text style={[styles.stateText, { color: colors.mutedForeground }]}>
-              No charging stations added yet.
-            </Text>
-          </Card>
-        ) : (
-          <>
-            <View
-              style={[styles.map, { backgroundColor: colors.muted }]}
-              accessibilityLabel="Map of charging stations"
+            <MapView
+              provider={PROVIDER_GOOGLE}
+              style={StyleSheet.absoluteFill}
+              initialRegion={region}
+              showsUserLocation={hasFix}
+              showsMyLocationButton={false}
+              toolbarEnabled={false}
             >
-              <MapView
-                provider={PROVIDER_GOOGLE}
-                style={StyleSheet.absoluteFill}
-                initialRegion={region}
-                showsUserLocation={hasFix}
-                showsMyLocationButton={false}
-                toolbarEnabled={false}
-              >
-                {stations.map((s) => (
-                  <Marker
-                    key={s.id}
-                    coordinate={{ latitude: s.lat, longitude: s.lon }}
-                    title={s.name}
-                    description={s.openingHours ?? undefined}
-                  />
-                ))}
-              </MapView>
-            </View>
+              {stations.map((s) => (
+                <Marker
+                  key={s.id}
+                  coordinate={{ latitude: s.lat, longitude: s.lon }}
+                  title={s.name}
+                  description={s.openingHours ?? undefined}
+                />
+              ))}
+            </MapView>
+          </View>
 
-            <View style={{ gap: 12, marginTop: 16 }}>
-              {stations.map((s) => {
-                const detail = [
-                  s.chargerType,
-                  s.spots != null
-                    ? `${s.spots} ${s.spots === 1 ? "spot" : "spots"}`
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ");
-                return (
-                  <Card key={s.id} style={styles.station}>
-                    <View style={styles.stationHead}>
-                      <Text
-                        style={[styles.stationName, { color: colors.foreground }]}
-                        numberOfLines={2}
-                      >
-                        {s.name}
+          <View style={{ gap: space.md, marginTop: space.lg }}>
+            {stations.map((s) => {
+              const detail = [
+                s.chargerType,
+                s.spots != null
+                  ? `${s.spots} ${s.spots === 1 ? "spot" : "spots"}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ");
+              return (
+                <Card key={s.id} style={styles.station}>
+                  <View style={styles.stationHead}>
+                    <Text
+                      style={[styles.stationName, { color: colors.foreground }]}
+                      accessibilityRole="header"
+                    >
+                      {s.name}
+                    </Text>
+                    {s.distanceKm != null && (
+                      <Text style={[styles.distance, { color: colors.primaryText }]}>
+                        {s.distanceKm.toFixed(1)} km
                       </Text>
-                      {s.distanceKm != null && (
-                        <Text
-                          style={[styles.distance, { color: colors.primary }]}
-                        >
-                          {s.distanceKm.toFixed(1)} km
-                        </Text>
-                      )}
+                    )}
+                  </View>
+                  {!!s.openingHours && (
+                    <View style={styles.row}>
+                      <Feather name="clock" size={16} color={colors.mutedForeground} />
+                      <Text style={[styles.rowText, { color: colors.mutedForeground }]}>
+                        {s.openingHours}
+                      </Text>
                     </View>
-                    {!!s.openingHours && (
-                      <View style={styles.row}>
-                        <Feather
-                          name="clock"
-                          size={14}
-                          color={colors.mutedForeground}
-                        />
-                        <Text
-                          style={[
-                            styles.rowText,
-                            { color: colors.mutedForeground },
-                          ]}
-                        >
-                          {s.openingHours}
-                        </Text>
-                      </View>
-                    )}
-                    {!!detail && (
-                      <View style={styles.row}>
-                        <Feather
-                          name="zap"
-                          size={14}
-                          color={colors.mutedForeground}
-                        />
-                        <Text
-                          style={[
-                            styles.rowText,
-                            { color: colors.mutedForeground },
-                          ]}
-                        >
-                          {detail}
-                        </Text>
-                      </View>
-                    )}
-                    <Button
-                      title="Directions"
-                      variant="outline"
-                      size="sm"
-                      icon={
-                        <Feather
-                          name="navigation"
-                          size={14}
-                          color={colors.primaryStrong}
-                        />
-                      }
-                      onPress={() => openDirections(s.lat, s.lon)}
-                    />
-                  </Card>
-                );
-              })}
-            </View>
-          </>
-        )}
-      </ScrollView>
-    </View>
+                  )}
+                  {!!detail && (
+                    <View style={styles.row}>
+                      <Feather name="zap" size={16} color={colors.mutedForeground} />
+                      <Text style={[styles.rowText, { color: colors.mutedForeground }]}>
+                        {detail}
+                      </Text>
+                    </View>
+                  )}
+                  <Button
+                    title="Directions"
+                    variant="outline"
+                    accessibilityLabel={`Directions to ${s.name}`}
+                    accessibilityHint="Opens Google Maps"
+                    icon={<Feather name="external-link" size={16} color={colors.foreground} />}
+                    onPress={() => openDirections(s.lat, s.lon)}
+                    style={styles.directions}
+                  />
+                </Card>
+              );
+            })}
+          </View>
+        </>
+      )}
+    </TabScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  title: { fontSize: 28, fontWeight: "700" },
-  subtitle: { fontSize: 14, marginTop: 4, marginBottom: 16 },
-  note: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    padding: 10,
-    borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
-    marginBottom: 12,
-  },
-  noteText: { fontSize: 13, flex: 1 },
-  map: { height: 220, borderRadius: 16, overflow: "hidden" },
-  station: { padding: 14, gap: 8 },
+  note: { marginBottom: space.md },
+  state: { paddingVertical: space.lg, paddingHorizontal: space.sm },
+  map: { height: 220, borderRadius: radius.lg, borderWidth: 1, overflow: "hidden" },
+  station: { gap: space.sm },
   stationHead: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "flex-start",
-    gap: 8,
+    columnGap: space.sm,
   },
-  stationName: { fontSize: 16, fontWeight: "600", flex: 1 },
-  distance: { fontSize: 15, fontWeight: "700" },
-  row: { flexDirection: "row", alignItems: "center", gap: 6 },
-  rowText: { fontSize: 13, flex: 1 },
-  stateCard: { padding: 24, alignItems: "center", gap: 12 },
-  stateText: { fontSize: 15, textAlign: "center" },
+  stationName: { ...typography.h3, flex: 1, minWidth: 160 },
+  distance: { ...typography.h3, fontFamily: font.bold },
+  row: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  rowText: { ...typography.bodySm, flex: 1 },
+  directions: { marginTop: space.xs },
 });

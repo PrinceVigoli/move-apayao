@@ -1,7 +1,11 @@
 import React, { useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { useColors } from "@/hooks/useColors";
 import { Button } from "@/components/ui/Button";
+import { BottomSheet } from "@/components/ui/BottomSheet";
+import { ChoiceChip, ChoiceGroup } from "@/components/ui/ChoiceChip";
+import { Notice } from "@/components/ui/Notice";
+import { font, space, typography } from "@/constants/theme";
 import { RangeSheet } from "@/components/PeriodPicker";
 import { defaultCustomRange, manilaToday } from "@/lib/earnings-view";
 import { useIsOffline } from "@/lib/network";
@@ -87,24 +91,21 @@ function ExportSheet({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Text style={[styles.title, { color: colors.foreground }]} accessibilityRole="header">
-            Export trip history
-          </Text>
-          <Text style={[styles.sub, { color: colors.mutedForeground }]}>
-            Your own completed trips. Up to {EXPORT_MAX_DAYS} days.
-          </Text>
-
+    <BottomSheet
+      visible
+      onRequestClose={onClose}
+      title="Export trip history"
+      subtitle={`Your own completed trips. Up to ${EXPORT_MAX_DAYS} days.`}
+      gap={0}
+    >
           <Text style={[styles.label, { color: colors.foreground }]}>Period</Text>
-          <View accessibilityRole="radiogroup" style={styles.chips}>
+          <ChoiceGroup label="Period">
             {EXPORT_PERIODS.map((p) => (
-              <Chip
+              <ChoiceChip
                 key={p.key}
                 label={p.label}
                 selected={period === p.key}
-                hint={p.key === "custom" ? "Opens a date range picker" : undefined}
+                accessibilityHint={p.key === "custom" ? "Opens a date range picker" : undefined}
                 onPress={() => {
                   setError(null);
                   if (p.key === "custom") {
@@ -115,7 +116,7 @@ function ExportSheet({ onClose }: { onClose: () => void }) {
                 }}
               />
             ))}
-          </View>
+          </ChoiceGroup>
           <Text
             style={[styles.summary, { color: range.ok ? colors.foreground : colors.warning }]}
             accessibilityLiveRegion="polite"
@@ -124,21 +125,21 @@ function ExportSheet({ onClose }: { onClose: () => void }) {
           </Text>
 
           <Text style={[styles.label, { color: colors.foreground }]}>Format</Text>
-          <View accessibilityRole="radiogroup" style={styles.chips}>
+          <ChoiceGroup label="Format">
             {EXPORT_FORMATS.map((f) => (
-              <Chip key={f.key} label={f.label} selected={format === f.key} onPress={() => setFormat(f.key)} />
+              <ChoiceChip key={f.key} label={f.label} selected={format === f.key} onPress={() => setFormat(f.key)} />
             ))}
-          </View>
+          </ChoiceGroup>
 
           {offline && !error ? (
-            <Text style={[styles.note, { color: colors.warning }]} accessibilityLiveRegion="polite">
+            <Notice tone="warning" icon="wifi-off" announce style={styles.note}>
               {EXPORT_OFFLINE_MESSAGE}
-            </Text>
+            </Notice>
           ) : null}
           {error ? (
-            <Text style={[styles.note, { color: colors.destructive }]} accessibilityRole="alert" accessibilityLiveRegion="assertive">
+            <Notice tone="error" style={styles.note}>
               {error}
-            </Text>
+            </Notice>
           ) : null}
 
           <View style={styles.actions}>
@@ -152,51 +153,13 @@ function ExportSheet({ onClose }: { onClose: () => void }) {
               wrap
             />
           </View>
-        </View>
-      </View>
-    </Modal>
-  );
-}
-
-function Chip({
-  label,
-  selected,
-  onPress,
-  hint,
-}: {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-  hint?: string;
-}) {
-  const colors = useColors();
-  return (
-    <Pressable
-      accessibilityRole="radio"
-      accessibilityState={{ selected }}
-      accessibilityLabel={label}
-      accessibilityHint={hint}
-      onPress={onPress}
-      style={[
-        styles.chip,
-        { borderColor: selected ? colors.accent : colors.border, backgroundColor: selected ? colors.secondary : "transparent" },
-      ]}
-    >
-      <Text style={[styles.chipText, { color: colors.foreground }]}>{label}</Text>
-    </Pressable>
+    </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.55)" },
-  sheet: { borderTopLeftRadius: 22, borderTopRightRadius: 22, borderWidth: 1, padding: 18, paddingBottom: 28 },
-  title: { fontSize: 20, fontFamily: "Inter_700Bold" },
-  sub: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 4 },
-  label: { fontSize: 14, fontFamily: "Inter_600SemiBold", marginTop: 16, marginBottom: 8 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: { minHeight: 44, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 22, borderWidth: 1, justifyContent: "center" },
-  chipText: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
-  summary: { fontSize: 14, fontFamily: "Inter_500Medium", marginTop: 10 },
-  note: { fontSize: 14, fontFamily: "Inter_500Medium", marginTop: 14 },
-  actions: { flexDirection: "row", gap: 12, marginTop: 18 },
+  label: { ...typography.label, marginTop: space.lg, marginBottom: space.sm },
+  summary: { ...typography.label, fontFamily: font.medium, marginTop: 10 },
+  note: { marginTop: space.md },
+  actions: { flexDirection: "row", gap: space.md, marginTop: space.lg },
 });

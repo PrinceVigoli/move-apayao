@@ -1,7 +1,6 @@
 import React, { useState } from "react";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { Redirect } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -16,6 +15,9 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { PeriodPicker } from "@/components/PeriodPicker";
+import { PageTitle, TabScreen } from "@/components/ui/TabScreen";
+import { StateView } from "@/components/ui/StateView";
+import { font, space, typography } from "@/constants/theme";
 import { LoadProblem, MoneyRows, SavedDataNote, StatGrid, serverErrorText } from "@/components/EarningsParts";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { useIsOffline } from "@/lib/network";
@@ -47,7 +49,6 @@ export default function EarningsScreen() {
 }
 
 function TrikeEarnings() {
-  const insets = useSafeAreaInsets();
   const colors = useColors();
   const queryClient = useQueryClient();
   const offline = useIsOffline();
@@ -66,23 +67,16 @@ function TrikeEarnings() {
   const t = data?.totals;
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <ScrollView
-        refreshControl={
-          <RefreshControl refreshing={isRefetching} onRefresh={refresh} tintColor={colors.primary} />
-        }
-        contentContainerStyle={{
-          paddingTop: insets.top + 24,
-          paddingBottom: insets.bottom + 160, // clear of the tab bar and the SOS slot
-          paddingHorizontal: 16,
-        }}
-      >
-        <Text style={[styles.title, { color: colors.foreground }]} accessibilityRole="header">
-          Earnings
-        </Text>
-        <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-          {data ? periodText(data.period.from, data.period.to) : " "}
-        </Text>
+    <TabScreen
+      refreshControl={
+        <RefreshControl refreshing={isRefetching} onRefresh={refresh} tintColor={colors.accent} />
+      }
+    >
+        <PageTitle
+          title="Earnings"
+          subtitle={data ? periodText(data.period.from, data.period.to) : " "}
+          style={styles.pageTitle}
+        />
 
         <PeriodPicker selection={selection} onChange={setSelection} />
 
@@ -110,19 +104,17 @@ function TrikeEarnings() {
             ) : null}
 
             {t.trips === 0 ? (
-              <View style={styles.empty}>
-                <Feather name="inbox" size={40} color={colors.mutedForeground} />
-                <Text style={[styles.emptyText, { color: colors.foreground }]}>No trips in this period</Text>
-                <Text style={[styles.emptySub, { color: colors.mutedForeground }]}>
-                  Completed trips will show up here.
-                </Text>
-              </View>
+              <StateView
+                kind="empty"
+                title="No trips in this period"
+                body="Completed trips will show up here."
+              />
             ) : (
               <>
                 <Text style={[styles.sectionTitle, { color: colors.foreground }]} accessibilityRole="header">
                   By day
                 </Text>
-                <View style={{ gap: 8 }}>
+                <View style={{ gap: space.sm }}>
                   {data.byDay.map((d) => (
                     <Card
                       key={d.date}
@@ -136,7 +128,7 @@ function TrikeEarnings() {
                           {d.trips} {d.trips === 1 ? "trip" : "trips"} · {formatKm(d.km)}
                         </Text>
                       </View>
-                      <Text style={[styles.dayAmount, { color: colors.primaryStrong }]}>{formatPeso(d.fare)}</Text>
+                      <Text style={[styles.dayAmount, { color: colors.primaryText }]}>{formatPeso(d.fare)}</Text>
                     </Card>
                   ))}
                 </View>
@@ -154,7 +146,7 @@ function TrikeEarnings() {
         ) : isPending && fetchStatus === "paused" ? (
           <LoadProblem kind="offline_waiting" onRetry={refresh} onResetPeriod={() => setSelection({ period: "today" })} />
         ) : isPending ? (
-          <View style={{ gap: 12 }} accessibilityLabel="Loading earnings">
+          <View style={{ gap: space.md }} accessible accessibilityLabel="Loading earnings">
             <Card><Skeleton style={{ height: 70, width: "100%" }} /></Card>
             <Card><Skeleton style={{ height: 120, width: "100%" }} /></Card>
           </View>
@@ -166,8 +158,7 @@ function TrikeEarnings() {
             onResetPeriod={() => setSelection({ period: "today" })}
           />
         )}
-      </ScrollView>
-    </View>
+    </TabScreen>
   );
 }
 
@@ -198,8 +189,8 @@ function MoreTrips({ selection, offset }: { selection: PeriodSelection; offset: 
   }
   if (page.isError) {
     return (
-      <View style={{ marginTop: 10, gap: 8 }}>
-        <Text style={{ color: colors.mutedForeground }}>Couldn't load more trips.</Text>
+      <View style={{ marginTop: space.md, gap: space.sm }}>
+        <Text style={[styles.moreError, { color: colors.mutedForeground }]}>Couldn't load more trips.</Text>
         <Button title="Try again" variant="outline" onPress={() => void page.refetch()} wrap />
       </View>
     );
@@ -272,25 +263,23 @@ function TripRow({ trip, open, onToggle }: { trip: EarningsTrip; open: boolean; 
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  title: { fontSize: 28, fontFamily: "Inter_700Bold" },
-  subtitle: { fontSize: 14, fontFamily: "Inter_400Regular", marginBottom: 14 },
-  totalCard: { marginBottom: 14 },
-  totalLabel: { fontSize: 14, fontFamily: "Inter_500Medium" },
-  totalValue: { fontSize: 34, fontFamily: "Inter_700Bold", marginTop: 2 },
-  caveat: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 8 },
-  sectionTitle: { fontSize: 18, fontFamily: "Inter_600SemiBold", marginTop: 24, marginBottom: 12 },
+  pageTitle: { marginBottom: space.md },
+  totalCard: { marginBottom: space.md },
+  totalLabel: { ...typography.label, fontFamily: font.medium },
+  totalValue: { ...typography.display, fontSize: 34, lineHeight: 40, marginTop: 2 },
+  caveat: { ...typography.caption, fontFamily: font.regular, marginTop: space.sm },
+  sectionTitle: { ...typography.h3, fontSize: 18, marginTop: space.xxl, marginBottom: space.md },
   dayRow: {
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "center",
-    columnGap: 12,
+    columnGap: space.md,
     padding: 14,
   },
-  dayDate: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
-  daySub: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 2 },
-  dayAmount: { fontSize: 17, fontFamily: "Inter_700Bold", marginLeft: "auto" },
+  dayDate: { ...typography.bodyStrong, fontSize: 15 },
+  daySub: { ...typography.caption, fontFamily: font.regular, marginTop: 2 },
+  dayAmount: { ...typography.h3, fontFamily: font.bold, marginLeft: "auto" },
   tripHead: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -299,12 +288,10 @@ const styles = StyleSheet.create({
     padding: 14,
     minHeight: 56,
   },
-  tripWhen: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
-  tripPlace: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 2 },
-  tripFare: { fontSize: 16, fontFamily: "Inter_700Bold", marginLeft: "auto" },
-  tripBody: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 14, paddingBottom: 8, paddingTop: 10 },
-  detail: { fontSize: 13, fontFamily: "Inter_400Regular", marginBottom: 4 },
-  empty: { alignItems: "center", paddingVertical: 36, gap: 6 },
-  emptyText: { fontSize: 17, fontFamily: "Inter_600SemiBold" },
-  emptySub: { fontSize: 14, fontFamily: "Inter_400Regular" },
+  tripWhen: { ...typography.bodyStrong, fontSize: 15 },
+  tripPlace: { ...typography.caption, fontFamily: font.regular, marginTop: 2 },
+  tripFare: { ...typography.bodyStrong, fontFamily: font.bold, marginLeft: "auto" },
+  tripBody: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 14, paddingBottom: space.sm, paddingTop: 10 },
+  detail: { ...typography.caption, fontFamily: font.regular, marginBottom: space.xs },
+  moreError: { ...typography.bodySm },
 });

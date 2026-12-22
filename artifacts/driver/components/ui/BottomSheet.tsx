@@ -72,7 +72,14 @@ export function BottomSheet({
         </Text>
       ) : null}
       {subtitle ? (
-        <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>{subtitle}</Text>
+        <Text
+          style={[
+            styles.subtitle,
+            { color: colors.mutedForeground, marginTop: gap >= space.sm ? -space.xs : 2 },
+          ]}
+        >
+          {subtitle}
+        </Text>
       ) : null}
     </>
   );
@@ -152,5 +159,5 @@ const styles = StyleSheet.create({
     marginBottom: space.sm,
   },
   title: { ...typography.h2 },
-  subtitle: { ...typography.bodySm, marginTop: -space.xs },
+  subtitle: { ...typography.bodySm },
 });

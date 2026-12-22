@@ -1,9 +1,12 @@
 import React, { useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { formatManilaDay } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { Button } from "@/components/ui/Button";
+import { BottomSheet } from "@/components/ui/BottomSheet";
+import { ChoiceChip, ChoiceGroup } from "@/components/ui/ChoiceChip";
+import { font, minTarget, space, typography } from "@/constants/theme";
 import {
   CUSTOM_MAX_DAYS,
   PERIOD_CHIPS,
@@ -49,38 +52,25 @@ export function PeriodPicker({
   };
 
   return (
-    <View style={{ marginBottom: 16 }}>
-      <View accessibilityRole="radiogroup" style={styles.chips}>
-        {PERIOD_CHIPS.map((chip) => {
-          const selected = selection.period === chip.key;
-          return (
-            <Pressable
-              key={chip.key}
-              accessibilityRole="radio"
-              accessibilityState={{ selected }}
-              accessibilityLabel={chip.label}
-              accessibilityHint={chip.key === "custom" ? "Opens a date range picker" : undefined}
-              onPress={() => {
-                if (chip.key === "custom") {
-                  setSheetOpen(true);
-                  return;
-                }
-                setNotice(null);
-                onChange({ period: chip.key });
-              }}
-              style={[
-                styles.chip,
-                {
-                  borderColor: selected ? colors.accent : colors.border,
-                  backgroundColor: selected ? colors.secondary : "transparent",
-                },
-              ]}
-            >
-              <Text style={[styles.chipText, { color: colors.foreground }]}>{chip.label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+    <View style={{ marginBottom: space.lg }}>
+      <ChoiceGroup label="Period">
+        {PERIOD_CHIPS.map((chip) => (
+          <ChoiceChip
+            key={chip.key}
+            label={chip.label}
+            selected={selection.period === chip.key}
+            accessibilityHint={chip.key === "custom" ? "Opens a date range picker" : undefined}
+            onPress={() => {
+              if (chip.key === "custom") {
+                setSheetOpen(true);
+                return;
+              }
+              setNotice(null);
+              onChange({ period: chip.key });
+            }}
+          />
+        ))}
+      </ChoiceGroup>
       {notice ? (
         <Text style={[styles.notice, { color: colors.warning }]} accessibilityLiveRegion="polite">
           {notice}
@@ -137,15 +127,14 @@ export function RangeSheet({
     : "Pick a start day";
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onCancel}>
-      <View style={styles.backdrop}>
-        <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Text style={[styles.sheetTitle, { color: colors.foreground }]} accessibilityRole="header">
-            Custom range
-          </Text>
-          <Text style={[styles.sheetSub, { color: colors.mutedForeground }]}>
-            Up to {maxDays} days, ending today or earlier.
-          </Text>
+    <BottomSheet
+      visible
+      onRequestClose={onCancel}
+      title="Custom range"
+      subtitle={`Up to ${maxDays} days, ending today or earlier.`}
+      gap={0}
+    >
+          <View style={styles.sheetBody}>
 
           <View style={styles.monthRow}>
             <Pressable
@@ -234,41 +223,21 @@ export function RangeSheet({
               wrap
             />
           </View>
-        </View>
-      </View>
-    </Modal>
+          </View>
+    </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 22,
-    borderWidth: 1,
-    justifyContent: "center",
-  },
-  chipText: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
-  notice: { marginTop: 8, fontSize: 13, fontFamily: "Inter_500Medium" },
-  backdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.55)" },
-  sheet: {
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    borderWidth: 1,
-    padding: 18,
-    paddingBottom: 28,
-  },
-  sheetTitle: { fontSize: 20, fontFamily: "Inter_700Bold" },
-  sheetSub: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 4, marginBottom: 12 },
-  monthRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 },
-  navBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  monthText: { fontSize: 16, fontFamily: "Inter_600SemiBold", flexShrink: 1, textAlign: "center" },
+  notice: { ...typography.caption, marginTop: space.sm },
+  sheetBody: { marginTop: space.md },
+  monthRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: space.sm },
+  navBtn: { width: minTarget, height: minTarget, alignItems: "center", justifyContent: "center" },
+  monthText: { ...typography.bodyStrong, flexShrink: 1, textAlign: "center" },
   week: { flexDirection: "row" },
-  weekday: { flex: 1, textAlign: "center", fontSize: 12, fontFamily: "Inter_500Medium", paddingVertical: 4 },
-  cell: { flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", margin: 1 },
-  dayText: { fontSize: 15, fontFamily: "Inter_500Medium" },
-  summary: { fontSize: 15, fontFamily: "Inter_600SemiBold", marginTop: 12, textAlign: "center" },
-  actions: { flexDirection: "row", gap: 12, marginTop: 16 },
+  weekday: { ...typography.overline, letterSpacing: 0, flex: 1, textAlign: "center", paddingVertical: space.xs },
+  cell: { flex: 1, minHeight: 46, alignItems: "center", justifyContent: "center", margin: 1 },
+  dayText: { ...typography.body, fontFamily: font.medium, fontSize: 15 },
+  summary: { ...typography.bodyStrong, fontSize: 15, marginTop: space.md, textAlign: "center" },
+  actions: { flexDirection: "row", gap: space.md, marginTop: space.lg },
 });
