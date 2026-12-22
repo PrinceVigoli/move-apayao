@@ -4,7 +4,6 @@ import {
   Text,
   StyleSheet,
   Pressable,
-  ActivityIndicator,
   Alert,
   Linking,
 } from "react-native";
@@ -12,6 +11,9 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
+import { Button } from "@/components/ui/Button";
+import { IconButton } from "@/components/ui/IconButton";
+import { ErrorState, LoadingState } from "@/components/ui/StateView";
 import { RouteMap } from "@/components/RouteMap";
 import { useGetTrip, getGetTripQueryKey } from "@workspace/api-client-react";
 import { useTripTracking } from "@/hooks/useTripTracking";
@@ -43,10 +45,23 @@ export default function TrackDriverScreen() {
     enabled,
   );
   const status = tripStatus ?? trip?.status ?? "requested";
+  if (!trip && !isLoading && tripQuery.isError)
+    return (
+      <View style={[styles.center, { backgroundColor: colors.background, padding: 20, gap: 12 }]}>
+        <ErrorState
+          title="Could not load this trip"
+          message="Please try again in a moment."
+          onRetry={() => tripQuery.refetch()}
+          retrying={tripQuery.isRefetching}
+          style={{ alignSelf: "stretch" }}
+        />
+        <Button title="Back" variant="ghost" onPress={() => router.back()} />
+      </View>
+    );
   if (isLoading || !trip)
     return (
       <View style={[styles.center, { backgroundColor: colors.background }]}>
-        <ActivityIndicator color={colors.primary} />
+        <LoadingState label="Loading live tracking…" />
       </View>
     );
   const driverCoord = location
@@ -82,11 +97,15 @@ export default function TrackDriverScreen() {
           { paddingTop: insets.top + 8, backgroundColor: colors.primary },
         ]}
       >
-        <Pressable onPress={() => router.back()} style={styles.topIcon}>
-          <Feather name="chevron-down" size={25} color="#fff" />
-        </Pressable>
-        <View style={{ alignItems: "center" }}>
-          <Text style={styles.topTitle}>{title}</Text>
+        <IconButton
+          icon="chevron-down"
+          accessibilityLabel="Close"
+          onPress={() => router.back()}
+          variant="onPrimary"
+          iconSize={26}
+        />
+        <View style={{ alignItems: "center", flex: 1 }}>
+          <Text style={[styles.topTitle, { color: colors.primaryForeground }]} accessibilityRole="header">{title}</Text>
           <Text style={[styles.eta, { color: colors.accent }]}>
             {status === "completed"
               ? "Arrived"
@@ -122,7 +141,7 @@ export default function TrackDriverScreen() {
               {data.driver?.fullName ?? "Your MOVE driver"}
             </Text>
             <View style={styles.verified}>
-              <Feather name="shield" size={12} color={colors.success} />
+              <Feather name="shield" size={14} color={colors.successText} />
               <Text
                 style={[styles.verifiedText, { color: colors.mutedForeground }]}
               >
@@ -175,7 +194,7 @@ export default function TrackDriverScreen() {
                   ]}
                 >
                   {index === 0 && (
-                    <Feather name="check" size={10} color="#fff" />
+                    <Feather name="check" size={12} color={colors.primaryForeground} />
                   )}
                 </View>
                 <Text
@@ -199,7 +218,7 @@ export default function TrackDriverScreen() {
             />
             <Text
               style={[styles.routeText, { color: colors.foreground }]}
-              numberOfLines={1}
+              numberOfLines={2}
             >
               {trip.pickupAddress || "Pickup"}
             </Text>
@@ -210,7 +229,7 @@ export default function TrackDriverScreen() {
             />
             <Text
               style={[styles.routeText, { color: colors.foreground }]}
-              numberOfLines={1}
+              numberOfLines={2}
             >
               {trip.dropoffAddress || "Drop-off"}
             </Text>
@@ -223,7 +242,14 @@ export default function TrackDriverScreen() {
                 ? Linking.openURL(`tel:${data.driver.phone}`)
                 : Alert.alert("Call driver", "No phone number is available for this driver.")
             }
-            style={[styles.action, { borderColor: colors.border }]}
+            accessibilityRole="button"
+            accessibilityLabel="Call driver"
+            hitSlop={2}
+            style={({ pressed }) => [
+              styles.peerAction,
+              { borderColor: colors.borderStrong },
+              pressed && { backgroundColor: colors.secondary },
+            ]}
           >
             <Feather name="phone" size={18} color={colors.primary} />
             <Text style={[styles.actionText, { color: colors.foreground }]}>
@@ -237,7 +263,14 @@ export default function TrackDriverScreen() {
                 "Messaging will be available in a future update.",
               )
             }
-            style={[styles.action, { borderColor: colors.border }]}
+            accessibilityRole="button"
+            accessibilityLabel="Message driver"
+            hitSlop={2}
+            style={({ pressed }) => [
+              styles.peerAction,
+              { borderColor: colors.borderStrong },
+              pressed && { backgroundColor: colors.secondary },
+            ]}
           >
             <Feather name="message-circle" size={18} color={colors.primary} />
             <Text style={[styles.actionText, { color: colors.foreground }]}>
@@ -266,7 +299,12 @@ export default function TrackDriverScreen() {
           <Pressable
             accessibilityRole="button"
             onPress={() => router.push(`/trip/${tripId}/receipt` as never)}
-            style={[styles.action, { borderColor: colors.border, marginTop: 10 }]}
+            hitSlop={2}
+            style={({ pressed }) => [
+              styles.peerAction,
+              { borderColor: colors.borderStrong, marginTop: 10 },
+              pressed && { backgroundColor: colors.secondary },
+            ]}
           >
             <Feather name="file-text" size={18} color={colors.primary} />
             <Text style={[styles.actionText, { color: colors.foreground }]}>
@@ -315,17 +353,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingBottom: 12,
   },
-  topIcon: { width: 42, alignItems: "center" },
-  topTitle: { color: "#fff", fontFamily: "Inter_600SemiBold", fontSize: 14 },
-  eta: { fontFamily: "Inter_700Bold", fontSize: 26, marginTop: 2 },
+  topIcon: { width: 48, alignItems: "center" },
+  topTitle: { fontFamily: "Inter_600SemiBold", fontSize: 15, lineHeight: 20, textAlign: "center" },
+  eta: { fontFamily: "Inter_700Bold", fontSize: 26, lineHeight: 32, marginTop: 2, textAlign: "center" },
   liveDot: { width: 10, height: 10, borderRadius: 5 },
   sheet: {
     position: "absolute",
     left: 0,
     right: 0,
     bottom: 0,
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     padding: 18,
     elevation: 14,
   },
@@ -337,23 +375,23 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  driverName: { fontFamily: "Inter_700Bold", fontSize: 16 },
+  driverName: { fontFamily: "Inter_700Bold", fontSize: 17, lineHeight: 24 },
   verified: {
     flexDirection: "row",
     gap: 4,
     alignItems: "center",
     marginTop: 5,
   },
-  verifiedText: { fontFamily: "Inter_500Medium", fontSize: 11 },
-  fare: { fontFamily: "Inter_700Bold", fontSize: 20 },
+  verifiedText: { fontFamily: "Inter_500Medium", fontSize: 13, lineHeight: 18, flexShrink: 1 },
+  fare: { fontFamily: "Inter_700Bold", fontSize: 22, lineHeight: 28 },
   tripId: {
     fontFamily: "Inter_600SemiBold",
-    fontSize: 8,
-    letterSpacing: 0.8,
-    marginTop: 3,
+    fontSize: 12,
+    letterSpacing: 0.6,
+    marginTop: 2,
   },
   progress: {
-    height: 76,
+    minHeight: 76,
     flexDirection: "row",
     justifyContent: "space-between",
     marginTop: 16,
@@ -377,15 +415,16 @@ const styles = StyleSheet.create({
   },
   progressLabel: {
     fontFamily: "Inter_500Medium",
-    fontSize: 9,
+    fontSize: 12,
+    lineHeight: 16,
     textAlign: "center",
-    marginTop: 7,
+    marginTop: 6,
   },
-  routeCard: { borderRadius: 15, padding: 12, gap: 10 },
+  routeCard: { borderRadius: 14, padding: 12, gap: 10 },
   routeRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  routeDot: { width: 9, height: 9, borderRadius: 5 },
-  routeText: { fontFamily: "Inter_500Medium", fontSize: 12, flex: 1 },
-  actions: { flexDirection: "row", gap: 8, marginTop: 14 },
+  routeDot: { width: 10, height: 10, borderRadius: 5 },
+  routeText: { fontFamily: "Inter_500Medium", fontSize: 14, lineHeight: 20, flex: 1 },
+  actions: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 14 },
   action: {
     flex: 1,
     height: 46,
@@ -396,7 +435,30 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 6,
   },
-  actionText: { fontFamily: "Inter_600SemiBold", fontSize: 12 },
+  // Call, Message and View receipt: grow with the font (minHeight, wrapping
+  // icon + label) instead of clipping in the fixed-height shared style. The
+  // Emergency button keeps `action` exactly as it was.
+  peerAction: {
+    flex: 1,
+    minHeight: 48,
+    borderWidth: 1,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: 6,
+    rowGap: 2,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
+  },
+  actionText: {
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 14,
+    lineHeight: 18,
+    flexShrink: 1,
+    textAlign: "center",
+  },
   emergency: { flex: 1.3, borderWidth: 0 },
   emergencyText: { color: "#fff", fontFamily: "Inter_700Bold", fontSize: 11 },
   connection: {
@@ -406,6 +468,6 @@ const styles = StyleSheet.create({
     gap: 6,
     marginTop: 12,
   },
-  connectionDot: { width: 7, height: 7, borderRadius: 4 },
-  connectionText: { fontFamily: "Inter_400Regular", fontSize: 10 },
+  connectionDot: { width: 8, height: 8, borderRadius: 4 },
+  connectionText: { fontFamily: "Inter_400Regular", fontSize: 12, lineHeight: 16, flexShrink: 1 },
 });

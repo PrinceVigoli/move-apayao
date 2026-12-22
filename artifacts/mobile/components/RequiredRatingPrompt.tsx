@@ -1,14 +1,11 @@
 import React, { useEffect, useState } from "react";
 import {
   View,
-  Text,
   StyleSheet,
   Modal,
-  Pressable,
   TextInput,
   ScrollView,
 } from "react-native";
-import { Feather } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -21,7 +18,13 @@ import {
   getGetFixedLoopReservationQueryKey,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
+import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { ChoiceChip } from "@/components/ui/ChoiceChip";
+import { InlineNotice } from "@/components/ui/InlineNotice";
+import { StarRating } from "@/components/ui/StarRating";
+import { radius, spacing } from "@/constants/theme";
 import { usePendingRating } from "@/hooks/usePendingRating";
 import { isOfflineFailure, OFFLINE_ACTION_MESSAGE } from "@/lib/offline-errors";
 
@@ -132,61 +135,46 @@ export function RequiredRatingPrompt() {
         }}
         keyboardShouldPersistTaps="handled"
       >
-        <Text style={[styles.title, { color: colors.foreground }]}>
+        <AppText variant="title" accessibilityRole="header">
           Rate your trip
-        </Text>
-        <Text style={[styles.sub, { color: colors.mutedForeground }]}>
+        </AppText>
+        <AppText variant="body" tone="muted" style={styles.sub}>
           Your rating helps keep MOVE Apayao safe. Please rate before continuing.
-        </Text>
+        </AppText>
 
-        <View
-          style={[
-            styles.itemCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <Text style={[styles.itemTitle, { color: colors.foreground }]}>
+        <Card tone="outlined" style={styles.itemCard}>
+          <AppText variant="subtitle">
             {item.title}
-          </Text>
-          <Text style={{ color: colors.mutedForeground, marginTop: 4 }}>
+          </AppText>
+          <AppText variant="bodySm" tone="muted">
             {dateLabel}
-          </Text>
+          </AppText>
           {!!item.driverName && (
-            <Text style={{ color: colors.mutedForeground, marginTop: 2 }}>
+            <AppText variant="bodySm" tone="muted">
               Driver: {item.driverName}
               {item.vehiclePlate ? ` · ${item.vehiclePlate}` : ""}
-            </Text>
+            </AppText>
           )}
-        </View>
+        </Card>
 
-        <View style={styles.starsRow}>
-          {[1, 2, 3, 4, 5].map((star) => (
-            <Pressable
-              key={star}
-              onPress={() => {
-                Haptics.selectionAsync();
-                setRating(star);
-              }}
-              hitSlop={8}
-              style={{ marginHorizontal: 4 }}
-              accessibilityRole="button"
-              accessibilityLabel={`${star} star${star > 1 ? "s" : ""}`}
-            >
-              <Feather
-                name="star"
-                size={40}
-                color={star <= rating ? colors.primary : colors.border}
-              />
-            </Pressable>
-          ))}
-        </View>
+        <StarRating
+          value={rating}
+          onChange={(star) => {
+            Haptics.selectionAsync();
+            setRating(star);
+          }}
+          style={styles.starsRow}
+        />
 
         <View style={styles.tagWrap}>
           {DRIVER_FEEDBACK_TAGS.map((tag) => {
             const selected = tags.includes(tag);
             return (
-              <Pressable
+              <ChoiceChip
                 key={tag}
+                role="checkbox"
+                label={tag}
+                selected={selected}
                 onPress={() =>
                   setTags((current) =>
                     selected
@@ -196,22 +184,7 @@ export function RequiredRatingPrompt() {
                         : current,
                   )
                 }
-                style={[
-                  styles.tag,
-                  {
-                    borderColor: selected ? colors.primary : colors.border,
-                    backgroundColor: selected ? colors.secondary : "transparent",
-                  },
-                ]}
-              >
-                <Text
-                  style={{
-                    color: selected ? colors.primaryStrong : colors.foreground,
-                  }}
-                >
-                  {tag}
-                </Text>
-              </Pressable>
+              />
             );
           })}
         </View>
@@ -221,13 +194,14 @@ export function RequiredRatingPrompt() {
           onChangeText={setComment}
           placeholder="Add a comment (optional)"
           placeholderTextColor={colors.mutedForeground}
+          accessibilityLabel="Comment, optional"
           maxLength={500}
           multiline
           style={[
             styles.commentInput,
             {
               color: colors.foreground,
-              borderColor: colors.border,
+              borderColor: colors.borderStrong,
               backgroundColor: colors.card,
             },
           ]}
@@ -236,15 +210,16 @@ export function RequiredRatingPrompt() {
         <Button
           title="Submit rating"
           variant="default"
+          size="lg"
           onPress={submit}
           loading={pending}
           disabled={pending}
-          style={{ marginTop: 16 }}
+          style={{ marginTop: spacing.md }}
         />
         {!!error && (
-          <Text style={[styles.error, { color: colors.destructive }]}>
+          <InlineNotice tone="error" style={styles.error}>
             {error}
-          </Text>
+          </InlineNotice>
         )}
       </ScrollView>
     </Modal>
@@ -252,35 +227,24 @@ export function RequiredRatingPrompt() {
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: 26, fontFamily: "Inter_700Bold", marginBottom: 6 },
-  sub: { fontSize: 14, fontFamily: "Inter_400Regular", marginBottom: 20 },
+  sub: { marginTop: spacing.xxs, marginBottom: spacing.lg },
   itemCard: {
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 14,
-    marginBottom: 24,
+    gap: 2,
+    marginBottom: spacing.xl,
   },
-  itemTitle: { fontSize: 16, fontFamily: "Inter_600SemiBold" },
   starsRow: {
-    flexDirection: "row",
-    justifyContent: "center",
-    marginBottom: 20,
+    marginBottom: spacing.lg,
   },
-  tagWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 },
-  tag: {
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
+  tagWrap: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs, marginBottom: spacing.md },
   commentInput: {
-    minHeight: 80,
+    minHeight: 88,
     borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-    fontSize: 15,
+    borderRadius: radius.md,
+    padding: spacing.sm,
+    fontSize: 16,
+    lineHeight: 24,
     fontFamily: "Inter_400Regular",
     textAlignVertical: "top",
   },
-  error: { marginTop: 12, fontSize: 14, textAlign: "center" },
+  error: { marginTop: spacing.sm },
 });

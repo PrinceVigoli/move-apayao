@@ -1,6 +1,9 @@
 import React, { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useColors } from "@/hooks/useColors";
+import { AppText } from "@/components/ui/AppText";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { MIN_TARGET, radius, spacing } from "@/constants/theme";
 
 export function FixedLoopPlacePicker({
   availableSeats,
@@ -23,51 +26,22 @@ export function FixedLoopPlacePicker({
   const selected = type === "seated" ? seats : standing;
   const capacity = type === "seated" ? 19 : 10;
   return (
-    <View style={{ gap: 16 }}>
-      <View
-        accessibilityRole="tablist"
-        style={{
-          flexDirection: "row",
-          backgroundColor: colors.muted,
-          padding: 4,
-          borderRadius: 14,
-        }}
-      >
-        {(["seated", "standing"] as const).map((value) => (
-          <Pressable
-            key={value}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: type === value }}
-            onPress={() => setType(value)}
-            style={{
-              flex: 1,
-              minHeight: 46,
-              justifyContent: "center",
-              alignItems: "center",
-              borderRadius: 11,
-              backgroundColor: type === value ? colors.primary : "transparent",
-            }}
-          >
-            <Text
-              style={{
-                color:
-                  type === value ? colors.primaryForeground : colors.foreground,
-                fontFamily: "Inter_600SemiBold",
-                fontSize: 14,
-              }}
-            >
-              {value === "seated" ? "Seated" : "Standing"} (
-              {value === "seated" ? seats.length : standing.length})
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-      <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>
+    <View style={{ gap: spacing.md }}>
+      <SegmentedControl
+        options={(["seated", "standing"] as const).map((value) => ({
+          value,
+          label: `${value === "seated" ? "Seated" : "Standing"} (${value === "seated" ? seats.length : standing.length})`,
+          icon: value === "seated" ? ("square" as const) : ("users" as const),
+        }))}
+        value={type}
+        onChange={setType}
+      />
+      <AppText variant="bodySm" tone="muted">
         {available.length} of {capacity}{" "}
         {type === "seated" ? "seats" : "standing places"} available for your
         journey
-      </Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+      </AppText>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
         {Array.from({ length: capacity }, (_, i) => i + 1).map((number) => {
           const free = available.includes(number),
             checked = selected.includes(number);
@@ -87,74 +61,83 @@ export function FixedLoopPlacePicker({
                   type === "standing" ? next : standing,
                 );
               }}
-              style={{
+              style={({ pressed }) => ({
                 width: "17%",
-                minWidth: 44,
-                minHeight: 48,
-                borderRadius: 12,
-                borderWidth: 1,
+                minWidth: MIN_TARGET,
+                minHeight: MIN_TARGET + 4,
+                borderRadius: radius.sm,
+                borderWidth: checked ? 2 : 1,
                 alignItems: "center",
                 justifyContent: "center",
-                borderColor: checked ? colors.primary : colors.border,
+                borderColor: checked
+                  ? colors.primaryStrong
+                  : free
+                    ? colors.borderStrong
+                    : colors.border,
                 backgroundColor: checked
                   ? colors.primary
-                  : free
-                    ? colors.card
-                    : colors.muted,
-                opacity: disabled ? 0.5 : 1,
-              }}
+                  : !free
+                    ? colors.muted
+                    : pressed
+                      ? colors.secondary
+                      : colors.card,
+                opacity: disabled ? 0.6 : 1,
+              })}
             >
-              <Text
+              <AppText
+                variant="label"
                 style={{
+                  fontSize: 15,
                   color: checked
                     ? colors.primaryForeground
                     : free
                       ? colors.foreground
                       : colors.mutedForeground,
-                  fontFamily: "Inter_600SemiBold",
                   textDecorationLine: !free ? "line-through" : "none",
                 }}
               >
                 {type === "seated"
                   ? String(number).padStart(2, "0")
                   : `S${number}`}
-              </Text>
+              </AppText>
             </Pressable>
           );
         })}
       </View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
+      <View
+        style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.md }}
+        accessible
+        accessibilityLabel="Legend: available, taken, selected"
+      >
         {[
-          ["Available", colors.card],
-          ["Taken", colors.muted],
-          ["Selected", colors.primary],
-        ].map(([title, color]) => (
+          ["Available", colors.card, colors.borderStrong],
+          ["Taken", colors.muted, colors.border],
+          ["Selected", colors.primary, colors.primaryStrong],
+        ].map(([title, color, border]) => (
           <View
             key={title}
             style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
           >
             <View
               style={{
-                width: 13,
-                height: 13,
+                width: 16,
+                height: 16,
                 borderRadius: 4,
                 backgroundColor: color,
                 borderWidth: 1,
-                borderColor: colors.border,
+                borderColor: border,
               }}
             />
-            <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+            <AppText variant="caption" tone="muted">
               {title}
-            </Text>
+            </AppText>
           </View>
         ))}
       </View>
-      <Text
-        style={{ color: colors.mutedForeground, fontSize: 12, lineHeight: 19 }}
-      >
+      <AppText variant="caption" tone="muted">
         Places are confirmed when your reservation succeeds. You can select both
         seated and standing places.
-      </Text>
+      </AppText>
     </View>
   );
 }

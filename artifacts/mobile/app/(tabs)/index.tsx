@@ -1,15 +1,6 @@
 import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
 import React from "react";
-import {
-  ActivityIndicator,
-  Image,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Image, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import {
@@ -22,18 +13,71 @@ import {
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { useManilaGreeting } from "@/hooks/useManilaGreeting";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useServiceChoice } from "@/hooks/useServiceChoice";
 import { FixedLoopVehicleCard } from "@/components/FixedLoopVehicleCard";
-import { Button } from "@/components/ui/Button";
+import { AppText } from "@/components/ui/AppText";
+import { Card } from "@/components/ui/Card";
+import { ListRow } from "@/components/ui/ListRow";
+import { Screen } from "@/components/ui/Screen";
+import { SectionHeader } from "@/components/ui/SectionHeader";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/StateView";
+import { MIN_TARGET, radius, spacing } from "@/constants/theme";
+
+type FeatherName = React.ComponentProps<typeof Feather>["name"];
+
+/** One half of the 2-up service picker. */
+function ServiceTile({
+  icon,
+  title,
+  kicker,
+  body,
+  accessibilityLabel,
+  onPress,
+  stacked,
+}: {
+  stacked?: boolean;
+  icon: FeatherName;
+  title: string;
+  kicker: string;
+  body: string;
+  accessibilityLabel: string;
+  onPress: () => void;
+}) {
+  const colors = useColors();
+  return (
+    <Card
+      onPress={onPress}
+      accessibilityLabel={accessibilityLabel}
+      style={[styles.tile, stacked && styles.tileStacked]}
+    >
+      <View style={[styles.tileIcon, { backgroundColor: colors.secondary }]}>
+        <Feather name={icon} size={22} color={colors.primaryStrong} />
+      </View>
+      <View style={{ gap: 2 }}>
+        <AppText variant="subtitle">{title}</AppText>
+        <AppText variant="overline" tone="primary">
+          {kicker}
+        </AppText>
+      </View>
+      <AppText variant="bodySm" tone="muted">
+        {body}
+      </AppText>
+    </Card>
+  );
+}
 
 export default function HomeScreen() {
   const colors = useColors(),
-    insets = useSafeAreaInsets(),
     router = useRouter();
   const greeting = useManilaGreeting(),
     profile = useGetProfile();
   const { setService } = useServiceChoice();
   const date = getManilaDate();
+  // Side by side the tiles get ~120dp of text width on a 360dp phone; stack
+  // them when the text is large or the screen is narrow.
+  const { width: windowWidth, fontScale } = useWindowDimensions();
+  const stackTiles = fontScale >= 1.3 || windowWidth < 340;
   const fleet = useGetFixedLoopService({
     query: {
       queryKey: getGetFixedLoopServiceQueryKey(),
@@ -56,165 +100,110 @@ export default function HomeScreen() {
       run.bookingOpen && new Date(run.departureAt).getTime() > Date.now(),
   );
   const firstName = profile.data?.user.fullName?.split(" ")[0] || "there";
-  const link = (
-    icon: React.ComponentProps<typeof Feather>["name"],
-    title: string,
-    subtitle: string,
-    onPress: () => void,
-  ) => (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 14,
-        paddingVertical: 18,
-        paddingHorizontal: 16,
-        backgroundColor: pressed ? colors.secondary : colors.card,
-        borderRadius: 16,
-        borderWidth: 1,
-        borderColor: colors.border,
-      })}
-    >
-      <Feather name={icon} size={23} color={colors.primaryStrong} />
-      <View style={{ flex: 1, gap: 4 }}>
-        <Text
-          style={{
-            color: colors.foreground,
-            fontFamily: "Inter_600SemiBold",
-            fontSize: 16,
-          }}
-        >
-          {title}
-        </Text>
-        <Text
-          style={{
-            color: colors.mutedForeground,
-            fontSize: 13,
-            lineHeight: 19,
-          }}
-        >
-          {subtitle}
-        </Text>
-      </View>
-      <Feather name="chevron-right" size={20} color={colors.mutedForeground} />
-    </Pressable>
+  const openEjeep = () => {
+    setService("ejeep");
+    router.push("/(tabs)/trips");
+  };
+  const openTrike = () => {
+    setService("trike");
+    router.push("/(tabs)/trips");
+  };
+  const openSchedules = () => {
+    setService("ejeep");
+    router.push("/trips");
+  };
+  // Spinner only for a user pull, not for the 10s/20s background polls.
+  const pull = usePullToRefresh(() =>
+    Promise.all([fleet.refetch(), runs.refetch()]),
   );
+
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: colors.background }}
-      refreshControl={
-        <RefreshControl
-          refreshing={fleet.isRefetching || runs.isRefetching}
-          onRefresh={() => {
-            fleet.refetch();
-            runs.refetch();
-          }}
-          tintColor={colors.primary}
-        />
-      }
-      contentContainerStyle={{
-        padding: 20,
-        paddingTop: insets.top + 16,
-        paddingBottom: insets.bottom + 110,
-        gap: 22,
-      }}
+    <Screen
+      tabBar
+      gap={spacing.xl}
+      refreshing={pull.refreshing}
+      onRefresh={pull.onRefresh}
     >
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-        }}
-      >
-        <Text
-          style={{
-            color: colors.primaryStrong,
-            fontFamily: "Inter_700Bold",
-            fontSize: 24,
-          }}
+      {/* Brand bar */}
+      <View style={styles.brandRow}>
+        <AppText
+          variant="headline"
+          tone="primary"
+          accessibilityRole="header"
+          accessibilityLabel="MOVE Apayao"
         >
-          MOVE <Text style={{ fontFamily: "Inter_400Regular" }}>Apayao</Text>
-        </Text>
+          MOVE{" "}
+          <AppText variant="headline" tone="primary" style={styles.brandLight}>
+            Apayao
+          </AppText>
+        </AppText>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Open profile"
           onPress={() => router.push("/profile")}
-          style={{
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            backgroundColor: colors.accent,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
+          style={({ pressed }) => [
+            styles.avatar,
+            { backgroundColor: colors.accent, opacity: pressed ? 0.85 : 1 },
+          ]}
         >
           {profile.data?.user.avatarUrl ? (
             <Image
               source={{ uri: profile.data.user.avatarUrl }}
-              style={{ width: 44, height: 44, borderRadius: 22 }}
+              style={styles.avatarImage}
               accessibilityLabel="Your profile photo"
             />
           ) : (
-            <Text
-              style={{
-                fontFamily: "Inter_700Bold",
-                fontSize: 19,
-                color: colors.accentForeground,
-              }}
+            <AppText
+              variant="headline"
+              style={{ color: colors.accentForeground }}
             >
               {firstName[0]?.toUpperCase()}
-            </Text>
+            </AppText>
           )}
         </Pressable>
       </View>
-      <View style={{ gap: 7 }}>
-        <Text
-          style={{
-            color: colors.foreground,
-            fontFamily: "Inter_500Medium",
-            fontSize: 16,
-          }}
-        >
+
+      {/* Greeting */}
+      <View style={{ gap: spacing.xxs }}>
+        <AppText variant="bodyStrong" tone="muted">
           {greeting}, {firstName}
-        </Text>
-        <Text
-          style={{
-            color: colors.primaryStrong,
-            fontFamily: "Inter_700Bold",
-            fontSize: 33,
-            letterSpacing: -1,
-          }}
-        >
+        </AppText>
+        <AppText variant="display" tone="primary" accessibilityRole="header">
           Your daily ride.
-        </Text>
-        <Text style={{ color: colors.mutedForeground, fontSize: 15 }}>
+        </AppText>
+        <AppText variant="body" tone="muted">
           Pudtol–Luna fixed loop
-        </Text>
+        </AppText>
       </View>
-      <View style={{ gap: 12 }}>
-        {link(
-          "calendar",
-          "E-jeep · scheduled loop",
-          "Reserve a seat on the Pudtol–Luna loop",
-          () => {
-            setService("ejeep");
-            router.push("/(tabs)/trips");
-          },
-        )}
-        {link(
-          "navigation",
-          "Trike · ride now",
-          "Book a c-trike or e-trike",
-          () => {
-            setService("trike");
-            router.push("/(tabs)/trips");
-          },
-        )}
+
+      {/* Service picker */}
+      <View style={{ gap: spacing.sm }}>
+        <SectionHeader title="How do you want to ride?" size="label" />
+        <View style={[styles.tiles, stackTiles && styles.tilesStacked]}>
+          <ServiceTile
+            icon="calendar"
+            title="E-jeep"
+            kicker="Scheduled loop"
+            body="Reserve a seat on the Pudtol–Luna loop"
+            accessibilityLabel="E-jeep, scheduled loop. Reserve a seat on the Pudtol–Luna loop"
+            onPress={openEjeep}
+            stacked={stackTiles}
+          />
+          <ServiceTile
+            icon="navigation"
+            title="Trike"
+            kicker="Ride now"
+            body="Book a C-trike or E-trike"
+            accessibilityLabel="Trike, ride now. Book a C-trike or E-trike"
+            onPress={openTrike}
+            stacked={stackTiles}
+          />
+        </View>
       </View>
+
+      {/* E-jeep hero */}
       {fleet.isLoading ? (
-        <ActivityIndicator size="large" color={colors.primary} />
+        <LoadingState label="Finding the E-jeep…" />
       ) : service && !fleet.isError ? (
         <FixedLoopVehicleCard
           service={service}
@@ -227,114 +216,104 @@ export default function HomeScreen() {
             router.push("/trips");
           }}
         />
+      ) : fleet.isError ? (
+        <ErrorState
+          icon="truck"
+          title="Could not find the E-jeep"
+          message="Check your connection and try again."
+          onRetry={() => fleet.refetch()}
+        />
       ) : (
-        <View
-          style={{
-            padding: 22,
-            backgroundColor: colors.card,
-            borderRadius: 18,
-            gap: 14,
-          }}
-        >
-          <Feather name="truck" size={30} color={colors.primary} />
-          <Text
-            style={{
-              fontFamily: "Inter_700Bold",
-              color: colors.foreground,
-              fontSize: 18,
-            }}
-          >
-            {fleet.isError
-              ? "Could not find the e-jeep"
-              : "Your daily ride is coming soon"}
-          </Text>
-          <Text style={{ color: colors.mutedForeground, lineHeight: 22 }}>
-            {fleet.isError
-              ? "Check your connection and try again."
-              : "Departures will appear once the operator has configured the service."}
-          </Text>
-          <Button
-            title="Refresh service"
-            variant="outline"
-            onPress={() => fleet.refetch()}
-          />
-        </View>
+        <EmptyState
+          icon="truck"
+          title="Your daily ride is coming soon"
+          body="Departures will appear once the operator has configured the service."
+          action={{ label: "Refresh", onPress: () => fleet.refetch() }}
+        />
       )}
-      <View style={{ gap: 12 }}>
-        <Text
-          style={{
-            color: colors.foreground,
-            fontFamily: "Inter_700Bold",
-            fontSize: 21,
-          }}
-        >
-          Plan your trip
-        </Text>
-        {link(
-          "calendar",
-          "Departure schedules",
-          "Choose a day and departure time",
-          () => {
-            setService("ejeep");
-            router.push("/trips");
-          },
-        )}
-        {link(
-          "map-pin",
-          "Pickup & drop-off stops",
-          "Explore both directions of the daily loop",
-          () => router.push("/routes"),
-        )}
+
+      {/* Plan your trip */}
+      <View style={{ gap: spacing.sm }}>
+        <SectionHeader title="Plan your trip" />
+        <Card style={styles.listCard}>
+          <ListRow
+            icon="clock"
+            title="Departure schedules"
+            subtitle="Choose a day and departure time"
+            onPress={openSchedules}
+            divider
+          />
+          <ListRow
+            icon="map-pin"
+            title="Pickup & drop-off stops"
+            subtitle="Explore both directions of the daily loop"
+            onPress={() => router.push("/routes")}
+            divider
+          />
+          <ListRow
+            icon="bookmark"
+            title="My reservations"
+            subtitle="Your tickets, all in one place"
+            onPress={() => router.push("/reservations" as never)}
+          />
+        </Card>
       </View>
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => router.push("/reservations" as never)}
-        style={{
-          flexDirection: "row",
-          gap: 12,
-          alignItems: "center",
-          padding: 18,
-          borderRadius: 16,
-          backgroundColor: colors.secondary,
-        }}
-      >
-        <Feather name="bookmark" size={23} color={colors.primaryStrong} />
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text
-            style={{
-              color: colors.foreground,
-              fontFamily: "Inter_700Bold",
-              fontSize: 16,
-            }}
-          >
-            My reservations
-          </Text>
-          <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>
-            Your tickets, all in one place
-          </Text>
-        </View>
-        <Feather name="chevron-right" size={20} color={colors.primaryStrong} />
-      </Pressable>
+
       <Pressable
         accessibilityRole="button"
         onPress={() => router.push("/feedback" as never)}
-        style={{
-          flexDirection: "row",
-          justifyContent: "center",
-          alignItems: "center",
-          gap: 8,
-          minHeight: 44,
-        }}
+        style={({ pressed }) => [
+          styles.feedback,
+          pressed && { backgroundColor: colors.secondary },
+        ]}
       >
-        <Feather
-          name="message-square"
-          size={16}
-          color={colors.mutedForeground}
-        />
-        <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>
+        <Feather name="message-square" size={18} color={colors.primaryStrong} />
+        <AppText variant="label" tone="primary">
           Help us improve your ride
-        </Text>
+        </AppText>
       </Pressable>
-    </ScrollView>
+    </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  brandRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  brandLight: { fontFamily: "Inter_400Regular" },
+  avatar: {
+    width: MIN_TARGET,
+    height: MIN_TARGET,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  avatarImage: { width: MIN_TARGET, height: MIN_TARGET },
+  tiles: { flexDirection: "row", gap: spacing.sm },
+  tilesStacked: { flexDirection: "column" },
+  // In a column, size from content (flex: 1 would use a 0 basis).
+  tileStacked: { flexGrow: 0, flexShrink: 0, flexBasis: "auto" },
+  tile: { flex: 1, gap: spacing.sm, padding: spacing.md },
+  tileIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  listCard: { paddingVertical: spacing.xxs },
+  feedback: {
+    minHeight: MIN_TARGET,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.xs,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    alignSelf: "center",
+  },
+});

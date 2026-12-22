@@ -1,14 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import {
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -19,20 +11,25 @@ import {
   useUpdateProfile,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
-import { PremiumField } from "@/components/PremiumField";
+import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { FormField } from "@/components/ui/FormField";
+import { Screen } from "@/components/ui/Screen";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
+import { SectionHeader } from "@/components/ui/SectionHeader";
+import { LoadingState } from "@/components/ui/StateView";
+import { spacing } from "@/constants/theme";
 import { useAuth } from "@/contexts/AuthContext";
 import { openLegalDocument } from "@/lib/legal";
 import { ProfilePhotoEditor } from "@/components/ProfilePhotoEditor";
 
 export default function AccountScreen() {
   const colors = useColors();
-  const insets = useSafeAreaInsets();
   const router = useRouter();
   const queryClient = useQueryClient();
   const { signOut } = useAuth();
-  const { data } = useGetProfile();
+  const { data, isLoading } = useGetProfile();
   const updateProfile = useUpdateProfile();
   const changePassword = useChangePassword();
   const deactivate = useDeactivateAccount();
@@ -124,139 +121,128 @@ export default function AccountScreen() {
   };
 
   return (
-    <View style={[styles.page, { backgroundColor: colors.background }]}>
-      <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
-        <Pressable onPress={() => router.back()} accessibilityLabel="Back">
-          <Feather name="arrow-left" size={24} color={colors.foreground} />
-        </Pressable>
-        <Text style={[styles.title, { color: colors.foreground }]}>
-          Account & security
-        </Text>
-        <View style={{ width: 24 }} />
-      </View>
-      <ScrollView
-        contentContainerStyle={{
-          padding: 18,
-          paddingBottom: insets.bottom + 36,
-        }}
-      >
-        <Text style={[styles.section, { color: colors.foreground }]}>
-          Personal information
-        </Text>
-        <Card style={styles.card}>
-          <ProfilePhotoEditor
-            name={data?.user.fullName ?? ""}
-            avatarUrl={data?.user.avatarUrl}
-          />
-          <PremiumField
-            icon="user"
-            value={fullName}
-            onChangeText={setFullName}
-            placeholder="Full name"
-          />
-          <PremiumField
-            icon="phone"
-            value={phone}
-            onChangeText={setPhone}
-            placeholder="Phone number"
-            keyboardType="phone-pad"
-          />
-          <Button
-            title="Save profile"
-            onPress={saveProfile}
-            loading={updateProfile.isPending}
-          />
-        </Card>
+    <Screen gap={spacing.md}>
+      <ScreenHeader title="Account & security" onBack={() => router.back()} />
+      <SectionHeader title="Personal information" />
+      <Card style={styles.card}>
+        <ProfilePhotoEditor
+          name={data?.user.fullName ?? ""}
+          avatarUrl={data?.user.avatarUrl}
+        />
+        {isLoading && (
+          <LoadingState inline label="Loading your details…" style={styles.loading} />
+        )}
+        <FormField
+          label="Full name"
+          icon="user"
+          value={fullName}
+          onChangeText={setFullName}
+          placeholder="Full name"
+        />
+        <FormField
+          label="Phone number"
+          icon="phone"
+          value={phone}
+          onChangeText={setPhone}
+          placeholder="Phone number"
+          keyboardType="phone-pad"
+        />
+        <Button
+          title="Save profile"
+          onPress={saveProfile}
+          loading={updateProfile.isPending}
+        />
+      </Card>
 
-        <Text style={[styles.section, { color: colors.foreground }]}>
-          Change password
-        </Text>
-        <Card style={styles.card}>
-          <PremiumField
-            icon="lock"
-            value={currentPassword}
-            onChangeText={setCurrentPassword}
-            placeholder="Current password"
-            secure
-          />
-          <PremiumField
-            icon="shield"
-            value={newPassword}
-            onChangeText={setNewPassword}
-            placeholder="New password"
-            secure
-          />
-          <Button
-            title="Change password"
-            onPress={savePassword}
-            loading={changePassword.isPending}
-          />
-        </Card>
+      <SectionHeader title="Change password" style={styles.section} />
+      <Card style={styles.card}>
+        <FormField
+          label="Current password"
+          icon="lock"
+          value={currentPassword}
+          onChangeText={setCurrentPassword}
+          placeholder="Current password"
+          secure
+        />
+        <FormField
+          label="New password"
+          icon="shield"
+          value={newPassword}
+          onChangeText={setNewPassword}
+          placeholder="New password"
+          hint="At least 8 characters."
+          secure
+        />
+        <Button
+          title="Change password"
+          onPress={savePassword}
+          loading={changePassword.isPending}
+        />
+      </Card>
 
-        <Text style={[styles.section, { color: colors.destructive }]}>
-          Delete account and personal data
-        </Text>
-        <Card style={styles.card}>
-          <Text style={{ color: colors.mutedForeground, lineHeight: 19 }}>
-            Request permanent deletion on our secure website. Verify your
-            account there and keep your private request reference to follow its
-            progress. Active journeys or balances must be resolved first.
-          </Text>
-          <Button
-            title="Request account deletion"
-            variant="destructive"
-            onPress={() =>
-              openLegalDocument("delete-account").catch(() =>
-                Alert.alert(
-                  "Could not open page",
-                  "Open https://moveapayao.com/delete-account in your browser.",
-                ),
-              )
-            }
-          />
-        </Card>
-        <Text style={[styles.section, { color: colors.destructive }]}>
-          Deactivate account
-        </Text>
-        <Card style={styles.card}>
-          <Text style={{ color: colors.mutedForeground, lineHeight: 19 }}>
-            Deactivation blocks sign-in immediately. Contact the operations team
-            if you need the account restored.
-          </Text>
-          <PremiumField
-            icon="lock"
-            value={deactivatePassword}
-            onChangeText={setDeactivatePassword}
-            placeholder="Confirm password"
-            secure
-          />
-          <Button
-            title="Deactivate account"
-            variant="destructive"
-            onPress={confirmDeactivate}
-            loading={deactivate.isPending}
-          />
-        </Card>
-      </ScrollView>
-    </View>
+      <SectionHeader
+        title="Danger zone"
+        subtitle="These actions affect your whole account."
+        style={styles.section}
+      />
+      <Card tone="outlined" style={[styles.card, { borderColor: colors.destructive }]}>
+        <View style={styles.dangerHead}>
+          <Feather name="trash-2" size={20} color={colors.destructive} />
+          <AppText variant="subtitle" tone="destructive" accessibilityRole="header" style={{ flex: 1 }}>
+            Delete account and personal data
+          </AppText>
+        </View>
+        <AppText variant="bodySm" tone="muted">
+          Request permanent deletion on our secure website. Verify your
+          account there and keep your private request reference to follow its
+          progress. Active journeys or balances must be resolved first.
+        </AppText>
+        <Button
+          title="Request account deletion"
+          variant="destructiveOutline"
+          onPress={() =>
+            openLegalDocument("delete-account").catch(() =>
+              Alert.alert(
+                "Could not open page",
+                "Open https://moveapayao.com/delete-account in your browser.",
+              ),
+            )
+          }
+        />
+      </Card>
+      <Card tone="outlined" style={[styles.card, { borderColor: colors.destructive }]}>
+        <View style={styles.dangerHead}>
+          <Feather name="user-x" size={20} color={colors.destructive} />
+          <AppText variant="subtitle" tone="destructive" accessibilityRole="header" style={{ flex: 1 }}>
+            Deactivate account
+          </AppText>
+        </View>
+        <AppText variant="bodySm" tone="muted">
+          Deactivation blocks sign-in immediately. Contact the operations team
+          if you need the account restored.
+        </AppText>
+        <FormField
+          label="Confirm password"
+          icon="lock"
+          value={deactivatePassword}
+          onChangeText={setDeactivatePassword}
+          placeholder="Confirm password"
+          secure
+        />
+        <Button
+          title="Deactivate account"
+          variant="destructive"
+          onPress={confirmDeactivate}
+          loading={deactivate.isPending}
+        />
+      </Card>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 18,
-    paddingBottom: 14,
-  },
-  title: { fontFamily: "Inter_700Bold", fontSize: 19 },
-  section: {
-    fontFamily: "Inter_700Bold",
-    fontSize: 15,
-    marginTop: 18,
-    marginBottom: 10,
-  },
-  card: { gap: 12, padding: 14 },
+  section: { marginTop: spacing.xs },
+  card: { gap: spacing.md },
+  loading: { paddingVertical: spacing.xs },
+  dangerHead: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
 });

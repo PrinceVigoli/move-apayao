@@ -5,15 +5,8 @@ import {
   getGetFixedLoopAvailabilityQueryKey,
 } from "@workspace/api-client-react";
 import React, { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Modal,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
+import { Alert, Modal, ScrollView, StyleSheet, View } from "react-native";
+import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { useRouter } from "expo-router";
@@ -34,7 +27,16 @@ import {
   type FixedLoopStop,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
+import { AppText } from "@/components/ui/AppText";
+import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { ChoiceChip } from "@/components/ui/ChoiceChip";
+import { InlineNotice } from "@/components/ui/InlineNotice";
+import { ListRow } from "@/components/ui/ListRow";
+import { SectionHeader } from "@/components/ui/SectionHeader";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/StateView";
+import { GUTTER, TAB_BAR_CLEARANCE, spacing } from "@/constants/theme";
 import { FixedLoopPlacePicker } from "./FixedLoopPlacePicker";
 import { FixedLoopVehicleCard } from "./FixedLoopVehicleCard";
 
@@ -206,51 +208,6 @@ export default function FixedLoopBookingScreen() {
       },
     );
   };
-  const label = (text: string) => (
-    <Text
-      style={{
-        fontFamily: "Inter_700Bold",
-        color: colors.foreground,
-        fontSize: 17,
-        marginTop: 24,
-        marginBottom: 12,
-      }}
-    >
-      {text}
-    </Text>
-  );
-  const choice = (
-    text: string,
-    selected: boolean,
-    onPress: () => void,
-    disabled = false,
-  ) => (
-    <Pressable
-      key={text}
-      accessibilityRole="button"
-      accessibilityState={{ selected, disabled }}
-      onPress={onPress}
-      disabled={disabled}
-      style={{
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: selected ? colors.primary : colors.border,
-        backgroundColor: selected ? colors.primary : colors.card,
-        padding: 13,
-        opacity: disabled ? 0.45 : 1,
-      }}
-    >
-      <Text
-        style={{
-          color: selected ? colors.primaryForeground : colors.foreground,
-          fontFamily: "Inter_600SemiBold",
-          lineHeight: 21,
-        }}
-      >
-        {text}
-      </Text>
-    </Pressable>
-  );
   const changeStop = (index: number) => {
     if (stopModal === "pickup") {
       setPickupIndex(index);
@@ -261,50 +218,45 @@ export default function FixedLoopBookingScreen() {
     setStopModal(null);
     request.current = null;
   };
+  const placeCount = seats.length + standing.length;
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <ScrollView
         ref={scroll}
         contentContainerStyle={{
-          padding: 18,
-          paddingTop: insets.top + 18,
-          paddingBottom: insets.bottom + 120,
+          paddingHorizontal: GUTTER,
+          paddingTop: insets.top + spacing.md,
+          paddingBottom: insets.bottom + TAB_BAR_CLEARANCE,
+          gap: spacing.lg,
         }}
       >
-        <Text
-          style={{
-            color: colors.foreground,
-            fontSize: 25,
-            fontFamily: "Inter_700Bold",
-            marginBottom: 8,
-          }}
-        >
-          Reserve your place
-        </Text>
-        <Text
-          style={{
-            color: colors.mutedForeground,
-            lineHeight: 22,
-            marginBottom: 18,
-          }}
-        >
-          Your daily loop. Your place, reserved.
-        </Text>
+        <View style={{ gap: spacing.xxs }}>
+          <AppText variant="title" accessibilityRole="header">
+            Reserve your place
+          </AppText>
+          <AppText variant="body" tone="muted">
+            Your daily loop. Your place, reserved.
+          </AppText>
+        </View>
         {fleet.isLoading ? (
-          <ActivityIndicator color={colors.primary} />
+          <LoadingState label="Finding the E-jeep…" />
         ) : !fleet.data?.service || fleet.isError ? (
-          <View style={{ gap: 16 }}>
-            <Text style={{ color: colors.mutedForeground }}>
-              {fleet.isError
-                ? "Could not find the fixed-loop vehicle. Check your connection."
-                : "The operator is preparing this service."}
-            </Text>
-            <Button
-              title="Search again"
-              variant="outline"
-              onPress={() => fleet.refetch()}
+          fleet.isError ? (
+            <ErrorState
+              icon="truck"
+              title="Could not find the E-jeep"
+              message="Could not find the fixed-loop vehicle. Check your connection."
+              onRetry={() => fleet.refetch()}
+              retrying={fleet.isRefetching}
             />
-          </View>
+          ) : (
+            <EmptyState
+              icon="truck"
+              title="Your daily ride is coming soon"
+              body="The operator is preparing this service."
+              action={{ label: "Refresh", onPress: () => fleet.refetch() }}
+            />
+          )
         ) : (
           <>
             {!runId && (
@@ -312,197 +264,204 @@ export default function FixedLoopBookingScreen() {
             )}
             {!runId ? (
               <>
-                {label("Where are you heading?")}
-                <View style={{ gap: 10 }}>
-                  {choice(
-                    "Pudtol → ASC · via Payanan Road",
-                    direction === "to_asc",
-                    () => setDirection("to_asc"),
-                  )}
-                  {choice(
-                    "ASC → Pudtol · via national highway",
-                    direction === "to_pudtol",
-                    () => setDirection("to_pudtol"),
+                <View style={styles.step}>
+                  <SectionHeader step={1} title="Where are you heading?" />
+                  <View accessibilityRole="radiogroup" style={styles.stack}>
+                    <ChoiceChip
+                      shape="block"
+                      icon="arrow-right"
+                      label="Pudtol → ASC"
+                      description="via Payanan Road"
+                      accessibilityLabel="Pudtol → ASC · via Payanan Road"
+                      selected={direction === "to_asc"}
+                      onPress={() => setDirection("to_asc")}
+                    />
+                    <ChoiceChip
+                      shape="block"
+                      icon="arrow-left"
+                      label="ASC → Pudtol"
+                      description="via national highway"
+                      accessibilityLabel="ASC → Pudtol · via national highway"
+                      selected={direction === "to_pudtol"}
+                      onPress={() => setDirection("to_pudtol")}
+                    />
+                  </View>
+                </View>
+                <View style={styles.step}>
+                  <SectionHeader step={2} title="Select date & departure" />
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    accessibilityRole="radiogroup"
+                    contentContainerStyle={{ gap: spacing.xs, paddingVertical: 2 }}
+                  >
+                    {Array.from(
+                      { length: fleet.data.service.bookingDays },
+                      (_, i) => manilaDatePlus(today, i),
+                    ).map((day) => (
+                      <ChoiceChip
+                        key={day}
+                        label={
+                          day === today
+                            ? "Today"
+                            : day === manilaDatePlus(today, 1)
+                              ? "Tomorrow"
+                              : formatManilaDay(day)
+                        }
+                        selected={day === date}
+                        onPress={() => setDate(day)}
+                      />
+                    ))}
+                  </ScrollView>
+                  <View style={styles.inlineRow}>
+                    <Feather name="calendar" size={16} color={colors.mutedForeground} />
+                    <AppText variant="bodySm" tone="muted">
+                      {formatManilaDay(date)} · Philippine time
+                    </AppText>
+                  </View>
+                  {departures.isLoading ? (
+                    <LoadingState inline label="Loading departures…" />
+                  ) : departures.isError ? (
+                    <ErrorState
+                      title="Could not load departures"
+                      message="Check your connection and try again."
+                      onRetry={() => departures.refetch()}
+                      retrying={departures.isRefetching}
+                    />
+                  ) : (
+                    <>
+                      {next && (
+                        <Button
+                          title={`Next departure · ${formatManilaTime(next.departureAt)}`}
+                          size="lg"
+                          icon={<Feather name="clock" size={18} color={colors.primaryForeground} />}
+                          onPress={() => chooseRun(next)}
+                        />
+                      )}
+                      <AppText variant="bodySm" tone="muted">
+                        Or choose a specific departure time:
+                      </AppText>
+                      <View style={styles.wrap}>
+                        {candidates.map((item) => (
+                          <ChoiceChip
+                            key={item.id}
+                            role="button"
+                            label={formatManilaTime(item.departureAt)}
+                            selected={false}
+                            onPress={() => chooseRun(item)}
+                            disabled={!item.bookingOpen}
+                            disabledReason="Closed"
+                          />
+                        ))}
+                      </View>
+                      {!next && (
+                        <InlineNotice tone="info" icon="calendar">
+                          No more bookable departures in this direction on this
+                          date. Choose another day.
+                        </InlineNotice>
+                      )}
+                    </>
                   )}
                 </View>
-                {label("Select date & departure")}
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 8, paddingBottom: 8 }}
-                >
-                  {Array.from(
-                    { length: fleet.data.service.bookingDays },
-                    (_, i) => manilaDatePlus(today, i),
-                  ).map((day) =>
-                    choice(
-                      day === today
-                        ? "Today"
-                        : day === manilaDatePlus(today, 1)
-                          ? "Tomorrow"
-                          : formatManilaDay(day),
-                      day === date,
-                      () => setDate(day),
-                    ),
-                  )}
-                </ScrollView>
-                <Text
-                  style={{ color: colors.mutedForeground, marginVertical: 12 }}
-                >
-                  {formatManilaDay(date)} · Philippine time
-                </Text>
-                {departures.isLoading ? (
-                  <ActivityIndicator color={colors.primary} />
-                ) : departures.isError ? (
-                  <Button
-                    title="Retry departures"
-                    variant="outline"
-                    onPress={() => departures.refetch()}
-                  />
-                ) : (
-                  <>
-                    {next && (
-                      <Button
-                        title={`Next departure · ${formatManilaTime(next.departureAt)}`}
-                        onPress={() => chooseRun(next)}
-                      />
-                    )}
-                    <Text
-                      style={{
-                        color: colors.mutedForeground,
-                        marginTop: 18,
-                        marginBottom: 12,
-                      }}
-                    >
-                      Or choose a specific departure time:
-                    </Text>
-                    <View
-                      style={{ flexDirection: "row", flexWrap: "wrap", gap: 9 }}
-                    >
-                      {candidates.map((item) =>
-                        choice(
-                          `${formatManilaTime(item.departureAt)}${item.bookingOpen ? "" : " · Closed"}`,
-                          false,
-                          () => chooseRun(item),
-                          !item.bookingOpen,
-                        ),
-                      )}
-                    </View>
-                    {!next && (
-                      <Text
-                        style={{
-                          color: colors.mutedForeground,
-                          lineHeight: 22,
-                          marginTop: 12,
-                        }}
-                      >
-                        No more bookable departures in this direction on this
-                        date. Choose another day.
-                      </Text>
-                    )}
-                  </>
-                )}
               </>
             ) : run ? (
               <>
-                <View style={{ marginTop: 20, gap: 10 }}>
-                  <Text
-                    style={{
-                      color: colors.primaryStrong,
-                      fontFamily: "Inter_700Bold",
-                      fontSize: 18,
-                    }}
-                  >
-                    {formatManilaDay(run.serviceDate)} ·{" "}
-                    {formatManilaTime(run.departureAt)}
-                  </Text>
-                  <Text style={{ color: colors.foreground }}>
+                <Card tone="tinted" style={styles.summary}>
+                  <View style={styles.inlineRow}>
+                    <Feather name="clock" size={18} color={colors.primaryStrong} />
+                    <AppText variant="subtitle" tone="primary" style={{ flex: 1 }}>
+                      {formatManilaDay(run.serviceDate)} ·{" "}
+                      {formatManilaTime(run.departureAt)}
+                    </AppText>
+                  </View>
+                  <AppText variant="bodySm">
                     {fixedLoopDirection(run.direction)}
-                  </Text>
+                  </AppText>
                   <Button
                     title="Change departure"
                     variant="outline"
-                    size="sm"
                     onPress={() => {
                       setRunId(null);
                       setSeats([]);
                       setStanding([]);
                     }}
                   />
-                </View>
-                {label("Pickup & drop-off")}
-                <View style={{ gap: 10 }}>
-                  {choice(
-                    `Pickup · ${run.stops[pickupIndex]?.name ?? "Choose a stop"}`,
-                    false,
-                    () => setStopModal("pickup"),
-                    create.isPending,
-                  )}
-                  {choice(
-                    `Drop-off · ${run.stops[dropoffIndex]?.name ?? "Choose a stop"}`,
-                    false,
-                    () => setStopModal("dropoff"),
-                    create.isPending,
-                  )}
-                </View>
-                <Text
-                  style={{
-                    color: colors.mutedForeground,
-                    fontSize: 12,
-                    lineHeight: 19,
-                    marginTop: 12,
-                  }}
-                >
-                  Times are departures from {run.stops[0]?.name}. For
-                  intermediate stops, follow the e-jeep's live location for
-                  pickup.
-                </Text>
-                {label("Choose a place")}
-                {availability.isLoading ? (
-                  <ActivityIndicator color={colors.primary} />
-                ) : availability.isError || !availability.data ? (
-                  <View style={{ gap: 12 }}>
-                    <Text style={{ color: colors.destructive }}>
-                      Availability could not be confirmed.
-                    </Text>
-                    <Button
-                      title="Refresh availability"
-                      variant="outline"
-                      onPress={() => availability.refetch()}
+                </Card>
+                <View style={styles.step}>
+                  <SectionHeader step={3} title="Pickup & drop-off" />
+                  <View style={styles.stack}>
+                    <ListRow
+                      appearance="card"
+                      icon="map-pin"
+                      title="Pickup"
+                      subtitle={run.stops[pickupIndex]?.name ?? "Choose a stop"}
+                      accessibilityLabel={`Pickup · ${run.stops[pickupIndex]?.name ?? "Choose a stop"}`}
+                      onPress={() => setStopModal("pickup")}
+                      disabled={create.isPending}
+                    />
+                    <ListRow
+                      appearance="card"
+                      icon="flag"
+                      title="Drop-off"
+                      subtitle={run.stops[dropoffIndex]?.name ?? "Choose a stop"}
+                      accessibilityLabel={`Drop-off · ${run.stops[dropoffIndex]?.name ?? "Choose a stop"}`}
+                      onPress={() => setStopModal("dropoff")}
+                      disabled={create.isPending}
                     />
                   </View>
-                ) : (
-                  <FixedLoopPlacePicker
-                    availableSeats={availability.data.availableSeats}
-                    availableStanding={availability.data.availableStanding}
-                    seats={seats}
-                    standing={standing}
-                    disabled={create.isPending || !run.bookingOpen}
-                    onChange={(a, b) => {
-                      setSeats(a);
-                      setStanding(b);
-                    }}
-                  />
-                )}
-                <View style={{ marginTop: 24, gap: 12 }}>
-                  <Text
-                    style={{
-                      color: colors.foreground,
-                      fontFamily: "Inter_600SemiBold",
-                    }}
-                  >
-                    {seats.length} seat{seats.length === 1 ? "" : "s"} +{" "}
-                    {standing.length} standing place
-                    {standing.length === 1 ? "" : "s"} selected
-                  </Text>
+                  <AppText variant="caption" tone="muted">
+                    Times are departures from {run.stops[0]?.name}. For
+                    intermediate stops, follow the E-jeep's live location for
+                    pickup.
+                  </AppText>
+                </View>
+                <View style={styles.step}>
+                  <SectionHeader step={4} title="Choose a place" />
+                  {availability.isLoading ? (
+                    <LoadingState inline label="Checking availability…" />
+                  ) : availability.isError || !availability.data ? (
+                    <ErrorState
+                      title="Availability could not be confirmed"
+                      message="Check your connection and try again."
+                      onRetry={() => availability.refetch()}
+                      retrying={availability.isRefetching}
+                    />
+                  ) : (
+                    <FixedLoopPlacePicker
+                      availableSeats={availability.data.availableSeats}
+                      availableStanding={availability.data.availableStanding}
+                      seats={seats}
+                      standing={standing}
+                      disabled={create.isPending || !run.bookingOpen}
+                      onChange={(a, b) => {
+                        setSeats(a);
+                        setStanding(b);
+                      }}
+                    />
+                  )}
+                </View>
+                <Card style={styles.summary}>
+                  <View style={styles.inlineRow}>
+                    <Feather
+                      name={placeCount > 0 ? "check-circle" : "circle"}
+                      size={18}
+                      color={placeCount > 0 ? colors.successText : colors.mutedForeground}
+                    />
+                    <AppText variant="bodyStrong" style={{ flex: 1 }} accessibilityLiveRegion="polite">
+                      {seats.length} seat{seats.length === 1 ? "" : "s"} +{" "}
+                      {standing.length} standing place
+                      {standing.length === 1 ? "" : "s"} selected
+                    </AppText>
+                  </View>
                   {!run.bookingOpen && (
-                    <Text style={{ color: colors.destructive }}>
+                    <InlineNotice tone="error">
                       Reservations for this run have closed. Choose another
                       departure.
-                    </Text>
+                    </InlineNotice>
                   )}
                   <Button
                     title="Review reservation"
+                    size="lg"
                     onPress={() =>
                       Alert.alert(
                         "Review reservation",
@@ -521,14 +480,14 @@ export default function FixedLoopBookingScreen() {
                       seats.length + standing.length === 0
                     }
                   />
-                  <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+                  <AppText variant="caption" tone="muted">
                     The operator confirms the fare. No online payment is
                     collected here.
-                  </Text>
-                </View>
+                  </AppText>
+                </Card>
               </>
             ) : (
-              <ActivityIndicator color={colors.primary} />
+              <LoadingState label="Loading departure…" />
             )}
           </>
         )}
@@ -539,61 +498,64 @@ export default function FixedLoopBookingScreen() {
         animationType="slide"
         onRequestClose={() => setStopModal(null)}
       >
-        <View
+        <BottomSheet
+          onBackdropPress={() => setStopModal(null)}
+          title={`Choose ${stopModal === "pickup" ? "pickup" : "drop-off"} stop`}
+          maxHeight="80%"
           style={{
-            flex: 1,
-            backgroundColor: "rgba(0,0,0,0.4)",
-            justifyContent: "flex-end",
+            backgroundColor: colors.background,
+            paddingLeft: Math.max(insets.left, GUTTER),
+            paddingRight: Math.max(insets.right, GUTTER),
+            width: "100%",
+            maxWidth: 900,
+            alignSelf: "center",
           }}
         >
-          <View
-            style={{
-              backgroundColor: colors.background,
-              borderTopLeftRadius: 24,
-              borderTopRightRadius: 24,
-              padding: 22,
-              paddingLeft: Math.max(insets.left, 22),
-              paddingRight: Math.max(insets.right, 22),
-              paddingBottom: insets.bottom + 24,
-              maxHeight: "80%",
-              width: "100%",
-              maxWidth: 900,
-              alignSelf: "center",
-            }}
+          <ScrollView
+            accessibilityRole="radiogroup"
+            contentContainerStyle={{ gap: spacing.xs }}
           >
-            <Text
-              style={{
-                color: colors.foreground,
-                fontSize: 20,
-                fontFamily: "Inter_700Bold",
-                marginBottom: 18,
-              }}
-            >
-              Choose {stopModal === "pickup" ? "pickup" : "drop-off"} stop
-            </Text>
-            <ScrollView contentContainerStyle={{ gap: 10 }}>
-              {run?.stops.map((stop: FixedLoopStop, index: number) =>
-                choice(
-                  stop.name,
-                  index ===
-                    (stopModal === "pickup" ? pickupIndex : dropoffIndex),
-                  () => changeStop(index),
+            {run?.stops.map((stop: FixedLoopStop, index: number) => (
+              <ChoiceChip
+                key={stop.key ?? `${index}`}
+                shape="block"
+                label={stop.name}
+                selected={
+                  index === (stopModal === "pickup" ? pickupIndex : dropoffIndex)
+                }
+                onPress={() => changeStop(index)}
+                disabled={
                   stopModal === "pickup"
                     ? index === run.stops.length - 1
-                    : index <= pickupIndex,
-                ),
-              )}
-            </ScrollView>
-            <View style={{ marginTop: 16 }}>
-              <Button
-                title="Close"
-                variant="outline"
-                onPress={() => setStopModal(null)}
+                    : index <= pickupIndex
+                }
+                disabledReason={
+                  stopModal === "pickup"
+                    ? "Last stop: no drop-off after it"
+                    : index === pickupIndex
+                      ? "Your pickup stop"
+                      : "Before your pickup"
+                }
               />
-            </View>
+            ))}
+          </ScrollView>
+          <View style={{ marginTop: spacing.md }}>
+            <Button
+              title="Close"
+              variant="outline"
+              onPress={() => setStopModal(null)}
+            />
           </View>
-        </View>
+        </BottomSheet>
       </Modal>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  step: { gap: spacing.sm },
+  stack: { gap: spacing.xs },
+  wrap: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
+  inlineRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
+  summary: { gap: spacing.sm },
+});

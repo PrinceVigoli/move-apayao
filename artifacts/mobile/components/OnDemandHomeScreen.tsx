@@ -115,7 +115,7 @@ export default function HomeScreen() {
               style={[styles.onlineDot, { backgroundColor: colors.success }]}
             />
             <Text style={[styles.mapBadgeText, { color: colors.foreground }]}>
-              {pins.length} e-trikes nearby
+              {pins.length} E-trikes nearby
             </Text>
           </View>
         </View>

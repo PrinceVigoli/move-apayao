@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { View, ActivityIndicator } from "react-native";
+import { View, ActivityIndicator, Text } from "react-native";
 import { QueryClient } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -136,9 +136,23 @@ function RootLayoutNav() {
           alignItems: "center",
           justifyContent: "center",
           backgroundColor: colors.background,
+          gap: 16,
         }}
+        accessible
+        accessibilityRole="progressbar"
+        accessibilityLabel="Loading MOVE Apayao"
       >
-        <ActivityIndicator color={colors.primary} />
+        <Text
+          style={{
+            fontFamily: "Inter_700Bold",
+            fontSize: 24,
+            lineHeight: 30,
+            color: colors.primaryStrong,
+          }}
+        >
+          MOVE <Text style={{ fontFamily: "Inter_400Regular" }}>Apayao</Text>
+        </Text>
+        <ActivityIndicator size="large" color={colors.primary} />
       </View>
     );
   }

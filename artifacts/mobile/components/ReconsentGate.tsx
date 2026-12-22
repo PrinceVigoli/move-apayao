@@ -115,7 +115,7 @@ export function ReconsentGate({
           keyboardShouldPersistTaps="handled"
         >
           <Feather name="file-text" size={40} color={colors.primary} style={{ alignSelf: "center" }} />
-          <Text style={[styles.title, { color: colors.foreground }]}>{RECONSENT_TITLE}</Text>
+          <Text style={[styles.title, { color: colors.foreground }]} accessibilityRole="header">{RECONSENT_TITLE}</Text>
           <Text style={[styles.body, { color: colors.mutedForeground }]}>
             Please read the summary and agree to keep using MOVE Apayao.
           </Text>
@@ -155,7 +155,7 @@ export function ReconsentGate({
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: 22, fontFamily: "Inter_700Bold", textAlign: "center", marginTop: 12 },
-  body: { fontSize: 14, fontFamily: "Inter_400Regular", textAlign: "center", marginTop: 8 },
-  error: { fontSize: 13, fontFamily: "Inter_500Medium", textAlign: "center", marginTop: 14 },
+  title: { fontSize: 24, lineHeight: 30, fontFamily: "Inter_700Bold", textAlign: "center", marginTop: 12 },
+  body: { fontSize: 16, lineHeight: 24, fontFamily: "Inter_400Regular", textAlign: "center", marginTop: 8 },
+  error: { fontSize: 14, lineHeight: 20, fontFamily: "Inter_600SemiBold", textAlign: "center", marginTop: 14 },
 });

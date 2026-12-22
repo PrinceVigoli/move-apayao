@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, Text, View } from "react-native";
+import { AppState, View } from "react-native";
+import { Feather } from "@expo/vector-icons";
 import { useFocusEffect } from "expo-router";
 import * as Location from "expo-location";
 import {
@@ -8,7 +9,11 @@ import {
   updatePassengerSharing,
   type PassengerPoint,
 } from "@workspace/api-client-react";
+import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { InlineNotice } from "@/components/ui/InlineNotice";
+import { radius, spacing } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
 
 export function PassengerLocationSharing({
@@ -162,47 +167,53 @@ export function PassengerLocationSharing({
     }
   };
   return (
-    <View
-      style={{
-        backgroundColor: colors.card,
-        borderColor: colors.border,
-        borderWidth: 1,
-        borderRadius: 18,
-        padding: 18,
-        gap: 12,
-      }}
-    >
-      <Text
-        style={{
-          color: colors.foreground,
-          fontFamily: "Inter_700Bold",
-          fontSize: 17,
-        }}
-      >
-        Help your driver find you
-      </Text>
-      <Text style={{ color: colors.mutedForeground, lineHeight: 21 }}>
-        Share your current location, name and profile photo with the driver
-        assigned to this reservation. Available from one hour before departure.
-        Keep this screen open while waiting; sharing stops when you leave it or
-        board. Your booked stop remains your pickup point.
-      </Text>
-      {!!message && (
-        <Text
-          accessibilityLiveRegion="polite"
-          style={{ color: colors.foreground, lineHeight: 21 }}
+    <Card style={{ gap: spacing.sm, padding: spacing.lg }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+        <View
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: radius.md,
+            backgroundColor: colors.secondary,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
         >
+          <Feather name="crosshair" size={20} color={colors.primaryStrong} />
+        </View>
+        <AppText variant="subtitle" accessibilityRole="header" style={{ flex: 1 }}>
+          Help your driver find you
+        </AppText>
+      </View>
+      <AppText variant="bodySm">
+        Share your current location, name and profile photo with the driver
+        assigned to this reservation.
+      </AppText>
+      <AppText variant="caption" tone="muted">
+        Available from one hour before departure. Keep this screen open while
+        waiting; sharing stops when you leave it or board. Your booked stop
+        remains your pickup point.
+      </AppText>
+      {!!message && (
+        <InlineNotice tone="info" icon={sharing ? "radio" : "info"} live="polite">
           {message}
-        </Text>
+        </InlineNotice>
       )}
       <Button
         title={
           sharing ? "Stop sharing my location" : "Share my pickup location"
         }
         variant={sharing ? "outline" : "default"}
+        icon={
+          <Feather
+            name={sharing ? "pause-circle" : "share-2"}
+            size={18}
+            color={busy ? colors.mutedForeground : sharing ? colors.foreground : colors.primaryForeground}
+          />
+        }
         onPress={sharing ? () => stop() : start}
         loading={busy}
       />
-    </View>
+    </Card>
   );
 }

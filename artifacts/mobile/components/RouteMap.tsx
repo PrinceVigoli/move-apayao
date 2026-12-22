@@ -425,7 +425,7 @@ export function RouteMap({
           <Marker
             key={d.id}
             coordinate={{ latitude: d.latitude, longitude: d.longitude }}
-            title={d.label ?? "Available e-trike"}
+            title={d.label ?? "Available E-trike"}
             anchor={{ x: 0.5, y: 0.5 }}
             flat
             onPress={() => onDriverPress?.(d.id)}

@@ -98,11 +98,11 @@ export function TrikeLocationGate({
         keyboardShouldPersistTaps="handled"
       >
         <View
-          style={[styles.icon, { backgroundColor: colors.card }]}
+          style={[styles.icon, { backgroundColor: colors.secondary }]}
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
         >
-          <Feather name="map-pin" size={34} color={colors.primary} />
+          <Feather name="map-pin" size={34} color={colors.primaryStrong} />
         </View>
         <Text
           accessibilityRole="header"
@@ -171,18 +171,20 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   title: {
-    fontSize: 22,
+    fontSize: 24,
+    lineHeight: 30,
     fontFamily: "Inter_700Bold",
     textAlign: "center",
   },
   body: {
-    fontSize: 15,
+    fontSize: 16,
     fontFamily: "Inter_400Regular",
     textAlign: "center",
-    lineHeight: 22,
+    lineHeight: 24,
   },
   reason: {
-    fontSize: 14,
+    fontSize: 15,
+    lineHeight: 22,
     fontFamily: "Inter_600SemiBold",
     textAlign: "center",
   },

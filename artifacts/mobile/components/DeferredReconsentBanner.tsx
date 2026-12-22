@@ -38,5 +38,5 @@ export function DeferredReconsentBanner({
 const styles = StyleSheet.create({
   overlay: { position: "absolute", left: 0, right: 0, zIndex: 999, elevation: 999 },
   bar: { paddingVertical: 6, paddingHorizontal: 16, borderBottomWidth: 1, alignItems: "center" },
-  text: { fontFamily: "Inter_500Medium", fontSize: 12, textAlign: "center" },
+  text: { fontFamily: "Inter_500Medium", fontSize: 13, lineHeight: 18, textAlign: "center" },
 });

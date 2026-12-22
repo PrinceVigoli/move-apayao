@@ -113,16 +113,16 @@ function ConsentCheck({
         accessibilityRole="checkbox"
         accessibilityLabel={label}
         accessibilityState={{ checked }}
-        hitSlop={10}
+        hitSlop={12}
         style={[
           styles.box,
           {
-            borderColor: checked ? colors.primary : colors.border,
-            backgroundColor: checked ? colors.primary : "transparent",
+            borderColor: checked ? colors.primary : colors.borderStrong,
+            backgroundColor: checked ? colors.primary : colors.card,
           },
         ]}
       >
-        {checked && <Feather name="check" size={14} color="#fff" />}
+        {checked && <Feather name="check" size={16} color={colors.primaryForeground} />}
       </Pressable>
       <Text style={[styles.label, { color: colors.foreground }]} onPress={onToggle}>
         {children}
@@ -132,21 +132,21 @@ function ConsentCheck({
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: 12, marginTop: 16 },
-  summary: { borderWidth: 1, borderRadius: 14, padding: 14, gap: 6 },
-  summaryTitle: { fontSize: 13, fontFamily: "Inter_700Bold", marginBottom: 2 },
+  wrap: { gap: 16, marginTop: 16 },
+  summary: { borderWidth: 1, borderRadius: 14, padding: 16, gap: 8 },
+  summaryTitle: { fontSize: 15, lineHeight: 22, fontFamily: "Inter_700Bold", marginBottom: 2 },
   bulletRow: { flexDirection: "row", gap: 8 },
-  bullet: { fontSize: 13, lineHeight: 18 },
-  summaryText: { flex: 1, fontSize: 12, lineHeight: 18, fontFamily: "Inter_400Regular" },
-  row: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  bullet: { fontSize: 14, lineHeight: 20 },
+  summaryText: { flex: 1, fontSize: 14, lineHeight: 20, fontFamily: "Inter_400Regular" },
+  row: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
   box: {
-    width: 22,
-    height: 22,
+    width: 24,
+    height: 24,
     borderRadius: 7,
-    borderWidth: 1,
+    borderWidth: 2,
     alignItems: "center",
     justifyContent: "center",
-    marginTop: 1,
+    marginTop: 0,
   },
-  label: { flex: 1, fontSize: 12, lineHeight: 18, fontFamily: "Inter_400Regular" },
+  label: { flex: 1, fontSize: 14, lineHeight: 22, fontFamily: "Inter_400Regular" },
 });
