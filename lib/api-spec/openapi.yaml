@@ -4072,7 +4072,8 @@ paths:
     get:
       operationId: getLoopVehicles
       tags: [loops]
-      summary: Get live vehicles on a route with ETAs
+      summary: Get live vehicles on a route with ETAs (any signed-in user; 404 for an e-trike route)
+      security: [{ bearerAuth: [] }]
       parameters:
         - name: id
           in: path
@@ -4094,6 +4095,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/LoopVehiclesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /loops/{id}/vehicles/location:
     put:
@@ -4189,6 +4194,12 @@ paths:
           description: Driver unassigned
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: This vehicle runs the e-jeep (code EJEEP_VEHICLE) and can't be removed here
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   # ── Wallet ───────────────────────────────────────────────────────────────────
 

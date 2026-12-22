@@ -4720,7 +4720,7 @@ export const PreviewLoopRouteResponse = zod.object({
 
 
 /**
- * @summary Get live vehicles on a route with ETAs
+ * @summary Get live vehicles on a route with ETAs (any signed-in user; 404 for an e-trike route)
  */
 export const GetLoopVehiclesParams = zod.object({
   "id": zod.coerce.number()

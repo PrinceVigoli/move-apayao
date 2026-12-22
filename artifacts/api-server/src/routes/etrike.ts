@@ -23,7 +23,8 @@ import {
   waitingCountsByStop,
 } from "../lib/etrike-waits-db";
 import { parseIdParam } from "../lib/http";
-import { sensitiveActionLimiter } from "../lib/rate-limit";
+import { loadPublicServiceMap } from "../lib/public-service-map";
+import { readIntensiveLimiter, sensitiveActionLimiter } from "../lib/rate-limit";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
 
 /**
@@ -79,6 +80,14 @@ async function assertEtrikeDriver(driverId: string): Promise<void> {
 }
 
 const etrikeDriver = [noStore, requireAuth, requireRole("driver"), requireDriverApp("ejeep-driver")];
+
+// ---- Public ----
+
+/** GET /api/public/service-map — the e-jeep's stops and the active e-trike routes; no account, no positions (getPublicServiceMap). */
+router.get("/public/service-map", readIntensiveLimiter, safe(async (_req, res) => {
+  res.setHeader("Cache-Control", "public, max-age=60");
+  res.json(await loadPublicServiceMap());
+}));
 
 // ---- Passenger ----
 

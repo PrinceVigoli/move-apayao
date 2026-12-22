@@ -11,3 +11,10 @@ export function uniqueConstraint(err: unknown): string | undefined {
   const value = err as { constraint?: string; cause?: { constraint?: string } };
   return value.constraint ?? value.cause?.constraint;
 }
+
+/** Postgres foreign_key_violation (23503), from pg directly or wrapped by drizzle. */
+export function isForeignKeyViolation(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) return false;
+  const value = err as { code?: string; cause?: { code?: string } };
+  return value.code === "23503" || value.cause?.code === "23503";
+}

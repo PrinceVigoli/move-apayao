@@ -9746,7 +9746,7 @@ export const getGetLoopVehiclesUrl = (id: number,
 }
 
 /**
- * @summary Get live vehicles on a route with ETAs
+ * @summary Get live vehicles on a route with ETAs (any signed-in user; 404 for an e-trike route)
  */
 export const getLoopVehicles = async (id: number,
     params?: GetLoopVehiclesParams, options?: RequestInit): Promise<LoopVehiclesResponse> => {
@@ -9772,7 +9772,7 @@ export const getGetLoopVehiclesQueryKey = (id: number,
     }
 
 
-export const getGetLoopVehiclesQueryOptions = <TData = Awaited<ReturnType<typeof getLoopVehicles>>, TError = ErrorType<unknown>>(id: number,
+export const getGetLoopVehiclesQueryOptions = <TData = Awaited<ReturnType<typeof getLoopVehicles>>, TError = ErrorType<UnauthorizedResponse | NotFoundResponse>>(id: number,
     params?: GetLoopVehiclesParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLoopVehicles>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
@@ -9792,14 +9792,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetLoopVehiclesQueryResult = NonNullable<Awaited<ReturnType<typeof getLoopVehicles>>>
-export type GetLoopVehiclesQueryError = ErrorType<unknown>
+export type GetLoopVehiclesQueryError = ErrorType<UnauthorizedResponse | NotFoundResponse>
 
 
 /**
- * @summary Get live vehicles on a route with ETAs
+ * @summary Get live vehicles on a route with ETAs (any signed-in user; 404 for an e-trike route)
  */
 
-export function useGetLoopVehicles<TData = Awaited<ReturnType<typeof getLoopVehicles>>, TError = ErrorType<unknown>>(
+export function useGetLoopVehicles<TData = Awaited<ReturnType<typeof getLoopVehicles>>, TError = ErrorType<UnauthorizedResponse | NotFoundResponse>>(
  id: number,
     params?: GetLoopVehiclesParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLoopVehicles>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -10064,7 +10064,7 @@ export const unassignLoopDriver = async (id: number,
 
 
 
-export const getUnassignLoopDriverMutationOptions = <TError = ErrorType<NotFoundResponse>,
+export const getUnassignLoopDriverMutationOptions = <TError = ErrorType<NotFoundResponse | ErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unassignLoopDriver>>, TError,{id: number;vehicleId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof unassignLoopDriver>>, TError,{id: number;vehicleId: number}, TContext> => {
 
@@ -10093,12 +10093,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type UnassignLoopDriverMutationResult = NonNullable<Awaited<ReturnType<typeof unassignLoopDriver>>>
 
-    export type UnassignLoopDriverMutationError = ErrorType<NotFoundResponse>
+    export type UnassignLoopDriverMutationError = ErrorType<NotFoundResponse | ErrorResponse>
 
     /**
  * @summary Remove a driver assignment from a loop (admin only)
  */
-export const useUnassignLoopDriver = <TError = ErrorType<NotFoundResponse>,
+export const useUnassignLoopDriver = <TError = ErrorType<NotFoundResponse | ErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unassignLoopDriver>>, TError,{id: number;vehicleId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof unassignLoopDriver>>,
