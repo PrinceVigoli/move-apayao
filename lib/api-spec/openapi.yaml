@@ -11507,7 +11507,12 @@ components:
           description: Every set in effect on some day of the period, oldest first.
           items:
             $ref: "#/components/schemas/EnvironmentalAppliedFactorSet"
-      required: [from, to, estimated, label, byClass, total, missingFactors, factorGaps, noClassCount, factorSets]
+        etrikeGpsKmFrom:
+          type: string
+          format: date
+          nullable: true
+          description: Manila date e-trike km became GPS km driven on duty on an LGU route (the first duty session); null before any.
+      required: [from, to, estimated, label, byClass, total, missingFactors, factorGaps, noClassCount, etrikeGpsKmFrom, factorSets]
 
     UpdateFarePolicyBody:
       type: object
@@ -11599,11 +11604,16 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DailyDistanceMetric"
+        etrikeGpsKmFrom:
+          type: string
+          format: date
+          nullable: true
+          description: Manila date e-trike km became GPS km driven on duty on an LGU route (the first duty session); null before any.
         startDate:
           type: string
         endDate:
           type: string
-      required: [dailyTrips, dailyDistance, startDate, endDate]
+      required: [dailyTrips, dailyDistance, etrikeGpsKmFrom, startDate, endDate]
 
     AnalyticsSummaryResponse:
       type: object

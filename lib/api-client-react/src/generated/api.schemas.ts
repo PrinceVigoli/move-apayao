@@ -3889,6 +3889,8 @@ export interface EnvironmentalImpactSummary {
   noClassCount: number;
   /** Every set in effect on some day of the period, oldest first. */
   factorSets: EnvironmentalAppliedFactorSet[];
+  /** Manila date e-trike km became GPS km driven on duty on an LGU route (the first duty session); null before any. */
+  etrikeGpsKmFrom: string | null;
 }
 
 export interface UpdateFarePolicyBody {
@@ -3947,6 +3949,8 @@ export interface DailyDistanceMetric {
 export interface DailyAnalyticsResponse {
   dailyTrips: DailyTripMetric[];
   dailyDistance: DailyDistanceMetric[];
+  /** Manila date e-trike km became GPS km driven on duty on an LGU route (the first duty session); null before any. */
+  etrikeGpsKmFrom: string | null;
   startDate: string;
   endDate: string;
 }

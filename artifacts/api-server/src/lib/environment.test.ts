@@ -312,7 +312,7 @@ test("no km at all: zero figures, no missingFactors, but factorGaps still says w
   const seed = { ...set(1, "2020-01-01", emptyFactors()) };
   const summary = buildImpactSummary(
     { startDate: "2027-01-01", endDate: "2027-01-31" },
-    { sets: [seed], days: [day("2027-01-05", "ctrike", 0, 0, 4)], noClassCount: 2 },
+    { sets: [seed], days: [day("2027-01-05", "ctrike", 0, 0, 4)], noClassCount: 2, etrikeGpsKmFrom: null },
   );
   assert.equal(summary.total.energyKwh, 0);
   assert.equal(summary.total.unmeasuredCount, 4);
@@ -399,10 +399,11 @@ test("the summary response is labelled estimated and lists the sets applied to t
   const { buildImpactSummary } = await import("./environment-db");
   const summary = buildImpactSummary(
     { startDate: "2027-01-20", endDate: "2027-02-10" },
-    { sets: [set(1, "2027-01-01"), set(2, "2027-02-01")], days: [day("2027-01-25", "ejeep", 10, 1, 2)], noClassCount: 0 },
+    { sets: [set(1, "2027-01-01"), set(2, "2027-02-01")], days: [day("2027-01-25", "ejeep", 10, 1, 2)], noClassCount: 0, etrikeGpsKmFrom: null },
   );
   assert.deepEqual(summary.factorGaps, []);
   assert.equal(summary.noClassCount, 0);
+  assert.equal(summary.etrikeGpsKmFrom, null);
   assert.equal(summary.estimated, true);
   assert.equal(summary.label, "Estimated — based on the factors listed");
   assert.equal(summary.from, "2027-01-20");

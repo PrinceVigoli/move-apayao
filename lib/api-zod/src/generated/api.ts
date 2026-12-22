@@ -3041,7 +3041,8 @@ export const GetEnvironmentalImpactSummaryResponse = zod.object({
   "appliedTo": zod.coerce.date().describe('Last day of the period this set covers.'),
   "createdAt": zod.coerce.date().describe('When the set was entered; a later date than effectiveFrom marks a correction of a past period.'),
   "missing": zod.array(zod.string()).describe('Factors this set lacks, for all classes, independent of km.')
-})).describe('Every set in effect on some day of the period, oldest first.')
+})).describe('Every set in effect on some day of the period, oldest first.'),
+  "etrikeGpsKmFrom": zod.coerce.date().nullable().describe('Manila date e-trike km became GPS km driven on duty on an LGU route (the first duty session); null before any.')
 })
 
 
@@ -6018,6 +6019,7 @@ export const GetDailyAnalyticsResponse = zod.object({
   "trikeKmEstimatedTrips": zod.number(),
   "trikeKmPartialTrips": zod.number()
 })),
+  "etrikeGpsKmFrom": zod.coerce.date().nullable().describe('Manila date e-trike km became GPS km driven on duty on an LGU route (the first duty session); null before any.'),
   "startDate": zod.string(),
   "endDate": zod.string()
 })

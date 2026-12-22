@@ -55,6 +55,8 @@ export interface SustainabilityReport {
   factorGaps: string[];
   /** Completed trike trips with no class (legacy); not in any figure. */
   noClassCount: number;
+  /** Manila date e-trike km became GPS km on duty, or null before the first session. */
+  etrikeGpsKmFrom: string | null;
 }
 
 /** Pure: totals and the monthly table come from the same day rows (A15). */
@@ -63,6 +65,7 @@ export function buildSustainabilityReport(
   sets: readonly FactorSet[],
   days: readonly ImpactDay[],
   noClassCount = 0,
+  etrikeGpsKmFrom: string | null = null,
 ): SustainabilityReport {
   const inPeriod = days.filter((d) => d.date >= range.startDate && d.date <= range.endDate);
   const result = calculateImpact(inPeriod, sets);
@@ -81,8 +84,12 @@ export function buildSustainabilityReport(
     missingFactors: result.missingFactors,
     factorGaps: factorGapsForPeriod(factorSets, range.startDate),
     noClassCount,
+    etrikeGpsKmFrom,
   };
 }
+
+export const etrikeGpsKmNote = (date: string) =>
+  `E-trike km from ${date} are GPS km driven while on duty on an LGU e-trike route; earlier e-trike km come from trips.`;
 
 /** Part 14: what a municipal admin's sustainability report covers. */
 export const SUSTAINABILITY_SCOPE_NOTE =
@@ -97,8 +104,8 @@ export async function loadSustainabilityReport(
   scope: AdminScope,
   database: ReportDatabase = db,
 ): Promise<SustainabilityReport> {
-  const { sets, days, noClassCount } = await loadImpactInputs(range, scope, database);
-  return buildSustainabilityReport(range, sets, days, noClassCount);
+  const { sets, days, noClassCount, etrikeGpsKmFrom } = await loadImpactInputs(range, scope, database);
+  return buildSustainabilityReport(range, sets, days, noClassCount, etrikeGpsKmFrom);
 }
 
 // ---------------------------------------------------------------------------
@@ -154,6 +161,7 @@ export function sustainabilityDocument(report: SustainabilityReport): ReportDocu
         ? [`${report.noClassCount} completed trike trips have no vehicle class and are not in any figure.`]
         : []),
       "Km are measured km of completed trike trips, walk-ups and e-jeep runs; unmeasured items add none and are counted.",
+      ...(report.etrikeGpsKmFrom ? [etrikeGpsKmNote(report.etrikeGpsKmFrom)] : []),
     ],
     kpiTables: [
       {

@@ -132,3 +132,14 @@ test("sustainabilityDocument: Summary totals by class, 'By month' and 'Factors u
     assert.ok(monthHeaders.includes(h), h);
   }
 });
+
+test("the report names the date e-trike km became GPS km on duty", () => {
+  const range = manilaDateRange("2027-01-01", "2027-03-31");
+  const doc = sustainabilityDocument(buildSustainabilityReport(range, sets, days, 0, "2026-12-23"));
+  assert.ok(
+    doc.notes.includes(
+      "E-trike km from 2026-12-23 are GPS km driven while on duty on an LGU e-trike route; earlier e-trike km come from trips.",
+    ),
+  );
+  assert.ok(!sustainabilityDocument(buildSustainabilityReport(range, sets, days)).notes.some((n) => n.startsWith("E-trike km from")));
+});
