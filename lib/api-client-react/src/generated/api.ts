@@ -24,6 +24,7 @@ import type {
   AccountDeletionResponse,
   ActiveDriverSosResponse,
   AdminDriverDetailResponse,
+  AdminFixedLoopServiceResponse,
   AdminShiftChecksResponse,
   AdminSosConflictResponse,
   AdminSosListResponse,
@@ -103,6 +104,7 @@ import type {
   FixedLoopRunResponse,
   FixedLoopRunsResponse,
   FixedLoopServiceResponse,
+  FixedLoopStopsConflictResponse,
   FleetVehicleListResponse,
   ForceCloseTripBody,
   ForceCloseWalkUpTripBody,
@@ -253,6 +255,8 @@ import type {
   TripShareStatus,
   UnauthorizedResponse,
   UnregisterNotificationDeviceBody,
+  UpdateAdminFixedLoopStopsBody,
+  UpdateAdminFixedLoopStopsResponse,
   UpdateFarePolicyBody,
   UpdateFeedbackBody,
   UpdateFixedLoopPickupSharingBody,
@@ -11168,6 +11172,155 @@ export function useListAdminFixedLoopRuns<TData = Awaited<ReturnType<typeof list
 
 
 
+
+export const getGetAdminFixedLoopServiceUrl = () => {
+
+
+
+
+  return `/api/admin/fixed-loop/service`
+}
+
+/**
+ * Returns the outbound and return stops with their version (send it back as expectedVersion when saving) and how many upcoming departures a save would switch to new stops or leave on their old stops. Municipal admins are not allowed.
+ * @summary The e-jeep service's stop lists for the stops editor (admin only)
+ */
+export const getAdminFixedLoopService = async ( options?: RequestInit): Promise<AdminFixedLoopServiceResponse> => {
+
+  return customFetch<AdminFixedLoopServiceResponse>(getGetAdminFixedLoopServiceUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminFixedLoopServiceQueryKey = () => {
+    return [
+    `/api/admin/fixed-loop/service`
+    ] as const;
+    }
+
+
+export const getGetAdminFixedLoopServiceQueryOptions = <TData = Awaited<ReturnType<typeof getAdminFixedLoopService>>, TError = ErrorType<void | ErrorResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminFixedLoopService>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminFixedLoopServiceQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminFixedLoopService>>> = ({ signal }) => getAdminFixedLoopService({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminFixedLoopService>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAdminFixedLoopServiceQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminFixedLoopService>>>
+export type GetAdminFixedLoopServiceQueryError = ErrorType<void | ErrorResponse>
+
+
+/**
+ * @summary The e-jeep service's stop lists for the stops editor (admin only)
+ */
+
+export function useGetAdminFixedLoopService<TData = Awaited<ReturnType<typeof getAdminFixedLoopService>>, TError = ErrorType<void | ErrorResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminFixedLoopService>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAdminFixedLoopServiceQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateAdminFixedLoopStopsUrl = () => {
+
+
+
+
+  return `/api/admin/fixed-loop/service/stops`
+}
+
+/**
+ * Saves both stop lists. Future scheduled departures with no reservation rows switch to the new stops; departures with any reservation, or that are boarding, on route or finished, keep their old stops. Days not yet created copy the new stops. Writes an audit log entry. Municipal admins are not allowed.
+ * @summary Replace the e-jeep outbound and return stops (admin only)
+ */
+export const updateAdminFixedLoopStops = async (updateAdminFixedLoopStopsBody: UpdateAdminFixedLoopStopsBody, options?: RequestInit): Promise<UpdateAdminFixedLoopStopsResponse> => {
+
+  return customFetch<UpdateAdminFixedLoopStopsResponse>(getUpdateAdminFixedLoopStopsUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(updateAdminFixedLoopStopsBody)
+  }
+);}
+
+
+
+
+export const getUpdateAdminFixedLoopStopsMutationOptions = <TError = ErrorType<ErrorResponse | void | FixedLoopStopsConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateAdminFixedLoopStops>>, TError,{data: BodyType<UpdateAdminFixedLoopStopsBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateAdminFixedLoopStops>>, TError,{data: BodyType<UpdateAdminFixedLoopStopsBody>}, TContext> => {
+
+const mutationKey = ['updateAdminFixedLoopStops'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateAdminFixedLoopStops>>, {data: BodyType<UpdateAdminFixedLoopStopsBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  updateAdminFixedLoopStops(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateAdminFixedLoopStopsMutationResult = NonNullable<Awaited<ReturnType<typeof updateAdminFixedLoopStops>>>
+    export type UpdateAdminFixedLoopStopsMutationBody = BodyType<UpdateAdminFixedLoopStopsBody>
+    export type UpdateAdminFixedLoopStopsMutationError = ErrorType<ErrorResponse | void | FixedLoopStopsConflictResponse>
+
+    /**
+ * @summary Replace the e-jeep outbound and return stops (admin only)
+ */
+export const useUpdateAdminFixedLoopStops = <TError = ErrorType<ErrorResponse | void | FixedLoopStopsConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateAdminFixedLoopStops>>, TError,{data: BodyType<UpdateAdminFixedLoopStopsBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateAdminFixedLoopStops>>,
+        TError,
+        {data: BodyType<UpdateAdminFixedLoopStopsBody>},
+        TContext
+      > => {
+      return useMutation(getUpdateAdminFixedLoopStopsMutationOptions(options));
+    }
 
 export const getListFixedLoopOperatorRunsUrl = (params?: ListFixedLoopOperatorRunsParams,) => {
   const normalizedParams = new URLSearchParams();
