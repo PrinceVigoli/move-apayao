@@ -1,6 +1,6 @@
 # LGU e-trike hop-on routes, c-trike-only ride-hailing, and the three-card passenger app
 
-Date: 2026-12-22. Status: draft for owner approval. Base: origin/main 0019267.
+Date: 2026-12-22. Status: ready for owner approval (all owner questions answered). Base: origin/main 0019267.
 
 ## 1. Intent
 
@@ -226,7 +226,7 @@ The owner corrected the service model: **e-jeep and e-trike are LGU-run public t
 3. **LGU Driver and C-trike Driver builds** (bundling the new legal version), tested on the phone, then published on the website.
 4. **Passenger build**, tested, then published.
 
-Production has no c-trike accounts today, so after step 1 nobody can be matched for a trike ride until a c-trike driver is approved. Testing on production needs a c-trike test account (see §9).
+Production has no c-trike accounts today, so after step 1 nobody can be matched for a trike ride until a c-trike driver is approved. Testing on production uses a new approved c-trike test account, `livetest-ctrike@moveapayao.test`, made after step 1 with the existing account script on the server (the owner types the password); `livetest-trike` stays an e-trike for route mode. All livetest accounts are deleted after testing.
 
 The LGU must enter real e-trike routes and stops before the passenger build is announced. Route 1's placeholder stops stay as they are, because they only anchor the e-jeep.
 
@@ -275,4 +275,4 @@ The LGU must enter real e-trike routes and stops before the passenger build is a
 
 1. **Pending branches.** Merge `feat/driver-ui-refresh`, `feat/passenger-ui-refresh`, `fix/driver-shift-restore` and `feat/vehicle-icons-dashboard` as they are (after the "tricycle" fix), before this work starts?
 2. ~~DOST/CO₂ e-trike km~~: answered, all km while on duty (§5.7).
-3. **C-trike test account on production.** After step 1, testing a trike booking needs an approved c-trike account. Reclass `livetest-trike` to c-trike, or create a second test account with the same script?
+3. ~~C-trike test account~~: answered, a new account `livetest-ctrike` (§5.10).
