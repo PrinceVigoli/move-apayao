@@ -33,6 +33,7 @@ import {
   type TripChatMessage,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
+import { MIN_TARGET } from "@/constants/theme";
 import { useIsOffline } from "@/lib/network";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { setVisibleChatTrip } from "@/hooks/usePushNotifications";
@@ -82,7 +83,7 @@ const FINAL_REASONS = new Set(["cancelled", "expired", "reassigned"]);
 const QUICK_REPLY_DEBOUNCE_MS = 1500;
 /** How long to wait for a location fix before giving up. */
 const FIX_TIMEOUT_MS = 20_000;
-const MIN_TARGET = 44;
+// Touch targets come from the shared theme (48dp; was a local 44).
 
 function timeLabel(iso: string): string {
   const d = new Date(iso);
@@ -662,7 +663,7 @@ export default function TripChatScreen() {
       accessibilityRole="button"
       accessibilityLabel="Load earlier messages"
       accessibilityState={{ disabled: loadingEarlier, busy: loadingEarlier }}
-      style={[styles.loadEarlier, { borderColor: colors.border }]}
+      style={[styles.loadEarlier, { borderColor: colors.borderStrong }]}
     >
       {loadingEarlier ? (
         <ActivityIndicator color={colors.primary} />
@@ -693,7 +694,7 @@ export default function TripChatScreen() {
         <Pressable
           onPress={() => void chatQuery.refetch()}
           accessibilityRole="button"
-          style={[styles.retryButton, { borderColor: colors.border }]}
+          style={[styles.retryButton, { borderColor: colors.borderStrong }]}
         >
           <Text style={[styles.loadEarlierText, { color: colors.primaryStrong }]}>Try again</Text>
         </Pressable>
@@ -742,7 +743,7 @@ export default function TripChatScreen() {
             onPress={() => void Linking.openURL(`tel:${phone}`).catch(() => undefined)}
             accessibilityRole="button"
             accessibilityLabel="Call driver"
-            style={[styles.iconButton, styles.callButton, { borderColor: colors.border }]}
+            style={[styles.iconButton, styles.callButton, { borderColor: colors.borderStrong }]}
           >
             <Feather name="phone" size={18} color={colors.primary} />
           </Pressable>
@@ -805,7 +806,7 @@ export default function TripChatScreen() {
                   accessibilityState={{ disabled: !composer.canQuickReply }}
                   style={[
                     styles.chip,
-                    { borderColor: colors.border, backgroundColor: colors.background, opacity: composer.canQuickReply ? 1 : 0.5 },
+                    { borderColor: colors.borderStrong, backgroundColor: colors.background, opacity: composer.canQuickReply ? 1 : 0.5 },
                   ]}
                 >
                   <Text style={[styles.chipText, { color: colors.foreground }]}>{q.label}</Text>
@@ -851,7 +852,7 @@ export default function TripChatScreen() {
                 accessibilityHint={counterVisible ? `${composer.remaining} characters left` : undefined}
                 style={[
                   styles.input,
-                  { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.background },
+                  { color: colors.foreground, borderColor: colors.borderStrong, backgroundColor: colors.background },
                 ]}
               />
               <Pressable
@@ -902,8 +903,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   callButton: { borderWidth: 1, borderRadius: MIN_TARGET / 2, marginRight: 4 },
-  title: { fontFamily: "Inter_700Bold", fontSize: 17 },
-  subtitle: { fontFamily: "Inter_400Regular", fontSize: 12, marginTop: 1 },
+  title: { fontFamily: "Inter_700Bold", fontSize: 17, lineHeight: 24 },
+  subtitle: { fontFamily: "Inter_400Regular", fontSize: 13, lineHeight: 18, marginTop: 1 },
   listContent: { paddingHorizontal: 14, paddingVertical: 12, gap: 6, flexGrow: 1 },
   row: { maxWidth: "82%", marginVertical: 2 },
   rowMine: { alignSelf: "flex-end", alignItems: "flex-end" },
@@ -922,10 +923,10 @@ const styles = StyleSheet.create({
   locationRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   meta: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3, paddingHorizontal: 4 },
   metaMine: { justifyContent: "flex-end" },
-  metaText: { fontFamily: "Inter_400Regular", fontSize: 11 },
+  metaText: { fontFamily: "Inter_400Regular", fontSize: 12 },
   divider: { flexDirection: "row", alignItems: "center", gap: 8, marginVertical: 10 },
   dividerLine: { flex: 1, height: StyleSheet.hairlineWidth },
-  dividerText: { fontFamily: "Inter_600SemiBold", fontSize: 12 },
+  dividerText: { fontFamily: "Inter_600SemiBold", fontSize: 13 },
   loadEarlier: {
     alignSelf: "center",
     minHeight: MIN_TARGET,

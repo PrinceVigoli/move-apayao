@@ -107,8 +107,8 @@ export default function ReportScreen() {
       style={[
         styles.chip,
         {
-          borderColor: active ? colors.primary : colors.border,
-          backgroundColor: active ? colors.primary + "18" : "transparent",
+          borderColor: active ? colors.primary : colors.borderStrong,
+          backgroundColor: active ? colors.secondary : "transparent",
         },
       ]}
     >
@@ -179,7 +179,7 @@ export default function ReportScreen() {
             styles.textarea,
             {
               color: colors.foreground,
-              borderColor: colors.border,
+              borderColor: colors.borderStrong,
               backgroundColor: colors.card,
             },
           ]}
