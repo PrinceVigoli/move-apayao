@@ -7,6 +7,8 @@ interface StationMapPickerProps {
   lat: number | null
   lon: number | null
   onChange: (lat: number, lon: number) => void
+  /** The pin's hover title. */
+  markerTitle?: string
 }
 
 // Pudtol, Apayao.
@@ -24,7 +26,7 @@ function PanToPin({ lat, lon }: { lat: number | null; lon: number | null }) {
 }
 
 /** Single-pin map: click anywhere to move the pin. */
-export function StationMapPicker({ lat, lon, onChange }: StationMapPickerProps) {
+export function StationMapPicker({ lat, lon, onChange, markerTitle = "Charging station" }: StationMapPickerProps) {
   const hasPin = lat !== null && lon !== null
   return (
     <div className="h-[260px] overflow-hidden rounded-lg border">
@@ -47,7 +49,7 @@ export function StationMapPicker({ lat, lon, onChange }: StationMapPickerProps) 
             }}
           >
             <PanToPin lat={lat} lon={lon} />
-            {hasPin && <GoogleMarker position={{ lat, lng: lon }} title="Charging station" />}
+            {hasPin && <GoogleMarker position={{ lat, lng: lon }} title={markerTitle} />}
           </GoogleMap>
         </APIProvider>
       ) : (
