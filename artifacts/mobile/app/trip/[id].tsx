@@ -16,12 +16,14 @@ import {
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { AppText } from "@/components/ui/AppText";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { ChoiceChip } from "@/components/ui/ChoiceChip";
 import { IconButton } from "@/components/ui/IconButton";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import { InlineNotice } from "@/components/ui/InlineNotice";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StarRating } from "@/components/ui/StarRating";
@@ -268,12 +270,30 @@ export default function TripDetailScreen() {
     chatOpen: chat?.chatOpen ?? false,
   });
   const unread = chat ? unreadCount(chat.messages, chat.myLastReadId) : 0;
+  // Spinner only for a user pull, not for the 5s background poll.
+  const pull = usePullToRefresh(() => refetch());
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={styles.modalHeader}>
-        <View style={[styles.handle, { backgroundColor: colors.borderStrong }]} />
-      </View>
+      {/* Android modals cannot be swiped down: give a visible close button.
+          Edge-to-edge Android draws under the status bar, iOS sheets do not. */}
+      <ScreenHeader
+        title="Trip details"
+        subtitle={
+          trip?.vehicleClass === "etrike"
+            ? "E-trike"
+            : trip?.vehicleClass === "ctrike"
+              ? "C-trike"
+              : undefined
+        }
+        onBack={() => router.back()}
+        backIcon="down"
+        right={trip ? <StatusPill status={trip.status} /> : undefined}
+        style={[
+          styles.modalHeader,
+          { paddingTop: (Platform.OS === "android" ? insets.top : 0) + spacing.xs },
+        ]}
+      />
 
       <ScrollView
         contentContainerStyle={{
@@ -283,8 +303,8 @@ export default function TripDetailScreen() {
         }}
         refreshControl={
           <RefreshControl
-            refreshing={isRefetching}
-            onRefresh={refetch}
+            refreshing={pull.refreshing}
+            onRefresh={pull.onRefresh}
             tintColor={colors.primary}
             colors={[colors.primary]}
           />
@@ -293,7 +313,7 @@ export default function TripDetailScreen() {
         {!trip && tripQuery.isError ? (
           <ErrorState
             title="Could not load this trip"
-            message="Check your connection and try again."
+            message="Please try again in a moment."
             onRetry={() => refetch()}
             retrying={isRefetching}
             style={{ marginTop: spacing.lg }}
@@ -309,21 +329,6 @@ export default function TripDetailScreen() {
           </View>
         ) : (
           <>
-            <View style={styles.header}>
-              <View style={{ flex: 1, gap: 2 }}>
-                <AppText variant="title" accessibilityRole="header">
-                  Trip details
-                </AppText>
-                {(trip.vehicleClass === "etrike" ||
-                  trip.vehicleClass === "ctrike") && (
-                  <AppText variant="caption" tone="muted">
-                    {trip.vehicleClass === "etrike" ? "E-trike" : "C-trike"}
-                  </AppText>
-                )}
-              </View>
-              <StatusPill status={trip.status} />
-            </View>
-
             {/* Searching / no-driver states */}
             {trip.status === "requested" && (
               <Card tone="outlined" style={[styles.stateCard, { borderColor: colors.primary }]}>
@@ -361,9 +366,9 @@ export default function TripDetailScreen() {
               <InlineNotice tone="error" title="No driver available" live="none">
                 {`We couldn't find an available ${
                   trip.vehicleClass === "etrike"
-                    ? "e-trike"
+                    ? "E-trike"
                     : trip.vehicleClass === "ctrike"
-                      ? "c-trike"
+                      ? "C-trike"
                       : "trike"
                 } nearby. Please try booking again in a little while.`}
               </InlineNotice>
@@ -585,7 +590,7 @@ export default function TripDetailScreen() {
 
             {trip.status === "completed" && (
               <Button
-                title="Receipt"
+                title="View receipt"
                 variant="outline"
                 icon={<Feather name="file-text" size={18} color={colors.foreground} />}
                 onPress={() => router.push(`/trip/${tripId}/receipt` as never)}
@@ -651,35 +656,15 @@ export default function TripDetailScreen() {
                   {cancelReasons.map(({ code, label }) => {
                     const selected = cancelReason === code;
                     return (
-                      <Pressable
+                      <ChoiceChip
                         key={code}
+                        shape="block"
+                        role="radio"
+                        label={label}
+                        selected={selected}
                         onPress={() => setCancelReason(code)}
                         disabled={cancelPending}
-                        accessibilityRole="radio"
-                        accessibilityLabel={label}
-                        accessibilityState={{ selected, disabled: cancelPending }}
-                        style={({ pressed }) => [
-                          styles.reasonRow,
-                          {
-                            borderColor: selected ? colors.primary : colors.borderStrong,
-                            borderWidth: selected ? 2 : 1,
-                            backgroundColor: selected
-                              ? colors.secondary
-                              : pressed
-                                ? colors.muted
-                                : colors.card,
-                          },
-                        ]}
-                      >
-                        <AppText variant="body" style={{ flex: 1 }}>
-                          {label}
-                        </AppText>
-                        <Feather
-                          name={selected ? "check-circle" : "circle"}
-                          size={20}
-                          color={selected ? colors.primary : colors.mutedForeground}
-                        />
-                      </Pressable>
+                      />
                     );
                   })}
                 </View>
@@ -749,12 +734,20 @@ export default function TripDetailScreen() {
         animationType="slide"
         onRequestClose={() => setRateVisible(false)}
       >
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
         <BottomSheet
           onBackdropPress={() => setRateVisible(false)}
           title="Rate your trip"
           subtitle="How was your ride?"
-          style={{ paddingHorizontal: spacing.xl }}
+          padBottomInset={false}
         >
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingBottom: insets.bottom + spacing.sm }}
+          >
           <StarRating
             value={rating}
             onChange={(star) => {
@@ -818,7 +811,9 @@ export default function TripDetailScreen() {
             onPress={() => setRateVisible(false)}
             style={{ marginTop: spacing.xs }}
           />
+          </ScrollView>
         </BottomSheet>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -826,14 +821,7 @@ export default function TripDetailScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  modalHeader: { alignItems: "center", paddingVertical: spacing.sm },
-  handle: { width: 40, height: 5, borderRadius: 3, opacity: 0.6 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    marginTop: spacing.xxs,
-  },
+  modalHeader: { paddingHorizontal: GUTTER, paddingBottom: spacing.xs },
   mapCard: { height: 200, padding: 0, overflow: "hidden" },
   stateCard: {
     flexDirection: "row",
@@ -920,16 +908,6 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
     gap: spacing.sm,
-  },
-  reasonRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.sm,
-    minHeight: 52,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.md,
   },
   starsRow: {
     marginBottom: spacing.lg,

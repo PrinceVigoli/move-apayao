@@ -1,6 +1,6 @@
 import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
 import React from "react";
-import { Image, Pressable, StyleSheet, View } from "react-native";
+import { Image, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import {
@@ -13,6 +13,7 @@ import {
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { useManilaGreeting } from "@/hooks/useManilaGreeting";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useServiceChoice } from "@/hooks/useServiceChoice";
 import { FixedLoopVehicleCard } from "@/components/FixedLoopVehicleCard";
 import { AppText } from "@/components/ui/AppText";
@@ -33,7 +34,9 @@ function ServiceTile({
   body,
   accessibilityLabel,
   onPress,
+  stacked,
 }: {
+  stacked?: boolean;
   icon: FeatherName;
   title: string;
   kicker: string;
@@ -46,7 +49,7 @@ function ServiceTile({
     <Card
       onPress={onPress}
       accessibilityLabel={accessibilityLabel}
-      style={styles.tile}
+      style={[styles.tile, stacked && styles.tileStacked]}
     >
       <View style={[styles.tileIcon, { backgroundColor: colors.secondary }]}>
         <Feather name={icon} size={22} color={colors.primaryStrong} />
@@ -71,6 +74,10 @@ export default function HomeScreen() {
     profile = useGetProfile();
   const { setService } = useServiceChoice();
   const date = getManilaDate();
+  // Side by side the tiles get ~120dp of text width on a 360dp phone; stack
+  // them when the text is large or the screen is narrow.
+  const { width: windowWidth, fontScale } = useWindowDimensions();
+  const stackTiles = fontScale >= 1.3 || windowWidth < 340;
   const fleet = useGetFixedLoopService({
     query: {
       queryKey: getGetFixedLoopServiceQueryKey(),
@@ -105,16 +112,17 @@ export default function HomeScreen() {
     setService("ejeep");
     router.push("/trips");
   };
+  // Spinner only for a user pull, not for the 10s/20s background polls.
+  const pull = usePullToRefresh(() =>
+    Promise.all([fleet.refetch(), runs.refetch()]),
+  );
 
   return (
     <Screen
       tabBar
       gap={spacing.xl}
-      refreshing={fleet.isRefetching || runs.isRefetching}
-      onRefresh={() => {
-        fleet.refetch();
-        runs.refetch();
-      }}
+      refreshing={pull.refreshing}
+      onRefresh={pull.onRefresh}
     >
       {/* Brand bar */}
       <View style={styles.brandRow}>
@@ -171,7 +179,7 @@ export default function HomeScreen() {
       {/* Service picker */}
       <View style={{ gap: spacing.sm }}>
         <SectionHeader title="How do you want to ride?" size="label" />
-        <View style={styles.tiles}>
+        <View style={[styles.tiles, stackTiles && styles.tilesStacked]}>
           <ServiceTile
             icon="calendar"
             title="E-jeep"
@@ -179,21 +187,23 @@ export default function HomeScreen() {
             body="Reserve a seat on the Pudtol–Luna loop"
             accessibilityLabel="E-jeep, scheduled loop. Reserve a seat on the Pudtol–Luna loop"
             onPress={openEjeep}
+            stacked={stackTiles}
           />
           <ServiceTile
             icon="navigation"
             title="Trike"
             kicker="Ride now"
-            body="Book a c-trike or e-trike"
-            accessibilityLabel="Trike, ride now. Book a c-trike or e-trike"
+            body="Book a C-trike or E-trike"
+            accessibilityLabel="Trike, ride now. Book a C-trike or E-trike"
             onPress={openTrike}
+            stacked={stackTiles}
           />
         </View>
       </View>
 
       {/* E-jeep hero */}
       {fleet.isLoading ? (
-        <LoadingState label="Finding the e-jeep…" />
+        <LoadingState label="Finding the E-jeep…" />
       ) : service && !fleet.isError ? (
         <FixedLoopVehicleCard
           service={service}
@@ -209,7 +219,7 @@ export default function HomeScreen() {
       ) : fleet.isError ? (
         <ErrorState
           icon="truck"
-          title="Could not find the e-jeep"
+          title="Could not find the E-jeep"
           message="Check your connection and try again."
           onRetry={() => fleet.refetch()}
         />
@@ -284,6 +294,9 @@ const styles = StyleSheet.create({
   },
   avatarImage: { width: MIN_TARGET, height: MIN_TARGET },
   tiles: { flexDirection: "row", gap: spacing.sm },
+  tilesStacked: { flexDirection: "column" },
+  // In a column, size from content (flex: 1 would use a 0 basis).
+  tileStacked: { flexGrow: 0, flexShrink: 0, flexBasis: "auto" },
   tile: { flex: 1, gap: spacing.sm, padding: spacing.md },
   tileIcon: {
     width: 44,

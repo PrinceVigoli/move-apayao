@@ -222,12 +222,12 @@ export default function FixedLoopBookingScreen() {
           </AppText>
         </View>
         {fleet.isLoading ? (
-          <LoadingState label="Finding the e-jeep…" />
+          <LoadingState label="Finding the E-jeep…" />
         ) : !fleet.data?.service || fleet.isError ? (
           fleet.isError ? (
             <ErrorState
               icon="truck"
-              title="Could not find the e-jeep"
+              title="Could not find the E-jeep"
               message="Could not find the fixed-loop vehicle. Check your connection."
               onRetry={() => fleet.refetch()}
               retrying={fleet.isRefetching}
@@ -328,6 +328,7 @@ export default function FixedLoopBookingScreen() {
                         {candidates.map((item) => (
                           <ChoiceChip
                             key={item.id}
+                            role="button"
                             label={formatManilaTime(item.departureAt)}
                             selected={false}
                             onPress={() => chooseRun(item)}
@@ -393,7 +394,7 @@ export default function FixedLoopBookingScreen() {
                   </View>
                   <AppText variant="caption" tone="muted">
                     Times are departures from {run.stops[0]?.name}. For
-                    intermediate stops, follow the e-jeep's live location for
+                    intermediate stops, follow the E-jeep's live location for
                     pickup.
                   </AppText>
                 </View>
@@ -403,7 +404,7 @@ export default function FixedLoopBookingScreen() {
                     <LoadingState inline label="Checking availability…" />
                   ) : availability.isError || !availability.data ? (
                     <ErrorState
-                      title="Availability could not be confirmed."
+                      title="Availability could not be confirmed"
                       message="Check your connection and try again."
                       onRetry={() => availability.refetch()}
                       retrying={availability.isRefetching}
@@ -481,6 +482,7 @@ export default function FixedLoopBookingScreen() {
         onRequestClose={() => setStopModal(null)}
       >
         <BottomSheet
+          onBackdropPress={() => setStopModal(null)}
           title={`Choose ${stopModal === "pickup" ? "pickup" : "drop-off"} stop`}
           maxHeight="80%"
           style={{
@@ -509,6 +511,13 @@ export default function FixedLoopBookingScreen() {
                   stopModal === "pickup"
                     ? index === run.stops.length - 1
                     : index <= pickupIndex
+                }
+                disabledReason={
+                  stopModal === "pickup"
+                    ? "Last stop: no drop-off after it"
+                    : index === pickupIndex
+                      ? "Your pickup stop"
+                      : "Before your pickup"
                 }
               />
             ))}

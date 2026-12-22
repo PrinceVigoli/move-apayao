@@ -27,7 +27,11 @@ export interface ScreenProps {
   gap?: number;
   /** Horizontal padding. Default GUTTER (20). */
   gutter?: number;
-  /** Pull-to-refresh: pass both. `onRefresh` should call existing refetch()es. */
+  /**
+   * Pull-to-refresh: pass both, from usePullToRefresh() so the spinner shows
+   * only for a user pull (never bind this to `isRefetching` on a polled
+   * query). `onRefresh` should call existing refetch()es.
+   */
   refreshing?: boolean;
   onRefresh?: () => void;
   /** Extra styles for the scroll content / inner view. */

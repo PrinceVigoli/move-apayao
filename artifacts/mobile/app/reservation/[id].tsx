@@ -6,7 +6,6 @@ import {
   KeyboardAvoidingView,
   Modal,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
@@ -25,11 +24,13 @@ import {
   useGetFixedLoopReservation,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { Button } from "@/components/ui/Button";
 import { AppText } from "@/components/ui/AppText";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Card } from "@/components/ui/Card";
+import { ChoiceChip } from "@/components/ui/ChoiceChip";
 import { InlineNotice } from "@/components/ui/InlineNotice";
 import { Screen } from "@/components/ui/Screen";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
@@ -114,16 +115,22 @@ export default function ReservationScreen() {
       },
     );
   };
+  // Spinner only for a user pull, not for the 10s background poll.
+  const pull = usePullToRefresh(() => query.refetch());
+  // Location sharing has its own filled button; keep one obvious primary.
+  const sharingOffered =
+    ticket?.status === "confirmed" &&
+    ["scheduled", "boarding", "on_route"].includes(ticket.run.status);
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <Screen gap={spacing.md} refreshing={query.isRefetching} onRefresh={valid ? () => query.refetch() : undefined}>
+      <Screen gap={spacing.md} refreshing={pull.refreshing} onRefresh={valid ? pull.onRefresh : undefined}>
         <ScreenHeader title="Your reservation" onBack={() => router.back()} />
         {query.isLoading ? (
           <LoadingState label="Loading your reservation…" />
         ) : !valid || query.isError || !ticket ? (
           <ErrorState
-            title="This reservation could not be loaded."
-            message="Check your connection and try again."
+            title="This reservation could not be loaded"
+            message="Please try again in a moment."
             onRetry={() => query.refetch()}
             retrying={query.isRefetching}
           />
@@ -173,18 +180,22 @@ export default function ReservationScreen() {
               </InlineNotice>
             )}
             <Button
-              title="Track the e-jeep"
+              title="Track the E-jeep"
               size="lg"
-              icon={<Feather name="navigation" size={18} color={colors.primaryForeground} />}
+              variant={sharingOffered ? "outline" : "default"}
+              icon={
+                <Feather
+                  name="navigation"
+                  size={18}
+                  color={sharingOffered ? colors.foreground : colors.primaryForeground}
+                />
+              }
               onPress={() => router.push("/(tabs)" as never)}
             />
-            {ticket.status === "confirmed" &&
-              ["scheduled", "boarding", "on_route"].includes(
-                ticket.run.status,
-              ) && <PassengerLocationSharing reservationId={id} />}
+            {sharingOffered && <PassengerLocationSharing reservationId={id} />}
             {ticket.status === "completed" && (
               <Button
-                title="Receipt"
+                title="View receipt"
                 variant="outline"
                 icon={<Feather name="file-text" size={18} color={colors.foreground} />}
                 onPress={() =>
@@ -242,36 +253,16 @@ export default function ReservationScreen() {
                 {RESERVATION_CANCEL_REASONS.map(({ code, label }) => {
                   const selected = reason === code;
                   return (
-                    <Pressable
+                    <ChoiceChip
                       key={code}
+                      shape="block"
+                      role="radio"
+                      label={label}
+                      selected={selected}
                       onPress={() => setReason(selected ? null : code)}
                       disabled={cancel.isPending}
-                      accessibilityRole="radio"
-                      accessibilityLabel={label}
                       accessibilityHint={selected ? "Tap again to clear" : undefined}
-                      accessibilityState={{ selected, disabled: cancel.isPending }}
-                      style={({ pressed }) => [
-                        styles.reason,
-                        {
-                          borderColor: selected ? colors.primary : colors.borderStrong,
-                          borderWidth: selected ? 2 : 1,
-                          backgroundColor: selected
-                            ? colors.secondary
-                            : pressed
-                              ? colors.muted
-                              : colors.card,
-                        },
-                      ]}
-                    >
-                      <AppText variant="body" style={{ flex: 1 }}>
-                        {label}
-                      </AppText>
-                      <Feather
-                        name={selected ? "check-circle" : "circle"}
-                        size={20}
-                        color={selected ? colors.primary : colors.mutedForeground}
-                      />
-                    </Pressable>
+                    />
                   );
                 })}
               </View>
@@ -337,15 +328,6 @@ const styles = StyleSheet.create({
   detailRow: { flexDirection: "row", flexWrap: "wrap", columnGap: spacing.sm, rowGap: 2 },
   detailLabel: { minWidth: 96, flexShrink: 0, paddingTop: 2 },
   detailValue: { flex: 1, minWidth: 140 },
-  reason: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    minHeight: 52,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.md,
-  },
   details: {
     minHeight: 88,
     borderWidth: 1,

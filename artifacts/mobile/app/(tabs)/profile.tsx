@@ -2,6 +2,7 @@ import React from "react";
 import { View, StyleSheet, Image } from "react-native";
 import { useRouter } from "expo-router";
 import { useColors } from "@/hooks/useColors";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { AppText } from "@/components/ui/AppText";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -30,9 +31,11 @@ export default function ProfileScreen() {
     isRefetching,
     refetch,
   } = useGetProfile();
+  // Spinner only for a user pull, not for background refetches.
+  const pull = usePullToRefresh(() => refetch());
 
   return (
-    <Screen tabBar gap={spacing.md} refreshing={isRefetching} onRefresh={refetch}>
+    <Screen tabBar gap={spacing.md} refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
       <ScreenHeader title="Profile" />
 
       {isError && !profileData ? (
@@ -99,6 +102,21 @@ export default function ProfileScreen() {
         />
       </Card>
 
+      <SectionHeader title="Legal" size="label" style={styles.section} />
+      <Card style={styles.listCard}>
+        <ListRow
+          icon="file-text"
+          title="Terms of Service"
+          onPress={() => router.push({ pathname: "/legal/[doc]", params: { doc: "terms" } })}
+          divider
+        />
+        <ListRow
+          icon="lock"
+          title="Privacy Notice"
+          onPress={() => router.push({ pathname: "/legal/[doc]", params: { doc: "privacy" } })}
+        />
+      </Card>
+
       <SectionHeader title="Help & safety" size="label" style={styles.section} />
       <Card style={styles.listCard}>
         <ListRow
@@ -119,21 +137,6 @@ export default function ProfileScreen() {
           icon="alert-triangle"
           title="Report a ride issue"
           onPress={() => router.push("/report" as never)}
-        />
-      </Card>
-
-      <SectionHeader title="Legal" size="label" style={styles.section} />
-      <Card style={styles.listCard}>
-        <ListRow
-          icon="file-text"
-          title="Terms of Service"
-          onPress={() => router.push({ pathname: "/legal/[doc]", params: { doc: "terms" } })}
-          divider
-        />
-        <ListRow
-          icon="lock"
-          title="Privacy Notice"
-          onPress={() => router.push({ pathname: "/legal/[doc]", params: { doc: "privacy" } })}
         />
       </Card>
 

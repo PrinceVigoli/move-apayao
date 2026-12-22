@@ -50,7 +50,7 @@ export default function TrackDriverScreen() {
       <View style={[styles.center, { backgroundColor: colors.background, padding: 20, gap: 12 }]}>
         <ErrorState
           title="Could not load this trip"
-          message="Check your connection and try again."
+          message="Please try again in a moment."
           onRetry={() => tripQuery.refetch()}
           retrying={tripQuery.isRefetching}
           style={{ alignSelf: "stretch" }}
@@ -246,7 +246,7 @@ export default function TrackDriverScreen() {
             accessibilityLabel="Call driver"
             hitSlop={2}
             style={({ pressed }) => [
-              styles.action,
+              styles.peerAction,
               { borderColor: colors.borderStrong },
               pressed && { backgroundColor: colors.secondary },
             ]}
@@ -267,7 +267,7 @@ export default function TrackDriverScreen() {
             accessibilityLabel="Message driver"
             hitSlop={2}
             style={({ pressed }) => [
-              styles.action,
+              styles.peerAction,
               { borderColor: colors.borderStrong },
               pressed && { backgroundColor: colors.secondary },
             ]}
@@ -301,7 +301,7 @@ export default function TrackDriverScreen() {
             onPress={() => router.push(`/trip/${tripId}/receipt` as never)}
             hitSlop={2}
             style={({ pressed }) => [
-              styles.action,
+              styles.peerAction,
               { borderColor: colors.borderStrong, marginTop: 10 },
               pressed && { backgroundColor: colors.secondary },
             ]}
@@ -424,7 +424,7 @@ const styles = StyleSheet.create({
   routeRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   routeDot: { width: 10, height: 10, borderRadius: 5 },
   routeText: { fontFamily: "Inter_500Medium", fontSize: 14, lineHeight: 20, flex: 1 },
-  actions: { flexDirection: "row", gap: 8, marginTop: 14 },
+  actions: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 14 },
   action: {
     flex: 1,
     height: 46,
@@ -435,7 +435,30 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 6,
   },
-  actionText: { fontFamily: "Inter_600SemiBold", fontSize: 14 },
+  // Call, Message and View receipt: grow with the font (minHeight, wrapping
+  // icon + label) instead of clipping in the fixed-height shared style. The
+  // Emergency button keeps `action` exactly as it was.
+  peerAction: {
+    flex: 1,
+    minHeight: 48,
+    borderWidth: 1,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: 6,
+    rowGap: 2,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
+  },
+  actionText: {
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 14,
+    lineHeight: 18,
+    flexShrink: 1,
+    textAlign: "center",
+  },
   emergency: { flex: 1.3, borderWidth: 0 },
   emergencyText: { color: "#fff", fontFamily: "Inter_700Bold", fontSize: 11 },
   connection: {

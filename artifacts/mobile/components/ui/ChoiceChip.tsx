@@ -11,13 +11,16 @@ export interface ChoiceChipProps {
   label: string;
   /** Second line (e.g. "7:30 AM · 12 seats left"). */
   description?: string;
+  /** Ignored for `role="button"` (nothing is selected; the tap acts). */
   selected: boolean;
   onPress: () => void;
   /**
    * `radio` for pick-one groups (wrap them in a View with
-   * accessibilityRole="radiogroup"), `checkbox` for multi-select tags.
+   * accessibilityRole="radiogroup"), `checkbox` for multi-select tags,
+   * `button` for a chip whose tap acts straight away (e.g. a departure time
+   * that opens the next step): announced as a button, no checked state.
    */
-  role?: "radio" | "checkbox";
+  role?: "radio" | "checkbox" | "button";
   disabled?: boolean;
   /** Short reason shown when disabled ("Closed", "Full"). Readable, not faded. */
   disabledReason?: string;
@@ -56,9 +59,11 @@ export function ChoiceChip({
 }: ChoiceChipProps) {
   const colors = useColors();
   const block = shape === "block";
+  const isButton = role === "button";
+  const on = !isButton && selected;
   const fg = disabled
     ? colors.mutedForeground
-    : selected
+    : on
       ? colors.primaryStrong
       : colors.foreground;
   const spokenLabel =
@@ -68,10 +73,10 @@ export function ChoiceChip({
       .join(", ");
   const indicator =
     role === "checkbox"
-      ? selected
+      ? on
         ? "check-square"
         : "square"
-      : selected
+      : on
         ? "check-circle"
         : "circle";
   return (
@@ -82,9 +87,11 @@ export function ChoiceChip({
       accessibilityLabel={spokenLabel}
       accessibilityHint={accessibilityHint}
       accessibilityState={
-        role === "checkbox"
-          ? { checked: selected, disabled }
-          : { selected, checked: selected, disabled }
+        isButton
+          ? { disabled }
+          : role === "checkbox"
+            ? { checked: on, disabled }
+            : { selected: on, checked: on, disabled }
       }
       testID={testID}
       style={({ pressed }) => [
@@ -93,13 +100,13 @@ export function ChoiceChip({
         {
           borderColor: disabled
             ? colors.border
-            : selected
+            : on
               ? colors.primary
               : colors.borderStrong,
-          borderWidth: selected ? 2 : 1,
+          borderWidth: on ? 2 : 1,
           backgroundColor: disabled
             ? colors.muted
-            : selected
+            : on
               ? colors.secondary
               : pressed
                 ? colors.muted
@@ -108,14 +115,14 @@ export function ChoiceChip({
         style,
       ]}
     >
-      {(block || selected) && (
+      {((block && !isButton) || on) && (
         <Feather
           name={block ? indicator : "check"}
           size={block ? 20 : 16}
-          color={disabled ? colors.mutedForeground : selected ? colors.primary : colors.mutedForeground}
+          color={disabled ? colors.mutedForeground : on ? colors.primary : colors.mutedForeground}
         />
       )}
-      {icon && !block && !selected && <Feather name={icon} size={16} color={fg} />}
+      {icon && !block && !on && <Feather name={icon} size={16} color={fg} />}
       <View style={block ? styles.blockText : undefined}>
         <AppText variant="label" style={{ color: fg }}>
           {label}
@@ -133,6 +140,9 @@ export function ChoiceChip({
         )}
       </View>
       {icon && block && <Feather name={icon} size={18} color={fg} />}
+      {isButton && block && !icon && !disabled && (
+        <Feather name="chevron-right" size={20} color={colors.mutedForeground} />
+      )}
     </Pressable>
   );
 }

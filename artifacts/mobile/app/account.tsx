@@ -185,7 +185,7 @@ export default function AccountScreen() {
         subtitle="These actions affect your whole account."
         style={styles.section}
       />
-      <Card tone="outlined" style={[styles.card, { borderColor: colors.tones.destructive.bg }]}>
+      <Card tone="outlined" style={[styles.card, { borderColor: colors.destructive }]}>
         <View style={styles.dangerHead}>
           <Feather name="trash-2" size={20} color={colors.destructive} />
           <AppText variant="subtitle" tone="destructive" accessibilityRole="header" style={{ flex: 1 }}>
@@ -210,7 +210,7 @@ export default function AccountScreen() {
           }
         />
       </Card>
-      <Card tone="outlined" style={[styles.card, { borderColor: colors.tones.destructive.bg }]}>
+      <Card tone="outlined" style={[styles.card, { borderColor: colors.destructive }]}>
         <View style={styles.dangerHead}>
           <Feather name="user-x" size={20} color={colors.destructive} />
           <AppText variant="subtitle" tone="destructive" accessibilityRole="header" style={{ flex: 1 }}>

@@ -25,7 +25,7 @@ export interface InlineNoticeProps {
   /** Override the default icon for the tone. */
   icon?: FeatherName;
   /** Optional text action under the message (48dp target). */
-  action?: { label: string; onPress: () => void };
+  action?: { label: string; onPress: () => void; accessibilityLabel?: string };
   /**
    * Announce changes to screen readers. Default: "assertive" for `error`,
    * "polite" otherwise. Pass "none" for static explainer text.
@@ -77,6 +77,7 @@ export function InlineNotice({
           <Pressable
             onPress={action.onPress}
             accessibilityRole="button"
+            accessibilityLabel={action.accessibilityLabel}
             hitSlop={4}
             style={styles.action}
           >

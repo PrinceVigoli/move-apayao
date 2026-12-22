@@ -5,6 +5,7 @@ import { StyleSheet, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useGetFixedLoopService } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { AppText } from "@/components/ui/AppText";
 import { Card } from "@/components/ui/Card";
 import { Screen } from "@/components/ui/Screen";
@@ -16,8 +17,10 @@ export default function FixedLoopRoutesScreen() {
   const colors = useColors();
   const query = useGetFixedLoopService({ query: { queryKey: getGetFixedLoopServiceQueryKey(), refetchInterval: useFixedLoopPoll(15_000) } });
   const service = query.data?.service;
+  // Spinner only for a user pull, not for the 15s background poll.
+  const pull = usePullToRefresh(() => query.refetch());
   return (
-    <Screen tabBar refreshing={query.isRefetching} onRefresh={() => query.refetch()}>
+    <Screen tabBar refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
       <ScreenHeader
         title="Loop stops"
         subtitle="Pickup and drop-off choices follow the direction of travel."
@@ -117,10 +120,11 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   stopRow: { flexDirection: "row", gap: spacing.sm, alignItems: "stretch" },
-  rail: { width: 28, alignItems: "center" },
+  rail: { minWidth: 28, alignItems: "center" },
   dot: {
-    width: 28,
-    height: 28,
+    minWidth: 28,
+    minHeight: 28,
+    paddingHorizontal: 4,
     borderRadius: radius.pill,
     borderWidth: 2,
     alignItems: "center",

@@ -6,6 +6,7 @@ import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { fixedLoopDirection, formatManilaDay, formatManilaTime, useListMyFixedLoopReservations } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -23,8 +24,10 @@ export default function ReservationsScreen() {
   const count = query.data?.reservations.length ?? 0;
   const prevDisabled = offset === 0 || query.isLoading;
   const nextDisabled = query.isError || query.isLoading || count < 20;
+  // Spinner only for a user pull, not for the 10s background poll.
+  const pull = usePullToRefresh(() => query.refetch());
   return (
-    <Screen gap={spacing.md} refreshing={query.isRefetching} onRefresh={() => query.refetch()}>
+    <Screen gap={spacing.md} refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
       <ScreenHeader title="My reservations" onBack={() => router.back()} />
       {query.isLoading ? (
         <LoadingState label="Loading your reservations…" />
@@ -40,10 +43,10 @@ export default function ReservationsScreen() {
           <EmptyState
             icon="bookmark"
             title="No reservations yet"
-            body="When you reserve a place on the e-jeep, your ticket will appear here."
+            body="When you reserve a place on the E-jeep, your ticket will appear here."
           />
         ) : (
-          <EmptyState icon="bookmark" title="No reservations on this page." />
+          <EmptyState icon="bookmark" title="No reservations on this page" />
         )
       ) : (
         query.data.reservations.map((ticket) => {

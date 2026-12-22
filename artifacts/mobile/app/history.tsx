@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -23,9 +24,11 @@ export default function HistoryScreen() {
     { limit: 30 },
     { query: { queryKey: getListTripsQueryKey({ limit: 30 }) } },
   );
+  // Spinner only for a user pull, not for background refetches.
+  const pull = usePullToRefresh(() => refetch());
 
   return (
-    <Screen gap={spacing.md} refreshing={isRefetching} onRefresh={refetch}>
+    <Screen gap={spacing.md} refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
       <ScreenHeader title="Trip history" onBack={() => router.back()} />
       {isLoading ? (
         <View style={{ gap: spacing.sm }} accessibilityLabel="Loading your trips" accessible>
@@ -85,7 +88,7 @@ export default function HistoryScreen() {
                 {trip.status === "completed" && (
                   <View style={[styles.actions, { borderTopColor: colors.border }]}>
                     <Button
-                      title="Receipt"
+                      title="View receipt"
                       variant="ghost"
                       size="sm"
                       icon={<Feather name="file-text" size={16} color={colors.primaryStrong} />}

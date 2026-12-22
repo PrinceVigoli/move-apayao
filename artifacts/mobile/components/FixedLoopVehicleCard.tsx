@@ -171,7 +171,7 @@ export function FixedLoopVehicleCard({
           <AppText variant="caption" tone="muted" style={styles.flex}>
             {point
               ? live.connected
-                ? "Live e-jeep location"
+                ? "Live E-jeep location"
                 : "E-jeep location · updating…"
               : service.vehicleStatus === "off_duty"
                 ? "The driver is off duty. Live location appears when the driver goes online and shares GPS. You can still reserve a departure."

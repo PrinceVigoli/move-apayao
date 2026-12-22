@@ -108,7 +108,11 @@ export function FormField({
           }}
           style={[
             styles.input,
-            typeScale.body,
+            // Single-line inputs get no lineHeight: on Android it offsets the
+            // typed text from the placeholder/cursor (worst with secureTextEntry).
+            multiline
+              ? typeScale.body
+              : { fontFamily: typeScale.body.fontFamily, fontSize: typeScale.body.fontSize },
             { color: colors.foreground },
             multiline && styles.multiline,
             style,

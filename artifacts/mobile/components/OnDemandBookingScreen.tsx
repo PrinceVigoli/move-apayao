@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   View,
-  Text,
   StyleSheet,
   TextInput,
   Alert,
@@ -14,10 +13,15 @@ import {
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
+import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
 import { ChoiceChip } from "@/components/ui/ChoiceChip";
 import { IconButton } from "@/components/ui/IconButton";
-import { MIN_TARGET, TAB_BAR_CLEARANCE, radius, type } from "@/constants/theme";
+import { InlineNotice } from "@/components/ui/InlineNotice";
+import { ListRow } from "@/components/ui/ListRow";
+import { SectionHeader } from "@/components/ui/SectionHeader";
+import { MIN_TARGET, TAB_BAR_CLEARANCE, radius, spacing } from "@/constants/theme";
 import { Feather } from "@expo/vector-icons";
 import { useRouter, useFocusEffect } from "expo-router";
 import * as Location from "expo-location";
@@ -733,11 +737,11 @@ function BookRideScreen({
                   },
                 ]}
               />
-              <Text style={[styles.countText, { color: colors.foreground }]}>
+              <AppText variant="label">
                 {availableCount}{" "}
                 {vehicleClass === "any" ? "trike" : CLASS_NAME[vehicleClass]}
                 {availableCount === 1 ? "" : "s"} nearby
-              </Text>
+              </AppText>
             </>
           )}
         </View>
@@ -758,10 +762,10 @@ function BookRideScreen({
         ]}
       >
         <Feather name="map-pin" size={14} color={colors.primaryForeground} />
-        <Text style={[styles.tapHintText, { color: colors.primaryForeground }]}>
+        <AppText variant="label" tone="onPrimary" style={styles.shrink}>
           Tap the map or a place name to set your{" "}
           {selectMode === "pickup" ? "pickup" : "destination"}
-        </Text>
+        </AppText>
       </View>
 
       {/* Permission denied and phone location off are the full-screen
@@ -774,48 +778,29 @@ function BookRideScreen({
           ]}
         >
           <ActivityIndicator size="small" color={colors.primary} />
-          <Text
-            style={[styles.locatingText, { color: colors.mutedForeground }]}
-          >
+          <AppText variant="bodySm" tone="muted">
             Finding your location…
-          </Text>
+          </AppText>
         </View>
       )}
 
       {/* No fix at all (slow GPS and the one-off request failed): say so and
           offer a retry instead of silently showing the province centre. */}
       {locationView === "no_fix" && (
-        <View
-          style={[
-            styles.permBanner,
-            {
-              backgroundColor: colors.card,
-              borderColor: colors.warningStrong,
-            },
-          ]}
+        <InlineNotice
+          tone="warning"
+          icon="map-pin"
+          live="polite"
+          action={{
+            label: "Retry",
+            accessibilityLabel: "Retry finding your location",
+            onPress: () => void refresh(),
+          }}
+          style={[styles.floatingNotice, { borderColor: colors.warningStrong }]}
         >
-          <Feather name="map-pin" size={16} color={colors.warningStrong} />
-          <Text
-            accessibilityLiveRegion="polite"
-            style={[styles.permText, { color: colors.foreground }]}
-          >
-            Could not find your location. Tap the map or search to set your
-            pickup.
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Retry finding your location"
-            onPress={() => void refresh()}
-            hitSlop={12}
-            style={styles.retryBtn}
-          >
-            <Text
-              style={{ color: colors.primaryStrong, fontFamily: "Inter_600SemiBold", fontSize: 15 }}
-            >
-              Retry
-            </Text>
-          </Pressable>
-        </View>
+          Could not find your location. Tap the map or search to set your
+          pickup.
+        </InlineNotice>
       )}
       </View>
 
@@ -847,13 +832,13 @@ function BookRideScreen({
               style={[styles.grabber, { backgroundColor: colors.borderStrong }]}
             />
             <View style={styles.sheetHeaderRow}>
-              <Text style={[styles.sheetTitle, { color: colors.foreground }]}>
+              <AppText variant="headline" accessibilityRole="header" style={styles.shrink}>
                 {sheetCollapsed
                   ? dropoffLabel
                     ? `To: ${dropoffLabel}`
                     : "Where to?"
                   : "Where to?"}
-              </Text>
+              </AppText>
               <Feather
                 name={sheetCollapsed ? "chevron-up" : "chevron-down"}
                 size={20}
@@ -864,16 +849,14 @@ function BookRideScreen({
 
           {!sheetCollapsed && (
             <>
-              <View
-                style={[styles.pilotNotice, { backgroundColor: colors.secondary }]}
+              <InlineNotice
+                tone="info"
+                icon="navigation"
+                live="none"
+                style={styles.pilotNotice}
               >
-                <Feather name="navigation" size={15} color={colors.primaryStrong} />
-                <Text
-                  style={[styles.pilotNoticeText, { color: colors.primaryStrong }]}
-                >
-                  Pilot: direct point-to-point rides within the Pudtol–Luna service area.
-                </Text>
-              </View>
+                Pilot: direct point-to-point rides within the Pudtol–Luna service area.
+              </InlineNotice>
               <View style={styles.inputWrapper}>
                 <View style={styles.dotLine}>
                   <View
@@ -991,39 +974,31 @@ function BookRideScreen({
               </View>
 
               {defaultedLive && (
-                <Text
+                <AppText
+                  variant="bodySm"
+                  tone="muted"
                   accessibilityLiveRegion="polite"
-                  style={[styles.terminalNote, { color: colors.mutedForeground }]}
+                  style={styles.terminalNote}
                 >
                   Pickup set to {defaultedLive.name} terminal ·{" "}
                   {waitingLabel(defaultedLive, vehicleClass)}. Move the pin to
                   change it.
-                </Text>
+                </AppText>
               )}
 
               {pinConfirmNeeded && pinKey && (
-                <View
-                  style={[
-                    styles.approxCard,
-                    {
-                      backgroundColor: colors.tones.warning.bg,
-                      borderColor: colors.warningStrong,
-                    },
-                  ]}
+                <InlineNotice
+                  tone="warning"
+                  icon="alert-circle"
+                  live="polite"
+                  style={styles.approxCard}
                 >
-                  <View style={styles.approxRow}>
-                    <Feather
-                      name="alert-circle"
-                      size={18}
-                      color={colors.warningStrong}
-                    />
-                    <Text
-                      accessibilityLiveRegion="polite"
-                      style={[styles.approxText, { color: colors.foreground }]}
-                    >
-                      {APPROXIMATE_LOCATION_COPY}
-                    </Text>
-                  </View>
+                  <AppText
+                    variant="label"
+                    style={{ color: colors.tones.warning.fg }}
+                  >
+                    {APPROXIMATE_LOCATION_COPY}
+                  </AppText>
                   <View style={styles.approxActions}>
                     <Pressable
                       accessibilityRole="button"
@@ -1038,11 +1013,9 @@ function BookRideScreen({
                         { borderColor: colors.borderStrong, backgroundColor: colors.card },
                       ]}
                     >
-                      <Text
-                        style={[styles.approxBtnText, { color: colors.foreground }]}
-                      >
+                      <AppText variant="label" center>
                         Adjust pin
-                      </Text>
+                      </AppText>
                     </Pressable>
                     <Pressable
                       accessibilityRole="button"
@@ -1062,17 +1035,12 @@ function BookRideScreen({
                         },
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.approxBtnText,
-                          { color: colors.primaryForeground },
-                        ]}
-                      >
+                      <AppText variant="label" tone="onPrimary" center>
                         Pickup spot is correct
-                      </Text>
+                      </AppText>
                     </Pressable>
                   </View>
-                </View>
+                </InlineNotice>
               )}
 
               {/* Search results / availability feedback */}
@@ -1106,25 +1074,13 @@ function BookRideScreen({
                           style={{ marginRight: 10 }}
                         />
                         <View style={{ flex: 1 }}>
-                          <Text
-                            style={[
-                              styles.predPrimary,
-                              { color: colors.foreground },
-                            ]}
-                            numberOfLines={1}
-                          >
+                          <AppText variant="bodyStrong" numberOfLines={2}>
                             {p.primary}
-                          </Text>
+                          </AppText>
                           {!!p.secondary && (
-                            <Text
-                              style={[
-                                styles.predSecondary,
-                                { color: colors.mutedForeground },
-                              ]}
-                              numberOfLines={1}
-                            >
+                            <AppText variant="caption" tone="muted" numberOfLines={1}>
                               {p.secondary}
-                            </Text>
+                            </AppText>
                           )}
                         </View>
                       </Pressable>
@@ -1137,20 +1093,16 @@ function BookRideScreen({
                           color={colors.mutedForeground}
                           style={{ marginRight: 10 }}
                         />
-                        <Text
-                          style={[
-                            styles.predSecondary,
-                            { color: colors.mutedForeground, flex: 1 },
-                          ]}
-                        >
+                        <AppText variant="bodySm" tone="muted" style={styles.shrink}>
                           Search is unavailable right now — tap your destination
                           on the map instead.
-                        </Text>
+                        </AppText>
                       </View>
                     )}
                   </View>
                 )}
 
+              <SectionHeader title="Trike type" size="label" style={styles.sectionLabel} />
               <View
                 style={styles.chipRow}
                 accessibilityRole="radiogroup"
@@ -1171,73 +1123,41 @@ function BookRideScreen({
               </View>
 
               {noMatch && (
-                <View
-                  style={[
-                    styles.noMatchCard,
-                    {
-                      backgroundColor: colors.secondary,
-                      borderColor: colors.border,
-                    },
-                  ]}
+                <InlineNotice
+                  tone="info"
+                  icon="info"
+                  action={{ label: "Try any trike", onPress: () => chooseClass("any") }}
+                  style={styles.noMatch}
                 >
-                  <Text
-                    style={[styles.noMatchText, { color: colors.foreground }]}
-                  >
-                    No {CLASS_NAME[vehicleClass]} nearby right now
-                  </Text>
-                  <Button
-                    title="Try any trike"
-                    variant="outline"
-                    size="sm"
-                    onPress={() => chooseClass("any")}
-                  />
-                </View>
+                  {`No ${CLASS_NAME[vehicleClass]} nearby right now`}
+                </InlineNotice>
               )}
 
               {bothSet && (
-                <View
-                  style={[
-                    styles.vehicleCard,
-                    {
-                      borderColor: colors.primary,
-                      backgroundColor: colors.background,
-                    },
-                  ]}
+                <Card
+                  tone="outlined"
+                  style={[styles.vehicleCard, { borderColor: colors.primary }]}
                 >
-                  <View
-                    style={[
-                      styles.vehicleIcon,
-                      { backgroundColor: colors.secondary },
-                    ]}
-                  >
-                    <Feather name="truck" size={25} color={colors.primary} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text
-                      style={[styles.vehicleName, { color: colors.foreground }]}
-                    >
-                      {vehicleClass === "any"
+                  <ListRow
+                    icon="truck"
+                    title={
+                      vehicleClass === "any"
                         ? "Any trike"
-                        : CLASS_NAME[vehicleClass]}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.vehicleSub,
-                        { color: colors.mutedForeground },
-                      ]}
-                    >
-                      Local ride, first available driver
-                    </Text>
-                  </View>
-                  <View
-                    style={[
-                      styles.selected,
-                      { backgroundColor: colors.primary },
-                    ]}
-                  >
-                    <Feather name="check" size={14} color={colors.primaryForeground} />
-                  </View>
-                </View>
+                        : CLASS_NAME[vehicleClass]
+                    }
+                    subtitle="Local ride, first available driver"
+                    trailing={
+                      <View
+                        style={[
+                          styles.selected,
+                          { backgroundColor: colors.primary },
+                        ]}
+                      >
+                        <Feather name="check" size={14} color={colors.primaryForeground} />
+                      </View>
+                    }
+                  />
+                </Card>
               )}
 
               <View style={styles.seatRow}>
@@ -1247,12 +1167,10 @@ function BookRideScreen({
                     size={16}
                     color={colors.mutedForeground}
                   />
-                  <Text
-                    style={[styles.seatLabel, { color: colors.foreground }]}
-                  >
+                  <AppText variant="bodyStrong">
                     {passengerCount}{" "}
                     {passengerCount === 1 ? "passenger" : "passengers"}
-                  </Text>
+                  </AppText>
                 </View>
                 <View style={styles.seatStepper}>
                   <IconButton
@@ -1263,12 +1181,14 @@ function BookRideScreen({
                     variant="tinted"
                     iconSize={20}
                   />
-                  <Text
-                    style={[styles.seatCount, { color: colors.foreground }]}
+                  <AppText
+                    variant="headline"
+                    center
+                    style={styles.seatCount}
                     accessibilityLiveRegion="polite"
                   >
                     {passengerCount}
-                  </Text>
+                  </AppText>
                   <IconButton
                     icon="plus"
                     accessibilityLabel="More passengers"
@@ -1285,26 +1205,14 @@ function BookRideScreen({
               {bothSet && (
                 <>
                   <View style={styles.estimateRow}>
-                    <Text
-                      style={[
-                        styles.estimateLabel,
-                        { color: colors.foreground },
-                      ]}
-                    >
-                      Fare estimate
-                    </Text>
-                    <Text
-                      style={[
-                        styles.estimateValue,
-                        { color: colors.foreground },
-                      ]}
-                    >
+                    <AppText variant="subtitle">Fare estimate</AppText>
+                    <AppText variant="title" style={styles.estimateValue}>
                       {farePreviewing
                         ? "Calculating..."
                         : estimatedFare != null
                           ? `₱${estimatedFare}`
                           : "Route unavailable"}
-                    </Text>
+                    </AppText>
                   </View>
                   <View
                     style={[
@@ -1321,23 +1229,13 @@ function BookRideScreen({
                       <Feather name="shield" size={18} color={colors.primaryForeground} />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text
-                        style={[
-                          styles.safetyTitle,
-                          { color: colors.primaryStrong },
-                        ]}
-                      >
+                      <AppText variant="label" tone="primary">
                         Your safety matters
-                      </Text>
-                      <Text
-                        style={[
-                          styles.safetySub,
-                          { color: colors.mutedForeground },
-                        ]}
-                      >
+                      </AppText>
+                      <AppText variant="caption" tone="muted">
                         Verified drivers · Live trip tracking · Emergency
                         support
-                      </Text>
+                      </AppText>
                     </View>
                   </View>
                 </>
@@ -1373,6 +1271,14 @@ function BookRideScreen({
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  shrink: { flex: 1, flexShrink: 1 },
+  floatingNotice: {
+    alignSelf: "stretch",
+    borderWidth: 1.5,
+    elevation: 3,
+  },
+  sectionLabel: { marginTop: spacing.md, marginBottom: spacing.xs },
+  noMatch: { marginTop: spacing.sm },
   topBar: {
     position: "absolute",
     left: 16,
@@ -1402,7 +1308,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
   },
   countDot: { width: 8, height: 8, borderRadius: 4 },
-  countText: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
   overlayStack: {
     position: "absolute",
     left: 16,
@@ -1425,29 +1330,6 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 2 },
   },
-  tapHintText: { fontSize: 13, lineHeight: 18, fontFamily: "Inter_600SemiBold", flexShrink: 1 },
-  permBanner: {
-    alignSelf: "stretch",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    padding: 10,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    elevation: 3,
-  },
-  permText: {
-    fontSize: 13,
-    fontFamily: "Inter_500Medium",
-    flex: 1,
-    lineHeight: 18,
-  },
-  retryBtn: {
-    minHeight: 48,
-    minWidth: 56,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   locating: {
     flexDirection: "row",
     alignItems: "center",
@@ -1458,7 +1340,6 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     elevation: 3,
   },
-  locatingText: { fontSize: 13, lineHeight: 18, fontFamily: "Inter_500Medium" },
   sheetWrap: { position: "absolute", left: 0, right: 0, bottom: 0 },
   sheet: {
     borderTopLeftRadius: radius.xl,
@@ -1486,56 +1367,20 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: 12,
   },
-  sheetTitle: { ...type.headline, flex: 1 },
-  pilotNotice: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    marginBottom: 10,
-  },
-  terminalNote: {
-    fontFamily: "Inter_500Medium",
-    fontSize: 13,
-    lineHeight: 18,
-    marginTop: 8,
-  },
-  approxCard: {
-    marginTop: 10,
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 12,
-    gap: 10,
-  },
-  approxRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
-  approxText: {
-    flex: 1,
-    fontSize: 14,
-    lineHeight: 20,
-    fontFamily: "Inter_600SemiBold",
-  },
-  approxActions: { flexDirection: "row", gap: 8 },
+  pilotNotice: { marginBottom: spacing.sm },
+  terminalNote: { marginTop: spacing.xs },
+  approxCard: { marginTop: spacing.sm },
+  approxActions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs, marginTop: spacing.xs },
   approxBtn: {
-    flex: 1,
-    minHeight: 48,
+    flexGrow: 1,
+    flexBasis: 120,
+    minHeight: MIN_TARGET,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: radius.md,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 8,
-  },
-  approxBtnText: {
-    fontSize: 14,
-    fontFamily: "Inter_600SemiBold",
-    textAlign: "center",
-  },
-  pilotNoticeText: {
-    flex: 1,
-    fontSize: 13,
-    lineHeight: 18,
-    fontFamily: "Inter_600SemiBold",
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xxs,
   },
   inputWrapper: { flexDirection: "row", marginTop: 4 },
   dotLine: { alignItems: "center", marginRight: 12, marginTop: 18 },
@@ -1567,8 +1412,6 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 12,
   },
-  predPrimary: { fontSize: 16, fontFamily: "Inter_500Medium" },
-  predSecondary: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 1 },
   seatRow: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -1576,52 +1419,21 @@ const styles = StyleSheet.create({
     marginTop: 16,
   },
   seatLabelGroup: { flexDirection: "row", alignItems: "center", gap: 8 },
-  seatLabel: { fontSize: 16, fontFamily: "Inter_500Medium" },
   seatStepper: { flexDirection: "row", alignItems: "center", gap: 8 },
-  seatCount: {
-    fontSize: 17,
-    fontFamily: "Inter_700Bold",
-    minWidth: 20,
-    textAlign: "center",
-  },
-  chipRow: { flexDirection: "row", gap: 8, marginTop: 14 },
+  seatCount: { minWidth: 28 },
+  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
   chip: {
-    flex: 1,
+    // Grow to fill the row, but size from the content first so the selected
+    // chip (check + label) never wraps inside a fixed third of the width;
+    // at large font sizes the chips wrap onto a second row instead.
+    flexGrow: 1,
+    flexBasis: "auto",
     alignSelf: "auto",
     justifyContent: "center",
-    paddingHorizontal: 8,
+    paddingHorizontal: spacing.sm,
     borderRadius: radius.md,
   },
-  noMatchCard: {
-    marginTop: 10,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: 12,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-  },
-  noMatchText: { flex: 1, fontSize: 14, fontFamily: "Inter_600SemiBold" },
-  vehicleCard: {
-    marginTop: 15,
-    borderWidth: 1.5,
-    borderRadius: radius.lg,
-    padding: 13,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  vehicleIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  vehicleName: { fontSize: 16, lineHeight: 22, fontFamily: "Inter_700Bold" },
-  vehicleSub: { fontSize: 13, lineHeight: 18, fontFamily: "Inter_400Regular", marginTop: 2 },
+  vehicleCard: { marginTop: spacing.md, paddingVertical: 0, borderWidth: 1.5 },
   selected: {
     width: 24,
     height: 24,
@@ -1635,8 +1447,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
-  estimateLabel: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
-  estimateValue: { fontSize: 24, lineHeight: 30, fontFamily: "Inter_700Bold" },
+  estimateValue: { flexShrink: 1, textAlign: "right" },
   safetyCard: {
     borderRadius: radius.md,
     padding: 12,
@@ -1652,6 +1463,4 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  safetyTitle: { fontSize: 14, lineHeight: 20, fontFamily: "Inter_700Bold" },
-  safetySub: { fontSize: 13, lineHeight: 18, fontFamily: "Inter_400Regular", marginTop: 2 },
 });
