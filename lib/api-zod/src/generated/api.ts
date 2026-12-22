@@ -6907,3 +6907,564 @@ export const GetFixedLoopPickupAvatarResponse = zod.object({
 })
 
 
+/**
+ * Active e-trike routes only; the e-jeep route is never listed. Polled
+ * every 10 s by the passenger app; never cached offline.
+ * @summary List the active e-trike routes (passenger)
+ */
+export const ListEtrikeRoutesResponse = zod.object({
+  "routes": zod.array(zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "fare": zod.number(),
+  "municipality": zod.string().nullable(),
+  "stopCount": zod.number(),
+  "liveVehicleCount": zod.number()
+}))
+})
+
+
+/**
+ * Stops are the active stops in loop order, each with its direction label
+ * and how many people are waiting. `vehicles` are the e-trikes live on
+ * the route; `etas` is empty until a vehicle reaches its first stop.
+ * 404 when the route is inactive or not an e-trike route.
+ * @summary One e-trike route with stops, live vehicles and my wait (passenger)
+ */
+export const GetEtrikeRouteParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const GetEtrikeRouteResponse = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "fare": zod.number(),
+  "municipality": zod.string().nullable(),
+  "stopCount": zod.number(),
+  "liveVehicleCount": zod.number()
+}).and(zod.object({
+  "description": zod.string().nullable(),
+  "polyline": zod.string().nullable(),
+  "stops": zod.array(zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "sequence": zod.number(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "isEnd": zod.boolean(),
+  "directionLabel": zod.string().describe('\"towards \" plus the name of the next end stop after this one in loop order.'),
+  "waitingCount": zod.number()
+})),
+  "vehicles": zod.array(zod.object({
+  "id": zod.number().describe('loop_vehicles.id'),
+  "plateNumber": zod.string().nullable(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "lastStopId": zod.number().nullable(),
+  "full": zod.boolean(),
+  "etas": zod.array(zod.object({
+  "stopId": zod.number(),
+  "etaSeconds": zod.number()
+})).describe('Empty until the vehicle reaches its first stop (\"starting soon\").')
+})),
+  "myWait": zod.object({
+  "id": zod.number(),
+  "routeId": zod.number(),
+  "stopId": zod.number(),
+  "status": zod.enum(['waiting', 'served', 'expired', 'cancelled']),
+  "createdAt": zod.coerce.date(),
+  "expiresAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable(),
+  "endedReason": zod.string().nullable()
+}).nullable()
+}))
+
+
+/**
+ * 201 for a new wait, 200 with the same wait when `clientRequestId` is
+ * replayed. 409 `ALREADY_WAITING` (carries the open `wait`) or 409
+ * `ACTIVE_TRIP`.
+ * @summary Tell the driver "I'm waiting" at a stop (passenger)
+ */
+
+
+export const createEtrikeWaitBodyClientRequestIdMin = 8;
+export const createEtrikeWaitBodyClientRequestIdMax = 120;
+
+
+
+export const CreateEtrikeWaitBody = zod.object({
+  "routeId": zod.number().min(1),
+  "stopId": zod.number().min(1),
+  "clientRequestId": zod.string().min(createEtrikeWaitBodyClientRequestIdMin).max(createEtrikeWaitBodyClientRequestIdMax).describe('Generated once per tap; a replay returns the same wait.')
+})
+
+export const CreateEtrikeWaitResponse = zod.object({
+  "wait": zod.object({
+  "id": zod.number(),
+  "routeId": zod.number(),
+  "stopId": zod.number(),
+  "status": zod.enum(['waiting', 'served', 'expired', 'cancelled']),
+  "createdAt": zod.coerce.date(),
+  "expiresAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable(),
+  "endedReason": zod.string().nullable()
+})
+})
+
+
+/**
+ * Also returns a wait that ended within the last 2 minutes, so the app
+ * can show "An e-trike reached your stop". `wait` is null otherwise.
+ * @summary My open wait, or one that ended in the last 2 minutes (passenger)
+ */
+export const GetCurrentEtrikeWaitResponse = zod.object({
+  "wait": zod.object({
+  "id": zod.number(),
+  "routeId": zod.number(),
+  "stopId": zod.number(),
+  "status": zod.enum(['waiting', 'served', 'expired', 'cancelled']),
+  "createdAt": zod.coerce.date(),
+  "expiresAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable(),
+  "endedReason": zod.string().nullable()
+}).nullable()
+})
+
+
+/**
+ * @summary Cancel my wait (idempotent)
+ */
+export const CancelEtrikeWaitParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const CancelEtrikeWaitResponse = zod.object({
+  "wait": zod.object({
+  "id": zod.number(),
+  "routeId": zod.number(),
+  "stopId": zod.number(),
+  "status": zod.enum(['waiting', 'served', 'expired', 'cancelled']),
+  "createdAt": zod.coerce.date(),
+  "expiresAt": zod.coerce.date(),
+  "endedAt": zod.coerce.date().nullable(),
+  "endedReason": zod.string().nullable()
+})
+})
+
+
+/**
+ * `assignment` is null when the driver is unassigned or the route is
+ * inactive. A driver whose class is not `etrike` gets 403
+ * `NOT_ETRIKE_DRIVER`. Needs the `ejeep-driver` app header.
+ * @summary The route an e-trike driver is assigned to (LGU Driver app)
+ */
+export const GetMyEtrikeRouteResponse = zod.object({
+  "assignment": zod.object({
+  "route": zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "fare": zod.number(),
+  "municipality": zod.string().nullable(),
+  "stopCount": zod.number(),
+  "liveVehicleCount": zod.number()
+}),
+  "stops": zod.array(zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "sequence": zod.number(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "isEnd": zod.boolean(),
+  "directionLabel": zod.string().describe('\"towards \" plus the name of the next end stop after this one in loop order.'),
+  "waitingCount": zod.number()
+})),
+  "lastStopId": zod.number().nullable(),
+  "full": zod.boolean(),
+  "online": zod.boolean()
+}).nullable()
+})
+
+
+/**
+ * Same access as `getMyEtrikeRoute`. 503 when the flag could not be
+ * saved; try again.
+ * @summary Mark the e-trike Full or not Full (LGU Driver app)
+ */
+export const SetMyEtrikeFullBody = zod.object({
+  "full": zod.boolean()
+})
+
+export const SetMyEtrikeFullResponse = zod.object({
+  "full": zod.boolean()
+})
+
+
+/**
+ * Never includes route 1, the e-jeep's route.
+ * @summary List e-trike routes, active and inactive (admin only)
+ */
+export const AdminListEtrikeRoutesResponse = zod.object({
+  "routes": zod.array(zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "fare": zod.number(),
+  "municipality": zod.string().nullable(),
+  "stopCount": zod.number(),
+  "liveVehicleCount": zod.number()
+}).and(zod.object({
+  "description": zod.string().nullable(),
+  "isActive": zod.boolean(),
+  "stopsVersion": zod.number(),
+  "polyline": zod.string().nullable(),
+  "stops": zod.array(zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "sequence": zod.number(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "isEnd": zod.boolean(),
+  "directionLabel": zod.string().describe('\"towards \" plus the name of the next end stop after this one in loop order.'),
+  "waitingCount": zod.number()
+})),
+  "assignments": zod.array(zod.object({
+  "vehicleId": zod.number(),
+  "driverId": zod.string(),
+  "driverName": zod.string(),
+  "plateNumber": zod.string().nullable()
+}))
+})))
+})
+
+
+/**
+ * The route is created active. Any stop `id` in the body is ignored:
+ * every stop is inserted new.
+ * @summary Create an e-trike route with its stops (admin only)
+ */
+export const adminCreateEtrikeRouteBodyNameMax = 120;
+
+export const adminCreateEtrikeRouteBodyDescriptionMax = 1000;
+
+export const adminCreateEtrikeRouteBodyFareExclusiveMin = 0;
+export const adminCreateEtrikeRouteBodyFareMax = 1000;
+
+export const adminCreateEtrikeRouteBodyStopsItemNameMax = 120;
+
+export const adminCreateEtrikeRouteBodyStopsItemLatMin = 17.5;
+export const adminCreateEtrikeRouteBodyStopsItemLatMax = 18.7;
+
+export const adminCreateEtrikeRouteBodyStopsItemLonMin = 120.6;
+export const adminCreateEtrikeRouteBodyStopsItemLonMax = 121.8;
+
+export const adminCreateEtrikeRouteBodyStopsMin = 2;
+export const adminCreateEtrikeRouteBodyStopsMax = 40;
+
+
+
+export const AdminCreateEtrikeRouteBody = zod.object({
+  "name": zod.string().min(1).max(adminCreateEtrikeRouteBodyNameMax),
+  "description": zod.string().max(adminCreateEtrikeRouteBodyDescriptionMax).nullish(),
+  "fare": zod.number().gt(adminCreateEtrikeRouteBodyFareExclusiveMin).max(adminCreateEtrikeRouteBodyFareMax).describe('At most 2 decimal places'),
+  "municipality": zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('A municipality of Apayao (Part 14). The code is the display name.').nullish(),
+  "stops": zod.array(zod.object({
+  "id": zod.number().optional().describe('An existing stop to keep. Ignored when creating a route.'),
+  "name": zod.string().min(1).max(adminCreateEtrikeRouteBodyStopsItemNameMax),
+  "lat": zod.number().min(adminCreateEtrikeRouteBodyStopsItemLatMin).max(adminCreateEtrikeRouteBodyStopsItemLatMax),
+  "lon": zod.number().min(adminCreateEtrikeRouteBodyStopsItemLonMin).max(adminCreateEtrikeRouteBodyStopsItemLonMax),
+  "isEnd": zod.boolean()
+}).describe('One stop of an e-trike route. Pins stay inside the e-jeep editor\'s bounds. No stop may be within 60 m of the stop just before it, and, with 3 or more stops, the last stop not within 60 m of stop 1. Out-and-back twins that are not adjacent are allowed.')).min(adminCreateEtrikeRouteBodyStopsMin).max(adminCreateEtrikeRouteBodyStopsMax)
+})
+
+export const AdminCreateEtrikeRouteResponse = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "fare": zod.number(),
+  "municipality": zod.string().nullable(),
+  "stopCount": zod.number(),
+  "liveVehicleCount": zod.number()
+}).and(zod.object({
+  "description": zod.string().nullable(),
+  "isActive": zod.boolean(),
+  "stopsVersion": zod.number(),
+  "polyline": zod.string().nullable(),
+  "stops": zod.array(zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "sequence": zod.number(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "isEnd": zod.boolean(),
+  "directionLabel": zod.string().describe('\"towards \" plus the name of the next end stop after this one in loop order.'),
+  "waitingCount": zod.number()
+})),
+  "assignments": zod.array(zod.object({
+  "vehicleId": zod.number(),
+  "driverId": zod.string(),
+  "driverName": zod.string(),
+  "plateNumber": zod.string().nullable()
+}))
+}))
+
+
+/**
+ * `null` clears `description` and `municipality`.
+ * @summary Edit an e-trike route's details (admin only)
+ */
+export const AdminUpdateEtrikeRouteParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const adminUpdateEtrikeRouteBodyNameMax = 120;
+
+export const adminUpdateEtrikeRouteBodyDescriptionMax = 1000;
+
+export const adminUpdateEtrikeRouteBodyFareExclusiveMin = 0;
+export const adminUpdateEtrikeRouteBodyFareMax = 1000;
+
+
+
+export const AdminUpdateEtrikeRouteBody = zod.object({
+  "name": zod.string().min(1).max(adminUpdateEtrikeRouteBodyNameMax).optional(),
+  "description": zod.string().max(adminUpdateEtrikeRouteBodyDescriptionMax).nullish(),
+  "fare": zod.number().gt(adminUpdateEtrikeRouteBodyFareExclusiveMin).max(adminUpdateEtrikeRouteBodyFareMax).optional().describe('At most 2 decimal places'),
+  "municipality": zod.enum(['Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('A municipality of Apayao (Part 14). The code is the display name.').nullish(),
+  "isActive": zod.boolean().optional()
+})
+
+export const AdminUpdateEtrikeRouteResponse = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "fare": zod.number(),
+  "municipality": zod.string().nullable(),
+  "stopCount": zod.number(),
+  "liveVehicleCount": zod.number()
+}).and(zod.object({
+  "description": zod.string().nullable(),
+  "isActive": zod.boolean(),
+  "stopsVersion": zod.number(),
+  "polyline": zod.string().nullable(),
+  "stops": zod.array(zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "sequence": zod.number(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "isEnd": zod.boolean(),
+  "directionLabel": zod.string().describe('\"towards \" plus the name of the next end stop after this one in loop order.'),
+  "waitingCount": zod.number()
+})),
+  "assignments": zod.array(zod.object({
+  "vehicleId": zod.number(),
+  "driverId": zod.string(),
+  "driverName": zod.string(),
+  "plateNumber": zod.string().nullable()
+}))
+}))
+
+
+/**
+ * Stops with an `id` are kept (and moved or renamed); the rest are
+ * added; stops left out are retired. 409 `STOPS_VERSION_CONFLICT`
+ * (carries `currentVersion`) when `expectedVersion` is stale.
+ * @summary Replace an e-trike route's stop list (admin only)
+ */
+export const AdminReplaceEtrikeStopsParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+
+export const adminReplaceEtrikeStopsBodyStopsItemNameMax = 120;
+
+export const adminReplaceEtrikeStopsBodyStopsItemLatMin = 17.5;
+export const adminReplaceEtrikeStopsBodyStopsItemLatMax = 18.7;
+
+export const adminReplaceEtrikeStopsBodyStopsItemLonMin = 120.6;
+export const adminReplaceEtrikeStopsBodyStopsItemLonMax = 121.8;
+
+export const adminReplaceEtrikeStopsBodyStopsMin = 2;
+export const adminReplaceEtrikeStopsBodyStopsMax = 40;
+
+
+
+export const AdminReplaceEtrikeStopsBody = zod.object({
+  "expectedVersion": zod.number().min(1).describe('The `stopsVersion` the editor loaded.'),
+  "stops": zod.array(zod.object({
+  "id": zod.number().optional().describe('An existing stop to keep. Ignored when creating a route.'),
+  "name": zod.string().min(1).max(adminReplaceEtrikeStopsBodyStopsItemNameMax),
+  "lat": zod.number().min(adminReplaceEtrikeStopsBodyStopsItemLatMin).max(adminReplaceEtrikeStopsBodyStopsItemLatMax),
+  "lon": zod.number().min(adminReplaceEtrikeStopsBodyStopsItemLonMin).max(adminReplaceEtrikeStopsBodyStopsItemLonMax),
+  "isEnd": zod.boolean()
+}).describe('One stop of an e-trike route. Pins stay inside the e-jeep editor\'s bounds. No stop may be within 60 m of the stop just before it, and, with 3 or more stops, the last stop not within 60 m of stop 1. Out-and-back twins that are not adjacent are allowed.')).min(adminReplaceEtrikeStopsBodyStopsMin).max(adminReplaceEtrikeStopsBodyStopsMax)
+})
+
+export const AdminReplaceEtrikeStopsResponse = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "fare": zod.number(),
+  "municipality": zod.string().nullable(),
+  "stopCount": zod.number(),
+  "liveVehicleCount": zod.number()
+}).and(zod.object({
+  "description": zod.string().nullable(),
+  "isActive": zod.boolean(),
+  "stopsVersion": zod.number(),
+  "polyline": zod.string().nullable(),
+  "stops": zod.array(zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "sequence": zod.number(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "isEnd": zod.boolean(),
+  "directionLabel": zod.string().describe('\"towards \" plus the name of the next end stop after this one in loop order.'),
+  "waitingCount": zod.number()
+})),
+  "assignments": zod.array(zod.object({
+  "vehicleId": zod.number(),
+  "driverId": zod.string(),
+  "driverName": zod.string(),
+  "plateNumber": zod.string().nullable()
+}))
+}))
+
+
+/**
+ * The driver must be approved, active and class `etrike` (otherwise 400
+ * `NOT_ETRIKE_DRIVER` or 400 for the other checks). 409 `ALREADY_ASSIGNED`
+ * (carries `routeId`) when the driver already has a route.
+ * @summary Assign an e-trike driver to a route (admin only)
+ */
+export const AdminAssignEtrikeDriverParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const AdminAssignEtrikeDriverBody = zod.object({
+  "driverId": zod.string().uuid()
+})
+
+export const AdminAssignEtrikeDriverResponse = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "fare": zod.number(),
+  "municipality": zod.string().nullable(),
+  "stopCount": zod.number(),
+  "liveVehicleCount": zod.number()
+}).and(zod.object({
+  "description": zod.string().nullable(),
+  "isActive": zod.boolean(),
+  "stopsVersion": zod.number(),
+  "polyline": zod.string().nullable(),
+  "stops": zod.array(zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "sequence": zod.number(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "isEnd": zod.boolean(),
+  "directionLabel": zod.string().describe('\"towards \" plus the name of the next end stop after this one in loop order.'),
+  "waitingCount": zod.number()
+})),
+  "assignments": zod.array(zod.object({
+  "vehicleId": zod.number(),
+  "driverId": zod.string(),
+  "driverName": zod.string(),
+  "plateNumber": zod.string().nullable()
+}))
+}))
+
+
+/**
+ * 409 `EJEEP_VEHICLE` when the `loop_vehicles` row is used by an e-jeep
+ * service.
+ * @summary Remove a driver assignment from an e-trike route (admin only)
+ */
+export const AdminUnassignEtrikeDriverParams = zod.object({
+  "id": zod.coerce.number(),
+  "vehicleId": zod.coerce.number()
+})
+
+export const AdminUnassignEtrikeDriverResponse = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "fare": zod.number(),
+  "municipality": zod.string().nullable(),
+  "stopCount": zod.number(),
+  "liveVehicleCount": zod.number()
+}).and(zod.object({
+  "description": zod.string().nullable(),
+  "isActive": zod.boolean(),
+  "stopsVersion": zod.number(),
+  "polyline": zod.string().nullable(),
+  "stops": zod.array(zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "sequence": zod.number(),
+  "lat": zod.number(),
+  "lon": zod.number(),
+  "isEnd": zod.boolean(),
+  "directionLabel": zod.string().describe('\"towards \" plus the name of the next end stop after this one in loop order.'),
+  "waitingCount": zod.number()
+})),
+  "assignments": zod.array(zod.object({
+  "vehicleId": zod.number(),
+  "driverId": zod.string(),
+  "driverName": zod.string(),
+  "plateNumber": zod.string().nullable()
+}))
+}))
+
+
+/**
+ * @summary Waiting counts per stop for one Manila day (admin only)
+ */
+export const AdminGetEtrikeWaitStatsParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const AdminGetEtrikeWaitStatsQueryParams = zod.object({
+  "date": zod.date().optional().describe('Manila date, YYYY-MM-DD. Defaults to today.')
+})
+
+export const AdminGetEtrikeWaitStatsResponse = zod.object({
+  "routeId": zod.number(),
+  "date": zod.string().describe('Manila date, YYYY-MM-DD.'),
+  "stops": zod.array(zod.object({
+  "stopId": zod.number(),
+  "name": zod.string(),
+  "waitingNow": zod.number(),
+  "waits": zod.number(),
+  "served": zod.number(),
+  "expired": zod.number(),
+  "cancelled": zod.number()
+}))
+})
+
+
+/**
+ * For the public site's service map. No account is needed; the response
+ * carries no vehicle, driver or passenger data.
+ * @summary The e-jeep stops and e-trike routes for the public website (no auth)
+ */
+export const GetPublicServiceMapResponse = zod.object({
+  "ejeep": zod.object({
+  "name": zod.string(),
+  "stops": zod.array(zod.object({
+  "name": zod.string(),
+  "lat": zod.number().nullable(),
+  "lon": zod.number().nullable()
+}))
+}).nullable(),
+  "etrikeRoutes": zod.array(zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "polyline": zod.string().nullable(),
+  "stops": zod.array(zod.object({
+  "name": zod.string(),
+  "lat": zod.number(),
+  "lon": zod.number()
+}))
+}))
+})
+
+

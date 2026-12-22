@@ -4396,6 +4396,276 @@ export interface WellnessDriverHistory {
   summaries: WellnessSummary[];
 }
 
+export interface EtrikeRouteSummary {
+  id: number;
+  name: string;
+  fare: number;
+  municipality: string | null;
+  stopCount: number;
+  liveVehicleCount: number;
+}
+
+export interface EtrikeStop {
+  id: number;
+  name: string;
+  sequence: number;
+  lat: number;
+  lon: number;
+  isEnd: boolean;
+  /** "towards " plus the name of the next end stop after this one in loop order. */
+  directionLabel: string;
+  waitingCount: number;
+}
+
+export interface EtrikeVehicleEta {
+  stopId: number;
+  etaSeconds: number;
+}
+
+export interface EtrikeVehicle {
+  /** loop_vehicles.id */
+  id: number;
+  plateNumber: string | null;
+  lat: number;
+  lon: number;
+  lastStopId: number | null;
+  full: boolean;
+  /** Empty until the vehicle reaches its first stop ("starting soon"). */
+  etas: EtrikeVehicleEta[];
+}
+
+export type EtrikeWaitStatus = typeof EtrikeWaitStatus[keyof typeof EtrikeWaitStatus];
+
+
+export const EtrikeWaitStatus = {
+  waiting: 'waiting',
+  served: 'served',
+  expired: 'expired',
+  cancelled: 'cancelled',
+} as const;
+
+export interface EtrikeWait {
+  id: number;
+  routeId: number;
+  stopId: number;
+  status: EtrikeWaitStatus;
+  createdAt: string;
+  expiresAt: string;
+  endedAt: string | null;
+  endedReason: string | null;
+}
+
+export type EtrikeRouteDetail = EtrikeRouteSummary & ({
+  description: string | null;
+  polyline: string | null;
+  stops: EtrikeStop[];
+  vehicles: EtrikeVehicle[];
+  myWait: EtrikeWait | null;
+});
+
+export interface DriverEtrikeRoute {
+  route: EtrikeRouteSummary;
+  stops: EtrikeStop[];
+  lastStopId: number | null;
+  full: boolean;
+  online: boolean;
+}
+
+export type AdminEtrikeRouteAssignmentsItem = {
+  vehicleId: number;
+  driverId: string;
+  driverName: string;
+  plateNumber: string | null;
+};
+
+export type AdminEtrikeRoute = EtrikeRouteSummary & ({
+  description: string | null;
+  isActive: boolean;
+  stopsVersion: number;
+  polyline: string | null;
+  stops: EtrikeStop[];
+  assignments: AdminEtrikeRouteAssignmentsItem[];
+});
+
+/**
+ * One stop of an e-trike route. Pins stay inside the e-jeep editor's bounds. No stop may be within 60 m of the stop just before it, and, with 3 or more stops, the last stop not within 60 m of stop 1. Out-and-back twins that are not adjacent are allowed.
+ */
+export interface EtrikeStopInput {
+  /** An existing stop to keep. Ignored when creating a route. */
+  id?: number;
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name: string;
+  /**
+     * @minimum 17.5
+     * @maximum 18.7
+     */
+  lat: number;
+  /**
+     * @minimum 120.6
+     * @maximum 121.8
+     */
+  lon: number;
+  isEnd: boolean;
+}
+
+export interface ReplaceEtrikeStopsBody {
+  /**
+     * The `stopsVersion` the editor loaded.
+     * @minimum 1
+     */
+  expectedVersion: number;
+  /**
+     * @minItems 2
+     * @maxItems 40
+     */
+  stops: EtrikeStopInput[];
+}
+
+export type EtrikeWaitStatsStopsItem = {
+  stopId: number;
+  name: string;
+  waitingNow: number;
+  waits: number;
+  served: number;
+  expired: number;
+  cancelled: number;
+};
+
+export interface EtrikeWaitStats {
+  routeId: number;
+  /** Manila date, YYYY-MM-DD. */
+  date: string;
+  stops: EtrikeWaitStatsStopsItem[];
+}
+
+export type PublicServiceMapEjeepStopsItem = {
+  name: string;
+  lat: number | null;
+  lon: number | null;
+};
+
+export type PublicServiceMapEjeep = {
+  name: string;
+  stops: PublicServiceMapEjeepStopsItem[];
+} | null;
+
+export type PublicServiceMapEtrikeRoutesItemStopsItem = {
+  name: string;
+  lat: number;
+  lon: number;
+};
+
+export type PublicServiceMapEtrikeRoutesItem = {
+  id: number;
+  name: string;
+  polyline: string | null;
+  stops: PublicServiceMapEtrikeRoutesItemStopsItem[];
+};
+
+export interface PublicServiceMap {
+  ejeep: PublicServiceMapEjeep;
+  etrikeRoutes: PublicServiceMapEtrikeRoutesItem[];
+}
+
+export interface ListEtrikeRoutesResponse {
+  routes: EtrikeRouteSummary[];
+}
+
+export interface AdminListEtrikeRoutesResponse {
+  routes: AdminEtrikeRoute[];
+}
+
+export interface EtrikeWaitResponse {
+  wait: EtrikeWait;
+}
+
+export interface CurrentEtrikeWaitResponse {
+  wait: EtrikeWait | null;
+}
+
+export interface MyEtrikeRouteResponse {
+  assignment: DriverEtrikeRoute | null;
+}
+
+export interface SetEtrikeFullBody {
+  full: boolean;
+}
+
+export interface EtrikeFullResponse {
+  full: boolean;
+}
+
+export interface CreateEtrikeWaitBody {
+  /** @minimum 1 */
+  routeId: number;
+  /** @minimum 1 */
+  stopId: number;
+  /**
+     * Generated once per tap; a replay returns the same wait.
+     * @minLength 8
+     * @maxLength 120
+     */
+  clientRequestId: string;
+}
+
+export interface AdminCreateEtrikeRouteBody {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name: string;
+  /** @maxLength 1000 */
+  description?: string | null;
+  /**
+     * At most 2 decimal places
+     * @maximum 1000
+     * @exclusiveMinimum 0
+     */
+  fare: number;
+  municipality?: Municipality | null;
+  /**
+     * @minItems 2
+     * @maxItems 40
+     */
+  stops: EtrikeStopInput[];
+}
+
+export interface AdminUpdateEtrikeRouteBody {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name?: string;
+  /** @maxLength 1000 */
+  description?: string | null;
+  /**
+     * At most 2 decimal places
+     * @maximum 1000
+     * @exclusiveMinimum 0
+     */
+  fare?: number;
+  municipality?: Municipality | null;
+  isActive?: boolean;
+}
+
+export interface AdminAssignEtrikeDriverBody {
+  driverId: string;
+}
+
+export interface EtrikeConflictResponse {
+  error: string;
+  /** ALREADY_WAITING, ACTIVE_TRIP, STOPS_VERSION_CONFLICT, ALREADY_ASSIGNED, EJEEP_VEHICLE or NOT_ETRIKE_DRIVER. */
+  code: string;
+  wait?: EtrikeWait;
+  /** With STOPS_VERSION_CONFLICT. */
+  currentVersion?: number;
+  /** With ALREADY_ASSIGNED. */
+  routeId?: number;
+}
+
 /**
  * Bad request
  */
@@ -4995,5 +5265,12 @@ export type ListFixedLoopPickupPins200 = {
 
 export type GetFixedLoopPickupAvatar200 = {
   avatarUrl: string | null;
+};
+
+export type AdminGetEtrikeWaitStatsParams = {
+/**
+ * Manila date, YYYY-MM-DD. Defaults to today.
+ */
+date?: string;
 };
 
