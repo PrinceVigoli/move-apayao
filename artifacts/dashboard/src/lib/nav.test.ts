@@ -100,3 +100,10 @@ test("countLabel", () => {
   assert.equal(countLabel(3), "3")
   assert.equal(countLabel(120), "99+")
 })
+
+test("E-trike routes sits right after the /loops row in the network group", () => {
+  const network = NAV_GROUPS.find((group) => group.id === "network")!
+  const hrefs = network.items.map((item) => item.href)
+  assert.equal(hrefs[hrefs.indexOf("/loops") + 1], "/etrike-routes")
+  assert.equal(navLabelFor("/etrike-routes"), "E-trike routes")
+})

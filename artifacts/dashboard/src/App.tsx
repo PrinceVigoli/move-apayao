@@ -27,6 +27,7 @@ const Reports = lazy(() => import('@/pages/reports'));
 const Environment = lazy(() => import('@/pages/environment'));
 const Subscriptions = lazy(() => import('@/pages/subscriptions'));
 const Loops = lazy(() => import('@/pages/loops'));
+const EtrikeRoutes = lazy(() => import('@/pages/etrike-routes'));
 const ChargingStations = lazy(() => import('@/pages/charging-stations'));
 const Terminals = lazy(() => import('@/pages/terminals'));
 const Users = lazy(() => import('@/pages/users'));
@@ -136,6 +137,7 @@ function ProtectedApp() {
         <Route path="/environment" component={Environment} />
         <Route path="/subscriptions" component={Subscriptions} />
         <Route path="/loops" component={Loops} />
+        <Route path="/etrike-routes" component={EtrikeRoutes} />
         <Route path="/charging-stations" component={ChargingStations} />
         <Route path="/terminals" component={Terminals} />
         <Route path="/users" component={Users} />

@@ -1,0 +1,153 @@
+/**
+ * The E-trike routes page's rules (pure, so they are unit tested): the route
+ * details form, the create body, the polled list cache and the error texts.
+ * The server is the source of truth; the form checks mirror its zod rules
+ * (contract §3: name 1–120 characters, description at most 1000, a fare more
+ * than ₱0 and at most ₱1,000 with at most 2 decimals) so a refusal is rare.
+ */
+
+import type {
+  AdminCreateEtrikeRouteBody,
+  AdminEtrikeRoute,
+  Municipality,
+  ReplaceEtrikeStopsBody,
+} from "@workspace/api-client-react"
+import { isMunicipality } from "./create-admin"
+import { normaliseName } from "./ejeep-stops"
+
+/** The list refreshes as often as the Fleet map. */
+export const ETRIKE_ROUTES_POLL_MS = 15_000
+
+export const ROUTE_NAME_MAX = 120
+export const ROUTE_DESCRIPTION_MAX = 1000
+export const ROUTE_FARE_MAX = 1000
+
+const manilaDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Manila",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+})
+
+/** Today's Manila date as `YYYY-MM-DD`, whatever the browser's time zone. */
+export function manilaToday(now: Date): string {
+  return manilaDate.format(now)
+}
+
+/** Passengers waiting now at any stop of the route. */
+export function routeWaitingNow(route: Pick<AdminEtrikeRoute, "stops">): number {
+  return route.stops.reduce((sum, stop) => sum + stop.waitingCount, 0)
+}
+
+/** The details fields as typed. `municipality` is `""` for none. */
+export interface RouteDetailsForm {
+  name: string
+  fare: string
+  description: string
+  municipality: string
+}
+
+/**
+ * A Radix `SelectItem` cannot have `value=""`, so the municipality Select
+ * works in these values and the form keeps `""` for none.
+ */
+export const NO_MUNICIPALITY_VALUE = "none"
+
+export function municipalitySelectValue(form: string): string {
+  return form === "" ? NO_MUNICIPALITY_VALUE : form
+}
+
+export function municipalityFormValue(select: string): string {
+  return select === NO_MUNICIPALITY_VALUE ? "" : select
+}
+
+export interface RouteDetails {
+  name: string
+  fare: number
+  description: string | null
+  municipality: Municipality | null
+}
+
+export type RouteDetailsErrors = Partial<Record<"name" | "fare" | "description" | "municipality", string>>
+
+export type RouteDetailsResult = { ok: true; value: RouteDetails } | { ok: false; errors: RouteDetailsErrors }
+
+function parseFare(input: string): { fare: number } | { error: string } {
+  const text = input.trim()
+  if (!/^-?\d+(\.\d+)?$/.test(text)) return { error: "Enter the fare in pesos, e.g. 15." }
+  if ((text.split(".")[1] ?? "").length > 2) return { error: "Use at most 2 decimal places." }
+  const fare = Number(text)
+  if (fare <= 0) return { error: "The fare must be more than ₱0." }
+  if (fare > ROUTE_FARE_MAX) return { error: "The fare must be at most ₱1,000." }
+  return { fare }
+}
+
+export function validateRouteDetails(form: RouteDetailsForm): RouteDetailsResult {
+  const errors: RouteDetailsErrors = {}
+
+  const name = normaliseName(form.name)
+  if (name === "") errors.name = "Enter a route name."
+  else if (name.length > ROUTE_NAME_MAX) errors.name = `Use at most ${ROUTE_NAME_MAX} characters (now ${name.length}).`
+
+  const fare = parseFare(form.fare)
+  if ("error" in fare) errors.fare = fare.error
+
+  const description = form.description.trim()
+  if (description.length > ROUTE_DESCRIPTION_MAX) {
+    errors.description = `Use at most ${ROUTE_DESCRIPTION_MAX} characters (now ${description.length}).`
+  }
+
+  let municipality: Municipality | null = null
+  if (form.municipality !== "") {
+    if (isMunicipality(form.municipality)) municipality = form.municipality
+    else errors.municipality = "Choose a municipality from the list."
+  }
+
+  if ("error" in fare || Object.keys(errors).length > 0) return { ok: false, errors }
+  return { ok: true, value: { name, fare: fare.fare, description: description === "" ? null : description, municipality } }
+}
+
+/** The create body; an empty description or no municipality is left out. */
+export function createRouteBody(
+  details: RouteDetails,
+  stops: ReplaceEtrikeStopsBody["stops"],
+): AdminCreateEtrikeRouteBody {
+  return {
+    name: details.name,
+    fare: details.fare,
+    ...(details.description !== null ? { description: details.description } : {}),
+    ...(details.municipality !== null ? { municipality: details.municipality } : {}),
+    stops,
+  }
+}
+
+type RouteList = { routes: AdminEtrikeRoute[] }
+
+/**
+ * The polled list with `route` in it: replaces the route with the same id,
+ * else appends it. A list not loaded yet stays unloaded.
+ */
+export function upsertRouteInList(old: RouteList | undefined, route: AdminEtrikeRoute): RouteList | undefined {
+  if (!old) return undefined
+  const found = old.routes.some((r) => r.id === route.id)
+  return { ...old, routes: found ? old.routes.map((r) => (r.id === route.id ? route : r)) : [...old.routes, route] }
+}
+
+interface ApiErrorLike {
+  status?: number
+  data?: { error?: unknown; code?: unknown } | null
+}
+
+const CODE_TEXT = new Map<string, string>([
+  ["STOPS_VERSION_CONFLICT", "Another admin changed these stops. Load the latest stops, then make your change again."],
+  ["ALREADY_ASSIGNED", "This driver already serves an e-trike route. Remove them from that route first."],
+  ["EJEEP_VEHICLE", "This is the e-jeep's vehicle link and cannot be removed here."],
+])
+
+/** The text for a failed admin e-trike call: the contract code's text, else the server's own, else `fallback`. */
+export function etrikeAdminErrorText(error: unknown, fallback: string): string {
+  const data = (error as ApiErrorLike | null)?.data
+  const codeText = typeof data?.code === "string" ? CODE_TEXT.get(data.code) : undefined
+  if (codeText !== undefined) return codeText
+  return typeof data?.error === "string" && data.error.trim() ? data.error : fallback
+}
