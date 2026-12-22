@@ -16,6 +16,8 @@ import { sendPushToUser } from "../lib/push";
 import { publishFixedLoopChange } from "../lib/fixed-loop-live";
 import { recordRunDistance, runDriverForStart } from "../lib/trail-distance-db";
 import { validateReservationCancel } from "../lib/cancel-reasons";
+import { stopsBodyError, UpdateFixedLoopStopsBody } from "../lib/fixed-loop-stops";
+import { adminStopsResponse, updateServiceStops } from "../lib/fixed-loop-stops-db";
 
 const router: IRouter = Router();
 // Inventory, vehicle location and tickets must be refreshed from the server.
@@ -37,8 +39,11 @@ function idParam(value: unknown) {
 const Index = z.coerce.number().int().min(0).max(30);
 const seatNumbers = (capacity: number) => z.array(z.number().int().min(1).max(capacity)).max(capacity).refine(v => new Set(v).size === v.length, "Do not select the same place twice.").default([]);
 const Selection = z.object({ seats: seatNumbers(19), standing: seatNumbers(10), requestId: z.string().min(10).max(100) });
-const BookingBody = Selection.extend({ runId: z.number().int().positive(), pickupIndex: z.number().int().min(0), dropoffIndex: z.number().int().positive() }).refine(b => b.seats.length + b.standing.length > 0, "Choose at least one place.");
-const WalkInBody = Selection.extend({ dropoffIndex: z.number().int().positive() }).refine(b => b.seats.length + b.standing.length > 0, "Choose at least one place.");
+// pickupKey/dropoffKey: the stop keys the app showed; a booking is refused if
+// the departure's stops changed since (optional for older app builds).
+const StopKey = z.string().min(1).max(64).nullish();
+const BookingBody = Selection.extend({ runId: z.number().int().positive(), pickupIndex: z.number().int().min(0), dropoffIndex: z.number().int().positive(), pickupKey: StopKey, dropoffKey: StopKey }).refine(b => b.seats.length + b.standing.length > 0, "Choose at least one place.");
+const WalkInBody = Selection.extend({ dropoffIndex: z.number().int().positive(), dropoffKey: StopKey }).refine(b => b.seats.length + b.standing.length > 0, "Choose at least one place.");
 
 router.get("/fixed-loop/service", requireAuth, safe(async (_req, res) => { res.json(await serviceResponse()); }));
 
@@ -165,6 +170,26 @@ router.get("/admin/fixed-loop/runs", requireAuth, requireRole("admin"), safe(asy
   if (!row) { res.json({ runs: [] }); return; }
   const departures = await db.select().from(runs).where(and(eq(runs.serviceId, row.service.id), eq(runs.serviceDate, date))).orderBy(asc(runs.departureAt));
   res.json({ runs: departures.map(runResponse) });
+}));
+
+// E-jeep stops editor (admin dashboard). Municipal admins are not included:
+// requireRole("admin") admits only provincial admins and superadmins.
+router.get("/admin/fixed-loop/service", requireAuth, requireRole("admin"), safe(async (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(await adminStopsResponse());
+}));
+
+router.put("/admin/fixed-loop/service/stops", requireAuth, requireRole("admin"), safe(async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const body = UpdateFixedLoopStopsBody.safeParse(req.body);
+  if (!body.success) throw new FixedLoopError(400, stopsBodyError(body.error));
+  const saved = await updateServiceStops(req.user.id, body.data);
+  // After the commit, one message for the whole service (runId 0): every open
+  // app refetches all e-jeep data on any change message, so one per switched
+  // departure (up to 112) would only repeat the same refetch. The service
+  // stops (routes tab) changed even when no departure switched.
+  if (saved.changed) void publishFixedLoopChange(saved.service.id, 0);
+  res.json({ service: saved.service, changed: saved.changed, departuresUpdated: saved.departuresUpdated, departuresKept: saved.departuresKept });
 }));
 
 router.get("/fixed-loop/runs/:id/manifest", requireAuth, requireRole("driver", "admin"), requireDriverApp("ejeep-driver"), safe(async (req, res) => {

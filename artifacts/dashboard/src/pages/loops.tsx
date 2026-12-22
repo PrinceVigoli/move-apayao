@@ -54,6 +54,7 @@ import { SectionCard } from "@/components/section-card"
 import { EmptyState, ErrorState, LoadingState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
 import { cn } from "@/lib/utils"
+import { EjeepStopsEditor } from "@/components/ejeep-stops-editor"
 
 const RUN_COLUMNS = 5
 
@@ -344,6 +345,8 @@ export default function Loops() {
           </TableBody>
         </Table>
       </SectionCard>
+
+      <EjeepStopsEditor />
 
       <section aria-labelledby="route-designs-heading" className="space-y-4">
         <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
