@@ -22,7 +22,9 @@ import { MapUnavailable } from "@/components/map-unavailable"
 import { EmptyState, ErrorState, LoadingState } from "@/components/query-state"
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
 import { TONE_SOLID } from "@/components/tone"
-import { Map as MapIcon, Star, Truck, Users } from "lucide-react"
+import { Map as MapIcon, Star, Users } from "lucide-react"
+import { VehicleIcon } from "@/components/vehicle-icon"
+import { VEHICLE_KIND_LABEL, vehicleKind, vehicleMarkerGlyph, type VehicleKind } from "@/lib/vehicle-icon"
 
 const DEFAULT_CENTER: [number, number] = [18.05, 121.13]
 const DEFAULT_ZOOM = 10
@@ -56,9 +58,9 @@ function markerColor(status: FleetDriverStatus): string {
   return color
 }
 
-function googleDriverIcon(status: FleetDriverStatus) {
+function googleDriverIcon(status: FleetDriverStatus, kind: VehicleKind) {
   const color = markerColor(status)
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="42" height="48" viewBox="0 0 42 48"><filter id="s" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-opacity=".28"/></filter><path filter="url(#s)" d="M21 46C16 39 5 29 5 19a16 16 0 1 1 32 0c0 10-11 20-16 27Z" fill="${color}" stroke="white" stroke-width="3"/><path d="M13 18.5h16l-2-5.5H15l-2 5.5Zm1 1.5v8m14-8v8M12 22h18v5H12z" fill="white"/><circle cx="15.5" cy="27.5" r="2" fill="#25332d"/><circle cx="26.5" cy="27.5" r="2" fill="#25332d"/></svg>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="42" height="48" viewBox="0 0 42 48"><filter id="s" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-opacity=".28"/></filter><path filter="url(#s)" d="M21 46C16 39 5 29 5 19a16 16 0 1 1 32 0c0 10-11 20-16 27Z" fill="${color}" stroke="white" stroke-width="3"/>${vehicleMarkerGlyph(kind)}</svg>`
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`
 }
 
@@ -286,15 +288,18 @@ export default function FleetMapPage() {
               >
                 <FitFleetBounds drivers={located} />
                 <PanToPicked pick={pick} />
-                {located.map((driver) => (
-                  <GoogleMarker
-                    key={driver.userId}
-                    position={{ lat: driver.lat as number, lng: driver.lon as number }}
-                    title={driver.fullName ?? "Driver"}
-                    icon={googleDriverIcon(driver.status)}
-                    onClick={() => setSelectedDriver(driver)}
-                  />
-                ))}
+                {located.map((driver) => {
+                  const kind = vehicleKind(driver.serviceClass, driver.vehicleType)
+                  return (
+                    <GoogleMarker
+                      key={driver.userId}
+                      position={{ lat: driver.lat as number, lng: driver.lon as number }}
+                      title={`${driver.fullName ?? "Driver"} · ${VEHICLE_KIND_LABEL[kind]}`}
+                      icon={googleDriverIcon(driver.status, kind)}
+                      onClick={() => setSelectedDriver(driver)}
+                    />
+                  )
+                })}
                 {selectedDriver?.lat != null && selectedDriver.lon != null && (
                   <InfoWindow
                     position={{ lat: selectedDriver.lat, lng: selectedDriver.lon }}
@@ -395,7 +400,7 @@ function DriverRow({
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">{name}</span>
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Truck className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <VehicleIcon kind={vehicleKind(driver.serviceClass, driver.vehicleType)} className="h-3 w-3 shrink-0" labelled />
           <span className="truncate">
             {driver.vehicleType} · {driver.plateNumber ?? "no plate"}
           </span>

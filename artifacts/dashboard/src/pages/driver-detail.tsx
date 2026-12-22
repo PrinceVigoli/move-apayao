@@ -14,6 +14,8 @@ import { EmptyState, ErrorState, LoadingState, TableStateRow } from "@/component
 import { StatusBadge, ToneBadge } from "@/components/status-badge"
 import { cancelActorLabel } from "@/lib/cancellation"
 import { SERVICE_CLASS_LABEL } from "@/lib/service-class"
+import { vehicleKind } from "@/lib/vehicle-icon"
+import { VehicleIcon } from "@/components/vehicle-icon"
 import {
   Table,
   TableBody,
@@ -233,7 +235,15 @@ export default function DriverDetail() {
                 <Field label="Municipality" value={driver.municipality ?? "Not chosen yet"} />
                 <Field
                   label="Vehicle"
-                  value={<span className="capitalize">{driver.vehicleColor ? `${driver.vehicleColor} ` : ""}{driver.vehicleType}</span>}
+                  value={
+                    <span className="inline-flex items-center gap-1.5 capitalize">
+                      <VehicleIcon
+                        kind={vehicleKind(driver.serviceClass, driver.vehicleType)}
+                        className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                      />
+                      <span>{driver.vehicleColor ? `${driver.vehicleColor} ` : ""}{driver.vehicleType}</span>
+                    </span>
+                  }
                 />
                 <Field label="Seats" value={<span className="tabular-nums">{driver.capacity}</span>} />
                 <Field label="Plate number" value={driver.plateNumber ?? "Not provided"} />
