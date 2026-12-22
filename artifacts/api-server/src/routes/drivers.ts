@@ -39,9 +39,11 @@ import {
   endDriverShift,
   goOffline,
   goOnline,
+  markDriverAvailable,
+  type EndShiftResult,
 } from "../lib/driver-availability";
 import { withDriverLock } from "../lib/driver-lock";
-import { appFromRequest } from "../lib/app-variant";
+import { appForServiceClass, appFromRequest } from "../lib/app-variant";
 import { shiftCheckRequiredBody } from "../lib/shift-check";
 import {
   applyQueueRadiusPing,
@@ -69,7 +71,9 @@ import {
 } from "../lib/location-batch";
 import { recordRunDistance, recordTripDistance } from "../lib/trail-distance-db";
 import { noteEtrikePosition } from "../lib/etrike-position";
-import { remeasureDutySessions } from "../lib/etrike-duty-db";
+import { remeasureDutySessions, syncDutySession } from "../lib/etrike-duty-db";
+import { removeEtrikeAssignment } from "../lib/etrike-routes-db";
+import { clearEtrikeLiveState } from "../lib/etrike-live";
 import { revokeAllUserSessions } from "../lib/tokens";
 import { sendPushToUser } from "../lib/push";
 import { sendDriverApplicationDecisionEmail } from "../lib/mailer";
@@ -1129,7 +1133,10 @@ router.patch(
  *
  * Admin sets which service (e-jeep, c-trike, e-trike) a driver works. Blocked
  * while the driver has an active trip or e-jeep run so neither changes class
- * mid-ride.
+ * mid-ride. A driver leaving e-trike loses their route. When the new class
+ * belongs to the other driver app, an open shift ends (R12): the installed
+ * app cannot serve it. Within one app the shift stays and availability is
+ * re-checked, so the driver is never offered a ride their app cannot show.
  */
 const DriverServiceClassBody = z.object({ serviceClass: z.enum(SERVICE_CLASSES) });
 
@@ -1156,7 +1163,7 @@ router.patch(
       // Driver lock before the profile row lock, as in approval (rule 4).
       await withDriverLock(trx, userId);
       const [profile] = await trx
-        .select({ serviceClass: driverProfilesTable.serviceClass })
+        .select({ serviceClass: driverProfilesTable.serviceClass, isOnShift: driverProfilesTable.isOnShift })
         .from(driverProfilesTable)
         .where(eq(driverProfilesTable.userId, userId))
         .for("update");
@@ -1202,8 +1209,9 @@ router.patch(
         .limit(1);
       if (activeRun) return { kind: "active_run" as const };
 
-      const from = profile.serviceClass;
+      const from = profile.serviceClass as ServiceClass;
       let leftQueue = false;
+      let endShift: EndShiftResult | null = null;
       if (from !== to) {
         await trx
           .update(driverProfilesTable)
@@ -1212,14 +1220,28 @@ router.patch(
         // The queue entry belongs to the old class line (and an e-jeep
         // driver could no longer leave it), so it closes with the reclass.
         leftQueue = (await closeOpenQueueEntry(trx, userId, "reclassed")) !== null;
+        const unassignedRouteId = from === "etrike" ? await removeEtrikeAssignment(trx, userId) : null;
+        // The driver's installed app can no longer serve the new class; this
+        // also closes the e-trike duty session.
+        if (profile.isOnShift && appForServiceClass(from) !== appForServiceClass(to)) {
+          endShift = await endDriverShift(trx, userId);
+        }
+        await syncDutySession(trx, userId);
         await trx.insert(auditLogsTable).values({
           actorUserId: authReq.user.id,
           action: "driver.service_class_changed",
           targetUserId: userId,
-          metadata: { driverId: userId, from, to, ...(leftQueue ? { leftQueue: true } : {}) },
+          metadata: {
+            driverId: userId,
+            from,
+            to,
+            ...(leftQueue ? { leftQueue: true } : {}),
+            ...(unassignedRouteId !== null ? { unassignedRouteId } : {}),
+            ...(endShift ? { endedShift: true } : {}),
+          },
         });
       }
-      return { kind: "updated" as const, leftQueue };
+      return { kind: "updated" as const, from, changed: from !== to, onShift: profile.isOnShift, leftQueue, endShift };
     });
 
     if (result.kind === "not_found") {
@@ -1235,6 +1257,11 @@ router.patch(
       return;
     }
     if (result.leftQueue) await clearQueueOutMarks([userId]);
+    if (result.endShift) await afterDriverShiftEnded(userId, result.endShift);
+    // Same app: re-checks eligibility, so a driver whose new class is not
+    // on-demand leaves is_available and the geo index at once.
+    else if (result.changed && result.onShift) await markDriverAvailable(userId);
+    if (result.changed && result.from === "etrike") await clearEtrikeLiveState(userId);
     res.json({ userId, serviceClass: to });
   },
 );

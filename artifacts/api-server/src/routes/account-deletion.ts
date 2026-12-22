@@ -11,6 +11,10 @@ import { coarsenDeletedPassengerTrips, eraseDriverReceiptSnapshots, eraseReserva
 import { closeSosForDeletedAccount } from "../lib/sos-db";
 import { deleteShareLinksForAccount } from "../lib/trip-share-db";
 import { deleteWellnessDataForAccount, lockWellnessConsentForDeletion } from "../lib/wellness-db";
+import { endWaits } from "../lib/etrike-waits-db";
+import { removeEtrikeAssignment } from "../lib/etrike-routes-db";
+import { closeOpenDutySession } from "../lib/etrike-duty-db";
+import { clearEtrikeLiveState } from "../lib/etrike-live";
 import { z } from "zod";
 
 const router: IRouter = Router();
@@ -106,7 +110,9 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
        (select count(*) from pending_top_ups where user_id=${uid})+
        (select count(*) from incident_reports where reporter_id=${uid})+
        (select count(*) from driver_shift_checks where driver_id=${uid})+
-       (select count(*) from vehicle_driver_assignments where driver_id=${uid}))::int as history`);
+       (select count(*) from vehicle_driver_assignments where driver_id=${uid})+
+       (select count(*) from etrike_waits where passenger_id=${uid})+
+       (select count(*) from etrike_duty_sessions where driver_id=${uid}))::int as history`);
     if (checks!.active || checks!.balance) throw new DeletionError(409,"Resolve active trips/reservations, pending top-ups and any wallet balance before completing deletion. The request remains open.");
     if (checks!.assigned) throw new DeletionError(409,"Reassign or disable the driver's fixed-loop service before completing deletion.");
     const retaining = Number(checks!.history)>0 || !!body.data.retentionReason || !!body.data.retentionUntil;
@@ -116,6 +122,14 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
     await tx.execute(sql`delete from refresh_tokens where user_id=${uid}`);
     await tx.execute(sql`delete from password_reset_tokens where user_id=${uid}`);
     await tx.execute(sql`delete from app_feedback where reporter_id=${uid}`);
+    // E-trike waits and duty sessions are kept as LGU service reports (counted
+    // in history above). A live wait ends now; the driver leaves their route;
+    // the open duty session is closed and measured here, before the location
+    // points it is measured from are deleted (endDriverShift below then finds
+    // nothing open).
+    await endWaits(tx,{passengerId:uid},"account_deleted");
+    await removeEtrikeAssignment(tx,uid);
+    await closeOpenDutySession(tx,uid);
     await tx.execute(sql`delete from driver_location_points where driver_id=${uid}`);
     await tx.execute(sql`update vehicle_location_points set driver_id=null where driver_id=${uid}`);
     // Part 24: a trip's OSRM-matched route is location data for both the
@@ -200,7 +214,10 @@ router.patch("/account-deletion/requests/:id",requireAuth,requireRole("admin"),s
   });
   // Set only by the call that completed the deletion (assigned in the callback).
   const ended = shiftEnded as EndShiftResult | null;
-  if (ended) await afterDriverShiftEnded(result.userId,ended);
+  if (ended) {
+    await afterDriverShiftEnded(result.userId,ended);
+    await clearEtrikeLiveState(result.userId);
+  }
   res.json({request:receipt(result)});
 }));
 
