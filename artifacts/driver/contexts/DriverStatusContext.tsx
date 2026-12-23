@@ -35,7 +35,9 @@ import {
   preciseLocationWanted,
   stationaryKeepaliveDue,
 } from "@/lib/location-mode";
-import { goOnlineLocationError, shouldRestoreShift } from "@/lib/location-gate";
+import { backgroundLocationTip, goOnlineLocationError, shouldRestoreShift } from "@/lib/location-gate";
+import { APP_VARIANT } from "@/lib/app-variant";
+import { workVariantFor } from "@/lib/driver-mode";
 import { enqueuePoints, flushLocationQueue } from "@/lib/location-queue";
 import { toQueuePoint } from "@/lib/location-queue-core";
 import { isOfflineFailure, offlineAwareErrorMessage } from "@/lib/offline-errors";
@@ -111,6 +113,8 @@ export function DriverStatusProvider({
   const decided = gate.decided;
   // Task 41: location off, even while that gate is deferred by active work.
   const locationOff = gate.locationOff;
+  const workVariantRef = useRef(workVariantFor(gate.mode, APP_VARIANT));
+  workVariantRef.current = workVariantFor(gate.mode, APP_VARIANT);
   const recheckLocationRef = useRef(gate.recheckLocation);
   recheckLocationRef.current = gate.recheckLocation;
   // Task 36: a deferred re-consent or municipality gate blocks going online.
@@ -288,9 +292,7 @@ export function DriverStatusProvider({
       // isn't foregrounded (and resume when they reopen it).
       const bg = await Location.requestBackgroundPermissionsAsync();
       if (bg.status !== "granted") {
-        setError(
-          'Tip: allow location "Always" so you keep receiving rides when the app is in the background.',
-        );
+        setError(backgroundLocationTip(workVariantRef.current));
       }
 
       // Seed an immediate fix so the backend has a position right away.

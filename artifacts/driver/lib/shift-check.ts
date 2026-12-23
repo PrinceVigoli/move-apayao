@@ -12,6 +12,7 @@
  */
 
 import { isOfflineFailure } from "./offline-errors";
+import type { WorkVariant } from "./driver-mode";
 
 export const SHIFT_CHECK_REQUIRED_CODE = "SHIFT_CHECK_REQUIRED";
 
@@ -302,7 +303,7 @@ export function afterPassAction(input: {
   hasActiveWork: boolean | "unknown";
   /** Server Manila date when known, else the phone's (manilaDateOf). */
   today: string;
-  variant: "trike" | "ejeep";
+  variant: WorkVariant;
 }): AfterPassAction {
   if (input.reason === "go_online") return "continue_go_online";
   if (!input.appOnline) return "prompt_go_online";
@@ -338,10 +339,11 @@ export function failOutcome(input: {
  * The line under the Part 15 guidance after a failed check. The guidance
  * lines themselves (fitness, vehicle) stay verbatim and come first.
  */
-export function failOutcomeLine(outcome: FailOutcome, variant: "trike" | "ejeep"): string {
+export function failOutcomeLine(outcome: FailOutcome, variant: WorkVariant): string {
   const work = variant === "ejeep" ? "run" : "trip";
   switch (outcome) {
     case "held":
+      if (variant === "etrike") return "You won't be shown on your route until a check passes.";
       return `Finish your current ${work}, then stop. You won't get new ${variant === "ejeep" ? "runs" : "rides"} until a check passes.`;
     case "ended":
       return "Your shift has ended. Retake the check once the problem is fixed.";

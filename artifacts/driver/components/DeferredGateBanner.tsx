@@ -4,6 +4,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { typography } from "@/constants/theme";
 import { APP_VARIANT } from "@/lib/app-variant";
+import { useDriverGate } from "@/contexts/DriverGateContext";
+import { workVariantFor } from "@/lib/driver-mode";
 import type { DriverGate } from "@/lib/driver-gates";
 import { LOCATION_DEFERRED_UNKNOWN, locationDeferredWorkCopy } from "@/lib/location-gate";
 
@@ -21,7 +23,6 @@ const DEFERRED_COPY: Partial<Record<DriverGate, { work: string; unknown: string 
     work: "Choose your municipality when this trip or run ends.",
     unknown: "Please choose your municipality when you're free.",
   },
-  location: { work: locationDeferredWorkCopy(APP_VARIANT), unknown: LOCATION_DEFERRED_UNKNOWN },
 };
 
 /**
@@ -43,7 +44,11 @@ export function DeferredGateBanner({
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const copy = DEFERRED_COPY[gate];
+  const location = {
+    work: locationDeferredWorkCopy(workVariantFor(useDriverGate().mode, APP_VARIANT)),
+    unknown: LOCATION_DEFERRED_UNKNOWN,
+  };
+  const copy = gate === "location" ? location : DEFERRED_COPY[gate];
   const text = copy ? (workUnknown ? copy.unknown : copy.work) : undefined;
   // Location lost mid-trip must be heard, not only seen. Android reads the
   // live region below; iOS has none, so announce there (no double reading).

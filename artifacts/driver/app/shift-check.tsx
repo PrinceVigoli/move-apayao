@@ -38,6 +38,7 @@ import { OFFLINE_ACTION_MESSAGE, isOfflineFailure } from "@/lib/offline-errors";
 import { uuidV4 } from "@/lib/trike-home";
 import { setShiftCheckScreenOpen } from "@/lib/shift-check-nav";
 import { APP_VARIANT } from "@/lib/app-variant";
+import { workVariantFor } from "@/lib/driver-mode";
 import {
   SHIFT_CHECK_CLOSE,
   SHIFT_CHECK_COMPLETE,
@@ -86,6 +87,7 @@ export default function ShiftCheckScreen() {
   const reason: ShiftCheckReason = parseShiftCheckReason(params.reason);
   const { isOnline, goOnline, applyServerOffline } = useDriverStatus();
   const gate = useDriverGate();
+  const variant = workVariantFor(gate.mode, APP_VARIANT);
 
   const mounted = useRef(true);
   useEffect(() => {
@@ -202,12 +204,12 @@ export default function ShiftCheckScreen() {
           hasActiveWork: hasWork(),
           // The server's Manila date of this attempt (I1).
           today: check.manilaDate,
-          variant: APP_VARIANT,
+          variant,
         }),
       );
       return;
     }
-    const line = failOutcomeLine(failOutcome({ appOnline, profile: shift }), APP_VARIANT);
+    const line = failOutcomeLine(failOutcome({ appOnline, profile: shift }), variant);
     setFailedItems(check.failedItems);
     setFailLine(line);
     setPhase("failed");
@@ -290,7 +292,7 @@ export default function ShiftCheckScreen() {
         hasActiveWork: hasWork(),
         // The Manila day of the server's own check time.
         today: manilaDateOf(Number.isFinite(alreadyAt) ? alreadyAt : Date.now()),
-        variant: APP_VARIANT,
+        variant,
       })
     : "none";
 

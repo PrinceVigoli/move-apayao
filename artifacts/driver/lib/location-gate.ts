@@ -12,15 +12,32 @@
  * Kept free of React Native imports so it can be unit tested with node:test.
  */
 
+import type { WorkVariant } from "./driver-mode";
+
 export const LOCATION_GATE_TITLE = "Turn on location";
 export const LOCATION_GATE_BODY =
   "MOVE needs your location to show you to passengers, record your trips and keep you safe. Turn on location to continue.";
+/** Gate body for the e-trike: it works a route, not trips (spec §5.4). */
+export const LOCATION_GATE_BODY_ETRIKE =
+  "MOVE needs your location to show your e-trike to passengers on your route and keep you safe. Turn on location to continue.";
+export function locationGateBody(variant: WorkVariant): string {
+  return variant === "etrike" ? LOCATION_GATE_BODY_ETRIKE : LOCATION_GATE_BODY;
+}
+
+/** The "Always" tip shown when only foreground location was allowed. */
+export function backgroundLocationTip(variant: WorkVariant): string {
+  return variant === "etrike"
+    ? 'Tip: allow location "Always" so passengers keep seeing you on your route when the app is in the background.'
+    : 'Tip: allow location "Always" so you keep receiving rides when the app is in the background.';
+}
+
 /**
  * Deferred-gate banner while there is active work (review B2). Verbatim for
  * the Trike app; the E-Jeep app says "run", its word for the work
  * (controller ruling M8, fix round 1).
  */
-export function locationDeferredWorkCopy(variant: "trike" | "ejeep"): string {
+export function locationDeferredWorkCopy(variant: WorkVariant): string {
+  if (variant === "etrike") return LOCATION_DEFERRED_UNKNOWN;
   return `Location is off — turn it on to finish this ${variant === "ejeep" ? "run" : "trip"}`;
 }
 /** Label of the compact chip that opens the location settings (I1). */

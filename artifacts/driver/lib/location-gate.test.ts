@@ -1,14 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   GO_ONLINE_LOCATION_ERROR,
   LOCATION_DEFERRED_UNKNOWN,
   LOCATION_GATE_BODY,
   LOCATION_GATE_TITLE,
   LOCATION_RECHECK_MS,
+  backgroundLocationTip,
   deferredBannerGate,
   goOnlineLocationError,
   locationDeferredWorkCopy,
+  locationGateBody,
   locationGateState,
   locationOffFrom,
   locationSettingsTarget,
@@ -118,4 +121,27 @@ test("location is the last gate: earlier gates win, and it clears when location 
   });
   assert.equal(back.gate, null);
   assert.equal(back.stopsBroadcasting, false);
+});
+
+test("e-trike location copy says route, never trip or ride", () => {
+  assert.equal(locationDeferredWorkCopy("etrike"), LOCATION_DEFERRED_UNKNOWN);
+  assert.equal(locationGateBody("etrike"), "MOVE needs your location to show your e-trike to passengers on your route and keep you safe. Turn on location to continue.");
+  assert.equal(locationGateBody("trike"), LOCATION_GATE_BODY);
+  assert.equal(locationGateBody("ejeep"), LOCATION_GATE_BODY);
+  assert.equal(backgroundLocationTip("etrike"), 'Tip: allow location "Always" so passengers keep seeing you on your route when the app is in the background.');
+  const old = 'Tip: allow location "Always" so you keep receiving rides when the app is in the background.';
+  assert.equal(backgroundLocationTip("trike"), old);
+  assert.equal(backgroundLocationTip("ejeep"), old); // e-jeep copy unchanged (spec §5.4)
+});
+
+test("wiring: screens pass the mode's work variant", () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  assert.match(read("../contexts/DriverStatusContext.tsx"), /setError\(backgroundLocationTip\(workVariantRef\.current\)\)/);
+  assert.match(read("../components/LocationGate.tsx"), /locationGateBody\(workVariantFor\(/);
+  assert.match(read("../components/DeferredGateBanner.tsx"), /locationDeferredWorkCopy\(workVariantFor\(/);
+  const sc = read("../app/shift-check.tsx");
+  assert.match(sc, /const variant = workVariantFor\(gate\.mode, APP_VARIANT\);/);
+  assert.match(sc, /failOutcomeLine\(failOutcome\(\{[^}]*\}\), variant\)/);
+  assert.equal(sc.match(/afterPassAction\(\{[^}]*\bvariant,/g)?.length, 2);
+  assert.doesNotMatch(sc, /variant: APP_VARIANT/);
 });

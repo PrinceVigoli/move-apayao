@@ -214,6 +214,12 @@ describe("after a submit: the Go online prompt", () => {
       assert.equal(pass({ reason, appOnline: false, profile: null, hasActiveWork: false }), "prompt_go_online");
     }
   });
+  it("e-trike: unavailable is not a hold, so no prompt (only the C-trike prompts on isAvailable)", () => {
+    assert.equal(
+      pass({ variant: "etrike", reason: "check", appOnline: true, profile: { isOnShift: true, isAvailable: false, shiftCheckDate: TODAY }, hasActiveWork: false }),
+      "none",
+    );
+  });
   it("held after a pass (on shift, unavailable) with no work: prompt", () => {
     assert.equal(
       pass({ reason: "accept", appOnline: true, profile: { ...onShift, isAvailable: false }, hasActiveWork: false }),
@@ -270,6 +276,9 @@ describe("after a submit: the Go online prompt", () => {
     assert.match(failOutcomeLine(held, "ejeep"), /^Finish your current run, then stop\./);
     assert.match(failOutcomeLine(ended, "trike"), /^Your shift has ended\./);
     assert.match(failOutcomeLine(offline, "trike"), /^You stay offline\./);
+    assert.equal(failOutcomeLine("held", "etrike"), "You won't be shown on your route until a check passes.");
+    assert.match(failOutcomeLine("ended", "etrike"), /^Your shift has ended\./);
+    assert.doesNotMatch(failOutcomeLine("held", "etrike"), /\b(trip|run|rides?)\b/);
     for (const o of ["held", "ended", "offline", "unknown"] as const) {
       assert.doesNotMatch(failOutcomeLine(o, "trike"), /don't drive today/); // the verbatim lines stay separate
     }
