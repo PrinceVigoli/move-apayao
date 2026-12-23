@@ -1,4 +1,7 @@
 import { DRIVER_APP_HEADER, OTHER_APP } from "@/lib/app-variant";
+import { appForServiceClass } from "./driver-mode";
+
+export { appForServiceClass } from "./driver-mode";
 
 export const WRONG_SERVICE_APP_CODE = "WRONG_SERVICE_APP";
 
@@ -19,21 +22,10 @@ export function isWrongAppError(err: unknown): boolean {
   return e?.status === 403 && e?.data?.code === WRONG_SERVICE_APP_CODE;
 }
 
-/** Which driver app serves an account with this service class. */
-export function appForServiceClass(serviceClass?: string): string | null {
-  if (serviceClass === "ejeep") return "ejeep-driver";
-  if (serviceClass === "ctrike" || serviceClass === "etrike") return "trike-driver";
-  return null;
-}
-
 /** Client-side mirror of the server check: the profile belongs to the other app. */
-export function isServiceClassForOtherApp(serviceClass?: string): boolean {
+export function isServiceClassForOtherApp(serviceClass?: string | null): boolean {
   const app = appForServiceClass(serviceClass);
   return app !== null && app !== DRIVER_APP_HEADER;
-}
-
-export function playStoreUrl(packageName: string): string {
-  return `https://play.google.com/store/apps/details?id=${packageName}`;
 }
 
 export const WRONG_APP_TITLE = "Wrong app for this account";
