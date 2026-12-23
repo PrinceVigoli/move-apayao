@@ -31,19 +31,11 @@ import { APP_VARIANT } from "@/lib/app-variant";
 import type { Municipality } from "@workspace/api-client-react";
 import { MUNICIPALITY_OPTIONS, MunicipalityPicker } from "@/components/MunicipalityPicker";
 import { MUNICIPALITY_REQUIRED_MESSAGE, isMunicipalityChoice } from "@/lib/municipality";
-import { vehicleTypeLabel } from "@/lib/vehicle-label";
+import { signupVehiclesFor } from "@/lib/signup-vehicles";
 import { vehicleIconName } from "@/lib/vehicle-icon";
 
-const VEHICLES =
-  APP_VARIANT === "trike"
-    ? [
-        { value: "e-trike", label: vehicleTypeLabel("e-trike"), seats: 4 },
-        { value: "c-trike", label: `${vehicleTypeLabel("c-trike")} (converted)`, seats: 4 },
-      ]
-    : [
-        { value: "e-jeepney", label: vehicleTypeLabel("e-jeepney"), seats: 20 },
-        { value: "jeepney", label: vehicleTypeLabel("jeepney"), seats: 12 },
-      ];
+const VEHICLES = signupVehiclesFor(APP_VARIANT);
+
 export default function DriverSignupScreen() {
   const insets = useSafeAreaInsets();
   const colors = useColors();
