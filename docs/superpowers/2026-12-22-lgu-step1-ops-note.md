@@ -94,5 +94,18 @@ the deploy.
 
 ## Rollback
 
-The migration only adds columns and tables. If you roll the API back, they are
-left unused. Queue entries closed by the migration are not reopened.
+Migration 0031 is not only additive. It:
+
+- adds the tables `etrike_waits` and `etrike_duty_sessions` (with their indexes, CHECKs and deleted-account triggers);
+- adds the columns `loop_routes.service`, `loop_routes.municipality`, `loop_routes.stops_version`, `loop_stops.is_active`, `loop_stops.is_end`, `loop_stops.leg_seconds_to_next` and `loop_stops.leg_meters_to_next`;
+- drops the unique index `loop_stops_route_sequence_idx` and recreates it as a partial index that covers only active stops (`WHERE is_active`);
+- closes every open e-trike terminal-queue entry (`leave_reason = 'reclassed'`).
+
+If you roll only the API back to the previous build and keep the database:
+
+- E-trike routes (`loop_routes.service = 'etrike'`) look like ordinary loop routes to the old API, so old apps would list them. Before switching the API back, hide them: `UPDATE loop_routes SET is_active = false WHERE service = 'etrike';`
+- Stops retired by an e-trike stop-list edit stay in `loop_stops` with `is_active = false`, and the old API does not read that column. They exist only on e-trike routes, so hiding those routes (above) hides them too.
+- The old API still works with Route 1 and other e-jeep routes: their stops are all active, so the partial index behaves like the old one for them.
+- Waits and duty sessions stay in their tables, unused. Queue entries closed by the migration are not reopened.
+
+For a clean rollback that also removes the new tables, columns and index change, restore the database dump taken before the deploy (see "Before deploy"). That loses every change made since the deploy, so use it only if the data written since is not needed.
