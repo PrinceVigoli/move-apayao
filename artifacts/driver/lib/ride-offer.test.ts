@@ -13,12 +13,18 @@ import {
   OFFER_VIBRATION_PATTERN,
   OfferClock,
   OfferAutoOpen,
+  claimTripScreen,
   isOfferGoneError,
+  isOfferPush,
   liveOffer,
   offerEnded,
   offerPath,
+  offerPushSilentInForeground,
   offerSecondsLeftSince,
   receivesRideOffers,
+  resetTripScreen,
+  tripPushTap,
+  tripScreenShowing,
 } from "./ride-offer";
 import { setDeviceOffline } from "./offline-errors";
 
@@ -185,6 +191,55 @@ test("OfferClock: the first sighting sticks; a new matchedAt is a new offer", ()
   assert.equal(clock.firstSeen(trip, t0 + 9_000), t0 + 1_000);
   const again = { ...trip, matchedAt: new Date(t0 + 60_000).toISOString() };
   assert.equal(clock.firstSeen(again, t0 + 61_000), t0 + 61_000);
+});
+
+test("trip screen in front: claimed on focus, released only by its own claim", () => {
+  resetTripScreen();
+  assert.equal(tripScreenShowing(4), false);
+  const releaseA = claimTripScreen(4);
+  assert.equal(tripScreenShowing(4), true);
+  assert.equal(tripScreenShowing(5), false);
+  const releaseB = claimTripScreen(5);
+  releaseA();
+  assert.equal(tripScreenShowing(5), true);
+  releaseB();
+  assert.equal(tripScreenShowing(5), false);
+});
+
+test("a tapped ride-offer push never stacks a second offer screen", () => {
+  const data = { type: "trip_offer", tripId: 11 };
+  // The watcher already opened it: nothing new is pushed.
+  assert.equal(tripPushTap({ variant: "trike", data, tripId: 11, showing: true, autoOpen: new OfferAutoOpen() }), "none");
+  // Tapped first: it opens, and the watcher does not open it again.
+  const auto = new OfferAutoOpen();
+  assert.equal(tripPushTap({ variant: "trike", data, tripId: 11, showing: false, autoOpen: auto }), "push");
+  assert.equal(auto.take({ online: true, offerId: 11, showing: false }), false);
+  // Another trip push still opens its trip.
+  const other = new OfferAutoOpen();
+  assert.equal(tripPushTap({ variant: "ejeep", data: { tripId: 12 }, tripId: 12, showing: false, autoOpen: other }), "push");
+  assert.equal(other.take({ online: true, offerId: 12, showing: false }), true);
+});
+
+test("a ride-offer push in the foreground is silent in the C-trike app only", () => {
+  assert.equal(isOfferPush({ type: "trip_offer", tripId: 1 }), true);
+  assert.equal(isOfferPush({ type: "trip_chat", tripId: 1 }), false);
+  assert.equal(isOfferPush(null), false);
+  assert.equal(offerPushSilentInForeground("trike", { type: "trip_offer", tripId: 1 }), true);
+  assert.equal(offerPushSilentInForeground("ejeep", { type: "trip_offer", tripId: 1 }), false);
+  assert.equal(offerPushSilentInForeground("trike", { type: "trip_chat", tripId: 1 }), false);
+});
+
+test("wiring: a tapped push checks the trip screen in front; the screen claims it", () => {
+  const hook = read("../hooks/usePushNotifications.ts");
+  assert.match(hook, /tripPushTap\(\{ variant: APP_VARIANT, data, tripId, showing: tripScreenShowing\(tripId\) \}\)/);
+  assert.match(hook, /if \(action === "push"\) router\.push/);
+  assert.match(hook, /shouldShowBanner: !onScreen && !quietOffer/);
+  assert.match(hook, /shouldPlaySound: !onScreen && !quietOffer/);
+  const screen = read("../app/trip/[id].tsx");
+  assert.match(screen, /useFocusEffect\(/);
+  assert.match(screen, /return claimTripScreen\(tripId\);/);
+  const watcher = read("../components/RideOfferWatcher.tsx");
+  assert.match(watcher, /tripScreenShowing\(offerId\)/);
 });
 
 test("wiring: the countdown and the offer screen use the device-measured clock", () => {

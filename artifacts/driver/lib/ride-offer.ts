@@ -133,6 +133,71 @@ export class OfferAutoOpen {
     this.opened.add(offerId);
     return !showing;
   }
+
+  /** Opened another way (a tapped "New ride request" notification): never opened again by itself. */
+  markOpened(offerId: number): void {
+    this.opened.add(offerId);
+  }
+}
+
+// The trip screen in front right now (focused), so a tapped notification
+// does not stack a second copy of the screen the watcher already opened.
+let tripScreen: { tripId: number; claim: number } | null = null;
+let tripScreenClaims = 0;
+
+/**
+ * Marks trip `tripId`'s screen as the one in front; the returned release
+ * clears it only if no other screen claimed since.
+ */
+export function claimTripScreen(tripId: number): () => void {
+  const claim = ++tripScreenClaims;
+  tripScreen = { tripId, claim };
+  return () => {
+    if (tripScreen?.claim === claim) tripScreen = null;
+  };
+}
+
+/** Trip `tripId`'s screen is the one in front. */
+export function tripScreenShowing(tripId: number): boolean {
+  return tripScreen?.tripId === tripId;
+}
+
+/** Tests. */
+export function resetTripScreen(): void {
+  tripScreen = null;
+  tripScreenClaims = 0;
+}
+
+/** A "New ride request" push (the server's `{type:"trip_offer", tripId}`). */
+export function isOfferPush(data: unknown): boolean {
+  return (data as { type?: unknown } | null | undefined)?.type === "trip_offer";
+}
+
+/**
+ * A ride-offer push in the foreground of the C-trike app shows no banner
+ * and plays no sound: the watcher opens the offer screen by itself and it
+ * buzzes. It stays in the notification list.
+ */
+export function offerPushSilentInForeground(variant: "ejeep" | "trike", data: unknown): boolean {
+  return receivesRideOffers(variant) && isOfferPush(data);
+}
+
+/**
+ * What a tapped trip notification does. A ride-offer push in the C-trike
+ * app counts as the offer being opened, so the watcher does not open it
+ * again; and when that trip's screen is already in front (the watcher
+ * opened it), nothing new is pushed.
+ */
+export function tripPushTap(input: {
+  variant: "ejeep" | "trike";
+  data: unknown;
+  tripId: number;
+  showing: boolean;
+  autoOpen?: OfferAutoOpen;
+}): "push" | "none" {
+  const { variant, data, tripId, showing, autoOpen = offerAutoOpen } = input;
+  if (receivesRideOffers(variant) && isOfferPush(data)) autoOpen.markOpened(tripId);
+  return showing ? "none" : "push";
 }
 
 /** One per app session; the watcher can remount without opening an offer twice. */

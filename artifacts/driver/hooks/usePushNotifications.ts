@@ -17,17 +17,23 @@ import { getAccessToken } from "@/lib/session";
 import { chatPushTripId, jwtSubject } from "@/lib/chat-core";
 import { chatPushTarget } from "@/lib/chat-driving";
 import { chatPushOnScreen, chatScreenShowing, noteChatPushTapped } from "@/lib/chat-surface";
+import { offerPushSilentInForeground, tripPushTap, tripScreenShowing } from "@/lib/ride-offer";
 
 export const PUSH_TOKEN_KEY = "moveapayao.driverPushToken";
 
 // The chat on screen (lib/chat-surface.ts): its pushes show no system banner.
+// A C-trike ride offer in the foreground opens its screen by itself and
+// buzzes (components/RideOfferWatcher.tsx), so its push shows no banner and
+// plays no sound either; it stays in the list.
 Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
-    const onScreen = chatPushOnScreen(chatPushTripId(notification.request.content.data));
+    const data = notification.request.content.data;
+    const onScreen = chatPushOnScreen(chatPushTripId(data));
+    const quietOffer = offerPushSilentInForeground(APP_VARIANT, data);
     return {
-      shouldShowBanner: !onScreen,
+      shouldShowBanner: !onScreen && !quietOffer,
       shouldShowList: !onScreen,
-      shouldPlaySound: !onScreen,
+      shouldPlaySound: !onScreen && !quietOffer,
       shouldSetBadge: false,
     };
   },
@@ -138,7 +144,11 @@ export function usePushNotifications(enabled: boolean) {
         return;
       }
       const tripId = positiveTripId((data as { tripId?: unknown } | null | undefined)?.tripId);
-      if (tripId !== null) router.push(`/trip/${tripId}` as never);
+      if (tripId === null) return;
+      // The watcher may already have opened this offer: never a second copy
+      // of the same trip screen on top of it (lib/ride-offer.ts).
+      const action = tripPushTap({ variant: APP_VARIANT, data, tripId, showing: tripScreenShowing(tripId) });
+      if (action === "push") router.push(`/trip/${tripId}` as never);
     };
 
     const subscription = Notifications.addNotificationResponseReceivedListener(open);

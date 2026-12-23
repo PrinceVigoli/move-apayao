@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -10,7 +10,7 @@ import {
   TextInput,
   Vibration,
 } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { Card } from "@/components/ui/Card";
@@ -58,6 +58,7 @@ import {
   OFFER_ENDED_MESSAGE,
   OFFER_ENDED_TITLE,
   OFFER_VIBRATION_PATTERN,
+  claimTripScreen,
   isOfferGoneError,
   offerClock,
   offerEnded,
@@ -142,6 +143,16 @@ export default function DriverTripScreen() {
   const offerSeconds = useOfferSecondsLeft(trip);
   // Display only: the countdown turns amber for the last 10 seconds.
   const offerUrgent = offerSeconds <= 10;
+
+  // This trip's screen is the one in front: a tapped "New ride request"
+  // notification for it does not stack a second copy (focus, not app state,
+  // so it holds while the app is in the background).
+  useFocusEffect(
+    useCallback(() => {
+      if (!tripId) return;
+      return claimTripScreen(tripId);
+    }, [tripId]),
+  );
 
   // D10: an offer that ends on screen (the countdown reaches 0, or the
   // server let it go) closes with a plain message and goes back to Home,
