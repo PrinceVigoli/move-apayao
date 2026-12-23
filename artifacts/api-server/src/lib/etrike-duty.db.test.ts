@@ -134,8 +134,8 @@ test("going online on an assigned route opens one session; offline closes and me
   try {
     const routeId = await t.createRoute();
     const d = await t.createDriver("etrike", routeId);
-    await t.goOnline(d.id, { app: null });
-    await t.goOnline(d.id, { app: null });
+    await t.goOnline(d.id);
+    await t.goOnline(d.id);
     assert.equal((await t.sessions(d.id)).filter((s) => s.ended_at === null).length, 1);
     await t.backdateOpen(d.id);
     await t.points(d.id, 12, KM_TRAIL); // captured now-250 s … now-30 s
@@ -156,7 +156,7 @@ test("no GPS stores a null distance; unassigned, inactive-route and c-trike driv
   try {
     const routeId = await t.createRoute();
     const d = await t.createDriver("etrike", routeId);
-    await t.goOnline(d.id, { app: null });
+    await t.goOnline(d.id);
     await t.backdateOpen(d.id);
     await t.goOffline(d.id);
     const [s] = await t.sessions(d.id);
@@ -168,7 +168,7 @@ test("no GPS stores a null distance; unassigned, inactive-route and c-trike driv
     const onInactive = await t.createDriver("etrike", inactiveRouteId);
     const ctrike = await t.createDriver("ctrike", routeId);
     for (const driver of [unassigned, onInactive, ctrike]) {
-      await t.goOnline(driver.id, { app: null });
+      await t.goOnline(driver.id);
       assert.equal((await t.sessions(driver.id)).length, 0);
       await t.goOffline(driver.id);
     }
@@ -182,7 +182,7 @@ test("a late batch re-measures a closed session", { skip }, async () => {
   try {
     const routeId = await t.createRoute();
     const d = await t.createDriver("etrike", routeId);
-    await t.goOnline(d.id, { app: null });
+    await t.goOnline(d.id);
     await t.backdateOpen(d.id);
     await t.goOffline(d.id);
     assert.equal((await t.sessions(d.id))[0]!.distance_km, null);

@@ -3,7 +3,6 @@ import { z } from "zod";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
 import { requireDriverApp } from "../lib/app-variant";
 import { parseIdParam } from "../lib/http";
-import { shiftCheckRequiredBody } from "../lib/shift-check";
 import { CompleteWalkUpBody, StartWalkUpBody, WALK_UP_MAX_FARE } from "../lib/walk-up";
 import {
   finishWalkUp,
@@ -36,9 +35,6 @@ router.post("/drivers/walk-up-trips", ...driverOnly, async (req, res): Promise<v
       return;
     case "offline":
       res.status(409).json({ error: "Go online to start a walk-up trip." });
-      return;
-    case "shift_check_required":
-      res.status(409).json(shiftCheckRequiredBody());
       return;
     case "active_trip":
       res.status(409).json({ error: "Finish your current trip before starting a walk-up trip." });

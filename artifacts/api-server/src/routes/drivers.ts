@@ -43,8 +43,7 @@ import {
   type EndShiftResult,
 } from "../lib/driver-availability";
 import { withDriverLock } from "../lib/driver-lock";
-import { appForServiceClass, appFromRequest } from "../lib/app-variant";
-import { shiftCheckRequiredBody } from "../lib/shift-check";
+import { appForServiceClass } from "../lib/app-variant";
 import {
   applyQueueRadiusPing,
   clearQueueOutMarks,
@@ -560,14 +559,10 @@ router.put(
     }
 
     // Going offline also closes any terminal queue entry (reason `offline`),
-    // and is never blocked. Going online from a new app (X-Move-App) needs
-    // today's passed pre-shift check (Part 15); old builds are unaffected.
+    // and is never blocked. Going online never needs a pre-shift check
+    // (owner decision 2026-12-23), from any app or build.
     if (parsed.data.isAvailable) {
-      const result = await goOnline(authReq.user.id, { app: appFromRequest(req) });
-      if (!result.ok) {
-        res.status(409).json(shiftCheckRequiredBody());
-        return;
-      }
+      await goOnline(authReq.user.id);
     } else {
       await goOffline(authReq.user.id);
     }

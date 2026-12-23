@@ -53,18 +53,6 @@ async function setup() {
     return row!;
   };
 
-  /** The dispatch-side rule (C2 / M3) for one driver, evaluated by the DB. */
-  const checkValid = async (userId: string) => {
-    const { shiftCheckStillValid } = await import("./driver-eligibility");
-    const { driverProfilesTable } = await import("@workspace/db");
-    const { eq } = await import("drizzle-orm");
-    const [row] = await db
-      .select({ valid: shiftCheckStillValid })
-      .from(driverProfilesTable)
-      .where(eq(driverProfilesTable.userId, userId));
-    return row!.valid;
-  };
-
   const today = async () => {
     const { rows: [row] } = await db.execute<{ d: string }>(sql`select ((now() at time zone 'Asia/Manila')::date)::text as d`);
     return row!.d;
@@ -92,7 +80,7 @@ async function setup() {
     await db.execute(sql`delete from users where id in (${ids})`);
   };
 
-  return { db, sql, run, createUser, createDriver, profile, checkValid, today, checkCount, cleanup };
+  return { db, sql, run, createUser, createDriver, profile, today, checkCount, cleanup };
 }
 
 type Call = (
@@ -125,21 +113,36 @@ async function withApi<T>(fn: (call: Call) => Promise<T>): Promise<T> {
 
 const TRIKE = { "x-move-app": "trike-driver" };
 
-test("go-online from a new app is refused without today's pass and allowed with one", { skip }, async () => {
+// Owner decision 2026-12-23: drivers never need the pre-shift check. The
+// server stores any check an installed app still sends, but going online,
+// dispatch offers, accept, walk-ups, the terminal queue and e-jeep run
+// control never depend on it, and a failed check changes nothing.
+
+type Setup = Awaited<ReturnType<typeof setup>>;
+
+/** A failed attempt today, stored straight in the table. */
+const addFailedCheck = (t: Setup, driverId: string) =>
+  t.db.execute(t.sql`insert into driver_shift_checks (driver_id, manila_date, answers, passed, failed_items, client_request_id)
+    values (${driverId}, (now() at time zone 'Asia/Manila')::date, '{}'::jsonb, false, array['tyres'], ${`req-${randomUUID()}`})`);
+
+/** The shift_check_date an older server stamped: today or yesterday (Manila). */
+const stampCheckDate = (t: Setup, driverId: string, day: "today" | "yesterday") =>
+  t.db.execute(t.sql`update driver_profiles set shift_check_date = (now() at time zone 'Asia/Manila')::date
+    - ${day === "today" ? 0 : 1}::int where user_id = ${driverId}`);
+
+test("a new app goes online with no check today, and with a failed one; no check date is recorded", { skip }, async () => {
   const t = await setup();
   try {
     const driver = await t.createDriver();
     await withApi(async (call) => {
-      // New app, no check: 409, and the shift is not started.
-      const blocked = await call("PUT", "/drivers/availability", driver.token, { isAvailable: true }, TRIKE);
-      assert.equal(blocked.status, 409);
-      assert.deepEqual(blocked.json, {
-        error: "Complete today's pre-shift check before going online.",
-        code: "SHIFT_CHECK_REQUIRED",
-      });
-      assert.equal((await t.profile(driver.id)).is_on_shift, false);
+      const online = await call("PUT", "/drivers/availability", driver.token, { isAvailable: true }, TRIKE);
+      assert.equal(online.status, 200, JSON.stringify(online.json));
+      let p = await t.profile(driver.id);
+      assert.equal(p.is_on_shift, true);
+      assert.equal(p.shift_check_date, null, "no check date is recorded");
+      assert.equal((await call("PUT", "/drivers/availability", driver.token, { isAvailable: false }, TRIKE)).status, 200);
 
-      // A failed check doesn't unlock going online.
+      // A failed check today doesn't block going online either.
       const failed = await call("POST", "/drivers/me/shift-check", driver.token, {
         answers: { ...allYes(), battery: false },
         note: "Battery low, charging",
@@ -147,56 +150,23 @@ test("go-online from a new app is refused without today's pass and allowed with 
       }, TRIKE);
       assert.equal(failed.status, 201);
       assert.equal(failed.json.check.passed, false);
-      assert.deepEqual(failed.json.check.failedItems, ["battery"]);
-      assert.equal(failed.json.check.app, "trike-driver");
-      assert.equal(
-        (await call("PUT", "/drivers/availability", driver.token, { isAvailable: true }, TRIKE)).status,
-        409,
-      );
+      assert.equal((await call("PUT", "/drivers/availability", driver.token, { isAvailable: true }, TRIKE)).status, 200);
+      assert.equal((await t.profile(driver.id)).is_on_shift, true);
 
-      // Going offline is never blocked.
-      assert.equal((await call("PUT", "/drivers/availability", driver.token, { isAvailable: false }, TRIKE)).status, 200);
-
-      // Retake and pass: go-online works and records today's check date (C2).
-      const passed = await call("POST", "/drivers/me/shift-check", driver.token, {
-        answers: allYes(),
-        clientRequestId: `req-${randomUUID()}`,
-      }, TRIKE);
-      assert.equal(passed.status, 201);
-      assert.equal(passed.json.check.passed, true);
-      const online = await call("PUT", "/drivers/availability", driver.token, { isAvailable: true }, TRIKE);
-      assert.equal(online.status, 200);
-      const after = await t.profile(driver.id);
-      assert.equal(after.is_on_shift, true);
-      const { rows: [today] } = await t.db.execute<{ d: string }>(
-        t.sql`select ((now() at time zone 'Asia/Manila')::date)::text as d`,
-      );
-      assert.equal(after.shift_check_date, today!.d);
-
-      // M3: a later failed retake revokes today's pass. The driver is idle,
-      // so the shift ends; GET shows the failure and go-online is 409 again.
-      await call("POST", "/drivers/me/shift-check", driver.token, {
-        answers: { ...allYes(), brakes_lights: false },
-        clientRequestId: `req-${randomUUID()}`,
-      }, TRIKE);
-      assert.equal((await t.profile(driver.id)).is_on_shift, false);
-      const status = await call("GET", "/drivers/me/shift-check", driver.token);
-      assert.equal(status.status, 200);
-      assert.equal(status.json.items.length, 8);
-      assert.equal(status.json.today.passed, false);
-      assert.deepEqual(status.json.today.failedItems, ["brakes_lights"]);
-      assert.equal(
-        (await call("PUT", "/drivers/availability", driver.token, { isAvailable: true }, TRIKE)).status,
-        409,
-      );
-      assert.equal(await t.checkCount(driver.id), 3, "every attempt is kept");
+      // A date stamped by an older server is cleared by the next go-online.
+      await stampCheckDate(t, driver.id, "yesterday");
+      assert.equal((await call("PUT", "/drivers/availability", driver.token, { isAvailable: true }, TRIKE)).status, 200);
+      p = await t.profile(driver.id);
+      assert.equal(p.is_on_shift, true);
+      assert.equal(p.shift_check_date, null);
+      assert.equal(await t.checkCount(driver.id), 1, "the submitted attempt is kept");
     });
   } finally {
     await t.cleanup();
   }
 });
 
-test("an old build (no X-Move-App) goes online as before and its shift is never cut off", { skip }, async () => {
+test("an old build (no X-Move-App) goes online as before, and a new app keeps that shift", { skip }, async () => {
   const t = await setup();
   try {
     const driver = await t.createDriver();
@@ -206,65 +176,108 @@ test("an old build (no X-Move-App) goes online as before and its shift is never 
       const after = await t.profile(driver.id);
       assert.equal(after.is_on_shift, true);
       assert.equal(after.shift_check_date, null);
+      // The new app restoring that shift without a check keeps it.
+      assert.equal((await call("PUT", "/drivers/availability", driver.token, { isAvailable: true }, TRIKE)).status, 200);
+      assert.equal((await t.profile(driver.id)).is_on_shift, true);
     });
   } finally {
     await t.cleanup();
   }
 });
 
-test("C2: a shift whose check date is not today is filtered out of dispatch", { skip }, async () => {
+test("dispatch: a driver with no check, a failed check or an old check date stays eligible and gets the offer", { skip }, async () => {
   const t = await setup();
+  let driverId: string | undefined;
   try {
     const driver = await t.createDriver();
-    const valid = () => t.checkValid(driver.id);
-    const setDate = (expr: "today" | "yesterday") =>
-      t.db.execute(t.sql`update driver_profiles set shift_check_date = (now() at time zone 'Asia/Manila')::date
-        - ${expr === "today" ? 0 : 1}::int where user_id = ${driver.id}`);
-    const addCheck = (passed: boolean) =>
-      t.db.execute(t.sql`insert into driver_shift_checks (driver_id, manila_date, answers, passed, failed_items, client_request_id)
-        values (${driver.id}, (now() at time zone 'Asia/Manila')::date, '{}'::jsonb, ${passed},
-                ${passed ? t.sql`'{}'::text[]` : t.sql`array['tyres']`}, ${`req-${randomUUID()}`})`);
+    driverId = driver.id;
+    const passenger = await t.createUser("passenger");
+    await t.db.execute(t.sql`update driver_profiles set is_on_shift = true, is_available = true,
+      current_lat = 18.2, current_lon = 121.1, last_location_at = now() where user_id = ${driver.id}`);
+    await t.db.execute(t.sql`insert into subscriptions (user_id, status, starts_at, expires_at)
+      values (${driver.id}, 'active', now() - interval '1 day', now() + interval '30 days')`);
+    const { getEligibleDriverProfiles } = await import("./driver-eligibility");
+    const eligible = async () => (await getEligibleDriverProfiles([driver.id])).map((p) => p.userId);
 
-    assert.equal(await valid(), true, "null (old app) is valid");
-    await setDate("today");
-    assert.equal(await valid(), false, "today's date without a pass is not valid");
-    await addCheck(true);
-    assert.equal(await valid(), true, "today with a pass is valid");
-    await addCheck(false);
-    assert.equal(await valid(), false, "M3: a later failed attempt revokes it");
-    await addCheck(true);
-    assert.equal(await valid(), true, "a passing retake restores it");
-    await setDate("yesterday");
-    assert.equal(await valid(), false, "yesterday's check gets no new offers");
+    assert.deepEqual(await eligible(), [driver.id], "no check at all");
+    await stampCheckDate(t, driver.id, "today");
+    assert.deepEqual(await eligible(), [driver.id], "today's date without a pass");
+    await addFailedCheck(t, driver.id);
+    assert.deepEqual(await eligible(), [driver.id], "a failed check today");
+    await stampCheckDate(t, driver.id, "yesterday");
+    assert.deepEqual(await eligible(), [driver.id], "online since yesterday");
+
+    const { rows: [trip] } = await t.db.execute<{ id: number }>(t.sql`
+      insert into trips (passenger_id, pickup_lat, pickup_lon, dropoff_lat, dropoff_lon, status)
+      values (${passenger.id}, 18.2, 121.1, 18.21, 121.1, 'requested') returning id`);
+    const { commitOffer } = await import("./dispatch");
+    const target = { driverId: driver.id, mode: "nearest" as const, ttlMs: 30_000, serviceClass: "ctrike" };
+    assert.equal((await commitOffer(trip!.id, target, null)).kind, "matched");
   } finally {
+    if (driverId) await t.db.execute(t.sql`delete from subscriptions where user_id = ${driverId}`);
     await t.cleanup();
   }
 });
 
-test("I1: a refused new-app go-online ends an unchecked old-app shift", { skip }, async () => {
+test("a failed check submission withdraws no offer, keeps the shift, and the offer can be accepted", { skip }, async () => {
   const t = await setup();
   try {
     const driver = await t.createDriver();
+    const passenger = await t.createUser("passenger");
     await withApi(async (call) => {
-      // Online on the old build: date null, dispatchable.
-      assert.equal((await call("PUT", "/drivers/availability", driver.token, { isAvailable: true })).status, 200);
-      assert.equal((await t.profile(driver.id)).shift_check_date, null);
-      assert.equal(await t.checkValid(driver.id), true);
+      assert.equal((await call("PUT", "/drivers/availability", driver.token, { isAvailable: true }, TRIKE)).status, 200);
+      const before = await t.profile(driver.id);
+      const { rows: [trip] } = await t.db.execute<{ id: number }>(t.sql`
+        insert into trips (passenger_id, driver_id, pickup_lat, pickup_lon, dropoff_lat, dropoff_lon, status, matched_at, offer_expires_at)
+        values (${passenger.id}, ${driver.id}, 18.2, 121.1, 18.21, 121.1, 'matched', now(), now() + interval '1 minute') returning id`);
+      await t.db.execute(t.sql`insert into trip_offer_attempts (trip_id, driver_id, mode) values (${trip!.id}, ${driver.id}, 'nearest')`);
 
-      // The new app restores the shift without a check: 409, and the shift ends.
-      const refused = await call("PUT", "/drivers/availability", driver.token, { isAvailable: true }, TRIKE);
-      assert.equal(refused.status, 409);
-      assert.equal(refused.json.code, "SHIFT_CHECK_REQUIRED");
+      const failed = await call("POST", "/drivers/me/shift-check", driver.token, {
+        answers: { ...allYes(), tyres: false },
+        clientRequestId: `req-${randomUUID()}`,
+      }, TRIKE);
+      assert.equal(failed.status, 201, "the attempt is still stored");
+      assert.equal(failed.json.check.passed, false);
+
+      const { rows: [state] } = await t.db.execute<{ status: string; driver_id: string | null; outcome: string | null }>(t.sql`
+        select tr.status, tr.driver_id, a.outcome from trips tr
+        left join trip_offer_attempts a on a.trip_id = tr.id and a.driver_id = ${driver.id} where tr.id = ${trip!.id}`);
+      assert.deepEqual({ ...state }, { status: "matched", driver_id: driver.id, outcome: null }, "the offer is not withdrawn");
       const after = await t.profile(driver.id);
-      assert.equal(after.is_on_shift, false);
-      assert.equal(after.is_available, false);
+      assert.equal(after.is_on_shift, true, "not taken offline");
+      assert.equal(after.is_available, before.is_available);
+      assert.equal(after.shift_check_date, null);
+
+      const accepted = await call("POST", `/trips/${trip!.id}/accept`, driver.token, {}, TRIKE);
+      assert.equal(accepted.status, 200, JSON.stringify(accepted.json));
     });
   } finally {
     await t.cleanup();
   }
 });
 
-test("I1 / M3 with active work: the trip is untouched and the driver is held off new dispatch", { skip }, async () => {
+test("accept works for a shift stamped with an old check date and a failed check today", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver();
+    const passenger = await t.createUser("passenger");
+    await t.db.execute(t.sql`update driver_profiles set is_on_shift = true where user_id = ${driver.id}`);
+    await stampCheckDate(t, driver.id, "yesterday");
+    await addFailedCheck(t, driver.id);
+    const { rows: [trip] } = await t.db.execute<{ id: number }>(t.sql`
+      insert into trips (passenger_id, driver_id, pickup_lat, pickup_lon, dropoff_lat, dropoff_lon, status, matched_at, offer_expires_at)
+      values (${passenger.id}, ${driver.id}, 18.2, 121.1, 18.21, 121.1, 'matched', now(), now() + interval '1 minute') returning id`);
+    await t.db.execute(t.sql`insert into trip_offer_attempts (trip_id, driver_id, mode) values (${trip!.id}, ${driver.id}, 'nearest')`);
+    await withApi(async (call) => {
+      const accepted = await call("POST", `/trips/${trip!.id}/accept`, driver.token, {}, TRIKE);
+      assert.equal(accepted.status, 200, JSON.stringify(accepted.json));
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("a failed check while busy changes nothing: the trip and the shift stay", { skip }, async () => {
   const t = await setup();
   try {
     const driver = await t.createDriver();
@@ -274,149 +287,74 @@ test("I1 / M3 with active work: the trip is untouched and the driver is held off
       const { rows: [trip] } = await t.db.execute<{ id: number }>(t.sql`
         insert into trips (passenger_id, driver_id, pickup_lat, pickup_lon, dropoff_lat, dropoff_lon, status, matched_at, accepted_at)
         values (${passenger.id}, ${driver.id}, 18.2, 121.1, 18.21, 121.1, 'accepted', now(), now()) returning id`);
-
-      // I1: refused new-app go-online while busy → held, not ended.
-      const refused = await call("PUT", "/drivers/availability", driver.token, { isAvailable: true }, TRIKE);
-      assert.equal(refused.status, 409);
-      let p = await t.profile(driver.id);
-      assert.equal(p.is_on_shift, true, "the shift stays while the work finishes");
-      assert.equal(p.is_available, false);
-      assert.equal(p.shift_check_date, await t.today());
-      assert.equal(await t.checkValid(driver.id), false, "no new offers, even after the trip ends");
-
-      // A pass clears the hold; then M3: a failed retake while busy holds again.
-      await call("POST", "/drivers/me/shift-check", driver.token, { answers: allYes(), clientRequestId: `req-${randomUUID()}` }, TRIKE);
-      assert.equal(await t.checkValid(driver.id), true);
+      const before = await t.profile(driver.id);
       await call("POST", "/drivers/me/shift-check", driver.token, {
         answers: { ...allYes(), well: false },
         clientRequestId: `req-${randomUUID()}`,
       }, TRIKE);
-      p = await t.profile(driver.id);
-      assert.equal(p.is_on_shift, true);
-      assert.equal(p.is_available, false);
-      assert.equal(await t.checkValid(driver.id), false);
-
+      assert.deepEqual({ ...(await t.profile(driver.id)) }, { ...before });
       const { rows: [still] } = await t.db.execute<{ status: string }>(t.sql`select status from trips where id = ${trip!.id}`);
-      assert.equal(still!.status, "accepted", "rule 13: the active trip is never changed");
+      assert.equal(still!.status, "accepted");
     });
   } finally {
     await t.cleanup();
   }
 });
 
-test("round 2 A: a failed check releases a pending offer, and accept needs a valid check", { skip }, async () => {
+test("a walk-up starts with a failed check and an old check date", { skip }, async () => {
   const t = await setup();
   try {
     const driver = await t.createDriver();
-    const passenger = await t.createUser("passenger");
-    const offer = async () => {
-      const { rows: [trip] } = await t.db.execute<{ id: number }>(t.sql`
-        insert into trips (passenger_id, driver_id, pickup_lat, pickup_lon, dropoff_lat, dropoff_lon, status, matched_at, offer_expires_at)
-        values (${passenger.id}, ${driver.id}, 18.2, 121.1, 18.21, 121.1, 'matched', now(), now() + interval '1 minute') returning id`);
-      await t.db.execute(t.sql`insert into trip_offer_attempts (trip_id, driver_id, mode) values (${trip!.id}, ${driver.id}, 'nearest')`);
-      return trip!.id;
-    };
-    const tripState = async (id: number) => {
-      const { rows: [row] } = await t.db.execute<{ status: string; driver_id: string | null; outcome: string | null }>(t.sql`
-        select tr.status, tr.driver_id, a.outcome from trips tr
-        left join trip_offer_attempts a on a.trip_id = tr.id and a.driver_id = ${driver.id} where tr.id = ${id}`);
-      return row!;
-    };
-
+    await t.db.execute(t.sql`update driver_profiles set is_on_shift = true where user_id = ${driver.id}`);
+    await stampCheckDate(t, driver.id, "yesterday");
+    await addFailedCheck(t, driver.id);
     await withApi(async (call) => {
-      // On shift from the old build with a pending offer; a failed check lands.
-      assert.equal((await call("PUT", "/drivers/availability", driver.token, { isAvailable: true })).status, 200);
-      const first = await offer();
-      await call("POST", "/drivers/me/shift-check", driver.token, {
-        answers: { ...allYes(), tyres: false },
-        clientRequestId: `req-${randomUUID()}`,
-      }, TRIKE);
-      const released = await tripState(first);
-      assert.notEqual(released.driver_id, driver.id, "the offer is released");
-      assert.equal(released.outcome, "shift_check");
-      assert.equal((await t.profile(driver.id)).is_on_shift, false, "a pending offer is not work in hand: the shift ends");
-      assert.equal((await call("POST", `/trips/${first}/accept`, driver.token, {}, TRIKE)).status, 400);
-      await t.db.execute(t.sql`delete from trip_offer_attempts where trip_id = ${first}`);
-      await t.db.execute(t.sql`delete from trips where id = ${first}`);
-
-      // Second guard: an offer that reaches a held shift can't be accepted.
-      await t.db.execute(t.sql`update driver_profiles set is_on_shift = true,
-        shift_check_date = (now() at time zone 'Asia/Manila')::date where user_id = ${driver.id}`);
-      const second = await offer();
-      const refused = await call("POST", `/trips/${second}/accept`, driver.token, {}, TRIKE);
-      assert.equal(refused.status, 409);
-      assert.equal(refused.json.code, "SHIFT_CHECK_REQUIRED");
-      assert.equal((await tripState(second)).status, "matched", "a refused accept changes nothing");
-      await call("POST", "/drivers/me/shift-check", driver.token, { answers: allYes(), clientRequestId: `req-${randomUUID()}` }, TRIKE);
-      assert.equal((await call("POST", `/trips/${second}/accept`, driver.token, {}, TRIKE)).status, 200);
+      const res = await call("POST", "/drivers/walk-up-trips", driver.token, { passengerCount: 1, clientRequestId: `walk-${randomUUID()}` }, TRIKE);
+      assert.equal(res.status, 201, JSON.stringify(res.json));
     });
   } finally {
     await t.cleanup();
   }
 });
 
-test("round 2 B: commitOffer refuses a driver whose shift is held for the check", { skip }, async () => {
+test("terminal queue: joining is never refused for the check, and the sweeper keeps the place", { skip }, async () => {
   const t = await setup();
-  try {
-    const driver = await t.createDriver();
-    const passenger = await t.createUser("passenger");
-    await t.db.execute(t.sql`update driver_profiles set is_on_shift = true,
-      shift_check_date = (now() at time zone 'Asia/Manila')::date where user_id = ${driver.id}`);
-    const { rows: [trip] } = await t.db.execute<{ id: number }>(t.sql`
-      insert into trips (passenger_id, pickup_lat, pickup_lon, dropoff_lat, dropoff_lon, status)
-      values (${passenger.id}, 18.2, 121.1, 18.21, 121.1, 'requested') returning id`);
-    const { commitOffer } = await import("./dispatch");
-    const target = { driverId: driver.id, mode: "nearest" as const, ttlMs: 30_000, serviceClass: "ctrike" };
-    assert.equal((await commitOffer(trip!.id, target, null)).kind, "driver_busy");
-    await t.db.execute(t.sql`update driver_profiles set shift_check_date = null where user_id = ${driver.id}`);
-    assert.equal((await commitOffer(trip!.id, target, null)).kind, "matched", "an old-build shift still gets offers");
-  } finally {
-    await t.cleanup();
-  }
-});
-
-test("round 2 C: a held driver can't start a walk-up", { skip }, async () => {
-  const t = await setup();
+  let terminalId: number | undefined;
   try {
     const driver = await t.createDriver();
     await t.db.execute(t.sql`update driver_profiles set is_on_shift = true,
-      shift_check_date = (now() at time zone 'Asia/Manila')::date where user_id = ${driver.id}`);
+      current_lat = 18.2, current_lon = 121.1, last_location_at = now() where user_id = ${driver.id}`);
+    await stampCheckDate(t, driver.id, "yesterday");
+    await addFailedCheck(t, driver.id);
     await withApi(async (call) => {
-      const body = () => ({ passengerCount: 1, clientRequestId: `walk-${randomUUID()}` });
-      const refused = await call("POST", "/drivers/walk-up-trips", driver.token, body(), TRIKE);
-      assert.equal(refused.status, 409);
-      assert.equal(refused.json.code, "SHIFT_CHECK_REQUIRED");
-      await call("POST", "/drivers/me/shift-check", driver.token, { answers: allYes(), clientRequestId: `req-${randomUUID()}` }, TRIKE);
-      assert.equal((await call("POST", "/drivers/walk-up-trips", driver.token, body(), TRIKE)).status, 201);
-    });
-  } finally {
-    await t.cleanup();
-  }
-});
-
-test("queue join with a stale check date is 409 SHIFT_CHECK_REQUIRED (C2)", { skip }, async () => {
-  const t = await setup();
-  try {
-    const driver = await t.createDriver();
-    await t.db.execute(t.sql`update driver_profiles set is_on_shift = true,
-      shift_check_date = (now() at time zone 'Asia/Manila')::date - 1 where user_id = ${driver.id}`);
-    await withApi(async (call) => {
-      // The check comes before the terminal lookup, so no terminal (PostGIS) is needed.
+      // No such terminal: the reply is about the terminal, not a check.
       const res = await call("POST", "/terminals/999999999/queue/join", driver.token, {}, TRIKE);
-      assert.equal(res.status, 409);
-      assert.equal(res.json.code, "SHIFT_CHECK_REQUIRED");
+      assert.notEqual(res.json?.code, "SHIFT_CHECK_REQUIRED");
+      assert.equal(res.status, 404);
     });
+
+    const { rows: [terminal] } = await t.db.execute<{ id: number }>(t.sql`
+      insert into trike_terminals (name, position)
+      values (${`Shift terminal ${t.run}`}, ST_SetSRID(ST_MakePoint(121.1, 18.2), 4326)) returning id`);
+    terminalId = terminal!.id;
+    await t.db.execute(t.sql`insert into trike_terminal_queue (terminal_id, driver_id, service_class)
+      values (${terminalId}, ${driver.id}, 'ctrike')`);
+    const { sweepTerminalQueues } = await import("./terminal-queue-db");
+    await sweepTerminalQueues();
+    const { rows: [entry] } = await t.db.execute<{ left_at: string | null; leave_reason: string | null }>(t.sql`
+      select left_at::text as left_at, leave_reason from trike_terminal_queue where driver_id = ${driver.id}`);
+    assert.deepEqual({ ...entry }, { left_at: null, leave_reason: null }, "the place is kept");
   } finally {
     await t.cleanup();
+    if (terminalId) await t.db.execute(t.sql`delete from trike_terminals where id = ${terminalId}`);
   }
 });
 
-test("C19: e-jeep boarding needs today's pass from a new app; admins and old builds are not blocked", { skip }, async () => {
+test("e-jeep boarding from a new app needs no check", { skip }, async () => {
   const t = await setup();
   const ids: { route?: number; vehicle?: number; service?: number; run?: number } = {};
   try {
     const driver = await t.createDriver();
-    const admin = await t.createUser("admin");
     await t.db.execute(t.sql`update driver_profiles set service_class = 'ejeep', vehicle_type = 'e-jeepney' where user_id = ${driver.id}`);
     const { rows: [route] } = await t.db.execute<{ id: number }>(t.sql`insert into loop_routes (name) values (${`shift ${t.run}`}) returning id`);
     ids.route = route!.id;
@@ -435,22 +373,12 @@ test("C19: e-jeep boarding needs today's pass from a new app; admins and old bui
               now() + interval '10 minutes', now() + interval '1 hour', ${stops}::jsonb, 'scheduled')
       returning id`);
     ids.run = run!.id;
+    await addFailedCheck(t, driver.id);
     const EJEEP = { "x-move-app": "ejeep-driver" };
-    const boarding = { action: "boarding" };
 
     await withApi(async (call) => {
-      const blocked = await call("POST", `/fixed-loop/runs/${ids.run}/control`, driver.token, boarding, EJEEP);
-      assert.equal(blocked.status, 409);
-      assert.deepEqual(blocked.json, {
-        error: "Complete today's pre-shift check before going online.",
-        code: "SHIFT_CHECK_REQUIRED",
-      });
-      // The old build and an admin with the header are never blocked.
-      assert.equal((await call("POST", `/fixed-loop/runs/${ids.run}/control`, driver.token, boarding)).status, 200);
-      assert.equal((await call("POST", `/fixed-loop/runs/${ids.run}/control`, admin.token, boarding, EJEEP)).status, 200);
-      // With today's pass the new app may open boarding.
-      await call("POST", "/drivers/me/shift-check", driver.token, { answers: allYes(), clientRequestId: `req-${randomUUID()}` }, EJEEP);
-      assert.equal((await call("POST", `/fixed-loop/runs/${ids.run}/control`, driver.token, boarding, EJEEP)).status, 200);
+      const res = await call("POST", `/fixed-loop/runs/${ids.run}/control`, driver.token, { action: "boarding" }, EJEEP);
+      assert.equal(res.status, 200, JSON.stringify(res.json));
     });
   } finally {
     if (ids.run) {

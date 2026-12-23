@@ -12,7 +12,6 @@ import {
 
 import { ON_DEMAND_CLASSES, type ServiceClass } from "./service-class";
 import { DISPATCH_LOCATION_FRESH_MS } from "./freshness";
-import { shiftCheckValidSql } from "./shift-check-db";
 import { DRIVER_ACTIVE } from "./trip-status";
 import { WALK_UP_OPEN } from "./walk-up";
 
@@ -47,15 +46,6 @@ const hasNoActiveTrip = sql<boolean>`not exists (
 )`;
 
 /**
- * C2 / M3: a shift under the check rule is dispatchable only on its check
- * date and only while today's latest attempt passed. A shift left on past
- * midnight, or whose driver just failed a retake, gets no new offers until
- * the driver checks again. Old-app shifts (null) are unaffected. Active work
- * is never touched (rule 13). Same rule as `shiftValidFor`.
- */
-export const shiftCheckStillValid = shiftCheckValidSql(driverProfilesTable.shiftCheckDate, driverProfilesTable.userId);
-
-/**
  * PostgreSQL is the authority for dispatch eligibility. Redis is only a fast
  * spatial candidate index and may contain stale members after a network
  * failure, process crash, approval change, or expired subscription.
@@ -81,7 +71,6 @@ export async function getEligibleDriverProfiles(
     inArray(driverProfilesTable.userId, driverIds),
     eq(driverProfilesTable.approvalStatus, "approved"),
     eq(driverProfilesTable.isOnShift, true),
-    shiftCheckStillValid,
     eq(usersTable.isActive, true),
     eq(usersTable.role, "driver"),
     hasCurrentSubscription,

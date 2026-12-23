@@ -172,7 +172,7 @@ test("reclass from etrike unassigns the route and closes the duty session", { sk
   try {
     const { routeId } = await t.createRoute();
     const d = await t.createDriver("etrike", routeId);
-    await t.goOnline(d.id, { app: null });
+    await t.goOnline(d.id);
     assert.equal(await t.count(t.sql`select count(*)::int as n from etrike_duty_sessions where driver_id = ${d.id} and ended_at is null`), 1);
     await withApi(async (api) => {
       const r = await api("PATCH", `/admin/drivers/${d.id}/service-class`, t.admin.token, { serviceClass: "ctrike" });
@@ -194,7 +194,7 @@ test("reclass to etrike while online drops availability at once", { skip }, asyn
   const t = await setup();
   try {
     const c = await t.createDriver("ctrike");
-    await t.goOnline(c.id, { app: null });
+    await t.goOnline(c.id);
     const [before] = await t.rows(t.sql`select is_on_shift, is_available from driver_profiles where user_id = ${c.id}`);
     assert.deepEqual(before, { is_on_shift: true, is_available: true });
     if (process.env.REDIS_URL) assert.notEqual(await geoMember(c.id), null);
@@ -219,7 +219,7 @@ test("reclass of an online e-trike to ctrike ends its shift", { skip }, async ()
   try {
     const { routeId } = await t.createRoute();
     const e = await t.createDriver("etrike", routeId);
-    await t.goOnline(e.id, { app: null });
+    await t.goOnline(e.id);
     const r = await withApi((api) =>
       api("PATCH", `/admin/drivers/${e.id}/service-class`, t.admin.token, { serviceClass: "ctrike" }),
     );
@@ -237,7 +237,7 @@ test("reclass of an online e-trike to ejeep keeps the shift, closes the session 
   try {
     const { routeId } = await t.createRoute();
     const e = await t.createDriver("etrike", routeId);
-    await t.goOnline(e.id, { app: null });
+    await t.goOnline(e.id);
     const store = (await live()).getEtrikeLiveStore();
     await store.setFull(e.id, true);
     await withApi(async (api) => {
@@ -297,7 +297,7 @@ test("deleting an assigned, online e-trike driver unassigns and closes the sessi
   try {
     const { routeId } = await t.createRoute();
     const d = await t.createDriver("etrike", routeId);
-    await t.goOnline(d.id, { app: null });
+    await t.goOnline(d.id);
     await t.rows(t.sql`update etrike_duty_sessions set started_at = now() - interval '10 minutes'
                        where driver_id = ${d.id} and ended_at is null`);
     await t.points(d.id);

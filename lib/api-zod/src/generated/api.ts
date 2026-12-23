@@ -276,7 +276,7 @@ export const GetProfileResponse = zod.object({
   "reviewedAt": zod.coerce.date().nullish(),
   "isAvailable": zod.boolean(),
   "isOnShift": zod.boolean(),
-  "shiftCheckDate": zod.coerce.date().nullish().describe('Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2).'),
+  "shiftCheckDate": zod.coerce.date().nullish().describe('Deprecated: no longer recorded or read (no pre-shift check since 2026-12-23). Going online clears it, so it is null for every new shift; a date stamped by an older server means nothing.'),
   "shiftStartedAt": zod.coerce.date().nullish().describe('Part 13: when the current shift started (the driver went online). Kept when the driver goes online again during the shift; null while offline.'),
   "currentLat": zod.number().nullish(),
   "currentLon": zod.number().nullish(),
@@ -680,7 +680,7 @@ export const GetNearbyDriversResponse = zod.object({
 
 
 /**
- * Part 15: going online from a new driver app (X-Move-App present) needs today's latest pre-shift check (Manila date) to have passed; otherwise 409 `SHIFT_CHECK_REQUIRED` and no shift starts. If the driver was already on shift (for example from an old build), that shift is taken off new dispatch in the same request: an idle driver's shift ends; a driver with active work (trip, walk-up, e-jeep run) keeps it, the work finishes, and no new offers arrive until a passing check. Requests without the header behave as before. Going offline is never blocked.
+ * Going online never needs a pre-shift check, from any app or build (owner decision 2026-12-23), and going offline is never blocked. Going online no longer records `shiftCheckDate` (it is cleared).
  * @summary Toggle driver availability (driver only)
  */
 export const UpdateDriverAvailabilityHeader = zod.object({
@@ -708,7 +708,7 @@ export const UpdateDriverAvailabilityResponse = zod.object({
   "reviewedAt": zod.coerce.date().nullish(),
   "isAvailable": zod.boolean(),
   "isOnShift": zod.boolean(),
-  "shiftCheckDate": zod.coerce.date().nullish().describe('Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2).'),
+  "shiftCheckDate": zod.coerce.date().nullish().describe('Deprecated: no longer recorded or read (no pre-shift check since 2026-12-23). Going online clears it, so it is null for every new shift; a date stamped by an older server means nothing.'),
   "shiftStartedAt": zod.coerce.date().nullish().describe('Part 13: when the current shift started (the driver went online). Kept when the driver goes online again during the shift; null while offline.'),
   "currentLat": zod.number().nullish(),
   "currentLon": zod.number().nullish(),
@@ -719,7 +719,7 @@ export const UpdateDriverAvailabilityResponse = zod.object({
 
 
 /**
- * `today` is the latest attempt of today's Manila date, which decides the day (a later failed attempt revokes an earlier pass), or null when nothing was submitted today.
+ * `today` is the latest attempt of today's Manila date, or null when nothing was submitted today. Informational only: no pre-shift check is required (owner decision 2026-12-23).
  * @summary The pre-shift checklist and today's result (driver only)
  */
 export const GetMyShiftCheckResponse = zod.object({
@@ -741,7 +741,7 @@ export const GetMyShiftCheckResponse = zod.object({
 
 
 /**
- * Every item must be answered true (Yes) or false (No). Every attempt is stored; it passes only when every answer is Yes. The latest attempt decides the day: a new failed attempt revokes today's pass, and if the driver is on shift it is taken off new dispatch at once (idle: the shift ends; with active work: held until a passing check, the work finishes). The same clientRequestId again (a double tap or retry) stores nothing and returns the stored attempt with 200 and `idempotentReplay: true`; mint a new id for every Submit, including "Retake check". At most 10 submits a minute per driver (429).
+ * Every item must be answered true (Yes) or false (No). Every attempt is stored as a record; it passes only when every answer is Yes. The check is optional and changes nothing else (owner decision 2026-12-23): a failed attempt never takes the driver offline, holds the shift or withdraws an offer. The same clientRequestId again (a double tap or retry) stores nothing and returns the stored attempt with 200 and `idempotentReplay: true`; mint a new id for every Submit, including "Retake check". At most 10 submits a minute per driver (429).
  * @summary Submit a pre-shift check (driver only)
  */
 export const SubmitMyShiftCheckHeader = zod.object({
@@ -1165,7 +1165,7 @@ export const GetMyDriverProfileResponse = zod.object({
   "reviewedAt": zod.coerce.date().nullish(),
   "isAvailable": zod.boolean(),
   "isOnShift": zod.boolean(),
-  "shiftCheckDate": zod.coerce.date().nullish().describe('Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2).'),
+  "shiftCheckDate": zod.coerce.date().nullish().describe('Deprecated: no longer recorded or read (no pre-shift check since 2026-12-23). Going online clears it, so it is null for every new shift; a date stamped by an older server means nothing.'),
   "shiftStartedAt": zod.coerce.date().nullish().describe('Part 13: when the current shift started (the driver went online). Kept when the driver goes online again during the shift; null while offline.'),
   "currentLat": zod.number().nullish(),
   "currentLon": zod.number().nullish(),
@@ -1200,7 +1200,7 @@ export const SetMyMunicipalityResponse = zod.object({
   "reviewedAt": zod.coerce.date().nullish(),
   "isAvailable": zod.boolean(),
   "isOnShift": zod.boolean(),
-  "shiftCheckDate": zod.coerce.date().nullish().describe('Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2).'),
+  "shiftCheckDate": zod.coerce.date().nullish().describe('Deprecated: no longer recorded or read (no pre-shift check since 2026-12-23). Going online clears it, so it is null for every new shift; a date stamped by an older server means nothing.'),
   "shiftStartedAt": zod.coerce.date().nullish().describe('Part 13: when the current shift started (the driver went online). Kept when the driver goes online again during the shift; null while offline.'),
   "currentLat": zod.number().nullish(),
   "currentLon": zod.number().nullish(),
@@ -1630,7 +1630,7 @@ export const UpdateDriverApprovalResponse = zod.object({
   "reviewedAt": zod.coerce.date().nullish(),
   "isAvailable": zod.boolean(),
   "isOnShift": zod.boolean(),
-  "shiftCheckDate": zod.coerce.date().nullish().describe('Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2).'),
+  "shiftCheckDate": zod.coerce.date().nullish().describe('Deprecated: no longer recorded or read (no pre-shift check since 2026-12-23). Going online clears it, so it is null for every new shift; a date stamped by an older server means nothing.'),
   "shiftStartedAt": zod.coerce.date().nullish().describe('Part 13: when the current shift started (the driver went online). Kept when the driver goes online again during the shift; null while offline.'),
   "currentLat": zod.number().nullish(),
   "currentLon": zod.number().nullish(),
@@ -2109,7 +2109,7 @@ export const GetMyNavigationRouteResponse = zod.object({
 
 
 /**
- * A passenger without the app boards the trike. The driver must be on shift with no accepted ride and no open walk-up. A ride offer still waiting is released to the next driver; an open queue entry closes with `walk_up`. The driver is out of dispatch until the walk-up ends. Idempotent on `clientRequestId`: a retry returns the stored walk-up with 200. A shift held for the pre-shift check (Part 15: today's latest check not passed) gets 409 `SHIFT_CHECK_REQUIRED`.
+ * A passenger without the app boards the trike. The driver must be on shift with no accepted ride and no open walk-up. A ride offer still waiting is released to the next driver; an open queue entry closes with `walk_up`. The driver is out of dispatch until the walk-up ends. Idempotent on `clientRequestId`: a retry returns the stored walk-up with 200. No pre-shift check is needed (owner decision 2026-12-23).
  * @summary Start a walk-up trip (trike drivers)
  */
 export const StartWalkUpTripHeader = zod.object({
@@ -3492,7 +3492,7 @@ export const GetAdminTripChatResponse = zod.object({
 
 
 /**
- * The driver must be on shift. A shift held for the pre-shift check (Part 15: today's latest check not passed) gets 409 `SHIFT_CHECK_REQUIRED` and the offer is left to expire.
+ * The driver must be on shift. No pre-shift check is needed (owner decision 2026-12-23).
  * @summary Driver accepts a trip
  */
 export const AcceptTripParams = zod.object({

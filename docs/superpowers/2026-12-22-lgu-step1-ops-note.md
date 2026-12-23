@@ -69,6 +69,7 @@ Leave route 1's placeholder stops as they are. They only anchor the e-jeep.
 - `livetest-trike` stays `etrike`.
 - Nobody can be matched for a trike ride until a c-trike driver is approved.
 - Delete all livetest accounts after testing.
+- Going online no longer needs the pre-shift check (owner decision 2026-12-23), from any driver app or build; checks already stored stay in the admin history.
 
 ## Compatibility evidence
 

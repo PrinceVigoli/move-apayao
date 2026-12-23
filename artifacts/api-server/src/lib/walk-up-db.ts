@@ -11,7 +11,6 @@ import {
 import { logger } from "./logger";
 import { withDriverLock, type Transaction } from "./driver-lock";
 import { markDriverAvailable, markDriverUnavailable } from "./driver-availability";
-import { shiftCheckStillValid } from "./driver-eligibility";
 import { clearQueueOutMarks, closeOpenQueueEntry } from "./terminal-queue-db";
 import { rematchTrip, type Rematch } from "./dispatch";
 import { isOnDemandClass } from "./service-class";
@@ -116,7 +115,6 @@ export type StartWalkUpResult =
   | { kind: "replay"; walkUp: WalkUpTrip }
   | { kind: "not_trike" }
   | { kind: "offline" }
-  | { kind: "shift_check_required" }
   | { kind: "active_trip" }
   | { kind: "open_walk_up" };
 
@@ -156,7 +154,6 @@ export async function startWalkUp(
         .select({
           serviceClass: driverProfilesTable.serviceClass,
           isOnShift: driverProfilesTable.isOnShift,
-          checkValid: shiftCheckStillValid,
         })
         .from(driverProfilesTable)
         .where(eq(driverProfilesTable.userId, driverId));
@@ -164,8 +161,6 @@ export async function startWalkUp(
         return { kind: "not_trike" };
       }
       if (!profile.isOnShift) return { kind: "offline" };
-      // Part 15 (round 2, C): a shift held for the pre-shift check takes no new work.
-      if (!profile.checkValid) return { kind: "shift_check_required" };
 
       const [open] = await trx
         .select({ id: walkUpTripsTable.id })

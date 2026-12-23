@@ -1,7 +1,6 @@
 import { Router, type IRouter } from "express";
 import type { z } from "zod";
 import { db } from "@workspace/db";
-import { afterCheckStop, stopNewWorkForCheck, type CheckStop } from "../lib/driver-availability";
 import { withDriverLock } from "../lib/driver-lock";
 import { shiftCheckLimiter } from "../lib/rate-limit";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
@@ -15,8 +14,10 @@ import { auditMunicipalView } from "./drivers";
 
 /**
  * Part 15 pre-shift self-check. The driver endpoints serve both driver apps
- * (no variant guard). Going online with a new app needs today's pass; that
- * rule lives in goOnline (lib/driver-availability.ts).
+ * (no variant guard). Owner decision 2026-12-23: drivers never need the
+ * check. An attempt an installed app still sends is stored as a record and
+ * changes nothing else (a failed one never takes the driver offline or
+ * withdraws an offer); the admin day view keeps the history.
  */
 const router: IRouter = Router();
 
@@ -70,13 +71,10 @@ router.post("/drivers/me/shift-check", requireAuth, requireRole("driver"), shift
     SHIFT_CHECK_ITEMS.map((item) => [item.id, (parsed.data.answers as Record<string, boolean>)[item.id]!]),
   );
   const driverId = authReq.user.id;
-  // Under the driver lock: the insert, and for a new failed attempt the M3
-  // stop (the latest attempt decides, so a failure revokes today's pass and
-  // the driver is taken off new dispatch in the same transaction).
-  let stop: CheckStop = { kind: "none" };
+  // Stored under the driver lock. Nothing else happens, passed or failed.
   const result = await db.transaction(async (trx) => {
     await withDriverLock(trx, driverId);
-    const outcome = await recordShiftCheck(trx, driverId, {
+    return recordShiftCheck(trx, driverId, {
       answers,
       passed: evaluation.passed,
       failedItems: evaluation.failedItems,
@@ -84,10 +82,7 @@ router.post("/drivers/me/shift-check", requireAuth, requireRole("driver"), shift
       app: appFromRequest(req),
       clientRequestId: parsed.data.clientRequestId,
     });
-    if (outcome.kind === "created" && !outcome.check.passed) stop = await stopNewWorkForCheck(trx, driverId);
-    return outcome;
   });
-  await afterCheckStop(driverId, stop);
   if (result.kind === "replay") {
     res.status(200).json({ check: shiftCheckView(result.check), idempotentReplay: true });
     return;

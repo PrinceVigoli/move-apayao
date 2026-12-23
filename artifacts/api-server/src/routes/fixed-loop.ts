@@ -4,9 +4,7 @@ import { auditLogsTable, db, fixedLoopPlacesTable as places, fixedLoopReservatio
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
 import { parseIdParam, parsePagination } from "../lib/http";
 import { sensitiveActionLimiter } from "../lib/rate-limit";
-import { appFromRequest, requireDriverApp } from "../lib/app-variant";
-import { SHIFT_CHECK_REQUIRED_CODE, SHIFT_CHECK_REQUIRED_MESSAGE, runActionNeedsCheck } from "../lib/shift-check";
-import { passedCheckToday } from "../lib/shift-check-db";
+import { requireDriverApp } from "../lib/app-variant";
 import { DRIVER_FEEDBACK_TAGS } from "./trips";
 import { z } from "zod";
 import { allocate, availablePlaces, ensureRuns, FixedLoopError, getRun, loadService, lockRun, published, releaseReservation, requireOperator, reservationsForRun, runResponse, serviceResponse, ticketResponse } from "../lib/fixed-loop";
@@ -244,7 +242,6 @@ router.post("/fixed-loop/runs/:id/control", requireAuth, requireRole("driver", "
   const body = z.object({ action: z.enum(["boarding", "start", "next_stop", "cancel"]), expectedStopIndex: z.number().int().min(0).optional(), confirmAlighted: z.boolean().optional() }).safeParse(req.body);
   if (!body.success) throw new FixedLoopError(400, "Invalid run action.");
   const cancelledPassengers: string[] = [];
-  const callerApp = appFromRequest(req);
   const updated = await db.transaction(async tx => {
     // Serialize lifecycle changes across this one vehicle before locking its run.
     const [service] = await tx.select().from(services).where(eq(services.id, run.serviceId)).for("update");
@@ -263,14 +260,6 @@ router.post("/fixed-loop/runs/:id/control", requireAuth, requireRole("driver", "
       return cancelled!;
     }
     if (!service?.enabled || ["cancelled", "completed"].includes(current.status)) throw new FixedLoopError(409, "This run is unavailable.");
-    // C19: from a new app, a driver opening boarding or starting a run needs
-    // today's latest pre-shift check to have passed, read in this transaction.
-    // runActionNeedsCheck alone decides (admins, old builds, next_stop and
-    // cancel are never blocked).
-    const { passed } = await passedCheckToday(tx, req.user.id);
-    if (runActionNeedsCheck({ action, app: callerApp, role: req.user.role, passedToday: passed })) {
-      throw new FixedLoopError(409, SHIFT_CHECK_REQUIRED_MESSAGE, SHIFT_CHECK_REQUIRED_CODE);
-    }
     if (action === "boarding" || action === "start") {
       if (current.serviceDate !== manilaDate() || Date.now() < current.departureAt.getTime() - 30 * 60_000) throw new FixedLoopError(409, "Open boarding within 30 minutes of this departure on its scheduled date.");
       if (action === "start" && Date.now() < current.departureAt.getTime()) throw new FixedLoopError(409, "Wait until the published departure time before starting.");

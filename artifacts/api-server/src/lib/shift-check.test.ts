@@ -5,16 +5,9 @@ import {
   SHIFT_CHECK_GROUPS,
   SHIFT_CHECK_ITEMS,
   SHIFT_CHECK_NOTE_MAX,
-  SHIFT_CHECK_REQUIRED_CODE,
-  SHIFT_CHECK_REQUIRED_MESSAGE,
   ShiftCheckBody,
-  checkStopAction,
   dayCheckStatus,
   evaluateCheck,
-  goOnlineDecision,
-  hasPassedToday,
-  runActionNeedsCheck,
-  shiftValidFor,
   summariseDay,
 } from "./shift-check";
 
@@ -43,8 +36,6 @@ test("the checklist is Part 15's eight items, in order, with the exact labels", 
     { id: "vehicle", label: "Vehicle" },
   ]);
   assert.equal(SHIFT_CHECK_NOTE_MAX, 300);
-  assert.equal(SHIFT_CHECK_REQUIRED_CODE, "SHIFT_CHECK_REQUIRED");
-  assert.equal(SHIFT_CHECK_REQUIRED_MESSAGE, "Complete today's pre-shift check before going online.");
 });
 
 test("evaluateCheck: all Yes passes with no failed items", () => {
@@ -90,81 +81,6 @@ test("ShiftCheckBody: note is optional, trimmed, at most 300 characters; clientR
   assert.equal(ShiftCheckBody.safeParse({ ...base, note: "x".repeat(301) }).success, false);
   assert.equal(ShiftCheckBody.safeParse({ answers: allYes() }).success, false);
   assert.equal(ShiftCheckBody.safeParse({ ...base, clientRequestId: "short" }).success, false);
-});
-
-test("hasPassedToday: the Manila midnight boundary is 16:00Z", () => {
-  const passedLate = [{ passed: true, checkedAt: new Date("2026-12-15T15:59:59.999Z") }];
-  // 23:59:59.999 Manila on the 15th: still the same Manila day.
-  assert.equal(hasPassedToday(passedLate, new Date("2026-12-15T15:59:59.999Z")), true);
-  // 00:00 Manila on the 16th: yesterday's pass no longer counts.
-  assert.equal(hasPassedToday(passedLate, new Date("2026-12-15T16:00:00.000Z")), false);
-
-  const passedAtMidnight = [{ passed: true, checkedAt: new Date("2026-12-15T16:00:00.000Z") }];
-  assert.equal(hasPassedToday(passedAtMidnight, new Date("2026-12-16T15:59:59.999Z")), true);
-  assert.equal(hasPassedToday(passedAtMidnight, new Date("2026-12-15T15:59:59.999Z")), false);
-});
-
-test("hasPassedToday: the latest attempt of the day decides (M3 ruling)", () => {
-  const now = new Date("2026-12-16T02:00:00Z");
-  const pass = (h: string) => ({ passed: true, checkedAt: new Date(`2026-12-16T${h}Z`) });
-  const fail = (h: string) => ({ passed: false, checkedAt: new Date(`2026-12-16T${h}Z`) });
-  assert.equal(hasPassedToday([], now), false);
-  assert.equal(hasPassedToday([fail("01:00:00")], now), false);
-  // A later failed attempt revokes the earlier pass.
-  assert.equal(hasPassedToday([pass("00:30:00"), fail("01:00:00")], now), false);
-  // A retake that passes clears it again; input order doesn't matter.
-  assert.equal(hasPassedToday([pass("01:30:00"), fail("01:00:00"), pass("00:30:00")], now), true);
-  // Yesterday's later attempt never counts for today.
-  assert.equal(
-    hasPassedToday([pass("00:30:00"), { passed: false, checkedAt: new Date("2026-12-15T15:00:00Z") }], now),
-    true,
-  );
-});
-
-test("checkStopAction: idle shifts end, busy ones are held, off shift is untouched", () => {
-  assert.equal(checkStopAction({ onShift: false, activeWork: false }), "none");
-  assert.equal(checkStopAction({ onShift: false, activeWork: true }), "none");
-  assert.equal(checkStopAction({ onShift: true, activeWork: false }), "end_shift");
-  assert.equal(checkStopAction({ onShift: true, activeWork: true }), "hold");
-});
-
-test("goOnlineDecision: header-gated, offline never blocked", () => {
-  // Old app (no X-Move-App): no new check, as in Task 1.
-  assert.equal(goOnlineDecision({ app: null, goingOnline: true, passedToday: false }), "allow");
-  // New app without a pass today: refused.
-  assert.equal(goOnlineDecision({ app: "trike-driver", goingOnline: true, passedToday: false }), "shift_check_required");
-  assert.equal(goOnlineDecision({ app: "ejeep-driver", goingOnline: true, passedToday: false }), "shift_check_required");
-  // New app with a pass today: allowed.
-  assert.equal(goOnlineDecision({ app: "trike-driver", goingOnline: true, passedToday: true }), "allow");
-  // Going offline is never blocked.
-  assert.equal(goOnlineDecision({ app: "trike-driver", goingOnline: false, passedToday: false }), "allow");
-  assert.equal(goOnlineDecision({ app: null, goingOnline: false, passedToday: false }), "allow");
-});
-
-test("shiftValidFor (C2): a shift started with today's check is valid until Manila midnight", () => {
-  // Old-app shifts carry no check date and are never cut off.
-  assert.equal(shiftValidFor(null, false, new Date("2026-12-15T16:00:00Z")), true);
-  assert.equal(shiftValidFor("2026-12-15", true, new Date("2026-12-15T15:59:59.999Z")), true);
-  assert.equal(shiftValidFor("2026-12-15", true, new Date("2026-12-15T16:00:00.000Z")), false);
-  assert.equal(shiftValidFor("2026-12-16", true, new Date("2026-12-15T16:00:00.000Z")), true);
-  // M3: today's latest attempt failed (or a hold with no pass yet) → no offers.
-  assert.equal(shiftValidFor("2026-12-16", false, new Date("2026-12-15T16:00:00.000Z")), false);
-});
-
-test("runActionNeedsCheck (C19): only a driver, only boarding and start, only with the header, only without a pass", () => {
-  const app = "ejeep-driver" as const;
-  for (const action of ["boarding", "start"] as const) {
-    assert.equal(runActionNeedsCheck({ action, app, role: "driver", passedToday: false }), true);
-    assert.equal(runActionNeedsCheck({ action, app, role: "driver", passedToday: true }), false);
-    assert.equal(runActionNeedsCheck({ action, app: null, role: "driver", passedToday: false }), false);
-    for (const role of ["admin", "superadmin"]) {
-      assert.equal(runActionNeedsCheck({ action, app, role, passedToday: false }), false, role);
-    }
-  }
-  for (const action of ["next_stop", "cancel"] as const) {
-    assert.equal(runActionNeedsCheck({ action, app, role: "driver", passedToday: false }), false);
-    assert.equal(runActionNeedsCheck({ action, app: null, role: "driver", passedToday: false }), false);
-  }
 });
 
 test("dayCheckStatus: Passed / Failed / Failed then passed / Not done", () => {
@@ -227,4 +143,15 @@ test("account deletion covers driver_shift_checks (rule 23)", () => {
   const src = readFileSync(new URL("../routes/account-deletion.ts", import.meta.url), "utf8");
   assert.match(src, /update driver_shift_checks set note=null where driver_id=\$\{uid\}/);
   assert.match(src, /select count\(\*\) from driver_shift_checks where driver_id=\$\{uid\}/);
+});
+
+test("owner decision 2026-12-23: no server path requires the pre-shift check", async () => {
+  const { readdirSync } = await import("node:fs");
+  const root = new URL("../", import.meta.url);
+  const files = readdirSync(root, { recursive: true, encoding: "utf8" })
+    .map((f) => f.replace(/\\/g, "/"))
+    .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"));
+  const gate = /SHIFT_CHECK_REQUIRED|shiftCheckRequiredBody|shiftCheckStillValid|shiftCheckValidSql|stopNewWorkForCheck|passedCheckToday|"shift_check_required"/;
+  const offenders = files.filter((f) => gate.test(readFileSync(new URL(f, root), "utf8")));
+  assert.deepEqual(offenders, []);
 });

@@ -410,7 +410,10 @@ export interface DriverProfile {
   reviewedAt?: string | null;
   isAvailable: boolean;
   isOnShift: boolean;
-  /** Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2). */
+  /**
+     * Deprecated: no longer recorded or read (no pre-shift check since 2026-12-23). Going online clears it, so it is null for every new shift; a date stamped by an older server means nothing.
+     * @deprecated
+     */
   shiftCheckDate?: string | null;
   /** Part 13: when the current shift started (the driver went online). Kept when the driver goes online again during the shift; null while offline. */
   shiftStartedAt?: string | null;
@@ -550,6 +553,10 @@ export const ShiftCheckRequiredResponseCode = {
   SHIFT_CHECK_REQUIRED: 'SHIFT_CHECK_REQUIRED',
 } as const;
 
+/**
+ * Deprecated: no longer returned by any endpoint (owner decision 2026-12-23, no pre-shift check). Kept for installed apps.
+ * @deprecated
+ */
 export interface ShiftCheckRequiredResponse {
   /** Complete today's pre-shift check before going online. */
   error: string;
