@@ -30,6 +30,33 @@ export function driverModeFor(
   return serviceClass === "etrike" ? "etrike" : "ejeep";
 }
 
+/** What the LGU build's home tab shows. */
+export type LguHomeView = "ejeep" | "etrike" | "loading" | "waiting" | "error";
+
+/**
+ * The LGU home tab (spec §5.4): the mode comes only from this session's loaded
+ * profile, which is never saved to the device. With no signal at a cold start
+ * the profile query is paused (pending, not loading, not error), so the mode is
+ * unknown: show "waiting", never the e-jeep "No service assigned" screen to an
+ * e-trike account. The one exception is an e-jeep driver whose run list for
+ * today was saved to the device: that list holds a service, so the saved runs
+ * show as before. A profile fetch under way always shows the neutral loading.
+ */
+export function lguHomeView(input: {
+  profileLoaded: boolean;
+  serviceClass: string | null | undefined;
+  profileFailed: boolean;
+  profilePaused: boolean;
+  savedEjeepService: boolean;
+}): LguHomeView {
+  // A loaded profile with no e-trike class is not an e-trike account; any
+  // class for the other app is blocked by the wrong-app gate.
+  if (input.profileLoaded) return driverModeFor("ejeep", input.serviceClass) === "etrike" ? "etrike" : "ejeep";
+  if (input.profileFailed) return "error";
+  if (!input.profilePaused) return "loading";
+  return input.savedEjeepService ? "ejeep" : "waiting";
+}
+
 export function workVariantFor(mode: DriverMode | null, variant: AppVariant): WorkVariant {
   if (mode === "etrike") return "etrike";
   if (mode === "ctrike") return "trike";

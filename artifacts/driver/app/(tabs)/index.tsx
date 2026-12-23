@@ -31,7 +31,7 @@ import * as Haptics from "expo-haptics";
 import { getManilaDate, useListFixedLoopOperatorRuns } from "@workspace/api-client-react";
 import FixedLoopOperatorPanel from "@/components/FixedLoopOperatorPanel";
 import { EtrikeRoutePanel } from "@/components/EtrikeRoutePanel";
-import { driverModeFor } from "@/lib/driver-mode";
+import { lguHomeView } from "@/lib/driver-mode";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Notice } from "@/components/ui/Notice";
@@ -102,8 +102,38 @@ function AssignmentErrorView({ onRetry }: { onRetry: () => void }) {
 /** MOVE LGU Driver: e-jeep runs or the e-trike route, from the account's service class. */
 function LguDriveContent() {
   const profile = useGetProfile();
+  const driver = useDriverStatus();
+  // Today's e-jeep run list as saved on the device, read only (never fetched
+  // here): it keeps an e-jeep driver's saved runs on an offline cold start.
+  const savedRuns = useListFixedLoopOperatorRuns({ date: getManilaDate() }, { query: { queryKey: getListFixedLoopOperatorRunsQueryKey({ date: getManilaDate() }), enabled: false } });
+  // Decided from data, not isLoading: offline, the profile query is paused
+  // (pending, neither loading nor error), and the mode must never be guessed.
+  const view = lguHomeView({
+    profileLoaded: !!profile.data,
+    serviceClass: profile.data?.driverProfile?.serviceClass,
+    profileFailed: profile.isError,
+    profilePaused: profile.fetchStatus === "paused",
+    savedEjeepService: !!savedRuns.data?.service,
+  });
+  if (view === "error")
+    return <AssignmentErrorView onRetry={() => { profile.refetch(); }} />;
+  if (view === "waiting")
+    return (
+      <StateView
+        fill
+        kind="offline"
+        title="Waiting for signal…"
+        body="Your route or runs will show once your phone is back online."
+        leading={<SosButton style={{ alignSelf: "center", marginBottom: space.md }} />}
+        secondaryAction={
+          driver.isOnline
+            ? { title: "Go offline", onPress: () => { void driver.goOffline(); }, loading: driver.toggling || driver.restoring }
+            : undefined
+        }
+      />
+    );
   // The mode is not known yet, so this is not "Loading your runs…".
-  if (profile.isLoading)
+  if (view === "loading")
     return (
       <StateView
         fill
@@ -112,10 +142,7 @@ function LguDriveContent() {
         leading={<SosButton style={{ alignSelf: "center" }} />}
       />
     );
-  if (profile.isError && !profile.data)
-    return <AssignmentErrorView onRetry={() => { profile.refetch(); }} />;
-  const mode = driverModeFor("ejeep", profile.data?.driverProfile?.serviceClass) ?? "ejeep";
-  return mode === "etrike" ? <EtrikeRoutePanel /> : <EjeepRunsContent />;
+  return view === "etrike" ? <EtrikeRoutePanel /> : <EjeepRunsContent />;
 }
 
 function EjeepRunsContent() {

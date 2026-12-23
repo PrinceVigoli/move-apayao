@@ -101,7 +101,7 @@ const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 test("wiring: one screen component per mode, no conditional hooks", () => {
   const home = read("../app/(tabs)/index.tsx");
   assert.match(home, /if \(APP_VARIANT === "trike"\) return <OnDemandDriveScreen \/>;/);
-  assert.match(home, /mode === "etrike" \? <EtrikeRoutePanel \/> : <EjeepRunsContent \/>/);
+  assert.match(home, /view === "etrike" \? <EtrikeRoutePanel \/> : <EjeepRunsContent \/>/);
   assert.match(read("../app/(tabs)/_layout.tsx"), /title: homeTabTitle\(mode\)/);
 });
 
@@ -112,6 +112,9 @@ test("wiring: the Route panel polls, goes online via DriverStatusContext, and ha
   assert.match(panel, /<SosButton/);
   assert.match(panel, /SHIFT_CHECK_DONE_LINE/);
   assert.match(panel, /setFullError\(ETRIKE_FULL_ERROR\)/);
+  // A Full error from an earlier shift is cleared when the driver goes online or
+  // offline, so it never shows again when nothing has failed.
+  assert.match(panel, /useEffect\(\(\) => \{\s*setFullError\(null\);\s*\}, \[driver\.isOnline\]\);/);
   assert.match(panel, /const routeKey = \[\.\.\.getGetMyEtrikeRouteQueryKey\(\), LIVE_QUERY_TAG\] as const;/);
   assert.match(panel, /setQueryData\(routeKey/);
   assert.match(panel, /cancelQueries\(\{ queryKey: routeKey \}\)/);

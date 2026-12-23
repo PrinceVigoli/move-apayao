@@ -83,6 +83,12 @@ export function EtrikeRoutePanel() {
   const [pendingFull, setPendingFull] = useState<boolean | null>(null);
   const [fullError, setFullError] = useState<string | null>(null);
   const fullInFlight = useRef(false);
+  // The panel stays mounted across shifts (the foreground service keeps the JS
+  // alive), so a failed Full save must not show again on the next go-online
+  // when nothing has failed: clear it whenever the driver goes online or offline.
+  useEffect(() => {
+    setFullError(null);
+  }, [driver.isOnline]);
   const fullShown = assignment ? displayedFull(assignment.full, pendingFull) : false;
   const toggleFull = async () => {
     if (!assignment || fullInFlight.current) return;
