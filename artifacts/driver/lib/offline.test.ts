@@ -154,6 +154,13 @@ describe("shouldPersistQuery", () => {
     assert.equal(isDeniedPersistPath("/api/drivers/terminals"), true);
     assert.equal(isDeniedPersistPath("/api/drivers/charging-stations"), false);
   });
+
+  it("never persists the e-trike endpoints (live only)", () => {
+    for (const path of ["/api/drivers/me/etrike-route", "/api/drivers/me/etrike-full", "/api/etrike/routes", "/api/etrike/routes/3", "/api/etrike/waits/current"]) {
+      assert.equal(isDeniedPersistPath(path), true, path);
+      assert.equal(shouldPersistQuery(q([path])), false, path);
+    }
+  });
 });
 
 describe("isOfflineState", () => {

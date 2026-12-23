@@ -57,6 +57,9 @@ const DENIED_PATHS: RegExp[] = [
   // The /drivers/me rule already covers it; this keeps it out even if a
   // later carve-out or allowlist entry would match.
   /\/wellness(\/|$)/,
+  // e-trike hop-on data: live only, contract §3. The driver's own
+  // /api/drivers/me/etrike-* paths are already covered by the /drivers/me rule.
+  /^\/api\/etrike(\/|$)/,
 ];
 
 export function isDeniedPersistPath(path: string): boolean {
