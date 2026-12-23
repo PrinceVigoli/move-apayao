@@ -9,6 +9,8 @@ import { APP_VARIANT } from "@/lib/app-variant";
 import { homeTabTitle } from "@/lib/driver-mode";
 import { driverTabBarHeight } from "@/lib/tab-bar";
 import { font } from "@/constants/theme";
+import { RideOfferWatcher } from "@/components/RideOfferWatcher";
+import { receivesRideOffers } from "@/lib/ride-offer";
 
 /**
  * Tab label. The bar has a fixed height (the SOS slot and the Home chip are
@@ -51,6 +53,9 @@ export default function DriverTabLayout() {
   const tabBarHeight = driverTabBarHeight(insets.bottom, isWeb);
 
   return (
+    <>
+    {/* C-trike only: a new ride offer opens by itself from any tab (D1). */}
+    {receivesRideOffers(APP_VARIANT) && <RideOfferWatcher />}
     <Tabs
       screenOptions={{
         tabBarActiveTintColor: colors.accent,
@@ -127,6 +132,7 @@ export default function DriverTabLayout() {
         }}
       />
     </Tabs>
+    </>
   );
 }
 

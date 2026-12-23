@@ -25,7 +25,6 @@ import {
   useGetEarnings,
   useGetProfile,
   useListTrips,
-  getListTripsQueryKey,
 } from "@workspace/api-client-react";
 import * as Haptics from "expo-haptics";
 import { getManilaDate, useListFixedLoopOperatorRuns } from "@workspace/api-client-react";
@@ -39,14 +38,17 @@ import { StateView } from "@/components/ui/StateView";
 import { StatRow, StatTile } from "@/components/ui/StatTile";
 import { minTarget, radius, space, typography, withAlpha } from "@/constants/theme";
 import { APP_DISPLAY_NAME, APP_VARIANT } from "@/lib/app-variant";
-import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
 import { OfflineMapSetupSheet, useOfflineMapPrompt } from "@/components/OfflineMapSetupSheet";
 import { TrikeTerminalPanel } from "@/components/TrikeTerminalPanel";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
+import { OFFER_TRIPS_PARAMS, offerTripsQueryKey } from "@/components/RideOfferWatcher";
+import { OFFER_POLL_MS } from "@/lib/ride-offer";
+import { driverGreeting } from "@/lib/greeting";
+import { AlwaysLocationNotice } from "@/components/AlwaysLocationNotice";
 import { offlineBlockedMessage } from "@/lib/trike-home";
 import { vehicleIconName, vehicleKindLabel } from "@/lib/vehicle-icon";
 
-/** "MOVE Trike" / "MOVE E-Jeep": the build's name without the trailing "Driver". */
+/** "MOVE C-trike" / "MOVE LGU": the build's name without the trailing "Driver". */
 const BRAND_NAME = APP_DISPLAY_NAME.replace(/ Driver$/, "");
 
 export default function DriveScreen() {
@@ -193,14 +195,16 @@ function OnDemandDriveScreen() {
     endDate: today,
   });
   const { data, isRefetching, refetch } = useListTrips(
-    { limit: 10 },
+    OFFER_TRIPS_PARAMS,
     {
       query: {
         // This poll is how trip offers ("matched" trips) reach the driver, so
         // it is tagged live and never saved to the device. The tag keeps the
-        // key prefix, so invalidating the trips list still reaches it.
-        queryKey: [...getListTripsQueryKey({ limit: 10 }), LIVE_QUERY_TAG],
-        refetchInterval: isOnline ? 5000 : false,
+        // key prefix, so invalidating the trips list still reaches it. The
+        // same query as the tabs layout's RideOfferWatcher (D1), which opens
+        // a new offer by itself from any tab.
+        queryKey: offerTripsQueryKey(),
+        refetchInterval: isOnline ? OFFER_POLL_MS : false,
         enabled: isOnline,
       },
     },
@@ -220,7 +224,8 @@ function OnDemandDriveScreen() {
   // Display only: the countdown turns amber for the last 10 seconds.
   const timerColor = offerSeconds <= 10 ? colors.warning : colors.accent;
   const todayRow = earnings?.earnings?.[0];
-  const firstName = profile?.user?.fullName?.split(" ")[0] || "Driver";
+  // D5: a plain "Hello" until the profile has loaded, never "Hello, Driver".
+  const greeting = driverGreeting(profile?.user?.fullName);
   const myVehicle = {
     serviceClass: profile?.driverProfile?.serviceClass,
     vehicleType: profile?.driverProfile?.vehicleType,
@@ -283,13 +288,17 @@ function OnDemandDriveScreen() {
                 importantForAccessibility="no-hide-descendants"
                 style={[styles.avatar, { backgroundColor: colors.secondary }]}
               >
-                <Text style={[styles.avatarText, { color: colors.accent }]}>
-                  {firstName[0]?.toUpperCase()}
-                </Text>
+                {greeting.initial ? (
+                  <Text style={[styles.avatarText, { color: colors.accent }]}>
+                    {greeting.initial}
+                  </Text>
+                ) : (
+                  <Feather name="user" size={22} color={colors.accent} />
+                )}
               </View>
               <View style={styles.greetingText}>
                 <Text style={[styles.greeting, { color: colors.foreground }]}>
-                  Hello, {firstName}
+                  {greeting.text}
                 </Text>
 
               </View>
@@ -381,6 +390,7 @@ function OnDemandDriveScreen() {
             {error}
           </Notice>
         )}
+        <AlwaysLocationNotice style={styles.noticeGap} />
 
         <TrikeTerminalPanel hasActiveTrip={!!active} hasOffer={!!incoming} />
 
@@ -406,19 +416,31 @@ function OnDemandDriveScreen() {
             )}
           </View>
           <View style={styles.map}>
-            {coord ? (
+            {/* Previews inside the page scroll: dragging on them scrolls the
+                page (L1). The full-screen trip and navigation maps stay
+                interactive. */}
+            {incoming ? (
+              // D2: the offer's pickup and drop-off with their pins, the road
+              // route when the server has one, framed on the two.
               <RouteMap
-                userLocation={coord}
-                nearbyDrivers={[
-                  {
-                    id: "me",
-                    latitude: coord.latitude,
-                    longitude: coord.longitude,
-                    label: "You",
-                    icon: vehicleIcon,
-                  },
-                ]}
-                interactive
+                key={`offer-${incoming.id}`}
+                pickup={{ latitude: incoming.pickupLat, longitude: incoming.pickupLon }}
+                dropoff={{ latitude: incoming.dropoffLat, longitude: incoming.dropoffLon }}
+                routePolyline={incoming.routePolyline}
+                driver={coord}
+                driverIcon={vehicleIcon}
+                interactive={false}
+                accessibilityLabel="Map of the ride request: pickup and drop-off"
+                style={StyleSheet.absoluteFill}
+              />
+            ) : coord ? (
+              // D3: centred on the driver's current position, with their vehicle.
+              <RouteMap
+                key="me"
+                driver={coord}
+                driverIcon={vehicleIcon}
+                interactive={false}
+                accessibilityLabel="Map of your position"
                 style={StyleSheet.absoluteFill}
               />
             ) : (

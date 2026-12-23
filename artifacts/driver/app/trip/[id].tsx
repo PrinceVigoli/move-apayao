@@ -8,6 +8,7 @@ import {
   Pressable,
   Linking,
   TextInput,
+  Vibration,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -52,7 +53,14 @@ import * as Haptics from "expo-haptics";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
-import { uuidV4 } from "@/lib/trike-home";
+import { offerSecondsLeft, uuidV4 } from "@/lib/trike-home";
+import {
+  OFFER_ENDED_MESSAGE,
+  OFFER_ENDED_TITLE,
+  OFFER_VIBRATION_PATTERN,
+  isOfferGoneError,
+  offerEnded,
+} from "@/lib/ride-offer";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { vehicleIconName } from "@/lib/vehicle-icon";
 import { openExternalNavigation } from "@/lib/external-maps";
@@ -117,6 +125,8 @@ export default function DriverTripScreen() {
 
   const acceptTrip = useAcceptTrip();
   const acceptInFlight = useRef(false);
+  // Accepted or declined: the screen no longer treats the trip as an open offer.
+  const offerAnswered = useRef(false);
   const declineTrip = useDeclineTrip();
   const completeTrip = useCompleteTrip();
   const arriveTrip = useArriveTrip();
@@ -131,6 +141,42 @@ export default function DriverTripScreen() {
   const offerSeconds = useOfferSecondsLeft(trip);
   // Display only: the countdown turns amber for the last 10 seconds.
   const offerUrgent = offerSeconds <= 10;
+
+  // D10: an offer that ends on screen (the countdown reaches 0, or the
+  // server let it go) closes with a plain message and goes back to Home,
+  // instead of leaving an Accept button that can only fail.
+  const [wasOffer, setWasOffer] = useState(false);
+  useEffect(() => {
+    if (offerFresh) setWasOffer(true);
+  }, [offerFresh]);
+  const offerClosed = useRef(false);
+  const closeEndedOffer = () => {
+    if (offerClosed.current) return;
+    offerClosed.current = true;
+    Vibration.cancel();
+    invalidate();
+    Alert.alert(OFFER_ENDED_TITLE, OFFER_ENDED_MESSAGE);
+    router.dismissTo("/");
+  };
+  const readErrorStatus =
+    tripQuery.isError && typeof (tripQuery.error as { status?: unknown } | null)?.status === "number"
+      ? ((tripQuery.error as { status: number }).status)
+      : null;
+  useEffect(() => {
+    // An accept in flight or done is not an ended offer, even while the
+    // trip read before it still says "matched".
+    if (acceptInFlight.current || offerAnswered.current) return;
+    const ended = offerEnded({
+      wasOffer,
+      status: trip?.status,
+      // Read now, not from the ticking state, so a first frame never ends it.
+      secondsLeft: trip ? offerSecondsLeft(trip, Date.now()) : 0,
+      readErrorStatus,
+    });
+    if (ended) closeEndedOffer();
+    // closeEndedOffer is one-shot through its ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wasOffer, trip?.status, trip?.offerExpiresAt, offerSeconds, readErrorStatus]);
 
   // Part 23 driver cancel (accepted or arrived) and the no-show flow.
   const cancelTrip = useCancelTrip();
@@ -187,6 +233,17 @@ export default function DriverTripScreen() {
   // Paused under the chat or navigation screen and in the background (they
   // read the chat themselves): review m5.
   const screenVisible = useScreenVisible();
+
+  // D1: the phone buzzes while a fresh offer is on screen, and stops when
+  // the screen closes or is covered, the app goes to the background, or the
+  // offer ends.
+  const buzzing = offerFresh && trip?.status === "matched" && offerSeconds > 0 && screenVisible;
+  useEffect(() => {
+    if (!buzzing) return;
+    Vibration.vibrate([...OFFER_VIBRATION_PATTERN], true);
+    return () => Vibration.cancel();
+  }, [buzzing]);
+
   const chatQuery = useTripChatQuery(tripId, {
     enabled: chatStatus !== null,
     refetchInterval:
@@ -363,8 +420,17 @@ export default function DriverTripScreen() {
     acceptTrip.mutate(
       { id: tripId },
       {
-        onSuccess: () => invalidate(),
+        onSuccess: () => {
+          offerAnswered.current = true;
+          Vibration.cancel();
+          invalidate();
+        },
         onError: (e: any) => {
+          // D10: a late tap gets the plain "ended" message and goes Home.
+          if (isOfferGoneError(e)) {
+            closeEndedOffer();
+            return;
+          }
           invalidate();
           Alert.alert(
             "Could not accept",
@@ -384,14 +450,22 @@ export default function DriverTripScreen() {
         { id: tripId, data: { reason } },
         {
           onSuccess: () => {
+            offerAnswered.current = true;
+            Vibration.cancel();
             invalidate();
             router.back();
           },
-          onError: (e: any) =>
+          onError: (e: any) => {
+            // The offer ended while the driver chose a reason: nothing to decline.
+            if (isOfferGoneError(e)) {
+              closeEndedOffer();
+              return;
+            }
             Alert.alert(
               "Could not decline",
               offlineAwareErrorMessage(e, "Try again."),
-            ),
+            );
+          },
         },
       );
     Alert.alert(
@@ -746,9 +820,9 @@ export default function DriverTripScreen() {
               size="lg"
               onPress={onAccept}
               loading={acceptTrip.isPending}
-              // The countdown is display only: the server decides expiry
-              // (rule 9). Accept stays enabled while the offer, fetched this
-              // session, is still "matched"; a late tap gets the server's 409.
+              // The server decides expiry (rule 9). Accept stays enabled while
+              // the offer, fetched this session, is still "matched"; at 0 the
+              // screen closes, and a late tap gets the plain "ended" message (D10).
               disabled={!offerFresh}
             />
             <Button
@@ -1153,7 +1227,9 @@ const styles = StyleSheet.create({
   },
   divider: { height: 1, marginVertical: 14, marginLeft: 32 },
   statsRow: { marginTop: 14, gap: space.sm },
-  statTile: { flexBasis: 96, padding: space.md },
+  // D9: wide enough that a label ("DISTANCE", "PAYMENT") never breaks inside
+  // the word; the tiles wrap to a second row instead (StatTile's own basis).
+  statTile: { padding: space.md },
   pinEntryCard: { gap: space.md, marginTop: 14 },
   pinEntryTitle: { ...typography.h3, fontFamily: font.bold },
   pinHelp: { ...typography.bodySm },
