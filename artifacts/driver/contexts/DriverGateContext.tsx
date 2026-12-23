@@ -22,6 +22,7 @@ import {
   type DriverActiveWork,
   type DriverGateDecision,
 } from "@/lib/driver-gates";
+import { driverModeFor, workVariantFor, type DriverMode, type WorkVariant } from "@/lib/driver-mode";
 import { useLocationGateCheck } from "@/hooks/useLocationGateCheck";
 import {
   locationGateState,
@@ -61,6 +62,12 @@ interface DriverGateValue extends DriverGateDecision {
    * permission prompt again while the OS allows it.
    */
   recheckLocation: (opts?: { ask?: boolean }) => Promise<LocationCheck | null>;
+  /**
+   * What this account does in this build (lib/driver-mode.ts): always
+   * "ctrike" in the C-trike build; in the LGU build from this session's
+   * profile, null until it is known.
+   */
+  mode: DriverMode | null;
 }
 
 const DriverGateContext = createContext<DriverGateValue | undefined>(undefined);
@@ -73,14 +80,18 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * app session (rule 16; latched, so one failed refetch keeps the last good
  * answer). "unknown" until then. Shares the Home tab's trip and run queries.
  * E-jeep reads today's and yesterday's runs: a run that started before Manila
- * midnight is still active after it.
+ * midnight is still active after it. E-trike mode reads neither (it has no
+ * trips or runs), so its active work is known at once.
  */
-function useDriverActiveWork(enabled: boolean, isDriver: boolean): DriverActiveWork | "unknown" {
-  const isTrike = APP_VARIANT === "trike";
+function useDriverActiveWork(
+  enabled: boolean,
+  isDriver: boolean,
+  variant: WorkVariant,
+): DriverActiveWork | "unknown" {
   const today = getManilaDate();
   const yesterday = getManilaDate(new Date(Date.now() - DAY_MS));
-  const tripsOn = enabled && isDriver && isTrike;
-  const runsOn = enabled && isDriver && !isTrike;
+  const tripsOn = enabled && isDriver && variant === "trike";
+  const runsOn = enabled && isDriver && variant === "ejeep";
   const trips = useListTrips(
     { limit: 10 },
     {
@@ -127,7 +138,7 @@ function useDriverActiveWork(enabled: boolean, isDriver: boolean): DriverActiveW
   if (!enabled) return "unknown";
   return deriveActiveWork({
     isDriver,
-    variant: isTrike ? "trike" : "ejeep",
+    variant,
     trips: tripData?.trips,
     walkUp: walkUpData,
     runLists: [todayData?.runs, yesterdayData?.runs],
@@ -157,11 +168,15 @@ export function DriverGateProvider({ children }: { children: React.ReactNode }) 
   // Part 14 / Task 36: re-checked from this session's profile on every app
   // start and sign-in; gone for good once the server has a town.
   const municipality = isAuthenticated && needsMunicipalityChoice(profileData);
+  // What this account does in this build, from this session's profile (null
+  // until it is known; the profile is never read from disk).
+  const mode = driverModeFor(APP_VARIANT, profileData?.driverProfile?.serviceClass);
+  const variant = workVariantFor(mode, APP_VARIANT);
   // Task 44: an open SOS (from this device's SOS record) is active work, so
   // every gate but wrong_app defers to a banner and location keeps going.
   const sosOpen = useSos().active;
   const activeWork = withSosWork(
-    useDriverActiveWork(isAuthenticated && !!user && !wrongApp, user?.role === "driver"),
+    useDriverActiveWork(isAuthenticated && !!user && !wrongApp, user?.role === "driver", variant),
     isAuthenticated && sosOpen,
   );
   // A stable key, so the context value changes only when the answer does.
@@ -196,8 +211,10 @@ export function DriverGateProvider({ children }: { children: React.ReactNode }) 
       locationOff,
       locationState,
       recheckLocation,
+      mode,
     };
   }, [
+    mode,
     wrongApp,
     wrongAppDecided,
     reconsent,

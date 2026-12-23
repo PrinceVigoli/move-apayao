@@ -16,6 +16,7 @@ import {
   TRIKE_WELLNESS_ROW_STATUS,
   showTrikeWellnessRow,
   showWellnessProfileRow,
+  wellnessDeleteOnly,
   wellnessRowStatus,
 } from "@/lib/wellness-view";
 
@@ -26,17 +27,19 @@ import {
  * (controller ruling, review I1), with the status "Paused", so "Turn off and
  * delete" stays reachable.
  *
- * Trike build: only for a driver moved from e-jeep who still has wellness
- * data (the yes/no leftover check), so they can delete it there; hidden
- * otherwise and while the check fails.
+ * Delete-only path (the C-trike build, or an e-trike account in the LGU
+ * build, ruling C5): only for a driver moved from e-jeep who still has
+ * wellness data (the yes/no leftover check), so they can delete it there;
+ * hidden otherwise and while the check fails.
  *
  * Either status is fetched each app session and never saved to disk (rule
  * 16; denied in lib/query-persist-rules.ts), so the row is never decided
  * from a restored cache.
  */
 export function WellnessProfileRow({ serviceClass }: { serviceClass: string | null | undefined }) {
-  // APP_VARIANT is fixed per build, so this never changes hook order.
-  if (APP_VARIANT === "trike") return <TrikeRow serviceClass={serviceClass} />;
+  // The path depends on the build and the service class. Row and TrikeRow are
+  // separate components, so a class change remounts and never reorders hooks.
+  if (wellnessDeleteOnly(APP_VARIANT, serviceClass)) return <TrikeRow serviceClass={serviceClass} />;
   return <Row serviceClass={serviceClass} />;
 }
 
@@ -57,7 +60,7 @@ function TrikeRow({ serviceClass }: { serviceClass: string | null | undefined })
     query: { queryKey: getGetMyWellnessLeftoverQueryKey(), enabled, retry: 1 },
   });
   const leftover = useSessionData(query, enabled);
-  if (!showTrikeWellnessRow({ appVariant: APP_VARIANT, leftover })) return null;
+  if (!showTrikeWellnessRow({ deleteOnly: true, leftover })) return null;
   return <RowView status={TRIKE_WELLNESS_ROW_STATUS} hint="Opens a screen where you can delete your wellness data" />;
 }
 

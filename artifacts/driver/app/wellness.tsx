@@ -34,6 +34,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { StateView } from "@/components/ui/StateView";
 import { isOfflineFailure } from "@/lib/offline-errors";
 import { useAuth } from "@/contexts/AuthContext";
+import { useDriverGate } from "@/contexts/DriverGateContext";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { isWrongAppError } from "@/lib/wrong-app";
 import {
@@ -55,15 +56,17 @@ import {
   wellnessErrorView,
   wellnessOffMessage,
   wellnessHourRows,
+  wellnessDeleteOnly,
   wellnessRefetchInterval,
   wellnessScreenState,
   type WellnessAction,
 } from "@/lib/wellness-view";
 
 /**
- * Profile → Driver wellness (Part 13, Task 31). The E-Jeep Driver app has
- * the full screen below; the Trike app only deletes data left from e-jeep
- * driving (TrikeWellnessBody).
+ * Profile → Driver wellness (Part 13, Task 31). An e-jeep account in MOVE LGU
+ * Driver has the full screen below; the C-trike app, and an e-trike account
+ * in MOVE LGU Driver (ruling C5), only delete data left from e-jeep driving
+ * (TrikeWellnessBody).
  *
  * States: consent note → link the watch with its code → waiting for the
  * watch → sharing (last 24 h), and "Turn off and delete my wellness data"
@@ -75,6 +78,7 @@ import {
  * this screen's state; mutations are never saved to disk.
  */
 export default function WellnessScreen() {
+  const deleteOnly = wellnessDeleteOnly(APP_VARIANT, useDriverGate().mode);
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -82,17 +86,17 @@ export default function WellnessScreen() {
   return (
     <View style={[styles.page, { backgroundColor: colors.background }]}>
       <ScreenHeader title="Driver wellness" onBack={() => router.back()} />
-      {APP_VARIANT === "ejeep" ? (
-        <WellnessBody bottomInset={insets.bottom} />
-      ) : (
+      {deleteOnly ? (
         <TrikeWellnessBody bottomInset={insets.bottom} />
+      ) : (
+        <WellnessBody bottomInset={insets.bottom} />
       )}
     </View>
   );
 }
 
 /**
- * Trike build: delete only, for a driver moved from e-jeep who still has
+ * Delete only (wellnessDeleteOnly), for a driver moved from e-jeep who still has
  * wellness data (owner decision: delete in the app, not on reclass). Reads
  * the yes/no leftover check (this session, never persisted) and sends the
  * same DELETE as "Turn off and delete". One request at a time (rule 7).

@@ -200,7 +200,7 @@ function RootLayoutNav() {
   const showDeferred = isAuthenticated && !inAuthGroup && bannerGate !== null;
 
   return (
-    <FixedLoopLiveProvider enabled={isAuthenticated && APP_VARIANT === "ejeep"}>
+    <FixedLoopLiveProvider enabled={isAuthenticated && APP_VARIANT === "ejeep" && gate.mode !== "etrike"}>
     <View style={{ flex: 1 }}>
     {/*
       Signed-in and signed-out screens are guarded instead of redirected. A

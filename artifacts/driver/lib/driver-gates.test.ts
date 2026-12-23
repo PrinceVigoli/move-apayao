@@ -9,6 +9,7 @@ import {
   hasActiveWork,
   newWorkBlockedMessage,
   resolveDriverGate,
+  withSosWork,
   type DriverGateState,
 } from "./driver-gates";
 import { readFileSync } from "node:fs";
@@ -42,6 +43,29 @@ const base: DriverGateState = {
 const NONE = { gate: null, deferred: false, blocksNewWork: false, stopsBroadcasting: false };
 const SCREEN = (gate: string) => ({ gate, deferred: false, blocksNewWork: true, stopsBroadcasting: true });
 const BANNER = (gate: string) => ({ gate, deferred: true, blocksNewWork: true, stopsBroadcasting: false });
+
+test("e-trike mode: active work is never unknown; gates are full screen unless an SOS is open", () => {
+  const work = deriveActiveWork({ isDriver: true, variant: "etrike" });
+  assert.deepEqual(work, NO_ACTIVE_WORK);
+  assert.deepEqual(deriveActiveWork({ isDriver: true, variant: "etrike", runLists: [undefined] }), NO_ACTIVE_WORK);
+  assert.deepEqual(resolveDriverGate({ ...base, needsReconsent: true, activeWork: work }), SCREEN("reconsent"));
+  assert.deepEqual(resolveDriverGate({ ...base, locationOff: true, activeWork: work }), SCREEN("location"));
+  assert.deepEqual(resolveDriverGate({ ...base, needsReconsent: true, activeWork: withSosWork(work, true) }), BANNER("reconsent"));
+});
+
+test("wiring: the gate context derives the mode and only the e-jeep mode reads runs", () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  const ctx = read("../contexts/DriverGateContext.tsx");
+  assert.match(ctx, /driverModeFor\(APP_VARIANT, profileData\?\.driverProfile\?\.serviceClass\)/);
+  assert.match(ctx, /const runsOn = enabled && isDriver && variant === "ejeep"/);
+  // The mode's variant must reach deriveActiveWork, or e-trike stays "unknown" forever (Review Focus 5).
+  assert.match(ctx, /useDriverActiveWork\([^)]*variant\)/);
+  assert.match(ctx, /deriveActiveWork\(\{\s*isDriver,\s*variant,/);
+  assert.doesNotMatch(ctx, /isTrike \? "trike" : "ejeep"/);
+  assert.match(read("../app/_layout.tsx"), /FixedLoopLiveProvider enabled=\{isAuthenticated && APP_VARIANT === "ejeep" && gate\.mode !== "etrike"\}/);
+  // null (profile not loaded yet, e.g. an offline cold start) keeps today's card and its saved data.
+  assert.match(read("../components/WorkSummaryCard.tsx"), /if \(APP_VARIANT !== "ejeep" \|\| mode === "etrike"\) return null;/);
+});
 
 test("gate order is fixed: wrong_app, reconsent, municipality, location", () => {
   assert.deepEqual(DRIVER_GATE_ORDER, ["wrong_app", "reconsent", "municipality", "location"]);
