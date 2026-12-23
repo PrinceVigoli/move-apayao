@@ -251,7 +251,8 @@ export type OfferMode = (typeof OFFER_MODES)[number];
  * - expired: the offer TTL ran out.
  * - walk_up: the driver started a walk-up trip, which released the offer (A5).
  * - shift_check: the driver lost today's pre-shift check (Part 15), which
- *   released the offer.
+ *   released the offer. The server stopped producing it on 2026-12-23 (no
+ *   pre-shift check); the value stays for stored rows and the DB CHECK.
  */
 export const OFFER_OUTCOMES = ["accepted", "declined", "expired", "walk_up", "shift_check"] as const;
 export type OfferOutcome = (typeof OFFER_OUTCOMES)[number];
