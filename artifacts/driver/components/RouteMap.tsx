@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { StyleSheet, View, Platform, Pressable } from "react-native";
+import { StyleSheet, Text, View, Platform, Pressable } from "react-native";
 import MapView, {
   Marker,
   Polyline,
@@ -11,6 +11,7 @@ import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { decodeRoutePolyline } from "@workspace/api-client-react";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { vehicleIconName, type VehicleIconName } from "@/lib/vehicle-icon";
+import { regionFor } from "@/lib/map-region";
 
 type LatLng = { latitude: number; longitude: number };
 
@@ -24,6 +25,22 @@ export type NearbyDriverPin = {
   label?: string;
   /** Vehicle glyph from lib/vehicle-icon; defaults to the build's vehicle. */
   icon?: VehicleIconName;
+};
+
+/** A numbered stop pin (stops mode); lib/etrike-route-map builds these. */
+export type RouteMapStop = {
+  id: number | string;
+  /** 1-based place on the route, drawn on the pin. */
+  ordinal: number;
+  coordinate: LatLng;
+  title: string;
+  description?: string;
+  waitingCount: number;
+  /** One of the next stops: accent ring, as the stop list's highlight. */
+  isNext?: boolean;
+  /** The last stop reached: accent fill, as the list's "Last stop" tag. */
+  isLast?: boolean;
+  accessibilityLabel: string;
 };
 
 interface RouteMapProps {
@@ -50,6 +67,20 @@ interface RouteMapProps {
   style?: any;
   interactive?: boolean;
   onDriverPress?: (id: string) => void;
+  /**
+   * Stops mode (e-trike Route tab): numbered stop pins with waiting counts.
+   * Their positions join the frame.
+   */
+  stops?: RouteMapStop[];
+  /** Line through the stops in order (straight segments). */
+  stopLine?: LatLng[];
+  /**
+   * Region to open on, and to return to from the "Show the whole route"
+   * button (shown with `stops`). Without it the map frames its points.
+   */
+  fitRegion?: Region;
+  /** Spoken name of the map as a whole. */
+  accessibilityLabel?: string;
 }
 
 /** Street-level zoom (Part 24): about zoom 17-18. */
@@ -64,33 +95,14 @@ export function streetRegion(p: LatLng): Region {
   };
 }
 
-function regionFor(points: LatLng[], fallback?: LatLng): Region {
-  if (points.length === 0) {
-    const c = fallback ?? { latitude: 18.3121, longitude: 121.3214 };
-    return { ...c, latitudeDelta: 0.05, longitudeDelta: 0.05 };
-  }
-  const lats = points.map((p) => p.latitude);
-  const lons = points.map((p) => p.longitude);
-  const minLat = Math.min(...lats);
-  const maxLat = Math.max(...lats);
-  const minLon = Math.min(...lons);
-  const maxLon = Math.max(...lons);
-  const latDelta = Math.max((maxLat - minLat) * 1.6, 0.01);
-  const lonDelta = Math.max((maxLon - minLon) * 1.6, 0.01);
-  return {
-    latitude: (minLat + maxLat) / 2,
-    longitude: (minLon + maxLon) / 2,
-    latitudeDelta: latDelta,
-    longitudeDelta: lonDelta,
-  };
-}
-
 /**
- * Interactive Google map with three modes that can combine:
+ * Interactive Google map with four modes that can combine:
  *  - Route mode: pass pickup + dropoff to draw the trip line.
  *  - Tracking mode: pass driver (+ followDriver) for a live moving pin.
  *  - Nearby mode: pass nearbyDrivers for a Grab-style scatter of available
  *    e-trikes around the user.
+ *  - Stops mode: pass stops (+ stopLine, fitRegion) for a loop route's
+ *    numbered stops with waiting counts (e-trike Route tab).
  *
  * Requires react-native-maps + a Google Maps API key (app.json). Works in an
  * EAS dev/prod build, not stock Expo Go.
@@ -108,6 +120,10 @@ export function RouteMap({
   style,
   interactive = true,
   onDriverPress,
+  stops,
+  stopLine,
+  fitRegion,
+  accessibilityLabel,
 }: RouteMapProps) {
   const colors = useColors();
   const mapRef = useRef<MapView | null>(null);
@@ -124,15 +140,17 @@ export function RouteMap({
       latitude: d.latitude,
       longitude: d.longitude,
     })),
+    ...(stops ?? []).map((s) => s.coordinate),
   ];
 
   const initialRegion =
     followDriver && driver
       ? streetRegion(driver)
-      : regionFor(
+      : (fitRegion ??
+        regionFor(
           pickup && dropoff ? [pickup, dropoff] : framePoints,
           userLocation ?? undefined,
-        );
+        ));
 
   useEffect(() => {
     if (!followDriver || !following || !driver || !mapRef.current || !mapReady)
@@ -145,6 +163,16 @@ export function RouteMap({
     if (!driver || !mapRef.current) return;
     setFollowing(true);
     mapRef.current.animateToRegion(streetRegion(driver), 400);
+  };
+
+  // Stops mode: the map sits in a scrolling screen, so a panned-away driver
+  // gets one tap back to the whole route.
+  const showWholeRoute = () => {
+    if (!mapRef.current) return;
+    mapRef.current.animateToRegion(
+      fitRegion ?? regionFor(framePoints, userLocation ?? undefined),
+      400,
+    );
   };
 
   const routeCoordinates =
@@ -173,7 +201,60 @@ export function RouteMap({
         showsUserLocation={!!userLocation}
         showsMyLocationButton={false}
         toolbarEnabled={false}
+        accessibilityLabel={accessibilityLabel}
       >
+        {stopLine && stopLine.length >= 2 && (
+          <Polyline
+            coordinates={stopLine}
+            strokeColor={colors.mapRoute}
+            strokeWidth={4}
+          />
+        )}
+
+        {(stops ?? []).map((stop) => (
+          <Marker
+            key={`stop-${stop.id}`}
+            coordinate={stop.coordinate}
+            title={stop.title}
+            description={stop.description}
+            accessibilityLabel={stop.accessibilityLabel}
+            anchor={{ x: 0.5, y: 0.5 }}
+          >
+            <View style={styles.stopPin}>
+              <View
+                style={[
+                  styles.stopInner,
+                  {
+                    backgroundColor: stop.isLast ? colors.accent : colors.card,
+                    borderColor: stop.isNext ? colors.accent : "#fff",
+                    borderWidth: stop.isNext ? 3 : 2,
+                  },
+                ]}
+              >
+                <Text
+                  maxFontSizeMultiplier={1.2}
+                  style={[
+                    styles.stopOrdinal,
+                    { color: stop.isLast ? colors.accentForeground : colors.foreground },
+                  ]}
+                >
+                  {stop.ordinal}
+                </Text>
+              </View>
+              {stop.waitingCount > 0 && (
+                <View style={[styles.waitBadge, { backgroundColor: colors.warning }]}>
+                  <Text
+                    maxFontSizeMultiplier={1.2}
+                    style={[styles.waitBadgeText, { color: colors.warningForeground }]}
+                  >
+                    {stop.waitingCount}
+                  </Text>
+                </View>
+              )}
+            </View>
+          </Marker>
+        ))}
+
         {pickup && dropoff && (
           <Polyline
             coordinates={routeCoordinates}
@@ -272,6 +353,21 @@ export function RouteMap({
           />
         </Pressable>
       )}
+
+      {stops && stops.length > 0 && interactive && !followDriver && (
+        <Pressable
+          onPress={showWholeRoute}
+          accessibilityRole="button"
+          accessibilityLabel="Show the whole route"
+          hitSlop={8}
+          style={[
+            styles.recenterBtn,
+            { backgroundColor: colors.card, top: recenterTop },
+          ]}
+        >
+          <Feather name="maximize" size={22} color={colors.primaryText} />
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -331,6 +427,36 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 2 },
   },
+  stopPin: { alignItems: "center", justifyContent: "center", padding: 6 },
+  stopInner: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+    ...Platform.select({
+      android: { elevation: 4 },
+      default: {
+        shadowColor: "#000",
+        shadowOpacity: 0.25,
+        shadowRadius: 3,
+        shadowOffset: { width: 0, height: 2 },
+      },
+    }),
+  },
+  stopOrdinal: { fontSize: 13, fontWeight: "700" },
+  waitBadge: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  waitBadgeText: { fontSize: 11, fontWeight: "700" },
   etrikePin: { alignItems: "center", justifyContent: "center" },
   etrikeInner: {
     width: 30,

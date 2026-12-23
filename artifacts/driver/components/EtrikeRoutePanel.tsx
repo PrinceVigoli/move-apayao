@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQueryClient } from "@tanstack/react-query";
 import { Feather } from "@expo/vector-icons";
@@ -39,6 +39,16 @@ import {
   routeFetchSignal,
   type RouteFetchSignal,
 } from "@/lib/etrike-route-view";
+import {
+  ETRIKE_MAP_VEHICLE_ICON,
+  etrikeMapHeight,
+  etrikeMapLabel,
+  etrikeMapMarkers,
+  etrikeMapRegion,
+  etrikeRouteLine,
+  showEtrikeMap,
+} from "@/lib/etrike-route-map";
+import { RouteMap } from "@/components/RouteMap";
 import { SosButton } from "./SosButton";
 
 const BRAND_NAME = APP_DISPLAY_NAME.replace(/ Driver$/, "");
@@ -46,11 +56,13 @@ const BRAND_NAME = APP_DISPLAY_NAME.replace(/ Driver$/, "");
 /**
  * The Route tab of MOVE LGU Driver for an e-trike account (spec §5.4): the
  * assigned route and its stops with waiting counts, go online / offline, the
- * Full switch and SOS. No map, ETA, ride requests, queue or earnings.
+ * Full switch, the route map (ruling C7) and SOS. No ETA, ride requests,
+ * queue or earnings.
  */
 export function EtrikeRoutePanel() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const queryClient = useQueryClient();
   const driver = useDriverStatus();
   const profile = useGetProfile();
@@ -172,6 +184,10 @@ export function EtrikeRoutePanel() {
     const { route, stops, lastStopId } = assignment;
     const lastStopName = stops.find((s) => s.id === lastStopId)?.name ?? null;
     const rows = etrikeStopRows(stops, lastStopId);
+    // The driver's own position, from the same source as the on-demand Home.
+    const myPosition = driver.location
+      ? { latitude: driver.location.lat, longitude: driver.location.lon }
+      : null;
     body = (
       <>
         <Card style={styles.cardGap}>
@@ -264,6 +280,31 @@ export function EtrikeRoutePanel() {
           )}
         </Card>
 
+        {showEtrikeMap(state) && (
+          <View
+            style={[
+              styles.map,
+              { height: etrikeMapHeight(windowHeight), borderColor: colors.border },
+            ]}
+          >
+            <RouteMap
+              stops={etrikeMapMarkers(stops, lastStopId)}
+              stopLine={etrikeRouteLine(stops)}
+              fitRegion={etrikeMapRegion(stops, myPosition)}
+              accessibilityLabel={etrikeMapLabel(stops.length)}
+              userLocation={myPosition}
+              nearbyDrivers={
+                myPosition
+                  ? [{ id: "me", ...myPosition, label: "You", icon: ETRIKE_MAP_VEHICLE_ICON }]
+                  : undefined
+              }
+              interactive
+              recenterTop={12}
+              style={StyleSheet.absoluteFill}
+            />
+          </View>
+        )}
+
         <View style={styles.stops}>
           {rows.map((row) => (
             <Card
@@ -340,6 +381,7 @@ const styles = StyleSheet.create({
   track: { width: 52, height: 30, borderRadius: 15, padding: 3, justifyContent: "center" },
   knob: { width: 24, height: 24, borderRadius: 12 },
   hint: { ...typography.caption },
+  map: { borderRadius: radius.md, borderWidth: 1, overflow: "hidden" },
   stops: { gap: space.sm },
   stopRow: { flexDirection: "row", alignItems: "center", gap: space.md },
   stopName: { ...typography.bodyStrong },
