@@ -58,15 +58,14 @@ import {
   walkUpRequestKey,
   type WalkUpRequestKey,
 } from "@/lib/trike-home";
-import { isShiftCheckRequiredError } from "@/lib/shift-check";
+import { isOlderServerCheckError } from "@/lib/older-server-check";
 import { font, minTarget, radius, space, typography } from "@/constants/theme";
 
 /**
- * A 409 that is not SHIFT_CHECK_REQUIRED (already queued, walk-up open...).
- * That one opens the pre-shift check through the app-wide handler (Part 15)
- * and is no conflict to resolve here.
+ * A 409 to resolve here (already queued, walk-up open...). An older server's
+ * SHIFT_CHECK_REQUIRED is not one: it gets a plain message (offline-errors).
  */
-const isConflict = (e: unknown) => httpStatus(e) === 409 && !isShiftCheckRequiredError(e);
+const isConflict = (e: unknown) => httpStatus(e) === 409 && !isOlderServerCheckError(e);
 
 interface PanelProps {
   /** An accepted, arrived or in-progress app trip (from the Home trips poll). */
@@ -163,7 +162,6 @@ function Panel({ hasActiveTrip, hasOffer }: PanelProps) {
           if (fresh.data?.queue) return;
         }
         terminalsQuery.refetch();
-        if (isShiftCheckRequiredError(e)) return; // the check screen opens
         Alert.alert("Could not join the queue", offlineAwareErrorMessage(e, "Please try again."));
       }
     });
@@ -227,11 +225,6 @@ function Panel({ hasActiveTrip, hasOffer }: PanelProps) {
           return;
         }
         startKey.current = walkUpKeyAfter(key, "rejected");
-        if (isShiftCheckRequiredError(e)) {
-          // The check screen opens over the picker (app-wide handler).
-          setPickerOpen(false);
-          return;
-        }
         if (isConflict(e)) {
           const fresh = await walkUpQuery.refetch();
           if (fresh.data?.walkUp) {

@@ -29,10 +29,12 @@ import {
   wellnessOffMessage,
   wellnessRefetchInterval,
   wellnessRowStatus,
+  wellnessDeleteOnly,
   wellnessScreenState,
   type MyWellnessLike,
   type WellnessSummaryLike,
 } from "./wellness-view";
+import { readFileSync } from "node:fs";
 import { setDeviceOffline } from "./offline-errors";
 
 function w(over: Partial<MyWellnessLike> & { consented?: boolean; current?: boolean } = {}): MyWellnessLike {
@@ -425,14 +427,14 @@ describe("lastSummaryAgo", () => {
   });
 });
 
-describe("Trike build: wellness data left from e-jeep driving", () => {
-  it("the Profile row shows only in the Trike build when this session's check says there is data", () => {
-    assert.equal(showTrikeWellnessRow({ appVariant: "trike", leftover: { hasData: true } }), true);
-    assert.equal(showTrikeWellnessRow({ appVariant: "trike", leftover: { hasData: false } }), false);
+describe("Delete-only path: wellness data left from e-jeep driving", () => {
+  it("the Profile row shows only on the delete-only path when this session's check says there is data", () => {
+    assert.equal(showTrikeWellnessRow({ deleteOnly: true, leftover: { hasData: true } }), true);
+    assert.equal(showTrikeWellnessRow({ deleteOnly: true, leftover: { hasData: false } }), false);
     // Not answered yet, or the check failed: hidden.
-    assert.equal(showTrikeWellnessRow({ appVariant: "trike", leftover: undefined }), false);
-    // The E-Jeep build keeps its own row.
-    assert.equal(showTrikeWellnessRow({ appVariant: "ejeep", leftover: { hasData: true } }), false);
+    assert.equal(showTrikeWellnessRow({ deleteOnly: true, leftover: undefined }), false);
+    // An e-jeep account in MOVE LGU Driver keeps its own row.
+    assert.equal(showTrikeWellnessRow({ deleteOnly: false, leftover: { hasData: true } }), false);
     assert.equal(TRIKE_WELLNESS_ROW_STATUS, "Data from e-jeep driving — tap to delete");
   });
 
@@ -450,7 +452,7 @@ describe("Trike build: wellness data left from e-jeep driving", () => {
   });
 
   it("copy: e-jeep only, deletable here, can't be undone; no data line", () => {
-    assert.match(TRIKE_WELLNESS_INTRO, /only for MOVE E-Jeep Driver/);
+    assert.match(TRIKE_WELLNESS_INTRO, /only for e-jeep drivers in MOVE LGU Driver/);
     assert.match(TRIKE_WELLNESS_INTRO, /delete/);
     assert.equal(TRIKE_WELLNESS_NO_DATA, "You have no wellness data stored.");
     assert.match(TRIKE_WELLNESS_CONFIRM.message, /This can't be undone\./);
@@ -467,5 +469,24 @@ describe("Trike build: wellness data left from e-jeep driving", () => {
     } finally {
       setDeviceOffline(false);
     }
+  });
+});
+
+describe("e-trike accounts in MOVE LGU Driver: delete-only wellness", () => {
+  it("wellnessDeleteOnly: the C-trike build, or an e-trike account in the LGU build", () => {
+    assert.equal(wellnessDeleteOnly("trike", "ctrike"), true);
+    assert.equal(wellnessDeleteOnly("trike", undefined), true);
+    assert.equal(wellnessDeleteOnly("ejeep", "etrike"), true);
+    assert.equal(wellnessDeleteOnly("ejeep", "ejeep"), false);
+    assert.equal(wellnessDeleteOnly("ejeep", null), false);
+  });
+  it("wiring: the Profile row and the screen pick the delete-only path from it", () => {
+    const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+    const row = read("../components/WellnessProfileRow.tsx");
+    assert.match(row, /if \(wellnessDeleteOnly\(APP_VARIANT, serviceClass\)\) return <TrikeRow serviceClass=\{serviceClass\} \/>;/);
+    assert.match(row, /showTrikeWellnessRow\(\{ deleteOnly: true, leftover \}\)/);
+    const screen = read("../app/wellness.tsx");
+    assert.match(screen, /const deleteOnly = wellnessDeleteOnly\(APP_VARIANT, useDriverGate\(\)\.mode\);/);
+    assert.match(screen, /\{deleteOnly \? \(\s*<TrikeWellnessBody/);
   });
 });

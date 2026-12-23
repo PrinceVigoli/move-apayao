@@ -12,15 +12,49 @@
  * Kept free of React Native imports so it can be unit tested with node:test.
  */
 
+import type { WorkVariant } from "./driver-mode";
+
 export const LOCATION_GATE_TITLE = "Turn on location";
 export const LOCATION_GATE_BODY =
   "MOVE needs your location to show you to passengers, record your trips and keep you safe. Turn on location to continue.";
+/** Gate body for the e-trike: it works a route, not trips (spec §5.4). */
+export const LOCATION_GATE_BODY_ETRIKE =
+  "MOVE needs your location to show your e-trike to passengers on your route and keep you safe. Turn on location to continue.";
+export function locationGateBody(variant: WorkVariant): string {
+  return variant === "etrike" ? LOCATION_GATE_BODY_ETRIKE : LOCATION_GATE_BODY;
+}
+
+/**
+ * The prompt shown while online with only "while using the app" (or
+ * one-time) location (review 2026-12-23, D6): what to allow, why, and an
+ * "Open settings" button. Android calls the choice "Allow all the time",
+ * iOS "Always".
+ */
+export function alwaysLocationPrompt(
+  variant: WorkVariant,
+  platform: string,
+): { title: string; body: string; action: string } {
+  const choice = platform === "ios" ? "Always" : "Allow all the time";
+  const why =
+    variant === "trike"
+      ? "Without it, ride requests stop when the app is closed or the screen is off."
+      : variant === "etrike"
+        ? "Without it, passengers on your route stop seeing you when the app is closed or the screen is off."
+        : "Without it, passengers stop seeing your e-jeep when the app is closed or the screen is off.";
+  return {
+    title: `Set location to "${choice}"`,
+    body: `${why} Tap Open settings, then Location, then "${choice}".`,
+    action: "Open settings",
+  };
+}
+
 /**
  * Deferred-gate banner while there is active work (review B2). Verbatim for
  * the Trike app; the E-Jeep app says "run", its word for the work
  * (controller ruling M8, fix round 1).
  */
-export function locationDeferredWorkCopy(variant: "trike" | "ejeep"): string {
+export function locationDeferredWorkCopy(variant: WorkVariant): string {
+  if (variant === "etrike") return LOCATION_DEFERRED_UNKNOWN;
   return `Location is off — turn it on to finish this ${variant === "ejeep" ? "run" : "trip"}`;
 }
 /** Label of the compact chip that opens the location settings (I1). */

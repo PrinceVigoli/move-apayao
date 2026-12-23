@@ -235,6 +235,12 @@ export function PassengerPickupMap({ run }: { run: FixedLoopRun }) {
         onMapReady={() => setReady(true)}
         onPanDrag={following ? () => setFollowing(false) : undefined}
         toolbarEnabled={false}
+        // L1: inside the Runs page scroll, so dragging on the map scrolls the
+        // page. The buttons below frame the passengers or recenter.
+        scrollEnabled={false}
+        zoomEnabled={false}
+        rotateEnabled={false}
+        pitchEnabled={false}
       >
         {driverPoint && (
           <Marker

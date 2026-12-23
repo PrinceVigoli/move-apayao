@@ -87,12 +87,11 @@ describe("shouldPersistQuery", () => {
     assert.equal(shouldPersistQuery(q(["/api/trips"], "pending")), false);
   });
 
-  it("never persists queue, SOS, shift-check, walk-up or offer state", () => {
+  it("never persists queue, SOS, walk-up or offer state", () => {
     for (const key of [
       ["/api/drivers/me/queue"],
       ["/api/drivers/me/sos/active"],
       ["/api/drivers/me/sos"],
-      ["/api/drivers/me/shift-check"],
       ["/api/drivers/me/walk-ups"],
       ["/api/drivers/me/walk-ups/open"],
       ["/api/drivers/me/offers"],
@@ -153,6 +152,13 @@ describe("shouldPersistQuery", () => {
     assert.equal(isDeniedPersistPath("/api/drivers/walk-up-trips"), true);
     assert.equal(isDeniedPersistPath("/api/drivers/terminals"), true);
     assert.equal(isDeniedPersistPath("/api/drivers/charging-stations"), false);
+  });
+
+  it("never persists the e-trike endpoints (live only)", () => {
+    for (const path of ["/api/drivers/me/etrike-route", "/api/drivers/me/etrike-full", "/api/etrike/routes", "/api/etrike/routes/3", "/api/etrike/waits/current"]) {
+      assert.equal(isDeniedPersistPath(path), true, path);
+      assert.equal(shouldPersistQuery(q([path])), false, path);
+    }
   });
 });
 

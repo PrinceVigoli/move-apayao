@@ -1,14 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   GO_ONLINE_LOCATION_ERROR,
   LOCATION_DEFERRED_UNKNOWN,
   LOCATION_GATE_BODY,
   LOCATION_GATE_TITLE,
   LOCATION_RECHECK_MS,
+  alwaysLocationPrompt,
   deferredBannerGate,
   goOnlineLocationError,
   locationDeferredWorkCopy,
+  locationGateBody,
   locationGateState,
   locationOffFrom,
   locationSettingsTarget,
@@ -118,4 +121,21 @@ test("location is the last gate: earlier gates win, and it clears when location 
   });
   assert.equal(back.gate, null);
   assert.equal(back.stopsBroadcasting, false);
+});
+
+test("e-trike location copy says route, never trip or ride", () => {
+  assert.equal(locationDeferredWorkCopy("etrike"), LOCATION_DEFERRED_UNKNOWN);
+  assert.equal(locationGateBody("etrike"), "MOVE needs your location to show your e-trike to passengers on your route and keep you safe. Turn on location to continue.");
+  assert.equal(locationGateBody("trike"), LOCATION_GATE_BODY);
+  assert.equal(locationGateBody("ejeep"), LOCATION_GATE_BODY);
+  // D6 (2026-12-23): the "Always" tip became a prompt with Open settings.
+  assert.doesNotMatch(alwaysLocationPrompt("etrike", "android").body, /\b(trip|ride)s?\b/i);
+  assert.match(alwaysLocationPrompt("trike", "android").body, /ride requests/);
+});
+
+test("wiring: screens pass the mode's work variant", () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  assert.match(read("../components/AlwaysLocationNotice.tsx"), /alwaysLocationPrompt\(workVariantFor\(mode, APP_VARIANT\)/);
+  assert.match(read("../components/LocationGate.tsx"), /locationGateBody\(workVariantFor\(/);
+  assert.match(read("../components/DeferredGateBanner.tsx"), /locationDeferredWorkCopy\(workVariantFor\(/);
 });

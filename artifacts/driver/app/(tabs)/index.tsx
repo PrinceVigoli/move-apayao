@@ -25,11 +25,12 @@ import {
   useGetEarnings,
   useGetProfile,
   useListTrips,
-  getListTripsQueryKey,
 } from "@workspace/api-client-react";
 import * as Haptics from "expo-haptics";
 import { getManilaDate, useListFixedLoopOperatorRuns } from "@workspace/api-client-react";
 import FixedLoopOperatorPanel from "@/components/FixedLoopOperatorPanel";
+import { EtrikeRoutePanel } from "@/components/EtrikeRoutePanel";
+import { lguHomeView } from "@/lib/driver-mode";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Notice } from "@/components/ui/Notice";
@@ -37,16 +38,17 @@ import { StateView } from "@/components/ui/StateView";
 import { StatRow, StatTile } from "@/components/ui/StatTile";
 import { minTarget, radius, space, typography, withAlpha } from "@/constants/theme";
 import { APP_DISPLAY_NAME, APP_VARIANT } from "@/lib/app-variant";
-import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
 import { OfflineMapSetupSheet, useOfflineMapPrompt } from "@/components/OfflineMapSetupSheet";
 import { TrikeTerminalPanel } from "@/components/TrikeTerminalPanel";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
-import { useShiftCheckStatus } from "@/hooks/useShiftCheckStatus";
-import { SHIFT_CHECK_DONE_LINE, showDoneLine } from "@/lib/shift-check";
+import { OFFER_TRIPS_PARAMS, offerTripsQueryKey } from "@/components/RideOfferWatcher";
+import { OFFER_POLL_MS } from "@/lib/ride-offer";
+import { driverGreeting } from "@/lib/greeting";
+import { AlwaysLocationNotice } from "@/components/AlwaysLocationNotice";
 import { offlineBlockedMessage } from "@/lib/trike-home";
 import { vehicleIconName, vehicleKindLabel } from "@/lib/vehicle-icon";
 
-/** "MOVE Trike" / "MOVE E-Jeep": the build's name without the trailing "Driver". */
+/** "MOVE C-trike" / "MOVE LGU": the build's name without the trailing "Driver". */
 const BRAND_NAME = APP_DISPLAY_NAME.replace(/ Driver$/, "");
 
 export default function DriveScreen() {
@@ -73,12 +75,80 @@ export default function DriveScreen() {
   );
 }
 
+/**
+ * One screen component per mode, so no hook ever runs conditionally: the
+ * C-trike build is always on-demand; the LGU build picks its mode from the
+ * signed-in account.
+ */
 function DriveContent() {
+  if (APP_VARIANT === "trike") return <OnDemandDriveScreen />;
+  return <LguDriveContent />;
+}
+
+/** Task 44: the SOS button stays reachable in every state (Part 17), first in each state view. */
+function AssignmentErrorView({ onRetry }: { onRetry: () => void }) {
+  return (
+    <StateView
+      fill
+      kind="error"
+      title="Couldn't load your service assignment."
+      body="Check your signal and try again."
+      leading={<SosButton style={{ alignSelf: "center" }} />}
+      action={{ title: "Try again", onPress: onRetry }}
+    />
+  );
+}
+
+/** MOVE LGU Driver: e-jeep runs or the e-trike route, from the account's service class. */
+function LguDriveContent() {
   const profile = useGetProfile();
-  const isEjeep = APP_VARIANT === "ejeep";
-  // Only the E-Jeep build ever calls the operator endpoints.
-  const assignment = useListFixedLoopOperatorRuns({ date: getManilaDate() }, { query: { queryKey: getListFixedLoopOperatorRunsQueryKey({ date: getManilaDate() }), enabled: isEjeep && profile.data?.user.role === "driver", refetchInterval: useFixedLoopPoll(15_000) } });
-  if (!isEjeep) return <OnDemandDriveScreen />;
+  const driver = useDriverStatus();
+  // Today's e-jeep run list as saved on the device, read only (never fetched
+  // here): it keeps an e-jeep driver's saved runs on an offline cold start.
+  const savedRuns = useListFixedLoopOperatorRuns({ date: getManilaDate() }, { query: { queryKey: getListFixedLoopOperatorRunsQueryKey({ date: getManilaDate() }), enabled: false } });
+  // Decided from data, not isLoading: offline, the profile query is paused
+  // (pending, neither loading nor error), and the mode must never be guessed.
+  const view = lguHomeView({
+    profileLoaded: !!profile.data,
+    serviceClass: profile.data?.driverProfile?.serviceClass,
+    profileFailed: profile.isError,
+    profilePaused: profile.fetchStatus === "paused",
+    savedEjeepService: !!savedRuns.data?.service,
+  });
+  if (view === "error")
+    return <AssignmentErrorView onRetry={() => { profile.refetch(); }} />;
+  if (view === "waiting")
+    return (
+      <StateView
+        fill
+        kind="offline"
+        title="Waiting for signal…"
+        body="Your route or runs will show once your phone is back online."
+        leading={<SosButton style={{ alignSelf: "center", marginBottom: space.md }} />}
+        secondaryAction={
+          driver.isOnline
+            ? { title: "Go offline", onPress: () => { void driver.goOffline(); }, loading: driver.toggling || driver.restoring }
+            : undefined
+        }
+      />
+    );
+  // The mode is not known yet, so this is not "Loading your runs…".
+  if (view === "loading")
+    return (
+      <StateView
+        fill
+        kind="loading"
+        title="Loading…"
+        leading={<SosButton style={{ alignSelf: "center" }} />}
+      />
+    );
+  return view === "etrike" ? <EtrikeRoutePanel /> : <EjeepRunsContent />;
+}
+
+function EjeepRunsContent() {
+  const profile = useGetProfile();
+  // Only e-jeep mode ever calls the operator endpoints.
+  const assignment = useListFixedLoopOperatorRuns({ date: getManilaDate() }, { query: { queryKey: getListFixedLoopOperatorRunsQueryKey({ date: getManilaDate() }), enabled: profile.data?.user.role === "driver", refetchInterval: useFixedLoopPoll(15_000) } });
   // Task 44: the SOS button stays reachable in every Runs state (Part 17),
   // first in each state view.
   if (profile.isLoading || assignment.isLoading)
@@ -91,16 +161,7 @@ function DriveContent() {
       />
     );
   if (profile.isError || assignment.isError)
-    return (
-      <StateView
-        fill
-        kind="error"
-        title="Couldn't load your service assignment."
-        body="Check your signal and try again."
-        leading={<SosButton style={{ alignSelf: "center" }} />}
-        action={{ title: "Try again", onPress: () => { profile.refetch(); assignment.refetch(); } }}
-      />
-    );
+    return <AssignmentErrorView onRetry={() => { profile.refetch(); assignment.refetch(); }} />;
   const service = assignment.data?.service;
   // Always the operator view; the panel needs a service, so an unassigned driver gets a notice.
   if (!service)
@@ -134,14 +195,16 @@ function OnDemandDriveScreen() {
     endDate: today,
   });
   const { data, isRefetching, refetch } = useListTrips(
-    { limit: 10 },
+    OFFER_TRIPS_PARAMS,
     {
       query: {
         // This poll is how trip offers ("matched" trips) reach the driver, so
         // it is tagged live and never saved to the device. The tag keeps the
-        // key prefix, so invalidating the trips list still reaches it.
-        queryKey: [...getListTripsQueryKey({ limit: 10 }), LIVE_QUERY_TAG],
-        refetchInterval: isOnline ? 5000 : false,
+        // key prefix, so invalidating the trips list still reaches it. The
+        // same query as the tabs layout's RideOfferWatcher (D1), which opens
+        // a new offer by itself from any tab.
+        queryKey: offerTripsQueryKey(),
+        refetchInterval: isOnline ? OFFER_POLL_MS : false,
         enabled: isOnline,
       },
     },
@@ -160,10 +223,9 @@ function OnDemandDriveScreen() {
   const offerSeconds = useOfferSecondsLeft(incoming);
   // Display only: the countdown turns amber for the last 10 seconds.
   const timerColor = offerSeconds <= 10 ? colors.warning : colors.accent;
-  const shiftCheck = useShiftCheckStatus();
-  const checkDone = showDoneLine(shiftCheck?.today, Date.now());
   const todayRow = earnings?.earnings?.[0];
-  const firstName = profile?.user?.fullName?.split(" ")[0] || "Driver";
+  // D5: a plain "Hello" until the profile has loaded, never "Hello, Driver".
+  const greeting = driverGreeting(profile?.user?.fullName);
   const myVehicle = {
     serviceClass: profile?.driverProfile?.serviceClass,
     vehicleType: profile?.driverProfile?.vehicleType,
@@ -226,13 +288,17 @@ function OnDemandDriveScreen() {
                 importantForAccessibility="no-hide-descendants"
                 style={[styles.avatar, { backgroundColor: colors.secondary }]}
               >
-                <Text style={[styles.avatarText, { color: colors.accent }]}>
-                  {firstName[0]?.toUpperCase()}
-                </Text>
+                {greeting.initial ? (
+                  <Text style={[styles.avatarText, { color: colors.accent }]}>
+                    {greeting.initial}
+                  </Text>
+                ) : (
+                  <Feather name="user" size={22} color={colors.accent} />
+                )}
               </View>
               <View style={styles.greetingText}>
                 <Text style={[styles.greeting, { color: colors.foreground }]}>
-                  Hello, {firstName}
+                  {greeting.text}
                 </Text>
 
               </View>
@@ -319,16 +385,12 @@ function OnDemandDriveScreen() {
             })}
           </Notice>
         )}
-        {checkDone && (
-          <Notice tone="success" style={styles.noticeGap}>
-            {SHIFT_CHECK_DONE_LINE}
-          </Notice>
-        )}
         {error && (
           <Notice tone="error" style={styles.noticeGap}>
             {error}
           </Notice>
         )}
+        <AlwaysLocationNotice style={styles.noticeGap} />
 
         <TrikeTerminalPanel hasActiveTrip={!!active} hasOffer={!!incoming} />
 
@@ -354,19 +416,31 @@ function OnDemandDriveScreen() {
             )}
           </View>
           <View style={styles.map}>
-            {coord ? (
+            {/* Previews inside the page scroll: dragging on them scrolls the
+                page (L1). The full-screen trip and navigation maps stay
+                interactive. */}
+            {incoming ? (
+              // D2: the offer's pickup and drop-off with their pins, the road
+              // route when the server has one, framed on the two.
               <RouteMap
-                userLocation={coord}
-                nearbyDrivers={[
-                  {
-                    id: "me",
-                    latitude: coord.latitude,
-                    longitude: coord.longitude,
-                    label: "You",
-                    icon: vehicleIcon,
-                  },
-                ]}
-                interactive
+                key={`offer-${incoming.id}`}
+                pickup={{ latitude: incoming.pickupLat, longitude: incoming.pickupLon }}
+                dropoff={{ latitude: incoming.dropoffLat, longitude: incoming.dropoffLon }}
+                routePolyline={incoming.routePolyline}
+                driver={coord}
+                driverIcon={vehicleIcon}
+                interactive={false}
+                accessibilityLabel="Map of the ride request: pickup and drop-off"
+                style={StyleSheet.absoluteFill}
+              />
+            ) : coord ? (
+              // D3: centred on the driver's current position, with their vehicle.
+              <RouteMap
+                key="me"
+                driver={coord}
+                driverIcon={vehicleIcon}
+                interactive={false}
+                accessibilityLabel="Map of your position"
                 style={StyleSheet.absoluteFill}
               />
             ) : (

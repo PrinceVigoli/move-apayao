@@ -35,7 +35,7 @@ const ALLOWED_PATHS: RegExp[] = [
 /**
  * Never persisted, even if a later allowlist entry would match (cross-cutting
  * rule 16): the driver's own profile and sub-resources, terminal queues, SOS,
- * the pre-shift check, walk-ups and trip offers. These drive actions, and a
+ * walk-ups and trip offers. These drive actions, and a
  * copy restored from disk would offer actions on state that may be gone.
  * Listed ahead of the features that add them.
  *
@@ -44,11 +44,10 @@ const ALLOWED_PATHS: RegExp[] = [
  * so exactly those two paths are left out of the /drivers/me rule.
  */
 const DENIED_PATHS: RegExp[] = [
-  // profile, queue, SOS, shift check, walk-ups, offers
+  // profile, queue, SOS, walk-ups, offers
   /^\/api\/drivers\/me(?!\/(?:earnings|work-summary)$)(\/|$)/,
   /\/queues?(\/|$)/,
   /\/sos(\/|$)/,
-  /\/shift-checks?(\/|$)/,
   /\/walk-ups?(-trips?)?(\/|$)/, // includes /api/drivers/walk-up-trips/current
   /^\/api\/drivers\/terminals$/, // its insideRadius gates Join
   /\/offers?(\/|$)/,
@@ -57,6 +56,9 @@ const DENIED_PATHS: RegExp[] = [
   // The /drivers/me rule already covers it; this keeps it out even if a
   // later carve-out or allowlist entry would match.
   /\/wellness(\/|$)/,
+  // e-trike hop-on data: live only, contract §3. The driver's own
+  // /api/drivers/me/etrike-* paths are already covered by the /drivers/me rule.
+  /^\/api\/etrike(\/|$)/,
 ];
 
 export function isDeniedPersistPath(path: string): boolean {

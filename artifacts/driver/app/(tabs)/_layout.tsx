@@ -4,9 +4,13 @@ import { useColors } from "@/hooks/useColors";
 import { Feather } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useDriverGate } from "@/contexts/DriverGateContext";
 import { APP_VARIANT } from "@/lib/app-variant";
+import { homeTabTitle } from "@/lib/driver-mode";
 import { driverTabBarHeight } from "@/lib/tab-bar";
 import { font } from "@/constants/theme";
+import { RideOfferWatcher } from "@/components/RideOfferWatcher";
+import { receivesRideOffers } from "@/lib/ride-offer";
 
 /**
  * Tab label. The bar has a fixed height (the SOS slot and the Home chip are
@@ -40,13 +44,18 @@ function TabLabel({
 export default function DriverTabLayout() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  // The build decides the tabs: E-Jeep shows Runs + Profile, Trike the on-demand set.
+  // The build decides the tabs: LGU hides Trips and Earnings, C-trike shows the on-demand set.
   const fixedLoop = APP_VARIANT === "ejeep";
+  // The account decides the home tab's title: Runs (e-jeep), Route (e-trike) or Home (C-trike).
+  const mode = useDriverGate().mode;
   const isWeb = Platform.OS === "web";
   const tabBarBottomInset = isWeb ? 0 : insets.bottom;
   const tabBarHeight = driverTabBarHeight(insets.bottom, isWeb);
 
   return (
+    <>
+    {/* C-trike only: a new ride offer opens by itself from any tab (D1). */}
+    {receivesRideOffers(APP_VARIANT) && <RideOfferWatcher />}
     <Tabs
       screenOptions={{
         tabBarActiveTintColor: colors.accent,
@@ -78,7 +87,7 @@ export default function DriverTabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: fixedLoop ? "Runs" : "Home",
+          title: homeTabTitle(mode),
           tabBarIcon: ({ color }) => (
             <Feather name="navigation" size={22} color={color} />
           ),
@@ -123,6 +132,7 @@ export default function DriverTabLayout() {
         }}
       />
     </Tabs>
+    </>
   );
 }
 

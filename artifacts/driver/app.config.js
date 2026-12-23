@@ -2,14 +2,18 @@ const base = require("./app.json").expo;
 
 const VARIANTS = {
   ejeep: {
-    name: "MOVE E-Jeep Driver",
+    name: "MOVE LGU Driver",
     scheme: "moveapayaodriver",
     id: "com.moveapayao.driver",
+    locationText:
+      "MOVE LGU Driver uses your location while you are online to show your vehicle to passengers on your route and to keep you safe.",
   },
   trike: {
-    name: "MOVE Trike Driver",
+    name: "MOVE C-trike Driver",
     scheme: "moveapayaotrike",
     id: "com.moveapayao.trike",
+    locationText:
+      "MOVE C-trike Driver uses your location to broadcast your position to nearby passengers and match you with ride requests.",
   },
 };
 
@@ -69,6 +73,18 @@ module.exports = () => {
     ...base,
     name: variant.name,
     scheme: variant.scheme,
+    plugins: base.plugins.map((plugin) =>
+      Array.isArray(plugin) && plugin[0] === "expo-location"
+        ? [
+            plugin[0],
+            {
+              ...plugin[1],
+              locationAlwaysAndWhenInUsePermission: variant.locationText,
+              locationWhenInUsePermission: variant.locationText,
+            },
+          ]
+        : plugin,
+    ),
     extra: { ...base.extra, appVariant },
     ios: {
       ...base.ios,

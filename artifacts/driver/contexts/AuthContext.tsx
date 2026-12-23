@@ -88,8 +88,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // refresh is retried when the network returns (lib/network.ts).
         await getAccessToken();
         // Final review B-I2: a restored session knows its account (id and
-        // role, from storage; no network), so navigation resume, the
-        // shift-check status and the SOS owner work after a cold start.
+        // role, from storage; no network), so navigation resume and the SOS
+        // owner work after a cold start.
         const identity = hasSession() ? await getSessionIdentity().catch(() => null) : null;
         if (cancelled) return;
         if (identity && hasSession()) setUser((cur) => cur ?? identity);

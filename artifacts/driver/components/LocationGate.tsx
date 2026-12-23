@@ -15,9 +15,12 @@ import { Button } from "@/components/ui/Button";
 import { OfflineBanner, useOfflineBannerStatus } from "@/components/OfflineBanner";
 import { useColors } from "@/hooks/useColors";
 import { space, typography } from "@/constants/theme";
+import { APP_VARIANT } from "@/lib/app-variant";
+import { useDriverGate } from "@/contexts/DriverGateContext";
+import { workVariantFor } from "@/lib/driver-mode";
 import {
-  LOCATION_GATE_BODY,
   LOCATION_GATE_TITLE,
+  locationGateBody,
   locationSettingsTarget,
   type LocationGateState,
 } from "@/lib/location-gate";
@@ -70,6 +73,7 @@ export function LocationGate({
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const body = locationGateBody(workVariantFor(useDriverGate().mode, APP_VARIANT));
   const bannerStatus = useOfflineBannerStatus();
   // Single flight (rule 7): one action at a time.
   const [busy, setBusy] = useState<"settings" | "retry" | "signout" | null>(null);
@@ -129,7 +133,7 @@ export function LocationGate({
         <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
           {LOCATION_GATE_TITLE}
         </Text>
-        <Text style={[styles.body, { color: colors.mutedForeground }]}>{LOCATION_GATE_BODY}</Text>
+        <Text style={[styles.body, { color: colors.mutedForeground }]}>{body}</Text>
         <Text accessibilityLiveRegion="polite" style={[styles.reason, { color: colors.foreground }]}>
           {LOCATION_OFF_REASON[state]}
         </Text>

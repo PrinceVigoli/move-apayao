@@ -345,7 +345,7 @@ export const TRIKE_WELLNESS_ROW_STATUS = "Data from e-jeep driving — tap to de
 
 /** The Trike screen's one line above the list of what is deleted. */
 export const TRIKE_WELLNESS_INTRO =
-  "Wellness sharing is only for MOVE E-Jeep Driver. You can delete the wellness data from your earlier e-jeep driving here.";
+  "Wellness sharing is only for e-jeep drivers in MOVE LGU Driver. You can delete the wellness data from your earlier e-jeep driving here.";
 
 export const TRIKE_WELLNESS_NO_DATA = "You have no wellness data stored.";
 
@@ -358,12 +358,23 @@ export const TRIKE_WELLNESS_CONFIRM = {
 } as const;
 
 /**
- * The Trike build's Profile row: only when this session's leftover check
- * says there is data. Hidden before it answers, when it fails and when it
- * says no. The E-Jeep build keeps its own row (showWellnessProfileRow).
+ * Ruling C5: the delete-only wellness path (row and screen) is for the
+ * C-trike build, and for an e-trike account in the LGU build (e-trike
+ * accounts used the Trike build before, and wellness sharing stays e-jeep
+ * only). An e-jeep account in the LGU build gets the sharing screen.
  */
-export function showTrikeWellnessRow(input: { appVariant: string; leftover: WellnessLeftoverLike | undefined }): boolean {
-  return input.appVariant === "trike" && input.leftover?.hasData === true;
+export function wellnessDeleteOnly(appVariant: string, serviceClass: string | null | undefined): boolean {
+  return appVariant === "trike" || serviceClass === "etrike";
+}
+
+/**
+ * The delete-only Profile row (wellnessDeleteOnly): only when this session's
+ * leftover check says there is data. Hidden before it answers, when it fails
+ * and when it says no. An e-jeep account keeps its own row
+ * (showWellnessProfileRow).
+ */
+export function showTrikeWellnessRow(input: { deleteOnly: boolean; leftover: WellnessLeftoverLike | undefined }): boolean {
+  return input.deleteOnly && input.leftover?.hasData === true;
 }
 
 export type TrikeWellnessScreenState =
