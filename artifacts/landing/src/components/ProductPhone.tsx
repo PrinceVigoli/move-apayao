@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Armchair, Check, ShieldCheck, Ticket, Users } from "lucide-react";
-import { decodeGooglePolyline, useFeaturedLoop } from "@/lib/loops";
+import { coverageLayers } from "@/lib/service-map";
+import { useServiceMap } from "@/lib/use-service-map";
 
 type GeoPoint = { lat: number; lng: number };
 type ScreenPoint = GeoPoint & { x: number; y: number };
@@ -46,21 +47,16 @@ function projectRoute(path: GeoPoint[], stops: GeoPoint[]) {
 }
 
 export function ProductPhone() {
-  const { data: loop } = useFeaturedLoop();
+  const { data } = useServiceMap();
   const route = useMemo(() => {
-    const orderedStops = loop
-      ? [...loop.stops]
-          .sort((a, b) => a.sequence - b.sequence)
-          .map((stop) => ({ lat: stop.lat, lng: stop.lon }))
-      : fallbackStops;
-    const decoded = loop?.route.routePolyline
-      ? decodeGooglePolyline(loop.route.routePolyline)
-      : orderedStops;
-    return projectRoute(
-      decoded.length >= 2 ? decoded : fallbackStops,
-      orderedStops,
-    );
-  }, [loop]);
+    const ejeep = coverageLayers(data).find((l) => l.kind === "ejeep");
+    if (!ejeep || ejeep.path.length < 2)
+      return projectRoute(fallbackStops, fallbackStops);
+    // The e-jeep's stop list has no closing duplicate, so stop 1 is appended
+    // for the `slice(0, -1)` below to drop, as it drops fallbackStops' last.
+    const stops = ejeep.stops.map((s) => s.position);
+    return projectRoute(ejeep.path, [...stops, stops[0]!]);
+  }, [data]);
   const routePath = route.points
     .map(
       (point, index) =>

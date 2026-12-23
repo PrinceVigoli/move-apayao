@@ -1,34 +1,31 @@
-import type { FeaturedLoop } from "@/lib/loops";
-
 /**
  * The page's signature element.
  *
- * A transit-map leg: the stops of the loop laid on a line, with a bead that
- * travels it the way a vehicle travels the circuit. Public transport has its
+ * A transit-map leg: the e-jeep's stops laid on a line, with a bead that
+ * travels it the way a vehicle travels the route. Public transport has its
  * own visual language — route diagrams, stop dots, monospaced route codes —
  * and this borrows it rather than inventing decoration. It also happens to be
- * the literal product: a fixed loop through named barangays.
+ * the literal product: a fixed route through named barangays.
  *
  * Horizontal on desktop, vertical on mobile, because a column of stops is how
  * a route reads on a phone-sized screen.
  */
 export function RouteStrip({
   tone = "dark",
-  loop,
+  name,
+  stops,
 }: {
   tone?: "dark" | "light";
-  loop: FeaturedLoop | null;
+  name: string | null;
+  stops: string[];
 }) {
   const lineColor = tone === "dark" ? "bg-white/15" : "bg-foreground/12";
   const stopColor = tone === "dark" ? "bg-white/35" : "bg-foreground/30";
   const labelColor =
     tone === "dark" ? "text-ink-soft" : "text-muted-foreground";
   const endLabel = tone === "dark" ? "text-white" : "text-foreground";
-  const stops = [...(loop?.stops ?? [])]
-    .sort((a, b) => a.sequence - b.sequence)
-    .map((stop) => stop.name);
-  const code = loop ? `LOOP ${String(loop.route.id).padStart(2, "0")}` : "LOOP";
-  const name = loop?.route.name ?? "Route not configured";
+  const code = "E-JEEP";
+  const label = name ?? "Route not configured";
 
   return (
     <div className="w-full">
@@ -36,7 +33,7 @@ export function RouteStrip({
         <span className="eyebrow rounded bg-primary px-2 py-1 text-primary-foreground">
           {code}
         </span>
-        <span className={`text-sm font-semibold ${endLabel}`}>{name}</span>
+        <span className={`text-sm font-semibold ${endLabel}`}>{label}</span>
         <span
           className={`eyebrow rounded-full border px-2 py-0.5 ${
             tone === "dark"
@@ -44,7 +41,7 @@ export function RouteStrip({
               : "border-accent/60 text-accent-foreground"
           }`}
         >
-          {loop ? "Active" : "Unavailable"}
+          {name !== null ? "Active" : "Unavailable"}
         </span>
       </div>
 
@@ -64,7 +61,10 @@ export function RouteStrip({
           {stops.map((stop, i) => {
             const terminus = i === 0 || i === stops.length - 1;
             return (
-              <div key={stop} className="flex flex-col items-center gap-3">
+              <div
+                key={`${i}-${stop}`}
+                className="flex flex-col items-center gap-3"
+              >
                 <span
                   className={`h-4 w-4 rounded-full border-2 ${
                     tone === "dark"
@@ -99,7 +99,10 @@ export function RouteStrip({
           {stops.map((stop, i) => {
             const terminus = i === 0 || i === stops.length - 1;
             return (
-              <li key={stop} className="relative flex items-center gap-4">
+              <li
+                key={`${i}-${stop}`}
+                className="relative flex items-center gap-4"
+              >
                 <span
                   className={`h-4 w-4 shrink-0 rounded-full border-2 ${
                     tone === "dark"
@@ -122,7 +125,7 @@ export function RouteStrip({
 
       {/* Screen-reader equivalent of the diagram above */}
       <p className="sr-only">
-        {code}, {name}: stops at {stops.join(", ")}.
+        {code}, {label}: stops at {stops.join(", ")}.
       </p>
     </div>
   );
