@@ -8376,17 +8376,24 @@ components:
           nullable: true
         rating:
           type: number
-        totalTrips:
-          type: integer
+        firstName:
+          type: string
+          nullable: true
+          description: The driver's first name (first word of the name on the account); null when none is set. Before a booking a passenger sees the first name, photo, rating and plate only.
         fullName:
           type: string
           nullable: true
+          deprecated: true
+          description: Deprecated. Carries the first name only (the same value as `firstName`), never the full name; kept for installed passenger apps that label the map pin with it.
+        isNewDriver:
+          type: boolean
+          description: True when the driver's trip count is 0. Replaces the trip count, which is not sent before a booking.
         avatarUrl:
           type: string
           nullable: true
         distanceKm:
           type: number
-      required: [userId, vehicleType, isAvailable, rating, totalTrips, distanceKm]
+      required: [userId, vehicleType, isAvailable, rating, isNewDriver, distanceKm]
 
     NearbyDriversResponse:
       type: object

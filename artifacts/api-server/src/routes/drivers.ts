@@ -79,6 +79,7 @@ import { sendPushToUser } from "../lib/push";
 import { sendDriverApplicationDecisionEmail } from "../lib/mailer";
 import { z } from "zod";
 import { readIntensiveLimiter } from "../lib/rate-limit";
+import { nearbyDriverView } from "../lib/nearby-driver";
 
 const router: IRouter = Router();
 
@@ -532,12 +533,11 @@ router.get("/drivers/nearby", requireAuth, requireRole("passenger"), readIntensi
     .where(inArray(driverProfilesTable.userId, eligibleIds));
 
   const profileMap = new Map(profiles.map((p) => [p.userId, p]));
+  // Before a booking a passenger sees the first name, photo, rating and plate
+  // only (Privacy Notice): never the full name or the trip count.
   const drivers = nearbyIds
     .filter((id) => profileMap.has(id))
-    .map((id) => ({
-      ...profileMap.get(id)!,
-      distanceKm: nearby.find((n) => n.driverId === id)?.distanceKm ?? 0,
-    }));
+    .map((id) => nearbyDriverView(profileMap.get(id)!, nearby.find((n) => n.driverId === id)?.distanceKm ?? 0));
 
   res.json({ drivers, source: "redis_geo", minimumFare });
 });

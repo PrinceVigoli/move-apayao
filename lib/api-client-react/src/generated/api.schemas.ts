@@ -1427,8 +1427,15 @@ export interface NearbyDriver {
   currentLat?: number | null;
   currentLon?: number | null;
   rating: number;
-  totalTrips: number;
+  /** The driver's first name (first word of the name on the account); null when none is set. Before a booking a passenger sees the first name, photo, rating and plate only. */
+  firstName?: string | null;
+  /**
+     * Deprecated. Carries the first name only (the same value as `firstName`), never the full name; kept for installed passenger apps that label the map pin with it.
+     * @deprecated
+     */
   fullName?: string | null;
+  /** True when the driver's trip count is 0. Replaces the trip count, which is not sent before a booking. */
+  isNewDriver: boolean;
   avatarUrl?: string | null;
   distanceKm: number;
 }

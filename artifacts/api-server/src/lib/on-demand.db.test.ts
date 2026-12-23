@@ -194,6 +194,49 @@ test("nearby: etrike is an empty list; an e-trike in the geo index is scrubbed a
   assert.ok(!(await redis.findNearestDrivers(SPOT.lat, SPOT.lon, 10, 50)).some((n) => n.driverId === e.id));
 });
 
+test("nearby: a c-trike card has the first name and a new-driver flag, never the full name or trip count", { skip: skipRedis }, async () => {
+  // Privacy Notice: before booking, a passenger sees the driver's first name,
+  // photo, rating and plate (owner decision 2026-12-23).
+  const named = async (fullName: string | null, totalTrips: number) => {
+    const d = await driver("ctrike");
+    await db.execute(sql`update users set full_name = ${fullName} where id = ${d.id}`);
+    await db.execute(sql`update driver_profiles set total_trips = ${totalTrips} where user_id = ${d.id}`);
+    await redis.updateDriverGeo(d.id, SPOT.lat, SPOT.lon);
+    geoIds.push(d.id);
+    return d;
+  };
+  const juan = await named("Juan Dela Cruz", 0);
+  const veteran = await named("Pedro Santos", 12);
+  const cher = await named("Cher", 3);
+  const blank = await named("   ", 1);
+  const unnamed = await named(null, 0);
+
+  const r = await api("GET", "/drivers/nearby?lat=18.2&lon=121.1&vehicleClass=ctrike", passenger.token);
+  assert.equal(r.status, 200);
+  const card = (id: string) => {
+    const found = r.json.drivers.find((x: any) => x.userId === id);
+    assert.ok(found, `driver ${id} is listed`);
+    return found;
+  };
+
+  assert.equal(card(juan.id).firstName, "Juan");
+  assert.equal(card(juan.id).fullName, "Juan");
+  assert.equal(card(juan.id).isNewDriver, true);
+  assert.equal(card(veteran.id).firstName, "Pedro");
+  assert.equal(card(veteran.id).isNewDriver, false);
+  assert.equal(card(cher.id).firstName, "Cher");
+  assert.equal(card(cher.id).fullName, "Cher");
+  assert.equal(card(blank.id).firstName, null);
+  assert.equal(card(blank.id).fullName, null);
+  assert.equal(card(unnamed.id).firstName, null);
+  assert.equal(card(unnamed.id).isNewDriver, true);
+  for (const x of r.json.drivers) {
+    assert.ok(!("totalTrips" in x), "no trip count before a booking");
+    assert.ok(typeof x.isNewDriver === "boolean");
+  }
+  assert.ok(!JSON.stringify(r.json).includes("Dela Cruz"), "the surname is never sent");
+});
+
 test("POST /trips etrike is 409 ETRIKE_HOP_ON and creates no trip", { skip }, async () => {
   const r = await api("POST", "/trips", passenger.token, {
     pickupLat: 18.2,

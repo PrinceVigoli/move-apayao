@@ -669,8 +669,9 @@ export const GetNearbyDriversResponse = zod.object({
   "currentLat": zod.number().nullish(),
   "currentLon": zod.number().nullish(),
   "rating": zod.number(),
-  "totalTrips": zod.number(),
-  "fullName": zod.string().nullish(),
+  "firstName": zod.string().nullish().describe('The driver\'s first name (first word of the name on the account); null when none is set. Before a booking a passenger sees the first name, photo, rating and plate only.'),
+  "fullName": zod.string().nullish().describe('Deprecated. Carries the first name only (the same value as `firstName`), never the full name; kept for installed passenger apps that label the map pin with it.'),
+  "isNewDriver": zod.boolean().describe('True when the driver\'s trip count is 0. Replaces the trip count, which is not sent before a booking.'),
   "avatarUrl": zod.string().nullish(),
   "distanceKm": zod.number()
 })),
