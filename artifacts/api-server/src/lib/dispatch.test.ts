@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   OFFER_TTL_MS,
+  REQUEST_TTL_MS,
   TERMINAL_OFFER_TTL_MS,
   nextOfferTarget,
   offerPlan,
@@ -44,6 +45,15 @@ test("OFFER_TTL_MS is defined once (A2): trips.ts and the sweeper import it", ()
     const text = readFileSync(new URL(file, import.meta.url), "utf8");
     assert.ok(!/const OFFER_TTL_MS\s*=/.test(text), `${file} still defines OFFER_TTL_MS`);
   }
+});
+
+test("the search window is 5 minutes, defined once: the sweeper imports it", () => {
+  assert.equal(REQUEST_TTL_MS, 5 * 60_000);
+  const text = readFileSync(new URL("./trip-sweeper.ts", import.meta.url), "utf8");
+  assert.ok(!/const REQUEST_TTL_MS\s*=/.test(text), "trip-sweeper.ts still defines REQUEST_TTL_MS");
+  // Worst case for the passenger: an offer made just inside the window runs
+  // its full TTL, then the next 5 s sweep releases and cancels the trip.
+  assert.ok(REQUEST_TTL_MS + OFFER_TTL_MS + 5_000 <= 6 * 60_000);
 });
 
 /* ------------------------------------------------------------------ */

@@ -163,6 +163,27 @@ const terminalTarget = (driverId: string) => ({
   serviceClass: "ctrike",
 });
 
+test("no new offer once a trip's 5-minute search window is over (the sweeper cancels it)", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver();
+    const [late, inTime] = [await t.requestedTrip(), await t.requestedTrip()];
+    await t.db.execute(t.sql`update trips set created_at = now() - interval '5 minutes 1 second' where id = ${late}`);
+    await t.db.execute(t.sql`update trips set created_at = now() - interval '4 minutes 50 seconds' where id = ${inTime}`);
+    const nearest = { ...terminalTarget(driver.id), mode: "nearest" as const, ttlMs: 45_000 };
+    assert.equal((await t.dispatch.commitOffer(late, nearest, null)).kind, "trip_changed");
+    assert.deepEqual(await t.tripRow(late), { status: "requested", driver_id: null });
+    // Just inside the window the offer still gets its full TTL.
+    const offered = await t.dispatch.commitOffer(inTime, nearest, null);
+    assert.equal(offered.kind, "matched");
+    if (offered.kind === "matched") {
+      assert.equal(offered.trip.offerExpiresAt!.getTime() - offered.trip.matchedAt!.getTime(), 45_000);
+    }
+  } finally {
+    await t.cleanup();
+  }
+});
+
 test("two concurrent matches for one driver → exactly one trip in matched, other requested (A1)", { skip }, async () => {
   const t = await setup();
   try {

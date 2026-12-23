@@ -61,6 +61,15 @@ export const OFFER_TTL_MS = 45_000;
  */
 export const TERMINAL_OFFER_TTL_MS = 30_000;
 
+/**
+ * How long a trip may search for a driver (5 minutes). No new offer starts
+ * once a trip is this old (`commitOffer`); the trip sweeper then cancels it
+ * as `system` (`no_driver_found` / `offer_timeouts_exhausted`). An offer made
+ * just before the limit still runs its full TTL, so the passenger's worst
+ * case is this + OFFER_TTL_MS + one sweep interval (about 5 min 50 s).
+ */
+export const REQUEST_TTL_MS = 5 * 60 * 1000;
+
 /** Search radius of nearest-driver matching. */
 export const MATCH_RADIUS_KM = 10;
 
@@ -223,7 +232,10 @@ async function loadQueueCandidates(
 
 export type CommitOfferResult =
   | { kind: "matched"; trip: Trip }
-  /** The trip is no longer `requested` (another offer, a cancel). Stop. */
+  /**
+   * The trip is no longer `requested` (another offer, a cancel), or its
+   * search window (REQUEST_TTL_MS) is over. Stop.
+   */
   | { kind: "trip_changed" }
   /** The driver has an active trip or an open walk-up, or was already offered. */
   | { kind: "driver_busy" };
@@ -231,7 +243,8 @@ export type CommitOfferResult =
 /**
  * The match commit (A1, A5): under the driver lock, refuses a driver with an
  * open walk-up, moves the trip `requested → matched` with a conditional
- * UPDATE, and records the offer attempt. `trips_active_driver_unique_idx`
+ * UPDATE (only inside its search window, by DB time), and records the offer
+ * attempt. `trips_active_driver_unique_idx`
  * and the attempt's unique (trip, driver) turn a lost race into a 23505,
  * which rolls the whole transaction back.
  */
@@ -270,7 +283,15 @@ export async function commitOffer(
           matchedAt: now,
           offerExpiresAt: new Date(now.getTime() + target.ttlMs),
         })
-        .where(and(eq(tripsTable.id, tripId), eq(tripsTable.status, "requested")))
+        .where(
+          and(
+            eq(tripsTable.id, tripId),
+            eq(tripsTable.status, "requested"),
+            // A released offer past the search window is not re-offered: the
+            // sweeper cancels the trip, so the passenger gets an answer.
+            sql`${tripsTable.createdAt} > now() - make_interval(secs => ${REQUEST_TTL_MS / 1000})`,
+          ),
+        )
         .returning();
       if (!trip) return { kind: "trip_changed" };
       await trx

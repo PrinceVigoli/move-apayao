@@ -3,7 +3,7 @@ import { db, tripsTable } from "@workspace/db";
 import { publishTripUpdate } from "./redis";
 import { logger } from "./logger";
 import { runExclusive } from "./sweeper-lock";
-import { OFFER_TTL_MS, dispatchTrip, rematchTrip } from "./dispatch";
+import { OFFER_TTL_MS, REQUEST_TTL_MS, dispatchTrip, rematchTrip } from "./dispatch";
 import { cancelNotice, systemCancelReason } from "./cancel-reasons";
 import { sendPushToUser } from "./push";
 import { expireEtrikeWaits } from "./etrike-waits-db";
@@ -15,7 +15,8 @@ import { expireEtrikeWaits } from "./etrike-waits-db";
  *   0. Release ride offers whose TTL ran out (30 s terminal, 45 s ordinary)
  *      through `rematchTrip`, the same path as a decline (A2): the next
  *      queued driver in terminal mode, else the nearest driver, never anyone
- *      already offered this trip (A3).
+ *      already offered this trip (A3). A trip past REQUEST_TTL_MS (5 min,
+ *      in dispatch.ts) gets no new offer; step 2 cancels it in the same pass.
  *   1. Re-attempt dispatch for every `requested` trip younger than
  *      REQUEST_TTL_MS — a driver may have come online, joined the queue,
  *      finished a ride, or moved into range since the last attempt.
@@ -35,7 +36,6 @@ import { expireEtrikeWaits } from "./etrike-waits-db";
  * sweeping instance or a racing accept can never double-assign.
  */
 const SWEEP_INTERVAL_MS = 5_000;
-const REQUEST_TTL_MS = 5 * 60 * 1000; // give up after 5 minutes of searching
 
 let timer: NodeJS.Timeout | null = null;
 let running = false;
