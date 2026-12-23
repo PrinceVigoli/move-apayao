@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { NearbyDriver } from "@workspace/api-client-react";
+import {
+  ctrikeNearbyLabel,
+  ctrikePopupView,
+  pickupEtaSeconds,
+  tripAcceptedTitle,
+  tripNoDriverTitle,
+  tripSearchingTitle,
+} from "./ctrike-view";
+
+const juan: NearbyDriver = { userId: "u1", vehicleType: "c-trike", serviceClass: "ctrike", isAvailable: true, fullName: "Juan Dela Cruz", avatarUrl: "https://x/a.jpg", rating: 4.76, totalTrips: 12, plateNumber: "ABC 123", vehicleColor: "Red", distanceKm: 0.346, currentLat: 18, currentLon: 121 };
+test("ctrikePopupView", () => assert.deepEqual(ctrikePopupView(juan, 40), {
+  firstName: "Juan", photoUrl: "https://x/a.jpg", ratingText: "4.8 ★", plateText: "ABC 123", colourText: "Red",
+  distanceText: "350 m away", fromFareText: "from ₱40.00",
+  accessibilityLabel: "Juan, rating 4.8, plate ABC 123, Red, 350 m away, from ₱40.00" }));
+test("ctrikePopupView fallbacks", () => {
+  const v = ctrikePopupView({ ...juan, fullName: "  ", avatarUrl: null, totalTrips: 0, plateNumber: null, vehicleColor: null, distanceKm: 2.345 }, undefined);
+  assert.deepEqual([v.firstName, v.photoUrl, v.ratingText, v.plateText, v.colourText, v.distanceText, v.fromFareText],
+    ["C-trike driver", null, "New driver", "Plate not set", null, "2.3 km away", null]);
+  assert.equal(v.accessibilityLabel, "C-trike driver, New driver, plate not set, 2.3 km away");
+  assert.deepEqual([0.996, 0.004].map((km) => ctrikePopupView({ ...juan, distanceKm: km }, 40).distanceText), ["1.0 km away", "10 m away"]);
+});
+test("ctrikeNearbyLabel", () => assert.deepEqual([0, 1, 3].map(ctrikeNearbyLabel), ["0 c-trikes nearby", "1 c-trike nearby", "3 c-trikes nearby"]));
+test("trip copy", () => {
+  assert.deepEqual(["ctrike", "any", "etrike", null, undefined].map(tripSearchingTitle),
+    ["Finding a c-trike…", "Finding a c-trike…", "Looking for a driver…", "Finding a c-trike…", "Finding a c-trike…"]);
+  assert.deepEqual(["ctrike", "any", "etrike", null, undefined].map(tripNoDriverTitle),
+    ["No c-trike available", "No c-trike available", "No driver available", "No c-trike available", "No c-trike available"]);
+});
+test("accepted copy", () => {
+  assert.equal(tripAcceptedTitle("Juan Dela Cruz", 170), "Juan accepted, 3 min away");
+  assert.equal(tripAcceptedTitle("Juan", 10), "Juan accepted, 1 min away");
+  assert.equal(tripAcceptedTitle("Juan", null), "Juan accepted");
+  assert.equal(tripAcceptedTitle("  ", null), "Your driver accepted");
+  assert.equal(tripAcceptedTitle(null, 300), "Your driver accepted, 5 min away");
+  // 1 000 m straight line × 1.3 at 20 km/h = 234 s
+  assert.equal(Math.round(pickupEtaSeconds({ lat: 18, lon: 121 }, { lat: 18 + 1000 / 111_195, lon: 121 })), 234);
+});

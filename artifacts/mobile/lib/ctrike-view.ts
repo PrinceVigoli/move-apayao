@@ -1,0 +1,106 @@
+/**
+ * Pure helpers for the c-trike booking screens: the driver pop-up shown when
+ * a c-trike pin is tapped, the "N c-trikes nearby" line and the trip titles
+ * (searching, no driver, accepted). Generated types are imported as types
+ * only, so it is unit tested with node:test.
+ */
+import type { NearbyDriver } from "@workspace/api-client-react";
+import { formatReceiptPeso } from "./receipt-view";
+import { distanceMeters } from "./terminal-pickup";
+
+export const CTRIKE_NEARBY_RADIUS_KM = 10;
+export const CTRIKE_POLL_MS = 10_000;
+
+/** Contract §2 leg fallback: straight-line metres × 1.3 at 20 km/h. */
+const ROAD_FACTOR = 1.3;
+const FALLBACK_SPEED_M_PER_S = 20_000 / 3600;
+
+export interface CtrikePopupView {
+  firstName: string;
+  photoUrl: string | null;
+  ratingText: string;
+  plateText: string;
+  colourText: string | null;
+  distanceText: string;
+  fromFareText: string | null;
+  accessibilityLabel: string;
+}
+
+/** First whitespace token of the trimmed name, or null when the name is blank. */
+function firstNameOf(fullName: string | null | undefined): string | null {
+  const trimmed = fullName?.trim();
+  if (!trimmed) return null;
+  return trimmed.split(/\s+/)[0];
+}
+
+/** Metres rounded to 10 (never below 10) under 1 km, else km to one decimal. */
+function distanceText(km: number): string {
+  const m = Math.max(10, Math.round(km * 100) * 10);
+  return m < 1000 ? `${m} m away` : `${km.toFixed(1)} km away`;
+}
+
+export function ctrikePopupView(
+  driver: NearbyDriver,
+  minimumFare: number | null | undefined,
+): CtrikePopupView {
+  const firstName = firstNameOf(driver.fullName) ?? "C-trike driver";
+  const isNew = driver.totalTrips === 0;
+  const rating = driver.rating.toFixed(1);
+  const plate = driver.plateNumber?.trim() || null;
+  const colourText = driver.vehicleColor?.trim() || null;
+  const distance = distanceText(driver.distanceKm);
+  const fromFareText =
+    typeof minimumFare === "number" && Number.isFinite(minimumFare)
+      ? `from ${formatReceiptPeso(minimumFare)}`
+      : null;
+  const labelParts = [
+    firstName,
+    isNew ? "New driver" : `rating ${rating}`,
+    plate ? `plate ${plate}` : "plate not set",
+    colourText,
+    distance,
+    fromFareText,
+  ];
+  return {
+    firstName,
+    photoUrl: driver.avatarUrl ?? null,
+    ratingText: isNew ? "New driver" : `${rating} ★`,
+    plateText: plate ?? "Plate not set",
+    colourText,
+    distanceText: distance,
+    fromFareText,
+    accessibilityLabel: labelParts.filter((p): p is string => p != null).join(", "),
+  };
+}
+
+export function ctrikeNearbyLabel(count: number): string {
+  return `${count} c-trike${count === 1 ? "" : "s"} nearby`;
+}
+
+/** Takes Trip.requestedClass (always set at booking), never Trip.vehicleClass (null until a driver holds the offer). */
+export function tripSearchingTitle(requestedClass: string | null | undefined): string {
+  return requestedClass === "etrike" ? "Looking for a driver…" : "Finding a c-trike…";
+}
+
+/** Takes Trip.requestedClass, as tripSearchingTitle does. */
+export function tripNoDriverTitle(requestedClass: string | null | undefined): string {
+  return requestedClass === "etrike" ? "No driver available" : "No c-trike available";
+}
+
+/** Driver-to-pickup seconds by the contract §2 leg fallback (no server ETA exists, ruling D-4). */
+export function pickupEtaSeconds(
+  driver: { lat: number; lon: number },
+  pickup: { lat: number; lon: number },
+): number {
+  return (distanceMeters(driver, pickup) * ROAD_FACTOR) / FALLBACK_SPEED_M_PER_S;
+}
+
+export function tripAcceptedTitle(
+  fullName: string | null | undefined,
+  etaSeconds: number | null,
+): string {
+  const name = firstNameOf(fullName);
+  const head = name ? `${name} accepted` : "Your driver accepted";
+  if (typeof etaSeconds !== "number" || !Number.isFinite(etaSeconds)) return head;
+  return `${head}, ${Math.max(1, Math.round(etaSeconds / 60))} min away`;
+}
