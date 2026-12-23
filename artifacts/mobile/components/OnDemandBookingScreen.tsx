@@ -35,7 +35,7 @@ import {
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, type LocationState } from "@/hooks/useLocation";
-import { useScreenVisible } from "@/hooks/useTripChat";
+import { isForegroundAppState } from "@/lib/screen-visibility";
 import { TrikeLocationGate } from "@/components/TrikeLocationGate";
 import { CtrikeDriverPopup } from "@/components/CtrikeDriverPopup";
 import {
@@ -130,7 +130,7 @@ export default function OnDemandBookingScreen() {
         if (state === "active") void recheck();
       });
       const timer = setInterval(() => {
-        if (AppState.currentState === "active") void recheck();
+        if (isForegroundAppState(AppState.currentState)) void recheck();
       }, LOCATION_RECHECK_MS);
       return () => {
         sub.remove();
@@ -361,20 +361,44 @@ function BookRideScreen({
     dropoffCoord,
   ]);
 
-  // Nearby c-trikes, refreshed only while this screen is in front.
-  const visible = useScreenVisible();
+  // Nearby c-trikes. The count refreshes every CTRIKE_POLL_MS (15 s) while
+  // this screen is focused and the app is in front, and at once on return to
+  // the screen or the app. Its own timer (as the location re-check above), so
+  // it never depends on React Query's interval or focus state, which left the
+  // count stale on a phone (2026-12-23).
   const {
     data: nearbyData,
     isLoading: nearbyLoading,
     isError: nearbyError,
+    refetch: refetchNearby,
   } = useGetNearbyDrivers(
     { lat, lon, radius: CTRIKE_NEARBY_RADIUS_KM, vehicleClass: "ctrike" },
     {
       query: {
         queryKey: ["nearby-drivers", lat, lon, "ctrike"],
-        refetchInterval: visible ? CTRIKE_POLL_MS : false,
       },
     },
+  );
+  const refetchNearbyRef = useRef(refetchNearby);
+  refetchNearbyRef.current = refetchNearby;
+  useFocusEffect(
+    useCallback(() => {
+      // Joins a fetch already running (the first mount) instead of a second.
+      const refresh = () => {
+        if (isForegroundAppState(AppState.currentState)) {
+          void refetchNearbyRef.current({ cancelRefetch: false });
+        }
+      };
+      refresh();
+      const timer = setInterval(refresh, CTRIKE_POLL_MS);
+      const sub = AppState.addEventListener("change", (state) => {
+        if (state === "active") refresh();
+      });
+      return () => {
+        clearInterval(timer);
+        sub.remove();
+      };
+    }, []),
   );
   const availableCount = nearbyData?.drivers?.length ?? 0;
   const noMatch =

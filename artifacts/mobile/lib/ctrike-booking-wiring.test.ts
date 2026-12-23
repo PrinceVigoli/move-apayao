@@ -31,3 +31,18 @@ test("P1: a failed fare preview shows why (too close, outside the area...)", () 
   assert.match(screen, /const activeTripId = activeTripIdOf\(error\)/);
   assert.doesNotMatch(screen, /error\?\.response\?\.data\?\.activeTripId/);
 });
+
+test("P3: the nearby count refreshes on a focus-scoped 15 s timer", () => {
+  const screen = booking();
+  // One focus effect owns the poll: start on focus, stop on blur.
+  const poll =
+    screen.match(/useFocusEffect\(\s*useCallback\(\(\) => \{\s*\/\/ Joins a fetch[\s\S]*?\}, \[\]\),\s*\);/)?.[0] ?? "";
+  assert.ok(poll, "the nearby poll is a focus effect");
+  assert.match(poll, /setInterval\(refresh, CTRIKE_POLL_MS\)/);
+  assert.match(poll, /clearInterval\(timer\)/);
+  assert.match(poll, /isForegroundAppState\(AppState\.currentState\)/);
+  assert.match(poll, /refetchNearbyRef\.current\(\{ cancelRefetch: false \}\)/);
+  // No second, React Query-driven poll on the same query.
+  const query = screen.match(/useGetNearbyDrivers\([\s\S]*?\n {2}\);/)?.[0] ?? "";
+  assert.doesNotMatch(query, /refetchInterval/);
+});

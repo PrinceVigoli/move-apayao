@@ -9,7 +9,8 @@ import { formatReceiptPeso } from "./receipt-view";
 import { distanceMeters } from "./terminal-pickup";
 
 export const CTRIKE_NEARBY_RADIUS_KM = 10;
-export const CTRIKE_POLL_MS = 10_000;
+/** How often the "N c-trikes nearby" count refreshes while the screen is in front. */
+export const CTRIKE_POLL_MS = 15_000;
 
 /** Contract §2 leg fallback: straight-line metres × 1.3 at 20 km/h. */
 const ROAD_FACTOR = 1.3;
