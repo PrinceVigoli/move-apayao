@@ -20,3 +20,14 @@ test("P6: the C-trike option card uses the map's c-trike icon, not a truck", () 
   assert.doesNotMatch(card, /icon="truck"/);
   assert.match(card, /<MaterialCommunityIcons\s+name=\{vehicleIconName\(\{ serviceClass: "ctrike" \}\)\}/);
 });
+
+test("P1: a failed fare preview shows why (too close, outside the area...)", () => {
+  const screen = booking();
+  assert.match(screen, /setFarePreviewError\(farePreviewErrorMessage\(error\)\)/);
+  assert.match(screen, /\{farePreviewError\}\s*<\/InlineNotice>/);
+  // Book failures use the same wording, and a 409 opens the active trip
+  // from the ApiError body (not the old `response.data`).
+  assert.match(screen, /Alert\.alert\("Booking failed", bookErrorMessage\(error\)\)/);
+  assert.match(screen, /const activeTripId = activeTripIdOf\(error\)/);
+  assert.doesNotMatch(screen, /error\?\.response\?\.data\?\.activeTripId/);
+});

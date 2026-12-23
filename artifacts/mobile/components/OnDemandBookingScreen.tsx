@@ -49,7 +49,12 @@ import {
   trikeLocationView,
   type TrikeLocationView,
 } from "@/lib/location-gate";
-import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+import {
+  ROUTE_UNAVAILABLE,
+  activeTripIdOf,
+  bookErrorMessage,
+  farePreviewErrorMessage,
+} from "@/lib/booking-errors";
 import { RouteMap, type TerminalPin } from "@/components/RouteMap";
 import { ctrikeVehiclePins } from "@/lib/map-pins";
 import { vehicleIconName } from "@/lib/vehicle-icon";
@@ -202,6 +207,9 @@ function BookRideScreen({
   const [passengerCount, setPassengerCount] = useState(1);
   const [farePreview, setFarePreview] = useState<TripFarePreviewResponse | null>(null);
   const [farePreviewing, setFarePreviewing] = useState(false);
+  // Why the last fare preview failed, in the passenger's words (too close,
+  // outside the area, pricing down, offline); null = "Route unavailable".
+  const [farePreviewError, setFarePreviewError] = useState<string | null>(null);
   // The last booking came back `requested` with no driver. Only a hint for
   // the no-match notice; it never books anything by itself.
   const [unmatched, setUnmatched] = useState(false);
@@ -605,18 +613,15 @@ function BookRideScreen({
           bookingRequestIdRef.current = null;
           router.push(`/trip/${res.trip.id}`);
         },
-        onError: (error: any) => {
-          const activeTripId = error?.response?.data?.activeTripId;
-          if (activeTripId) {
+        onError: (error: unknown) => {
+          const activeTripId = activeTripIdOf(error);
+          if (activeTripId !== null) {
             Alert.alert("Active booking", "You already have a ride in progress.", [
               { text: "Open trip", onPress: () => router.push(`/trip/${activeTripId}`) },
             ]);
             return;
           }
-          Alert.alert(
-            "Booking failed",
-            offlineAwareErrorMessage(error, "Unable to book a ride right now."),
-          );
+          Alert.alert("Booking failed", bookErrorMessage(error));
         },
       },
     );
@@ -626,6 +631,7 @@ function BookRideScreen({
   const routeKey = `${pickupCoord?.latitude ?? ""},${pickupCoord?.longitude ?? ""}|${dropoffCoord?.latitude ?? ""},${dropoffCoord?.longitude ?? ""}|${passengerCount}`;
   useEffect(() => {
     bookingRequestIdRef.current = null;
+    setFarePreviewError(null);
     if (!pickupCoord || !dropoffCoord) {
       setFarePreview(null);
       return;
@@ -646,7 +652,11 @@ function BookRideScreen({
         { signal: controller.signal },
       )
         .then(setFarePreview)
-        .catch(() => setFarePreview(null))
+        .catch((error: unknown) => {
+          if (controller.signal.aborted) return;
+          setFarePreview(null);
+          setFarePreviewError(farePreviewErrorMessage(error));
+        })
         .finally(() => setFarePreviewing(false));
     }, 400);
     return () => {
@@ -1210,9 +1220,21 @@ function BookRideScreen({
                         ? "Calculating..."
                         : estimatedFare != null
                           ? `₱${estimatedFare}`
-                          : "Route unavailable"}
+                          : farePreviewError
+                            ? "—"
+                            : ROUTE_UNAVAILABLE}
                     </AppText>
                   </View>
+                  {!farePreviewing && estimatedFare == null && farePreviewError && (
+                    <InlineNotice
+                      tone="warning"
+                      icon="alert-circle"
+                      live="polite"
+                      style={styles.fareError}
+                    >
+                      {farePreviewError}
+                    </InlineNotice>
+                  )}
                   <View
                     style={[
                       styles.safetyCard,
@@ -1372,6 +1394,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   terminalNote: { marginTop: spacing.xs },
+  fareError: { marginTop: spacing.xs },
   vehicleIconWrap: {
     width: 40,
     height: 40,
