@@ -258,9 +258,9 @@ export default function FixedLoopBookingScreen({ onBack }: { onBack: () => void 
           )
         ) : (
           <>
-            {!runId && (
-              <FixedLoopVehicleCard service={fleet.data.service} map={false} />
-            )}
+            {/* The live card keeps its map here: Home no longer shows it, and
+                this is where a passenger checks where the e-jeep is. */}
+            {!runId && <FixedLoopVehicleCard service={fleet.data.service} />}
             {!runId ? (
               <>
                 <View style={styles.step}>

@@ -404,6 +404,9 @@ function BookRideScreen({
     async (mode: SelectMode, coord: LatLng, presetLabel?: string) => {
       Haptics.selectionAsync();
       Keyboard.dismiss();
+      // Setting a point moves on from a tapped c-trike: its pop-up would
+      // otherwise stay over the sheet with a second Book button.
+      setPopupDriver(null);
       setPredictions([]);
       setSearchField(null);
       if (mode === "pickup") {
@@ -817,7 +820,8 @@ function BookRideScreen({
         style={styles.sheetWrap}
         keyboardVerticalOffset={0}
       >
-        {popupDriver && (
+        {/* Hidden once both points are set: the vehicle pins are gone then. */}
+        {popupDriver && !bothSet && (
           <View style={styles.popupWrap}>
             <CtrikeDriverPopup
               key={popupDriver.userId}

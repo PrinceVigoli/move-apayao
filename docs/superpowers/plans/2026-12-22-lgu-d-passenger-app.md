@@ -526,10 +526,13 @@
 - [ ] **Step 3: Phone checklist.** Use the Galaxy A54 with the local development passenger build. Record pass or fail for each item.
   1. First launch asks to accept the Plan B legal version once. The tab bar shows only Home, My rides and Profile. Home shows the three cards with the exact copy.
   2. **E-jeep.** The screen opens with the live card and the stop list for the chosen direction. Switching direction switches the list. Reserve and cancel a seat on a local run. Back returns Home.
+     - The live card shows its map. With the e-jeep driver online and sharing GPS, the e-jeep pin uses the jeepney glyph and the caption reads `Live E-jeep location`.
+     - On a confirmed reservation, `Track the E-jeep` opens this e-jeep screen with the live map, not Home.
   3. **E-trike list.** It shows name, `₱x.00` and the live count. With the e-trike driver offline, the route screen shows `No e-trike on this route right now`.
   4. **E-trike route screen.** The road line and stops draw, and the e-trike marker has the electric-rickshaw icon.
      - At the twin pair, `Which way are you going?` appears with both direction labels.
-     - With location denied, no stop is preselected.
+     - With location denied, no stop is preselected (when the passenger has no live wait on this route).
+     - While waiting at one stop of the twin pair, go Home and reopen the route: that stop is selected, its ETA shows, and `Which way are you going?` does not appear.
   5. **E-trike live.** With the LGU Driver build online and moving along the route (or mock locations), the marker and `Next e-trike in about N min` update within about 10 s.
      - Set **Full**: the ETA line drops that e-trike.
   6. **I'm waiting.** Tap it: the stop shows `1 waiting`, and the wait reads `Waiting at {stop} · {mm} min left`.
@@ -540,6 +543,7 @@
   7. **C-trike.** Online c-trikes up to 10 km away show with the rickshaw icon and move within about 10 s. There are no class chips.
      - Tap a marker: the pop-up shows first name, photo, rating, plate, colour, distance and `from ₱40.00` (local policy).
      - `Book` opens destination entry. The fare appears, and booking shows `Finding a c-trike…`. The driver accepts: `{first name} accepted, N min away` appears (or `{first name} accepted` until the first location arrives). With no driver online, `No c-trike available` appears after 5 minutes.
+     - With the pop-up open, tap the map to set a destination instead of `Book`: the pop-up closes, so only the sheet's `Book ride` remains.
      - At the largest system font size (Settings > Display > Font size and style, font size at maximum), the top bar still shows Back, the count pill and History on screen. The count label wraps inside the pill, and Back and History both respond to a tap.
   8. **Offline relaunch.** The e-trike screens show the error state, never stale routes or waits. The e-jeep tickets still open from cache.
 - [ ] **Step 4: Record and commit.** Append the results (date, device, build, each item's pass or fail, any defect found and fixed) to `LOCAL_VALIDATION.md`, after Plan B's `## LGU redesign: legal text deploy (release step 2)` section (already on the rebased `main`, so there is no merge conflict). Then `git add LOCAL_VALIDATION.md` and `git commit -m "docs: LGU passenger app local phone validation" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"`. Do not push, build a pilot APK or publish. Report back for owner approval.

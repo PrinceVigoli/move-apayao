@@ -94,13 +94,18 @@ export default function EtrikeRouteScreen() {
   const defaultAppliedRef = useRef(false);
   const requestRef = useRef<{ stopId: number; id: string } | null>(null);
 
+  // A live wait on this route selects its own stop, so the first
+  // current-wait result is awaited before any default is latched.
+  const waitPending = waitQuery.isPending;
   useEffect(() => {
-    if (!stops || location.loading || defaultAppliedRef.current) return;
-    const pick = pickDefaultStop(stops, {
-      lat: location.lat,
-      lon: location.lon,
-      isFallback: location.isFallback,
-    });
+    if (!stops || waitPending || defaultAppliedRef.current) return;
+    const pick = pickDefaultStop(
+      stops,
+      location.loading
+        ? null
+        : { lat: location.lat, lon: location.lon, isFallback: location.isFallback },
+      { routeId, wait },
+    );
     if (pick.kind === "stop") {
       defaultAppliedRef.current = true;
       setSelectedStopId(pick.stopId);
@@ -108,7 +113,16 @@ export default function EtrikeRouteScreen() {
       defaultAppliedRef.current = true;
       setAskStopIds(pick.stopIds);
     }
-  }, [stops, location.loading, location.isFallback, location.lat, location.lon]);
+  }, [
+    stops,
+    waitPending,
+    wait,
+    routeId,
+    location.loading,
+    location.isFallback,
+    location.lat,
+    location.lon,
+  ]);
 
   const selectStop = useCallback((stopId: number) => {
     defaultAppliedRef.current = true;

@@ -51,3 +51,15 @@ test("waitAnnouncement only on the same wait leaving waiting", () => {
   assert.equal(waitAnnouncement(null, w({})), null);
   assert.equal(waitAnnouncement(w({}), w({ id: 5, status: "served" })), null);
 });
+
+// Final review fix (Task 4 minors): a 409 ALREADY_WAITING without the wait
+// is an ordinary error, and a cancel (by the passenger or a c-trike booking)
+// is never announced as an arrival.
+test("createWaitFailure: 409 ALREADY_WAITING without a wait is an error", () => {
+  assert.equal(createWaitFailure({ status: 409, data: { code: "ALREADY_WAITING" } }).kind, "error");
+  assert.equal(createWaitFailure({ status: 409, data: { code: "ALREADY_WAITING", wait: null } }).kind, "error");
+});
+
+test("waitAnnouncement: waiting to cancelled announces nothing", () => {
+  assert.equal(waitAnnouncement(w({}), w({ status: "cancelled" })), null);
+});
