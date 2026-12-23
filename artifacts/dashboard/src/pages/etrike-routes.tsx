@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   getAdminListEtrikeRoutesQueryKey,
@@ -6,9 +6,9 @@ import {
   useAdminListEtrikeRoutes,
   type AdminListEtrikeRoutesResponse,
 } from "@workspace/api-client-react"
-import { Loader2, MapPin, PlusCircle } from "lucide-react"
+import { Info, Loader2, MapPin, PlusCircle } from "lucide-react"
 import { formatPHP } from "@/lib/utils"
-import { draftFromPicker, toStopInputs, validateEtrikeDraft } from "@/lib/etrike-stops"
+import { ETRIKE_STOPS_LEAVE_MESSAGE, draftFromPicker, toStopInputs, validateEtrikeDraft } from "@/lib/etrike-stops"
 import {
   ETRIKE_ROUTES_POLL_MS,
   createRouteBody,
@@ -39,6 +39,7 @@ import {
   EtrikeRouteFields,
   EtrikeRouteWaits,
 } from "@/components/etrike-route-panels"
+import { EtrikeStopsEditor } from "@/components/etrike-stops-editor"
 import { PageHeader } from "@/components/page-header"
 import { navIcon } from "@/components/nav-icons"
 import { EmptyState, ErrorState } from "@/components/query-state"
@@ -54,6 +55,14 @@ export default function EtrikeRoutes() {
   const [stopsError, setStopsError] = useState<string | null>(null)
   // The route whose Manage dialog is open.
   const [selectedRouteId, setSelectedRouteId] = useState<number | null>(null)
+  // A route just created: its stops still have the map picker's "Stop N" names and no ends.
+  const [createdRouteId, setCreatedRouteId] = useState<number | null>(null)
+  // The open route's stops editor has unsaved edits.
+  const [stopsDirty, setStopsDirty] = useState(false)
+  const onStopsDirtyChange = useCallback((dirty: boolean) => setStopsDirty(dirty), [])
+  // The button that opened the create dialog, and whether focus moves on to the Manage dialog.
+  const createOpener = useRef<HTMLElement | null>(null)
+  const createHandsOffFocus = useRef(false)
   const { toast } = useToast()
   const queryClient = useQueryClient()
   const createReturnFocus = useReturnFocus()
@@ -74,7 +83,14 @@ export default function EtrikeRoutes() {
 
   const openCreate = (opener: HTMLElement) => {
     createReturnFocus.remember(opener)
+    createOpener.current = opener
     setIsCreateOpen(true)
+  }
+
+  const closeManage = () => {
+    if (stopsDirty && !window.confirm(ETRIKE_STOPS_LEAVE_MESSAGE)) return
+    setSelectedRouteId(null)
+    setCreatedRouteId(null)
   }
 
   const resetForm = () => {
@@ -96,10 +112,15 @@ export default function EtrikeRoutes() {
       { data: createRouteBody(details.value, toStopInputs(draft)) },
       {
         onSuccess: (created) => {
+          // Open the new route's stops next, so the admin names them and marks the ends.
+          createHandsOffFocus.current = true
+          manageReturnFocus.remember(createOpener.current)
           setIsCreateOpen(false)
           resetForm()
           queryClient.setQueryData<AdminListEtrikeRoutesResponse>(listKey, (old) => upsertRouteInList(old, created))
           void queryClient.invalidateQueries({ queryKey: listKey })
+          setSelectedRouteId(created.id)
+          setCreatedRouteId(created.id)
           toast({ title: "Route created" })
         },
         onError: (error) => {
@@ -222,7 +243,15 @@ export default function EtrikeRoutes() {
       >
         <DialogContent
           className="max-h-[92vh] max-w-3xl overflow-y-auto"
-          onCloseAutoFocus={createReturnFocus.onCloseAutoFocus}
+          onCloseAutoFocus={(event) => {
+            if (createHandsOffFocus.current) {
+              // The Manage dialog has opened and holds focus.
+              createHandsOffFocus.current = false
+              event.preventDefault()
+              return
+            }
+            createReturnFocus.onCloseAutoFocus(event)
+          }}
         >
           <DialogHeader>
             <DialogTitle>New e-trike route</DialogTitle>
@@ -262,7 +291,7 @@ export default function EtrikeRoutes() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={selectedRoute !== null} onOpenChange={(open) => !open && setSelectedRouteId(null)}>
+      <Dialog open={selectedRoute !== null} onOpenChange={(open) => !open && closeManage()}>
         <DialogContent
           className="max-h-[92vh] max-w-5xl overflow-y-auto"
           onCloseAutoFocus={manageReturnFocus.onCloseAutoFocus}
@@ -286,16 +315,13 @@ export default function EtrikeRoutes() {
                 {/* Kept mounted while hidden, so the stops editor's unsaved draft survives a tab switch. */}
                 <TabsContent value="stops" forceMount className="space-y-4 data-[state=inactive]:hidden">
                   <RouteStopsMap stops={selectedRoute.stops} routePolyline={selectedRoute.polyline} />
-                  {/* The stops editor goes here. */}
-                  <ol className="space-y-2" aria-label="Stops in riding order">
-                    {selectedRoute.stops.map((stop) => (
-                      <li key={stop.id} className="flex items-center gap-3 rounded-lg border bg-surface-sunken p-3 text-sm">
-                        <span className="w-6 shrink-0 text-right font-semibold tabular-nums">{stop.sequence}</span>
-                        <span className="min-w-0 flex-1 truncate font-medium">{stop.name}</span>
-                        <span className="shrink-0 tabular-nums text-muted-foreground">{stop.waitingCount} waiting</span>
-                      </li>
-                    ))}
-                  </ol>
+                  {selectedRouteId === createdRouteId && (
+                    <p role="status" className="flex gap-2 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm font-medium">
+                      <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                      Name the stops and mark the route ends.
+                    </p>
+                  )}
+                  <EtrikeStopsEditor key={selectedRoute.id} route={selectedRoute} onDirtyChange={onStopsDirtyChange} />
                 </TabsContent>
                 <TabsContent value="details">
                   <EtrikeRouteDetails route={selectedRoute} />

@@ -5,15 +5,19 @@ import {
   draftFromPicker,
   draftFromRoute,
   endHint,
+  etrikeChangeLines,
   isDraftChanged,
   metresBetween,
   moveStop,
+  remoteState,
   removeStop,
   removedStops,
+  removedStopsEffect,
   renameStop,
   restoreStop,
   setStopEnd,
   setStopPin,
+  summariseEtrikeChanges,
   toReplaceBody,
   toStopInputs,
   validateEtrikeDraft,
@@ -83,4 +87,37 @@ test("ends: a hint when none is marked; removed stops can be restored with their
   const restored = restoreStop(route, without, 12)!
   assert.deepEqual([restored.position, restored.stop.stopId, restored.stop.name, restored.stop.isEnd], [1, 12, "Luna Plaza", false])
   assert.equal(restoreStop(route, d0, 12), null)
+})
+
+test("change summary: renames, pins and ends", () => {
+  let d = draftFromRoute(route)
+  d = renameStop(d, d[1]!.id, "Luna Town Plaza")
+  d = setStopPin(d, d[1]!.id, { lat: 18.321, lon: 121.36 })
+  d = setStopEnd(setStopEnd(d, d[0]!.id, true), d[2]!.id, false)
+  const sum = summariseEtrikeChanges(route, d)
+  assert.equal(sum.count, 4)
+  assert.deepEqual(etrikeChangeLines(sum), ['Renamed "Luna Plaza" to "Luna Town Plaza"', "Map pin moved: Luna Town Plaza",
+    "Marked as route end: Pudtol Market", "No longer a route end: ASC Gate"])
+})
+test("change summary: moves report the fewest stops; adds and removes", () => {
+  const d0 = draftFromRoute(route)
+  assert.deepEqual(etrikeChangeLines(summariseEtrikeChanges(route, moveStop(moveStop(d0, 2, -1), 1, -1))), ["Moved ASC Gate to stop 1"])
+  const d = addStop(removeStop(d0, 1), { name: "Tumog School", pin: { lat: 18.34, lon: 121.38 } }).draft
+  assert.deepEqual(etrikeChangeLines(summariseEtrikeChanges(route, d)), ["Added Tumog School", "Removed Luna Plaza"])
+})
+test("removing a stop tells its waiting passengers", () => {
+  const waiting = (n: number) => ({ stops: route.stops.map((x) => (x.id === 12 ? { ...x, waitingCount: n } : x)) })
+  const d = removeStop(draftFromRoute(route), 1)
+  assert.equal(removedStopsEffect(waiting(3), d), "3 passengers waiting at the removed stops are told their wait ended.")
+  assert.equal(removedStopsEffect(waiting(1), d), "1 passenger waiting at the removed stops is told their wait ended.")
+  assert.equal(removedStopsEffect(waiting(0), d), "No one is waiting at the removed stops.")
+  assert.equal(removedStopsEffect(route, draftFromRoute(route)), null)
+})
+test("a newer saved version never replaces unsaved edits", () => {
+  assert.equal(remoteState(4, 4, true), "same")
+  assert.equal(remoteState(4, 5, false), "follow")
+  assert.equal(remoteState(4, 5, true), "stale")
+  // Just after this admin's own save the polled list is one version behind the base.
+  assert.equal(remoteState(5, 4, false), "same")
+  assert.equal(remoteState(5, 4, true), "same")
 })

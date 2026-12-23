@@ -8,12 +8,22 @@
  */
 
 import type { AdminEtrikeRoute, EtrikeStop, ReplaceEtrikeStopsBody } from "@workspace/api-client-react"
-import { nameProblem, normaliseName, pinProblem, type Pin, type PinBounds, type StopLimits } from "./ejeep-stops"
+import {
+  longestIncreasing,
+  nameProblem,
+  normaliseName,
+  pinProblem,
+  type Pin,
+  type PinBounds,
+  type StopLimits,
+} from "./ejeep-stops"
 
 export const ETRIKE_STOP_LIMITS: StopLimits = { minStops: 2, maxStops: 40, maxNameLength: 120 }
 export const ETRIKE_PIN_BOUNDS: PinBounds = { minLat: 17.5, maxLat: 18.7, minLon: 120.6, maxLon: 121.8 }
 /** A trike within this distance of a stop has reached it (contract §2). */
 export const ETRIKE_STOP_RADIUS_M = 60
+/** Asked before leaving the page, or closing the route dialog, with unsaved stop edits. */
+export const ETRIKE_STOPS_LEAVE_MESSAGE = "You have unsaved changes to the e-trike stops. Leave this page and lose them?"
 
 export interface EtrikeDraftStop {
   /** Local id for React keys and focus; never sent. */
@@ -253,4 +263,103 @@ export function endHint(draft: EtrikeDraft): string | null {
   if (draft.length === 0 || draft.some((s) => s.isEnd)) return null
   const last = draft[draft.length - 1]!
   return `No stop is marked as a route end. Passengers then see every stop as "towards ${normaliseName(last.name)}".`
+}
+
+// ---------------------------------------------------------------- change summary
+
+export interface EtrikeStopsChangeSummary {
+  added: string[]
+  removed: string[]
+  /** Kept stops whose order changed (the fewest that explain it), with their new stop number. */
+  moved: Array<{ name: string; position: number }>
+  renamed: Array<{ from: string; to: string }>
+  pinsMoved: string[]
+  endsMarked: string[]
+  endsCleared: string[]
+  /** Number of individual changes listed. */
+  count: number
+}
+
+/** What saving the draft would change, for the confirmation dialog. */
+export function summariseEtrikeChanges(route: SavedStops, draft: EtrikeDraft): EtrikeStopsChangeSummary {
+  const saved = bySequence(route.stops)
+  const savedIndex = new Map(saved.map((s, i) => [s.id, i]))
+  const isKept = (stop: EtrikeDraftStop) => stop.stopId !== null && savedIndex.has(stop.stopId)
+
+  const added = draft.filter((s) => !isKept(s)).map((s) => normaliseName(s.name))
+  const removed = removedStops(route, draft).map((s) => s.name)
+  const kept = draft.filter(isKept)
+  const inPlace = longestIncreasing(kept.map((s) => savedIndex.get(s.stopId!)!))
+  const moved = kept
+    .filter((_, i) => !inPlace.has(i))
+    .map((s) => ({ name: normaliseName(s.name), position: draft.indexOf(s) + 1 }))
+
+  const renamed: EtrikeStopsChangeSummary["renamed"] = []
+  const pinsMoved: string[] = []
+  const endsMarked: string[] = []
+  const endsCleared: string[] = []
+  for (const stop of draft) {
+    const name = normaliseName(stop.name)
+    const before = isKept(stop) ? saved[savedIndex.get(stop.stopId!)!]! : null
+    if (!before) {
+      // A new stop is listed as added; marking it as an end is still worth saying.
+      if (stop.isEnd) endsMarked.push(name)
+      continue
+    }
+    if (name !== normaliseName(before.name)) renamed.push({ from: before.name, to: name })
+    if (stop.lat !== before.lat || stop.lon !== before.lon) pinsMoved.push(name)
+    if (stop.isEnd && !before.isEnd) endsMarked.push(name)
+    else if (!stop.isEnd && before.isEnd) endsCleared.push(name)
+  }
+
+  const count =
+    added.length + removed.length + moved.length + renamed.length + pinsMoved.length + endsMarked.length + endsCleared.length
+  return { added, removed, moved, renamed, pinsMoved, endsMarked, endsCleared, count }
+}
+
+const list = (names: string[]) => names.join(", ")
+
+/** The summary as short lines, e.g. "Added Tumog School". */
+export function etrikeChangeLines(summary: EtrikeStopsChangeSummary): string[] {
+  const lines: string[] = []
+  if (summary.added.length) lines.push(`Added ${list(summary.added)}`)
+  if (summary.removed.length) lines.push(`Removed ${list(summary.removed)}`)
+  for (const m of summary.moved) lines.push(`Moved ${m.name} to stop ${m.position}`)
+  for (const r of summary.renamed) lines.push(`Renamed "${r.from}" to "${r.to}"`)
+  if (summary.pinsMoved.length) lines.push(`Map pin moved: ${list(summary.pinsMoved)}`)
+  if (summary.endsMarked.length) lines.push(`Marked as route end: ${list(summary.endsMarked)}`)
+  if (summary.endsCleared.length) lines.push(`No longer a route end: ${list(summary.endsCleared)}`)
+  return lines
+}
+
+/**
+ * What removing saved stops does to the passengers waiting there (their wait
+ * ends). Null when the draft removes no saved stop. Pass the latest polled
+ * route, so the count is current.
+ */
+export function removedStopsEffect(route: SavedStops, draft: EtrikeDraft): string | null {
+  const removed = removedStops(route, draft)
+  if (removed.length === 0) return null
+  const waiting = removed.reduce((sum, s) => sum + s.waitingCount, 0)
+  if (waiting === 0) return "No one is waiting at the removed stops."
+  return waiting === 1
+    ? "1 passenger waiting at the removed stops is told their wait ended."
+    : `${waiting} passengers waiting at the removed stops are told their wait ended.`
+}
+
+// ---------------------------------------------------------------- remote changes
+
+/**
+ * How the editor treats a polled `stopsVersion`:
+ * - "same": nothing new. This includes a polled list still one version behind
+ *   just after this admin's own save.
+ * - "follow": newer, and there are no edits: show the newer stops.
+ * - "stale": newer while there are edits: keep the draft, block Save until
+ *   the admin loads the latest stops.
+ */
+export type RemoteState = "same" | "follow" | "stale"
+
+export function remoteState(baseVersion: number, latestVersion: number, dirty: boolean): RemoteState {
+  if (latestVersion <= baseVersion) return "same"
+  return dirty ? "stale" : "follow"
 }
