@@ -38,13 +38,33 @@ test("P3: the nearby count refreshes on a focus-scoped 15 s timer", () => {
   const poll =
     screen.match(/useFocusEffect\(\s*useCallback\(\(\) => \{\s*\/\/ Joins a fetch[\s\S]*?\}, \[\]\),\s*\);/)?.[0] ?? "";
   assert.ok(poll, "the nearby poll is a focus effect");
-  assert.match(poll, /setInterval\(refresh, CTRIKE_POLL_MS\)/);
+  assert.match(poll, /setInterval\(\(\) => \{\s*if \(inFront\) refresh\(\);\s*\}, CTRIKE_POLL_MS\)/);
   assert.match(poll, /clearInterval\(timer\)/);
-  assert.match(poll, /isForegroundAppState\(AppState\.currentState\)/);
+  // "In front" starts true on focus and then follows the change events only:
+  // a stale AppState.currentState (stuck at "background" on some Android
+  // starts) must not stop the poll, and the first refresh is unconditional.
+  assert.match(poll, /let inFront = true;\s*refresh\(\);/);
+  assert.match(poll, /inFront = isForegroundAppState\(state\);\s*if \(state === "active"\) refresh\(\);/);
+  assert.doesNotMatch(poll, /AppState\.currentState/);
   assert.match(poll, /refetchNearbyRef\.current\(\{ cancelRefetch: false \}\)/);
   // No second, React Query-driven poll on the same query.
   const query = screen.match(/useGetNearbyDrivers\([\s\S]*?\n {2}\);/)?.[0] ?? "";
   assert.doesNotMatch(query, /refetchInterval/);
+});
+
+test("P3: the location re-check and useScreenVisible ignore a stale AppState.currentState", () => {
+  const recheck =
+    booking().match(/useFocusEffect\(\s*useCallback\(\(\) => \{[\s\S]*?LOCATION_RECHECK_MS\);/)?.[0] ?? "";
+  assert.ok(recheck, "the location re-check is a focus effect");
+  assert.match(recheck, /let inFront = true;/);
+  assert.match(recheck, /inFront = isForegroundAppState\(state\);/);
+  assert.match(recheck, /if \(inFront\) void recheck\(\);/);
+  assert.doesNotMatch(recheck, /AppState\.currentState/);
+  const hook =
+    read("../hooks/useTripChat.ts").match(/export function useScreenVisible\(\)[\s\S]*?\n\}/)?.[0] ?? "";
+  assert.ok(hook, "useScreenVisible is found");
+  // Gaining focus marks the app as on screen; change events keep it current.
+  assert.match(hook, /setFocused\(true\);[\s\S]*?setActive\(true\);[\s\S]*?return \(\) => setFocused\(false\);/);
 });
 
 const tripScreen = () => read("../app/trip/[id].tsx");

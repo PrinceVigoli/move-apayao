@@ -97,6 +97,10 @@ export function useScreenVisible(): boolean {
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
+      // Gaining focus means the app is on screen, whatever a stale
+      // AppState.currentState said at mount (stuck at "background" on some
+      // Android starts); later change events keep `active` up to date.
+      setActive(true);
       return () => setFocused(false);
     }, []),
   );

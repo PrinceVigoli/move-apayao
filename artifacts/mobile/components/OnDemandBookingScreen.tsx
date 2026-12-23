@@ -126,12 +126,16 @@ export default function OnDemandBookingScreen() {
   // (so the gate clears without a restart) and every 30 s.
   useFocusEffect(
     useCallback(() => {
+      // In front on focus; then tracked from the change events, not from the
+      // app's current state, which can be stale (see the nearby poll below).
+      let inFront = true;
       void recheck();
       const sub = AppState.addEventListener("change", (state) => {
+        inFront = isForegroundAppState(state);
         if (state === "active") void recheck();
       });
       const timer = setInterval(() => {
-        if (isForegroundAppState(AppState.currentState)) void recheck();
+        if (inFront) void recheck();
       }, LOCATION_RECHECK_MS);
       return () => {
         sub.remove();
@@ -386,13 +390,18 @@ function BookRideScreen({
     useCallback(() => {
       // Joins a fetch already running (the first mount) instead of a second.
       const refresh = () => {
-        if (isForegroundAppState(AppState.currentState)) {
-          void refetchNearbyRef.current({ cancelRefetch: false });
-        }
+        void refetchNearbyRef.current({ cancelRefetch: false });
       };
+      // The screen just gained focus, so the app is on screen. Tracked from
+      // the change events only: the app's current state can be stale on an
+      // Android start (stuck at "background"), which would stop the poll.
+      let inFront = true;
       refresh();
-      const timer = setInterval(refresh, CTRIKE_POLL_MS);
+      const timer = setInterval(() => {
+        if (inFront) refresh();
+      }, CTRIKE_POLL_MS);
       const sub = AppState.addEventListener("change", (state) => {
+        inFront = isForegroundAppState(state);
         if (state === "active") refresh();
       });
       return () => {
