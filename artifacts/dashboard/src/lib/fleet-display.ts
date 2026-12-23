@@ -10,6 +10,8 @@
  * says "On trip").
  */
 
+import type { FleetDriver, FleetDriverStatus } from "./fleet"
+
 export interface ActiveTripLine {
   text: string
   /** Link to /trips: only for a viewer who may open it. */
@@ -30,4 +32,32 @@ export function fleetScopeLine(user: { role?: string | null; municipality?: stri
   return user.municipality
     ? `Drivers registered in ${user.municipality}`
     : "Drivers registered in your municipality"
+}
+
+export type FleetVehicleFilter = "all" | "ejeep" | "etrike" | "ctrike"
+
+type StatusFilter = "all" | FleetDriverStatus
+
+export function matchesVehicleFilter(driver: Pick<FleetDriver, "serviceClass">, filter: FleetVehicleFilter): boolean {
+  return filter === "all" || driver.serviceClass === filter
+}
+
+/** Each chip group counts the drivers that pass the other group's filter. */
+export function fleetFilterCounts(
+  drivers: ReadonlyArray<Pick<FleetDriver, "status" | "serviceClass">>,
+  filters: { status: StatusFilter; vehicle: FleetVehicleFilter },
+): { status: Record<StatusFilter, number>; vehicle: Record<FleetVehicleFilter, number> } {
+  const status: Record<StatusFilter, number> = { all: 0, available: 0, on_trip: 0, offline: 0 }
+  const vehicle: Record<FleetVehicleFilter, number> = { all: 0, ejeep: 0, etrike: 0, ctrike: 0 }
+  for (const driver of drivers) {
+    if (matchesVehicleFilter(driver, filters.vehicle)) {
+      status.all += 1
+      status[driver.status] += 1
+    }
+    if (filters.status === "all" || driver.status === filters.status) {
+      vehicle.all += 1
+      vehicle[driver.serviceClass] += 1
+    }
+  }
+  return { status, vehicle }
 }

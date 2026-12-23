@@ -78,7 +78,8 @@ test("route gating: App.tsx mounts the Fleet Map in the municipal admin's Switch
   // The fleet page reads only the scoped live feed (no trackers, loops or trips hooks).
   const page = readFileSync(new URL("../pages/fleet-map.tsx", here), "utf8")
   assert.match(page, /useLiveDrivers\(/)
-  for (const hook of [/useListTrackers/, /useListTrackerAlerts/, /useListFleetVehicles/, /useListLoops/, /useListTrips/, /\/api\/loops/, /\/api\/admin\/trackers/]) {
+  assert.match(page, /fleetFilterCounts\(/)
+  for (const hook of [/useAdmin\w*Etrike/, /\/api\/admin\/etrike/, /useListTrackers/, /useListTrackerAlerts/, /useListFleetVehicles/, /useListLoops/, /useListTrips/, /\/api\/loops/, /\/api\/admin\/trackers/]) {
     assert.doesNotMatch(page, hook)
   }
 })
