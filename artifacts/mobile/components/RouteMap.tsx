@@ -8,18 +8,13 @@ import MapView, {
   type Region,
 } from "react-native-maps";
 import { useColors } from "@/hooks/useColors";
-import { Feather } from "@expo/vector-icons";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { decodeRoutePolyline } from "@workspace/api-client-react";
 import { STREET_ZOOM_DELTA } from "@/lib/pickup-precision";
+import type { MapStopPin, MapVehiclePin } from "@/lib/map-pins";
+import { vehicleIconName, type VehicleKind } from "@/lib/vehicle-icon";
 
 type LatLng = { latitude: number; longitude: number };
-
-export type NearbyDriverPin = {
-  id: string;
-  latitude: number;
-  longitude: number;
-  label?: string;
-};
 
 export type TerminalPin = {
   id: number;
@@ -45,8 +40,16 @@ interface RouteMapProps {
   routePolyline?: string | null;
   /** Assigned driver being tracked (single moving pin). */
   driver?: LatLng | null;
-  /** Nearby-available-drivers mode: multiple pins, no route line. */
-  nearbyDrivers?: NearbyDriverPin[];
+  /** Kind of the tracked vehicle, which picks the driver pin's icon. */
+  driverKind?: VehicleKind;
+  /** Vehicle pins (nearby c-trikes, e-trikes on a route); no route line. */
+  vehicles?: MapVehiclePin[];
+  onVehiclePress?: (id: string) => void;
+  /** Route stops; when present the map frames them instead of the user. */
+  stops?: MapStopPin[];
+  onStopPress?: (id: number) => void;
+  /** Encoded path drawn under everything, whatever the mode. */
+  pathPolyline?: string | null;
   /** Open trike terminals with a "<n> trikes waiting" label (counts only). */
   terminals?: TerminalPin[];
   /** The passenger's/driver's own location (blue dot style pin). */
@@ -75,7 +78,6 @@ interface RouteMapProps {
   recenterInsetBottom?: number;
   style?: any;
   interactive?: boolean;
-  onDriverPress?: (id: string) => void;
   /**
    * Fires with the tapped coordinate when the user taps anywhere on the map.
    * Also fires for taps on labeled POIs (stores, churches, terminals — the
@@ -121,15 +123,17 @@ function userRegion(u: LatLng): Region {
 }
 
 /**
- * Interactive Google map with three modes that can combine:
+ * Interactive Google map with four modes that can combine:
  *  - Route mode: pass pickup + dropoff to draw the trip line.
  *  - Tracking mode: pass driver (+ followDriver) for a live moving pin.
- *  - Nearby mode: pass nearbyDrivers for a Grab-style scatter of available
- *    e-trikes around the user.
+ *  - Nearby mode: pass vehicles for a Grab-style scatter of available
+ *    c-trikes around the user.
+ *  - Stops mode: pass stops (+ pathPolyline, vehicles) to frame a route's
+ *    stops with its path line and the vehicles on it.
  *
  * Grab-style auto-centering: when only userLocation is provided (no
- * pickup/dropoff route to frame), the map automatically animates to a tight
- * zoom on the user's location as soon as a REAL GPS fix arrives — not the
+ * pickup/dropoff route or stops to frame), the map automatically animates to
+ * a tight zoom on the user's location as soon as a REAL GPS fix arrives — not the
  * wide fallback region used while location is still loading. This only fires
  * once per fix (so it doesn't fight the user for control while they're
  * panning); a floating recenter button lets them snap back anytime after.
@@ -142,7 +146,12 @@ export function RouteMap({
   dropoff,
   routePolyline,
   driver,
-  nearbyDrivers,
+  driverKind = "unknown",
+  vehicles,
+  onVehiclePress,
+  stops,
+  onStopPress,
+  pathPolyline,
   terminals,
   userLocation,
   userLocationIsFallback = false,
@@ -153,7 +162,6 @@ export function RouteMap({
   recenterInsetBottom = 0,
   style,
   interactive = true,
-  onDriverPress,
   onMapPress,
   onPickupDragEnd,
   onDropoffDragEnd,
@@ -174,15 +182,24 @@ export function RouteMap({
       : isRouteMode
         ? [pickup!, dropoff!]
         : [];
+  // A route's own path (e.g. an e-trike loop), drawn in any mode.
+  const pathCoordinates = pathPolyline ? decodeRoutePolyline(pathPolyline) : [];
+  // Stops to frame count like a route: the map frames them rather than
+  // auto-centring on the user.
+  const isFramedMode = isRouteMode || (stops?.length ?? 0) > 0;
 
   const framePoints: LatLng[] = [
     ...(pickup ? [pickup] : []),
     ...(dropoff ? [dropoff] : []),
     ...(driver ? [driver] : []),
     ...(userLocation ? [userLocation] : []),
-    ...(nearbyDrivers ?? []).map((d) => ({
-      latitude: d.latitude,
-      longitude: d.longitude,
+    ...(vehicles ?? []).map((v) => ({
+      latitude: v.latitude,
+      longitude: v.longitude,
+    })),
+    ...(stops ?? []).map((st) => ({
+      latitude: st.latitude,
+      longitude: st.longitude,
     })),
   ];
 
@@ -204,10 +221,10 @@ export function RouteMap({
   }, [driver?.latitude, driver?.longitude, followDriver, following, mapReady]);
 
   // Grab-style auto-center: the very first time a REAL (non-fallback) user
-  // location shows up in "my location" / "nearby drivers" mode (i.e. no
-  // pickup->dropoff route to frame instead), snap to a tight zoom on it.
+  // location shows up in "my location" / "nearby vehicles" mode (i.e. no
+  // pickup->dropoff route or stops to frame instead), snap to a tight zoom on it.
   useEffect(() => {
-    if (isRouteMode) return; // route framing takes priority over user-centering
+    if (isFramedMode) return; // route/stop framing takes priority over user-centering
     if (!userLocation || userLocationIsFallback) return;
     if (hasAutoCenteredRef.current) return;
     if (!mapRef.current || !mapReady) return;
@@ -219,7 +236,7 @@ export function RouteMap({
     userLocation?.latitude,
     userLocation?.longitude,
     userLocationIsFallback,
-    isRouteMode,
+    isFramedMode,
     mapReady,
   ]);
 
@@ -263,7 +280,7 @@ export function RouteMap({
   const shouldShowRecenter =
     showRecenterButton ??
     ((followDriver && !!driver) ||
-      (!!userLocation && !userLocationIsFallback && !isRouteMode));
+      (!!userLocation && !userLocationIsFallback && !isFramedMode));
   const showAccuracy =
     !!userLocation &&
     !userLocationIsFallback &&
@@ -302,6 +319,15 @@ export function RouteMap({
         showsMyLocationButton={false}
         toolbarEnabled={false}
       >
+        {pathCoordinates.length >= 2 && (
+          <Polyline
+            coordinates={pathCoordinates}
+            strokeColor={colors.primary}
+            strokeWidth={4}
+            zIndex={0}
+          />
+        )}
+
         {isRouteMode && (
           <Polyline
             coordinates={routeCoordinates}
@@ -381,7 +407,11 @@ export function RouteMap({
               <View
                 style={[styles.driverInner, { backgroundColor: colors.accent }]}
               >
-                <Feather name="truck" size={14} color="#fff" />
+                <MaterialCommunityIcons
+                  name={vehicleIconName({ serviceClass: driverKind })}
+                  size={16}
+                  color="#fff"
+                />
               </View>
             </View>
           </Marker>
@@ -421,14 +451,54 @@ export function RouteMap({
           </Marker>
         ))}
 
-        {(nearbyDrivers ?? []).map((d) => (
+        {(stops ?? []).map((pin) => (
           <Marker
-            key={d.id}
-            coordinate={{ latitude: d.latitude, longitude: d.longitude }}
-            title={d.label ?? "Available E-trike"}
+            key={`stop-${pin.id}`}
+            zIndex={pin.selected ? 3 : 2}
+            coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
+            title={pin.name}
+            anchor={{ x: 0.5, y: 1 }}
+            accessibilityLabel={pin.accessibilityLabel}
+            onPress={() => onStopPress?.(pin.id)}
+          >
+            <View style={styles.stopWrap}>
+              {pin.badge !== "" && (
+                <View
+                  style={[styles.terminalBadge, { backgroundColor: colors.card }]}
+                >
+                  <Text
+                    style={[styles.terminalText, { color: colors.foreground }]}
+                    numberOfLines={1}
+                  >
+                    {pin.badge}
+                  </Text>
+                </View>
+              )}
+              <View
+                style={[
+                  styles.stopDot,
+                  pin.selected
+                    ? { backgroundColor: colors.primary, borderColor: "#fff" }
+                    : {
+                        backgroundColor: colors.card,
+                        borderColor: colors.primary,
+                      },
+                ]}
+              />
+            </View>
+          </Marker>
+        ))}
+
+        {(vehicles ?? []).map((pin) => (
+          <Marker
+            key={pin.id}
+            zIndex={4}
+            coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
+            title={pin.label}
             anchor={{ x: 0.5, y: 0.5 }}
             flat
-            onPress={() => onDriverPress?.(d.id)}
+            accessibilityLabel={pin.accessibilityLabel}
+            onPress={() => onVehiclePress?.(pin.id)}
           >
             <View style={styles.etrikePin}>
               <View
@@ -437,9 +507,9 @@ export function RouteMap({
                   { backgroundColor: colors.primary },
                 ]}
               >
-                <Feather
-                  name="truck"
-                  size={13}
+                <MaterialCommunityIcons
+                  name={vehicleIconName({ serviceClass: pin.kind })}
+                  size={16}
                   color={colors.primaryForeground}
                 />
               </View>
@@ -533,6 +603,22 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderWidth: 2,
     borderColor: "#fff",
+  },
+  stopWrap: { alignItems: "center" },
+  stopDot: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 3,
+    ...Platform.select({
+      android: { elevation: 3 },
+      default: {
+        shadowColor: "#000",
+        shadowOpacity: 0.2,
+        shadowRadius: 2,
+        shadowOffset: { width: 0, height: 1 },
+      },
+    }),
   },
   etrikePin: { alignItems: "center", justifyContent: "center" },
   etrikeInner: {

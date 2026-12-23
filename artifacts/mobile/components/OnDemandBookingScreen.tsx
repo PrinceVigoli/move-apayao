@@ -43,11 +43,8 @@ import {
   type TrikeLocationView,
 } from "@/lib/location-gate";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
-import {
-  RouteMap,
-  type NearbyDriverPin,
-  type TerminalPin,
-} from "@/components/RouteMap";
+import { RouteMap, type TerminalPin } from "@/components/RouteMap";
+import { ctrikeVehiclePins } from "@/lib/map-pins";
 import {
   mayApplyTerminalDefault,
   nearestTerminalForPickup,
@@ -366,17 +363,6 @@ function BookRideScreen({
     { lat, lon, radius: 5, vehicleClass },
     { query: { queryKey: ["nearby-drivers", lat, lon, vehicleClass] } },
   );
-  const driverPins: NearbyDriverPin[] = (nearbyData?.drivers ?? [])
-    .filter((d) => d.currentLat != null && d.currentLon != null)
-    .map((d) => ({
-      id: d.userId,
-      latitude: d.currentLat as number,
-      longitude: d.currentLon as number,
-      label: d.fullName
-        ? `${d.fullName} • ${d.vehicleType}`
-        : "Available trike",
-    }));
-
   const availableCount = nearbyData?.drivers?.length ?? 0;
   const specificClass = vehicleClass !== "any";
   const noMatch =
@@ -702,7 +688,9 @@ function BookRideScreen({
         userLocationIsFallback={isFallback}
         userAccuracyM={isFallback ? null : accuracyM}
         pickupAccessibilityLabel="Pickup pin. Press and hold, then drag it to your exact pickup spot, or tap the map in pickup mode, or search for your pickup spot in the pickup field below."
-        nearbyDrivers={bothSet ? undefined : driverPins}
+        vehicles={
+          bothSet ? undefined : ctrikeVehiclePins(nearbyData?.drivers ?? [])
+        }
         terminals={terminalPins}
         onMapPress={handleMapPress}
         onPickupDragEnd={(c) => void applyPoint("pickup", c)}

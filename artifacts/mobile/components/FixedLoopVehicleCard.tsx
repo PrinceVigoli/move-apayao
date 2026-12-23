@@ -153,6 +153,7 @@ export function FixedLoopVehicleCard({
         <View style={styles.map}>
           <RouteMap
             driver={point}
+            driverKind="ejeep"
             followDriver
             interactive
             showRecenterButton={false}
