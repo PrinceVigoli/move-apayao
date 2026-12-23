@@ -6,6 +6,8 @@ import {
   createRouteBody,
   deactivateWarning,
   detailsFormFor,
+  detailsSavedBaseline,
+  discardNewRouteWarning,
   etrikeAdminErrorText,
   manilaToday,
   municipalityFormValue,
@@ -73,6 +75,29 @@ test("details form and update body: only what changed", () => {
   assert.deepEqual(updateRouteBody(r, { ...same, municipality: null }), { municipality: null })
   const described = { ...r, description: "Riverside" } as AdminEtrikeRoute
   assert.deepEqual(updateRouteBody(described, same), { description: null })
+})
+test("Details saves diff against the route as the tab opened it, so another admin's newer fare is not undone", () => {
+  // The tab opened at fare 15.5; another admin then saved fare 20 and the poll brought it in.
+  const polled = { ...r, fare: 20 } as AdminEtrikeRoute
+  // This admin edits only the name; the form still holds the fare it opened with.
+  const edited = { name: "Luna Town Loop", fare: 15.5, description: null, municipality: "Luna" as const }
+  assert.deepEqual(updateRouteBody(polled, edited), { name: "Luna Town Loop", fare: 15.5 }, "diffing the polled route sends the old fare back")
+  assert.deepEqual(updateRouteBody(r, edited), { name: "Luna Town Loop" })
+  // Once saved, the snapshot takes the sent fields: nothing is left to send and the fare stays out.
+  const saved = detailsSavedBaseline(r, { name: "Luna Town Loop" })
+  assert.equal(updateRouteBody(saved, edited), null)
+  assert.deepEqual(saved, { ...r, name: "Luna Town Loop" })
+  assert.deepEqual(detailsSavedBaseline(described(), { description: null, municipality: null }), { ...described(), description: null, municipality: null })
+  // Turning the route on or off is not a detail the form edits.
+  assert.deepEqual(detailsSavedBaseline(r, { isActive: false }), r)
+})
+function described() {
+  return { ...r, description: "Riverside" } as AdminEtrikeRoute
+}
+test("closing the new-route dialog asks first only when stops are on the map", () => {
+  assert.equal(discardNewRouteWarning(0), null)
+  assert.equal(discardNewRouteWarning(1), "Close without creating this route? The stop you placed on the map will be lost.")
+  assert.equal(discardNewRouteWarning(3), "Close without creating this route? The 3 stops you placed on the map will be lost.")
 })
 test("turning a route off says who is waiting", () => {
   assert.equal(deactivateWarning(r), "2 passengers waiting on this route are told their wait ended. The route disappears from the passenger app until you turn it back on.")

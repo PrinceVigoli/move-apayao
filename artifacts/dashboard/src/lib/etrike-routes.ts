@@ -140,6 +140,10 @@ export function detailsFormFor(route: AdminEtrikeRoute): RouteDetailsForm {
  * The update body with only the fields that changed, or null when nothing
  * did. An empty and a missing description are the same; a cleared
  * description or municipality is sent as `null`, which clears it.
+ *
+ * Pass the route as the Details form was filled from it, not the latest
+ * polled route: a field another admin changed since then would otherwise
+ * be sent back with this form's older value.
  */
 export function updateRouteBody(route: AdminEtrikeRoute, details: RouteDetails): AdminUpdateEtrikeRouteBody | null {
   const body: AdminUpdateEtrikeRouteBody = {}
@@ -148,6 +152,30 @@ export function updateRouteBody(route: AdminEtrikeRoute, details: RouteDetails):
   if (details.description !== (route.description || null)) body.description = details.description
   if (details.municipality !== (route.municipality ?? null)) body.municipality = details.municipality
   return Object.keys(body).length > 0 ? body : null
+}
+
+/**
+ * The Details form's snapshot after a save: the detail fields just sent
+ * replace the snapshot's, so nothing is left to send. Other fields (such as
+ * `isActive`) are not details and are left alone.
+ */
+export function detailsSavedBaseline(baseline: AdminEtrikeRoute, sent: AdminUpdateEtrikeRouteBody): AdminEtrikeRoute {
+  const next = { ...baseline }
+  if (sent.name !== undefined) next.name = sent.name
+  if (sent.fare !== undefined) next.fare = sent.fare
+  if (sent.description !== undefined) next.description = sent.description
+  if (sent.municipality !== undefined) next.municipality = sent.municipality
+  return next
+}
+
+/**
+ * Asked before the new-route dialog closes with stops already placed on the
+ * map, or null when there is nothing to lose.
+ */
+export function discardNewRouteWarning(stopCount: number): string | null {
+  if (stopCount === 0) return null
+  const what = stopCount === 1 ? "The stop you placed" : `The ${stopCount} stops you placed`
+  return `Close without creating this route? ${what} on the map will be lost.`
 }
 
 /** What turning the route off does, shown before the admin confirms. */

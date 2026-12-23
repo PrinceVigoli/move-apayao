@@ -12,6 +12,7 @@ import { ETRIKE_STOPS_LEAVE_MESSAGE, draftFromPicker, toStopInputs, validateEtri
 import {
   ETRIKE_ROUTES_POLL_MS,
   createRouteBody,
+  discardNewRouteWarning,
   etrikeAdminErrorText,
   routeWaitingNow,
   upsertRouteInList,
@@ -98,6 +99,15 @@ export default function EtrikeRoutes() {
     setStops([])
     setErrors({})
     setStopsError(null)
+  }
+
+  // Every way out of the create dialog (Cancel, Escape, X, overlay) clears the
+  // draft, after asking first when stops are already placed on the map.
+  const closeCreate = () => {
+    const warning = discardNewRouteWarning(stops.length)
+    if (warning && !window.confirm(warning)) return
+    setIsCreateOpen(false)
+    resetForm()
   }
 
   const handleCreate = () => {
@@ -236,10 +246,7 @@ export default function EtrikeRoutes() {
 
       <Dialog
         open={isCreateOpen}
-        onOpenChange={(open) => {
-          setIsCreateOpen(open)
-          if (!open) resetForm()
-        }}
+        onOpenChange={(open) => (open ? setIsCreateOpen(true) : closeCreate())}
       >
         <DialogContent
           className="max-h-[92vh] max-w-3xl overflow-y-auto"
@@ -280,7 +287,7 @@ export default function EtrikeRoutes() {
             </div>
           </form>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
+            <Button type="button" variant="outline" onClick={closeCreate}>
               Cancel
             </Button>
             <Button type="submit" form="create-etrike-route" disabled={createMutation.isPending}>

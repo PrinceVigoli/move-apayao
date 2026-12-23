@@ -19,6 +19,7 @@ import {
   assignableEtrikeDrivers,
   deactivateWarning,
   detailsFormFor,
+  detailsSavedBaseline,
   etrikeAdminErrorText,
   manilaToday,
   municipalityFormValue,
@@ -159,6 +160,9 @@ function useRefreshRoutes() {
 /** The Details tab: name, fare, municipality, description and the Active switch. */
 export function EtrikeRouteDetails({ route }: { route: AdminEtrikeRoute }) {
   const [form, setForm] = useState<RouteDetailsForm>(() => detailsFormFor(route))
+  // The route as the form was filled from it. Saves diff against this, not the
+  // polled `route`, so a field another admin changed meanwhile is not sent back.
+  const [baseline, setBaseline] = useState<AdminEtrikeRoute>(() => route)
   const [errors, setErrors] = useState<RouteDetailsErrors>({})
   const [confirmOff, setConfirmOff] = useState(false)
   const { toast } = useToast()
@@ -166,13 +170,20 @@ export function EtrikeRouteDetails({ route }: { route: AdminEtrikeRoute }) {
   const update = useAdminUpdateEtrikeRoute()
 
   const parsed = validateRouteDetails(form)
-  const body = parsed.ok ? updateRouteBody(route, parsed.value) : undefined
+  const body = parsed.ok ? updateRouteBody(baseline, parsed.value) : undefined
 
-  const send = (data: AdminUpdateEtrikeRouteBody, success: string, fallback: string, onDone?: () => void) => {
+  const send = (
+    data: AdminUpdateEtrikeRouteBody,
+    success: string,
+    fallback: string,
+    onDone?: () => void,
+    onSaved?: () => void,
+  ) => {
     update.mutate(
       { id: route.id, data },
       {
         onSuccess: () => {
+          onSaved?.()
           void refreshRoutes()
           toast({ title: success })
         },
@@ -185,7 +196,9 @@ export function EtrikeRouteDetails({ route }: { route: AdminEtrikeRoute }) {
   const save = () => {
     setErrors(parsed.ok ? {} : parsed.errors)
     if (!body) return
-    send(body, "Route details saved", "Could not save the route details.")
+    send(body, "Route details saved", "Could not save the route details.", undefined, () =>
+      setBaseline((prev) => detailsSavedBaseline(prev, body)),
+    )
   }
 
   const setActive = (isActive: boolean) =>
