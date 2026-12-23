@@ -1,11 +1,12 @@
 import { Router, type IRouter } from "express";
 import { sql, eq, and, gte, lt, desc, inArray } from "drizzle-orm";
 import { db } from "@workspace/db";
-import { tripsTable, fareTransactionsTable, incidentReportsTable, usersTable, fixedLoopRunsTable } from "@workspace/db";
+import { etrikeDutySessionsTable, tripsTable, fareTransactionsTable, incidentReportsTable, usersTable, fixedLoopRunsTable } from "@workspace/db";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import { parsePagination, parseDateRange } from "../lib/http";
 import { hasProvincialAdminAccess, type AuthenticatedRequest } from "../middlewares/auth";
 import { z } from "zod";
+import { loadEtrikeGpsKmFrom } from "../lib/environment-db";
 import { MANILA_TIME_ZONE, manilaDateRange, manilaDaySql } from "../lib/manila-time";
 import { walkUpTripsTable } from "@workspace/db";
 import { mergeEarningDays } from "../lib/earnings";
@@ -64,8 +65,9 @@ router.get(
       .orderBy(reportingDay);
 
     const dailyDistance = await loadDailyDistance(range);
+    const etrikeGpsKmFrom = await loadEtrikeGpsKmFrom(db);
 
-    res.json({ dailyTrips, dailyDistance, startDate, endDate, reportingTimeZone: REPORTING_TIME_ZONE });
+    res.json({ dailyTrips, dailyDistance, etrikeGpsKmFrom, startDate, endDate, reportingTimeZone: REPORTING_TIME_ZONE });
   },
 );
 
@@ -74,6 +76,7 @@ router.get(
  * Trikes: completed trips by the day they completed, using the GPS-measured
  * distance when there is one and the booked estimate otherwise. Runs whose
  * distance is not recorded yet add to the run count and to ejeepUnmeasuredRuns.
+ * E-trike km also include closed LGU duty sessions (GPS km while on duty), by the day they ended.
  */
 async function loadDailyDistance(range: { start: Date; endExclusive: Date }) {
   const runDay = manilaDaySql(fixedLoopRunsTable.endedAt);
@@ -118,6 +121,16 @@ async function loadDailyDistance(range: { start: Date; endExclusive: Date }) {
     )
     .groupBy(tripDay);
 
+  const dutyDay = manilaDaySql(etrikeDutySessionsTable.endedAt);
+  const dutyRows = await db
+    .select({
+      date: dutyDay,
+      km: sql<number>`coalesce(sum(${etrikeDutySessionsTable.distanceKm}), 0)::float8`,
+    })
+    .from(etrikeDutySessionsTable)
+    .where(and(gte(etrikeDutySessionsTable.endedAt, range.start), lt(etrikeDutySessionsTable.endedAt, range.endExclusive)))
+    .groupBy(dutyDay);
+
   const blank = (date: string) => ({
     date, ejeepKm: 0, ejeepRuns: 0, ejeepPartialRuns: 0, ejeepNoGpsRuns: 0,
     ejeepUnmeasuredRuns: 0, etrikeKm: 0, ctrikeKm: 0, trikeKmEstimatedTrips: 0, trikeKmPartialTrips: 0,
@@ -137,6 +150,7 @@ async function loadDailyDistance(range: { start: Date; endExclusive: Date }) {
   for (const t of tripRows) {
     Object.assign(row(t.date), { etrikeKm: t.etrikeKm, ctrikeKm: t.ctrikeKm, trikeKmEstimatedTrips: t.estimatedTrips, trikeKmPartialTrips: t.partialTrips });
   }
+  for (const d of dutyRows) row(d.date).etrikeKm += d.km;
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 

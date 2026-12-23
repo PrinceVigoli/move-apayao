@@ -7,6 +7,7 @@ import {
   tripsTable,
 } from "@workspace/db";
 import type { TrailPoint } from "./trail-distance";
+import type { Transaction } from "./driver-lock";
 import { matchTrail, type MatchOptions, type RoadMatch, type TravelledSource } from "./road-match";
 import { logger } from "./logger";
 
@@ -27,9 +28,11 @@ export async function loadDriverTrail(
   from: Date,
   to: Date,
   tripId?: number,
-  options: { excludeTripPoints?: boolean } = {},
+  options: { excludeTripPoints?: boolean; reader?: typeof db | Transaction } = {},
 ): Promise<TrailPoint[]> {
-  const rows = await db
+  // A transaction passed as `reader` reads the trail inside it (an e-trike duty session closes and measures in one).
+  const reader = options.reader ?? db;
+  const rows = await reader
     .select({
       lat: sql<number>`ST_Y(${points.position})`,
       lon: sql<number>`ST_X(${points.position})`,

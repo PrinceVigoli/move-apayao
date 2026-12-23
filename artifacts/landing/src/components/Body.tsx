@@ -24,7 +24,7 @@ import {
   Phone,
   type LucideIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   apps,
   coverage,
@@ -45,10 +45,11 @@ import {
 } from "@/content/site";
 import type { AppLink } from "@/lib/app-links";
 import { BrandLockup } from "@/components/Brand";
-import { CoverageMap } from "@/components/CoverageMap";
+import { COVERAGE_LINE_STYLE, CoverageMap } from "@/components/CoverageMap";
 import { Reveal } from "@/components/Motion";
 import { RouteStrip } from "@/components/RouteStrip";
-import { useFeaturedLoop } from "@/lib/loops";
+import { coverageLayers } from "@/lib/service-map";
+import { useServiceMap } from "@/lib/use-service-map";
 
 const ICONS: Record<string, LucideIcon> = {
   Layers,
@@ -60,9 +61,10 @@ const ICONS: Record<string, LucideIcon> = {
 };
 
 const TAG_CLASS: Record<FeatureTag, string> = {
-  Both: "chip",
+  All: "chip",
   "E-jeep": "chip chip-ejeep",
-  Trike: "chip chip-trike",
+  "E-trike": "chip chip-trike",
+  "C-trike": "chip chip-trike",
 };
 
 
@@ -83,7 +85,9 @@ function appCtaLabel(link: AppLink): string {
 }
 
 export function Coverage() {
-  const { data: featuredLoop, isLoading, error } = useFeaturedLoop();
+  const { data, error } = useServiceMap();
+  const layers = useMemo(() => coverageLayers(data), [data]);
+  const etrikeCount = layers.filter((layer) => layer.kind === "etrike").length;
 
   return (
     <section id="coverage" className="section-space overflow-hidden bg-background">
@@ -114,7 +118,7 @@ export function Coverage() {
             </p>
             <p className="callout callout-trike mt-3">
               <Navigation size={19} aria-hidden="true" />
-              {coverage.trikeNote}
+              {coverage.ctrikeNote}
             </p>
           </Reveal>
 
@@ -123,25 +127,54 @@ export function Coverage() {
             <div className="coverage-shell">
               <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border px-5 py-4 sm:px-6">
                 <div>
-                  <p className="eyebrow text-primary">E-jeep route</p>
+                  <p className="eyebrow text-primary">
+                    E-jeep and e-trike routes
+                  </p>
                   <h3 className="mt-1 text-xl font-bold">
-                    {isLoading
-                      ? "Loading active loop..."
-                      : (featuredLoop?.route.name ?? "No active loop")}
+                    {data?.ejeep?.name ?? "E-jeep route"}
+                    {etrikeCount > 0 &&
+                      ` · ${etrikeCount} e-trike route${etrikeCount === 1 ? "" : "s"}`}
                   </h3>
                 </div>
                 <span className="live-badge">
                   <span aria-hidden="true" />{" "}
                   {error
-                    ? "Route unavailable"
-                    : featuredLoop
-                      ? "Published route"
+                    ? "Map unavailable"
+                    : layers.length
+                      ? "Published routes"
                       : "Not configured"}
                 </span>
               </div>
-              <CoverageMap loop={featuredLoop} />
+              <CoverageMap layers={layers} />
+              <ul
+                className="flex flex-wrap gap-x-6 gap-y-2 border-b border-border bg-background px-5 py-3 text-xs font-semibold text-muted-foreground sm:px-6"
+                aria-label="Map legend"
+              >
+                <li className="flex items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-6 rounded-full"
+                    style={{ backgroundColor: COVERAGE_LINE_STYLE.ejeep.color }}
+                  />
+                  E-jeep
+                </li>
+                <li className="flex items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-6 rounded-full"
+                    style={{
+                      backgroundColor: COVERAGE_LINE_STYLE.etrike.color,
+                    }}
+                  />
+                  E-trike
+                </li>
+              </ul>
               <div className="bg-background px-5 py-5 sm:px-6">
-                <RouteStrip tone="light" loop={featuredLoop} />
+                <RouteStrip
+                  tone="light"
+                  name={data?.ejeep?.name ?? null}
+                  stops={data?.ejeep?.stops.map((s) => s.name) ?? []}
+                />
               </div>
             </div>
           </Reveal>
@@ -159,7 +192,7 @@ export function Features() {
           <p className="eyebrow text-primary">What the app does</p>
           <h2 className="display section-title">
             The passenger app,{" "}
-            <span className="text-primary">for both services.</span>
+            <span className="text-primary">for all three services.</span>
           </h2>
         </Reveal>
 
@@ -174,7 +207,7 @@ export function Features() {
                       <Icon size={21} />
                     </span>
                     <span className={TAG_CLASS[feature.tag]}>
-                      {feature.tag === "Both" ? "E-jeep + trike" : feature.tag}
+                      {feature.tag === "All" ? "All services" : feature.tag}
                     </span>
                   </div>
                   <h3 className="mt-8 text-lg font-bold">{feature.title}</h3>
@@ -194,8 +227,8 @@ export function Features() {
 
 export function Drivers() {
   const driverLinks: Record<string, AppLink> = {
-    ejeep: appLinks.driverAndroid,
-    trike: appLinks.trikeDriverAndroid,
+    lgu: appLinks.driverAndroid,
+    ctrike: appLinks.trikeDriverAndroid,
   };
 
   return (
@@ -606,7 +639,7 @@ export function Footer() {
               <p className="eyebrow text-accent">Ready when you are</p>
               <h2 className="display mt-3 text-3xl text-white sm:text-4xl">
                 {passengerAppPublic
-                  ? "One app for the e-jeep and trikes."
+                  ? "One app for the e-jeep, e-trikes and c-trikes."
                   : "Driver apps are ready. The passenger app is coming soon."}
               </h2>
             </div>

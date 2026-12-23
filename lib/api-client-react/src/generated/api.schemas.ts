@@ -410,7 +410,10 @@ export interface DriverProfile {
   reviewedAt?: string | null;
   isAvailable: boolean;
   isOnShift: boolean;
-  /** Manila date of the pre-shift check the current shift went online with (new apps only; null for an old build). Dispatch stops offering work once it is no longer today (C2). */
+  /**
+     * Deprecated: no longer recorded or read (no pre-shift check since 2026-12-23). Going online clears it, so it is null for every new shift; a date stamped by an older server means nothing.
+     * @deprecated
+     */
   shiftCheckDate?: string | null;
   /** Part 13: when the current shift started (the driver went online). Kept when the driver goes online again during the shift; null while offline. */
   shiftStartedAt?: string | null;
@@ -550,6 +553,10 @@ export const ShiftCheckRequiredResponseCode = {
   SHIFT_CHECK_REQUIRED: 'SHIFT_CHECK_REQUIRED',
 } as const;
 
+/**
+ * Deprecated: no longer returned by any endpoint (owner decision 2026-12-23, no pre-shift check). Kept for installed apps.
+ * @deprecated
+ */
 export interface ShiftCheckRequiredResponse {
   /** Complete today's pre-shift check before going online. */
   error: string;
@@ -1427,14 +1434,23 @@ export interface NearbyDriver {
   currentLat?: number | null;
   currentLon?: number | null;
   rating: number;
-  totalTrips: number;
+  /** The driver's first name (first word of the name on the account); null when none is set. Before a booking a passenger sees the first name, photo, rating and plate only. */
+  firstName?: string | null;
+  /**
+     * Deprecated. Carries the first name only (the same value as `firstName`), never the full name; kept for installed passenger apps that label the map pin with it.
+     * @deprecated
+     */
   fullName?: string | null;
+  /** True when the driver's trip count is 0. Replaces the trip count, which is not sent before a booking. */
+  isNewDriver: boolean;
   avatarUrl?: string | null;
   distanceKm: number;
 }
 
 export interface NearbyDriversResponse {
   drivers: NearbyDriver[];
+  /** Minimum fare of the active fare policy (₱), for the passenger's 'from ₱X' line. */
+  minimumFare: number;
 }
 
 /**
@@ -3887,6 +3903,8 @@ export interface EnvironmentalImpactSummary {
   noClassCount: number;
   /** Every set in effect on some day of the period, oldest first. */
   factorSets: EnvironmentalAppliedFactorSet[];
+  /** Manila date e-trike km became GPS km driven on duty on an LGU route (the first duty session); null before any. */
+  etrikeGpsKmFrom: string | null;
 }
 
 export interface UpdateFarePolicyBody {
@@ -3945,6 +3963,8 @@ export interface DailyDistanceMetric {
 export interface DailyAnalyticsResponse {
   dailyTrips: DailyTripMetric[];
   dailyDistance: DailyDistanceMetric[];
+  /** Manila date e-trike km became GPS km driven on duty on an LGU route (the first duty session); null before any. */
+  etrikeGpsKmFrom: string | null;
   startDate: string;
   endDate: string;
 }
@@ -4394,6 +4414,276 @@ export interface WellnessDriverHistory {
   summaries: WellnessSummary[];
 }
 
+export interface EtrikeRouteSummary {
+  id: number;
+  name: string;
+  fare: number;
+  municipality: string | null;
+  stopCount: number;
+  liveVehicleCount: number;
+}
+
+export interface EtrikeStop {
+  id: number;
+  name: string;
+  sequence: number;
+  lat: number;
+  lon: number;
+  isEnd: boolean;
+  /** "towards " plus the name of the next end stop after this one in loop order. */
+  directionLabel: string;
+  waitingCount: number;
+}
+
+export interface EtrikeVehicleEta {
+  stopId: number;
+  etaSeconds: number;
+}
+
+export interface EtrikeVehicle {
+  /** loop_vehicles.id */
+  id: number;
+  plateNumber: string | null;
+  lat: number;
+  lon: number;
+  lastStopId: number | null;
+  full: boolean;
+  /** Empty until the vehicle reaches its first stop ("starting soon"). */
+  etas: EtrikeVehicleEta[];
+}
+
+export type EtrikeWaitStatus = typeof EtrikeWaitStatus[keyof typeof EtrikeWaitStatus];
+
+
+export const EtrikeWaitStatus = {
+  waiting: 'waiting',
+  served: 'served',
+  expired: 'expired',
+  cancelled: 'cancelled',
+} as const;
+
+export interface EtrikeWait {
+  id: number;
+  routeId: number;
+  stopId: number;
+  status: EtrikeWaitStatus;
+  createdAt: string;
+  expiresAt: string;
+  endedAt: string | null;
+  endedReason: string | null;
+}
+
+export type EtrikeRouteDetail = EtrikeRouteSummary & ({
+  description: string | null;
+  polyline: string | null;
+  stops: EtrikeStop[];
+  vehicles: EtrikeVehicle[];
+  myWait: EtrikeWait | null;
+});
+
+export interface DriverEtrikeRoute {
+  route: EtrikeRouteSummary;
+  stops: EtrikeStop[];
+  lastStopId: number | null;
+  full: boolean;
+  online: boolean;
+}
+
+export type AdminEtrikeRouteAssignmentsItem = {
+  vehicleId: number;
+  driverId: string;
+  driverName: string;
+  plateNumber: string | null;
+};
+
+export type AdminEtrikeRoute = EtrikeRouteSummary & ({
+  description: string | null;
+  isActive: boolean;
+  stopsVersion: number;
+  polyline: string | null;
+  stops: EtrikeStop[];
+  assignments: AdminEtrikeRouteAssignmentsItem[];
+});
+
+/**
+ * One stop of an e-trike route. Pins stay inside the e-jeep editor's bounds. No stop may be within 60 m of the stop just before it, and, with 3 or more stops, the last stop not within 60 m of stop 1. Out-and-back twins that are not adjacent are allowed.
+ */
+export interface EtrikeStopInput {
+  /** An existing stop to keep. Ignored when creating a route. */
+  id?: number;
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name: string;
+  /**
+     * @minimum 17.5
+     * @maximum 18.7
+     */
+  lat: number;
+  /**
+     * @minimum 120.6
+     * @maximum 121.8
+     */
+  lon: number;
+  isEnd: boolean;
+}
+
+export interface ReplaceEtrikeStopsBody {
+  /**
+     * The `stopsVersion` the editor loaded.
+     * @minimum 1
+     */
+  expectedVersion: number;
+  /**
+     * @minItems 2
+     * @maxItems 40
+     */
+  stops: EtrikeStopInput[];
+}
+
+export type EtrikeWaitStatsStopsItem = {
+  stopId: number;
+  name: string;
+  waitingNow: number;
+  waits: number;
+  served: number;
+  expired: number;
+  cancelled: number;
+};
+
+export interface EtrikeWaitStats {
+  routeId: number;
+  /** Manila date, YYYY-MM-DD. */
+  date: string;
+  stops: EtrikeWaitStatsStopsItem[];
+}
+
+export type PublicServiceMapEjeepStopsItem = {
+  name: string;
+  lat: number | null;
+  lon: number | null;
+};
+
+export type PublicServiceMapEjeep = {
+  name: string;
+  stops: PublicServiceMapEjeepStopsItem[];
+} | null;
+
+export type PublicServiceMapEtrikeRoutesItemStopsItem = {
+  name: string;
+  lat: number;
+  lon: number;
+};
+
+export type PublicServiceMapEtrikeRoutesItem = {
+  id: number;
+  name: string;
+  polyline: string | null;
+  stops: PublicServiceMapEtrikeRoutesItemStopsItem[];
+};
+
+export interface PublicServiceMap {
+  ejeep: PublicServiceMapEjeep;
+  etrikeRoutes: PublicServiceMapEtrikeRoutesItem[];
+}
+
+export interface ListEtrikeRoutesResponse {
+  routes: EtrikeRouteSummary[];
+}
+
+export interface AdminListEtrikeRoutesResponse {
+  routes: AdminEtrikeRoute[];
+}
+
+export interface EtrikeWaitResponse {
+  wait: EtrikeWait;
+}
+
+export interface CurrentEtrikeWaitResponse {
+  wait: EtrikeWait | null;
+}
+
+export interface MyEtrikeRouteResponse {
+  assignment: DriverEtrikeRoute | null;
+}
+
+export interface SetEtrikeFullBody {
+  full: boolean;
+}
+
+export interface EtrikeFullResponse {
+  full: boolean;
+}
+
+export interface CreateEtrikeWaitBody {
+  /** @minimum 1 */
+  routeId: number;
+  /** @minimum 1 */
+  stopId: number;
+  /**
+     * Generated once per tap; a replay returns the same wait.
+     * @minLength 8
+     * @maxLength 120
+     */
+  clientRequestId: string;
+}
+
+export interface AdminCreateEtrikeRouteBody {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name: string;
+  /** @maxLength 1000 */
+  description?: string | null;
+  /**
+     * At most 2 decimal places
+     * @maximum 1000
+     * @exclusiveMinimum 0
+     */
+  fare: number;
+  municipality?: Municipality | null;
+  /**
+     * @minItems 2
+     * @maxItems 40
+     */
+  stops: EtrikeStopInput[];
+}
+
+export interface AdminUpdateEtrikeRouteBody {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name?: string;
+  /** @maxLength 1000 */
+  description?: string | null;
+  /**
+     * At most 2 decimal places
+     * @maximum 1000
+     * @exclusiveMinimum 0
+     */
+  fare?: number;
+  municipality?: Municipality | null;
+  isActive?: boolean;
+}
+
+export interface AdminAssignEtrikeDriverBody {
+  driverId: string;
+}
+
+export interface EtrikeConflictResponse {
+  error: string;
+  /** ALREADY_WAITING, ACTIVE_TRIP, STOPS_VERSION_CONFLICT, ALREADY_ASSIGNED, EJEEP_VEHICLE or NOT_ETRIKE_DRIVER. */
+  code: string;
+  wait?: EtrikeWait;
+  /** With STOPS_VERSION_CONFLICT. */
+  currentVersion?: number;
+  /** With ALREADY_ASSIGNED. */
+  routeId?: number;
+}
+
 /**
  * Bad request
  */
@@ -4545,7 +4835,7 @@ lat: number;
 lon: number;
 radius?: number;
 /**
- * Trike class to list. Omitted means any trike (e-jeep drivers are never listed).
+ * Trike class to list. Omitted means any on-demand trike (c-trikes only; e-jeep and e-trike drivers are never listed). `etrike` returns an empty list: e-trikes run fixed LGU routes now.
  */
 vehicleClass?: GetNearbyDriversVehicleClass;
 };
@@ -4993,5 +5283,12 @@ export type ListFixedLoopPickupPins200 = {
 
 export type GetFixedLoopPickupAvatar200 = {
   avatarUrl: string | null;
+};
+
+export type AdminGetEtrikeWaitStatsParams = {
+/**
+ * Manila date, YYYY-MM-DD. Defaults to today.
+ */
+date?: string;
 };
 

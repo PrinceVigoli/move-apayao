@@ -3,6 +3,7 @@ import {
   auditLogsTable,
   db,
   environmentalFactorSetsTable,
+  etrikeDutySessionsTable,
   fixedLoopRunsTable,
   tripsTable,
   usersTable,
@@ -25,7 +26,7 @@ import {
   type ImpactDay,
   type ImpactFigures,
 } from "./environment";
-import { manilaDate, manilaDaySql, type ManilaRange } from "./manila-time";
+import { MANILA_ZONE_SQL, manilaDate, manilaDaySql, type ManilaRange } from "./manila-time";
 import { isUniqueViolation } from "./pg-errors";
 import type { ServiceClass } from "./service-class";
 
@@ -75,6 +76,18 @@ export async function loadNoClassCount(
 }
 
 /**
+ * The Manila date of the earliest e-trike duty session: from then on e-trike
+ * km are GPS km driven on duty (ruling R7), read from data, not configured.
+ * Null until a session exists.
+ */
+export async function loadEtrikeGpsKmFrom(reader: Reader): Promise<string | null> {
+  const [row] = await reader
+    .select({ date: sql<string | null>`(min(${etrikeDutySessionsTable.startedAt}) at time zone ${MANILA_ZONE_SQL})::date::text` })
+    .from(etrikeDutySessionsTable);
+  return row?.date ?? null;
+}
+
+/**
  * Everything the summary and the report read, in one repeatable-read,
  * read-only transaction (rule 19). `scope` (Part 14, Task 35) narrows the km
  * to items driven by a town's drivers; the dashboard's impact card and
@@ -87,6 +100,7 @@ export async function loadImpactInputs(range: ManilaRange, scope: AdminScope, da
       sets: await loadFactorSets(trx),
       days: await loadImpactDays(trx, range, scope),
       noClassCount: await loadNoClassCount(trx, range, scope),
+      etrikeGpsKmFrom: await loadEtrikeGpsKmFrom(trx),
     }),
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
@@ -96,6 +110,7 @@ export interface ImpactInputs {
   sets: FactorSet[];
   days: ImpactDay[];
   noClassCount: number;
+  etrikeGpsKmFrom: string | null;
 }
 
 /** A Manila day as `YYYY-MM-DD` text, whatever the driver's date parsing. GROUP BY keeps the bare expression. */
@@ -109,7 +124,8 @@ const MEASURED_SQL = sql.join(
 /**
  * Km driven per (class, Manila day) in the range, from completed trike trips
  * (`travelled_km`, C8 — never the route `distance_km`), completed e-jeep runs
- * (`distance_km`, measured) and completed walk-ups (`distance_m`). Each item
+ * (`distance_km`, measured), completed walk-ups (`distance_m`) and closed
+ * e-trike duty sessions (GPS `distance_km`, class etrike). Each item
  * is dated by when it finished. An item counts as measured when its stored
  * distance is present and its source is one of MEASURED_DISTANCE_SOURCES;
  * otherwise it is counted as unmeasured and adds no km. `scope` (Part 14)
@@ -184,12 +200,31 @@ export async function loadImpactDays(
     )
     .groupBy(walkUpDay, walkUpTripsTable.serviceClass);
 
+  const dutyDay = manilaDaySql(etrikeDutySessionsTable.endedAt);
+  const dutyRows = await reader
+    .select({
+      date: asText(dutyDay),
+      km: sql<number>`coalesce(sum(${etrikeDutySessionsTable.distanceKm}), 0)::float8`.mapWith(Number),
+      measured: sql<number>`count(*) filter (where ${etrikeDutySessionsTable.distanceKm} is not null)::int`,
+      total: sql<number>`count(*)::int`,
+    })
+    .from(etrikeDutySessionsTable)
+    .where(
+      and(
+        gte(etrikeDutySessionsTable.endedAt, range.start),
+        lt(etrikeDutySessionsTable.endedAt, range.endExclusive),
+        driverIdScopeCondition(scope, etrikeDutySessionsTable.driverId),
+      ),
+    )
+    .groupBy(dutyDay);
+
   const days: ImpactDay[] = [];
   const push = (date: string, serviceClass: ServiceClass, r: { km: number; measured: number; total: number }) =>
     days.push({ date: String(date), serviceClass, km: r.km, measuredCount: r.measured, unmeasuredCount: r.total - r.measured });
   for (const r of tripRows) push(r.date, r.serviceClass as ServiceClass, r);
   for (const r of runRows) push(r.date, "ejeep", r);
   for (const r of walkUpRows) push(r.date, r.serviceClass as ServiceClass, r);
+  for (const r of dutyRows) push(r.date, "etrike", r);
   return days;
 }
 
@@ -207,13 +242,15 @@ export interface ImpactSummary {
   factorGaps: string[];
   /** Completed trike trips with no class (legacy); not in any figure. */
   noClassCount: number;
+  /** Manila date e-trike km became GPS km on duty, or null before the first session. */
+  etrikeGpsKmFrom: string | null;
   factorSets: AppliedFactorSet[];
 }
 
 /** Pure assembly of the summary response from the loaded rows. */
 export function buildImpactSummary(
   range: Pick<ManilaRange, "startDate" | "endDate">,
-  inputs: { sets: FactorSet[]; days: ImpactDay[]; noClassCount: number },
+  inputs: { sets: FactorSet[]; days: ImpactDay[]; noClassCount: number; etrikeGpsKmFrom: string | null },
 ): ImpactSummary {
   const result = calculateImpact(inputs.days, inputs.sets);
   const factorSets = factorSetsApplied(inputs.sets, range.startDate, range.endDate);
@@ -227,6 +264,7 @@ export function buildImpactSummary(
     missingFactors: result.missingFactors,
     factorGaps: factorGapsForPeriod(factorSets, range.startDate),
     noClassCount: inputs.noClassCount,
+    etrikeGpsKmFrom: inputs.etrikeGpsKmFrom,
     factorSets,
   };
 }

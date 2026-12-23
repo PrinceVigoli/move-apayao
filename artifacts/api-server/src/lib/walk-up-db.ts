@@ -11,9 +11,9 @@ import {
 import { logger } from "./logger";
 import { withDriverLock, type Transaction } from "./driver-lock";
 import { markDriverAvailable, markDriverUnavailable } from "./driver-availability";
-import { shiftCheckStillValid } from "./driver-eligibility";
 import { clearQueueOutMarks, closeOpenQueueEntry } from "./terminal-queue-db";
 import { rematchTrip, type Rematch } from "./dispatch";
+import { isOnDemandClass } from "./service-class";
 import { DRIVER_ACTIVE } from "./trip-status";
 import { DISPATCH_LOCATION_FRESH_MS } from "./freshness";
 import { computeTrailDistance } from "./trail-distance";
@@ -115,7 +115,6 @@ export type StartWalkUpResult =
   | { kind: "replay"; walkUp: WalkUpTrip }
   | { kind: "not_trike" }
   | { kind: "offline" }
-  | { kind: "shift_check_required" }
   | { kind: "active_trip" }
   | { kind: "open_walk_up" };
 
@@ -126,7 +125,7 @@ type StartTx =
 /**
  * Starts a walk-up under the driver lock (A5):
  * - a retried request (same clientRequestId) returns the stored walk-up;
- * - the driver must be a trike driver on shift;
+ * - the driver must be a c-trike driver on shift;
  * - an open walk-up, or a ride the driver accepted, → refused;
  * - a ride offer still waiting (`matched`) is released to the next driver
  *   through `rematchTrip` (outcome `walk_up`) in the same transaction;
@@ -155,16 +154,13 @@ export async function startWalkUp(
         .select({
           serviceClass: driverProfilesTable.serviceClass,
           isOnShift: driverProfilesTable.isOnShift,
-          checkValid: shiftCheckStillValid,
         })
         .from(driverProfilesTable)
         .where(eq(driverProfilesTable.userId, driverId));
-      if (!profile || (profile.serviceClass !== "ctrike" && profile.serviceClass !== "etrike")) {
+      if (!profile || !isOnDemandClass(profile.serviceClass)) {
         return { kind: "not_trike" };
       }
       if (!profile.isOnShift) return { kind: "offline" };
-      // Part 15 (round 2, C): a shift held for the pre-shift check takes no new work.
-      if (!profile.checkValid) return { kind: "shift_check_required" };
 
       const [open] = await trx
         .select({ id: walkUpTripsTable.id })

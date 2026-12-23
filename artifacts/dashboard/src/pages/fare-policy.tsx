@@ -182,9 +182,9 @@ export default function FarePolicyPage() {
 
   const header = (
     <PageHeader
-      title="Fare policy"
+      title="C-trike fare policy"
       icon={Calculator}
-      description="Control point-to-point booking fares without deploying new code."
+      description="Control c-trike booking fares without deploying new code. E-trike routes have one flat fare each, set on the E-trike routes page."
       meta={
         active
           ? [

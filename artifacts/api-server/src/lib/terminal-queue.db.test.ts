@@ -41,7 +41,7 @@ async function setup(driverCount: number) {
     await db.execute(sql`
       insert into driver_profiles (user_id, vehicle_type, service_class, approval_status, is_on_shift,
                                    current_lat, current_lon, last_location_at)
-      values (${driver.id}, 'e-trike', ${i % 2 === 0 ? "etrike" : "ctrike"}, 'approved', true,
+      values (${driver.id}, 'c-trike', 'ctrike', 'approved', true,
               ${TERMINAL.lat}, ${TERMINAL.lon}, now())`);
     await db.execute(sql`
       insert into subscriptions (user_id, status, starts_at, expires_at)

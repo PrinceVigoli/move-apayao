@@ -388,7 +388,7 @@ export interface StopsChangeSummary {
 }
 
 /** Indexes (into `values`) of one longest strictly increasing subsequence. */
-function longestIncreasing(values: number[]): Set<number> {
+export function longestIncreasing(values: number[]): Set<number> {
   const n = values.length
   const length = new Array<number>(n).fill(1)
   const prev = new Array<number>(n).fill(-1)

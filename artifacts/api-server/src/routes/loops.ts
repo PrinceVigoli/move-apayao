@@ -1,15 +1,18 @@
 import { Router, type IRouter } from "express";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, isNull } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
   auditLogsTable,
+  ETRIKE_SERVICE,
   driverProfilesTable,
   loopRoutesTable,
   loopStopsTable,
   loopVehiclesTable,
   usersTable,
 } from "@workspace/db";
-import { requireAuth, requireRole } from "../middlewares/auth";
+import { hasProvincialAdminAccess, readOptionalUser, requireAuth, requireRole } from "../middlewares/auth";
+import { EJEEP_VEHICLE_BODY, isEjeepVehicle } from "../lib/etrike-routes-db";
+import { isForeignKeyViolation } from "../lib/pg-errors";
 import { getRedis, LOOP_GEO_KEY } from "../lib/redis";
 import { parseIdParam } from "../lib/http";
 import { z } from "zod";
@@ -32,6 +35,15 @@ function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): nu
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+/**
+ * E-trike routes belong to the e-trike endpoints (ruling R4): every legacy
+ * /loops endpoint that takes a route id answers 404 for one.
+ */
+async function isEtrikeRoute(routeId: number): Promise<boolean> {
+  const [route] = await db.select({ service: loopRoutesTable.service }).from(loopRoutesTable).where(eq(loopRoutesTable.id, routeId));
+  return route?.service === ETRIKE_SERVICE;
+}
+
 function etaMinutes(distanceKm: number): number {
   const AVG_SPEED_KMH = 20;
   return Math.ceil((distanceKm / AVG_SPEED_KMH) * 60);
@@ -44,7 +56,7 @@ router.get("/loops", async (_req, res): Promise<void> => {
   const routes = await db
     .select()
     .from(loopRoutesTable)
-    .where(eq(loopRoutesTable.isActive, true))
+    .where(and(eq(loopRoutesTable.isActive, true), isNull(loopRoutesTable.service)))
     .orderBy(desc(loopRoutesTable.createdAt));
   res.json({ routes });
 });
@@ -59,7 +71,10 @@ router.get("/loops/:id", async (req, res): Promise<void> => {
     return;
   }
 
-  const [route] = await db.select().from(loopRoutesTable).where(eq(loopRoutesTable.id, routeId));
+  const [route] = await db
+    .select()
+    .from(loopRoutesTable)
+    .where(and(eq(loopRoutesTable.id, routeId), isNull(loopRoutesTable.service)));
   if (!route) {
     res.status(404).json({ error: "Route not found" });
     return;
@@ -71,7 +86,10 @@ router.get("/loops/:id", async (req, res): Promise<void> => {
     .where(eq(loopStopsTable.routeId, routeId))
     .orderBy(loopStopsTable.sequence);
 
-  const includeRoadRoute = req.query.includeRoute === "true";
+  // The Google call is billed, so only a provincial admin can trigger it; the old site and
+  // anonymous callers get the stored geometry (or none).
+  const viewer = req.query.includeRoute === "true" ? await readOptionalUser(req) : null;
+  const includeRoadRoute = viewer !== null && hasProvincialAdminAccess(viewer.role);
   let responseRoute = route;
   // Newly-created routes already persist their Google geometry. Reuse it so
   // opening the viewer does not generate another billable Routes API call.
@@ -109,10 +127,14 @@ router.get("/loops/:id", async (req, res): Promise<void> => {
 /**
  * GET /api/loops/:id/vehicles
  */
-router.get("/loops/:id/vehicles", async (req, res): Promise<void> => {
+router.get("/loops/:id/vehicles", requireAuth, async (req, res): Promise<void> => {
   const routeId = parseIdParam(req.params.id);
   if (routeId === null) {
     res.status(400).json({ error: "Invalid route ID" });
+    return;
+  }
+  if (await isEtrikeRoute(routeId)) {
+    res.status(404).json({ error: "Route not found" });
     return;
   }
 
@@ -189,6 +211,10 @@ router.get(
       res.status(400).json({ error: "Invalid route ID" });
       return;
     }
+    if (await isEtrikeRoute(routeId)) {
+      res.status(404).json({ error: "Route not found" });
+      return;
+    }
     const assignments = await db
       .select({
         id: loopVehiclesTable.id,
@@ -221,7 +247,11 @@ router.post(
       return;
     }
     const [[route], [driver], [existing]] = await Promise.all([
-      db.select({ id: loopRoutesTable.id }).from(loopRoutesTable).where(eq(loopRoutesTable.id, routeId)).limit(1),
+      db
+        .select({ id: loopRoutesTable.id })
+        .from(loopRoutesTable)
+        .where(and(eq(loopRoutesTable.id, routeId), isNull(loopRoutesTable.service)))
+        .limit(1),
       db
         .select({ id: usersTable.id })
         .from(usersTable)
@@ -275,6 +305,27 @@ router.post(
   },
 );
 
+/** Deletes the assignment and audits it; null when there is none, "ejeep" for the e-jeep's vehicle. */
+function removeAssignment(actorId: string, routeId: number, vehicleId: number) {
+  return db.transaction(async (trx) => {
+    const [existing] = await trx
+      .select({ id: loopVehiclesTable.id })
+      .from(loopVehiclesTable)
+      .where(and(eq(loopVehiclesTable.id, vehicleId), eq(loopVehiclesTable.routeId, routeId)));
+    if (!existing) return null;
+    if (await isEjeepVehicle(trx, vehicleId)) return "ejeep" as const;
+    const [row] = await trx.delete(loopVehiclesTable).where(eq(loopVehiclesTable.id, vehicleId)).returning();
+    if (!row) return null;
+    await trx.insert(auditLogsTable).values({
+      actorUserId: actorId,
+      targetUserId: row.driverId,
+      action: "loop.driver_unassigned",
+      metadata: { targetType: "loop_route", targetId: String(routeId) },
+    });
+    return row;
+  });
+}
+
 /** Remove a driver from a loop without changing their fleet/GPS assignment. */
 router.delete(
   "/admin/loops/:id/vehicles/:vehicleId",
@@ -288,20 +339,25 @@ router.delete(
       res.status(400).json({ error: "Invalid route assignment" });
       return;
     }
-    const removed = await db.transaction(async (trx) => {
-      const [row] = await trx
-        .delete(loopVehiclesTable)
-        .where(and(eq(loopVehiclesTable.id, vehicleId), eq(loopVehiclesTable.routeId, routeId)))
-        .returning();
-      if (!row) return null;
-      await trx.insert(auditLogsTable).values({
-        actorUserId: authReq.user.id,
-        targetUserId: row.driverId,
-        action: "loop.driver_unassigned",
-        metadata: { targetType: "loop_route", targetId: String(routeId) },
-      });
-      return row;
-    });
+    if (await isEtrikeRoute(routeId)) {
+      res.status(404).json({ error: "Route assignment not found" });
+      return;
+    }
+    let removed: Awaited<ReturnType<typeof removeAssignment>>;
+    try {
+      removed = await removeAssignment(authReq.user.id, routeId, vehicleId);
+    } catch (err) {
+      // A row the e-jeep service references; a vehicle with other references fails the same way.
+      if (isForeignKeyViolation(err)) {
+        res.status(409).json(EJEEP_VEHICLE_BODY);
+        return;
+      }
+      throw err;
+    }
+    if (removed === "ejeep") {
+      res.status(409).json(EJEEP_VEHICLE_BODY);
+      return;
+    }
     if (!removed) {
       res.status(404).json({ error: "Route assignment not found" });
       return;
@@ -339,6 +395,10 @@ router.put(
     }
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+    if (await isEtrikeRoute(routeId)) {
+      res.status(404).json({ error: "Route not found" });
       return;
     }
 

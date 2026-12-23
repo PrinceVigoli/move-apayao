@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
 import {
+  ETRIKE_ROUTES_PATH,
   GIS_PATH,
   MUNICIPAL_PATHS,
   PROVINCIAL_PATHS,
@@ -66,15 +67,32 @@ test("route gating: App.tsx mounts the Fleet Map in the municipal admin's Switch
     assert.ok(municipalSwitch.includes(`<Route path="${path}" `), `municipal Route for ${path}`)
   }
   assert.ok(municipalSwitch.includes('<Route path="/fleet" component={FleetMap} />'))
-  for (const provincialOnly of ["/trackers", "/loops", "/trips", "/terminals"]) {
+  for (const provincialOnly of ["/trackers", "/loops", "/etrike-routes", "/trips", "/terminals"]) {
     assert.ok(!municipalSwitch.includes(`<Route path="${provincialOnly}"`), provincialOnly)
   }
+  // The provincial Switch: the first <Switch> after the municipal block's </Switch>, up to its own </Switch>.
+  const provincialStart = app.indexOf("<Switch>", app.indexOf("</Switch>", start))
+  assert.ok(provincialStart > 0, "provincial Switch found")
+  const provincialSwitch = app.slice(provincialStart, app.indexOf("</Switch>", provincialStart))
+  assert.ok(provincialSwitch.includes('<Route path="/etrike-routes" component={EtrikeRoutes} />'))
   // The fleet page reads only the scoped live feed (no trackers, loops or trips hooks).
   const page = readFileSync(new URL("../pages/fleet-map.tsx", here), "utf8")
   assert.match(page, /useLiveDrivers\(/)
-  for (const hook of [/useListTrackers/, /useListTrackerAlerts/, /useListFleetVehicles/, /useListLoops/, /useListTrips/, /\/api\/loops/, /\/api\/admin\/trackers/]) {
+  assert.match(page, /fleetFilterCounts\(/)
+  for (const hook of [/useAdmin\w*Etrike/, /\/api\/admin\/etrike/, /useListTrackers/, /useListTrackerAlerts/, /useListFleetVehicles/, /useListLoops/, /useListTrips/, /\/api\/loops/, /\/api\/admin\/trackers/]) {
     assert.doesNotMatch(page, hook)
   }
+})
+
+test("E-trike routes: provincial admins only", () => {
+  assert.equal(ETRIKE_ROUTES_PATH, "/etrike-routes")
+  for (const role of ["admin", "superadmin"]) assert.equal(canOpenPath(role, ETRIKE_ROUTES_PATH), true, role)
+  for (const role of ["municipal_admin", "developer", "driver", null]) {
+    assert.equal(canOpenPath(role, ETRIKE_ROUTES_PATH), false, String(role))
+  }
+  assert.ok(!navPathsFor("municipal_admin").includes("/etrike-routes"))
+  const nav = navPathsFor("admin")
+  assert.equal(nav[nav.indexOf("/loops") + 1], "/etrike-routes")
 })
 
 test("allow matrix: the fleet map route per role", () => {

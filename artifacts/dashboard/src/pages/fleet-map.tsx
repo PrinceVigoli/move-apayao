@@ -11,7 +11,8 @@ import { useLiveDrivers, formatLastSeen, type FleetDriver, type FleetDriverStatu
 import { googleMapsBrowserKey } from "@/lib/google-maps"
 import { useAuth } from "@/lib/auth-context"
 import { isProvincialAdmin } from "@/lib/admin-access"
-import { activeTripLine, fleetScopeLine } from "@/lib/fleet-display"
+import { activeTripLine, fleetFilterCounts, fleetScopeLine, matchesVehicleFilter, type FleetVehicleFilter } from "@/lib/fleet-display"
+import { SERVICE_CLASS_LABEL } from "@/lib/service-class"
 import { cn } from "@/lib/utils"
 import { statusDisplay, type StatusTone } from "@/lib/status-display"
 import { PageHeader } from "@/components/page-header"
@@ -131,6 +132,7 @@ export default function FleetMapPage() {
   const scopeLine = fleetScopeLine(user)
   const { data, isLoading, isError, isFetching, refetch, dataUpdatedAt } = useLiveDrivers({ pollMs: FLEET_REFRESH_MS })
   const [filter, setFilter] = useState<Filter>("all")
+  const [vehicle, setVehicle] = useState<FleetVehicleFilter>("all")
   const [search, setSearch] = useState("")
   const [selectedDriver, setSelectedDriver] = useState<FleetDriver | null>(null)
   const [pick, setPick] = useState<{ lat: number; lng: number; seq: number } | null>(null)
@@ -141,20 +143,19 @@ export default function FleetMapPage() {
     const query = search.trim().toLowerCase()
     return drivers.filter((driver) => {
       if (filter !== "all" && driver.status !== filter) return false
+      if (!matchesVehicleFilter(driver, vehicle)) return false
       return !query ||
         (driver.fullName ?? "").toLowerCase().includes(query) ||
         (driver.plateNumber ?? "").toLowerCase().includes(query) ||
         driver.vehicleType.toLowerCase().includes(query)
     })
-  }, [drivers, filter, search])
+  }, [drivers, filter, vehicle, search])
 
   const located = filtered.filter((driver) => driver.lat != null && driver.lon != null)
-  const counts = useMemo(() => ({
-    all: drivers.length,
-    available: drivers.filter((driver) => driver.status === "available").length,
-    on_trip: drivers.filter((driver) => driver.status === "on_trip").length,
-    offline: drivers.filter((driver) => driver.status === "offline").length,
-  }), [drivers])
+  const { status: statusCounts, vehicle: vehicleCounts } = useMemo(
+    () => fleetFilterCounts(drivers, { status: filter, vehicle }),
+    [drivers, filter, vehicle],
+  )
 
   const pickFromList = (driver: FleetDriver) => {
     if (driver.lat == null || driver.lon == null) return
@@ -162,7 +163,7 @@ export default function FleetMapPage() {
     setPick((previous) => ({ lat: driver.lat as number, lng: driver.lon as number, seq: (previous?.seq ?? 0) + 1 }))
   }
 
-  const filtersActive = filter !== "all" || search.trim() !== ""
+  const filtersActive = filter !== "all" || vehicle !== "all" || search.trim() !== ""
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
@@ -176,18 +177,32 @@ export default function FleetMapPage() {
           scopeLine,
         ]}
         actions={
-          <FilterChips<Filter>
-            label="Driver status"
-            size="sm"
-            value={filter}
-            onValueChange={setFilter}
-            options={[
-              { value: "all", label: "All", count: isLoading ? undefined : counts.all },
-              { value: "available", label: "Available", count: isLoading ? undefined : counts.available },
-              { value: "on_trip", label: "On trip", count: isLoading ? undefined : counts.on_trip },
-              { value: "offline", label: "Offline", count: isLoading ? undefined : counts.offline },
-            ]}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <FilterChips<FleetVehicleFilter>
+              label="Vehicle type"
+              size="sm"
+              value={vehicle}
+              onValueChange={setVehicle}
+              options={[
+                { value: "all", label: "All", count: isLoading ? undefined : vehicleCounts.all },
+                { value: "ejeep", label: SERVICE_CLASS_LABEL.ejeep, count: isLoading ? undefined : vehicleCounts.ejeep },
+                { value: "etrike", label: SERVICE_CLASS_LABEL.etrike, count: isLoading ? undefined : vehicleCounts.etrike },
+                { value: "ctrike", label: SERVICE_CLASS_LABEL.ctrike, count: isLoading ? undefined : vehicleCounts.ctrike },
+              ]}
+            />
+            <FilterChips<Filter>
+              label="Driver status"
+              size="sm"
+              value={filter}
+              onValueChange={setFilter}
+              options={[
+                { value: "all", label: "All", count: isLoading ? undefined : statusCounts.all },
+                { value: "available", label: "Available", count: isLoading ? undefined : statusCounts.available },
+                { value: "on_trip", label: "On trip", count: isLoading ? undefined : statusCounts.on_trip },
+                { value: "offline", label: "Offline", count: isLoading ? undefined : statusCounts.offline },
+              ]}
+            />
+          </div>
         }
       />
 
@@ -242,7 +257,7 @@ export default function FleetMapPage() {
                 description={
                   drivers.length === 0
                     ? "Approved drivers appear here once they sign in to the driver app."
-                    : "Change the status filter or the search to see more."
+                    : "Change the filters or the search to see more."
                 }
               />
             ) : (

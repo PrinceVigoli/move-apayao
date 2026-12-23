@@ -11,7 +11,7 @@ export type Allocation = typeof places.$inferSelect;
 export type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Reader = Pick<typeof db, "select">;
 export class FixedLoopError extends Error {
-  /** `code` is sent with the message so the apps can key on it (e.g. SHIFT_CHECK_REQUIRED). */
+  /** `code`, when set, is sent with the message so the apps can key on it. */
   constructor(public status: number, message: string, public code?: string) { super(message); }
 }
 

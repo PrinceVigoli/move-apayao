@@ -308,59 +308,63 @@ test("HTTP: only provincial admins reach the stops editor; errors are 400 and 40
   const { sql } = await import("drizzle-orm");
   const { db } = await import("@workspace/db");
   const { FIXED_LOOP_KEY } = await import("./fixed-loop-schedule");
-  const { rows: [existing] } = await db.execute<{ id: number }>(sql`select id from fixed_loop_services where key = ${FIXED_LOOP_KEY}`);
-  if (existing) {
-    ctx.skip("this database already has the pilot service; the HTTP test only runs where it can create and remove it");
-    return;
-  }
-  const t = await setup(FIXED_LOOP_KEY);
-  try {
-    const admin = await t.createUser("admin");
-    const superadmin = await t.createUser("superadmin");
-    const municipal = await t.createUser("municipal_admin", "Luna");
-    const driver = await t.createUser("driver");
-    const passenger = await t.createUser("passenger");
-    const free = await t.createRun("to_pudtol", 120);
-    await withApi(async (call) => {
-      for (const user of [municipal, driver, passenger]) {
-        assert.equal((await call("GET", "/admin/fixed-loop/service", user.token)).status, 403);
-        assert.equal((await call("PUT", "/admin/fixed-loop/service/stops", user.token, {})).status, 403);
-      }
-      const got = await call("GET", "/admin/fixed-loop/service", admin.token);
-      assert.equal(got.status, 200);
-      assert.deepEqual(got.json.service.returnStops, RETURN);
-      assert.equal(got.json.upcomingDepartures.willUpdate, 1);
-      assert.deepEqual(got.json.limits, { minStops: 2, maxStops: 30, maxNameLength: 120 });
-      const version = got.json.service.version as string;
+  const { withPilotServiceLock } = await import("./fixtures/pilot-service-lock");
+  // etrike-integration.db.test.ts creates and removes the same pilot service: the two take turns.
+  await withPilotServiceLock(async () => {
+    const { rows: [existing] } = await db.execute<{ id: number }>(sql`select id from fixed_loop_services where key = ${FIXED_LOOP_KEY}`);
+    if (existing) {
+      ctx.skip("this database already has the pilot service; the HTTP test only runs where it can create and remove it");
+      return;
+    }
+    const t = await setup(FIXED_LOOP_KEY);
+    try {
+      const admin = await t.createUser("admin");
+      const superadmin = await t.createUser("superadmin");
+      const municipal = await t.createUser("municipal_admin", "Luna");
+      const driver = await t.createUser("driver");
+      const passenger = await t.createUser("passenger");
+      const free = await t.createRun("to_pudtol", 120);
+      await withApi(async (call) => {
+        for (const user of [municipal, driver, passenger]) {
+          assert.equal((await call("GET", "/admin/fixed-loop/service", user.token)).status, 403);
+          assert.equal((await call("PUT", "/admin/fixed-loop/service/stops", user.token, {})).status, 403);
+        }
+        const got = await call("GET", "/admin/fixed-loop/service", admin.token);
+        assert.equal(got.status, 200);
+        assert.deepEqual(got.json.service.returnStops, RETURN);
+        assert.equal(got.json.upcomingDepartures.willUpdate, 1);
+        assert.deepEqual(got.json.limits, { minStops: 2, maxStops: 30, maxNameLength: 120 });
+        const version = got.json.service.version as string;
 
-      const bad = await call("PUT", "/admin/fixed-loop/service/stops", admin.token, { expectedVersion: version, outboundStops: [A], returnStops: RETURN });
-      assert.deepEqual([bad.status, bad.json.error], [400, "The outbound direction needs at least 2 stops."]);
-      const mismatch = await call("PUT", "/admin/fixed-loop/service/stops", admin.token, { expectedVersion: version, outboundStops: [A, B, { ...C, name: "ASC" }], returnStops: RETURN });
-      assert.equal(mismatch.status, 400);
-      assert.match(mismatch.json.error, /same place, so they need the same name/);
+        const bad = await call("PUT", "/admin/fixed-loop/service/stops", admin.token, { expectedVersion: version, outboundStops: [A], returnStops: RETURN });
+        assert.deepEqual([bad.status, bad.json.error], [400, "The outbound direction needs at least 2 stops."]);
+        const mismatch = await call("PUT", "/admin/fixed-loop/service/stops", admin.token, { expectedVersion: version, outboundStops: [A, B, { ...C, name: "ASC" }], returnStops: RETURN });
+        assert.equal(mismatch.status, 400);
+        assert.match(mismatch.json.error, /same place, so they need the same name/);
 
-      const saved = await call("PUT", "/admin/fixed-loop/service/stops", superadmin.token, { expectedVersion: version, outboundStops: OUTBOUND, returnStops: [C, A] });
-      assert.equal(saved.status, 200);
-      assert.deepEqual([saved.json.changed, saved.json.departuresUpdated, saved.json.departuresKept], [true, 1, 0]);
-      assert.deepEqual(saved.json.service.returnStops, [C, A]);
-      assert.equal(saved.json.updatedRunIds, undefined);
-      assert.deepEqual((await t.runStops(free)).stops, [C, A]);
+        const saved = await call("PUT", "/admin/fixed-loop/service/stops", superadmin.token, { expectedVersion: version, outboundStops: OUTBOUND, returnStops: [C, A] });
+        assert.equal(saved.status, 200);
+        assert.deepEqual([saved.json.changed, saved.json.departuresUpdated, saved.json.departuresKept], [true, 1, 0]);
+        assert.deepEqual(saved.json.service.returnStops, [C, A]);
+        assert.equal(saved.json.updatedRunIds, undefined);
+        assert.deepEqual((await t.runStops(free)).stops, [C, A]);
 
-      // A booking made from the old stops (College -> Gym, indexes 0 and 1) is refused: index 1 is now Market.
-      const outdated = await call("POST", "/fixed-loop/reservations", passenger.token, {
-        runId: free, pickupIndex: 0, dropoffIndex: 1, pickupKey: C.key, dropoffKey: B.key, seats: [1], standing: [], requestId: `stale-${randomUUID()}`,
+        // A booking made from the old stops (College -> Gym, indexes 0 and 1) is refused: index 1 is now Market.
+        const outdated = await call("POST", "/fixed-loop/reservations", passenger.token, {
+          runId: free, pickupIndex: 0, dropoffIndex: 1, pickupKey: C.key, dropoffKey: B.key, seats: [1], standing: [], requestId: `stale-${randomUUID()}`,
+        });
+        assert.deepEqual([outdated.status, outdated.json.code], [409, "STOPS_CHANGED"]);
+
+        const stale = await call("PUT", "/admin/fixed-loop/service/stops", admin.token, { expectedVersion: version, outboundStops: OUTBOUND, returnStops: RETURN });
+        assert.equal(stale.status, 409);
+        assert.equal(stale.json.code, "STOPS_VERSION_CONFLICT");
+
+        // The passenger apps read the new stops from the public endpoint.
+        const published = await call("GET", "/fixed-loop/service", passenger.token);
+        assert.deepEqual(published.json.service?.returnStops, [C, A]);
       });
-      assert.deepEqual([outdated.status, outdated.json.code], [409, "STOPS_CHANGED"]);
-
-      const stale = await call("PUT", "/admin/fixed-loop/service/stops", admin.token, { expectedVersion: version, outboundStops: OUTBOUND, returnStops: RETURN });
-      assert.equal(stale.status, 409);
-      assert.equal(stale.json.code, "STOPS_VERSION_CONFLICT");
-
-      // The passenger apps read the new stops from the public endpoint.
-      const published = await call("GET", "/fixed-loop/service", passenger.token);
-      assert.deepEqual(published.json.service?.returnStops, [C, A]);
-    });
-  } finally {
-    await t.cleanup();
-  }
+    } finally {
+      await t.cleanup();
+    }
+  });
 });

@@ -37,6 +37,40 @@ export function canAccessAnyRole(actualRole: string | undefined, allowedRoles: s
   );
 }
 
+type Resolved = { user: AuthenticatedRequest["user"] } | { error: string };
+
+/** The signed-in user of the request, or why there is none. The role is read from the database, never the token. */
+async function resolveUser(req: Request): Promise<Resolved> {
+  const authHeader = req.headers.authorization;
+  if (!authHeader?.startsWith("Bearer ")) return { error: "Missing or invalid Authorization header" };
+  try {
+    const claims = await verifyAccessToken(authHeader.slice(7));
+    const [user] = await db.select().from(usersTable).where(eq(usersTable.id, claims.sub));
+    if (!user || !user.isActive) return { error: "User not found or inactive" };
+    return {
+      user: {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+        fullName: user.fullName,
+        municipality: user.municipality,
+        canViewWellness: user.canViewWellness,
+      },
+    };
+  } catch {
+    return { error: "Unauthorized" };
+  }
+}
+
+/**
+ * The signed-in user, or null for no token or a bad one; never answers. For
+ * public endpoints that give an admin more (e.g. GET /loops/:id?includeRoute).
+ */
+export async function readOptionalUser(req: Request): Promise<AuthenticatedRequest["user"] | null> {
+  const resolved = await resolveUser(req);
+  return "user" in resolved ? resolved.user : null;
+}
+
 /**
  * Requires a valid access token issued by this API (see lib/tokens.ts).
  *
@@ -50,35 +84,13 @@ export async function requireAuth(
   res: Response,
   next: NextFunction,
 ): Promise<void> {
-  const authHeader = req.headers.authorization;
-  if (!authHeader?.startsWith("Bearer ")) {
-    res.status(401).json({ error: "Missing or invalid Authorization header" });
+  const resolved = await resolveUser(req);
+  if ("error" in resolved) {
+    res.status(401).json({ error: resolved.error });
     return;
   }
-  const token = authHeader.slice(7);
-
-  try {
-    const claims = await verifyAccessToken(token);
-
-    const [user] = await db.select().from(usersTable).where(eq(usersTable.id, claims.sub));
-
-    if (!user || !user.isActive) {
-      res.status(401).json({ error: "User not found or inactive" });
-      return;
-    }
-
-    (req as AuthenticatedRequest).user = {
-      id: user.id,
-      email: user.email,
-      role: user.role,
-      fullName: user.fullName,
-      municipality: user.municipality,
-      canViewWellness: user.canViewWellness,
-    };
-    next();
-  } catch {
-    res.status(401).json({ error: "Unauthorized" });
-  }
+  (req as AuthenticatedRequest).user = resolved.user;
+  next();
 }
 
 /**

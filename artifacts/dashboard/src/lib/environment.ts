@@ -279,3 +279,24 @@ export function saveErrorMessage(error: unknown): string {
   if (typeof msg === "string" && msg.trim() !== "") return msg
   return "The factor set could not be saved. Please try again."
 }
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+/** "2026-12-23" -> "Dec 23, 2026", from the string's parts so it never depends on the time zone. */
+function shortManilaDate(date: string): string {
+  const [y, m, d] = date.split("-").map(Number)
+  return `${MONTHS[m - 1]} ${d}, ${y}`
+}
+
+/**
+ * Analytics notes about e-trike km. `since` is the Manila date of the first
+ * e-trike duty session (null when there is none yet).
+ */
+export function etrikeCutoverNotes(since: string | null): { distance: string; trips: string } {
+  if (since === null) return { distance: "E-trike km comes from trip GPS.", trips: "C-trike and e-trike rides." }
+  const day = shortManilaDate(since)
+  return {
+    distance: `E-trike km before ${day} comes from trip GPS; from ${day} it is all GPS km while the driver is on duty on an assigned route.`,
+    trips: `C-trike rides; days before ${day} also include e-trike rides.`,
+  }
+}

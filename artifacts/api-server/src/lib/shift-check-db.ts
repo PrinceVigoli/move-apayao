@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { and, asc, desc, eq, or, sql } from "drizzle-orm";
 import {
   db,
   driverProfilesTable,
@@ -14,11 +14,10 @@ import { summariseDay, type DayCheckStatus } from "./shift-check";
 
 /**
  * Part 15 pre-shift checks against the database. "Today" is always the
- * database clock's Manila date (rules 9 and 10, A11), the same expression
- * the dispatch eligibility filter uses (C2), so the two can never disagree.
+ * database clock's Manila date (rules 9 and 10, A11). Nothing reads these
+ * attempts to gate a driver (owner decision 2026-12-23): they are stored
+ * records for the driver's own view and the dashboard.
  */
-
-type Executor = Transaction | typeof db;
 
 export interface ShiftCheckView {
   id: number;
@@ -42,45 +41,6 @@ export function shiftCheckView(row: DriverShiftCheck): ShiftCheckView {
     note: row.note,
     app: row.app,
   };
-}
-
-/**
- * Whether the LATEST attempt of today's Manila date (DB clock) passed, for
- * the driver id expression `driverId` (M3 ruling: a later failed attempt
- * revokes an earlier pass). False when there is no attempt today.
- */
-export function latestPassedTodaySql(driverId: SQLWrapper | string): SQL<boolean> {
-  return sql<boolean>`coalesce((
-    select c.passed from driver_shift_checks c
-    where c.driver_id = ${driverId} and c.manila_date = ${MANILA_TODAY_SQL}
-    order by c.checked_at desc, c.id desc
-    limit 1
-  ), false)`;
-}
-
-/**
- * C2 / M3, the dispatch side: a shift with no check date (an old build) is
- * always valid; one with a date is valid only while that date is today and
- * today's latest attempt passed. Used by eligibility, queue join and the
- * queue sweeper, all on the DB clock (M1). Mirrors `shiftValidFor`.
- */
-export function shiftCheckValidSql(shiftCheckDate: SQLWrapper, driverId: SQLWrapper): SQL<boolean> {
-  return sql<boolean>`(${shiftCheckDate} is null
-    or (${shiftCheckDate} = ${MANILA_TODAY_SQL} and ${latestPassedTodaySql(driverId)}))`;
-}
-
-/**
- * Today's Manila date and whether the driver is cleared: the latest attempt
- * today passed. Call it inside the go-online or run-control transaction (A11).
- */
-export async function passedCheckToday(
-  executor: Executor,
-  driverId: string,
-): Promise<{ today: string; passed: boolean }> {
-  const { rows } = await executor.execute<{ today: string; passed: boolean }>(sql`
-    select ${MANILA_TODAY_SQL}::text as today, ${latestPassedTodaySql(driverId)} as passed`);
-  const row = rows[0]!;
-  return { today: String(row.today), passed: row.passed === true };
 }
 
 export type RecordOutcome = { kind: "created"; check: DriverShiftCheck } | { kind: "replay"; check: DriverShiftCheck };

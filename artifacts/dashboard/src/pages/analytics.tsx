@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react"
 import { useGetAnalyticsSummary, useGetDailyAnalytics } from "@workspace/api-client-react"
+import { etrikeCutoverNotes } from "@/lib/environment"
 import { formatPHP } from "@/lib/utils"
 import { manilaRangeFromDays } from "@/lib/cancellation"
 import {
@@ -128,6 +129,7 @@ export default function Analytics() {
   const totalTripsInRange = dailyData.reduce((sum, d) => sum + d.trips, 0)
   const totalRevenueInRange = dailyData.reduce((sum, d) => sum + d.revenue, 0)
 
+  const notes = etrikeCutoverNotes(dailyAnalytics?.etrikeGpsKmFrom ?? null)
   const rangeLabel = RANGE_OPTIONS.find((r) => r.days === rangeDays)?.label ?? `Last ${rangeDays} days`
   const rangeText = `${formatDay(startDate)} – ${formatDay(endDate)}`
 
@@ -237,8 +239,8 @@ export default function Analytics() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <SectionCard
           className="lg:col-span-2"
-          title="Daily recorded fare and trips"
-          description={`How trips and recorded fare move together, ${rangeLabel.toLowerCase()}`}
+          title="On-demand trips and recorded fare"
+          description={`${notes.trips} ${rangeLabel}`}
         >
           <div className="h-[350px] w-full">
             {isLoadingDaily ? (
@@ -395,7 +397,7 @@ export default function Analytics() {
         <SectionCard
           className="lg:col-span-3"
           title="Distance"
-          description="Kilometres travelled per day by service"
+          description={`Kilometres travelled per day by service. ${notes.distance}`}
         >
           <div className="space-y-4">
             <div className="h-[300px] w-full">
@@ -454,8 +456,8 @@ export default function Analytics() {
                     <DistanceNote label="E-jeep runs partly tracked" value={distanceTotals.partialRuns} />
                     <DistanceNote label="E-jeep runs without GPS" value={distanceTotals.noGpsRuns} />
                     <DistanceNote label="E-jeep runs not yet measured" value={distanceTotals.unmeasuredRuns} />
-                    <DistanceNote label="Trike trips using the booked estimate" value={distanceTotals.estimatedTrips} />
-                    <DistanceNote label="Trike trips partly tracked" value={distanceTotals.partialTrips} />
+                    <DistanceNote label="C-trike and e-trike trips using the booked estimate" value={distanceTotals.estimatedTrips} />
+                    <DistanceNote label="C-trike and e-trike trips partly tracked" value={distanceTotals.partialTrips} />
                   </dl>
                 </div>
               </>

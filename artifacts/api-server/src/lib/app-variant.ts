@@ -12,8 +12,8 @@ export type DriverApp = "ejeep-driver" | "trike-driver";
 export const APP_HEADER = "x-move-app";
 
 const APP_LABEL: Record<DriverApp, string> = {
-  "ejeep-driver": "MOVE E-Jeep Driver",
-  "trike-driver": "MOVE Trike Driver",
+  "ejeep-driver": "MOVE LGU Driver",
+  "trike-driver": "MOVE C-trike Driver",
 };
 
 /** Reads X-Move-App (case-insensitive). Unknown or absent values are null. */
@@ -24,7 +24,7 @@ export function appFromRequest(req: Request): DriverApp | null {
 }
 
 export function appForServiceClass(serviceClass: ServiceClass): DriverApp {
-  return serviceClass === "ejeep" ? "ejeep-driver" : "trike-driver";
+  return serviceClass === "ctrike" ? "trike-driver" : "ejeep-driver";
 }
 
 /** 403 body for an account or route that belongs to `app`. */

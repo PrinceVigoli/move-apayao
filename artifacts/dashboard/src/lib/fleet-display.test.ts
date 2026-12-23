@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { activeTripLine, fleetScopeLine } from "./fleet-display"
+import { activeTripLine, fleetFilterCounts, fleetScopeLine, matchesVehicleFilter } from "./fleet-display"
+import type { FleetDriver, FleetDriverStatus } from "./fleet"
 
 test("a provincial admin sees the trip, its drop-off and the Trips link", () => {
   assert.deepEqual(activeTripLine({ id: 12, dropoffAddress: "Luna Plaza" }, { provincial: true }), {
@@ -27,4 +28,20 @@ test("the Fleet Map names the municipal admin's town; provincial roles get no sc
   assert.equal(fleetScopeLine({ role: "admin" }), null)
   assert.equal(fleetScopeLine({ role: "superadmin", municipality: "Luna" }), null)
   assert.equal(fleetScopeLine(null), null)
+})
+
+const d = (serviceClass: FleetDriver["serviceClass"], status: FleetDriverStatus) => ({ serviceClass, status })
+const drivers = [d("ejeep", "available"), d("etrike", "available"), d("etrike", "offline"), d("ctrike", "on_trip"), d("ctrike", "available")]
+
+test("vehicle filter matches the service class", () => {
+  assert.equal(matchesVehicleFilter(d("etrike", "offline"), "etrike"), true)
+  assert.equal(matchesVehicleFilter(d("etrike", "offline"), "ctrike"), false)
+  assert.equal(matchesVehicleFilter(d("ejeep", "offline"), "all"), true)
+})
+
+test("each chip group counts the drivers passing the other filter", () => {
+  assert.deepEqual(fleetFilterCounts(drivers, { status: "all", vehicle: "all" }),
+    { status: { all: 5, available: 3, on_trip: 1, offline: 1 }, vehicle: { all: 5, ejeep: 1, etrike: 2, ctrike: 2 } })
+  assert.deepEqual(fleetFilterCounts(drivers, { status: "available", vehicle: "etrike" }),
+    { status: { all: 2, available: 1, on_trip: 0, offline: 1 }, vehicle: { all: 3, ejeep: 1, etrike: 1, ctrike: 1 } })
 })

@@ -11,7 +11,6 @@ import { logger } from "./logger";
 import { runExclusive } from "./sweeper-lock";
 import { LIVE_POSITION_MAX_AGE_MS, QUEUE_STALE_DROP_MS } from "./freshness";
 import type { Transaction } from "./driver-lock";
-import { shiftCheckValidSql } from "./shift-check-db";
 import {
   QUEUE_OUT_KEY_TTL_S,
   QUEUE_SWEEP_INTERVAL_MS,
@@ -317,15 +316,13 @@ export async function sweepTerminalQueues(nowMs: number = Date.now()): Promise<Q
     returning q.id, q.driver_id`);
 
   // 3. Safety nets: shift ended or terminal closed by a path that missed the
-  // entry. A shift whose pre-shift check is from an earlier Manila day, or
-  // whose driver's latest attempt today failed, counts as offline (C2, M3):
-  // it gets no offers, so it must not hold a place.
+  // entry. The pre-shift check plays no part (owner decision 2026-12-23).
   const offShift = await db.execute<ClosedRow>(sql`
     update trike_terminal_queue q
     set left_at = now(), leave_reason = 'offline'
     from driver_profiles p
     where p.user_id = q.driver_id and q.left_at is null
-      and (not p.is_on_shift or not ${shiftCheckValidSql(sql`p.shift_check_date`, sql`p.user_id`)})
+      and not p.is_on_shift
     returning q.id, q.driver_id`);
   const terminalClosed = await db.execute<ClosedRow>(sql`
     update trike_terminal_queue q

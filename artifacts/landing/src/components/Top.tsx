@@ -5,15 +5,17 @@ import {
   CarFront,
   CheckCircle2,
   Download,
+  Hand,
   Info,
   MapPin,
   Menu,
   Navigation,
   Receipt,
   ShieldCheck,
-  SlidersHorizontal,
+  Signpost,
   Smartphone,
   Ticket,
+  Users,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -40,6 +42,7 @@ import { Reveal } from "@/components/Motion";
 import { ProductPhone } from "@/components/ProductPhone";
 import {
   isModifiedClick,
+  pageAnchorFromHash,
   serviceFromHash,
   serviceHash,
   SHOW_SERVICE_EVENT,
@@ -56,15 +59,23 @@ const NAV = [
 
 const SERVICE_ICONS: Record<ServiceId, LucideIcon> = {
   ejeep: CalendarClock,
-  trike: Navigation,
+  etrike: Signpost,
+  ctrike: Navigation,
 };
 
 const STEP_ICONS: Record<ServiceId, LucideIcon[]> = {
   ejeep: [Smartphone, CalendarClock, Armchair, Ticket],
-  trike: [MapPin, Receipt, SlidersHorizontal, Navigation],
+  etrike: [Signpost, MapPin, Hand, Ticket],
+  ctrike: [MapPin, Receipt, Users, Navigation],
 };
 
-const SERVICE_ORDER: ServiceId[] = ["ejeep", "trike"];
+const SERVICE_ORDER: ServiceId[] = ["ejeep", "etrike", "ctrike"];
+
+const SERVICE_LINK_TEXT: Record<ServiceId, string> = {
+  ejeep: "How e-jeep booking works",
+  etrike: "How e-trike hop-on works",
+  ctrike: "How c-trike booking works",
+};
 
 export function Nav() {
   const [open, setOpen] = useState(false);
@@ -264,7 +275,7 @@ export function Hero() {
               {[
                 { Icon: ShieldCheck, label: "DOST project" },
                 { Icon: CalendarClock, label: "Scheduled e-jeep" },
-                { Icon: Navigation, label: "Trikes on demand" },
+                { Icon: Signpost, label: "Hop-on e-trikes" },
               ].map(({ Icon, label }) => (
                 <li key={label} className="hero-trust-item">
                   <Icon size={20} aria-hidden="true" />
@@ -282,7 +293,7 @@ export function Hero() {
                 <Navigation size={18} />
               </span>
               <span>
-                <strong>Trike · ride now</strong>Any trike, e-trike or c-trike
+                <strong>C-trike · ride now</strong>Private c-trikes near you
               </span>
             </div>
             <div className="arrival-pill">
@@ -312,7 +323,7 @@ export function Services() {
           <p className="section-lede">{servicesIntro.body}</p>
         </Reveal>
 
-        <div className="mt-12 grid gap-5 lg:grid-cols-2">
+        <div className="mt-12 grid gap-5 lg:grid-cols-3">
           {services.map((service, index) => {
             const Icon = SERVICE_ICONS[service.id];
             const headingId = `service-${service.id}-title`;
@@ -366,9 +377,7 @@ export function Services() {
                       );
                     }}
                   >
-                    {service.id === "ejeep"
-                      ? "How e-jeep booking works"
-                      : "How trike booking works"}
+                    {SERVICE_LINK_TEXT[service.id]}
                     <ArrowRight size={15} aria-hidden="true" />
                   </a>
                 </article>
@@ -385,11 +394,12 @@ export function HowItWorks() {
   const [active, setActive] = useState<ServiceId>("ejeep");
   const tabRefs = useRef<Record<ServiceId, HTMLButtonElement | null>>({
     ejeep: null,
-    trike: null,
+    etrike: null,
+    ctrike: null,
   });
 
   // Open a service's tab and bring the section into view (no element carries
-  // the #how-ejeep / #how-trike ids, so the browser does not scroll by itself).
+  // the #how-<service> ids, so the browser does not scroll by itself).
   // A deep link on page load jumps straight there; clicks scroll smoothly
   // unless the visitor prefers reduced motion.
   const showService = useCallback((service: ServiceId, jump = false) => {
@@ -408,7 +418,20 @@ export function HowItWorks() {
     // back/forward navigation.
     const followHash = (jump = false) => {
       const service = serviceFromHash(window.location.hash, SERVICE_ORDER);
-      if (service) showService(service, jump);
+      if (service) {
+        showService(service, jump);
+        return;
+      }
+      // Other deep links (such as the driver apps' "/#download"): the page
+      // renders client-side, so on a fresh load the browser found no element
+      // to jump to. Later hash changes are left to the browser.
+      if (!jump) return;
+      const anchor = pageAnchorFromHash(window.location.hash);
+      if (anchor) {
+        document
+          .getElementById(anchor)
+          ?.scrollIntoView({ behavior: "instant" });
+      }
     };
     const onHashChange = () => followHash();
     const onShow = (event: Event) => {

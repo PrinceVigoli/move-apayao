@@ -29,7 +29,7 @@ import { sendPasswordResetEmail } from "../lib/mailer";
 import { randomBytes, randomInt } from "node:crypto";
 import { z } from "zod";
 import { serviceClassForVehicleType, type ServiceClass } from "../lib/service-class";
-import { appForServiceClass, appFromRequest, wrongAppBody } from "../lib/app-variant";
+import { appForServiceClass, appFromRequest, wrongAppBody, type DriverApp } from "../lib/app-variant";
 import { afterDriverShiftEnded, endDriverShift, goOffline } from "../lib/driver-availability";
 import { withDriverLock } from "../lib/driver-lock";
 import { validProfilePhoto } from "../lib/profile-photo";
@@ -163,6 +163,24 @@ export const RegisterBody = z
   });
 
 /**
+ * The vehicle columns of a new driver profile. The c-trike app only signs up
+ * c-trikes (R10): a type that maps to another class is stored as "c-trike"
+ * with the c-trike default capacity, so no icon or label ever shows an
+ * e-trike for a c-trike account. Other callers keep the type they sent.
+ */
+function driverVehicleForRegister(vehicleType: string, callerApp: DriverApp | null) {
+  if (callerApp === "trike-driver") {
+    const type = serviceClassForVehicleType(vehicleType) === "ctrike" ? vehicleType : "c-trike";
+    return { vehicleType: type, capacity: defaultCapacityForVehicleType(type), serviceClass: "ctrike" as const };
+  }
+  return {
+    vehicleType,
+    capacity: defaultCapacityForVehicleType(vehicleType),
+    serviceClass: serviceClassForVehicleType(vehicleType),
+  };
+}
+
+/**
  * POST /api/auth/register
  *
  * Creates the account and signs the user straight in. All writes (user,
@@ -178,9 +196,12 @@ router.post("/auth/register", sensitiveActionLimiter, async (req, res): Promise<
   const body = parsed.data;
 
   // A driver app only registers its own vehicle types. Checked before any write.
+  // The c-trike app registers c-trikes whatever it sends (R10): e-trike
+  // drivers sign up in the LGU Driver app now.
   const callerApp = appFromRequest(req);
   if (
     callerApp &&
+    callerApp !== "trike-driver" &&
     body.role === "driver_applicant" &&
     appForServiceClass(serviceClassForVehicleType(body.vehicleType)) !== callerApp
   ) {
@@ -230,11 +251,10 @@ router.post("/auth/register", sensitiveActionLimiter, async (req, res): Promise<
     await trx.insert(fareWalletsTable).values({ userId: created!.id });
 
     if (body.role === "driver_applicant") {
+      const vehicle = driverVehicleForRegister(body.vehicleType!, callerApp);
       await trx.insert(driverProfilesTable).values({
         userId: created!.id,
-        vehicleType: body.vehicleType!,
-        capacity: defaultCapacityForVehicleType(body.vehicleType),
-        serviceClass: serviceClassForVehicleType(body.vehicleType),
+        ...vehicle,
         licenseNumber: body.licenseNumber!,
         plateNumber: body.plateNumber!,
         vehicleColor: body.vehicleColor,

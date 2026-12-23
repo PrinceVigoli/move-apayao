@@ -68,6 +68,7 @@ test("navLabelFor resolves detail pages to their parent", () => {
   assert.equal(navLabelFor("/sos/7"), "SOS alerts")
   assert.equal(navLabelFor("/drivers/u-1"), "Drivers")
   assert.equal(navLabelFor("/"), "Overview")
+  assert.equal(navLabelFor("/loops"), "E-jeep")
   assert.equal(navLabelFor("/nope"), null)
 })
 
@@ -99,4 +100,16 @@ test("countLabel", () => {
   assert.equal(countLabel(-2), null)
   assert.equal(countLabel(3), "3")
   assert.equal(countLabel(120), "99+")
+})
+
+test("E-trike routes sits right after the /loops row in the network group", () => {
+  const network = NAV_GROUPS.find((group) => group.id === "network")!
+  const hrefs = network.items.map((item) => item.href)
+  assert.equal(hrefs[hrefs.indexOf("/loops") + 1], "/etrike-routes")
+  assert.equal(navLabelFor("/etrike-routes"), "E-trike routes")
+})
+
+test("the on-demand pages are labelled c-trike", () => {
+  assert.equal(navLabelFor("/terminals"), "C-trike terminals")
+  assert.equal(navLabelFor("/fare-policy"), "C-trike fare policy")
 })

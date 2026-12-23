@@ -25,6 +25,12 @@ export const QUEUE_JOIN_LOCATION_FRESH_MS = 2 * 60_000;
 export const QUEUE_STALE_DROP_MS = DISPATCH_LOCATION_FRESH_MS;
 
 /**
+ * An e-trike shows as live on its route while its best position is newer than
+ * this: the same 3-minute limit as the e-jeep (spec §5.3).
+ */
+export const ETRIKE_LIVE_FRESH_MS = 3 * 60_000;
+
+/**
  * A point only moves the live position (and only drives the terminal radius
  * rule) when it was captured less than this long ago.
  */

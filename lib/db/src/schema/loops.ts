@@ -15,20 +15,33 @@ import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { usersTable } from "./users";
+import { municipalityCheck } from "./municipalities";
 
-export const loopRoutesTable = pgTable("loop_routes", {
-  id: serial("id").primaryKey(),
-  name: text("name").notNull(),
-  description: text("description"),
-  isActive: boolean("is_active").notNull().default(true),
-  baseFare: doublePrecision("base_fare").notNull().default(0),
-  distanceKm: doublePrecision("distance_km"),
-  routeDurationSeconds: integer("route_duration_seconds"),
-  routePolyline: text("route_polyline"),
-  distanceSource: text("distance_source"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const loopRoutesTable = pgTable(
+  "loop_routes",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    description: text("description"),
+    isActive: boolean("is_active").notNull().default(true),
+    baseFare: doublePrecision("base_fare").notNull().default(0),
+    distanceKm: doublePrecision("distance_km"),
+    routeDurationSeconds: integer("route_duration_seconds"),
+    routePolyline: text("route_polyline"),
+    distanceSource: text("distance_source"),
+    /** null for the e-jeep's route 1 and legacy rows; 'etrike' for LGU e-trike routes. */
+    service: text("service"),
+    municipality: text("municipality"),
+    /** Bumped whenever the stop list is replaced, so stale admin edits can be refused. */
+    stopsVersion: integer("stops_version").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    serviceCheck: check("loop_routes_service_check", sql`${table.service} is null or ${table.service} = 'etrike'`),
+    municipalityCheck: check("loop_routes_municipality_check", municipalityCheck(table.municipality)),
+  }),
+);
 
 export const loopStopsTable = pgTable(
   "loop_stops",
@@ -41,11 +54,17 @@ export const loopStopsTable = pgTable(
     sequence: integer("sequence").notNull(),
     lat: doublePrecision("lat").notNull(),
     lon: doublePrecision("lon").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    isEnd: boolean("is_end").notNull().default(false),
+    legSecondsToNext: integer("leg_seconds_to_next"),
+    legMetersToNext: integer("leg_meters_to_next"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
     routeIdx: index("loop_stops_route_id_idx").on(table.routeId),
-    routeSequenceIdx: uniqueIndex("loop_stops_route_sequence_idx").on(table.routeId, table.sequence),
+    routeSequenceIdx: uniqueIndex("loop_stops_route_sequence_idx")
+      .on(table.routeId, table.sequence)
+      .where(sql`${table.isActive}`),
     sequencePositiveCheck: check("loop_stops_sequence_positive_check", sql`${table.sequence} > 0`),
     coordinatesCheck: check(
       "loop_stops_coordinates_check",

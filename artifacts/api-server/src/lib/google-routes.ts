@@ -1,5 +1,7 @@
 import { logger } from "./logger";
 import { getRedis } from "./redis";
+import { fallbackLeg } from "./etrike";
+import { decodePolyline, encodePolyline } from "./road-match";
 
 const ROUTES_ENDPOINT = "https://routes.googleapis.com/directions/v2:computeRoutes";
 const CACHE_TTL_MS = 10 * 60 * 1000;
@@ -177,5 +179,130 @@ export async function computeDrivingRoute(points: RoutePoint[]): Promise<Driving
   } catch (err) {
     logger.warn({ err }, "Google Routes request errored; using fallback");
     return fallback;
+  }
+}
+
+/** Google Routes takes an origin, 25 intermediates and a destination per request. */
+export const ROUTES_MAX_POINTS = 27;
+
+export interface DrivingLegs {
+  legs: { seconds: number; meters: number }[];
+  encodedPolyline: string | null;
+  distanceKm: number;
+  durationSeconds: number;
+  source: "google_routes" | "haversine_fallback";
+}
+
+function summariseLegs(legs: DrivingLegs["legs"], encodedPolyline: string | null,
+  source: DrivingLegs["source"]): DrivingLegs {
+  const meters = legs.reduce((sum, l) => sum + l.meters, 0);
+  return {
+    legs,
+    encodedPolyline,
+    distanceKm: meters / 1000,
+    durationSeconds: legs.reduce((sum, l) => sum + l.seconds, 0),
+    source,
+  };
+}
+
+function legsFallback(points: RoutePoint[]): DrivingLegs {
+  const legs = points.slice(1).map((p, i) => fallbackLeg(points[i]!, p));
+  return summariseLegs(legs, null, "haversine_fallback");
+}
+
+/** Consecutive chunks of at most ROUTES_MAX_POINTS points; each later chunk starts on the previous chunk's last point. */
+function chunkPoints(points: RoutePoint[]): RoutePoint[][] {
+  const chunks: RoutePoint[][] = [];
+  for (let start = 0; start < points.length - 1; start += ROUTES_MAX_POINTS - 1) {
+    chunks.push(points.slice(start, start + ROUTES_MAX_POINTS));
+  }
+  return chunks;
+}
+
+/** One chunk's per-leg road times and polyline, or null when Google gave anything unusable. */
+async function fetchChunkLegs(chunk: RoutePoint[], apiKey: string):
+  Promise<{ legs: DrivingLegs["legs"]; encodedPolyline: string } | null> {
+  const response = await fetch(ROUTES_ENDPOINT, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Goog-Api-Key": apiKey,
+      "X-Goog-FieldMask":
+        "routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline,routes.legs.distanceMeters,routes.legs.duration",
+    },
+    body: JSON.stringify({
+      origin: waypoint(chunk[0]!),
+      destination: waypoint(chunk[chunk.length - 1]!),
+      intermediates: chunk.slice(1, -1).map(waypoint),
+      travelMode: "DRIVE",
+      routingPreference: "TRAFFIC_UNAWARE",
+      computeAlternativeRoutes: false,
+      polylineQuality: "OVERVIEW",
+      polylineEncoding: "ENCODED_POLYLINE",
+      languageCode: "en-PH",
+      units: "METRIC",
+    }),
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!response.ok) {
+    logger.warn({ status: response.status }, "Google Routes legs request failed; using fallback");
+    return null;
+  }
+  const data = (await response.json()) as {
+    routes?: Array<{
+      polyline?: { encodedPolyline?: string };
+      legs?: Array<{ distanceMeters?: number; duration?: string }>;
+    }>;
+  };
+  const route = data.routes?.[0];
+  const rawLegs = route?.legs;
+  const encodedPolyline = route?.polyline?.encodedPolyline;
+  if (!rawLegs || rawLegs.length !== chunk.length - 1 || !encodedPolyline) {
+    logger.warn("Google Routes returned unusable legs; using fallback");
+    return null;
+  }
+  const legs: DrivingLegs["legs"] = [];
+  for (const leg of rawLegs) {
+    const seconds = parseDurationSeconds(leg.duration);
+    if (seconds === null || typeof leg.distanceMeters !== "number" || !Number.isFinite(leg.distanceMeters)) {
+      logger.warn("Google Routes returned a leg without time or distance; using fallback");
+      return null;
+    }
+    legs.push({ seconds, meters: Math.round(leg.distanceMeters) });
+  }
+  return { legs, encodedPolyline };
+}
+
+/**
+ * Per-leg road times and one stitched polyline for an ordered list of points
+ * (`points.length - 1` legs), for e-trike routes. Never cached: it runs only
+ * when an admin saves stops. Any failure in any chunk makes the whole result
+ * the straight-line fallback, so legs are never a mix of road and air figures.
+ */
+export async function computeDrivingLegs(points: RoutePoint[]): Promise<DrivingLegs> {
+  if (points.length < 2) {
+    throw new Error("At least two route points are required");
+  }
+  const apiKey = process.env.GOOGLE_MAPS_SERVER_API_KEY ?? process.env.GOOGLE_PLACES_API_KEY;
+  if (!apiKey) {
+    logger.warn("Google Routes key is not configured; using straight-line leg fallback");
+    return legsFallback(points);
+  }
+
+  try {
+    const legs: DrivingLegs["legs"] = [];
+    const vertices: [number, number][] = [];
+    for (const chunk of chunkPoints(points)) {
+      const result = await fetchChunkLegs(chunk, apiKey);
+      if (!result) return legsFallback(points);
+      legs.push(...result.legs);
+      const decoded = decodePolyline(result.encodedPolyline, 5);
+      // A later chunk starts on the previous chunk's last point: drop the repeat.
+      vertices.push(...(vertices.length > 0 ? decoded.slice(1) : decoded));
+    }
+    return summariseLegs(legs, encodePolyline(vertices, 5), "google_routes");
+  } catch (err) {
+    logger.warn({ err }, "Google Routes legs request errored; using fallback");
+    return legsFallback(points);
   }
 }

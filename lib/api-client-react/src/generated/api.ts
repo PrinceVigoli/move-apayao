@@ -23,14 +23,20 @@ import type {
   AccountDeletionListResponse,
   AccountDeletionResponse,
   ActiveDriverSosResponse,
+  AdminAssignEtrikeDriverBody,
+  AdminCreateEtrikeRouteBody,
   AdminDriverDetailResponse,
+  AdminEtrikeRoute,
   AdminFixedLoopServiceResponse,
+  AdminGetEtrikeWaitStatsParams,
+  AdminListEtrikeRoutesResponse,
   AdminShiftChecksResponse,
   AdminSosConflictResponse,
   AdminSosListResponse,
   AdminSosResponse,
   AdminTerminal,
   AdminTripChatTranscript,
+  AdminUpdateEtrikeRouteBody,
   AnalyticsSummaryResponse,
   AssignIotVehicle201,
   AssignIotVehicleBody,
@@ -56,6 +62,7 @@ import type {
   CreateAdmin201,
   CreateAdminBody,
   CreateEnvironmentalFactorSetBody,
+  CreateEtrikeWaitBody,
   CreateFeedbackBody,
   CreateFixedLoopReservationBody,
   CreateIncidentBody,
@@ -64,6 +71,7 @@ import type {
   CreateLoopRouteBody,
   CreateSubscriptionBody,
   CreateTripBody,
+  CurrentEtrikeWaitResponse,
   CurrentWalkUpTripResponse,
   DailyAnalyticsResponse,
   DeactivateAccountBody,
@@ -91,6 +99,11 @@ import type {
   EnvironmentalFactorSetResponse,
   EnvironmentalImpactSummary,
   ErrorResponse,
+  EtrikeConflictResponse,
+  EtrikeFullResponse,
+  EtrikeRouteDetail,
+  EtrikeWaitResponse,
+  EtrikeWaitStats,
   ExportAdminDriverTripsParams,
   ExportMyTripsParams,
   FarePolicyResponse,
@@ -146,6 +159,7 @@ import type {
   ListAdminShiftChecksParams,
   ListDriverChargingStationsParams,
   ListDriverTerminalsParams,
+  ListEtrikeRoutesResponse,
   ListFeedbackParams,
   ListFeedbackResponse,
   ListFixedLoopOperatorRunsParams,
@@ -176,6 +190,7 @@ import type {
   MarkTripChatReadBody,
   MessageResponse,
   MunicipalityBody,
+  MyEtrikeRouteResponse,
   MySubscriptionResponse,
   MyWellness,
   NavigationConflictResponse,
@@ -191,6 +206,7 @@ import type {
   ProfileResponse,
   ProvisionGpsDevice201,
   ProvisionGpsDeviceBody,
+  PublicServiceMap,
   PublicTerminal,
   PublicTripShare,
   RaiseSosBody,
@@ -204,6 +220,7 @@ import type {
   RegisterTrackerBody,
   RegisterTrackerResponse,
   RegisterUserBody,
+  ReplaceEtrikeStopsBody,
   ReservationReceipt,
   ResetPasswordBody,
   ReviewAccountDeletionBody,
@@ -213,6 +230,7 @@ import type {
   SendTripChatMessageBody,
   SessionResponse,
   SessionTokens,
+  SetEtrikeFullBody,
   ShiftCheckBody,
   ShiftCheckErrorResponse,
   ShiftCheckRequiredResponse,
@@ -2163,7 +2181,7 @@ export const getUpdateDriverAvailabilityUrl = () => {
 }
 
 /**
- * Part 15: going online from a new driver app (X-Move-App present) needs today's latest pre-shift check (Manila date) to have passed; otherwise 409 `SHIFT_CHECK_REQUIRED` and no shift starts. If the driver was already on shift (for example from an old build), that shift is taken off new dispatch in the same request: an idle driver's shift ends; a driver with active work (trip, walk-up, e-jeep run) keeps it, the work finishes, and no new offers arrive until a passing check. Requests without the header behave as before. Going offline is never blocked.
+ * Going online never needs a pre-shift check, from any app or build (owner decision 2026-12-23), and going offline is never blocked. Going online no longer records `shiftCheckDate` (it is cleared).
  * @summary Toggle driver availability (driver only)
  */
 export const updateDriverAvailability = async (availabilityBody: AvailabilityBody, options?: RequestInit): Promise<DriverProfileResponse> => {
@@ -2234,7 +2252,7 @@ export const getGetMyShiftCheckUrl = () => {
 }
 
 /**
- * `today` is the latest attempt of today's Manila date, which decides the day (a later failed attempt revokes an earlier pass), or null when nothing was submitted today.
+ * `today` is the latest attempt of today's Manila date, or null when nothing was submitted today. Informational only: no pre-shift check is required (owner decision 2026-12-23).
  * @summary The pre-shift checklist and today's result (driver only)
  */
 export const getMyShiftCheck = async ( options?: RequestInit): Promise<ShiftCheckStatusResponse> => {
@@ -2312,7 +2330,7 @@ export const getSubmitMyShiftCheckUrl = () => {
 }
 
 /**
- * Every item must be answered true (Yes) or false (No). Every attempt is stored; it passes only when every answer is Yes. The latest attempt decides the day: a new failed attempt revokes today's pass, and if the driver is on shift it is taken off new dispatch at once (idle: the shift ends; with active work: held until a passing check, the work finishes). The same clientRequestId again (a double tap or retry) stores nothing and returns the stored attempt with 200 and `idempotentReplay: true`; mint a new id for every Submit, including "Retake check". At most 10 submits a minute per driver (429).
+ * Every item must be answered true (Yes) or false (No). Every attempt is stored as a record; it passes only when every answer is Yes. The check is optional and changes nothing else (owner decision 2026-12-23): a failed attempt never takes the driver offline, holds the shift or withdraws an offer. The same clientRequestId again (a double tap or retry) stores nothing and returns the stored attempt with 200 and `idempotentReplay: true`; mint a new id for every Submit, including "Retake check". At most 10 submits a minute per driver (429).
  * @summary Submit a pre-shift check (driver only)
  */
 export const submitMyShiftCheck = async (shiftCheckBody: ShiftCheckBody, options?: RequestInit): Promise<ShiftCheckResponse> => {
@@ -5137,7 +5155,7 @@ export const getStartWalkUpTripUrl = () => {
 }
 
 /**
- * A passenger without the app boards the trike. The driver must be on shift with no accepted ride and no open walk-up. A ride offer still waiting is released to the next driver; an open queue entry closes with `walk_up`. The driver is out of dispatch until the walk-up ends. Idempotent on `clientRequestId`: a retry returns the stored walk-up with 200. A shift held for the pre-shift check (Part 15: today's latest check not passed) gets 409 `SHIFT_CHECK_REQUIRED`.
+ * A passenger without the app boards the trike. The driver must be on shift with no accepted ride and no open walk-up. A ride offer still waiting is released to the next driver; an open queue entry closes with `walk_up`. The driver is out of dispatch until the walk-up ends. Idempotent on `clientRequestId`: a retry returns the stored walk-up with 200. No pre-shift check is needed (owner decision 2026-12-23).
  * @summary Start a walk-up trip (trike drivers)
  */
 export const startWalkUpTrip = async (startWalkUpTripBody: StartWalkUpTripBody, options?: RequestInit): Promise<WalkUpTripResponse> => {
@@ -5743,7 +5761,7 @@ export const createTrip = async (createTripBody: CreateTripBody, options?: Reque
 
 
 
-export const getCreateTripMutationOptions = <TError = ErrorType<unknown>,
+export const getCreateTripMutationOptions = <TError = ErrorType<ErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTrip>>, TError,{data: BodyType<CreateTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createTrip>>, TError,{data: BodyType<CreateTripBody>}, TContext> => {
 
@@ -5772,12 +5790,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateTripMutationResult = NonNullable<Awaited<ReturnType<typeof createTrip>>>
     export type CreateTripMutationBody = BodyType<CreateTripBody>
-    export type CreateTripMutationError = ErrorType<unknown>
+    export type CreateTripMutationError = ErrorType<ErrorResponse>
 
     /**
  * @summary Request a trip (passenger only)
  */
-export const useCreateTrip = <TError = ErrorType<unknown>,
+export const useCreateTrip = <TError = ErrorType<ErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTrip>>, TError,{data: BodyType<CreateTripBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof createTrip>>,
@@ -7288,7 +7306,7 @@ export const getAcceptTripUrl = (id: number,) => {
 }
 
 /**
- * The driver must be on shift. A shift held for the pre-shift check (Part 15: today's latest check not passed) gets 409 `SHIFT_CHECK_REQUIRED` and the offer is left to expire.
+ * The driver must be on shift. No pre-shift check is needed (owner decision 2026-12-23).
  * @summary Driver accepts a trip
  */
 export const acceptTrip = async (id: number, options?: RequestInit): Promise<TripResponse> => {
@@ -9728,7 +9746,7 @@ export const getGetLoopVehiclesUrl = (id: number,
 }
 
 /**
- * @summary Get live vehicles on a route with ETAs
+ * @summary Get live vehicles on a route with ETAs (any signed-in user; 404 for an e-trike route)
  */
 export const getLoopVehicles = async (id: number,
     params?: GetLoopVehiclesParams, options?: RequestInit): Promise<LoopVehiclesResponse> => {
@@ -9754,7 +9772,7 @@ export const getGetLoopVehiclesQueryKey = (id: number,
     }
 
 
-export const getGetLoopVehiclesQueryOptions = <TData = Awaited<ReturnType<typeof getLoopVehicles>>, TError = ErrorType<unknown>>(id: number,
+export const getGetLoopVehiclesQueryOptions = <TData = Awaited<ReturnType<typeof getLoopVehicles>>, TError = ErrorType<UnauthorizedResponse | NotFoundResponse>>(id: number,
     params?: GetLoopVehiclesParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLoopVehicles>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
@@ -9774,14 +9792,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetLoopVehiclesQueryResult = NonNullable<Awaited<ReturnType<typeof getLoopVehicles>>>
-export type GetLoopVehiclesQueryError = ErrorType<unknown>
+export type GetLoopVehiclesQueryError = ErrorType<UnauthorizedResponse | NotFoundResponse>
 
 
 /**
- * @summary Get live vehicles on a route with ETAs
+ * @summary Get live vehicles on a route with ETAs (any signed-in user; 404 for an e-trike route)
  */
 
-export function useGetLoopVehicles<TData = Awaited<ReturnType<typeof getLoopVehicles>>, TError = ErrorType<unknown>>(
+export function useGetLoopVehicles<TData = Awaited<ReturnType<typeof getLoopVehicles>>, TError = ErrorType<UnauthorizedResponse | NotFoundResponse>>(
  id: number,
     params?: GetLoopVehiclesParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLoopVehicles>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
@@ -10046,7 +10064,7 @@ export const unassignLoopDriver = async (id: number,
 
 
 
-export const getUnassignLoopDriverMutationOptions = <TError = ErrorType<NotFoundResponse>,
+export const getUnassignLoopDriverMutationOptions = <TError = ErrorType<NotFoundResponse | ErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unassignLoopDriver>>, TError,{id: number;vehicleId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof unassignLoopDriver>>, TError,{id: number;vehicleId: number}, TContext> => {
 
@@ -10075,12 +10093,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type UnassignLoopDriverMutationResult = NonNullable<Awaited<ReturnType<typeof unassignLoopDriver>>>
 
-    export type UnassignLoopDriverMutationError = ErrorType<NotFoundResponse>
+    export type UnassignLoopDriverMutationError = ErrorType<NotFoundResponse | ErrorResponse>
 
     /**
  * @summary Remove a driver assignment from a loop (admin only)
  */
-export const useUnassignLoopDriver = <TError = ErrorType<NotFoundResponse>,
+export const useUnassignLoopDriver = <TError = ErrorType<NotFoundResponse | ErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unassignLoopDriver>>, TError,{id: number;vehicleId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof unassignLoopDriver>>,
@@ -14523,6 +14541,1152 @@ export function useGetFixedLoopPickupAvatar<TData = Awaited<ReturnType<typeof ge
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetFixedLoopPickupAvatarQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListEtrikeRoutesUrl = () => {
+
+
+
+
+  return `/api/etrike/routes`
+}
+
+/**
+ * Active e-trike routes only; the e-jeep route is never listed. Polled
+ * every 10 s by the passenger app; never cached offline.
+ * @summary List the active e-trike routes (passenger)
+ */
+export const listEtrikeRoutes = async ( options?: RequestInit): Promise<ListEtrikeRoutesResponse> => {
+
+  return customFetch<ListEtrikeRoutesResponse>(getListEtrikeRoutesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListEtrikeRoutesQueryKey = () => {
+    return [
+    `/api/etrike/routes`
+    ] as const;
+    }
+
+
+export const getListEtrikeRoutesQueryOptions = <TData = Awaited<ReturnType<typeof listEtrikeRoutes>>, TError = ErrorType<UnauthorizedResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listEtrikeRoutes>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListEtrikeRoutesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listEtrikeRoutes>>> = ({ signal }) => listEtrikeRoutes({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listEtrikeRoutes>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListEtrikeRoutesQueryResult = NonNullable<Awaited<ReturnType<typeof listEtrikeRoutes>>>
+export type ListEtrikeRoutesQueryError = ErrorType<UnauthorizedResponse>
+
+
+/**
+ * @summary List the active e-trike routes (passenger)
+ */
+
+export function useListEtrikeRoutes<TData = Awaited<ReturnType<typeof listEtrikeRoutes>>, TError = ErrorType<UnauthorizedResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listEtrikeRoutes>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListEtrikeRoutesQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetEtrikeRouteUrl = (id: number,) => {
+
+
+
+
+  return `/api/etrike/routes/${id}`
+}
+
+/**
+ * Stops are the active stops in loop order, each with its direction label
+ * and how many people are waiting. `vehicles` are the e-trikes live on
+ * the route; `etas` is empty until a vehicle reaches its first stop.
+ * 404 when the route is inactive or not an e-trike route.
+ * @summary One e-trike route with stops, live vehicles and my wait (passenger)
+ */
+export const getEtrikeRoute = async (id: number, options?: RequestInit): Promise<EtrikeRouteDetail> => {
+
+  return customFetch<EtrikeRouteDetail>(getGetEtrikeRouteUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetEtrikeRouteQueryKey = (id: number,) => {
+    return [
+    `/api/etrike/routes/${id}`
+    ] as const;
+    }
+
+
+export const getGetEtrikeRouteQueryOptions = <TData = Awaited<ReturnType<typeof getEtrikeRoute>>, TError = ErrorType<UnauthorizedResponse | NotFoundResponse>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getEtrikeRoute>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetEtrikeRouteQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getEtrikeRoute>>> = ({ signal }) => getEtrikeRoute(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getEtrikeRoute>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetEtrikeRouteQueryResult = NonNullable<Awaited<ReturnType<typeof getEtrikeRoute>>>
+export type GetEtrikeRouteQueryError = ErrorType<UnauthorizedResponse | NotFoundResponse>
+
+
+/**
+ * @summary One e-trike route with stops, live vehicles and my wait (passenger)
+ */
+
+export function useGetEtrikeRoute<TData = Awaited<ReturnType<typeof getEtrikeRoute>>, TError = ErrorType<UnauthorizedResponse | NotFoundResponse>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getEtrikeRoute>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetEtrikeRouteQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateEtrikeWaitUrl = () => {
+
+
+
+
+  return `/api/etrike/waits`
+}
+
+/**
+ * 201 for a new wait, 200 with the same wait when `clientRequestId` is
+ * replayed. 409 `ALREADY_WAITING` (carries the open `wait`) or 409
+ * `ACTIVE_TRIP`.
+ * @summary Tell the driver "I'm waiting" at a stop (passenger)
+ */
+export const createEtrikeWait = async (createEtrikeWaitBody: CreateEtrikeWaitBody, options?: RequestInit): Promise<EtrikeWaitResponse> => {
+
+  return customFetch<EtrikeWaitResponse>(getCreateEtrikeWaitUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(createEtrikeWaitBody)
+  }
+);}
+
+
+
+
+export const getCreateEtrikeWaitMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | EtrikeConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createEtrikeWait>>, TError,{data: BodyType<CreateEtrikeWaitBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createEtrikeWait>>, TError,{data: BodyType<CreateEtrikeWaitBody>}, TContext> => {
+
+const mutationKey = ['createEtrikeWait'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createEtrikeWait>>, {data: BodyType<CreateEtrikeWaitBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createEtrikeWait(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateEtrikeWaitMutationResult = NonNullable<Awaited<ReturnType<typeof createEtrikeWait>>>
+    export type CreateEtrikeWaitMutationBody = BodyType<CreateEtrikeWaitBody>
+    export type CreateEtrikeWaitMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | EtrikeConflictResponse>
+
+    /**
+ * @summary Tell the driver "I'm waiting" at a stop (passenger)
+ */
+export const useCreateEtrikeWait = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | EtrikeConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createEtrikeWait>>, TError,{data: BodyType<CreateEtrikeWaitBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createEtrikeWait>>,
+        TError,
+        {data: BodyType<CreateEtrikeWaitBody>},
+        TContext
+      > => {
+      return useMutation(getCreateEtrikeWaitMutationOptions(options));
+    }
+
+export const getGetCurrentEtrikeWaitUrl = () => {
+
+
+
+
+  return `/api/etrike/waits/current`
+}
+
+/**
+ * Also returns a wait that ended within the last 2 minutes, so the app
+ * can show "An e-trike reached your stop". `wait` is null otherwise.
+ * @summary My open wait, or one that ended in the last 2 minutes (passenger)
+ */
+export const getCurrentEtrikeWait = async ( options?: RequestInit): Promise<CurrentEtrikeWaitResponse> => {
+
+  return customFetch<CurrentEtrikeWaitResponse>(getGetCurrentEtrikeWaitUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetCurrentEtrikeWaitQueryKey = () => {
+    return [
+    `/api/etrike/waits/current`
+    ] as const;
+    }
+
+
+export const getGetCurrentEtrikeWaitQueryOptions = <TData = Awaited<ReturnType<typeof getCurrentEtrikeWait>>, TError = ErrorType<UnauthorizedResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCurrentEtrikeWait>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCurrentEtrikeWaitQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCurrentEtrikeWait>>> = ({ signal }) => getCurrentEtrikeWait({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCurrentEtrikeWait>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetCurrentEtrikeWaitQueryResult = NonNullable<Awaited<ReturnType<typeof getCurrentEtrikeWait>>>
+export type GetCurrentEtrikeWaitQueryError = ErrorType<UnauthorizedResponse>
+
+
+/**
+ * @summary My open wait, or one that ended in the last 2 minutes (passenger)
+ */
+
+export function useGetCurrentEtrikeWait<TData = Awaited<ReturnType<typeof getCurrentEtrikeWait>>, TError = ErrorType<UnauthorizedResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCurrentEtrikeWait>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetCurrentEtrikeWaitQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCancelEtrikeWaitUrl = (id: number,) => {
+
+
+
+
+  return `/api/etrike/waits/${id}/cancel`
+}
+
+/**
+ * @summary Cancel my wait (idempotent)
+ */
+export const cancelEtrikeWait = async (id: number, options?: RequestInit): Promise<EtrikeWaitResponse> => {
+
+  return customFetch<EtrikeWaitResponse>(getCancelEtrikeWaitUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getCancelEtrikeWaitMutationOptions = <TError = ErrorType<UnauthorizedResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelEtrikeWait>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelEtrikeWait>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['cancelEtrikeWait'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelEtrikeWait>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  cancelEtrikeWait(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelEtrikeWaitMutationResult = NonNullable<Awaited<ReturnType<typeof cancelEtrikeWait>>>
+
+    export type CancelEtrikeWaitMutationError = ErrorType<UnauthorizedResponse | NotFoundResponse>
+
+    /**
+ * @summary Cancel my wait (idempotent)
+ */
+export const useCancelEtrikeWait = <TError = ErrorType<UnauthorizedResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelEtrikeWait>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof cancelEtrikeWait>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getCancelEtrikeWaitMutationOptions(options));
+    }
+
+export const getGetMyEtrikeRouteUrl = () => {
+
+
+
+
+  return `/api/drivers/me/etrike-route`
+}
+
+/**
+ * `assignment` is null when the driver is unassigned or the route is
+ * inactive. A driver whose class is not `etrike` gets 403
+ * `NOT_ETRIKE_DRIVER`. Needs the `ejeep-driver` app header.
+ * @summary The route an e-trike driver is assigned to (LGU Driver app)
+ */
+export const getMyEtrikeRoute = async ( options?: RequestInit): Promise<MyEtrikeRouteResponse> => {
+
+  return customFetch<MyEtrikeRouteResponse>(getGetMyEtrikeRouteUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyEtrikeRouteQueryKey = () => {
+    return [
+    `/api/drivers/me/etrike-route`
+    ] as const;
+    }
+
+
+export const getGetMyEtrikeRouteQueryOptions = <TData = Awaited<ReturnType<typeof getMyEtrikeRoute>>, TError = ErrorType<UnauthorizedResponse | EtrikeConflictResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyEtrikeRoute>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyEtrikeRouteQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyEtrikeRoute>>> = ({ signal }) => getMyEtrikeRoute({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyEtrikeRoute>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMyEtrikeRouteQueryResult = NonNullable<Awaited<ReturnType<typeof getMyEtrikeRoute>>>
+export type GetMyEtrikeRouteQueryError = ErrorType<UnauthorizedResponse | EtrikeConflictResponse>
+
+
+/**
+ * @summary The route an e-trike driver is assigned to (LGU Driver app)
+ */
+
+export function useGetMyEtrikeRoute<TData = Awaited<ReturnType<typeof getMyEtrikeRoute>>, TError = ErrorType<UnauthorizedResponse | EtrikeConflictResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMyEtrikeRoute>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMyEtrikeRouteQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSetMyEtrikeFullUrl = () => {
+
+
+
+
+  return `/api/drivers/me/etrike-full`
+}
+
+/**
+ * Same access as `getMyEtrikeRoute`. 503 when the flag could not be
+ * saved; try again.
+ * @summary Mark the e-trike Full or not Full (LGU Driver app)
+ */
+export const setMyEtrikeFull = async (setEtrikeFullBody: SetEtrikeFullBody, options?: RequestInit): Promise<EtrikeFullResponse> => {
+
+  return customFetch<EtrikeFullResponse>(getSetMyEtrikeFullUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(setEtrikeFullBody)
+  }
+);}
+
+
+
+
+export const getSetMyEtrikeFullMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | EtrikeConflictResponse | ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setMyEtrikeFull>>, TError,{data: BodyType<SetEtrikeFullBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setMyEtrikeFull>>, TError,{data: BodyType<SetEtrikeFullBody>}, TContext> => {
+
+const mutationKey = ['setMyEtrikeFull'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setMyEtrikeFull>>, {data: BodyType<SetEtrikeFullBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  setMyEtrikeFull(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetMyEtrikeFullMutationResult = NonNullable<Awaited<ReturnType<typeof setMyEtrikeFull>>>
+    export type SetMyEtrikeFullMutationBody = BodyType<SetEtrikeFullBody>
+    export type SetMyEtrikeFullMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | EtrikeConflictResponse | ErrorResponse>
+
+    /**
+ * @summary Mark the e-trike Full or not Full (LGU Driver app)
+ */
+export const useSetMyEtrikeFull = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | EtrikeConflictResponse | ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setMyEtrikeFull>>, TError,{data: BodyType<SetEtrikeFullBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof setMyEtrikeFull>>,
+        TError,
+        {data: BodyType<SetEtrikeFullBody>},
+        TContext
+      > => {
+      return useMutation(getSetMyEtrikeFullMutationOptions(options));
+    }
+
+export const getAdminListEtrikeRoutesUrl = () => {
+
+
+
+
+  return `/api/admin/etrike/routes`
+}
+
+/**
+ * Never includes route 1, the e-jeep's route.
+ * @summary List e-trike routes, active and inactive (admin only)
+ */
+export const adminListEtrikeRoutes = async ( options?: RequestInit): Promise<AdminListEtrikeRoutesResponse> => {
+
+  return customFetch<AdminListEtrikeRoutesResponse>(getAdminListEtrikeRoutesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAdminListEtrikeRoutesQueryKey = () => {
+    return [
+    `/api/admin/etrike/routes`
+    ] as const;
+    }
+
+
+export const getAdminListEtrikeRoutesQueryOptions = <TData = Awaited<ReturnType<typeof adminListEtrikeRoutes>>, TError = ErrorType<UnauthorizedResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof adminListEtrikeRoutes>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAdminListEtrikeRoutesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof adminListEtrikeRoutes>>> = ({ signal }) => adminListEtrikeRoutes({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof adminListEtrikeRoutes>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type AdminListEtrikeRoutesQueryResult = NonNullable<Awaited<ReturnType<typeof adminListEtrikeRoutes>>>
+export type AdminListEtrikeRoutesQueryError = ErrorType<UnauthorizedResponse>
+
+
+/**
+ * @summary List e-trike routes, active and inactive (admin only)
+ */
+
+export function useAdminListEtrikeRoutes<TData = Awaited<ReturnType<typeof adminListEtrikeRoutes>>, TError = ErrorType<UnauthorizedResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof adminListEtrikeRoutes>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getAdminListEtrikeRoutesQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getAdminCreateEtrikeRouteUrl = () => {
+
+
+
+
+  return `/api/admin/etrike/routes`
+}
+
+/**
+ * The route is created active. Any stop `id` in the body is ignored:
+ * every stop is inserted new.
+ * @summary Create an e-trike route with its stops (admin only)
+ */
+export const adminCreateEtrikeRoute = async (adminCreateEtrikeRouteBody: AdminCreateEtrikeRouteBody, options?: RequestInit): Promise<AdminEtrikeRoute> => {
+
+  return customFetch<AdminEtrikeRoute>(getAdminCreateEtrikeRouteUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(adminCreateEtrikeRouteBody)
+  }
+);}
+
+
+
+
+export const getAdminCreateEtrikeRouteMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminCreateEtrikeRoute>>, TError,{data: BodyType<AdminCreateEtrikeRouteBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof adminCreateEtrikeRoute>>, TError,{data: BodyType<AdminCreateEtrikeRouteBody>}, TContext> => {
+
+const mutationKey = ['adminCreateEtrikeRoute'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof adminCreateEtrikeRoute>>, {data: BodyType<AdminCreateEtrikeRouteBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  adminCreateEtrikeRoute(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AdminCreateEtrikeRouteMutationResult = NonNullable<Awaited<ReturnType<typeof adminCreateEtrikeRoute>>>
+    export type AdminCreateEtrikeRouteMutationBody = BodyType<AdminCreateEtrikeRouteBody>
+    export type AdminCreateEtrikeRouteMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse>
+
+    /**
+ * @summary Create an e-trike route with its stops (admin only)
+ */
+export const useAdminCreateEtrikeRoute = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminCreateEtrikeRoute>>, TError,{data: BodyType<AdminCreateEtrikeRouteBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof adminCreateEtrikeRoute>>,
+        TError,
+        {data: BodyType<AdminCreateEtrikeRouteBody>},
+        TContext
+      > => {
+      return useMutation(getAdminCreateEtrikeRouteMutationOptions(options));
+    }
+
+export const getAdminUpdateEtrikeRouteUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/etrike/routes/${id}`
+}
+
+/**
+ * `null` clears `description` and `municipality`.
+ * @summary Edit an e-trike route's details (admin only)
+ */
+export const adminUpdateEtrikeRoute = async (id: number,
+    adminUpdateEtrikeRouteBody: AdminUpdateEtrikeRouteBody, options?: RequestInit): Promise<AdminEtrikeRoute> => {
+
+  return customFetch<AdminEtrikeRoute>(getAdminUpdateEtrikeRouteUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(adminUpdateEtrikeRouteBody)
+  }
+);}
+
+
+
+
+export const getAdminUpdateEtrikeRouteMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminUpdateEtrikeRoute>>, TError,{id: number;data: BodyType<AdminUpdateEtrikeRouteBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof adminUpdateEtrikeRoute>>, TError,{id: number;data: BodyType<AdminUpdateEtrikeRouteBody>}, TContext> => {
+
+const mutationKey = ['adminUpdateEtrikeRoute'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof adminUpdateEtrikeRoute>>, {id: number;data: BodyType<AdminUpdateEtrikeRouteBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  adminUpdateEtrikeRoute(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AdminUpdateEtrikeRouteMutationResult = NonNullable<Awaited<ReturnType<typeof adminUpdateEtrikeRoute>>>
+    export type AdminUpdateEtrikeRouteMutationBody = BodyType<AdminUpdateEtrikeRouteBody>
+    export type AdminUpdateEtrikeRouteMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse>
+
+    /**
+ * @summary Edit an e-trike route's details (admin only)
+ */
+export const useAdminUpdateEtrikeRoute = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminUpdateEtrikeRoute>>, TError,{id: number;data: BodyType<AdminUpdateEtrikeRouteBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof adminUpdateEtrikeRoute>>,
+        TError,
+        {id: number;data: BodyType<AdminUpdateEtrikeRouteBody>},
+        TContext
+      > => {
+      return useMutation(getAdminUpdateEtrikeRouteMutationOptions(options));
+    }
+
+export const getAdminReplaceEtrikeStopsUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/etrike/routes/${id}/stops`
+}
+
+/**
+ * Stops with an `id` are kept (and moved or renamed); the rest are
+ * added; stops left out are retired. 409 `STOPS_VERSION_CONFLICT`
+ * (carries `currentVersion`) when `expectedVersion` is stale.
+ * @summary Replace an e-trike route's stop list (admin only)
+ */
+export const adminReplaceEtrikeStops = async (id: number,
+    replaceEtrikeStopsBody: ReplaceEtrikeStopsBody, options?: RequestInit): Promise<AdminEtrikeRoute> => {
+
+  return customFetch<AdminEtrikeRoute>(getAdminReplaceEtrikeStopsUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(replaceEtrikeStopsBody)
+  }
+);}
+
+
+
+
+export const getAdminReplaceEtrikeStopsMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | EtrikeConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminReplaceEtrikeStops>>, TError,{id: number;data: BodyType<ReplaceEtrikeStopsBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof adminReplaceEtrikeStops>>, TError,{id: number;data: BodyType<ReplaceEtrikeStopsBody>}, TContext> => {
+
+const mutationKey = ['adminReplaceEtrikeStops'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof adminReplaceEtrikeStops>>, {id: number;data: BodyType<ReplaceEtrikeStopsBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  adminReplaceEtrikeStops(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AdminReplaceEtrikeStopsMutationResult = NonNullable<Awaited<ReturnType<typeof adminReplaceEtrikeStops>>>
+    export type AdminReplaceEtrikeStopsMutationBody = BodyType<ReplaceEtrikeStopsBody>
+    export type AdminReplaceEtrikeStopsMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | EtrikeConflictResponse>
+
+    /**
+ * @summary Replace an e-trike route's stop list (admin only)
+ */
+export const useAdminReplaceEtrikeStops = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | EtrikeConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminReplaceEtrikeStops>>, TError,{id: number;data: BodyType<ReplaceEtrikeStopsBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof adminReplaceEtrikeStops>>,
+        TError,
+        {id: number;data: BodyType<ReplaceEtrikeStopsBody>},
+        TContext
+      > => {
+      return useMutation(getAdminReplaceEtrikeStopsMutationOptions(options));
+    }
+
+export const getAdminAssignEtrikeDriverUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/etrike/routes/${id}/drivers`
+}
+
+/**
+ * The driver must be approved, active and class `etrike` (otherwise 400
+ * `NOT_ETRIKE_DRIVER` or 400 for the other checks). 409 `ALREADY_ASSIGNED`
+ * (carries `routeId`) when the driver already has a route.
+ * @summary Assign an e-trike driver to a route (admin only)
+ */
+export const adminAssignEtrikeDriver = async (id: number,
+    adminAssignEtrikeDriverBody: AdminAssignEtrikeDriverBody, options?: RequestInit): Promise<AdminEtrikeRoute> => {
+
+  return customFetch<AdminEtrikeRoute>(getAdminAssignEtrikeDriverUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(adminAssignEtrikeDriverBody)
+  }
+);}
+
+
+
+
+export const getAdminAssignEtrikeDriverMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | EtrikeConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminAssignEtrikeDriver>>, TError,{id: number;data: BodyType<AdminAssignEtrikeDriverBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof adminAssignEtrikeDriver>>, TError,{id: number;data: BodyType<AdminAssignEtrikeDriverBody>}, TContext> => {
+
+const mutationKey = ['adminAssignEtrikeDriver'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof adminAssignEtrikeDriver>>, {id: number;data: BodyType<AdminAssignEtrikeDriverBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  adminAssignEtrikeDriver(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AdminAssignEtrikeDriverMutationResult = NonNullable<Awaited<ReturnType<typeof adminAssignEtrikeDriver>>>
+    export type AdminAssignEtrikeDriverMutationBody = BodyType<AdminAssignEtrikeDriverBody>
+    export type AdminAssignEtrikeDriverMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | EtrikeConflictResponse>
+
+    /**
+ * @summary Assign an e-trike driver to a route (admin only)
+ */
+export const useAdminAssignEtrikeDriver = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | EtrikeConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminAssignEtrikeDriver>>, TError,{id: number;data: BodyType<AdminAssignEtrikeDriverBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof adminAssignEtrikeDriver>>,
+        TError,
+        {id: number;data: BodyType<AdminAssignEtrikeDriverBody>},
+        TContext
+      > => {
+      return useMutation(getAdminAssignEtrikeDriverMutationOptions(options));
+    }
+
+export const getAdminUnassignEtrikeDriverUrl = (id: number,
+    vehicleId: number,) => {
+
+
+
+
+  return `/api/admin/etrike/routes/${id}/drivers/${vehicleId}`
+}
+
+/**
+ * 409 `EJEEP_VEHICLE` when the `loop_vehicles` row is used by an e-jeep
+ * service.
+ * @summary Remove a driver assignment from an e-trike route (admin only)
+ */
+export const adminUnassignEtrikeDriver = async (id: number,
+    vehicleId: number, options?: RequestInit): Promise<AdminEtrikeRoute> => {
+
+  return customFetch<AdminEtrikeRoute>(getAdminUnassignEtrikeDriverUrl(id,vehicleId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+export const getAdminUnassignEtrikeDriverMutationOptions = <TError = ErrorType<UnauthorizedResponse | NotFoundResponse | EtrikeConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminUnassignEtrikeDriver>>, TError,{id: number;vehicleId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof adminUnassignEtrikeDriver>>, TError,{id: number;vehicleId: number}, TContext> => {
+
+const mutationKey = ['adminUnassignEtrikeDriver'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof adminUnassignEtrikeDriver>>, {id: number;vehicleId: number}> = (props) => {
+          const {id,vehicleId} = props ?? {};
+
+          return  adminUnassignEtrikeDriver(id,vehicleId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AdminUnassignEtrikeDriverMutationResult = NonNullable<Awaited<ReturnType<typeof adminUnassignEtrikeDriver>>>
+
+    export type AdminUnassignEtrikeDriverMutationError = ErrorType<UnauthorizedResponse | NotFoundResponse | EtrikeConflictResponse>
+
+    /**
+ * @summary Remove a driver assignment from an e-trike route (admin only)
+ */
+export const useAdminUnassignEtrikeDriver = <TError = ErrorType<UnauthorizedResponse | NotFoundResponse | EtrikeConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminUnassignEtrikeDriver>>, TError,{id: number;vehicleId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof adminUnassignEtrikeDriver>>,
+        TError,
+        {id: number;vehicleId: number},
+        TContext
+      > => {
+      return useMutation(getAdminUnassignEtrikeDriverMutationOptions(options));
+    }
+
+export const getAdminGetEtrikeWaitStatsUrl = (id: number,
+    params?: AdminGetEtrikeWaitStatsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/etrike/routes/${id}/waits?${stringifiedParams}` : `/api/admin/etrike/routes/${id}/waits`
+}
+
+/**
+ * @summary Waiting counts per stop for one Manila day (admin only)
+ */
+export const adminGetEtrikeWaitStats = async (id: number,
+    params?: AdminGetEtrikeWaitStatsParams, options?: RequestInit): Promise<EtrikeWaitStats> => {
+
+  return customFetch<EtrikeWaitStats>(getAdminGetEtrikeWaitStatsUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getAdminGetEtrikeWaitStatsQueryKey = (id: number,
+    params?: AdminGetEtrikeWaitStatsParams,) => {
+    return [
+    `/api/admin/etrike/routes/${id}/waits`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getAdminGetEtrikeWaitStatsQueryOptions = <TData = Awaited<ReturnType<typeof adminGetEtrikeWaitStats>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse>>(id: number,
+    params?: AdminGetEtrikeWaitStatsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof adminGetEtrikeWaitStats>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getAdminGetEtrikeWaitStatsQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof adminGetEtrikeWaitStats>>> = ({ signal }) => adminGetEtrikeWaitStats(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof adminGetEtrikeWaitStats>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type AdminGetEtrikeWaitStatsQueryResult = NonNullable<Awaited<ReturnType<typeof adminGetEtrikeWaitStats>>>
+export type AdminGetEtrikeWaitStatsQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse>
+
+
+/**
+ * @summary Waiting counts per stop for one Manila day (admin only)
+ */
+
+export function useAdminGetEtrikeWaitStats<TData = Awaited<ReturnType<typeof adminGetEtrikeWaitStats>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse>>(
+ id: number,
+    params?: AdminGetEtrikeWaitStatsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof adminGetEtrikeWaitStats>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getAdminGetEtrikeWaitStatsQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetPublicServiceMapUrl = () => {
+
+
+
+
+  return `/api/public/service-map`
+}
+
+/**
+ * For the public site's service map. No account is needed; the response
+ * carries no vehicle, driver or passenger data.
+ * @summary The e-jeep stops and e-trike routes for the public website (no auth)
+ */
+export const getPublicServiceMap = async ( options?: RequestInit): Promise<PublicServiceMap> => {
+
+  return customFetch<PublicServiceMap>(getGetPublicServiceMapUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPublicServiceMapQueryKey = () => {
+    return [
+    `/api/public/service-map`
+    ] as const;
+    }
+
+
+export const getGetPublicServiceMapQueryOptions = <TData = Awaited<ReturnType<typeof getPublicServiceMap>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPublicServiceMap>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPublicServiceMapQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPublicServiceMap>>> = ({ signal }) => getPublicServiceMap({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPublicServiceMap>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPublicServiceMapQueryResult = NonNullable<Awaited<ReturnType<typeof getPublicServiceMap>>>
+export type GetPublicServiceMapQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary The e-jeep stops and e-trike routes for the public website (no auth)
+ */
+
+export function useGetPublicServiceMap<TData = Awaited<ReturnType<typeof getPublicServiceMap>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPublicServiceMap>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPublicServiceMapQueryOptions(options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

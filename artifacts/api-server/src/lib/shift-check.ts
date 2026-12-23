@@ -1,11 +1,15 @@
 import { z } from "zod";
-import type { DriverApp } from "./app-variant";
-import { manilaDate } from "./manila-time";
 
 /**
  * Part 15 pre-shift self-check: the checklist (one source for the server,
  * both driver apps and the dashboard) and the pure rules around it. Database
  * work lives in lib/shift-check-db.ts.
+ *
+ * Owner decision 2026-12-23: drivers never need the check. Nothing on the
+ * server (going online, dispatch, accept, walk-ups, the terminal queue,
+ * e-jeep run control) depends on it, and a failed attempt changes nothing.
+ * An attempt an installed app still sends is stored as a record, and the
+ * dashboard history stays.
  *
  * "Today" is always the server's Manila date (rule 10, A11); a client never
  * sends the date.
@@ -38,14 +42,6 @@ export type ShiftCheckItemId = (typeof SHIFT_CHECK_ITEMS)[number]["id"];
 const ITEM_IDS: readonly string[] = SHIFT_CHECK_ITEMS.map((item) => item.id);
 
 export const SHIFT_CHECK_NOTE_MAX = 300;
-
-/** 409 body for a go-online (or run boarding/start) without today's pass. */
-export const SHIFT_CHECK_REQUIRED_CODE = "SHIFT_CHECK_REQUIRED";
-export const SHIFT_CHECK_REQUIRED_MESSAGE = "Complete today's pre-shift check before going online.";
-
-export function shiftCheckRequiredBody() {
-  return { error: SHIFT_CHECK_REQUIRED_MESSAGE, code: SHIFT_CHECK_REQUIRED_CODE } as const;
-}
 
 /**
  * POST /drivers/me/shift-check body. `answers` is validated by
@@ -104,76 +100,6 @@ function latestAttempt<T extends CheckAttempt>(attempts: readonly T[]): T | null
     if (!latest || attempt.checkedAt.getTime() >= latest.checkedAt.getTime()) latest = attempt;
   }
   return latest;
-}
-
-/**
- * Whether the driver is cleared to drive on `now`'s Manila date: the LATEST
- * attempt of that day passed (controller ruling M3, fix round 1). A later
- * failed attempt revokes an earlier pass: a driver who reports, say, bad
- * brakes must not keep taking passengers.
- */
-export function hasPassedToday(checks: readonly CheckAttempt[], now: Date = new Date()): boolean {
-  const today = manilaDate(now);
-  return latestAttempt(checks.filter((check) => manilaDate(check.checkedAt) === today))?.passed ?? false;
-}
-
-/**
- * Part 15 go-online rule. Only requests from the new apps (X-Move-App) are
- * checked; old builds behave as before. Going offline is never blocked.
- */
-export function goOnlineDecision(input: {
-  app: DriverApp | null;
-  goingOnline: boolean;
-  passedToday: boolean;
-}): "allow" | "shift_check_required" {
-  if (!input.goingOnline || input.app === null) return "allow";
-  return input.passedToday ? "allow" : "shift_check_required";
-}
-
-/**
- * C2: a shift that falls under the check rule records a Manila date (set by
- * a new app's go-online, or by a hold after a failed check). Dispatch offers
- * it work only while that date is today AND today's latest attempt passed,
- * so a driver online since yesterday, or who just failed a retake, gets no
- * new offers. Null (an old-app shift) is always valid. This mirrors the SQL
- * in `shiftCheckValidSql` (lib/shift-check-db.ts), which is what runs.
- */
-export function shiftValidFor(
-  shiftCheckDate: string | null,
-  latestTodayPassed: boolean,
-  now: Date = new Date(),
-): boolean {
-  return shiftCheckDate === null || (shiftCheckDate === manilaDate(now) && latestTodayPassed);
-}
-
-/**
- * What a failed attempt (M3) or a refused go-online (I1) does to a driver's
- * shift: an idle driver's shift ends; one with active work (a trip, an open
- * walk-up or an e-jeep run) is held off new dispatch and the work finishes
- * (rule 13). Off shift: nothing.
- */
-export function checkStopAction(input: { onShift: boolean; activeWork: boolean }): "none" | "end_shift" | "hold" {
-  if (!input.onShift) return "none";
-  return input.activeWork ? "hold" : "end_shift";
-}
-
-/**
- * C19: e-jeep `boarding` and `start` need today's pass when a driver sends
- * them from a new app. Admins, old builds, `next_stop` and `cancel` are
- * never blocked. The one decision for the run-control route.
- */
-export function runActionNeedsCheck(input: {
-  action: "boarding" | "start" | "next_stop" | "cancel";
-  app: DriverApp | null;
-  role: string;
-  passedToday: boolean;
-}): boolean {
-  return (
-    input.app !== null &&
-    input.role === "driver" &&
-    (input.action === "boarding" || input.action === "start") &&
-    !input.passedToday
-  );
 }
 
 export type DayCheckStatus = "passed" | "failed" | "failed_then_passed" | "not_done";

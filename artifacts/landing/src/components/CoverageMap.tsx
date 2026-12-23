@@ -7,9 +7,22 @@ import {
   useMap,
 } from "@vis.gl/react-google-maps";
 import { KeyRound, MapPinned } from "lucide-react";
-import { decodeGooglePolyline, type FeaturedLoop } from "@/lib/loops";
+import {
+  coveragePoints,
+  type CoverageLayer,
+  type LatLng,
+} from "@/lib/service-map";
 
 const browserMapsKey = import.meta.env.VITE_GOOGLE_MAPS_BROWSER_API_KEY?.trim();
+
+/** Line colour and weight per service; the coverage legend uses the same colours. */
+export const COVERAGE_LINE_STYLE: Record<
+  CoverageLayer["kind"],
+  { color: string; weight: number }
+> = {
+  ejeep: { color: "#1B5E3A", weight: 6 },
+  etrike: { color: "#C2410C", weight: 5 },
+};
 
 function stopMarkerIcon(index: number, total: number) {
   const isTerminus = index === 0 || index === total - 1;
@@ -19,11 +32,7 @@ function stopMarkerIcon(index: number, total: number) {
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }
 
-function FitGoogleRoute({
-  path,
-}: {
-  path: Array<{ lat: number; lng: number }>;
-}) {
+function FitGoogleRoute({ path }: { path: LatLng[] }) {
   const map = useMap();
   useEffect(() => {
     if (!map || path.length === 0) return;
@@ -42,33 +51,13 @@ function FitGoogleRoute({
   return null;
 }
 
-export function CoverageMap({ loop }: { loop: FeaturedLoop | null }) {
-  const stops = useMemo(
-    () => [...(loop?.stops ?? [])].sort((a, b) => a.sequence - b.sequence),
-    [loop?.stops],
-  );
-  const enteredStopPath = useMemo(
-    () => stops.map((stop) => ({ lat: stop.lat, lng: stop.lon })),
-    [stops],
-  );
-  const googleRoutePath = useMemo(
-    () =>
-      loop?.route.routePolyline
-        ? decodeGooglePolyline(loop.route.routePolyline)
-        : enteredStopPath,
-    [enteredStopPath, loop?.route.routePolyline],
-  );
-  const isClosedLoop =
-    stops.length > 2 &&
-    Math.abs(stops[0]!.lat - stops[stops.length - 1]!.lat) < 0.00001 &&
-    Math.abs(stops[0]!.lon - stops[stops.length - 1]!.lon) < 0.00001;
-  const visibleMarkers = isClosedLoop ? stops.slice(0, -1) : stops;
+export function CoverageMap({ layers }: { layers: CoverageLayer[] }) {
+  const points = useMemo(() => coveragePoints(layers), [layers]);
 
-  if (!loop || stops.length < 2) {
+  if (layers.length === 0) {
     return (
       <div className="flex h-[390px] items-center justify-center bg-muted px-6 text-center text-sm text-muted-foreground">
-        No published loop geometry is available yet. Add the real ordered stops
-        in the admin dashboard.
+        No routes are published yet.
       </div>
     );
   }
@@ -78,7 +67,7 @@ export function CoverageMap({ loop }: { loop: FeaturedLoop | null }) {
       <div className="coverage-map relative h-[310px] overflow-hidden sm:h-[390px]">
         <APIProvider apiKey={browserMapsKey} language="en" region="PH">
           <GoogleMap
-            defaultCenter={googleRoutePath[0] ?? { lat: 18.3, lng: 121.2 }}
+            defaultCenter={points[0] ?? { lat: 18.3, lng: 121.2 }}
             defaultZoom={13}
             gestureHandling="cooperative"
             disableDefaultUI={false}
@@ -90,21 +79,26 @@ export function CoverageMap({ loop }: { loop: FeaturedLoop | null }) {
             scaleControl
             clickableIcons
           >
-            <FitGoogleRoute path={googleRoutePath} />
-            <GooglePolyline
-              path={googleRoutePath}
-              strokeColor="#1B5E3A"
-              strokeWeight={6}
-              strokeOpacity={0.9}
-            />
-            {visibleMarkers.map((stop, index) => (
-              <GoogleMarker
-                key={stop.id}
-                position={{ lat: stop.lat, lng: stop.lon }}
-                title={`${index + 1}. ${stop.name}${isClosedLoop && index === 0 ? " (start and return)" : ""}`}
-                icon={stopMarkerIcon(index, stops.length)}
+            <FitGoogleRoute path={points} />
+            {layers.map((layer) => (
+              <GooglePolyline
+                key={layer.key}
+                path={layer.path}
+                strokeColor={COVERAGE_LINE_STYLE[layer.kind].color}
+                strokeWeight={COVERAGE_LINE_STYLE[layer.kind].weight}
+                strokeOpacity={0.9}
               />
             ))}
+            {layers.flatMap((layer) =>
+              layer.stops.map((stop, index) => (
+                <GoogleMarker
+                  key={`${layer.key}-${index}`}
+                  position={stop.position}
+                  title={`${layer.name}: ${index + 1}. ${stop.name}`}
+                  icon={stopMarkerIcon(index, layer.stops.length)}
+                />
+              )),
+            )}
           </GoogleMap>
         </APIProvider>
       </div>

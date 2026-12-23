@@ -41,6 +41,12 @@ export function isDashboardRole(role: unknown): role is DashboardRole {
   return typeof role === "string" && (DASHBOARD_ROLES as readonly string[]).includes(role)
 }
 
+/**
+ * LGU e-trike routes. Provincial only: the admin e-trike endpoints admit no
+ * municipal admin, so this path is never in MUNICIPAL_PATHS.
+ */
+export const ETRIKE_ROUTES_PATH = "/etrike-routes"
+
 /** Every page in the provincial nav, in display order. */
 export const PROVINCIAL_PATHS = [
   "/",
@@ -58,6 +64,7 @@ export const PROVINCIAL_PATHS = [
   "/environment",
   "/subscriptions",
   "/loops",
+  ETRIKE_ROUTES_PATH,
   "/charging-stations",
   "/terminals",
   "/fare-policy",

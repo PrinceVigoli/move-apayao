@@ -61,6 +61,10 @@ tags:
     description: >-
       Endpoints called only by the MOVE Wellness Connect IQ watch app (no
       account). Documented for the watch; the generated hooks are not used.
+  - name: etrike
+    description: >-
+      LGU e-trike hop-on routes: stops, live positions, "I'm waiting" signals,
+      driver Full flag, admin route editing and the public service map.
 
 paths:
   /healthz:
@@ -653,7 +657,10 @@ paths:
         - name: vehicleClass
           in: query
           required: false
-          description: Trike class to list. Omitted means any trike (e-jeep drivers are never listed).
+          description: >-
+            Trike class to list. Omitted means any on-demand trike (c-trikes
+            only; e-jeep and e-trike drivers are never listed). `etrike`
+            returns an empty list: e-trikes run fixed LGU routes now.
           schema:
             type: string
             enum: [any, etrike, ctrike]
@@ -672,14 +679,9 @@ paths:
       tags: [drivers]
       summary: Toggle driver availability (driver only)
       description: >-
-        Part 15: going online from a new driver app (X-Move-App present) needs
-        today's latest pre-shift check (Manila date) to have passed; otherwise
-        409 `SHIFT_CHECK_REQUIRED` and no shift starts. If the driver was
-        already on shift (for example from an old build), that shift is taken
-        off new dispatch in the same request: an idle driver's shift ends; a
-        driver with active work (trip, walk-up, e-jeep run) keeps it, the work
-        finishes, and no new offers arrive until a passing check. Requests
-        without the header behave as before. Going offline is never blocked.
+        Going online never needs a pre-shift check, from any app or build
+        (owner decision 2026-12-23), and going offline is never blocked.
+        Going online no longer records `shiftCheckDate` (it is cleared).
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/MoveApp"
@@ -697,7 +699,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/DriverProfileResponse"
         "409":
-          description: No passed pre-shift check today (new apps only)
+          description: >-
+            Deprecated, no longer returned: `SHIFT_CHECK_REQUIRED` (no pre-shift
+            check since 2026-12-23). Kept so installed apps still compile.
           content:
             application/json:
               schema:
@@ -709,9 +713,9 @@ paths:
       tags: [drivers]
       summary: The pre-shift checklist and today's result (driver only)
       description: >-
-        `today` is the latest attempt of today's Manila date, which decides
-        the day (a later failed attempt revokes an earlier pass), or null when
-        nothing was submitted today.
+        `today` is the latest attempt of today's Manila date, or null when
+        nothing was submitted today. Informational only: no pre-shift check is
+        required (owner decision 2026-12-23).
       security: [{ bearerAuth: [] }]
       responses:
         "200":
@@ -730,11 +734,10 @@ paths:
       summary: Submit a pre-shift check (driver only)
       description: >-
         Every item must be answered true (Yes) or false (No). Every attempt
-        is stored; it passes only when every answer is Yes. The latest attempt
-        decides the day: a new failed attempt revokes today's pass, and if the
-        driver is on shift it is taken off new dispatch at once (idle: the
-        shift ends; with active work: held until a passing check, the work
-        finishes). The same clientRequestId again (a double tap or retry)
+        is stored as a record; it passes only when every answer is Yes. The
+        check is optional and changes nothing else (owner decision
+        2026-12-23): a failed attempt never takes the driver offline, holds
+        the shift or withdraws an offer. The same clientRequestId again (a double tap or retry)
         stores nothing and returns the stored attempt with 200 and
         `idempotentReplay: true`; mint a new id for every Submit, including
         "Retake check". At most 10 submits a minute per driver (429).
@@ -1923,8 +1926,8 @@ paths:
         "409":
           description: >-
             Already queued, active trip, offline, or the terminal is closed.
-            `code: SHIFT_CHECK_REQUIRED` when the shift's pre-shift check is
-            from an earlier Manila day (C2).
+            (`code: SHIFT_CHECK_REQUIRED` is no longer returned: no pre-shift
+            check since 2026-12-23.)
           content:
             application/json:
               schema:
@@ -2053,8 +2056,7 @@ paths:
         waiting is released to the next driver; an open queue entry closes
         with `walk_up`. The driver is out of dispatch until the walk-up ends.
         Idempotent on `clientRequestId`: a retry returns the stored walk-up
-        with 200. A shift held for the pre-shift check (Part 15: today's
-        latest check not passed) gets 409 `SHIFT_CHECK_REQUIRED`.
+        with 200. No pre-shift check is needed (owner decision 2026-12-23).
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/MoveApp"
@@ -2299,6 +2301,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TripResponse"
+        "409":
+          description: "`ETRIKE_HOP_ON`: e-trikes are hop-on routes now"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     get:
       operationId: listTrips
       tags: [trips]
@@ -3017,9 +3025,8 @@ paths:
       tags: [trips]
       summary: Driver accepts a trip
       description: >-
-        The driver must be on shift. A shift held for the pre-shift check
-        (Part 15: today's latest check not passed) gets 409
-        `SHIFT_CHECK_REQUIRED` and the offer is left to expire.
+        The driver must be on shift. No pre-shift check is needed (owner
+        decision 2026-12-23).
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -3035,7 +3042,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/TripResponse"
         "409":
-          description: The shift is held for the pre-shift check
+          description: >-
+            Deprecated, no longer returned: `SHIFT_CHECK_REQUIRED` (no pre-shift
+            check since 2026-12-23). Kept so installed apps still compile.
           content:
             application/json:
               schema:
@@ -4059,7 +4068,8 @@ paths:
     get:
       operationId: getLoopVehicles
       tags: [loops]
-      summary: Get live vehicles on a route with ETAs
+      summary: Get live vehicles on a route with ETAs (any signed-in user; 404 for an e-trike route)
+      security: [{ bearerAuth: [] }]
       parameters:
         - name: id
           in: path
@@ -4081,6 +4091,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/LoopVehiclesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /loops/{id}/vehicles/location:
     put:
@@ -4176,6 +4190,12 @@ paths:
           description: Driver unassigned
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: This vehicle runs the e-jeep (code EJEEP_VEHICLE) and can't be removed here
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   # ── Wallet ───────────────────────────────────────────────────────────────────
 
@@ -4845,10 +4865,9 @@ paths:
           description: Access denied
         '409':
           description: >-
-            Availability or run state changed. From a new driver app
-            (X-Move-App), `boarding` and `start` without a passed pre-shift
-            check today return `{ error, code: "SHIFT_CHECK_REQUIRED" }` (C19);
-            `next_stop` and `cancel` are never blocked.
+            Availability or run state changed. No pre-shift check is needed
+            for any action (owner decision 2026-12-23; `SHIFT_CHECK_REQUIRED`
+            is no longer returned).
 
   /feedback:
     post:
@@ -5869,6 +5888,445 @@ paths:
         '403': { description: Driver is not assigned to this reservation }
         '404': { description: Passenger is not sharing a pickup location }
 
+  # ── E-trike hop-on routes (LGU release step 1) ───────────────────────────────
+
+  /etrike/routes:
+    get:
+      operationId: listEtrikeRoutes
+      tags: [etrike]
+      summary: List the active e-trike routes (passenger)
+      description: |
+        Active e-trike routes only; the e-jeep route is never listed. Polled
+        every 10 s by the passenger app; never cached offline.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Active e-trike routes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListEtrikeRoutesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /etrike/routes/{id}:
+    get:
+      operationId: getEtrikeRoute
+      tags: [etrike]
+      summary: One e-trike route with stops, live vehicles and my wait (passenger)
+      description: |
+        Stops are the active stops in loop order, each with its direction label
+        and how many people are waiting. `vehicles` are the e-trikes live on
+        the route; `etas` is empty until a vehicle reaches its first stop.
+        404 when the route is inactive or not an e-trike route.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Route detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EtrikeRouteDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /etrike/waits:
+    post:
+      operationId: createEtrikeWait
+      tags: [etrike]
+      summary: Tell the driver "I'm waiting" at a stop (passenger)
+      description: |
+        201 for a new wait, 200 with the same wait when `clientRequestId` is
+        replayed. 409 `ALREADY_WAITING` (carries the open `wait`) or 409
+        `ACTIVE_TRIP`.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEtrikeWaitBody"
+      responses:
+        "200":
+          description: Replay of an earlier request; the same wait
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EtrikeWaitResponse"
+        "201":
+          description: Wait created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EtrikeWaitResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Already waiting (`ALREADY_WAITING`) or on an active trip (`ACTIVE_TRIP`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EtrikeConflictResponse"
+
+  /etrike/waits/current:
+    get:
+      operationId: getCurrentEtrikeWait
+      tags: [etrike]
+      summary: My open wait, or one that ended in the last 2 minutes (passenger)
+      description: |
+        Also returns a wait that ended within the last 2 minutes, so the app
+        can show "An e-trike reached your stop". `wait` is null otherwise.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The current wait
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentEtrikeWaitResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /etrike/waits/{id}/cancel:
+    post:
+      operationId: cancelEtrikeWait
+      tags: [etrike]
+      summary: Cancel my wait (idempotent)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: The wait, cancelled (or already ended)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EtrikeWaitResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /drivers/me/etrike-route:
+    get:
+      operationId: getMyEtrikeRoute
+      tags: [etrike, drivers]
+      summary: The route an e-trike driver is assigned to (LGU Driver app)
+      description: |
+        `assignment` is null when the driver is unassigned or the route is
+        inactive. A driver whose class is not `etrike` gets 403
+        `NOT_ETRIKE_DRIVER`. Needs the `ejeep-driver` app header.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The assignment, or null
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyEtrikeRouteResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not an e-trike driver (`NOT_ETRIKE_DRIVER`) or the wrong driver app
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EtrikeConflictResponse"
+
+  /drivers/me/etrike-full:
+    put:
+      operationId: setMyEtrikeFull
+      tags: [etrike, drivers]
+      summary: Mark the e-trike Full or not Full (LGU Driver app)
+      description: |
+        Same access as `getMyEtrikeRoute`. 503 when the flag could not be
+        saved; try again.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetEtrikeFullBody"
+      responses:
+        "200":
+          description: The saved flag
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EtrikeFullResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not an e-trike driver (`NOT_ETRIKE_DRIVER`) or the wrong driver app
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EtrikeConflictResponse"
+        "503":
+          description: Could not save; try again
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /admin/etrike/routes:
+    get:
+      operationId: adminListEtrikeRoutes
+      tags: [etrike]
+      summary: List e-trike routes, active and inactive (admin only)
+      description: Never includes route 1, the e-jeep's route.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: E-trike routes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminListEtrikeRoutesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      operationId: adminCreateEtrikeRoute
+      tags: [etrike]
+      summary: Create an e-trike route with its stops (admin only)
+      description: |
+        The route is created active. Any stop `id` in the body is ignored:
+        every stop is inserted new.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminCreateEtrikeRouteBody"
+      responses:
+        "201":
+          description: Route created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminEtrikeRoute"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /admin/etrike/routes/{id}:
+    patch:
+      operationId: adminUpdateEtrikeRoute
+      tags: [etrike]
+      summary: Edit an e-trike route's details (admin only)
+      description: '`null` clears `description` and `municipality`.'
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminUpdateEtrikeRouteBody"
+      responses:
+        "200":
+          description: The updated route
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminEtrikeRoute"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/etrike/routes/{id}/stops:
+    put:
+      operationId: adminReplaceEtrikeStops
+      tags: [etrike]
+      summary: Replace an e-trike route's stop list (admin only)
+      description: |
+        Stops with an `id` are kept (and moved or renamed); the rest are
+        added; stops left out are retired. 409 `STOPS_VERSION_CONFLICT`
+        (carries `currentVersion`) when `expectedVersion` is stale.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplaceEtrikeStopsBody"
+      responses:
+        "200":
+          description: The route with its new stop list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminEtrikeRoute"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The stop list changed since `expectedVersion` (`STOPS_VERSION_CONFLICT`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EtrikeConflictResponse"
+
+  /admin/etrike/routes/{id}/drivers:
+    post:
+      operationId: adminAssignEtrikeDriver
+      tags: [etrike]
+      summary: Assign an e-trike driver to a route (admin only)
+      description: |
+        The driver must be approved, active and class `etrike` (otherwise 400
+        `NOT_ETRIKE_DRIVER` or 400 for the other checks). 409 `ALREADY_ASSIGNED`
+        (carries `routeId`) when the driver already has a route.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminAssignEtrikeDriverBody"
+      responses:
+        "201":
+          description: Driver assigned; the route with its assignments
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminEtrikeRoute"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The driver already has a route (`ALREADY_ASSIGNED`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EtrikeConflictResponse"
+
+  /admin/etrike/routes/{id}/drivers/{vehicleId}:
+    delete:
+      operationId: adminUnassignEtrikeDriver
+      tags: [etrike]
+      summary: Remove a driver assignment from an e-trike route (admin only)
+      description: |
+        409 `EJEEP_VEHICLE` when the `loop_vehicles` row is used by an e-jeep
+        service.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+        - name: vehicleId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Driver unassigned; the route with its remaining assignments
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminEtrikeRoute"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The assignment belongs to an e-jeep service (`EJEEP_VEHICLE`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EtrikeConflictResponse"
+
+  /admin/etrike/routes/{id}/waits:
+    get:
+      operationId: adminGetEtrikeWaitStats
+      tags: [etrike]
+      summary: Waiting counts per stop for one Manila day (admin only)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+        - name: date
+          in: query
+          required: false
+          description: Manila date, YYYY-MM-DD. Defaults to today.
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Wait counts per stop
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EtrikeWaitStats"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /public/service-map:
+    get:
+      operationId: getPublicServiceMap
+      tags: [etrike]
+      summary: The e-jeep stops and e-trike routes for the public website (no auth)
+      description: |
+        For the public site's service map. No account is needed; the response
+        carries no vehicle, driver or passenger data.
+      security: []
+      responses:
+        "200":
+          description: The service map
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicServiceMap"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -6536,10 +6994,11 @@ components:
           type: string
           format: date
           nullable: true
+          deprecated: true
           description: >-
-            Manila date of the pre-shift check the current shift went online
-            with (new apps only; null for an old build). Dispatch stops
-            offering work once it is no longer today (C2).
+            Deprecated: no longer recorded or read (no pre-shift check since
+            2026-12-23). Going online clears it, so it is null for every new
+            shift; a date stamped by an older server means nothing.
         shiftStartedAt:
           type: string
           format: date-time
@@ -6689,6 +7148,10 @@ components:
 
     ShiftCheckRequiredResponse:
       type: object
+      deprecated: true
+      description: >-
+        Deprecated: no longer returned by any endpoint (owner decision
+        2026-12-23, no pre-shift check). Kept for installed apps.
       properties:
         error:
           type: string
@@ -7913,17 +8376,24 @@ components:
           nullable: true
         rating:
           type: number
-        totalTrips:
-          type: integer
+        firstName:
+          type: string
+          nullable: true
+          description: The driver's first name (first word of the name on the account); null when none is set. Before a booking a passenger sees the first name, photo, rating and plate only.
         fullName:
           type: string
           nullable: true
+          deprecated: true
+          description: Deprecated. Carries the first name only (the same value as `firstName`), never the full name; kept for installed passenger apps that label the map pin with it.
+        isNewDriver:
+          type: boolean
+          description: True when the driver's trip count is 0. Replaces the trip count, which is not sent before a booking.
         avatarUrl:
           type: string
           nullable: true
         distanceKm:
           type: number
-      required: [userId, vehicleType, isAvailable, rating, totalTrips, distanceKm]
+      required: [userId, vehicleType, isAvailable, rating, isNewDriver, distanceKm]
 
     NearbyDriversResponse:
       type: object
@@ -7932,7 +8402,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/NearbyDriver"
-      required: [drivers]
+        minimumFare:
+          type: number
+          description: Minimum fare of the active fare policy (₱), for the passenger's 'from ₱X' line.
+      required: [drivers, minimumFare]
 
     # ── Trips ────────────────────────────────────────────────────────────────
 
@@ -11041,7 +11514,12 @@ components:
           description: Every set in effect on some day of the period, oldest first.
           items:
             $ref: "#/components/schemas/EnvironmentalAppliedFactorSet"
-      required: [from, to, estimated, label, byClass, total, missingFactors, factorGaps, noClassCount, factorSets]
+        etrikeGpsKmFrom:
+          type: string
+          format: date
+          nullable: true
+          description: Manila date e-trike km became GPS km driven on duty on an LGU route (the first duty session); null before any.
+      required: [from, to, estimated, label, byClass, total, missingFactors, factorGaps, noClassCount, etrikeGpsKmFrom, factorSets]
 
     UpdateFarePolicyBody:
       type: object
@@ -11133,11 +11611,16 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DailyDistanceMetric"
+        etrikeGpsKmFrom:
+          type: string
+          format: date
+          nullable: true
+          description: Manila date e-trike km became GPS km driven on duty on an LGU route (the first duty session); null before any.
         startDate:
           type: string
         endDate:
           type: string
-      required: [dailyTrips, dailyDistance, startDate, endDate]
+      required: [dailyTrips, dailyDistance, etrikeGpsKmFrom, startDate, endDate]
 
     AnalyticsSummaryResponse:
       type: object
@@ -11809,3 +12292,361 @@ components:
           items:
             $ref: "#/components/schemas/WellnessSummary"
       required: [enabled, driver, summaries]
+
+    # ── E-trike hop-on routes (LGU release step 1) ─────────────────────────────
+
+    EtrikeRouteSummary:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        fare: { type: number }
+        municipality: { type: string, nullable: true }
+        stopCount: { type: integer }
+        liveVehicleCount: { type: integer }
+      required: [id, name, fare, municipality, stopCount, liveVehicleCount]
+
+    EtrikeStop:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        sequence: { type: integer }
+        lat: { type: number }
+        lon: { type: number }
+        isEnd: { type: boolean }
+        directionLabel:
+          type: string
+          description: '"towards " plus the name of the next end stop after this one in loop order.'
+        waitingCount: { type: integer }
+      required: [id, name, sequence, lat, lon, isEnd, directionLabel, waitingCount]
+
+    EtrikeVehicleEta:
+      type: object
+      properties:
+        stopId: { type: integer }
+        etaSeconds: { type: integer }
+      required: [stopId, etaSeconds]
+
+    EtrikeVehicle:
+      type: object
+      properties:
+        id:
+          type: integer
+          description: loop_vehicles.id
+        plateNumber: { type: string, nullable: true }
+        lat: { type: number }
+        lon: { type: number }
+        lastStopId: { type: integer, nullable: true }
+        full: { type: boolean }
+        etas:
+          type: array
+          description: Empty until the vehicle reaches its first stop ("starting soon").
+          items:
+            $ref: "#/components/schemas/EtrikeVehicleEta"
+      required: [id, plateNumber, lat, lon, lastStopId, full, etas]
+
+    EtrikeWait:
+      type: object
+      properties:
+        id: { type: integer }
+        routeId: { type: integer }
+        stopId: { type: integer }
+        status:
+          type: string
+          enum:
+            - waiting
+            - served
+            - expired
+            - cancelled
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time, nullable: true }
+        endedReason: { type: string, nullable: true }
+      required: [id, routeId, stopId, status, createdAt, expiresAt, endedAt, endedReason]
+
+    EtrikeRouteDetail:
+      allOf:
+        - $ref: "#/components/schemas/EtrikeRouteSummary"
+        - type: object
+          properties:
+            description: { type: string, nullable: true }
+            polyline: { type: string, nullable: true }
+            stops:
+              type: array
+              items:
+                $ref: "#/components/schemas/EtrikeStop"
+            vehicles:
+              type: array
+              items:
+                $ref: "#/components/schemas/EtrikeVehicle"
+            myWait:
+              nullable: true
+              allOf:
+                - $ref: "#/components/schemas/EtrikeWait"
+          required: [description, polyline, stops, vehicles, myWait]
+
+    DriverEtrikeRoute:
+      type: object
+      properties:
+        route:
+          $ref: "#/components/schemas/EtrikeRouteSummary"
+        stops:
+          type: array
+          items:
+            $ref: "#/components/schemas/EtrikeStop"
+        lastStopId: { type: integer, nullable: true }
+        full: { type: boolean }
+        online: { type: boolean }
+      required: [route, stops, lastStopId, full, online]
+
+    AdminEtrikeRoute:
+      allOf:
+        - $ref: "#/components/schemas/EtrikeRouteSummary"
+        - type: object
+          properties:
+            description: { type: string, nullable: true }
+            isActive: { type: boolean }
+            stopsVersion: { type: integer }
+            polyline: { type: string, nullable: true }
+            stops:
+              type: array
+              items:
+                $ref: "#/components/schemas/EtrikeStop"
+            assignments:
+              type: array
+              items:
+                type: object
+                properties:
+                  vehicleId: { type: integer }
+                  driverId: { type: string }
+                  driverName: { type: string }
+                  plateNumber: { type: string, nullable: true }
+                required: [vehicleId, driverId, driverName, plateNumber]
+          required: [description, isActive, stopsVersion, polyline, stops, assignments]
+
+    EtrikeStopInput:
+      type: object
+      description: >-
+        One stop of an e-trike route. Pins stay inside the e-jeep editor's
+        bounds. No stop may be within 60 m of the stop just before it, and,
+        with 3 or more stops, the last stop not within 60 m of stop 1.
+        Out-and-back twins that are not adjacent are allowed.
+      properties:
+        id:
+          type: integer
+          description: An existing stop to keep. Ignored when creating a route.
+        name: { type: string, minLength: 1, maxLength: 120 }
+        lat: { type: number, minimum: 17.5, maximum: 18.7 }
+        lon: { type: number, minimum: 120.6, maximum: 121.8 }
+        isEnd: { type: boolean }
+      required: [name, lat, lon, isEnd]
+
+    ReplaceEtrikeStopsBody:
+      type: object
+      properties:
+        expectedVersion:
+          type: integer
+          minimum: 1
+          description: The `stopsVersion` the editor loaded.
+        stops:
+          type: array
+          minItems: 2
+          maxItems: 40
+          items:
+            $ref: "#/components/schemas/EtrikeStopInput"
+      required: [expectedVersion, stops]
+
+    EtrikeWaitStats:
+      type: object
+      properties:
+        routeId: { type: integer }
+        date:
+          type: string
+          description: Manila date, YYYY-MM-DD.
+        stops:
+          type: array
+          items:
+            type: object
+            properties:
+              stopId: { type: integer }
+              name: { type: string }
+              waitingNow: { type: integer }
+              waits: { type: integer }
+              served: { type: integer }
+              expired: { type: integer }
+              cancelled: { type: integer }
+            required: [stopId, name, waitingNow, waits, served, expired, cancelled]
+      required: [routeId, date, stops]
+
+    PublicServiceMap:
+      type: object
+      properties:
+        ejeep:
+          nullable: true
+          type: object
+          properties:
+            name: { type: string }
+            stops:
+              type: array
+              items:
+                type: object
+                properties:
+                  name: { type: string }
+                  lat: { type: number, nullable: true }
+                  lon: { type: number, nullable: true }
+                required: [name, lat, lon]
+          required: [name, stops]
+        etrikeRoutes:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              name: { type: string }
+              polyline: { type: string, nullable: true }
+              stops:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name: { type: string }
+                    lat: { type: number }
+                    lon: { type: number }
+                  required: [name, lat, lon]
+            required: [id, name, polyline, stops]
+      required: [ejeep, etrikeRoutes]
+
+    ListEtrikeRoutesResponse:
+      type: object
+      properties:
+        routes:
+          type: array
+          items:
+            $ref: "#/components/schemas/EtrikeRouteSummary"
+      required: [routes]
+
+    AdminListEtrikeRoutesResponse:
+      type: object
+      properties:
+        routes:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminEtrikeRoute"
+      required: [routes]
+
+    EtrikeWaitResponse:
+      type: object
+      properties:
+        wait:
+          $ref: "#/components/schemas/EtrikeWait"
+      required: [wait]
+
+    CurrentEtrikeWaitResponse:
+      type: object
+      properties:
+        wait:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/EtrikeWait"
+      required: [wait]
+
+    MyEtrikeRouteResponse:
+      type: object
+      properties:
+        assignment:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/DriverEtrikeRoute"
+      required: [assignment]
+
+    SetEtrikeFullBody:
+      type: object
+      additionalProperties: false
+      properties:
+        full: { type: boolean }
+      required: [full]
+
+    EtrikeFullResponse:
+      type: object
+      properties:
+        full: { type: boolean }
+      required: [full]
+
+    CreateEtrikeWaitBody:
+      type: object
+      properties:
+        routeId: { type: integer, minimum: 1 }
+        stopId: { type: integer, minimum: 1 }
+        clientRequestId:
+          type: string
+          minLength: 8
+          maxLength: 120
+          description: Generated once per tap; a replay returns the same wait.
+      required: [routeId, stopId, clientRequestId]
+
+    AdminCreateEtrikeRouteBody:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: string, maxLength: 1000, nullable: true }
+        fare:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 1000
+          description: At most 2 decimal places
+        municipality:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/Municipality"
+        stops:
+          type: array
+          minItems: 2
+          maxItems: 40
+          items:
+            $ref: "#/components/schemas/EtrikeStopInput"
+      required: [name, fare, stops]
+
+    AdminUpdateEtrikeRouteBody:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: string, maxLength: 1000, nullable: true }
+        fare:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 1000
+          description: At most 2 decimal places
+        municipality:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/Municipality"
+        isActive: { type: boolean }
+
+    AdminAssignEtrikeDriverBody:
+      type: object
+      additionalProperties: false
+      properties:
+        driverId: { type: string, format: uuid }
+      required: [driverId]
+
+    EtrikeConflictResponse:
+      type: object
+      properties:
+        error: { type: string }
+        code:
+          type: string
+          description: >-
+            ALREADY_WAITING, ACTIVE_TRIP, STOPS_VERSION_CONFLICT,
+            ALREADY_ASSIGNED, EJEEP_VEHICLE or NOT_ETRIKE_DRIVER.
+        wait:
+          $ref: "#/components/schemas/EtrikeWait"
+        currentVersion:
+          type: integer
+          description: With STOPS_VERSION_CONFLICT.
+        routeId:
+          type: integer
+          description: With ALREADY_ASSIGNED.
+      required: [error, code]

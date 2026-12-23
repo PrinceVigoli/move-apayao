@@ -16,11 +16,10 @@ import {
   type AuthenticatedRequest,
 } from "../middlewares/auth";
 import { publishTripUpdate } from "../lib/redis";
-import { REQUESTED_CLASSES } from "../lib/service-class";
+import { ETRIKE_HOP_ON_BODY, REQUESTED_CLASSES } from "../lib/service-class";
+import { endWaits } from "../lib/etrike-waits-db";
 import { requireDriverApp } from "../lib/app-variant";
 import { markDriverAvailable } from "../lib/driver-availability";
-import { shiftCheckStillValid } from "../lib/driver-eligibility";
-import { shiftCheckRequiredBody } from "../lib/shift-check";
 import { withDriverLock } from "../lib/driver-lock";
 import { clearQueueOutMarks, closeOpenQueueEntry } from "../lib/terminal-queue-db";
 import {
@@ -234,6 +233,13 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
     return;
   }
 
+  // E-trikes are hop-on routes now: an old passenger app asking for one is
+  // told to update, and no trip is created.
+  if (body.vehicleClass === "etrike") {
+    res.status(409).json(ETRIKE_HOP_ON_BODY);
+    return;
+  }
+
   const endpointCheck = validatePilotEndpoints(
     { lat: body.pickupLat, lon: body.pickupLon },
     { lat: body.dropoffLat, lon: body.dropoffLon },
@@ -313,13 +319,19 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
   };
 
   // The trip is created `requested`; the offer to a driver is a separate
-  // match commit under that driver's lock (lib/dispatch.ts, A1).
+  // match commit under that driver's lock (lib/dispatch.ts, A1). An e-trike
+  // wait never runs alongside a c-trike trip (spec §5.3): the passenger's live
+  // wait ends with the booking, so no e-trike stops for them.
   let trip: Trip;
   try {
-    [trip] = await db
-      .insert(tripsTable)
-      .values({ ...tripValues, status: "requested" })
-      .returning();
+    trip = await db.transaction(async (trx) => {
+      const [created] = await trx
+        .insert(tripsTable)
+        .values({ ...tripValues, status: "requested" })
+        .returning();
+      await endWaits(trx, { passengerId: authReq.user.id }, "passenger_cancelled");
+      return created!;
+    });
   } catch (err) {
     const constraint = uniqueConstraint(err);
     if (constraint === "trips_client_request_id_unique_idx") {
@@ -513,16 +525,15 @@ router.post(
     // The accept and the queue close commit together (A4 b), under the
     // per-driver lock (rule 4), so a ghost queue entry can never survive an
     // accepted trip.
-    const { trip: updated, leftQueue, checkRequired } = await db.transaction(async (trx) => {
+    const { trip: updated, leftQueue } = await db.transaction(async (trx) => {
       await withDriverLock(trx, authReq.user.id);
-      // Round 2 (A): second guard behind the shift-check release. Only a
-      // driver on shift with a valid check may accept; read under the lock.
+      // Only a driver on shift may accept; read under the lock. No pre-shift
+      // check is needed (owner decision 2026-12-23).
       const [shift] = await trx
-        .select({ onShift: driverProfilesTable.isOnShift, checkValid: shiftCheckStillValid })
+        .select({ onShift: driverProfilesTable.isOnShift })
         .from(driverProfilesTable)
         .where(eq(driverProfilesTable.userId, authReq.user.id));
-      if (shift?.onShift !== true) return { trip: undefined, leftQueue: null, checkRequired: false };
-      if (shift.checkValid !== true) return { trip: undefined, leftQueue: null, checkRequired: true };
+      if (shift?.onShift !== true) return { trip: undefined, leftQueue: null };
       const [trip] = await trx
         .update(tripsTable)
         .set({
@@ -546,7 +557,7 @@ router.post(
           ),
         )
         .returning();
-      if (!trip) return { trip: undefined, leftQueue: null, checkRequired: false };
+      if (!trip) return { trip: undefined, leftQueue: null };
       // A terminal-queue offer closes the entry with `accepted`; an ordinary
       // (nearest-driver) booking that claimed a queued driver with `trip` (C12).
       const mode = await offerModeFor(trx, tripId, authReq.user.id);
@@ -556,13 +567,9 @@ router.post(
         authReq.user.id,
         mode === "terminal" ? "accepted" : "trip",
       );
-      return { trip, leftQueue: closed, checkRequired: false };
+      return { trip, leftQueue: closed };
     });
 
-    if (checkRequired) {
-      res.status(409).json(shiftCheckRequiredBody());
-      return;
-    }
     if (!updated) {
       res.status(400).json({ error: "Trip not available to accept" });
       return;

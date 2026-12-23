@@ -85,8 +85,9 @@ function recordingDatabase(): { database: ReportDatabase; queries: Recorded[] } 
 const range = manilaDateRange("2027-03-01", "2027-03-07");
 const now = new Date("2027-03-10T00:00:00Z");
 const isControl = (q: Recorded) => /^(begin|commit|rollback)\b/i.test(q.text.trim());
-// The emission factor sets are configuration, the same for every scope.
-const isConfiguration = (q: Recorded) => /from "environmental_factor_sets"/.test(q.text);
+// The emission factor sets and the e-trike GPS-km switch-over date are the same for every scope.
+const isConfiguration = (q: Recorded) =>
+  /from "environmental_factor_sets"/.test(q.text) || /min\("started_at"\).*from "etrike_duty_sessions"/.test(q.text);
 
 async function recordReport(key: (typeof REPORT_KEYS)[number], scope: AdminScope) {
   const { database, queries } = recordingDatabase();

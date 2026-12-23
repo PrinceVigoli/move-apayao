@@ -56,17 +56,17 @@ test("appFromRequest parses both values in any case", () => {
 test("appForServiceClass maps all three classes", () => {
   assert.equal(appForServiceClass("ejeep"), "ejeep-driver");
   assert.equal(appForServiceClass("ctrike"), "trike-driver");
-  assert.equal(appForServiceClass("etrike"), "trike-driver");
+  assert.equal(appForServiceClass("etrike"), "ejeep-driver");
 });
 
 test("wrongAppBody has the exact shape", () => {
   assert.deepEqual(wrongAppBody("trike-driver"), {
-    error: "This account is for MOVE Trike Driver.",
+    error: "This account is for MOVE C-trike Driver.",
     code: "WRONG_SERVICE_APP",
     app: "trike-driver",
   });
   assert.deepEqual(wrongAppBody("ejeep-driver"), {
-    error: "This account is for MOVE E-Jeep Driver.",
+    error: "This account is for MOVE LGU Driver.",
     code: "WRONG_SERVICE_APP",
     app: "ejeep-driver",
   });
