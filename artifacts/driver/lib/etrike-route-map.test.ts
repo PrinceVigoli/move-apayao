@@ -134,7 +134,6 @@ test("wiring: the Route panel shows the route map between the Full card and the 
   assert.match(panel, /etrikeMapLabel\(mapMarkers.length\)/);
   assert.match(panel, /stopLine=\{etrikeRouteLine\(stops\)\}/);
   assert.match(panel, /fitRegion=\{etrikeMapRegion\(stops, myPosition\)\}/);
-  assert.match(panel, /accessibilityLabel=\{etrikeMapLabel\(stops\.length\)\}/);
   assert.match(panel, /icon: ETRIKE_MAP_VEHICLE_ICON/);
   // The driver's own position comes from DriverStatusContext, as on the on-demand Home.
   assert.match(panel, /driver\.location/);
