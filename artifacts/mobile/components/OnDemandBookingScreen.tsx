@@ -20,7 +20,7 @@ import { IconButton } from "@/components/ui/IconButton";
 import { InlineNotice } from "@/components/ui/InlineNotice";
 import { ListRow } from "@/components/ui/ListRow";
 import { MIN_TARGET, radius, spacing } from "@/constants/theme";
-import { Feather } from "@expo/vector-icons";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter, useFocusEffect } from "expo-router";
 import * as Location from "expo-location";
 import {
@@ -52,6 +52,7 @@ import {
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { RouteMap, type TerminalPin } from "@/components/RouteMap";
 import { ctrikeVehiclePins } from "@/lib/map-pins";
+import { vehicleIconName } from "@/lib/vehicle-icon";
 import {
   mayApplyTerminalDefault,
   nearestTerminalForPickup,
@@ -870,14 +871,6 @@ function BookRideScreen({
 
           {!sheetCollapsed && (
             <>
-              <InlineNotice
-                tone="info"
-                icon="navigation"
-                live="none"
-                style={styles.pilotNotice}
-              >
-                Pilot: direct point-to-point rides within the Pudtol–Luna service area.
-              </InlineNotice>
               <View style={styles.inputWrapper}>
                 <View style={styles.dotLine}>
                   <View
@@ -1135,7 +1128,21 @@ function BookRideScreen({
                   style={[styles.vehicleCard, { borderColor: colors.primary }]}
                 >
                   <ListRow
-                    icon="truck"
+                    // The same c-trike glyph as the map pins (lib/vehicle-icon).
+                    leading={
+                      <View
+                        style={[
+                          styles.vehicleIconWrap,
+                          { backgroundColor: colors.secondary },
+                        ]}
+                      >
+                        <MaterialCommunityIcons
+                          name={vehicleIconName({ serviceClass: "ctrike" })}
+                          size={22}
+                          color={colors.primaryStrong}
+                        />
+                      </View>
+                    }
                     title="C-trike"
                     subtitle="Local ride, first available driver"
                     trailing={
@@ -1364,8 +1371,14 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: 12,
   },
-  pilotNotice: { marginBottom: spacing.sm },
   terminalNote: { marginTop: spacing.xs },
+  vehicleIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   approxCard: { marginTop: spacing.sm },
   approxActions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs, marginTop: spacing.xs },
   approxBtn: {
