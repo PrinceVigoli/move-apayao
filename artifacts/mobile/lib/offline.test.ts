@@ -21,8 +21,6 @@ describe("shouldPersistQuery", () => {
       ["/api/trips/12"],
       ["/api/fixed-loop/reservations"],
       ["/api/fixed-loop/reservations/7"],
-      ["/api/loops"],
-      ["/api/loops/3"],
       ["/api/fixed-loop/service"],
       ["/api/fixed-loop/runs", { date: "2026-12-15" }],
       ["/api/trips/12/messages"],
@@ -34,6 +32,8 @@ describe("shouldPersistQuery", () => {
   it("never persists live, wallet, admin, pending-rating or unknown data", () => {
     for (const key of [
       ["/api/drivers/nearby", { lat: 1 }],
+      ["/api/loops"],
+      ["/api/loops/3"],
       ["/api/loops/3/vehicles"],
       ["/api/fixed-loop/runs/4/availability"],
       ["/api/fixed-loop/runs/4/passenger-locations"],

@@ -19,7 +19,6 @@ const ALLOWED_PATHS: RegExp[] = [
   /^\/api\/trips\/\d+\/receipt$/,
   /^\/api\/fixed-loop\/reservations\/\d+\/receipt$/,
   /^\/api\/fixed-loop\/reservations(\/\d+)?$/, // reservations and tickets
-  /^\/api\/loops(\/\d+)?$/, // loop routes
   /^\/api\/fixed-loop\/service$/, // fixed-loop service and schedule
   /^\/api\/fixed-loop\/runs$/, // run list (schedule)
 ];

@@ -196,7 +196,6 @@ function RootLayoutNav() {
         name="reservation/[id]/receipt"
         options={{ headerShown: false, presentation: "card" }}
       />
-      <Stack.Screen name="route/[id]" options={{ presentation: "card" }} />
     </Stack>
     {/* Overlay below the status bar; it never changes any screen's layout. */}
     {showBanner && <OfflineBanner status={bannerStatus} />}
