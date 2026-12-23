@@ -36,11 +36,13 @@ import { InlineNotice } from "@/components/ui/InlineNotice";
 import { ListRow } from "@/components/ui/ListRow";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/StateView";
-import { GUTTER, TAB_BAR_CLEARANCE, spacing } from "@/constants/theme";
+import { ScreenHeader } from "@/components/ui/ScreenHeader";
+import { GUTTER, spacing } from "@/constants/theme";
 import { FixedLoopPlacePicker } from "./FixedLoopPlacePicker";
+import { FixedLoopStopList } from "./FixedLoopStopList";
 import { FixedLoopVehicleCard } from "./FixedLoopVehicleCard";
 
-export default function FixedLoopBookingScreen() {
+export default function FixedLoopBookingScreen({ onBack }: { onBack: () => void }) {
   const colors = useColors(),
     insets = useSafeAreaInsets(),
     router = useRouter(),
@@ -226,18 +228,15 @@ export default function FixedLoopBookingScreen() {
         contentContainerStyle={{
           paddingHorizontal: GUTTER,
           paddingTop: insets.top + spacing.md,
-          paddingBottom: insets.bottom + TAB_BAR_CLEARANCE,
+          paddingBottom: insets.bottom + spacing.xl,
           gap: spacing.lg,
         }}
       >
-        <View style={{ gap: spacing.xxs }}>
-          <AppText variant="title" accessibilityRole="header">
-            Reserve your place
-          </AppText>
-          <AppText variant="body" tone="muted">
-            Your daily loop. Your place, reserved.
-          </AppText>
-        </View>
+        <ScreenHeader
+          title="Reserve your place"
+          subtitle="Your daily loop. Your place, reserved."
+          onBack={onBack}
+        />
         {fleet.isLoading ? (
           <LoadingState label="Finding the E-jeep…" />
         ) : !fleet.data?.service || fleet.isError ? (
@@ -363,6 +362,19 @@ export default function FixedLoopBookingScreen() {
                     </>
                   )}
                 </View>
+                {direction === "to_asc" ? (
+                  <FixedLoopStopList
+                    title="Pudtol → ASC"
+                    road="Via Payanan Road"
+                    stops={fleet.data.service.outboundStops}
+                  />
+                ) : (
+                  <FixedLoopStopList
+                    title="ASC → Pudtol"
+                    road="Via national highway"
+                    stops={fleet.data.service.returnStops}
+                  />
+                )}
               </>
             ) : run ? (
               <>

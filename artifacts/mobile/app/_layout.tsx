@@ -200,6 +200,10 @@ function RootLayoutNav() {
         name="ctrike"
         options={{ headerShown: false, presentation: "card" }}
       />
+      <Stack.Screen
+        name="ejeep"
+        options={{ headerShown: false, presentation: "card" }}
+      />
       <Stack.Screen name="trip/[id]" options={{ presentation: "modal" }} />
       <Stack.Screen name="trip/[id]/track" options={{ headerShown: false }} />
       <Stack.Screen name="trip/[id]/chat" options={{ headerShown: false }} />
