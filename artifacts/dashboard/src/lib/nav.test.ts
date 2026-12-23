@@ -108,3 +108,8 @@ test("E-trike routes sits right after the /loops row in the network group", () =
   assert.equal(hrefs[hrefs.indexOf("/loops") + 1], "/etrike-routes")
   assert.equal(navLabelFor("/etrike-routes"), "E-trike routes")
 })
+
+test("the on-demand pages are labelled c-trike", () => {
+  assert.equal(navLabelFor("/terminals"), "C-trike terminals")
+  assert.equal(navLabelFor("/fare-policy"), "C-trike fare policy")
+})

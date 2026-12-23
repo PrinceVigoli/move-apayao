@@ -49,9 +49,9 @@ export const NAV_GROUPS: readonly NavGroupDef[] = [
     items: [
       { href: "/loops", label: "E-jeep" },
       { href: "/etrike-routes", label: "E-trike routes" },
-      { href: "/terminals", label: "Terminals" },
+      { href: "/terminals", label: "C-trike terminals" },
       { href: "/charging-stations", label: "Charging stations" },
-      { href: "/fare-policy", label: "Fare policy" },
+      { href: "/fare-policy", label: "C-trike fare policy" },
       { href: "/subscriptions", label: "Subscriptions" },
     ],
   },

@@ -154,9 +154,9 @@ export default function Terminals() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Terminals"
+        title="C-trike terminals"
         icon={MapPinned}
-        description="Trike terminals, their driver queues and how busy they are."
+        description="C-trike terminals, their driver queues and how busy they are."
         meta={["Queues refresh every 30 s", "Dates are Manila dates"]}
         actions={
           <Button onClick={openCreate}>
@@ -205,7 +205,7 @@ export default function Terminals() {
                   compact
                   icon={MapPinned}
                   title="No terminals yet"
-                  description="Add a terminal so trike drivers can queue there."
+                  description="Add a terminal so c-trike drivers can queue there."
                   action={
                     <Button variant="outline" size="sm" onClick={openCreate}>
                       <PlusCircle className="mr-2 h-4 w-4" aria-hidden="true" /> Add terminal
@@ -222,9 +222,6 @@ export default function Terminals() {
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
                     <span className="font-semibold">{terminal.waitingCount}</span>
-                    <span className="block text-xs text-muted-foreground">
-                      E-trike {terminal.waitingByClass.etrike} · C-trike {terminal.waitingByClass.ctrike}
-                    </span>
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{walkUpsToday(terminal.id) ?? "—"}</TableCell>
                   <TableCell className="text-right">

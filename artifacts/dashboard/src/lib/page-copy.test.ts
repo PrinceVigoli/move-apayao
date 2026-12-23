@@ -19,3 +19,16 @@ test("the Drivers page warns about class changes and shows the class on applicat
   assert.match(page, /serviceClassLabel\(application\.serviceClass\)/)
   assert.match(page, /getAdminListEtrikeRoutesQueryKey\(\)/)
 })
+
+test("the on-demand pages are c-trike only and analytics names the e-trike km date", () => {
+  const terminals = read("../pages/terminals.tsx")
+  assert.match(terminals, /title="C-trike terminals"/)
+  assert.doesNotMatch(terminals, /waitingByClass\.etrike/)
+  assert.match(read("../pages/fare-policy.tsx"), /title="C-trike fare policy"/)
+  const analytics = read("../pages/analytics.tsx")
+  assert.match(analytics, /etrikeCutoverNotes\(/)
+  assert.match(analytics, /etrikeGpsKmFrom/)
+  const card = read("../components/environment-impact-card.tsx")
+  assert.match(card, /etrikeCutoverNotes\(/)
+  assert.match(card, /etrikeGpsKmFrom/)
+})

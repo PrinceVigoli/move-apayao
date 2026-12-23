@@ -4,7 +4,7 @@ import { Info, Leaf } from "lucide-react"
 import { Skeleton } from "@/components/ui/skeleton"
 import { SectionCard } from "@/components/section-card"
 import { ErrorState } from "@/components/query-state"
-import { ESTIMATED_LABEL, factorLabel, impactRows, needsFactorPrompt, noClassNote, unmeasuredNote } from "@/lib/environment"
+import { ESTIMATED_LABEL, etrikeCutoverNotes, factorLabel, impactRows, needsFactorPrompt, noClassNote, unmeasuredNote } from "@/lib/environment"
 
 /**
  * "Environmental impact (estimated)" for the Analytics range. Every figure is
@@ -33,7 +33,7 @@ export function EnvironmentImpactCard({ startDate, endDate }: { startDate: strin
       }
       description={
         <>
-          {startDate} to {endDate}, Manila time. {ESTIMATED_LABEL}.
+          {startDate} to {endDate}, Manila time. {ESTIMATED_LABEL}. {etrikeCutoverNotes(summary?.etrikeGpsKmFrom ?? null).distance}
         </>
       }
     >
