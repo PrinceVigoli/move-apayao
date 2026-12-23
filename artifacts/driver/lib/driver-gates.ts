@@ -11,8 +11,7 @@
  * work (rule 13).
  *
  * Adding a gate (Tasks 36 and 41): add its name to DRIVER_GATE_ORDER, add its
- * input to DriverGateState, and add a line to pendingGates. Pre-shift is an
- * action precondition, not a gate. Task 44 sets `activeWork.sos`.
+ * input to DriverGateState, and add a line to pendingGates. Task 44 sets `activeWork.sos`.
  *
  * Kept free of React Native imports so it can be unit tested with node:test.
  */
