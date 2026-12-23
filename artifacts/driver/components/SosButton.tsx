@@ -45,7 +45,7 @@ const SIZES = {
  * One hold sends one SOS (single flight, lib/sos-core holdReducer). While an
  * SOS is already open a tap just opens the SOS screen.
  *
- * Never hidden or disabled by a gate, the shift or the pre-shift check (C16).
+ * Never hidden or disabled by a gate or the shift (C16).
  */
 export function SosButton({
   size = "compact",

@@ -2,8 +2,8 @@
  * Who a restored session belongs to (final review B-I2), without the network.
  *
  * AuthContext's `user` used to be set only by an interactive sign-in, so after
- * a cold start it stayed null and navigation resume, the shift-check status
- * and other user-keyed features did nothing. The session store now keeps the
+ * a cold start it stayed null and navigation resume and other user-keyed
+ * features did nothing. The session store now keeps the
  * account id and role (never the name, email, phone or photo: the profile is
  * not persisted on purpose) and the restore rebuilds this minimal identity.
  *

@@ -62,6 +62,7 @@ test("displayedFull: the value being sent wins until the PUT settles", () => {
 test("etrikeStatusLine", () => {
   assert.equal(v.etrikeStatusLine({ isOnline: false, lastStopName: "Stop 1" }), v.ETRIKE_OFFLINE_LINE);
   assert.equal(v.etrikeStatusLine({ isOnline: true, lastStopName: null }), v.ETRIKE_START_HINT);
+  assert.equal(v.ETRIKE_START_HINT, "Drive to a stop on your route to start.");
   assert.equal(v.etrikeStatusLine({ isOnline: true, lastStopName: "Stop 1" }), "Last stop reached: Stop 1");
 });
 
@@ -110,7 +111,8 @@ test("wiring: the Route panel polls, goes online via DriverStatusContext, and ha
   assert.match(panel, /refetchInterval: ETRIKE_ROUTE_POLL_MS/);
   assert.match(panel, /useDriverStatus\(\)/);
   assert.match(panel, /<SosButton/);
-  assert.match(panel, /SHIFT_CHECK_DONE_LINE/);
+  // Owner decision 2026-12-23: no pre-shift check, so no "Today's check" line.
+  assert.doesNotMatch(panel, /SHIFT_CHECK|useShiftCheckStatus|showDoneLine|Today's check/);
   assert.match(panel, /setFullError\(ETRIKE_FULL_ERROR\)/);
   // A Full error from an earlier shift is cleared when the driver goes online or
   // offline, so it never shows again when nothing has failed.

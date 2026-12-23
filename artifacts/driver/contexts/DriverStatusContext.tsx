@@ -10,12 +10,7 @@ import { AppState } from "react-native";
 import * as Location from "expo-location";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useKeepAwake } from "expo-keep-awake";
-import { useQueryClient } from "@tanstack/react-query";
 import {
-  getGetMyShiftCheckQueryKey,
-  getGetProfileQueryKey,
-  getMyShiftCheck,
-  getProfile,
   useUpdateDriverAvailability,
   useUpdateDriverLocation,
 } from "@workspace/api-client-react";
@@ -44,15 +39,7 @@ import { isOfflineFailure, offlineAwareErrorMessage } from "@/lib/offline-errors
 import { useIsOffline } from "@/lib/network";
 import { isWrongAppError } from "@/lib/wrong-app";
 import { newWorkBlockedMessage, type DriverActiveWork } from "@/lib/driver-gates";
-import {
-  goOnlinePreCheck,
-  isShiftCheckRequiredError,
-  restoreDecision,
-  restoreServerResult,
-  restoreStartFailedAction,
-  shiftCheckIntro,
-} from "@/lib/shift-check";
-import { openShiftCheck } from "@/lib/shift-check-nav";
+import { restoreDecision, restoreServerResult, restoreStartFailedAction } from "@/lib/shift-restore";
 import {
   cancelPendingOffline,
   markWentOffline,
@@ -70,10 +57,7 @@ interface DriverStatusValue {
   error: string | null;
   /** True while a saved shift is being restored after an app start (B3). */
   restoring: boolean;
-  /**
-   * Opens the pre-shift check instead when today's check has not passed
-   * (Part 15). Resolves true once online.
-   */
+  /** Goes straight online (no check first). Resolves true once online. */
   goOnline: () => Promise<boolean>;
   goOffline: () => Promise<void>;
   /**
@@ -129,7 +113,6 @@ export function DriverStatusProvider({
   const [error, setError] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
   const deviceOffline = useIsOffline();
-  const queryClient = useQueryClient();
 
   // Read by async work (go-online, the restore) when it lands, so a decision
   // uses the state of that moment rather than the render that started it.
@@ -221,23 +204,6 @@ export function DriverStatusProvider({
     void stopBackgroundLocation();
   }, []);
 
-  /**
-   * The server's view of this driver's shift, fetched now. Null when it
-   * cannot be read; callers then keep what they have (never guess).
-   */
-  const fetchServerShift = useCallback(async () => {
-    try {
-      const res = await queryClient.fetchQuery({
-        queryKey: getGetProfileQueryKey(),
-        queryFn: () => getProfile(),
-        staleTime: 0,
-      });
-      return res.driverProfile ?? null;
-    } catch {
-      return null;
-    }
-  }, [queryClient]);
-
   const goOnline = useCallback(async (): Promise<boolean> => {
     if (goOnlineInFlight.current) return false;
     goOnlineInFlight.current = true;
@@ -249,21 +215,6 @@ export function DriverStatusProvider({
       const blocked = decision.gate === "location" ? null : newWorkBlockedMessage(decision);
       if (blocked && !wasOnline) {
         setError(blocked);
-        return false;
-      }
-      // Part 15: the pre-shift check comes first. Read fresh this session
-      // (rule 16); if it cannot be read, go on and let the server's 409
-      // decide.
-      const today = await queryClient
-        .fetchQuery({
-          queryKey: getGetMyShiftCheckQueryKey(),
-          queryFn: () => getMyShiftCheck(),
-          staleTime: 0,
-        })
-        .then((res) => res.today)
-        .catch(() => "unavailable" as const);
-      if (goOnlinePreCheck(today) === "open_check") {
-        openShiftCheck("go_online");
         return false;
       }
       const fg = await Location.requestForegroundPermissionsAsync();
@@ -313,25 +264,8 @@ export function DriverStatusProvider({
       setIsOnline(true);
       return true;
     } catch (e) {
-      if (isShiftCheckRequiredError(e)) {
-        // The server refused: no passed check for today. Nothing was
-        // started here (broadcasting starts after the PUT). If this phone
-        // was already online the server has ended an idle shift or held a
-        // busy one; follow its profile, and keep broadcasting for work
-        // (rule 13). No go-offline is queued: the server already knows.
-        if (wasOnline) {
-          const shift = await fetchServerShift();
-          if (shift && !shift.isOnShift) {
-            stopBroadcasting();
-            setIsOnline(false);
-            await AsyncStorage.removeItem(SHIFT_ONLINE_KEY).catch(() => undefined);
-          }
-        }
-        // Already online (held): "before going online" would read oddly.
-        setError(shiftCheckIntro(wasOnline ? "restore" : "go_online"));
-        openShiftCheck("go_online");
-        return false;
-      }
+      // An older server's refusal (lib/older-server-check.ts) lands here
+      // too: a plain message (offlineAwareErrorMessage), no other screen.
       if (!wasOnline) {
         stopBroadcasting();
         // Don't leave the account marked available; sent with retries.
@@ -343,7 +277,7 @@ export function DriverStatusProvider({
       goOnlineInFlight.current = false;
       setToggling(false);
     }
-  }, [fetchServerShift, queryClient, startBroadcasting, stopBroadcasting, updateAvailability, updateLocation]);
+  }, [startBroadcasting, stopBroadcasting, updateAvailability, updateLocation]);
 
   // Going offline is local-first and never blocked by a lack of signal: stop
   // broadcasting and forget the shift at once, then tell the server in the
@@ -391,11 +325,10 @@ export function DriverStatusProvider({
   // must keep broadcasting even though matching correctly marks them busy.
   //
   // Review B3 (Task 39): the restore re-runs go-online against the server
-  // and adopts the answer (restoreDecision): confirmed resumes; 409
-  // SHIFT_CHECK_REQUIRED opens the pre-shift check (a shift from yesterday
-  // needs today's check, C2); 403 wrong-app is left to the gate; a network
-  // failure keeps broadcasting only for active work. Work, or work not known
-  // yet, is never stranded (rule 13).
+  // and adopts the answer (restoreDecision): confirmed resumes; 403
+  // wrong-app is left to the gate; a network failure or a refusal keeps
+  // broadcasting only for active work. Work, or work not known yet, is never
+  // stranded (rule 13).
   //
   // Review M11 (Task 41): one restore runs at a time. A run whose conditions
   // changed while it awaited (location flipped, a go-online landed) does not
@@ -477,21 +410,10 @@ export function DriverStatusProvider({
       const serverResult = fixed
         ? restoreServerResult(err, { isWrongApp: isWrongAppError, isOffline: isOfflineFailure })
         : "network";
-      let activeWork = workNow();
-      let serverOnShift: boolean | null = null;
-      if (serverResult === "shift_check_required" && activeWork === "unknown") {
-        // Review I3: the 409 ended an idle shift or held a busy one. With
-        // work not known yet, the server's shift decides, as in goOnline.
-        const shift = await fetchServerShift();
-        serverOnShift = shift ? shift.isOnShift : null;
-        activeWork = workNow();
-        if (!restoreWanted()) return "stale";
-      }
-      const decision = restoreDecision({ saved: true, serverResult, activeWork, serverOnShift });
+      const decision = restoreDecision({ saved: true, serverResult, activeWork: workNow() });
       switch (decision) {
         case "resume":
-        case "resume_local":
-        case "resume_open_check": {
+        case "resume_local": {
           try {
             const bg = await Location.getBackgroundPermissionsAsync();
             await startBroadcasting(bg.status === "granted");
@@ -511,14 +433,8 @@ export function DriverStatusProvider({
           }
           setIsOnline(true);
           resumed = true;
-          if (decision === "resume_open_check") openShiftCheck("restore");
           return "done";
         }
-        case "offline_open_check":
-          // The server ended the idle shift when it refused (Task 38).
-          await AsyncStorage.removeItem(SHIFT_ONLINE_KEY).catch(() => undefined);
-          openShiftCheck("restore");
-          return "done";
         case "offline":
           await AsyncStorage.removeItem(SHIFT_ONLINE_KEY).catch(() => undefined);
           await markWentOffline(startedIn).catch(() => undefined);

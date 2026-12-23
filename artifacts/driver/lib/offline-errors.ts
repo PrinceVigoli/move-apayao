@@ -5,6 +5,8 @@
  * `lib/network.ts` keeps the offline flag current.
  */
 
+import { OLDER_SERVER_CHECK_MESSAGE, isOlderServerCheckError } from "./older-server-check";
+
 export const OFFLINE_ACTION_MESSAGE =
   "You're offline. Try again when you have signal.";
 
@@ -69,11 +71,14 @@ function serverMessage(error: unknown): string | undefined {
  * The message to show when a send-data action fails. While the device is
  * offline, or when the request itself could not reach the server, this is the
  * friendly offline text; otherwise the server's message, else `fallback`.
+ * An older server's SHIFT_CHECK_REQUIRED gets a plain message instead of the
+ * server's wording (lib/older-server-check.ts).
  */
 export function offlineAwareErrorMessage(
   error: unknown,
   fallback = "Please try again.",
 ): string {
   if (isOfflineFailure(error)) return OFFLINE_ACTION_MESSAGE;
+  if (isOlderServerCheckError(error)) return OLDER_SERVER_CHECK_MESSAGE;
   return serverMessage(error) ?? fallback;
 }

@@ -10,7 +10,7 @@ import { driverTabBarHeight } from "@/lib/tab-bar";
  * The shared SOS slot (Task 44 review I3, C16): one compact SOS button
  * floating over every signed-in screen that has no SOS of its own (Trips,
  * Earnings, Charging, Profile, account, legal). Screens that place their
- * own (Home/Runs, trip, trip chat header, navigate, pre-shift check) and the auth
+ * own (Home/Runs, trip, trip chat header, navigate) and the auth
  * screens get none, so no screen shows two. Gates carry their own.
  *
  * Tabs: bottom right, just above the floating tab bar. Elsewhere: right

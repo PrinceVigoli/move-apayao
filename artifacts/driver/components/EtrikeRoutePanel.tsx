@@ -13,7 +13,6 @@ import {
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
-import { useShiftCheckStatus } from "@/hooks/useShiftCheckStatus";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Notice } from "@/components/ui/Notice";
@@ -23,7 +22,6 @@ import { font, radius, space, typography, withAlpha } from "@/constants/theme";
 import { APP_DISPLAY_NAME } from "@/lib/app-variant";
 import { formatPeso } from "@/lib/earnings-view";
 import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
-import { SHIFT_CHECK_DONE_LINE, showDoneLine } from "@/lib/shift-check";
 import {
   ETRIKE_FULL_ERROR,
   ETRIKE_FULL_HINT,
@@ -55,7 +53,6 @@ export function EtrikeRoutePanel() {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const driver = useDriverStatus();
-  const shiftCheck = useShiftCheckStatus();
   const profile = useGetProfile();
   const firstName = profile.data?.user.fullName?.split(" ")[0] || "Driver";
 
@@ -223,9 +220,6 @@ export function EtrikeRoutePanel() {
           />
         </Card>
         {driverError}
-        {showDoneLine(shiftCheck?.today, Date.now()) && (
-          <Notice tone="success">{SHIFT_CHECK_DONE_LINE}</Notice>
-        )}
         {staleNotice}
 
         <Card style={styles.cardGap}>

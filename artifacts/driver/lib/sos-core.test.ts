@@ -412,7 +412,6 @@ test("I3: one SOS button per signed-in screen (shared slot or the screen's own)"
     ["trip", "[id]"],
     ["trip", "[id]", "navigate"],
     ["trip", "[id]", "chat"],
-    ["shift-check"],
   ]) {
     assert.equal(sosOverlayPlacement(s), null, s.join("/"));
   }

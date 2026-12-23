@@ -43,8 +43,6 @@ import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
 import { OfflineMapSetupSheet, useOfflineMapPrompt } from "@/components/OfflineMapSetupSheet";
 import { TrikeTerminalPanel } from "@/components/TrikeTerminalPanel";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
-import { useShiftCheckStatus } from "@/hooks/useShiftCheckStatus";
-import { SHIFT_CHECK_DONE_LINE, showDoneLine } from "@/lib/shift-check";
 import { offlineBlockedMessage } from "@/lib/trike-home";
 import { vehicleIconName, vehicleKindLabel } from "@/lib/vehicle-icon";
 
@@ -221,8 +219,6 @@ function OnDemandDriveScreen() {
   const offerSeconds = useOfferSecondsLeft(incoming);
   // Display only: the countdown turns amber for the last 10 seconds.
   const timerColor = offerSeconds <= 10 ? colors.warning : colors.accent;
-  const shiftCheck = useShiftCheckStatus();
-  const checkDone = showDoneLine(shiftCheck?.today, Date.now());
   const todayRow = earnings?.earnings?.[0];
   const firstName = profile?.user?.fullName?.split(" ")[0] || "Driver";
   const myVehicle = {
@@ -378,11 +374,6 @@ function OnDemandDriveScreen() {
               trip: !!active || (work !== "unknown" && work.trip),
               walkUp: work !== "unknown" && work.walkUp,
             })}
-          </Notice>
-        )}
-        {checkDone && (
-          <Notice tone="success" style={styles.noticeGap}>
-            {SHIFT_CHECK_DONE_LINE}
           </Notice>
         )}
         {error && (

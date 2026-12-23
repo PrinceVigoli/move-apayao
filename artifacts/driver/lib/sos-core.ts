@@ -303,8 +303,8 @@ export function sosNotDelivered(state: SosLocalState | null): boolean {
 
 /**
  * I3 (C16): where the shared SOS button floats, from the route segments.
- * Null where the screen places its own (Home/Runs, trip, navigate, the
- * pre-shift check) or no one is signed in (auth): never two on a screen.
+ * Null where the screen places its own (Home/Runs, trip, navigate) or no one
+ * is signed in (auth): never two on a screen.
  * "tabs": just above the floating tab bar, right. "side": right edge, a bit
  * above the middle, clear of headers, top banners and bottom actions.
  */
@@ -314,7 +314,6 @@ export function sosOverlayPlacement(segments: readonly string[]): "tabs" | "side
   if (first === "(tabs)") return second === undefined || second === "index" ? null : "tabs";
   // Trip, navigate and (fix round 2) the chat header place their own.
   if (first === "trip") return null;
-  if (first === "shift-check") return null;
   return "side";
 }
 

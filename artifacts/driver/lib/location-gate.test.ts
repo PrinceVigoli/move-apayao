@@ -139,9 +139,4 @@ test("wiring: screens pass the mode's work variant", () => {
   assert.match(read("../contexts/DriverStatusContext.tsx"), /setError\(backgroundLocationTip\(workVariantRef\.current\)\)/);
   assert.match(read("../components/LocationGate.tsx"), /locationGateBody\(workVariantFor\(/);
   assert.match(read("../components/DeferredGateBanner.tsx"), /locationDeferredWorkCopy\(workVariantFor\(/);
-  const sc = read("../app/shift-check.tsx");
-  assert.match(sc, /const variant = workVariantFor\(gate\.mode, APP_VARIANT\);/);
-  assert.match(sc, /failOutcomeLine\(failOutcome\(\{[^}]*\}\), variant\)/);
-  assert.equal(sc.match(/afterPassAction\(\{[^}]*\bvariant,/g)?.length, 2);
-  assert.doesNotMatch(sc, /variant: APP_VARIANT/);
 });

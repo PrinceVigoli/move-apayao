@@ -50,15 +50,6 @@ import { font, minTarget, radius, space, typography, withAlpha } from "@/constan
 import { APP_DISPLAY_NAME } from "@/lib/app-variant";
 import { statusLabel } from "@/lib/status-label";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
-import { useShiftCheckStatus } from "@/hooks/useShiftCheckStatus";
-import {
-  SHIFT_CHECK_DONE_LINE,
-  isShiftCheckRequiredError,
-  manilaDateOf,
-  shouldPromptRunsCheck,
-  showDoneLine,
-} from "@/lib/shift-check";
-import { openShiftCheck } from "@/lib/shift-check-nav";
 import { reservationCancelNote } from "@/lib/cancel-reasons";
 import { FixedLoopPlacePicker } from "./FixedLoopPlacePicker";
 import { PassengerPickupMap } from "./PassengerPickupMap";
@@ -68,9 +59,6 @@ import { vehicleIconName } from "@/lib/vehicle-icon";
 const BRAND_NAME = APP_DISPLAY_NAME.replace(/ Driver$/, "");
 /** This panel is the E-Jeep operator view, so its vehicle is always an e-jeep. */
 const EJEEP_ICON = vehicleIconName({ serviceClass: "ejeep" });
-
-/** Runs opened the pre-shift check for this user and Manila day (once per app session). */
-let runsCheckPromptedKey: string | null = null;
 
 export default function FixedLoopOperatorPanel({
   service,
@@ -82,30 +70,7 @@ export default function FixedLoopOperatorPanel({
     driver = useDriverStatus();
   const profile = useGetProfile();
   const firstName = profile.data?.user.fullName?.split(" ")[0] || "Driver";
-  // Part 15: the pre-shift check. Opening Runs before a shift opens it once
-  // per session and day; Home shows the done line once it has passed.
-  const shiftCheck = useShiftCheckStatus();
   const gate = useDriverGate();
-  const work = gate.activeWork;
-  const hasActiveWork = work === "unknown" ? ("unknown" as const) : work.trip || work.run || work.walkUp || work.sos;
-  const userId = profile.data?.user.id ?? null;
-  useEffect(() => {
-    if (!userId) return;
-    const promptKey = `${userId}:${manilaDateOf(Date.now())}`;
-    if (
-      shouldPromptRunsCheck({
-        appOnline: driver.isOnline,
-        busy: driver.toggling || driver.restoring,
-        hasActiveWork,
-        today: shiftCheck === undefined ? undefined : shiftCheck.today,
-        alreadyPromptedKey: runsCheckPromptedKey,
-        promptKey,
-      })
-    ) {
-      runsCheckPromptedKey = promptKey;
-      openShiftCheck("runs");
-    }
-  }, [userId, driver.isOnline, driver.toggling, driver.restoring, hasActiveWork, shiftCheck]);
   const [date, setDate] = useState(getManilaDate),
     [runId, setRunId] = useState<number | null>(null);
   const [dropoff, setDropoff] = useState(1),
@@ -187,9 +152,6 @@ export default function FixedLoopOperatorPanel({
   };
   const failed = (error: unknown) => {
     refresh();
-    // Boarding or start without today's check: the app-wide handler opens
-    // the pre-shift check (Part 15, C19).
-    if (isShiftCheckRequiredError(error)) return;
     Alert.alert(
       "Could not update run",
       offlineAwareErrorMessage(error, "Check your connection and retry."),
@@ -417,11 +379,6 @@ export default function FixedLoopOperatorPanel({
         )}
       </Card>
       {driver.error && <Notice tone="error">{driver.error}</Notice>}
-      {showDoneLine(shiftCheck?.today, Date.now()) && (
-        <Notice tone="success" announce={false}>
-          {SHIFT_CHECK_DONE_LINE}
-        </Notice>
-      )}
       {!service.enabled && (
         <Notice tone="warning" announce={false}>
           This service has not been enabled by the operator.

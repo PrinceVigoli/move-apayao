@@ -87,12 +87,11 @@ describe("shouldPersistQuery", () => {
     assert.equal(shouldPersistQuery(q(["/api/trips"], "pending")), false);
   });
 
-  it("never persists queue, SOS, shift-check, walk-up or offer state", () => {
+  it("never persists queue, SOS, walk-up or offer state", () => {
     for (const key of [
       ["/api/drivers/me/queue"],
       ["/api/drivers/me/sos/active"],
       ["/api/drivers/me/sos"],
-      ["/api/drivers/me/shift-check"],
       ["/api/drivers/me/walk-ups"],
       ["/api/drivers/me/walk-ups/open"],
       ["/api/drivers/me/offers"],
