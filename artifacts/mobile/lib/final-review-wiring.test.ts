@@ -1,0 +1,34 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+// Final whole-branch review fixes. Source checks: these screens need React
+// Native, which these node tests cannot load.
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+
+test("the e-jeep screen shows the live card with its map", () => {
+  const screen = read("../components/FixedLoopBookingScreen.tsx");
+  const card = screen.match(/<FixedLoopVehicleCard[^>]*\/>/)?.[0] ?? "";
+  assert.ok(card, "FixedLoopVehicleCard is rendered");
+  assert.doesNotMatch(card, /map=\{false\}/);
+});
+
+test("Track the E-jeep opens the e-jeep screen, not Home", () => {
+  const screen = read("../app/reservation/[id].tsx");
+  const track = screen.match(/title="Track the E-jeep"[\s\S]*?onPress=\{([^}]*)\}/)?.[1] ?? "";
+  assert.match(track, /router\.push\("\/ejeep"/);
+});
+
+test("the e-trike route screen preselects the stop of a live wait", () => {
+  const screen = read("../app/etrike/[id].tsx");
+  // Waits for the first current-wait result before latching a default.
+  assert.match(screen, /waitQuery\.isPending/);
+  assert.match(screen, /pickDefaultStop\([\s\S]*?\{ routeId, wait \},?\s*\)/);
+});
+
+test("setting a point closes the c-trike pop-up", () => {
+  const screen = read("../components/OnDemandBookingScreen.tsx");
+  const apply = screen.match(/const applyPoint = useCallback\(([\s\S]*?)\n  \);/)?.[1] ?? "";
+  assert.match(apply, /setPopupDriver\(null\)/);
+  assert.match(screen, /\{popupDriver && !bothSet && \(/);
+});

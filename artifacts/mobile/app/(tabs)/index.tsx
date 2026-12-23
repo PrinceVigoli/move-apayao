@@ -1,68 +1,53 @@
-import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
 import React from "react";
 import { Image, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { useRouter } from "expo-router";
-import { Feather } from "@expo/vector-icons";
-import {
-  getGetFixedLoopServiceQueryKey,
-  getListFixedLoopRunsQueryKey,
-  getManilaDate,
-  useGetFixedLoopService,
-  useGetProfile,
-  useListFixedLoopRuns,
-} from "@workspace/api-client-react";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
+import { useGetProfile } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { useManilaGreeting } from "@/hooks/useManilaGreeting";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useServiceChoice } from "@/hooks/useServiceChoice";
-import { FixedLoopVehicleCard } from "@/components/FixedLoopVehicleCard";
 import { AppText } from "@/components/ui/AppText";
+import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
-import { ListRow } from "@/components/ui/ListRow";
 import { Screen } from "@/components/ui/Screen";
-import { SectionHeader } from "@/components/ui/SectionHeader";
-import { EmptyState, ErrorState, LoadingState } from "@/components/ui/StateView";
 import { MIN_TARGET, radius, spacing } from "@/constants/theme";
+import {
+  HOME_SERVICE_CARDS,
+  homeCardAccessibilityLabel,
+  type HomeServiceCard,
+} from "@/lib/home-cards";
+import type { ServiceChoice } from "@/lib/service-choice";
 
-type FeatherName = React.ComponentProps<typeof Feather>["name"];
-
-/** One half of the 2-up service picker. */
+/** One of the three service cards (E-jeep, E-trike, C-trike). */
 function ServiceTile({
-  icon,
-  title,
-  kicker,
-  body,
-  accessibilityLabel,
+  card,
+  lastUsed,
   onPress,
   stacked,
 }: {
-  stacked?: boolean;
-  icon: FeatherName;
-  title: string;
-  kicker: string;
-  body: string;
-  accessibilityLabel: string;
+  card: HomeServiceCard;
+  lastUsed: ServiceChoice | null;
   onPress: () => void;
+  stacked?: boolean;
 }) {
   const colors = useColors();
   return (
     <Card
       onPress={onPress}
-      accessibilityLabel={accessibilityLabel}
+      accessibilityLabel={homeCardAccessibilityLabel(card, lastUsed)}
       style={[styles.tile, stacked && styles.tileStacked]}
     >
       <View style={[styles.tileIcon, { backgroundColor: colors.secondary }]}>
-        <Feather name={icon} size={22} color={colors.primaryStrong} />
+        <MaterialCommunityIcons name={card.icon} size={24} color={colors.primaryStrong} />
       </View>
       <View style={{ gap: 2 }}>
-        <AppText variant="subtitle">{title}</AppText>
-        <AppText variant="overline" tone="primary">
-          {kicker}
+        <AppText variant="subtitle">{card.title}</AppText>
+        <AppText variant="bodySm" tone="muted">
+          {card.description}
         </AppText>
       </View>
-      <AppText variant="bodySm" tone="muted">
-        {body}
-      </AppText>
+      {lastUsed === card.service && <Badge label="Last used" capitalize={false} />}
     </Card>
   );
 }
@@ -72,50 +57,18 @@ export default function HomeScreen() {
     router = useRouter();
   const greeting = useManilaGreeting(),
     profile = useGetProfile();
-  const { setService } = useServiceChoice();
-  const date = getManilaDate();
-  // Side by side the tiles get ~120dp of text width on a 360dp phone; stack
+  const { service, setService } = useServiceChoice();
+  // Side by side the tiles get little text width on a 360dp phone; stack
   // them when the text is large or the screen is narrow.
   const { width: windowWidth, fontScale } = useWindowDimensions();
   const stackTiles = fontScale >= 1.3 || windowWidth < 340;
-  const fleet = useGetFixedLoopService({
-    query: {
-      queryKey: getGetFixedLoopServiceQueryKey(),
-      refetchInterval: useFixedLoopPoll(10_000),
-    },
-  });
-  const service = fleet.data?.service;
-  const runs = useListFixedLoopRuns(
-    { date },
-    {
-      query: {
-        queryKey: getListFixedLoopRunsQueryKey({ date }),
-        enabled: !!service,
-        refetchInterval: useFixedLoopPoll(20_000),
-      },
-    },
-  );
-  const nextRun = runs.data?.runs.find(
-    (run) =>
-      run.bookingOpen && new Date(run.departureAt).getTime() > Date.now(),
-  );
   const firstName = profile.data?.user.fullName?.split(" ")[0] || "there";
-  const openEjeep = () => {
-    setService("ejeep");
-    router.push("/(tabs)/trips");
+  const openCard = (card: HomeServiceCard) => {
+    setService(card.service);
+    router.push(card.href as never);
   };
-  const openTrike = () => {
-    setService("trike");
-    router.push("/(tabs)/trips");
-  };
-  const openSchedules = () => {
-    setService("ejeep");
-    router.push("/trips");
-  };
-  // Spinner only for a user pull, not for the 10s/20s background polls.
-  const pull = usePullToRefresh(() =>
-    Promise.all([fleet.refetch(), runs.refetch()]),
-  );
+  // Spinner only for a user pull, not for background refetches.
+  const pull = usePullToRefresh(() => profile.refetch());
 
   return (
     <Screen
@@ -169,94 +122,21 @@ export default function HomeScreen() {
           {greeting}, {firstName}
         </AppText>
         <AppText variant="display" tone="primary" accessibilityRole="header">
-          Your daily ride.
-        </AppText>
-        <AppText variant="body" tone="muted">
-          Pudtol–Luna fixed loop
+          How do you want to ride?
         </AppText>
       </View>
 
       {/* Service picker */}
-      <View style={{ gap: spacing.sm }}>
-        <SectionHeader title="How do you want to ride?" size="label" />
-        <View style={[styles.tiles, stackTiles && styles.tilesStacked]}>
+      <View style={[styles.tiles, stackTiles && styles.tilesStacked]}>
+        {HOME_SERVICE_CARDS.map((card) => (
           <ServiceTile
-            icon="calendar"
-            title="E-jeep"
-            kicker="Scheduled loop"
-            body="Reserve a seat on the Pudtol–Luna loop"
-            accessibilityLabel="E-jeep, scheduled loop. Reserve a seat on the Pudtol–Luna loop"
-            onPress={openEjeep}
+            key={card.service}
+            card={card}
+            lastUsed={service}
+            onPress={() => openCard(card)}
             stacked={stackTiles}
           />
-          <ServiceTile
-            icon="navigation"
-            title="Trike"
-            kicker="Ride now"
-            body="Book a C-trike or E-trike"
-            accessibilityLabel="Trike, ride now. Book a C-trike or E-trike"
-            onPress={openTrike}
-            stacked={stackTiles}
-          />
-        </View>
-      </View>
-
-      {/* E-jeep hero */}
-      {fleet.isLoading ? (
-        <LoadingState label="Finding the E-jeep…" />
-      ) : service && !fleet.isError ? (
-        <FixedLoopVehicleCard
-          service={service}
-          nextRun={nextRun}
-          departuresLoading={runs.isLoading}
-          departuresError={runs.isError}
-          onRetryDepartures={() => runs.refetch()}
-          onReserve={() => {
-            setService("ejeep");
-            router.push("/trips");
-          }}
-        />
-      ) : fleet.isError ? (
-        <ErrorState
-          icon="truck"
-          title="Could not find the E-jeep"
-          message="Check your connection and try again."
-          onRetry={() => fleet.refetch()}
-        />
-      ) : (
-        <EmptyState
-          icon="truck"
-          title="Your daily ride is coming soon"
-          body="Departures will appear once the operator has configured the service."
-          action={{ label: "Refresh", onPress: () => fleet.refetch() }}
-        />
-      )}
-
-      {/* Plan your trip */}
-      <View style={{ gap: spacing.sm }}>
-        <SectionHeader title="Plan your trip" />
-        <Card style={styles.listCard}>
-          <ListRow
-            icon="clock"
-            title="Departure schedules"
-            subtitle="Choose a day and departure time"
-            onPress={openSchedules}
-            divider
-          />
-          <ListRow
-            icon="map-pin"
-            title="Pickup & drop-off stops"
-            subtitle="Explore both directions of the daily loop"
-            onPress={() => router.push("/routes")}
-            divider
-          />
-          <ListRow
-            icon="bookmark"
-            title="My reservations"
-            subtitle="Your tickets, all in one place"
-            onPress={() => router.push("/reservations" as never)}
-          />
-        </Card>
+        ))}
       </View>
 
       <Pressable
@@ -305,7 +185,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  listCard: { paddingVertical: spacing.xxs },
   feedback: {
     minHeight: MIN_TARGET,
     flexDirection: "row",

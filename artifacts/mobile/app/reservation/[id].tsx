@@ -190,7 +190,7 @@ export default function ReservationScreen() {
                   color={sharingOffered ? colors.foreground : colors.primaryForeground}
                 />
               }
-              onPress={() => router.push("/(tabs)" as never)}
+              onPress={() => router.push("/ejeep")}
             />
             {sharingOffered && <PassengerLocationSharing reservationId={id} />}
             {ticket.status === "completed" && (

@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
 import { ErrorState, LoadingState } from "@/components/ui/StateView";
 import { RouteMap } from "@/components/RouteMap";
+import { vehicleKind } from "@/lib/vehicle-icon";
 import { useGetTrip, getGetTripQueryKey } from "@workspace/api-client-react";
 import { useTripTracking } from "@/hooks/useTripTracking";
 import { TripShareControl } from "@/components/TripShareControl";
@@ -86,6 +87,10 @@ export default function TrackDriverScreen() {
         dropoff={{ latitude: trip.dropoffLat, longitude: trip.dropoffLon }}
         routePolyline={trip.routePolyline}
         driver={driverCoord}
+        driverKind={vehicleKind({
+          serviceClass: trip.vehicleClass,
+          vehicleType: data?.driver?.vehicleType,
+        })}
         followDriver
         recenterInsetBottom={sheetHeight}
         interactive

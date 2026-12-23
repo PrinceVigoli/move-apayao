@@ -10,6 +10,7 @@ import {
   type TripChatMessage,
 } from "@workspace/api-client-react";
 import { API_BASE_URL } from "@/lib/api-config";
+import { isForegroundAppState } from "@/lib/screen-visibility";
 import { openEventStream, type EventStreamHandle } from "@/lib/event-stream";
 import type { ChatCache } from "@/lib/chat-outbox";
 import {
@@ -92,15 +93,21 @@ export function useTripChatQuery(
 /** True while this screen is focused and the app is in the foreground. */
 export function useScreenVisible(): boolean {
   const [focused, setFocused] = useState(false);
-  const [active, setActive] = useState(AppState.currentState === "active");
+  const [active, setActive] = useState(isForegroundAppState(AppState.currentState));
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
+      // Gaining focus means the app is on screen, whatever a stale
+      // AppState.currentState said at mount (stuck at "background" on some
+      // Android starts); later change events keep `active` up to date.
+      setActive(true);
       return () => setFocused(false);
     }, []),
   );
   useEffect(() => {
-    const sub = AppState.addEventListener("change", (state) => setActive(state === "active"));
+    const sub = AppState.addEventListener("change", (state) =>
+      setActive(isForegroundAppState(state)),
+    );
     return () => sub.remove();
   }, []);
   return focused && active;

@@ -11,7 +11,9 @@ import {
   buildTimeline,
   chatEntryVisible,
   chatPushTripId,
+  isRouteOnScreen,
   notificationRoute,
+  notificationTripId,
   classifyChatError,
   closeTripOutbox,
   composerState,
@@ -674,6 +676,24 @@ describe("push routing", () => {
   it("chatPushTripId only for chat pushes", () => {
     assert.equal(chatPushTripId({ type: "trip_chat", tripId: 3 }), 3);
     assert.equal(chatPushTripId({ tripId: 3 }), null);
+  });
+
+  it("notificationTripId reads any trip push", () => {
+    assert.equal(notificationTripId({ type: "trip_status", tripId: "7" }), 7);
+    assert.equal(notificationTripId({ type: "trip_chat", tripId: 3 }), 3);
+    assert.equal(notificationTripId({ tripId: -2 }), null);
+    assert.equal(notificationTripId(null), null);
+  });
+
+  // Tapping a push for the trip already on screen must not stack a copy.
+  it("isRouteOnScreen compares paths only", () => {
+    assert.equal(isRouteOnScreen("/trip/7", "/trip/7"), true);
+    assert.equal(isRouteOnScreen("/trip/7", "/trip/7/"), true);
+    assert.equal(isRouteOnScreen("/trip/7", "/trip/7?x=1"), true);
+    assert.equal(isRouteOnScreen("/trip/7", "/trip/70"), false);
+    assert.equal(isRouteOnScreen("/trip/7/chat", "/trip/7"), false);
+    assert.equal(isRouteOnScreen("/trip/7", "/ctrike"), false);
+    assert.equal(isRouteOnScreen("/trip/7", null), false);
   });
 });
 

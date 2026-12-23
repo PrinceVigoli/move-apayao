@@ -681,6 +681,23 @@ export function notificationRoute(data: unknown): string | null {
   return d.type === "trip_chat" ? `/trip/${tripId}/chat` : `/trip/${tripId}`;
 }
 
+/** The trip a push is about (chat or status), or null. */
+export function notificationTripId(data: unknown): number | null {
+  const d = (data && typeof data === "object" ? data : {}) as { tripId?: unknown };
+  return positiveId(d.tripId);
+}
+
+/**
+ * Whether a push's screen is already the one in front. Opening it again
+ * would stack a second copy of the same trip screen, and its close chevron
+ * then only uncovers the identical copy underneath (phone test 2026-12-23).
+ */
+export function isRouteOnScreen(route: string, pathname: string | null | undefined): boolean {
+  if (!pathname) return false;
+  const norm = (p: string) => p.split(/[?#]/)[0].replace(/\/+$/, "") || "/";
+  return norm(route) === norm(pathname);
+}
+
 /** The trip of a chat push, or null for any other push. */
 export function chatPushTripId(data: unknown): number | null {
   const d = (data && typeof data === "object" ? data : {}) as { type?: unknown; tripId?: unknown };
