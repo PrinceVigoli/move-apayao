@@ -2368,6 +2368,9 @@ a.contact-card:hover {
   .segmented-option {
     flex: 1;
     justify-content: center;
+    gap: 0.4rem;
+    padding-inline: 0.6rem;
+    white-space: nowrap;
   }
 
   .driver-app-card {
