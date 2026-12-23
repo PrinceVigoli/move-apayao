@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import * as v from "./etrike-route-view";
 
 const stop = (id: number, sequence: number, waitingCount = 0) =>
@@ -93,4 +94,29 @@ test("profileRefetchOnTransition: once on moving into denied or unassigned, neve
   assert.equal(v.profileRefetchOnTransition("denied", "unassigned"), true);
   assert.equal(v.profileRefetchOnTransition("unassigned", "assigned"), false);
   assert.equal(v.profileRefetchOnTransition("assigned", null), false);
+});
+
+const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+
+test("wiring: one screen component per mode, no conditional hooks", () => {
+  const home = read("../app/(tabs)/index.tsx");
+  assert.match(home, /if \(APP_VARIANT === "trike"\) return <OnDemandDriveScreen \/>;/);
+  assert.match(home, /mode === "etrike" \? <EtrikeRoutePanel \/> : <EjeepRunsContent \/>/);
+  assert.match(read("../app/(tabs)/_layout.tsx"), /title: homeTabTitle\(mode\)/);
+});
+
+test("wiring: the Route panel polls, goes online via DriverStatusContext, and has no on-demand parts", () => {
+  const panel = read("../components/EtrikeRoutePanel.tsx");
+  assert.match(panel, /refetchInterval: ETRIKE_ROUTE_POLL_MS/);
+  assert.match(panel, /useDriverStatus\(\)/);
+  assert.match(panel, /<SosButton/);
+  assert.match(panel, /SHIFT_CHECK_DONE_LINE/);
+  assert.match(panel, /setFullError\(ETRIKE_FULL_ERROR\)/);
+  assert.match(panel, /const routeKey = \[\.\.\.getGetMyEtrikeRouteQueryKey\(\), LIVE_QUERY_TAG\] as const;/);
+  assert.match(panel, /setQueryData\(routeKey/);
+  assert.match(panel, /cancelQueries\(\{ queryKey: routeKey \}\)/);
+  assert.match(panel, /profileRefetchOnTransition\(lastSignalRef\.current, signal\)/);
+  assert.match(panel, /invalidateQueries\(\{ queryKey: getGetProfileQueryKey\(\) \}\)/);
+  assert.match(panel, /Fare \$\{formatPeso\(/);                       // contract §5: fares with 2 decimals
+  assert.doesNotMatch(panel, /useListTrips|useListFixedLoopOperatorRuns|TrikeTerminalPanel|useGetEarnings|useGetMyWellness/);
 });

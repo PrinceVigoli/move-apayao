@@ -1,0 +1,349 @@
+import React, { useEffect, useRef, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useQueryClient } from "@tanstack/react-query";
+import { Feather } from "@expo/vector-icons";
+import {
+  getGetMyEtrikeRouteQueryKey,
+  getGetProfileQueryKey,
+  useGetMyEtrikeRoute,
+  useGetProfile,
+  useSetMyEtrikeFull,
+  type MyEtrikeRouteResponse,
+} from "@workspace/api-client-react";
+import { useColors } from "@/hooks/useColors";
+import { useDriverStatus } from "@/contexts/DriverStatusContext";
+import { useShiftCheckStatus } from "@/hooks/useShiftCheckStatus";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { Notice } from "@/components/ui/Notice";
+import { StateView } from "@/components/ui/StateView";
+import { StatusPill } from "@/components/ui/StatusPill";
+import { font, radius, space, typography, withAlpha } from "@/constants/theme";
+import { APP_DISPLAY_NAME } from "@/lib/app-variant";
+import { formatPeso } from "@/lib/earnings-view";
+import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
+import { SHIFT_CHECK_DONE_LINE, showDoneLine } from "@/lib/shift-check";
+import {
+  ETRIKE_FULL_ERROR,
+  ETRIKE_FULL_HINT,
+  ETRIKE_FULL_LABEL,
+  ETRIKE_LOAD_ERROR_TITLE,
+  ETRIKE_NOT_ASSIGNED_BODY,
+  ETRIKE_NOT_ASSIGNED_TITLE,
+  ETRIKE_ROUTE_POLL_MS,
+  displayedFull,
+  etrikeHomeState,
+  etrikeOnlineControl,
+  etrikeStatusLine,
+  etrikeStopRows,
+  profileRefetchOnTransition,
+  routeFetchSignal,
+  type RouteFetchSignal,
+} from "@/lib/etrike-route-view";
+import { SosButton } from "./SosButton";
+
+const BRAND_NAME = APP_DISPLAY_NAME.replace(/ Driver$/, "");
+
+/**
+ * The Route tab of MOVE LGU Driver for an e-trike account (spec §5.4): the
+ * assigned route and its stops with waiting counts, go online / offline, the
+ * Full switch and SOS. No map, ETA, ride requests, queue or earnings.
+ */
+export function EtrikeRoutePanel() {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
+  const driver = useDriverStatus();
+  const shiftCheck = useShiftCheckStatus();
+  const profile = useGetProfile();
+  const firstName = profile.data?.user.fullName?.split(" ")[0] || "Driver";
+
+  // Live and never saved to the device: the tag keeps the key prefix, and every
+  // cancel / set / invalidate below must use this exact key.
+  const routeKey = [...getGetMyEtrikeRouteQueryKey(), LIVE_QUERY_TAG] as const;
+  const routeQuery = useGetMyEtrikeRoute({
+    query: { queryKey: routeKey, refetchInterval: ETRIKE_ROUTE_POLL_MS },
+  });
+  const state = etrikeHomeState(routeQuery);
+  const assignment = routeQuery.data?.assignment ?? null;
+
+  // A class change or unassignment (403/404, or 200 { assignment: null })
+  // refetches the profile once, so the mode or the wrong-app gate follows.
+  const signal = routeFetchSignal(routeQuery);
+  const lastSignalRef = useRef<RouteFetchSignal | null>(null);
+  useEffect(() => {
+    if (profileRefetchOnTransition(lastSignalRef.current, signal)) {
+      void queryClient.invalidateQueries({ queryKey: getGetProfileQueryKey() });
+    }
+    if (signal !== null) lastSignalRef.current = signal;
+  }, [signal, queryClient]);
+
+  const setFull = useSetMyEtrikeFull();
+  const [pendingFull, setPendingFull] = useState<boolean | null>(null);
+  const [fullError, setFullError] = useState<string | null>(null);
+  const fullInFlight = useRef(false);
+  const fullShown = assignment ? displayedFull(assignment.full, pendingFull) : false;
+  const toggleFull = async () => {
+    if (!assignment || fullInFlight.current) return;
+    fullInFlight.current = true;
+    const next = !fullShown;
+    setPendingFull(next);
+    setFullError(null);
+    try {
+      await queryClient.cancelQueries({ queryKey: routeKey });
+      const res = await setFull.mutateAsync({ data: { full: next } });
+      queryClient.setQueryData(routeKey, (old: MyEtrikeRouteResponse | undefined) =>
+        old?.assignment ? { ...old, assignment: { ...old.assignment, full: res.full } } : old,
+      );
+    } catch {
+      // The switch reverts to the server's value: never show Full that was not saved.
+      setFullError(ETRIKE_FULL_ERROR);
+    } finally {
+      fullInFlight.current = false;
+      setPendingFull(null);
+      void queryClient.invalidateQueries({ queryKey: routeKey });
+    }
+  };
+
+  // The app's own online state drives the card; assignment.online is not used (ruling C3).
+  const control = etrikeOnlineControl({ state, isOnline: driver.isOnline });
+  const busy = driver.toggling || driver.restoring;
+  const goOfflineAction =
+    control === "go_offline"
+      ? { title: "Go offline", onPress: () => { void driver.goOffline(); }, loading: busy }
+      : undefined;
+  const refetchRoute = () => { void routeQuery.refetch(); };
+
+  const header = (
+    <View style={styles.header}>
+      <View style={styles.headerText}>
+        <Text accessibilityRole="header" style={[styles.brand, { color: colors.foreground }]}>
+          {BRAND_NAME} <Text style={{ color: colors.accent }}>Driver</Text>
+        </Text>
+        <Text style={[styles.greeting, { color: colors.foreground }]}>Hello, {firstName}</Text>
+      </View>
+      <SosButton style={{ marginLeft: "auto" }} />
+    </View>
+  );
+  const driverError = driver.error ? <Notice tone="error">{driver.error}</Notice> : null;
+  const staleNotice =
+    routeQuery.data && routeQuery.isError ? (
+      <Notice tone="warning" icon="wifi-off">
+        Showing the last saved route. Check your signal.
+      </Notice>
+    ) : null;
+
+  let body: React.ReactNode;
+  if (state === "loading") {
+    body = (
+      <StateView fill kind="loading" title="Loading your route…" secondaryAction={goOfflineAction} />
+    );
+  } else if (state === "error") {
+    body = (
+      <StateView
+        fill
+        kind="error"
+        title={ETRIKE_LOAD_ERROR_TITLE}
+        body="Check your signal and try again."
+        action={{ title: "Try again", onPress: refetchRoute }}
+        secondaryAction={goOfflineAction}
+      />
+    );
+  } else if (state === "unassigned" || !assignment) {
+    body = (
+      <>
+        {staleNotice}
+        <StateView
+          fill
+          kind="empty"
+          icon="map"
+          title={ETRIKE_NOT_ASSIGNED_TITLE}
+          body={ETRIKE_NOT_ASSIGNED_BODY}
+          action={{ title: "Refresh", onPress: refetchRoute }}
+          secondaryAction={goOfflineAction}
+        />
+      </>
+    );
+  } else {
+    const { route, stops, lastStopId } = assignment;
+    const lastStopName = stops.find((s) => s.id === lastStopId)?.name ?? null;
+    const rows = etrikeStopRows(stops, lastStopId);
+    body = (
+      <>
+        <Card style={styles.cardGap}>
+          <View style={styles.onlineRow}>
+            <View
+              style={[
+                styles.onlineIcon,
+                { backgroundColor: driver.isOnline ? withAlpha(colors.accent, 0.16) : colors.muted },
+              ]}
+            >
+              <Feather
+                name={driver.isOnline ? "navigation" : "map-pin"}
+                size={20}
+                color={driver.isOnline ? colors.accent : colors.mutedForeground}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.onlineTitle, { color: colors.foreground }]}>
+                {driver.isOnline ? "You're online" : "You're offline"}
+              </Text>
+              <Text
+                style={[
+                  styles.onlineSub,
+                  { color: driver.isOnline ? colors.primaryText : colors.mutedForeground },
+                ]}
+              >
+                {etrikeStatusLine({ isOnline: driver.isOnline, lastStopName })}
+              </Text>
+            </View>
+          </View>
+          <Button
+            title={control === "go_offline" ? "Go offline" : "Go online"}
+            variant={control === "go_offline" ? "outline" : "default"}
+            size="lg"
+            icon={
+              <Feather
+                name="power"
+                size={18}
+                color={control === "go_offline" ? colors.foreground : colors.accentForeground}
+              />
+            }
+            onPress={() => {
+              void (control === "go_offline" ? driver.goOffline() : driver.goOnline());
+            }}
+            loading={busy}
+          />
+        </Card>
+        {driverError}
+        {showDoneLine(shiftCheck?.today, Date.now()) && (
+          <Notice tone="success">{SHIFT_CHECK_DONE_LINE}</Notice>
+        )}
+        {staleNotice}
+
+        <Card style={styles.cardGap}>
+          <Text accessibilityRole="header" style={[styles.routeName, { color: colors.foreground }]}>
+            {route.name}
+          </Text>
+          <Text style={[styles.routeMeta, { color: colors.mutedForeground }]}>
+            {`Fare ${formatPeso(route.fare)}`} · {stops.length} {stops.length === 1 ? "stop" : "stops"}
+          </Text>
+          {driver.isOnline && (
+            <>
+              <Pressable
+                onPress={toggleFull}
+                disabled={pendingFull !== null}
+                accessibilityRole="switch"
+                accessibilityLabel={ETRIKE_FULL_LABEL}
+                accessibilityState={{ checked: fullShown, disabled: pendingFull !== null }}
+                style={({ pressed }) => [
+                  styles.fullSwitch,
+                  {
+                    borderColor: fullShown ? colors.warning : colors.border,
+                    backgroundColor: pressed ? colors.muted : "transparent",
+                  },
+                ]}
+              >
+                <Text style={[styles.fullLabel, { color: colors.foreground }]}>{ETRIKE_FULL_LABEL}</Text>
+                <View
+                  style={[
+                    styles.track,
+                    {
+                      backgroundColor: fullShown ? colors.warning : colors.muted,
+                      alignItems: fullShown ? "flex-end" : "flex-start",
+                    },
+                  ]}
+                >
+                  <View style={[styles.knob, { backgroundColor: colors.foreground }]} />
+                </View>
+              </Pressable>
+              <Text style={[styles.hint, { color: colors.mutedForeground }]}>{ETRIKE_FULL_HINT}</Text>
+              {fullError && <Notice tone="error">{fullError}</Notice>}
+            </>
+          )}
+        </Card>
+
+        <View style={styles.stops}>
+          {rows.map((row) => (
+            <Card
+              key={row.id}
+              tone={row.isNext ? "highlight" : "default"}
+              accessible
+              accessibilityLabel={[
+                row.name,
+                row.directionLabel,
+                row.waitingText,
+                row.isNext ? "Next stop" : null,
+                row.isLast ? "Last stop" : null,
+              ]
+                .filter(Boolean)
+                .join(", ")}
+              style={styles.stopRow}
+            >
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={[styles.stopName, { color: colors.foreground }]}>{row.name}</Text>
+                <Text style={[styles.stopDirection, { color: colors.mutedForeground }]}>
+                  {row.directionLabel}
+                </Text>
+                {row.isLast && <StatusPill label="Last stop" tone="info" style={styles.lastTag} />}
+              </View>
+              <Text style={[styles.waiting, { color: colors.foreground }]}>{row.waitingText}</Text>
+            </Card>
+          ))}
+        </View>
+      </>
+    );
+  }
+
+  return (
+    <ScrollView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      contentContainerStyle={{
+        flexGrow: 1,
+        paddingHorizontal: space.screenX,
+        paddingTop: insets.top + space.lg,
+        paddingBottom: insets.bottom + 120,
+        gap: space.lg,
+      }}
+    >
+      {header}
+      {state !== "assigned" && driverError}
+      {body}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: { flexDirection: "row", alignItems: "flex-start", gap: space.md },
+  headerText: { flex: 1, gap: space.xs },
+  brand: { ...typography.h2 },
+  greeting: { ...typography.h3, fontFamily: font.medium },
+  cardGap: { gap: space.md },
+  onlineRow: { flexDirection: "row", alignItems: "center", gap: space.md },
+  onlineIcon: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
+  onlineTitle: { ...typography.h3 },
+  onlineSub: { ...typography.caption },
+  routeName: { ...typography.h2 },
+  routeMeta: { ...typography.bodySm },
+  fullSwitch: {
+    minHeight: 56,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: space.lg,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.md,
+  },
+  fullLabel: { ...typography.bodyStrong },
+  track: { width: 52, height: 30, borderRadius: 15, padding: 3, justifyContent: "center" },
+  knob: { width: 24, height: 24, borderRadius: 12 },
+  hint: { ...typography.caption },
+  stops: { gap: space.sm },
+  stopRow: { flexDirection: "row", alignItems: "center", gap: space.md },
+  stopName: { ...typography.bodyStrong },
+  stopDirection: { ...typography.caption },
+  lastTag: { marginTop: space.xs },
+  waiting: { ...typography.label },
+});

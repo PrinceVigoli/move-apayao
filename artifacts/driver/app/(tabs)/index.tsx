@@ -30,6 +30,8 @@ import {
 import * as Haptics from "expo-haptics";
 import { getManilaDate, useListFixedLoopOperatorRuns } from "@workspace/api-client-react";
 import FixedLoopOperatorPanel from "@/components/FixedLoopOperatorPanel";
+import { EtrikeRoutePanel } from "@/components/EtrikeRoutePanel";
+import { driverModeFor } from "@/lib/driver-mode";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Notice } from "@/components/ui/Notice";
@@ -73,12 +75,53 @@ export default function DriveScreen() {
   );
 }
 
+/**
+ * One screen component per mode, so no hook ever runs conditionally: the
+ * C-trike build is always on-demand; the LGU build picks its mode from the
+ * signed-in account.
+ */
 function DriveContent() {
+  if (APP_VARIANT === "trike") return <OnDemandDriveScreen />;
+  return <LguDriveContent />;
+}
+
+/** Task 44: the SOS button stays reachable in every state (Part 17), first in each state view. */
+function AssignmentErrorView({ onRetry }: { onRetry: () => void }) {
+  return (
+    <StateView
+      fill
+      kind="error"
+      title="Couldn't load your service assignment."
+      body="Check your signal and try again."
+      leading={<SosButton style={{ alignSelf: "center" }} />}
+      action={{ title: "Try again", onPress: onRetry }}
+    />
+  );
+}
+
+/** MOVE LGU Driver: e-jeep runs or the e-trike route, from the account's service class. */
+function LguDriveContent() {
   const profile = useGetProfile();
-  const isEjeep = APP_VARIANT === "ejeep";
-  // Only the E-Jeep build ever calls the operator endpoints.
-  const assignment = useListFixedLoopOperatorRuns({ date: getManilaDate() }, { query: { queryKey: getListFixedLoopOperatorRunsQueryKey({ date: getManilaDate() }), enabled: isEjeep && profile.data?.user.role === "driver", refetchInterval: useFixedLoopPoll(15_000) } });
-  if (!isEjeep) return <OnDemandDriveScreen />;
+  // The mode is not known yet, so this is not "Loading your runs…".
+  if (profile.isLoading)
+    return (
+      <StateView
+        fill
+        kind="loading"
+        title="Loading…"
+        leading={<SosButton style={{ alignSelf: "center" }} />}
+      />
+    );
+  if (profile.isError && !profile.data)
+    return <AssignmentErrorView onRetry={() => { profile.refetch(); }} />;
+  const mode = driverModeFor("ejeep", profile.data?.driverProfile?.serviceClass) ?? "ejeep";
+  return mode === "etrike" ? <EtrikeRoutePanel /> : <EjeepRunsContent />;
+}
+
+function EjeepRunsContent() {
+  const profile = useGetProfile();
+  // Only e-jeep mode ever calls the operator endpoints.
+  const assignment = useListFixedLoopOperatorRuns({ date: getManilaDate() }, { query: { queryKey: getListFixedLoopOperatorRunsQueryKey({ date: getManilaDate() }), enabled: profile.data?.user.role === "driver", refetchInterval: useFixedLoopPoll(15_000) } });
   // Task 44: the SOS button stays reachable in every Runs state (Part 17),
   // first in each state view.
   if (profile.isLoading || assignment.isLoading)
@@ -91,16 +134,7 @@ function DriveContent() {
       />
     );
   if (profile.isError || assignment.isError)
-    return (
-      <StateView
-        fill
-        kind="error"
-        title="Couldn't load your service assignment."
-        body="Check your signal and try again."
-        leading={<SosButton style={{ alignSelf: "center" }} />}
-        action={{ title: "Try again", onPress: () => { profile.refetch(); assignment.refetch(); } }}
-      />
-    );
+    return <AssignmentErrorView onRetry={() => { profile.refetch(); assignment.refetch(); }} />;
   const service = assignment.data?.service;
   // Always the operator view; the panel needs a service, so an unassigned driver gets a notice.
   if (!service)
