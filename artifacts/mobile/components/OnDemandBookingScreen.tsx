@@ -738,7 +738,9 @@ function BookRideScreen({
                   },
                 ]}
               />
-              <AppText variant="label">{ctrikeNearbyLabel(availableCount)}</AppText>
+              <AppText variant="label" style={{ flexShrink: 1 }}>
+                {ctrikeNearbyLabel(availableCount)}
+              </AppText>
             </>
           )}
         </View>
@@ -1280,11 +1282,16 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 2 },
   },
+  // Shrinks (and its label wraps) at large font sizes, so Back and History
+  // always stay on screen beside it.
   countPill: {
     flexDirection: "row",
     alignItems: "center",
+    flexShrink: 1,
+    marginHorizontal: spacing.xs,
     gap: 8,
     paddingHorizontal: 14,
+    paddingVertical: spacing.xxs,
     minHeight: 48,
     borderRadius: 24,
     elevation: 4,
