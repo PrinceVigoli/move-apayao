@@ -12,3 +12,10 @@ test("the Loops page is the E-jeep page: runs and stops editor, no legacy route 
   for (const gone of [/Route designs/, /New loop route/, /useListLoopRoutes/, /useCreateLoopRoute/, /useGetLoopRoute/,
     /useAssignLoopDriver/, /useUnassignLoopDriver/, /useListLoopDriverAssignments/, /RouteMapPicker/]) assert.doesNotMatch(page, gone)
 })
+
+test("the Drivers page warns about class changes and shows the class on applications", () => {
+  const page = read("../pages/drivers.tsx")
+  assert.match(page, /classChangeWarnings\(/)
+  assert.match(page, /serviceClassLabel\(application\.serviceClass\)/)
+  assert.match(page, /getAdminListEtrikeRoutesQueryKey\(\)/)
+})

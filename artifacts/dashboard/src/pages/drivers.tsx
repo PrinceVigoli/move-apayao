@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
+  getAdminListEtrikeRoutesQueryKey,
   getListDriverApplicationsQueryKey,
   useListDriverApplications,
   useUpdateDriverServiceClass,
@@ -50,7 +51,7 @@ import { StatusBadge, ToneBadge } from "@/components/status-badge"
 import { CountBadge } from "@/components/count-badge"
 import { EmptyState, ErrorState, LoadingState, TableSkeletonRows, TableStateRow } from "@/components/query-state"
 import { countTone } from "@/lib/status-display"
-import { SERVICE_CLASS_LABEL } from "@/lib/service-class"
+import { SERVICE_CLASS_LABEL, classChangeWarnings, serviceClassLabel } from "@/lib/service-class"
 import { vehicleKind } from "@/lib/vehicle-icon"
 import { VehicleIcon } from "@/components/vehicle-icon"
 import { useToast } from "@/hooks/use-toast"
@@ -270,6 +271,7 @@ export default function Drivers() {
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: ["admin-drivers-live"] }),
           queryClient.invalidateQueries({ queryKey: getListDriverApplicationsQueryKey() }),
+          queryClient.invalidateQueries({ queryKey: getAdminListEtrikeRoutesQueryKey() }),
           queryClient.invalidateQueries({ queryKey: ["audit-logs"] }),
         ])
         setClassEdit(null)
@@ -766,6 +768,10 @@ export default function Drivers() {
                           </dd>
                         </div>
                         <div>
+                          <dt className="text-xs text-muted-foreground">Service</dt>
+                          <dd>{serviceClassLabel(application.serviceClass)}</dd>
+                        </div>
+                        <div>
                           <dt className="text-xs text-muted-foreground">Seats</dt>
                           <dd className="tabular-nums">{application.capacity}</dd>
                         </div>
@@ -872,6 +878,7 @@ export default function Drivers() {
                                 </span>
                               </p>
                               <p className="text-xs tabular-nums text-muted-foreground">{application.capacity} passenger seats</p>
+                              <p className="text-xs text-muted-foreground">Service: {serviceClassLabel(application.serviceClass)}</p>
                             </TableCell>
                             <TableCell>
                               <p>{application.licenseNumber ?? "No licence"}</p>
@@ -960,6 +967,13 @@ export default function Drivers() {
               ))}
             </SelectContent>
           </Select>
+          {classEdit && (
+            <ul role="status" className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+              {classChangeWarnings(classEdit.current, classChoice, classEdit.name).map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setClassEdit(null)}>
               Cancel
