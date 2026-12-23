@@ -46,3 +46,36 @@ test("P3: the nearby count refreshes on a focus-scoped 15 s timer", () => {
   const query = screen.match(/useGetNearbyDrivers\([\s\S]*?\n {2}\);/)?.[0] ?? "";
   assert.doesNotMatch(query, /refetchInterval/);
 });
+
+const tripScreen = () => read("../app/trip/[id].tsx");
+
+test("P4: a trip that found no c-trike offers Book again with the same points", () => {
+  const screen = tripScreen();
+  const button = screen.match(/\{isNoDriverCancel\(trip\) && trip\.requestedClass !== "etrike" && \(\s*<Button\s+title="Book again"[\s\S]*?onPress=\{bookAgain\}/)?.[0];
+  assert.ok(button, "Book again is shown under the no-driver notice");
+  assert.match(
+    screen,
+    /router\.dismissTo\(\{ pathname: "\/ctrike", params: \{ \.\.\.rebookParams\(trip, Date\.now\(\)\) \} \}\)/,
+  );
+  // The booking screen fills them in.
+  assert.match(booking(), /const rebook = parseRebookParams\(useLocalSearchParams\(\)\);/);
+});
+
+test("P4 copy: the no-driver notice names the booked class, never plain 'trike'", () => {
+  const screen = tripScreen();
+  assert.match(screen, /\{tripNoDriverMessage\(trip\.requestedClass\)\}/);
+  assert.doesNotMatch(screen, /: "trike"/);
+  assert.match(screen, /subtitle=\{trip \? tripClassLabel\(trip\) : undefined\}/);
+});
+
+test("P5: the close chevron always leaves the trip screen", () => {
+  const screen = tripScreen();
+  assert.match(screen, /onBack=\{closeTrip\}/);
+  const close = screen.match(/const closeTrip = \(\) => \{([\s\S]*?)\};/)?.[1] ?? "";
+  assert.match(close, /if \(router\.canGoBack\(\)\) router\.back\(\);/);
+  assert.match(close, /else router\.replace\("\/"\);/);
+  // A push for the trip already in front refreshes it instead of stacking a
+  // second copy under the chevron.
+  const push = read("../hooks/usePushNotifications.ts");
+  assert.match(push, /if \(isRouteOnScreen\(route, pathnameRef\.current\)\) \{/);
+});

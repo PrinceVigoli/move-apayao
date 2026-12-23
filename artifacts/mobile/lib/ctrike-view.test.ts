@@ -6,6 +6,8 @@ import {
   ctrikePopupView,
   pickupEtaSeconds,
   tripAcceptedTitle,
+  tripClassLabel,
+  tripNoDriverMessage,
   tripNoDriverTitle,
   tripSearchingTitle,
 } from "./ctrike-view";
@@ -56,4 +58,22 @@ test("accepted copy", () => {
   assert.equal(tripAcceptedTitle(null, 300), "Your driver accepted, 5 min away");
   // 1 000 m straight line × 1.3 at 20 km/h = 234 s
   assert.equal(Math.round(pickupEtaSeconds({ lat: 18, lon: 121 }, { lat: 18 + 1000 / 111_195, lon: 121 })), 234);
+});
+
+// Phone test 2026-12-23: a no-driver c-trike trip has vehicleClass null, and
+// the notice said "an available trike".
+test("tripNoDriverMessage names the class that was booked", () => {
+  assert.equal(
+    tripNoDriverMessage("ctrike"),
+    "We couldn't find an available c-trike nearby. Please try booking again in a little while.",
+  );
+  assert.match(tripNoDriverMessage("etrike"), /available e-trike nearby/);
+  assert.match(tripNoDriverMessage(null), /available c-trike nearby/);
+  assert.doesNotMatch(tripNoDriverMessage(undefined), /an available trike/);
+});
+
+test("tripClassLabel falls back to the booked class", () => {
+  assert.equal(tripClassLabel({ vehicleClass: null, requestedClass: "ctrike" }), "C-trike");
+  assert.equal(tripClassLabel({ vehicleClass: "etrike", requestedClass: "ctrike" }), "E-trike");
+  assert.equal(tripClassLabel({}), undefined);
 });

@@ -21,7 +21,7 @@ import { InlineNotice } from "@/components/ui/InlineNotice";
 import { ListRow } from "@/components/ui/ListRow";
 import { MIN_TARGET, radius, spacing } from "@/constants/theme";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
-import { useRouter, useFocusEffect } from "expo-router";
+import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
 import * as Location from "expo-location";
 import {
   useGetNearbyDrivers,
@@ -58,6 +58,7 @@ import {
 import { RouteMap, type TerminalPin } from "@/components/RouteMap";
 import { ctrikeVehiclePins } from "@/lib/map-pins";
 import { vehicleIconName } from "@/lib/vehicle-icon";
+import { parseRebookParams } from "@/lib/rebook";
 import {
   mayApplyTerminalDefault,
   nearestTerminalForPickup,
@@ -468,6 +469,41 @@ function BookRideScreen({
     },
     [setPickupOrigin],
   );
+
+  // "Book again" from a trip that found no c-trike (lib/rebook): fill in the
+  // same pickup, drop-off and passengers, once per tap. The pickup counts as
+  // placed by the passenger, so neither the GPS fix nor the terminal default
+  // moves it.
+  const rebook = parseRebookParams(useLocalSearchParams());
+  const appliedRebookRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!rebook || appliedRebookRef.current === rebook.key) return;
+    appliedRebookRef.current = rebook.key;
+    pinTouchedRef.current = true;
+    terminalDefaultDoneRef.current = true;
+    destinationChosenRef.current = true;
+    gpsLabelSeqRef.current++;
+    setPopupDriver(null);
+    setPredictions([]);
+    setSearchField(null);
+    setPickupOrigin("manual");
+    setPickupCoord({
+      latitude: rebook.pickup.latitude,
+      longitude: rebook.pickup.longitude,
+    });
+    setPickupLabel(rebook.pickup.label);
+    setDropoffCoord({
+      latitude: rebook.dropoff.latitude,
+      longitude: rebook.dropoff.longitude,
+    });
+    setDropoffLabel(rebook.dropoff.label);
+    setPassengerCount(rebook.passengerCount);
+    setSelectMode("dropoff");
+    setSheetCollapsed(false);
+    setUnmatched(false);
+    // rebook.key changes once per "Book again" tap.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rebook?.key]);
 
   // Map taps: POI taps arrive with the place's own name as `label`;
   // blank-map taps get reverse-geocoded.

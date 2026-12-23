@@ -61,9 +61,12 @@ import { useTripTracking } from "@/hooks/useTripTracking";
 import {
   pickupEtaSeconds,
   tripAcceptedTitle,
+  tripClassLabel,
+  tripNoDriverMessage,
   tripNoDriverTitle,
   tripSearchingTitle,
 } from "@/lib/ctrike-view";
+import { rebookParams } from "@/lib/rebook";
 import {
   CHAT_ACTIVE_STATUSES,
   CHAT_POLL_MS,
@@ -160,6 +163,22 @@ export default function TripDetailScreen() {
     setCancelVisible(false);
   };
 
+  // Close: back to where the passenger came from. With no screen to go back
+  // to (opened from a notification at app start) go Home rather than do
+  // nothing.
+  const closeTrip = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+  };
+
+  // "Book again" after no c-trike was found: back to the c-trike booking
+  // screen (or open it) with the same pickup, drop-off and passengers.
+  const bookAgain = () => {
+    if (!trip) return;
+    Haptics.selectionAsync();
+    router.dismissTo({ pathname: "/ctrike", params: { ...rebookParams(trip, Date.now()) } });
+  };
+
   const refreshTrip = () => {
     queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
     queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
@@ -186,7 +205,7 @@ export default function TripDetailScreen() {
               cancelledTripNotice(res.trip) ?? "This trip was cancelled.",
             );
           }
-          router.back();
+          closeTrip();
         },
         onError: (error: unknown) => {
           const failure = classifyCancelError(error);
@@ -297,14 +316,8 @@ export default function TripDetailScreen() {
           Edge-to-edge Android draws under the status bar, iOS sheets do not. */}
       <ScreenHeader
         title="Trip details"
-        subtitle={
-          trip?.vehicleClass === "etrike"
-            ? "E-trike"
-            : trip?.vehicleClass === "ctrike"
-              ? "C-trike"
-              : undefined
-        }
-        onBack={() => router.back()}
+        subtitle={trip ? tripClassLabel(trip) : undefined}
+        onBack={closeTrip}
         backIcon="down"
         right={trip ? <StatusPill status={trip.status} /> : undefined}
         style={[
@@ -386,14 +399,19 @@ export default function TripDetailScreen() {
                 title={tripNoDriverTitle(trip.requestedClass)}
                 live="none"
               >
-                {`We couldn't find an available ${
-                  trip.vehicleClass === "etrike"
-                    ? "E-trike"
-                    : trip.vehicleClass === "ctrike"
-                      ? "C-trike"
-                      : "trike"
-                } nearby. Please try booking again in a little while.`}
+                {tripNoDriverMessage(trip.requestedClass)}
               </InlineNotice>
+            )}
+            {isNoDriverCancel(trip) && trip.requestedClass !== "etrike" && (
+              <Button
+                title="Book again"
+                size="lg"
+                onPress={bookAgain}
+                accessibilityHint="Opens c-trike booking with the same pickup and drop-off"
+                icon={
+                  <Feather name="refresh-cw" size={18} color={colors.primaryForeground} />
+                }
+              />
             )}
 
             {trip.status === "accepted" && (

@@ -94,6 +94,27 @@ export function tripNoDriverTitle(requestedClass: string | null | undefined): st
   return requestedClass === "etrike" ? "No driver available" : "No c-trike available";
 }
 
+/**
+ * The no-driver notice under tripNoDriverTitle. Takes Trip.requestedClass:
+ * Trip.vehicleClass is still null when no driver ever held the offer, which
+ * made this say "trike" for a c-trike booking.
+ */
+export function tripNoDriverMessage(requestedClass: string | null | undefined): string {
+  const noun = requestedClass === "etrike" ? "e-trike" : "c-trike";
+  return `We couldn't find an available ${noun} nearby. Please try booking again in a little while.`;
+}
+
+/** Header subtitle naming the service; the assigned class, else the one booked. */
+export function tripClassLabel(trip: {
+  vehicleClass?: string | null;
+  requestedClass?: string | null;
+}): string | undefined {
+  const cls = trip.vehicleClass ?? trip.requestedClass;
+  if (cls === "etrike") return "E-trike";
+  if (cls === "ctrike") return "C-trike";
+  return undefined;
+}
+
 /** Driver-to-pickup seconds by the contract §2 leg fallback (no server ETA exists, ruling D-4). */
 export function pickupEtaSeconds(
   driver: { lat: number; lon: number },
