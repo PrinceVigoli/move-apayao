@@ -124,10 +124,14 @@ test("wiring: the Route panel shows the route map between the Full card and the 
   assert.ok(hookAt > 0 && hookAt < panel.indexOf("let body: React.ReactNode;"));
   const mapAt = panel.indexOf("<RouteMap");
   assert.ok(mapAt > panel.indexOf("ETRIKE_FULL_HINT}</Text>"), "map after the Full switch");
-  assert.ok(mapAt < panel.indexOf("{rows.map((row) =>"), "map before the stop list");
+  assert.ok(mapAt < panel.indexOf("{rows.map((row, i) =>"), "map before the stop list");
   assert.ok(mapAt > panel.indexOf("} else {\n    const { route, stops, lastStopId } = assignment;"), "only in the assigned branch");
   assert.match(panel, /showEtrikeMap\(state\)/);
-  assert.match(panel, /stops=\{etrikeMapMarkers\(stops, lastStopId\)\}/);
+  assert.match(panel, /const mapMarkers = etrikeMapMarkers\(stops, lastStopId\);/);
+  assert.match(panel, /stops=\{mapMarkers\}/);
+  // Remounts (and refits) when the route, its stops or the driver position appear or change.
+  assert.match(panel, /key=\{`\$\{route.id\}:/);
+  assert.match(panel, /etrikeMapLabel\(mapMarkers.length\)/);
   assert.match(panel, /stopLine=\{etrikeRouteLine\(stops\)\}/);
   assert.match(panel, /fitRegion=\{etrikeMapRegion\(stops, myPosition\)\}/);
   assert.match(panel, /accessibilityLabel=\{etrikeMapLabel\(stops\.length\)\}/);

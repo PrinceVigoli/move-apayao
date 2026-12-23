@@ -184,6 +184,7 @@ export function EtrikeRoutePanel() {
     const { route, stops, lastStopId } = assignment;
     const lastStopName = stops.find((s) => s.id === lastStopId)?.name ?? null;
     const rows = etrikeStopRows(stops, lastStopId);
+    const mapMarkers = etrikeMapMarkers(stops, lastStopId);
     // The driver's own position, from the same source as the on-demand Home.
     const myPosition = driver.location
       ? { latitude: driver.location.lat, longitude: driver.location.lon }
@@ -288,10 +289,11 @@ export function EtrikeRoutePanel() {
             ]}
           >
             <RouteMap
-              stops={etrikeMapMarkers(stops, lastStopId)}
+              key={`${route.id}:${mapMarkers.map((m) => m.id).join(",")}:${myPosition ? "me" : ""}`}
+              stops={mapMarkers}
               stopLine={etrikeRouteLine(stops)}
               fitRegion={etrikeMapRegion(stops, myPosition)}
-              accessibilityLabel={etrikeMapLabel(stops.length)}
+              accessibilityLabel={etrikeMapLabel(mapMarkers.length)}
               userLocation={myPosition}
               nearbyDrivers={
                 myPosition
@@ -306,7 +308,7 @@ export function EtrikeRoutePanel() {
         )}
 
         <View style={styles.stops}>
-          {rows.map((row) => (
+          {rows.map((row, i) => (
             <Card
               key={row.id}
               tone={row.isNext ? "highlight" : "default"}
@@ -323,7 +325,7 @@ export function EtrikeRoutePanel() {
               style={styles.stopRow}
             >
               <View style={{ flex: 1, gap: 2 }}>
-                <Text style={[styles.stopName, { color: colors.foreground }]}>{row.name}</Text>
+                <Text style={[styles.stopName, { color: colors.foreground }]}>{`${i + 1}. ${row.name}`}</Text>
                 <Text style={[styles.stopDirection, { color: colors.mutedForeground }]}>
                   {row.directionLabel}
                 </Text>
