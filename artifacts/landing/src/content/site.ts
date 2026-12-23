@@ -250,7 +250,7 @@ export const features: { icon: string; tag: FeatureTag; title: string; body: str
 /* ------------------------------------------------------------------ */
 
 export const drivers = {
- eyebrow:"For drivers",title:"Two driver apps,",titleAccent:"one for each service.",
+ eyebrow:"For drivers",title:"Two driver apps,",titleAccent:"one for LGU drivers, one for c-trike drivers.",
  body:"LGU drivers and private c-trike drivers work differently, so each has its own Android app. Each app signs in only its own drivers.",
  apps:[
   {

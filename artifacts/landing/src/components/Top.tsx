@@ -42,6 +42,7 @@ import { Reveal } from "@/components/Motion";
 import { ProductPhone } from "@/components/ProductPhone";
 import {
   isModifiedClick,
+  pageAnchorFromHash,
   serviceFromHash,
   serviceHash,
   SHOW_SERVICE_EVENT,
@@ -417,7 +418,20 @@ export function HowItWorks() {
     // back/forward navigation.
     const followHash = (jump = false) => {
       const service = serviceFromHash(window.location.hash, SERVICE_ORDER);
-      if (service) showService(service, jump);
+      if (service) {
+        showService(service, jump);
+        return;
+      }
+      // Other deep links (such as the driver apps' "/#download"): the page
+      // renders client-side, so on a fresh load the browser found no element
+      // to jump to. Later hash changes are left to the browser.
+      if (!jump) return;
+      const anchor = pageAnchorFromHash(window.location.hash);
+      if (anchor) {
+        document
+          .getElementById(anchor)
+          ?.scrollIntoView({ behavior: "instant" });
+      }
     };
     const onHashChange = () => followHash();
     const onShow = (event: Event) => {

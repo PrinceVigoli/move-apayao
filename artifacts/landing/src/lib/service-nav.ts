@@ -39,6 +39,24 @@ export function serviceFromHash<T extends string>(
 }
 
 /**
+ * The element id a hash points at, for hashes that are not service tabs
+ * (such as "#download", which the driver apps' wrong-app screen opens).
+ * The page renders client-side, so on a fresh load the browser finds no
+ * element to jump to and the page has to scroll there itself. Returns null
+ * for "#how-…" hashes (the service tabs, handled by serviceFromHash) and
+ * for empty or malformed hashes.
+ */
+export function pageAnchorFromHash(hash: string): string | null {
+  if (!hash.startsWith("#") || hash.length < 2) return null;
+  if (hash.startsWith("#how-")) return null;
+  try {
+    return decodeURIComponent(hash.slice(1));
+  } catch {
+    return null;
+  }
+}
+
+/**
  * True when a click should be left to the browser (new tab, new window,
  * download, or not the main button).
  */

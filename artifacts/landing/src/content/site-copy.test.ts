@@ -45,6 +45,14 @@ describe("site copy", () => {
     assert.match(site, /id: "ctrike"/);
   });
 
+  it("frames drivers as two apps for three services: one for LGU drivers, one for c-trike drivers (spec §5.8)", () => {
+    assert.doesNotMatch(site, /one for each service/i);
+    assert.match(
+      site,
+      /title:"Two driver apps,",titleAccent:"one for LGU drivers, one for c-trike drivers\."/,
+    );
+  });
+
   it("keeps the #download anchor the driver apps' wrong-app screen opens (Plan C ruling C1, contract §5)", () => {
     assert.match(body, /<section id="download"/);
   });
