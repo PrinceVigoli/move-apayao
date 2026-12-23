@@ -8457,7 +8457,7 @@ components:
           description: >
             Set when the pickup lies inside an open trike terminal's radius
             (terminal mode). Offers go to that terminal's queue first, with a
-            20 s offer TTL, then fall back to nearest-driver matching (30 s).
+            30 s offer TTL, then fall back to nearest-driver matching (45 s).
         travelledKm:
           type: number
           nullable: true
