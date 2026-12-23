@@ -188,6 +188,14 @@ function RootLayoutNav() {
         name="reservation/[id]"
         options={{ headerShown: false, presentation: "card" }}
       />
+      <Stack.Screen
+        name="etrike/index"
+        options={{ headerShown: false, presentation: "card" }}
+      />
+      <Stack.Screen
+        name="etrike/[id]"
+        options={{ headerShown: false, presentation: "card" }}
+      />
       <Stack.Screen name="trip/[id]" options={{ presentation: "modal" }} />
       <Stack.Screen name="trip/[id]/track" options={{ headerShown: false }} />
       <Stack.Screen name="trip/[id]/chat" options={{ headerShown: false }} />
