@@ -613,7 +613,7 @@ function WellnessBody({ bottomInset }: { bottomInset: number }) {
               Update the app to continue
             </Text>
             <Text style={[styles.p, { color: colors.mutedForeground }]}>
-              The wellness note has changed. Update MOVE E-Jeep Driver to read the new note before turning sharing on.
+              The wellness note has changed. Update MOVE LGU Driver to read the new note before turning sharing on.
             </Text>
           </Card>
           {state.canDelete && deleteSection}

@@ -345,7 +345,7 @@ export const TRIKE_WELLNESS_ROW_STATUS = "Data from e-jeep driving — tap to de
 
 /** The Trike screen's one line above the list of what is deleted. */
 export const TRIKE_WELLNESS_INTRO =
-  "Wellness sharing is only for MOVE E-Jeep Driver. You can delete the wellness data from your earlier e-jeep driving here.";
+  "Wellness sharing is only for e-jeep drivers in MOVE LGU Driver. You can delete the wellness data from your earlier e-jeep driving here.";
 
 export const TRIKE_WELLNESS_NO_DATA = "You have no wellness data stored.";
 

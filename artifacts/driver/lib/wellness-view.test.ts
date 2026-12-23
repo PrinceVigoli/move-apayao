@@ -450,7 +450,7 @@ describe("Trike build: wellness data left from e-jeep driving", () => {
   });
 
   it("copy: e-jeep only, deletable here, can't be undone; no data line", () => {
-    assert.match(TRIKE_WELLNESS_INTRO, /only for MOVE E-Jeep Driver/);
+    assert.match(TRIKE_WELLNESS_INTRO, /only for e-jeep drivers in MOVE LGU Driver/);
     assert.match(TRIKE_WELLNESS_INTRO, /delete/);
     assert.equal(TRIKE_WELLNESS_NO_DATA, "You have no wellness data stored.");
     assert.match(TRIKE_WELLNESS_CONFIRM.message, /This can't be undone\./);
