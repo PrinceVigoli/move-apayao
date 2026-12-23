@@ -10,7 +10,7 @@ type OfferLike = {
 
 /**
  * Seconds left on a "matched" trip offer, ticking every second. The offer's
- * length is the server's (offerExpiresAt minus matchedAt: 20 s terminal
+ * length is the server's (offerExpiresAt minus matchedAt: 30 s terminal
  * offer, 30 s nearest offer); the time it has run is measured on the device
  * since the app first saw it (lib/ride-offer.ts offerClock), so a phone
  * clock set wrong neither ends the offer at once nor stretches it.

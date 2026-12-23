@@ -138,7 +138,7 @@ export default function DriverTripScreen() {
   const [rateVisible, setRateVisible] = useState(false);
   const [rating, setRating] = useState(0);
   const [ratingTags, setRatingTags] = useState<string[]>([]);
-  // From the server's offerExpiresAt: 20 s for a terminal offer, 30 s for a
+  // From the server's offerExpiresAt: 30 s for a terminal offer, 45 s for a
   // nearest offer (the server picks the TTL per offer mode).
   const offerSeconds = useOfferSecondsLeft(trip);
   // Display only: the countdown turns amber for the last 10 seconds.
