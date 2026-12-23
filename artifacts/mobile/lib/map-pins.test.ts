@@ -25,7 +25,7 @@ test("etrikeVehiclePins", () => {
 });
 
 test("ctrikeVehiclePins skips missing coordinates and non-c-trikes", () => {
-  const d = { vehicleType: "c-trike", isAvailable: true, rating: 5, totalTrips: 1, distanceKm: 1, currentLat: 18, currentLon: 121 };
+  const d = { vehicleType: "c-trike", isAvailable: true, rating: 5, isNewDriver: false, distanceKm: 1, currentLat: 18, currentLon: 121 };
   const pins = ctrikeVehiclePins([
     { ...d, userId: "a", serviceClass: "ctrike" }, { ...d, userId: "b", serviceClass: "etrike" },
     { ...d, userId: "c", serviceClass: "ctrike", currentLat: null },

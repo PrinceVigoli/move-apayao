@@ -39,12 +39,18 @@ function distanceText(km: number): string {
   return m < 1000 ? `${m} m away` : `${km.toFixed(1)} km away`;
 }
 
+/**
+ * GET /drivers/nearby sends the first name and a new-driver flag only, never
+ * the full name or trip count (contract section 6, Privacy Notice). `fullName`
+ * is read only when `firstName` is missing, for an older server.
+ */
 export function ctrikePopupView(
   driver: NearbyDriver,
   minimumFare: number | null | undefined,
 ): CtrikePopupView {
-  const firstName = firstNameOf(driver.fullName) ?? "C-trike driver";
-  const isNew = driver.totalTrips === 0;
+  const firstName =
+    firstNameOf(driver.firstName) ?? firstNameOf(driver.fullName) ?? "C-trike driver";
+  const isNew = driver.isNewDriver === true;
   const rating = driver.rating.toFixed(1);
   const plate = driver.plateNumber?.trim() || null;
   const colourText = driver.vehicleColor?.trim() || null;

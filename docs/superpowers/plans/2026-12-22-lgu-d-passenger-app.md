@@ -111,7 +111,7 @@
       ["etrike-9", "etrike", "CD 456 · Full", "E-trike CD 456, full"], ["etrike-10", "etrike", "E-trike", "E-trike"]]);
   });
   test("ctrikeVehiclePins skips missing coordinates and non-c-trikes", () => {
-    const d = { vehicleType: "c-trike", isAvailable: true, rating: 5, totalTrips: 1, distanceKm: 1, currentLat: 18, currentLon: 121 };
+    const d = { vehicleType: "c-trike", isAvailable: true, rating: 5, isNewDriver: false, distanceKm: 1, currentLat: 18, currentLon: 121 };
     const pins = ctrikeVehiclePins([
       { ...d, userId: "a", serviceClass: "ctrike" }, { ...d, userId: "b", serviceClass: "etrike" },
       { ...d, userId: "c", serviceClass: "ctrike", currentLat: null },
@@ -324,6 +324,7 @@
 
 **Interfaces:**
 - Consumes: `NearbyDriver`; `formatReceiptPeso`; `distanceMeters` (`lib/terminal-pickup.ts`).
+- Note: GET /drivers/nearby sends `firstName` and `isNewDriver`, never the full name or trip count; `fullName` is a deprecated first-name-only alias (owner decision 2026-12-23, see contract section 6 "Recorded deviations").
 - Produces:
   ```ts
   export const CTRIKE_NEARBY_RADIUS_KM = 10;
@@ -340,13 +341,13 @@
 
 - [ ] **Step 1: Write the failing tests.**
   ```ts
-  const juan: NearbyDriver = { userId: "u1", vehicleType: "c-trike", serviceClass: "ctrike", isAvailable: true, fullName: "Juan Dela Cruz", avatarUrl: "https://x/a.jpg", rating: 4.76, totalTrips: 12, plateNumber: "ABC 123", vehicleColor: "Red", distanceKm: 0.346, currentLat: 18, currentLon: 121 };
+  const juan: NearbyDriver = { userId: "u1", vehicleType: "c-trike", serviceClass: "ctrike", isAvailable: true, firstName: "Juan", fullName: "Juan", avatarUrl: "https://x/a.jpg", rating: 4.76, isNewDriver: false, plateNumber: "ABC 123", vehicleColor: "Red", distanceKm: 0.346, currentLat: 18, currentLon: 121 };
   test("ctrikePopupView", () => assert.deepEqual(ctrikePopupView(juan, 40), {
     firstName: "Juan", photoUrl: "https://x/a.jpg", ratingText: "4.8 ★", plateText: "ABC 123", colourText: "Red",
     distanceText: "350 m away", fromFareText: "from ₱40.00",
     accessibilityLabel: "Juan, rating 4.8, plate ABC 123, Red, 350 m away, from ₱40.00" }));
   test("ctrikePopupView fallbacks", () => {
-    const v = ctrikePopupView({ ...juan, fullName: "  ", avatarUrl: null, totalTrips: 0, plateNumber: null, vehicleColor: null, distanceKm: 2.345 }, undefined);
+    const v = ctrikePopupView({ ...juan, firstName: null, fullName: "  ", avatarUrl: null, isNewDriver: true, plateNumber: null, vehicleColor: null, distanceKm: 2.345 }, undefined);
     assert.deepEqual([v.firstName, v.photoUrl, v.ratingText, v.plateText, v.colourText, v.distanceText, v.fromFareText],
       ["C-trike driver", null, "New driver", "Plate not set", null, "2.3 km away", null]);
     assert.equal(v.accessibilityLabel, "C-trike driver, New driver, plate not set, 2.3 km away");
@@ -371,8 +372,8 @@
   ```
 - [ ] **Step 2: Run them.** `pnpm --filter @workspace/mobile exec tsx --test lib/ctrike-view.test.ts`. Expected: FAIL (module missing).
 - [ ] **Step 3: Implement.**
-  - The first name is the first whitespace token of the trimmed `fullName`.
-  - Rating text: `rating.toFixed(1) + " ★"`, or `New driver` when `totalTrips === 0`. In the accessibility label it reads `rating 4.8` or `New driver`.
+  - The first name is `firstName` (first whitespace token, trimmed); only when it is missing, for an older server, the first whitespace token of the trimmed `fullName`; else `C-trike driver`.
+  - Rating text: `rating.toFixed(1) + " ★"`, or `New driver` when `isNewDriver` is true. In the accessibility label it reads `rating 4.8` or `New driver`.
   - Distance: `m = Math.max(10, Math.round(km * 100) * 10)`; when `m < 1000` show `{m} m away`, otherwise `{km.toFixed(1)} km away` (so 0.996 km never reads "1000 m").
   - Trip titles: `"etrike"` gets the generic copy; every other value, including null and undefined, gets the c-trike copy.
   - `pickupEtaSeconds` = `distanceMeters(driver, pickup) * 1.3 / (20_000 / 3600)` (contract §2 leg fallback). `tripAcceptedTitle`: `{first name} accepted`, or `Your driver accepted` when the name is blank; plus `, {n} min away` when `etaSeconds` is a number, `n = Math.max(1, Math.round(etaSeconds / 60))`.
