@@ -9,12 +9,15 @@ import { readFileSync } from "node:fs";
 import {
   OFFER_ENDED_MESSAGE,
   OFFER_POLL_MS,
+  OFFER_SEEN_DELAY_MAX_MS,
   OFFER_VIBRATION_PATTERN,
+  OfferClock,
   OfferAutoOpen,
   isOfferGoneError,
   liveOffer,
   offerEnded,
   offerPath,
+  offerSecondsLeftSince,
   receivesRideOffers,
 } from "./ride-offer";
 import { setDeviceOffline } from "./offline-errors";
@@ -39,13 +42,14 @@ test("offers are read every 3 s, and the vibration pattern buzzes", () => {
 });
 
 test("liveOffer: the first matched trip with time left", () => {
+  const clock = new OfferClock();
   const trips = [offer(1, 30_000, "completed"), offer(2, 5_000), offer(3)];
-  assert.equal(liveOffer(trips, t0)?.id, 2);
+  assert.equal(liveOffer(trips, t0, clock)?.id, 2);
   // Trip 2's countdown ran out (a list kept from before): trip 3 is the offer.
-  assert.equal(liveOffer(trips, t0 + 6_000)?.id, 3);
-  assert.equal(liveOffer(trips, t0 + 31_000), undefined);
-  assert.equal(liveOffer(undefined, t0), undefined);
-  assert.equal(liveOffer([offer(4, 30_000, "accepted")], t0), undefined);
+  assert.equal(liveOffer(trips, t0 + 6_000, clock)?.id, 3);
+  assert.equal(liveOffer(trips, t0 + 31_000, clock), undefined);
+  assert.equal(liveOffer(undefined, t0, clock), undefined);
+  assert.equal(liveOffer([offer(4, 30_000, "accepted")], t0, clock), undefined);
 });
 
 test("OfferAutoOpen: each offer opens once, only while online", () => {
@@ -133,4 +137,61 @@ test("wiring: the offer screen vibrates, closes at 0 and on a late accept", () =
   assert.match(screen, /router\.dismissTo\("\/"\)/);
   assert.match(screen, /if \(isOfferGoneError\(e\)\) \{\s*closeEndedOffer\(\);/);
   assert.doesNotMatch(screen, /Trip not available to accept/);
+});
+
+test("offerSecondsLeftSince: the device's own elapsed time, not the phone's date", () => {
+  const trip = { matchedAt: new Date(t0).toISOString(), offerExpiresAt: new Date(t0 + 20_000).toISOString() };
+  // Clock right, seen 2 s after the server made it: 18 s, then counts down.
+  assert.equal(offerSecondsLeftSince(trip, t0 + 2_000, t0 + 2_000), 18);
+  assert.equal(offerSecondsLeftSince(trip, t0 + 12_000, t0 + 2_000), 8);
+  assert.equal(offerSecondsLeftSince(trip, t0 + 22_000, t0 + 2_000), 0);
+  // Clock 60 s fast: the phone's date says it ended long ago, but it was
+  // just seen; the full time (less the most it can be old) is left.
+  const fast = 60_000;
+  const seenFast = t0 + 1_000 + fast;
+  assert.equal(offerSecondsLeftSince(trip, seenFast, seenFast), 20 - OFFER_SEEN_DELAY_MAX_MS / 1000);
+  assert.equal(offerSecondsLeftSince(trip, seenFast + 10_000, seenFast), 5);
+  assert.equal(offerSecondsLeftSince(trip, seenFast + 15_000, seenFast), 0);
+  // A smaller skew (15 s fast) no longer cuts a 20 s offer to 5 s.
+  assert.equal(offerSecondsLeftSince(trip, t0 + 16_000, t0 + 16_000), 15);
+  // Clock 60 s slow: never more than the offer's own length.
+  assert.equal(offerSecondsLeftSince(trip, t0 - 60_000, t0 - 60_000), 20);
+  assert.equal(offerSecondsLeftSince(trip, t0 - 40_000, t0 - 60_000), 0);
+  // 30 s nearest offer; an older server with no expiry (30 s from matchedAt).
+  const nearest = { ...trip, offerExpiresAt: new Date(t0 + 30_000).toISOString() };
+  assert.equal(offerSecondsLeftSince(nearest, t0 + 1_000, t0 + 1_000), 29);
+  assert.equal(offerSecondsLeftSince({ ...trip, offerExpiresAt: null }, t0 + fast, t0 + fast), 25);
+  // No matchedAt: the phone's clock is all there is.
+  assert.equal(offerSecondsLeftSince({ offerExpiresAt: trip.offerExpiresAt, matchedAt: null }, t0, t0), 20);
+});
+
+test("a phone clock 60 s fast still opens the offer and does not end it at once", () => {
+  const clock = new OfferClock();
+  const now = t0 + 60_000 + 2_000;
+  const trips = [offer(5, 20_000)];
+  assert.equal(liveOffer(trips, now, clock)?.id, 5);
+  const secondsLeft = clock.secondsLeft(trips[0], now + 1_000);
+  assert.ok(secondsLeft > 0, `seconds left ${secondsLeft}`);
+  assert.equal(offerEnded({ wasOffer: true, status: "matched", secondsLeft, readErrorStatus: null }), false);
+  // It still ends: after its length has run on the device.
+  assert.equal(liveOffer(trips, now + 20_000, clock), undefined);
+  assert.equal(clock.secondsLeft(trips[0], now + 20_000), 0);
+});
+
+test("OfferClock: the first sighting sticks; a new matchedAt is a new offer", () => {
+  const clock = new OfferClock();
+  const trip = offer(6, 20_000);
+  assert.equal(clock.firstSeen(trip, t0 + 1_000), t0 + 1_000);
+  assert.equal(clock.firstSeen(trip, t0 + 9_000), t0 + 1_000);
+  const again = { ...trip, matchedAt: new Date(t0 + 60_000).toISOString() };
+  assert.equal(clock.firstSeen(again, t0 + 61_000), t0 + 61_000);
+});
+
+test("wiring: the countdown and the offer screen use the device-measured clock", () => {
+  const screen = read("../app/trip/[id].tsx");
+  assert.match(screen, /secondsLeft: trip \? offerClock\.secondsLeft\(trip, Date\.now\(\)\) : 0/);
+  assert.doesNotMatch(screen, /offerSecondsLeft\(trip, Date\.now\(\)\)/);
+  const countdown = read("../hooks/useOfferSecondsLeft.ts");
+  assert.match(countdown, /offerClock\.secondsLeft\(/);
+  assert.doesNotMatch(countdown, /offerSecondsLeft\(/);
 });

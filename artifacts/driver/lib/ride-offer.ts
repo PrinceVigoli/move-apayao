@@ -9,7 +9,7 @@
  */
 
 import { isOfflineFailure } from "./offline-errors";
-import { offerSecondsLeft } from "./trike-home";
+import { LEGACY_OFFER_TTL_MS, offerSecondsLeft } from "./trike-home";
 
 /** How often an online C-trike driver's trips are read for new offers. */
 export const OFFER_POLL_MS = 3_000;
@@ -38,6 +38,70 @@ type TripLike = {
 };
 
 /**
+ * The longest the app is taken to need to first see an offer after the
+ * server made it (one 3 s poll plus the trip read). The phone's clock may
+ * be wrong, so it can only move an offer's start back by this much.
+ */
+export const OFFER_SEEN_DELAY_MAX_MS = 5_000;
+
+/**
+ * Seconds left on an offer, measured on the device rather than read off the
+ * phone's date (review 2026-12-23: a phone clock running fast ended every
+ * offer at once). The offer's length comes from the server's own two times
+ * (offerExpiresAt minus matchedAt, so any clock error cancels out); the
+ * time it has run comes from the device's elapsed time since the app first
+ * saw it, plus how old it already was then. That age is read off the
+ * phone's clock but limited to 0..OFFER_SEEN_DELAY_MAX_MS, so a clock that
+ * is minutes fast or slow moves the countdown by at most that. The server
+ * still decides: a late Accept or Decline is answered "not available" and
+ * the screen closes (isOfferGoneError).
+ */
+export function offerSecondsLeftSince(
+  trip: { offerExpiresAt?: string | null; matchedAt?: string | null },
+  now: number,
+  firstSeenAt: number,
+): number {
+  const matched = trip.matchedAt ? Date.parse(trip.matchedAt) : NaN;
+  const expires = trip.offerExpiresAt ? Date.parse(trip.offerExpiresAt) : NaN;
+  if (!Number.isFinite(matched)) return offerSecondsLeft(trip, now);
+  const length = Number.isFinite(expires) ? expires - matched : LEGACY_OFFER_TTL_MS;
+  if (!(length > 0)) return 0;
+  const ageWhenSeen = Math.min(Math.max(firstSeenAt - matched, 0), OFFER_SEEN_DELAY_MAX_MS);
+  const elapsed = Math.max(now - firstSeenAt, 0);
+  const left = Math.min(length - ageWhenSeen - elapsed, length);
+  return Math.max(0, Math.ceil(left / 1000));
+}
+
+/**
+ * When this app session first saw each offer (device time), shared by the
+ * watcher, the Home card and the offer screen so they count down together.
+ * Keyed by trip id and matchedAt: a trip offered again is a new offer.
+ */
+export class OfferClock {
+  private readonly seen = new Map<string, number>();
+
+  firstSeen(trip: { id: number; matchedAt?: string | null }, now: number): number {
+    const key = `${trip.id}:${trip.matchedAt ?? ""}`;
+    const known = this.seen.get(key);
+    if (known !== undefined) return known;
+    // Old entries are dropped; an offer lasts well under a minute.
+    for (const [k, at] of this.seen) if (now - at > 10 * 60_000) this.seen.delete(k);
+    this.seen.set(key, now);
+    return now;
+  }
+
+  secondsLeft(
+    trip: { id: number; offerExpiresAt?: string | null; matchedAt?: string | null },
+    now: number,
+  ): number {
+    return offerSecondsLeftSince(trip, now, this.firstSeen(trip, now));
+  }
+}
+
+/** One per app session. */
+export const offerClock = new OfferClock();
+
+/**
  * The offer to open: the first "matched" trip whose countdown has not run
  * out. A list read before an offer ended (kept in the cache) does not open
  * a screen that would close again at once.
@@ -45,8 +109,9 @@ type TripLike = {
 export function liveOffer<T extends TripLike>(
   trips: readonly T[] | undefined,
   now: number,
+  clock: OfferClock = offerClock,
 ): T | undefined {
-  return trips?.find((trip) => trip.status === "matched" && offerSecondsLeft(trip, now) > 0);
+  return trips?.find((trip) => trip.status === "matched" && clock.secondsLeft(trip, now) > 0);
 }
 
 /**

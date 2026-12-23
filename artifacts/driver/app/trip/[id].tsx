@@ -53,12 +53,13 @@ import * as Haptics from "expo-haptics";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
-import { offerSecondsLeft, uuidV4 } from "@/lib/trike-home";
+import { uuidV4 } from "@/lib/trike-home";
 import {
   OFFER_ENDED_MESSAGE,
   OFFER_ENDED_TITLE,
   OFFER_VIBRATION_PATTERN,
   isOfferGoneError,
+  offerClock,
   offerEnded,
 } from "@/lib/ride-offer";
 import { APP_VARIANT } from "@/lib/app-variant";
@@ -170,7 +171,7 @@ export default function DriverTripScreen() {
       wasOffer,
       status: trip?.status,
       // Read now, not from the ticking state, so a first frame never ends it.
-      secondsLeft: trip ? offerSecondsLeft(trip, Date.now()) : 0,
+      secondsLeft: trip ? offerClock.secondsLeft(trip, Date.now()) : 0,
       readErrorStatus,
     });
     if (ended) closeEndedOffer();
