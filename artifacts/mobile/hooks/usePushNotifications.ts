@@ -1,16 +1,23 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Platform } from "react-native";
-import { useRouter } from "expo-router";
+import { usePathname, useRouter } from "expo-router";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  getGetTripQueryKey,
   getListTripMessagesQueryKey,
+  getListTripsQueryKey,
   registerNotificationDevice,
   unregisterNotificationDevice,
 } from "@workspace/api-client-react";
-import { chatPushTripId, notificationRoute } from "@/lib/chat-core";
+import {
+  chatPushTripId,
+  isRouteOnScreen,
+  notificationRoute,
+  notificationTripId,
+} from "@/lib/chat-core";
 
 export const PUSH_TOKEN_KEY = "moveapayao.passengerPushToken";
 
@@ -40,6 +47,10 @@ const handledResponses = new Set<string>();
 export function usePushNotifications(enabled: boolean) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  // Read inside the listeners, which are set up once.
+  const pathname = usePathname();
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
   useEffect(() => {
     if (!enabled || Platform.OS === "web") return;
     let active = true;
@@ -70,8 +81,18 @@ export function usePushNotifications(enabled: boolean) {
       if (handledResponses.has(id)) return;
       handledResponses.add(id);
       // Chat push: `{type:"trip_chat", tripId, messageId}` opens the trip's chat.
-      const route = notificationRoute(response.notification.request.content.data);
-      if (route) router.push(route as never);
+      const data = response.notification.request.content.data;
+      const route = notificationRoute(data);
+      if (!route) return;
+      if (isRouteOnScreen(route, pathnameRef.current)) {
+        // Already in front: refresh it instead of stacking a second copy.
+        const tripId = notificationTripId(data);
+        if (tripId !== null) {
+          void queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
+        }
+        return;
+      }
+      router.push(route as never);
     };
 
     const subscription = Notifications.addNotificationResponseReceivedListener(open);
@@ -87,10 +108,19 @@ export function usePushNotifications(enabled: boolean) {
     }
 
     // A chat push in the foreground: refresh that chat (the trip screen's badge).
+    // A trip status push in the foreground (e.g. no c-trike found): refresh
+    // that trip, so an open trip screen shows it at once.
     const received = Notifications.addNotificationReceivedListener((notification) => {
-      const tripId = chatPushTripId(notification.request.content.data);
+      const data = notification.request.content.data;
+      const tripId = chatPushTripId(data);
       if (tripId !== null) {
         void queryClient.invalidateQueries({ queryKey: getListTripMessagesQueryKey(tripId) });
+        return;
+      }
+      const statusTripId = notificationTripId(data);
+      if (statusTripId !== null) {
+        void queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(statusTripId) });
+        void queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
       }
     });
     return () => {
