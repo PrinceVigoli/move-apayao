@@ -158,7 +158,7 @@ async function withApi<T>(
 
 const terminalTarget = (driverId: string) => ({
   driverId,
-  ttlMs: 20_000,
+  ttlMs: 30_000,
   mode: "terminal" as const,
   serviceClass: "ctrike",
 });
@@ -339,7 +339,7 @@ test("accepting a terminal offer closes the queue entry with accepted; a nearest
     const tripA = await t.requestedTrip(terminalId);
     const tripB = await t.requestedTrip(null);
     await t.dispatch.commitOffer(tripA, terminalTarget(viaQueue.id), null);
-    await t.dispatch.commitOffer(tripB, { ...terminalTarget(viaNearest.id), mode: "nearest", ttlMs: 30_000 }, null);
+    await t.dispatch.commitOffer(tripB, { ...terminalTarget(viaNearest.id), mode: "nearest", ttlMs: 45_000 }, null);
     await withApi(async (call) => {
       assert.equal((await call("POST", `/trips/${tripA}/accept`, viaQueue.token)).status, 200);
       assert.equal((await call("POST", `/trips/${tripB}/accept`, viaNearest.token)).status, 200);

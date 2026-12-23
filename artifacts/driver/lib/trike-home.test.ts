@@ -179,6 +179,14 @@ describe("offerSecondsLeft", () => {
     const offerExpiresAt = new Date(t0 + 30_000).toISOString();
     assert.equal(offerSecondsLeft({ offerExpiresAt, matchedAt }, t0 + 1_000), 29);
   });
+  it("shows the longer offers in full with no app change (30 s terminal, 45 s nearest, 2026-12-23)", () => {
+    const terminal = new Date(t0 + 30_000).toISOString();
+    const nearest = new Date(t0 + 45_000).toISOString();
+    assert.equal(offerSecondsLeft({ offerExpiresAt: terminal, matchedAt }, t0), 30);
+    assert.equal(offerSecondsLeft({ offerExpiresAt: nearest, matchedAt }, t0), 45);
+    assert.equal(offerSecondsLeft({ offerExpiresAt: nearest, matchedAt }, t0 + 31_000), 14);
+    assert.equal(offerSecondsLeft({ offerExpiresAt: nearest, matchedAt }, t0 - 60_000), 45);
+  });
   it("never shows more than the offer's own length when the device clock is behind", () => {
     const offerExpiresAt = new Date(t0 + 20_000).toISOString();
     assert.equal(offerSecondsLeft({ offerExpiresAt, matchedAt }, t0 - 60_000), 20);

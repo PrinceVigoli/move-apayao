@@ -18,7 +18,7 @@ export const FARE_MAX = 10_000;
 /** How often the card re-reads the queue and the terminal list (Part 11). */
 export const QUEUE_POLL_MS = 15_000;
 
-/** Legacy offer length, used only when a trip carries no offerExpiresAt. */
+/** Legacy offer length (an older server's 30 s), used only when a trip carries no offerExpiresAt. */
 export const LEGACY_OFFER_TTL_MS = 30_000;
 
 export const OUTSIDE_RADIUS_HINT = "Move inside the terminal area to join the queue.";
@@ -161,8 +161,8 @@ export function parseFare(text: string): FareParse {
 }
 
 /**
- * Seconds left on a trip offer, from the server's own expiry (20 s for a
- * terminal offer, 30 s for a nearest offer; the server picks per offer mode).
+ * Seconds left on a trip offer, from the server's own expiry (30 s for a
+ * terminal offer, 45 s for a nearest offer; the server picks per offer mode).
  * Capped at the offer's length (expiry minus matchedAt, both server times) so
  * a device clock running behind never shows extra time.
  */

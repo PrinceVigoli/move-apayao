@@ -9,7 +9,7 @@ type OfferLike = {
 
 /**
  * Seconds left on a "matched" trip offer, ticking every second. Driven by the
- * server's offerExpiresAt (20 s terminal offer, 30 s nearest offer), so the
+ * server's offerExpiresAt (30 s terminal offer, 45 s nearest offer), so the
  * countdown matches the server TTL for whichever mode the offer was made in.
  */
 export function useOfferSecondsLeft(trip: OfferLike): number {
