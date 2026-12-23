@@ -17,6 +17,14 @@ export interface MapRegion extends MapPoint {
 /** Centre of Apayao, used when there is nothing to frame. */
 export const DEFAULT_MAP_CENTER: MapPoint = { latitude: 18.3121, longitude: 121.3214 };
 
+/**
+ * A region as a short string, rounded to about a metre, so a map re-frames
+ * only when what it shows has really moved (not on every render).
+ */
+export function regionKey(r: MapRegion): string {
+  return [r.latitude, r.longitude, r.latitudeDelta, r.longitudeDelta].map((n) => n.toFixed(5)).join(",");
+}
+
 /** Centre of the points' box, 1.6 x its span (at least 0.01); 0.05 round the fallback when empty. */
 export function regionFor(points: readonly MapPoint[], fallback?: MapPoint): MapRegion {
   if (points.length === 0) {

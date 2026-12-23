@@ -143,7 +143,7 @@ test("wiring: the Route panel shows the route map between the Full card and the 
 
 test("wiring: RouteMap keeps its old region math and adds the stops mode", () => {
   const map = read("../components/RouteMap.tsx");
-  assert.match(map, /import \{ regionFor \} from "@\/lib\/map-region";/);
+  assert.match(map, /import \{ regionFor(, regionKey)? \} from "@\/lib\/map-region";/);
   assert.doesNotMatch(map, /function regionFor\(/);
   assert.match(map, /stops\?: RouteMapStop\[\];/);
   assert.match(map, /stopLine\?: LatLng\[\];/);

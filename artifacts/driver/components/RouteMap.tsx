@@ -11,7 +11,7 @@ import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { decodeRoutePolyline } from "@workspace/api-client-react";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { vehicleIconName, type VehicleIconName } from "@/lib/vehicle-icon";
-import { regionFor } from "@/lib/map-region";
+import { regionFor, regionKey } from "@/lib/map-region";
 
 type LatLng = { latitude: number; longitude: number };
 
@@ -151,6 +151,21 @@ export function RouteMap({
           pickup && dropoff ? [pickup, dropoff] : framePoints,
           userLocation ?? undefined,
         ));
+
+  // D2/D3: the frame is set again once the map is ready and whenever what
+  // it shows moves (a new offer's pickup and drop-off, the driver's first or
+  // newer position). Android can drop `initialRegion` when the map is laid
+  // out late, which left an embedded map showing forest far from anything.
+  const frame = followDriver && driver ? null : initialRegion;
+  const frameKey = frame ? regionKey(frame) : null;
+  const framedOnce = useRef(false);
+  useEffect(() => {
+    if (!mapReady || !mapRef.current || !frame) return;
+    mapRef.current.animateToRegion(frame, framedOnce.current ? 400 : 0);
+    framedOnce.current = true;
+    // frameKey stands for the frame (rounded); a new object each render is not a change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady, frameKey]);
 
   useEffect(() => {
     if (!followDriver || !following || !driver || !mapRef.current || !mapReady)

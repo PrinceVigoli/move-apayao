@@ -205,6 +205,11 @@ export default function ChargingScreen() {
               showsUserLocation={hasFix}
               showsMyLocationButton={false}
               toolbarEnabled={false}
+              // L1: inside the page scroll, so dragging on the map scrolls the page.
+              scrollEnabled={false}
+              zoomEnabled={false}
+              rotateEnabled={false}
+              pitchEnabled={false}
             >
               {stations.map((s) => (
                 <Marker
