@@ -1,9 +1,25 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { appLink, emailLink, storesLive, trimmed } from "./app-links.ts";
+import { APP_NAMES } from "../content/app-names.ts";
+import {
+  appLink,
+  emailLink,
+  pilotAccessSubject,
+  storesLive,
+  trimmed,
+} from "./app-links.ts";
 
 const SUPPORT = "support@moveapayao.com";
-const TRIKE_SUBJECT = "MOVE Apayao Trike Driver pilot access";
+const TRIKE_SUBJECT = pilotAccessSubject(APP_NAMES.ctrikeDriver);
+
+describe("pilotAccessSubject", () => {
+  it("names the app the pilot access is for", () => {
+    assert.equal(
+      pilotAccessSubject("MOVE C-trike Driver"),
+      "MOVE C-trike Driver pilot access",
+    );
+  });
+});
 
 describe("trimmed", () => {
   it("trims and treats a missing value as empty", () => {
@@ -17,7 +33,7 @@ describe("emailLink", () => {
   it("encodes the subject", () => {
     assert.equal(
       emailLink(SUPPORT, TRIKE_SUBJECT),
-      "mailto:support@moveapayao.com?subject=MOVE%20Apayao%20Trike%20Driver%20pilot%20access",
+      "mailto:support@moveapayao.com?subject=MOVE%20C-trike%20Driver%20pilot%20access",
     );
   });
 
@@ -61,7 +77,7 @@ describe("storesLive", () => {
     VITE_DRIVER_ANDROID_URL: "https://play.example/driver",
   };
 
-  it("needs the flag and both passenger and E-Jeep Driver URLs", () => {
+  it("needs the flag and both passenger and LGU Driver URLs", () => {
     assert.equal(storesLive({ VITE_STORES_LIVE: "true", ...both }), true);
     assert.equal(storesLive({ VITE_STORES_LIVE: "false", ...both }), false);
     assert.equal(storesLive({ ...both }), false);
@@ -75,7 +91,7 @@ describe("storesLive", () => {
     );
   });
 
-  it("does not require the Trike Driver URL", () => {
+  it("does not require the C-trike Driver URL", () => {
     assert.equal(
       storesLive({ VITE_STORES_LIVE: "true", ...both, VITE_TRIKE_DRIVER_ANDROID_URL: "" }),
       true,

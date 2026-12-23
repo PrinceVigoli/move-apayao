@@ -1,27 +1,40 @@
 /**
  * Links between the service cards and the "How it works" tabs.
  *
- * A card link carries "#how-ejeep" / "#how-trike" so it still works as a deep
- * link, but a click is handled directly through a window event: clicking the
- * same link twice does not change the hash, so "hashchange" alone would not
- * fire the second time.
+ * A card link carries "#how-ejeep" / "#how-etrike" / "#how-ctrike" so it still
+ * works as a deep link, but a click is handled directly through a window
+ * event: clicking the same link twice does not change the hash, so
+ * "hashchange" alone would not fire the second time.
  */
 
 /** Window event a card link sends; `detail` is the service id. */
 export const SHOW_SERVICE_EVENT = "moveapayao:show-service";
+
+/**
+ * Old hash ids that still open a tab. "#how-trike" was the on-demand trike
+ * tab, which is now the C-trike tab.
+ */
+export const SERVICE_HASH_ALIASES: Readonly<Record<string, string>> = {
+  trike: "ctrike",
+};
 
 /** The hash for a service's "How it works" tab. */
 export function serviceHash(id: string): string {
   return `#how-${id}`;
 }
 
-/** "#how-ejeep" / "#how-trike" select a tab; anything else returns null. */
+/**
+ * "#how-<id>" (or an aliased old id) selects a tab; anything else returns
+ * null.
+ */
 export function serviceFromHash<T extends string>(
   hash: string,
   ids: readonly T[],
+  aliases: Readonly<Record<string, string>> = SERVICE_HASH_ALIASES,
 ): T | null {
   if (!hash.startsWith("#how-")) return null;
-  const id = hash.slice("#how-".length);
+  const raw = hash.slice("#how-".length);
+  const id = Object.hasOwn(aliases, raw) ? aliases[raw]! : raw;
   return (ids as readonly string[]).includes(id) ? (id as T) : null;
 }
 

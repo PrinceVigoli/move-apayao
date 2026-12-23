@@ -23,6 +23,11 @@ export function emailLink(email: string, subject?: string): string {
     : "#contact";
 }
 
+/** The email subject used to ask for pilot access to an app. */
+export function pilotAccessSubject(appName: string): string {
+  return `${appName} pilot access`;
+}
+
 /** The configured download URL, or a pilot-access email when none is set. */
 export function appLink(
   url: string | undefined,
@@ -44,7 +49,7 @@ export type StoreEnv = {
 
 /**
  * Store listings count as live only when the flag is on and both the
- * passenger and E-Jeep Driver URLs are set. The Trike Driver URL is
+ * passenger and LGU Driver URLs are set. The C-trike Driver URL is
  * deliberately not required, so adding the third app does not change when
  * the site switches to store wording.
  */

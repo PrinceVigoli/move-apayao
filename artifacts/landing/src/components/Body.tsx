@@ -60,9 +60,10 @@ const ICONS: Record<string, LucideIcon> = {
 };
 
 const TAG_CLASS: Record<FeatureTag, string> = {
-  Both: "chip",
+  All: "chip",
   "E-jeep": "chip chip-ejeep",
-  Trike: "chip chip-trike",
+  "E-trike": "chip chip-trike",
+  "C-trike": "chip chip-trike",
 };
 
 
@@ -114,7 +115,7 @@ export function Coverage() {
             </p>
             <p className="callout callout-trike mt-3">
               <Navigation size={19} aria-hidden="true" />
-              {coverage.trikeNote}
+              {coverage.ctrikeNote}
             </p>
           </Reveal>
 
@@ -159,7 +160,7 @@ export function Features() {
           <p className="eyebrow text-primary">What the app does</p>
           <h2 className="display section-title">
             The passenger app,{" "}
-            <span className="text-primary">for both services.</span>
+            <span className="text-primary">for all three services.</span>
           </h2>
         </Reveal>
 
@@ -174,7 +175,7 @@ export function Features() {
                       <Icon size={21} />
                     </span>
                     <span className={TAG_CLASS[feature.tag]}>
-                      {feature.tag === "Both" ? "E-jeep + trike" : feature.tag}
+                      {feature.tag === "All" ? "All services" : feature.tag}
                     </span>
                   </div>
                   <h3 className="mt-8 text-lg font-bold">{feature.title}</h3>
@@ -194,8 +195,8 @@ export function Features() {
 
 export function Drivers() {
   const driverLinks: Record<string, AppLink> = {
-    ejeep: appLinks.driverAndroid,
-    trike: appLinks.trikeDriverAndroid,
+    lgu: appLinks.driverAndroid,
+    ctrike: appLinks.trikeDriverAndroid,
   };
 
   return (
@@ -606,7 +607,7 @@ export function Footer() {
               <p className="eyebrow text-accent">Ready when you are</p>
               <h2 className="display mt-3 text-3xl text-white sm:text-4xl">
                 {passengerAppPublic
-                  ? "One app for the e-jeep and trikes."
+                  ? "One app for the e-jeep, e-trikes and c-trikes."
                   : "Driver apps are ready. The passenger app is coming soon."}
               </h2>
             </div>

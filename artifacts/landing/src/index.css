@@ -1337,7 +1337,8 @@ main:focus {
   background: hsl(var(--primary));
 }
 
-.service-card-trike::before {
+.service-card-etrike::before,
+.service-card-ctrike::before {
   background: linear-gradient(90deg, hsl(var(--accent)), hsl(var(--primary)));
 }
 
@@ -1358,7 +1359,8 @@ main:focus {
   color: white;
 }
 
-.service-card-trike .service-icon {
+.service-card-etrike .service-icon,
+.service-card-ctrike .service-icon {
   background: hsl(var(--accent));
   color: hsl(var(--accent-foreground));
 }

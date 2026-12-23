@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { isModifiedClick, serviceFromHash, serviceHash } from "./service-nav.ts";
 
-const IDS = ["ejeep", "trike"] as const;
+const IDS = ["ejeep", "etrike", "ctrike"] as const;
 
 describe("serviceHash", () => {
   it("builds the How it works hash", () => {
@@ -14,7 +14,15 @@ describe("serviceHash", () => {
 describe("serviceFromHash", () => {
   it("reads a known service", () => {
     assert.equal(serviceFromHash("#how-ejeep", IDS), "ejeep");
-    assert.equal(serviceFromHash("#how-trike", IDS), "trike");
+    assert.equal(serviceFromHash("#how-trike", IDS), "ctrike");
+    assert.equal(serviceFromHash("#how-etrike", IDS), "etrike");
+  });
+
+  it("keeps old #how-trike links working: they open the C-trike tab", () => {
+    assert.equal(serviceFromHash("#how-trike", IDS), "ctrike");
+    assert.equal(serviceFromHash("#how-etrike", IDS), "etrike");
+    assert.equal(serviceFromHash("#how-ctrike", IDS), "ctrike");
+    assert.equal(serviceFromHash("#how-trike", ["ejeep"] as const), null);
   });
 
   it("ignores other hashes", () => {
