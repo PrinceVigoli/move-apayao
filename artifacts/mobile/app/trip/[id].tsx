@@ -57,6 +57,13 @@ import {
 } from "@/lib/cancel-reasons";
 import type { PassengerCancelReason } from "@workspace/api-client-react";
 import { useScreenVisible, useTripChatQuery } from "@/hooks/useTripChat";
+import { useTripTracking } from "@/hooks/useTripTracking";
+import {
+  pickupEtaSeconds,
+  tripAcceptedTitle,
+  tripNoDriverTitle,
+  tripSearchingTitle,
+} from "@/lib/ctrike-view";
 import {
   CHAT_ACTIVE_STATUSES,
   CHAT_POLL_MS,
@@ -270,6 +277,17 @@ export default function TripDetailScreen() {
     chatOpen: chat?.chatOpen ?? false,
   });
   const unread = chat ? unreadCount(chat.messages, chat.myLastReadId) : 0;
+  // Accepted: the driver's live position gives "N min away" (ruling D-4; no
+  // server ETA exists). Only while this screen is in front, so it never runs
+  // beside the track screen's own stream.
+  const { location: driverLocation } = useTripTracking(
+    tripId,
+    trip?.status === "accepted" && tripScreenVisible,
+  );
+  const pickupEta =
+    trip && driverLocation && !driverLocation.stale
+      ? pickupEtaSeconds(driverLocation, { lat: trip.pickupLat, lon: trip.pickupLon })
+      : null;
   // Spinner only for a user pull, not for the 5s background poll.
   const pull = usePullToRefresh(() => refetch());
 
@@ -335,7 +353,7 @@ export default function TripDetailScreen() {
                 <ActivityIndicator color={colors.primary} />
                 <View style={{ flex: 1, gap: 2 }}>
                   <AppText variant="bodyStrong">
-                    Looking for a driver…
+                    {tripSearchingTitle(trip.requestedClass)}
                   </AppText>
                   <AppText variant="bodySm" tone="muted">
                     We keep searching for up to 5 minutes as drivers come online
@@ -363,7 +381,11 @@ export default function TripDetailScreen() {
               </Card>
             )}
             {isNoDriverCancel(trip) && (
-              <InlineNotice tone="error" title="No driver available" live="none">
+              <InlineNotice
+                tone="error"
+                title={tripNoDriverTitle(trip.requestedClass)}
+                live="none"
+              >
                 {`We couldn't find an available ${
                   trip.vehicleClass === "etrike"
                     ? "E-trike"
@@ -372,6 +394,16 @@ export default function TripDetailScreen() {
                       : "trike"
                 } nearby. Please try booking again in a little while.`}
               </InlineNotice>
+            )}
+
+            {trip.status === "accepted" && (
+              <AppText
+                variant="headline"
+                accessibilityRole="header"
+                accessibilityLiveRegion="polite"
+              >
+                {tripAcceptedTitle(data?.driver?.fullName, pickupEta)}
+              </AppText>
             )}
 
             {data?.driver && (

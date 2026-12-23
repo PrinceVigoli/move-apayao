@@ -16,12 +16,10 @@ import { useColors } from "@/hooks/useColors";
 import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { ChoiceChip } from "@/components/ui/ChoiceChip";
 import { IconButton } from "@/components/ui/IconButton";
 import { InlineNotice } from "@/components/ui/InlineNotice";
 import { ListRow } from "@/components/ui/ListRow";
-import { SectionHeader } from "@/components/ui/SectionHeader";
-import { MIN_TARGET, TAB_BAR_CLEARANCE, radius, spacing } from "@/constants/theme";
+import { MIN_TARGET, radius, spacing } from "@/constants/theme";
 import { Feather } from "@expo/vector-icons";
 import { useRouter, useFocusEffect } from "expo-router";
 import * as Location from "expo-location";
@@ -32,11 +30,20 @@ import {
   getListTerminalsQueryKey,
   getListTripsQueryKey,
   previewTripFare,
+  type NearbyDriver,
   type TripFarePreviewResponse,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, type LocationState } from "@/hooks/useLocation";
+import { useScreenVisible } from "@/hooks/useTripChat";
 import { TrikeLocationGate } from "@/components/TrikeLocationGate";
+import { CtrikeDriverPopup } from "@/components/CtrikeDriverPopup";
+import {
+  CTRIKE_NEARBY_RADIUS_KM,
+  CTRIKE_POLL_MS,
+  ctrikeNearbyLabel,
+  ctrikePopupView,
+} from "@/lib/ctrike-view";
 import {
   LOCATION_RECHECK_MS,
   trikeLocationView,
@@ -70,18 +77,6 @@ import * as Haptics from "expo-haptics";
 
 type LatLng = { latitude: number; longitude: number };
 type SelectMode = "pickup" | "dropoff";
-type TrikeClass = "any" | "etrike" | "ctrike";
-
-const CLASS_CHIPS: { value: TrikeClass; label: string }[] = [
-  { value: "any", label: "Any trike" },
-  { value: "etrike", label: "E-trike" },
-  { value: "ctrike", label: "C-trike" },
-];
-
-const CLASS_NAME: Record<Exclude<TrikeClass, "any">, string> = {
-  etrike: "E-trike",
-  ctrike: "C-trike",
-};
 
 // Reverse-geocodes a coordinate into a short human-readable label using the
 // free OS geocoder. Only used for taps on UNLABELED map spots — POI taps
@@ -143,7 +138,7 @@ export default function OnDemandBookingScreen() {
   useEffect(() => {
     if (wasGatedRef.current && gate === null) {
       AccessibilityInfo.announceForAccessibility(
-        "Location is on. You can book a trike.",
+        "Location is on. You can book a c-trike.",
       );
     }
     wasGatedRef.current = gate !== null;
@@ -206,13 +201,15 @@ function BookRideScreen({
   const [passengerCount, setPassengerCount] = useState(1);
   const [farePreview, setFarePreview] = useState<TripFarePreviewResponse | null>(null);
   const [farePreviewing, setFarePreviewing] = useState(false);
-  const [vehicleClass, setVehicleClass] = useState<TrikeClass>("any");
-  // Class of a booking that came back `requested` with no driver. Only a hint
-  // to show the "Try any trike" prompt; it never books anything by itself.
-  const [unmatchedClass, setUnmatchedClass] = useState<TrikeClass | null>(null);
+  // The last booking came back `requested` with no driver. Only a hint for
+  // the no-match notice; it never books anything by itself.
+  const [unmatched, setUnmatched] = useState(false);
   // Collapse the booking sheet to a slim peek bar so the map is actually
   // tappable on small screens (Grab-style).
   const [sheetCollapsed, setSheetCollapsed] = useState(false);
+  // The c-trike whose pop-up is open: a snapshot taken at the tap, not
+  // refreshed by later polls (the booking is not sent to this driver).
+  const [popupDriver, setPopupDriver] = useState<NearbyDriver | null>(null);
 
   const [searchField, setSearchField] = useState<SelectMode | null>(null);
   const [predictions, setPredictions] = useState<PlacePrediction[]>([]);
@@ -355,33 +352,52 @@ function BookRideScreen({
     dropoffCoord,
   ]);
 
+  // Nearby c-trikes, refreshed only while this screen is in front.
+  const visible = useScreenVisible();
   const {
     data: nearbyData,
     isLoading: nearbyLoading,
     isError: nearbyError,
   } = useGetNearbyDrivers(
-    { lat, lon, radius: 5, vehicleClass },
-    { query: { queryKey: ["nearby-drivers", lat, lon, vehicleClass] } },
+    { lat, lon, radius: CTRIKE_NEARBY_RADIUS_KM, vehicleClass: "ctrike" },
+    {
+      query: {
+        queryKey: ["nearby-drivers", lat, lon, "ctrike"],
+        refetchInterval: visible ? CTRIKE_POLL_MS : false,
+      },
+    },
   );
   const availableCount = nearbyData?.drivers?.length ?? 0;
-  const specificClass = vehicleClass !== "any";
   const noMatch =
-    specificClass &&
-    ((!nearbyLoading && !nearbyError && availableCount === 0) ||
-      unmatchedClass === vehicleClass);
+    (!nearbyLoading && !nearbyError && availableCount === 0) || unmatched;
 
   // A remembered "no match" belongs to the booking just made; drop it when the
   // screen regains focus (e.g. back from the trip screen).
   useFocusEffect(
     useCallback(() => {
-      setUnmatchedClass(null);
+      setUnmatched(false);
     }, []),
   );
 
-  const chooseClass = (next: TrikeClass) => {
-    Haptics.selectionAsync();
-    setUnmatchedClass(null);
-    setVehicleClass(next);
+  // A tapped c-trike opens its pop-up over the map; the sheet folds away.
+  const onVehiclePress = useCallback(
+    (id: string) => {
+      const driver = nearbyData?.drivers?.find((d) => d.userId === id);
+      if (!driver) return;
+      Haptics.selectionAsync();
+      Keyboard.dismiss();
+      setPopupDriver(driver);
+      setSheetCollapsed(true);
+    },
+    [nearbyData],
+  );
+
+  // Book from the pop-up: continue to the normal flow (pickup default,
+  // destination, exact fare); matching picks the driver.
+  const bookFromPopup = () => {
+    setPopupDriver(null);
+    setSheetCollapsed(false);
+    setSelectMode("dropoff");
   };
 
   const applyPoint = useCallback(
@@ -560,7 +576,7 @@ function BookRideScreen({
           dropoffLat: dropoffAt.latitude,
           dropoffLon: dropoffAt.longitude,
           passengerCount,
-          vehicleClass,
+          vehicleClass: "ctrike",
           clientRequestId: bookingRequestIdRef.current,
           // Part 24: how good the device fix was, and whether the passenger
           // placed the pin themselves.
@@ -577,11 +593,7 @@ function BookRideScreen({
       {
         onSuccess: (res) => {
           queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
-          setUnmatchedClass(
-            res.trip.status === "requested" && !res.trip.driverId
-              ? vehicleClass
-              : null,
-          );
+          setUnmatched(res.trip.status === "requested" && !res.trip.driverId);
           setDropoffCoord(null);
           setDropoffLabel("");
           setPassengerCount(1);
@@ -607,7 +619,7 @@ function BookRideScreen({
   };
 
   const bothSet = !!pickupCoord && !!dropoffCoord;
-  const routeKey = `${pickupCoord?.latitude ?? ""},${pickupCoord?.longitude ?? ""}|${dropoffCoord?.latitude ?? ""},${dropoffCoord?.longitude ?? ""}|${passengerCount}|${vehicleClass}`;
+  const routeKey = `${pickupCoord?.latitude ?? ""},${pickupCoord?.longitude ?? ""}|${dropoffCoord?.latitude ?? ""},${dropoffCoord?.longitude ?? ""}|${passengerCount}`;
   useEffect(() => {
     bookingRequestIdRef.current = null;
     if (!pickupCoord || !dropoffCoord) {
@@ -625,7 +637,7 @@ function BookRideScreen({
           dropoffLat: dropoffCoord.latitude,
           dropoffLon: dropoffCoord.longitude,
           passengerCount,
-          vehicleClass,
+          vehicleClass: "ctrike",
         },
         { signal: controller.signal },
       )
@@ -647,8 +659,8 @@ function BookRideScreen({
     name: t.name,
     latitude: t.lat,
     longitude: t.lon,
-    waitingLabel: waitingLabel(t, vehicleClass),
-    accessibilityLabel: terminalAccessibilityLabel(t, vehicleClass),
+    waitingLabel: waitingLabel(t, "ctrike"),
+    accessibilityLabel: terminalAccessibilityLabel(t, "ctrike"),
   }));
   // Shown only while the pickup is still the terminal that was defaulted;
   // uses the latest counts for that terminal (it may have closed since).
@@ -691,6 +703,7 @@ function BookRideScreen({
         vehicles={
           bothSet ? undefined : ctrikeVehiclePins(nearbyData?.drivers ?? [])
         }
+        onVehiclePress={onVehiclePress}
         terminals={terminalPins}
         onMapPress={handleMapPress}
         onPickupDragEnd={(c) => void applyPoint("pickup", c)}
@@ -699,12 +712,12 @@ function BookRideScreen({
         style={StyleSheet.absoluteFill}
       />
 
-      {/* Top bar: history + available count */}
+      {/* Top bar: back, available count, history */}
       <View style={[styles.topBar, { top: insets.top + 12 }]}>
         <IconButton
-          icon="clock"
-          accessibilityLabel="Trip history"
-          onPress={() => router.push("/history")}
+          icon="arrow-left"
+          accessibilityLabel="Back"
+          onPress={() => router.back()}
           iconSize={20}
           style={[styles.iconBtn, { backgroundColor: colors.card }]}
         />
@@ -725,14 +738,18 @@ function BookRideScreen({
                   },
                 ]}
               />
-              <AppText variant="label">
-                {availableCount}{" "}
-                {vehicleClass === "any" ? "trike" : CLASS_NAME[vehicleClass]}
-                {availableCount === 1 ? "" : "s"} nearby
-              </AppText>
+              <AppText variant="label">{ctrikeNearbyLabel(availableCount)}</AppText>
             </>
           )}
         </View>
+
+        <IconButton
+          icon="clock"
+          accessibilityLabel="Trip history"
+          onPress={() => router.push("/history")}
+          iconSize={20}
+          style={[styles.iconBtn, { backgroundColor: colors.card }]}
+        />
       </View>
 
       {/* Overlay stack under the top bar: the tap hint, then the locating
@@ -798,10 +815,20 @@ function BookRideScreen({
         style={styles.sheetWrap}
         keyboardVerticalOffset={0}
       >
+        {popupDriver && (
+          <View style={styles.popupWrap}>
+            <CtrikeDriverPopup
+              key={popupDriver.userId}
+              view={ctrikePopupView(popupDriver, nearbyData?.minimumFare)}
+              onBook={bookFromPopup}
+              onClose={() => setPopupDriver(null)}
+            />
+          </View>
+        )}
         <View
           style={[
             styles.sheet,
-            { backgroundColor: colors.card, paddingBottom: insets.bottom + TAB_BAR_CLEARANCE },
+            { backgroundColor: colors.card, paddingBottom: insets.bottom + spacing.xl },
           ]}
         >
           <Pressable
@@ -969,7 +996,7 @@ function BookRideScreen({
                   style={styles.terminalNote}
                 >
                   Pickup set to {defaultedLive.name} terminal ·{" "}
-                  {waitingLabel(defaultedLive, vehicleClass)}. Move the pin to
+                  {waitingLabel(defaultedLive, "ctrike")}. Move the pin to
                   change it.
                 </AppText>
               )}
@@ -1090,34 +1117,9 @@ function BookRideScreen({
                   </View>
                 )}
 
-              <SectionHeader title="Trike type" size="label" style={styles.sectionLabel} />
-              <View
-                style={styles.chipRow}
-                accessibilityRole="radiogroup"
-                accessibilityLabel="Trike type"
-              >
-                {CLASS_CHIPS.map((chip) => {
-                  const selected = chip.value === vehicleClass;
-                  return (
-                    <ChoiceChip
-                      key={chip.value}
-                      label={chip.label}
-                      selected={selected}
-                      onPress={() => chooseClass(chip.value)}
-                      style={styles.chip}
-                    />
-                  );
-                })}
-              </View>
-
               {noMatch && (
-                <InlineNotice
-                  tone="info"
-                  icon="info"
-                  action={{ label: "Try any trike", onPress: () => chooseClass("any") }}
-                  style={styles.noMatch}
-                >
-                  {`No ${CLASS_NAME[vehicleClass]} nearby right now`}
+                <InlineNotice tone="info" icon="info" style={styles.noMatch}>
+                  No c-trike nearby right now
                 </InlineNotice>
               )}
 
@@ -1128,11 +1130,7 @@ function BookRideScreen({
                 >
                   <ListRow
                     icon="truck"
-                    title={
-                      vehicleClass === "any"
-                        ? "Any trike"
-                        : CLASS_NAME[vehicleClass]
-                    }
+                    title="C-trike"
                     subtitle="Local ride, first available driver"
                     trailing={
                       <View
@@ -1265,8 +1263,8 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     elevation: 3,
   },
-  sectionLabel: { marginTop: spacing.md, marginBottom: spacing.xs },
   noMatch: { marginTop: spacing.sm },
+  popupWrap: { marginHorizontal: 16, marginBottom: spacing.sm },
   topBar: {
     position: "absolute",
     left: 16,
@@ -1409,18 +1407,6 @@ const styles = StyleSheet.create({
   seatLabelGroup: { flexDirection: "row", alignItems: "center", gap: 8 },
   seatStepper: { flexDirection: "row", alignItems: "center", gap: 8 },
   seatCount: { minWidth: 28 },
-  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
-  chip: {
-    // Grow to fill the row, but size from the content first so the selected
-    // chip (check + label) never wraps inside a fixed third of the width;
-    // at large font sizes the chips wrap onto a second row instead.
-    flexGrow: 1,
-    flexBasis: "auto",
-    alignSelf: "auto",
-    justifyContent: "center",
-    paddingHorizontal: spacing.sm,
-    borderRadius: radius.md,
-  },
   vehicleCard: { marginTop: spacing.md, paddingVertical: 0, borderWidth: 1.5 },
   selected: {
     width: 24,
