@@ -54,6 +54,8 @@ import { reservationCancelNote } from "@/lib/cancel-reasons";
 import { FixedLoopPlacePicker } from "./FixedLoopPlacePicker";
 import { PassengerPickupMap } from "./PassengerPickupMap";
 import { SosButton } from "./SosButton";
+import { driverGreeting } from "@/lib/greeting";
+import { AlwaysLocationNotice } from "./AlwaysLocationNotice";
 import { vehicleIconName } from "@/lib/vehicle-icon";
 
 const BRAND_NAME = APP_DISPLAY_NAME.replace(/ Driver$/, "");
@@ -69,7 +71,8 @@ export default function FixedLoopOperatorPanel({
     insets = useSafeAreaInsets(),
     driver = useDriverStatus();
   const profile = useGetProfile();
-  const firstName = profile.data?.user.fullName?.split(" ")[0] || "Driver";
+  // D5: a plain "Hello" until the profile has loaded, never "Hello, Driver".
+  const greeting = driverGreeting(profile.data?.user.fullName).text;
   const gate = useDriverGate();
   const [date, setDate] = useState(getManilaDate),
     [runId, setRunId] = useState<number | null>(null);
@@ -314,7 +317,7 @@ export default function FixedLoopOperatorPanel({
           <Text accessibilityRole="header" style={[styles.brand, { color: colors.foreground }]}>
             {BRAND_NAME} <Text style={{ color: colors.accent }}>Driver</Text>
           </Text>
-          <Text style={[styles.greeting, { color: colors.foreground }]}>Hello, {firstName}</Text>
+          <Text style={[styles.greeting, { color: colors.foreground }]}>{greeting}</Text>
         </View>
         {/* Task 44: hold-to-send SOS on the Runs screen (Part 17). */}
         <SosButton style={{ marginLeft: "auto" }} />
@@ -379,6 +382,7 @@ export default function FixedLoopOperatorPanel({
         )}
       </Card>
       {driver.error && <Notice tone="error">{driver.error}</Notice>}
+      <AlwaysLocationNotice />
       {!service.enabled && (
         <Notice tone="warning" announce={false}>
           This service has not been enabled by the operator.

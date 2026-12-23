@@ -7,7 +7,7 @@ import {
   LOCATION_GATE_BODY,
   LOCATION_GATE_TITLE,
   LOCATION_RECHECK_MS,
-  backgroundLocationTip,
+  alwaysLocationPrompt,
   deferredBannerGate,
   goOnlineLocationError,
   locationDeferredWorkCopy,
@@ -128,15 +128,14 @@ test("e-trike location copy says route, never trip or ride", () => {
   assert.equal(locationGateBody("etrike"), "MOVE needs your location to show your e-trike to passengers on your route and keep you safe. Turn on location to continue.");
   assert.equal(locationGateBody("trike"), LOCATION_GATE_BODY);
   assert.equal(locationGateBody("ejeep"), LOCATION_GATE_BODY);
-  assert.equal(backgroundLocationTip("etrike"), 'Tip: allow location "Always" so passengers keep seeing you on your route when the app is in the background.');
-  const old = 'Tip: allow location "Always" so you keep receiving rides when the app is in the background.';
-  assert.equal(backgroundLocationTip("trike"), old);
-  assert.equal(backgroundLocationTip("ejeep"), old); // e-jeep copy unchanged (spec §5.4)
+  // D6 (2026-12-23): the "Always" tip became a prompt with Open settings.
+  assert.doesNotMatch(alwaysLocationPrompt("etrike", "android").body, /\b(trip|ride)s?\b/i);
+  assert.match(alwaysLocationPrompt("trike", "android").body, /ride requests/);
 });
 
 test("wiring: screens pass the mode's work variant", () => {
   const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
-  assert.match(read("../contexts/DriverStatusContext.tsx"), /setError\(backgroundLocationTip\(workVariantRef\.current\)\)/);
+  assert.match(read("../components/AlwaysLocationNotice.tsx"), /alwaysLocationPrompt\(workVariantFor\(mode, APP_VARIANT\)/);
   assert.match(read("../components/LocationGate.tsx"), /locationGateBody\(workVariantFor\(/);
   assert.match(read("../components/DeferredGateBanner.tsx"), /locationDeferredWorkCopy\(workVariantFor\(/);
 });

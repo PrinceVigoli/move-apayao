@@ -2,7 +2,7 @@ import * as TaskManager from "expo-task-manager";
 import * as Location from "expo-location";
 import { getAccessToken, hasSession, loadSessionIfStored } from "@/lib/session";
 import { API_BASE_URL } from "@/lib/api-config";
-import { appHeaders } from "@/lib/app-variant";
+import { APP_DISPLAY_NAME, appHeaders } from "@/lib/app-variant";
 import { enqueuePoints, flushLocationQueue } from "@/lib/location-queue";
 import { toQueuePoint, type QueuedPoint } from "@/lib/location-queue-core";
 import {
@@ -446,7 +446,8 @@ async function startUpdates(): Promise<void> {
     : leg
       ? navigationNotice(leg)
       : {
-          title: "MOVE Apayao Driver — Online",
+          // The build's own name (D7): "MOVE C-trike Driver" or "MOVE LGU Driver".
+          title: `${APP_DISPLAY_NAME} — Online`,
           body: "Sharing your location so passengers can find you.",
         };
   await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK, {

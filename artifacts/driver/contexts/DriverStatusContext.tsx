@@ -30,9 +30,7 @@ import {
   preciseLocationWanted,
   stationaryKeepaliveDue,
 } from "@/lib/location-mode";
-import { backgroundLocationTip, goOnlineLocationError, shouldRestoreShift } from "@/lib/location-gate";
-import { APP_VARIANT } from "@/lib/app-variant";
-import { workVariantFor } from "@/lib/driver-mode";
+import { goOnlineLocationError, shouldRestoreShift } from "@/lib/location-gate";
 import { enqueuePoints, flushLocationQueue } from "@/lib/location-queue";
 import { toQueuePoint } from "@/lib/location-queue-core";
 import { isOfflineFailure, offlineAwareErrorMessage } from "@/lib/offline-errors";
@@ -55,6 +53,11 @@ interface DriverStatusValue {
   /** True while a go-online/offline request is in flight. */
   toggling: boolean;
   error: string | null;
+  /**
+   * Online with only "while using the app" (or one-time) location: the
+   * screens show the "Allow all the time" prompt with Open settings (D6).
+   */
+  needsAlwaysLocation: boolean;
   /** True while a saved shift is being restored after an app start (B3). */
   restoring: boolean;
   /** Goes straight online (no check first). Resolves true once online. */
@@ -97,8 +100,6 @@ export function DriverStatusProvider({
   const decided = gate.decided;
   // Task 41: location off, even while that gate is deferred by active work.
   const locationOff = gate.locationOff;
-  const workVariantRef = useRef(workVariantFor(gate.mode, APP_VARIANT));
-  workVariantRef.current = workVariantFor(gate.mode, APP_VARIANT);
   const recheckLocationRef = useRef(gate.recheckLocation);
   recheckLocationRef.current = gate.recheckLocation;
   // Task 36: a deferred re-consent or municipality gate blocks going online.
@@ -112,6 +113,8 @@ export function DriverStatusProvider({
   const [toggling, setToggling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
+  // D6: background ("Always") location was not granted for this shift.
+  const [noAlwaysLocation, setNoAlwaysLocation] = useState(false);
   const deviceOffline = useIsOffline();
 
   // Read by async work (go-online, the restore) when it lands, so a decision
@@ -242,9 +245,9 @@ export function DriverStatusProvider({
       // "while using", we still go online — pings just pause when the app
       // isn't foregrounded (and resume when they reopen it).
       const bg = await Location.requestBackgroundPermissionsAsync();
-      if (bg.status !== "granted") {
-        setError(backgroundLocationTip(workVariantRef.current));
-      }
+      // D6: no longer an error line; the screens show the "Allow all the
+      // time" prompt with an Open settings button while this is set.
+      setNoAlwaysLocation(bg.status !== "granted");
 
       // Seed an immediate fix so the backend has a position right away.
       const pos = await Location.getCurrentPositionAsync({
@@ -416,6 +419,7 @@ export function DriverStatusProvider({
         case "resume_local": {
           try {
             const bg = await Location.getBackgroundPermissionsAsync();
+            setNoAlwaysLocation(bg.status !== "granted");
             await startBroadcasting(bg.status === "granted");
           } catch (e) {
             // The server may already have the driver available: reconcile
@@ -661,6 +665,25 @@ export function DriverStatusProvider({
     };
   }, [precise]);
 
+  // D6: back from the phone's settings with "Allow all the time" granted,
+  // the prompt goes away and the shift starts sharing in the background too.
+  useEffect(() => {
+    if (!isOnline || !noAlwaysLocation) return;
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state !== "active") return;
+      void Location.getBackgroundPermissionsAsync()
+        .then(async (bg) => {
+          if (bg.status !== "granted") return;
+          setNoAlwaysLocation(false);
+          if (isOnlineRef.current && !backgroundEnabledRef.current) await startBroadcasting(true);
+        })
+        .catch((e: unknown) => {
+          console.warn("[shift] could not start background sharing:", e instanceof Error ? e.message : e);
+        });
+    });
+    return () => sub.remove();
+  }, [isOnline, noAlwaysLocation, startBroadcasting]);
+
   // Upload queued GPS points whenever the app returns to the foreground.
   useEffect(() => {
     if (!isAuthenticated || suspended) return;
@@ -684,7 +707,17 @@ export function DriverStatusProvider({
 
   return (
     <DriverStatusContext.Provider
-      value={{ isOnline, location, toggling, error, restoring, goOnline, goOffline, applyServerOffline }}
+      value={{
+        isOnline,
+        location,
+        toggling,
+        error,
+        needsAlwaysLocation: isOnline && noAlwaysLocation,
+        restoring,
+        goOnline,
+        goOffline,
+        applyServerOffline,
+      }}
     >
       {children}
     </DriverStatusContext.Provider>

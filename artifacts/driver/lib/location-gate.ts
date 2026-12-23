@@ -24,11 +24,28 @@ export function locationGateBody(variant: WorkVariant): string {
   return variant === "etrike" ? LOCATION_GATE_BODY_ETRIKE : LOCATION_GATE_BODY;
 }
 
-/** The "Always" tip shown when only foreground location was allowed. */
-export function backgroundLocationTip(variant: WorkVariant): string {
-  return variant === "etrike"
-    ? 'Tip: allow location "Always" so passengers keep seeing you on your route when the app is in the background.'
-    : 'Tip: allow location "Always" so you keep receiving rides when the app is in the background.';
+/**
+ * The prompt shown while online with only "while using the app" (or
+ * one-time) location (review 2026-12-23, D6): what to allow, why, and an
+ * "Open settings" button. Android calls the choice "Allow all the time",
+ * iOS "Always".
+ */
+export function alwaysLocationPrompt(
+  variant: WorkVariant,
+  platform: string,
+): { title: string; body: string; action: string } {
+  const choice = platform === "ios" ? "Always" : "Allow all the time";
+  const why =
+    variant === "trike"
+      ? "Without it, ride requests stop when the app is closed or the screen is off."
+      : variant === "etrike"
+        ? "Without it, passengers on your route stop seeing you when the app is closed or the screen is off."
+        : "Without it, passengers stop seeing your e-jeep when the app is closed or the screen is off.";
+  return {
+    title: `Set location to "${choice}"`,
+    body: `${why} Tap Open settings, then Location, then "${choice}".`,
+    action: "Open settings",
+  };
 }
 
 /**

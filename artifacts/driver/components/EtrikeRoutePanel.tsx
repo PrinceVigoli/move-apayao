@@ -50,6 +50,8 @@ import {
 } from "@/lib/etrike-route-map";
 import { RouteMap } from "@/components/RouteMap";
 import { SosButton } from "./SosButton";
+import { driverGreeting } from "@/lib/greeting";
+import { AlwaysLocationNotice } from "./AlwaysLocationNotice";
 
 const BRAND_NAME = APP_DISPLAY_NAME.replace(/ Driver$/, "");
 
@@ -66,7 +68,8 @@ export function EtrikeRoutePanel() {
   const queryClient = useQueryClient();
   const driver = useDriverStatus();
   const profile = useGetProfile();
-  const firstName = profile.data?.user.fullName?.split(" ")[0] || "Driver";
+  // D5: a plain "Hello" until the profile has loaded, never "Hello, Driver".
+  const greeting = driverGreeting(profile.data?.user.fullName).text;
 
   // Live and never saved to the device: the tag keeps the key prefix, and every
   // cancel / set / invalidate below must use this exact key.
@@ -136,7 +139,7 @@ export function EtrikeRoutePanel() {
         <Text accessibilityRole="header" style={[styles.brand, { color: colors.foreground }]}>
           {BRAND_NAME} <Text style={{ color: colors.accent }}>Driver</Text>
         </Text>
-        <Text style={[styles.greeting, { color: colors.foreground }]}>Hello, {firstName}</Text>
+        <Text style={[styles.greeting, { color: colors.foreground }]}>{greeting}</Text>
       </View>
       <SosButton style={{ marginLeft: "auto" }} />
     </View>
@@ -237,6 +240,7 @@ export function EtrikeRoutePanel() {
           />
         </Card>
         {driverError}
+        <AlwaysLocationNotice />
         {staleNotice}
 
         <Card style={styles.cardGap}>
@@ -300,7 +304,8 @@ export function EtrikeRoutePanel() {
                   ? [{ id: "me", ...myPosition, label: "You", icon: ETRIKE_MAP_VEHICLE_ICON }]
                   : undefined
               }
-              interactive
+              // L1: a preview inside the page scroll; dragging on it scrolls the page.
+              interactive={false}
               recenterTop={12}
               style={StyleSheet.absoluteFill}
             />
