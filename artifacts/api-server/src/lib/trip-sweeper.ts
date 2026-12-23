@@ -12,7 +12,7 @@ import { expireEtrikeWaits } from "./etrike-waits-db";
  * Background sweep that rescues trips stuck in `requested` or in an
  * unanswered offer. Every SWEEP_INTERVAL_MS we:
  *
- *   0. Release ride offers whose TTL ran out (30 s terminal, 45 s ordinary)
+ *   0. Release ride offers whose TTL ran out (30 s terminal, 30 s ordinary)
  *      through `rematchTrip`, the same path as a decline (A2): the next
  *      queued driver in terminal mode, else the nearest driver, never anyone
  *      already offered this trip (A3). A trip past REQUEST_TTL_MS (5 min,

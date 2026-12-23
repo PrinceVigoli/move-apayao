@@ -179,7 +179,7 @@ describe("offerSecondsLeft", () => {
     const offerExpiresAt = new Date(t0 + 30_000).toISOString();
     assert.equal(offerSecondsLeft({ offerExpiresAt, matchedAt }, t0 + 1_000), 29);
   });
-  it("shows the longer offers in full with no app change (30 s terminal, 45 s nearest, 2026-12-23)", () => {
+  it("shows the longer offers in full with no app change (the server picks the length)", () => {
     const terminal = new Date(t0 + 30_000).toISOString();
     const nearest = new Date(t0 + 45_000).toISOString();
     assert.equal(offerSecondsLeft({ offerExpiresAt: terminal, matchedAt }, t0), 30);

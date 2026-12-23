@@ -1566,7 +1566,7 @@ export interface Trip {
   requestedClass?: TripRequestedClass;
   /** Service class of the currently assigned driver, if any. */
   vehicleClass?: TripVehicleClass;
-  /** Set when the pickup lies inside an open trike terminal's radius (terminal mode). Offers go to that terminal's queue first, with a 30 s offer TTL, then fall back to nearest-driver matching (45 s). */
+  /** Set when the pickup lies inside an open trike terminal's radius (terminal mode). Offers go to that terminal's queue first, with a 30 s offer TTL, then fall back to nearest-driver matching (30 s). */
   terminalId?: number | null;
   /** Measured kilometres travelled, set shortly after the trip is completed (asynchronously; it may change once if late GPS points arrive). Never the fare basis: the fare uses the quoted route (`distanceKm`). */
   travelledKm?: number | null;

@@ -33,9 +33,9 @@ const profile = (userId: string, serviceClass: ServiceClass, capacity = 4) => ({
 /* Constants                                                           */
 /* ------------------------------------------------------------------ */
 
-test("terminal offers live 30 s, ordinary offers 45 s", () => {
+test("terminal offers live 30 s, ordinary offers 30 s", () => {
   assert.equal(TERMINAL_OFFER_TTL_MS, 30_000);
-  assert.equal(OFFER_TTL_MS, 45_000);
+  assert.equal(OFFER_TTL_MS, 30_000);
   assert.equal(ttlFor("terminal"), TERMINAL_OFFER_TTL_MS);
   assert.equal(ttlFor("nearest"), OFFER_TTL_MS);
 });
@@ -151,14 +151,14 @@ test("expiry of a terminal offer goes to queue #2 with 30 s", () => {
   assert.deepEqual(target, { driverId: "q2", ttlMs: 30_000, mode: "terminal" });
 });
 
-test("queue exhausted falls back to nearest with 45 s", () => {
+test("queue exhausted falls back to nearest with 30 s", () => {
   const target = nextOfferTarget({
     terminalId: 7,
     queue: ["q1"],
     attempted: new Set(["q1"]),
     nearest: ["n1"],
   });
-  assert.deepEqual(target, { driverId: "n1", ttlMs: 45_000, mode: "nearest" });
+  assert.deepEqual(target, { driverId: "n1", ttlMs: 30_000, mode: "nearest" });
 });
 
 test("A,B both attempted → nearest, excluding A and B", () => {
@@ -168,7 +168,7 @@ test("A,B both attempted → nearest, excluding A and B", () => {
     attempted: new Set(["A", "B"]),
     nearest: ["A", "B", "C"],
   });
-  assert.deepEqual(target, { driverId: "C", ttlMs: 45_000, mode: "nearest" });
+  assert.deepEqual(target, { driverId: "C", ttlMs: 30_000, mode: "nearest" });
 });
 
 test("a booking outside every terminal never uses the queue", () => {
@@ -178,7 +178,7 @@ test("a booking outside every terminal never uses the queue", () => {
     attempted: new Set(),
     nearest: ["n1"],
   });
-  assert.deepEqual(target, { driverId: "n1", ttlMs: 45_000, mode: "nearest" });
+  assert.deepEqual(target, { driverId: "n1", ttlMs: 30_000, mode: "nearest" });
 });
 
 test("nobody left → null (the trip stays requested)", () => {

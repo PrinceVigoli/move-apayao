@@ -170,14 +170,14 @@ test("no new offer once a trip's 5-minute search window is over (the sweeper can
     const [late, inTime] = [await t.requestedTrip(), await t.requestedTrip()];
     await t.db.execute(t.sql`update trips set created_at = now() - interval '5 minutes 1 second' where id = ${late}`);
     await t.db.execute(t.sql`update trips set created_at = now() - interval '4 minutes 50 seconds' where id = ${inTime}`);
-    const nearest = { ...terminalTarget(driver.id), mode: "nearest" as const, ttlMs: 45_000 };
+    const nearest = { ...terminalTarget(driver.id), mode: "nearest" as const, ttlMs: 30_000 };
     assert.equal((await t.dispatch.commitOffer(late, nearest, null)).kind, "trip_changed");
     assert.deepEqual(await t.tripRow(late), { status: "requested", driver_id: null });
     // Just inside the window the offer still gets its full TTL.
     const offered = await t.dispatch.commitOffer(inTime, nearest, null);
     assert.equal(offered.kind, "matched");
     if (offered.kind === "matched") {
-      assert.equal(offered.trip.offerExpiresAt!.getTime() - offered.trip.matchedAt!.getTime(), 45_000);
+      assert.equal(offered.trip.offerExpiresAt!.getTime() - offered.trip.matchedAt!.getTime(), 30_000);
     }
   } finally {
     await t.cleanup();
@@ -435,7 +435,7 @@ test("accepting a terminal offer closes the queue entry with accepted; a nearest
     const tripA = await t.requestedTrip(terminalId);
     const tripB = await t.requestedTrip(null);
     await t.dispatch.commitOffer(tripA, terminalTarget(viaQueue.id), null);
-    await t.dispatch.commitOffer(tripB, { ...terminalTarget(viaNearest.id), mode: "nearest", ttlMs: 45_000 }, null);
+    await t.dispatch.commitOffer(tripB, { ...terminalTarget(viaNearest.id), mode: "nearest", ttlMs: 30_000 }, null);
     await withApi(async (call) => {
       assert.equal((await call("POST", `/trips/${tripA}/accept`, viaQueue.token)).status, 200);
       assert.equal((await call("POST", `/trips/${tripB}/accept`, viaNearest.token)).status, 200);

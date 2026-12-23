@@ -38,7 +38,7 @@ import { WALK_UP_OPEN } from "./walk-up";
  *   driver, so an offer never ping-pongs (A3, D2), and "queue exhausted"
  *   means every eligible open entry has been attempted.
  * - Once the queue is exhausted (or empty) the trip falls back to ordinary
- *   nearest-driver matching with the normal 45 s TTL. Nearest matching may
+ *   nearest-driver matching with the same 30 s TTL. Nearest matching may
  *   claim a queued driver like anyone else (C12).
  * - Decline, sweeper expiry and walk-up start all release an offer through
  *   `rematchTrip` (A2), never through a private copy.
@@ -48,15 +48,15 @@ import { WALK_UP_OPEN } from "./walk-up";
  */
 
 /**
- * Ordinary (nearest-driver) offer TTL. The one definition (A2). Raised from
- * 30 s to 45 s after testing on real phones (2026-12-23): drivers could not
- * pick up the phone and accept in time.
+ * Ordinary (nearest-driver) offer TTL. The one definition (A2). 30 s, as
+ * in the mockups the owner approved on 2026-12-24: the offer now opens full
+ * screen with a ringtone, so a driver can use the whole time to answer.
  */
-export const OFFER_TTL_MS = 45_000;
+export const OFFER_TTL_MS = 30_000;
 
 /**
- * Terminal-queue offer TTL (Part 11), raised from 20 s to 30 s with the
- * ordinary TTL. The driver app's countdown reads the server's
+ * Terminal-queue offer TTL (Part 11), raised from 20 s to 30 s, the same
+ * as the ordinary TTL. The driver app's countdown reads the server's
  * `offerExpiresAt`, so it follows this without an app update.
  */
 export const TERMINAL_OFFER_TTL_MS = 30_000;
@@ -66,7 +66,7 @@ export const TERMINAL_OFFER_TTL_MS = 30_000;
  * once a trip is this old (`commitOffer`); the trip sweeper then cancels it
  * as `system` (`no_driver_found` / `offer_timeouts_exhausted`). An offer made
  * just before the limit still runs its full TTL, so the passenger's worst
- * case is this + OFFER_TTL_MS + one sweep interval (about 5 min 50 s).
+ * case is this + OFFER_TTL_MS + one sweep interval (about 5 min 35 s).
  */
 export const REQUEST_TTL_MS = 5 * 60 * 1000;
 
@@ -157,7 +157,7 @@ export interface OfferPlanInput {
 
 /**
  * Every target to try, in order: un-attempted queued drivers while in
- * terminal mode (30 s), then un-attempted nearest drivers (45 s). Each driver
+ * terminal mode (30 s), then un-attempted nearest drivers (30 s). Each driver
  * appears once. The claim loop walks it because a claim can lose a race.
  */
 export function offerPlan(input: OfferPlanInput): OfferTarget[] {
@@ -386,7 +386,7 @@ export async function offerTrip(tripId: number): Promise<Trip | null> {
     }
   }
 
-  // 2. Queue exhausted, empty, or no terminal: nearest drivers (45 s offers).
+  // 2. Queue exhausted, empty, or no terminal: nearest drivers (30 s offers).
   const excluded = new Set([...attempted, ...tried]);
   const nearest = await findNearestCandidates(
     trip.pickupLat,
