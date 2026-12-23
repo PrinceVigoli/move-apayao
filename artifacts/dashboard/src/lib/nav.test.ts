@@ -68,6 +68,7 @@ test("navLabelFor resolves detail pages to their parent", () => {
   assert.equal(navLabelFor("/sos/7"), "SOS alerts")
   assert.equal(navLabelFor("/drivers/u-1"), "Drivers")
   assert.equal(navLabelFor("/"), "Overview")
+  assert.equal(navLabelFor("/loops"), "E-jeep")
   assert.equal(navLabelFor("/nope"), null)
 })
 
