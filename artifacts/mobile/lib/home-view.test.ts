@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { MapLiveResponse, MapRoutesResponse } from "@workspace/api-client-react";
-import { homeFocus, homeSheet, linesText, servicePress, sheetMaxHeight, type HomeSheet } from "./home-view";
+import { barSheetMaxHeight, homeFocus, homeSheet, linesText, servicePress, sheetMaxHeight, type HomeSheet } from "./home-view";
 import type { HomeView } from "./live-map";
 import { NO_FOCUS, planFocus } from "./map-focus";
 import { tabBarHeight } from "./tabs";
@@ -169,6 +169,15 @@ describe("the sheet's height", () => {
     // A small phone with large text.
     assert.equal(sheetMaxHeight(640, 300, 88), 228);
     assert.equal(sheetMaxHeight(640, 500, 88), 192);
+  });
+
+  it("grows for a pinned bar with very large text, but never over the back button", () => {
+    // Not measured yet, or a bar that fits: as usual.
+    assert.equal(barSheetMaxHeight(640, 90, 0), sheetMaxHeight(640, 90, 0));
+    assert.equal(barSheetMaxHeight(640, 90, 290), sheetMaxHeight(640, 90, 0));
+    // The whole bar, and a part of the list to scroll.
+    assert.equal(barSheetMaxHeight(640, 90, 430), 502);
+    assert.equal(barSheetMaxHeight(640, 90, 600), 542);
   });
 });
 

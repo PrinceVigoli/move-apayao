@@ -139,6 +139,15 @@ export function sheetMaxHeight(windowHeight: number, topHeight: number, tabBar: 
   return Math.max(windowHeight * 0.3, Math.min(windowHeight * 0.6, room));
 }
 
+/** This much of the list above a pinned bar stays in view. */
+const LIST_PEEK = 72;
+
+/** For a sheet with a pinned bar: with very large text the bar alone can be higher than usual. */
+export function barSheetMaxHeight(windowHeight: number, topHeight: number, barHeight: number): number {
+  const underBack = windowHeight - topHeight - 8;
+  return Math.max(sheetMaxHeight(windowHeight, topHeight, 0), Math.min(barHeight + LIST_PEEK, underBack));
+}
+
 /** The chips for "Going to:". */
 export const DIRECTIONS: readonly { direction: EjeepDirection; label: string }[] = (
   ["to_asc", "to_pudtol"] as const

@@ -68,7 +68,7 @@ export function etrikeArrivalText(input: {
   stopName: (stopId: number) => string | undefined;
 }): string {
   const { vehicles, place, waitingThere, stopName } = input;
-  if (!place) return "Choose where you will wait.";
+  if (!place) return vehicles.length === 0 ? NO_ETRIKE_COPY : "Choose where you will wait.";
   if (place.kind === "stop") return etrikeEtaLine(vehicles, place.stopId);
   const toMe = vehicles.flatMap((v) => (waitingThere && !v.full && v.etaToMySpotSeconds != null ? [v.etaToMySpotSeconds] : []));
   if (toMe.length > 0) return `${minutesText(Math.min(...toMe))} to you`;
@@ -84,6 +84,28 @@ export function etrikeRouteSubtitle(
       ? "No e-trike right now"
       : `${count} ${count === 1 ? "e-trike" : "e-trikes"} on the route`;
   return `${formatReceiptPeso(route.fare)} · ${live}`;
+}
+
+/** The list of routes: from the server, else from the phone. Null: nothing is known. */
+export function etrikeRouteRows(input: {
+  live: readonly EtrikeRouteSummary[] | undefined;
+  /** The number of e-trikes in `live` is of now. */
+  current: boolean;
+  saved: MapRoutesResponse | undefined;
+}): { id: number; name: string; subtitle: string | undefined }[] | null {
+  const { live, current, saved } = input;
+  if (live) {
+    return live.map((route) => ({
+      id: route.id,
+      name: route.name,
+      subtitle: current ? etrikeRouteSubtitle(route) : formatReceiptPeso(route.fare),
+    }));
+  }
+  if (!saved) return null;
+  return saved.etrikeRoutes.map((route) => {
+    const { name, fare } = savedRoute(saved, route);
+    return { id: route.id, name, subtitle: fare === null ? undefined : formatReceiptPeso(fare) };
+  });
 }
 
 export type DefaultStop =

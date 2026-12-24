@@ -8,6 +8,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   cancelEtrikeWait,
   createEtrikeWait,
+  getCurrentEtrikeWait,
+  getEtrikeRoute,
   getGetCurrentEtrikeWaitQueryKey,
   getGetEtrikeRouteQueryKey,
   useGetCurrentEtrikeWait,
@@ -55,12 +57,13 @@ import {
   type WaitPlace,
   type WaitRequest,
 } from "@/lib/etrike-wait";
-import { HOME_REGION, sheetMaxHeight } from "@/lib/home-view";
+import { barSheetMaxHeight, HOME_REGION } from "@/lib/home-view";
+import { limited, LIVE_STALE_MS, LIVE_TIMEOUT_MS } from "@/lib/live-map";
 import type { LatLng } from "@/lib/map-focus";
 import { etrikeStopPins, etrikeVehiclePins } from "@/lib/map-pins";
 import { useIsOffline } from "@/lib/network";
 import { ANSWER_TIMEOUT_MS, answerWithin, offlineAwareErrorMessage } from "@/lib/offline-errors";
-import type { RoutePoint } from "@/lib/route-point";
+import type { LatLon, RoutePoint } from "@/lib/route-point";
 import { NO_ROAD_LINE_COPY, spotLabel } from "@/lib/route-point-copy";
 
 /** How often the minutes left and the age of the answer are looked at again. */
@@ -116,6 +119,7 @@ export default function EtrikeRouteScreen() {
   const routeQuery = useGetEtrikeRoute(routeId, {
     query: {
       queryKey: getGetEtrikeRouteQueryKey(routeId),
+      queryFn: ({ signal }) => limited((s) => getEtrikeRoute(routeId, { signal: s }), LIVE_TIMEOUT_MS, signal),
       enabled: validId,
       refetchInterval: visible ? ETRIKE_POLL_MS : false,
       // A 404 (route turned off) shows "not running" at once, not after retries.
@@ -125,6 +129,7 @@ export default function EtrikeRouteScreen() {
   const waitQuery = useGetCurrentEtrikeWait({
     query: {
       queryKey: getGetCurrentEtrikeWaitQueryKey(),
+      queryFn: ({ signal }) => limited((s) => getCurrentEtrikeWait({ signal: s }), LIVE_TIMEOUT_MS, signal),
       refetchInterval: visible ? ETRIKE_POLL_MS : false,
     },
   });
@@ -138,20 +143,22 @@ export default function EtrikeRouteScreen() {
     return () => clearInterval(timer);
   }, [visible]);
 
+  // Before the last try has failed too, an old answer already means trouble.
+  const liveFailed = routeQuery.isError || (routeQuery.failureCount > 0 && nowMs - routeQuery.dataUpdatedAt >= LIVE_STALE_MS);
   const route = useMemo(
     () =>
       etrikeScreenRoute({
         routeId,
         live: routeQuery.data,
         liveAt: routeQuery.dataUpdatedAt,
-        liveFailed: routeQuery.isError,
+        liveFailed,
         saved: mapRoutes.data,
         savedAt: mapRoutes.dataUpdatedAt,
         offline,
         // An answer can come just after the clock was read.
         nowMs: Math.max(nowMs, routeQuery.dataUpdatedAt),
       }),
-    [routeId, routeQuery.data, routeQuery.dataUpdatedAt, routeQuery.isError, mapRoutes.data, mapRoutes.dataUpdatedAt, offline, nowMs],
+    [routeId, routeQuery.data, routeQuery.dataUpdatedAt, liveFailed, mapRoutes.data, mapRoutes.dataUpdatedAt, offline, nowMs],
   );
   const line = route?.line ?? null;
   const wait = waitQuery.data?.wait ?? null;
@@ -277,6 +284,7 @@ export default function EtrikeRouteScreen() {
   const view = etrikeWaitView(wait, routeId, stopName, nowMs, {
     routeName: mapRoutes.data?.etrikeRoutes.find((other) => other.id === wait?.routeId)?.name,
     noDriver: route.current && route.vehicles.length === 0,
+    fresh: !offline && !waitQuery.isError && Math.abs(nowMs - waitQuery.dataUpdatedAt) < LIVE_STALE_MS,
   });
   const waitPlace = wait && view.state === "waiting" ? placeOfWait(wait) : null;
   // Until they choose another place, the live wait's own place is shown.
@@ -399,8 +407,8 @@ export default function EtrikeRouteScreen() {
     });
 
   /** More than 2 km away: they may be on their way there, so ask. */
-  const ifNear = (go: () => void) => {
-    const far = farFromRouteText(route, here);
+  const ifNear = (go: () => void, from = here) => {
+    const far = farFromRouteText(route, from);
     if (!far) return go();
     Alert.alert(far, "Tell the driver you're waiting there anyway?", [
       { text: "Not now", style: "cancel" },
@@ -434,7 +442,7 @@ export default function EtrikeRouteScreen() {
     // The location may have been turned on there.
     void location.recheck();
   };
-  const onPoint = (point: RoutePoint) => {
+  const onPoint = (point: RoutePoint, from: LatLon | null) => {
     if (!line) return;
     const spot: WaitPlace = {
       kind: "spot",
@@ -447,7 +455,7 @@ export default function EtrikeRouteScreen() {
     closePicker();
     choose(spot);
     // "Pick me up here" was the tap; moving a live wait is asked in the bar.
-    if (view.canStartWait && !offline) ifNear(() => startWait(spot));
+    if (view.canStartWait && !offline) ifNear(() => startWait(spot), from ? { ...from, isFallback: false } : here);
   };
 
   const vehicles = etrikeVehiclePins(route.vehicles);
@@ -634,6 +642,7 @@ function EtrikeRouteView({
   const insets = useSafeAreaInsets();
   const [topHeight, setTopHeight] = useState(0);
   const [sheetHeight, setSheetHeight] = useState(0);
+  const [barHeight, setBarHeight] = useState(0);
   const [recentered, setRecentered] = useState(0);
   return (
     <View style={[styles.page, { backgroundColor: colors.background }]}>
@@ -653,12 +662,13 @@ function EtrikeRouteView({
       <View
         style={[
           styles.sheet,
-          { maxHeight: sheetMaxHeight(windowHeight, topHeight, 0), backgroundColor: colors.background },
+          { maxHeight: barSheetMaxHeight(windowHeight, topHeight, barHeight), backgroundColor: colors.background },
         ]}
         onLayout={(e) => setSheetHeight(e.nativeEvent.layout.height)}
       >
         <ScrollView contentContainerStyle={styles.content}>{children}</ScrollView>
         <View
+          onLayout={(e) => setBarHeight(e.nativeEvent.layout.height)}
           style={[
             styles.bar,
             { paddingBottom: insets.bottom + spacing.sm, backgroundColor: colors.card, borderTopColor: colors.border },

@@ -11,6 +11,7 @@ import type {
 } from "@workspace/api-client-react";
 import { offlineAwareErrorMessage } from "./offline-errors";
 import type { LatLon } from "./route-point";
+import { distanceMeters } from "./terminal-pickup";
 
 export const WAIT_COPY = {
   served: "An e-trike reached your stop",
@@ -39,8 +40,15 @@ export function placeOfWait(wait: Pick<EtrikeWait, "stopId" | "spot">): WaitPlac
 const placeKey = (place: WaitPlace): string =>
   place.kind === "stop" ? `stop ${place.stopId}` : `spot ${place.lat} ${place.lon} ${place.nextStopId}`;
 
+/** The server puts a spot on its own line, so the wait's spot can be a few steps from the one that was sent. */
+const SAME_SPOT_M = 15;
+
 export function samePlace(a: WaitPlace | null, b: WaitPlace | null): boolean {
-  return !!a && !!b && placeKey(a) === placeKey(b);
+  if (!a || !b) return false;
+  if (a.kind === "spot" && b.kind === "spot") {
+    return a.nextStopId === b.nextStopId && distanceMeters(a, b) <= SAME_SPOT_M;
+  }
+  return placeKey(a) === placeKey(b);
 }
 
 /** "At Plaza", or "Between Plaza and School". */
@@ -84,9 +92,11 @@ export function etrikeWaitView(
     routeName?: string;
     /** Known for sure: no e-trike is on this route now. */
     noDriver?: boolean;
+    /** The server just gave this wait, so its status is right even when the phone's clock is wrong. */
+    fresh?: boolean;
   } = {},
 ): EtrikeWaitView {
-  const ended = wait?.status === "waiting" && nowMs - Date.parse(wait.expiresAt) > ENDED_AFTER_MS;
+  const ended = !more.fresh && wait?.status === "waiting" && nowMs - Date.parse(wait.expiresAt) > ENDED_AFTER_MS;
   const status = ended ? "expired" : wait?.status;
   if (!wait || !status || (wait.routeId !== routeId && status !== "waiting")) {
     return { state: "none", title: null, text: null, canStartWait: true, canCancel: false };

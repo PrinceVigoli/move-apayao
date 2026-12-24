@@ -6,6 +6,7 @@ import {
   etrikeArrivalText,
   etrikeEtaLine,
   etrikeFareLine,
+  etrikeRouteRows,
   etrikeRouteSubtitle,
   etrikeScreenRoute,
   etrikeStart,
@@ -227,6 +228,24 @@ test("etrikeArrivalText: to a stop, to a spot, and to me", () => {
   assert.equal(at(spot, true, [v({ etas: [{ stopId: 12, etaSeconds: 180 }] })]), "Next e-trike at School in about 3 min");
   assert.equal(at(spot, true, []), "No e-trike on this route right now");
   assert.equal(at(null), "Choose where you will wait.");
+  // Nothing to wait for: say so before they choose.
+  assert.equal(at(null, false, []), "No e-trike on this route right now");
+});
+
+test("etrikeRouteRows: without signal the routes are still there, without old numbers", () => {
+  const { vehicles, stops, polyline, description, myWait, ...summary } = live();
+  assert.deepEqual(etrikeRouteRows({ live: [summary], current: true, saved: undefined }), [
+    { id: 5, name: "Luna loop", subtitle: "₱15.00 · 1 e-trike on the route" },
+  ]);
+  const quiet = [{ id: 5, name: "Luna loop", subtitle: "₱15.00" }];
+  assert.deepEqual(etrikeRouteRows({ live: [summary], current: false, saved: undefined }), quiet);
+  assert.deepEqual(etrikeRouteRows({ live: undefined, current: false, saved: saved() }), quiet);
+  // An old server's map does not know the fare.
+  assert.deepEqual(etrikeRouteRows({ live: undefined, current: false, saved: saved({ fare: 0 }, OLD_SERVER_ROUTES) }), [
+    { id: 5, name: "Luna loop", subtitle: undefined },
+  ]);
+  assert.equal(etrikeRouteRows({ live: undefined, current: false, saved: undefined }), null);
+  assert.deepEqual(etrikeRouteRows({ live: [], current: true, saved: saved() }), []);
 });
 
 test("farFromRouteText: asks only over 2 km, from a real position", () => {
@@ -241,6 +260,13 @@ test("farFromRouteText: asks only over 2 km, from a real position", () => {
   assert.match(farFromRouteText({ ...route, line: null }, { lat: 18.264, lon: 121.405, isFallback: false })!, /^You are 5\.\d km from this route\.$/);
 });
 
+test("the list of routes: the saved ones without signal, and never a loading that does not end", () => {
+  const source = readFileSync(new URL("../app/etrike/index.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  assert.match(source, /etrikeRouteRows\(\{ live: query\.data\?\.routes, current: !offline && !query\.isError, saved: mapRoutes\.data \}\)/);
+  assert.match(source, /\) : query\.isLoading \? \(\s*<LoadingState \/>\s*\) : \(\s*<ErrorState/);
+  assert.match(source, /queryFn: \(\{ signal \}\) => limited\(/);
+});
+
 // Source checks: this screen needs React Native, which node cannot load.
 test("the e-trike screen: full map in e-trike blue, a pinned bar, and a picker that is new each time", () => {
   const source = readFileSync(new URL("../app/etrike/[id].tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
@@ -252,6 +278,14 @@ test("the e-trike screen: full map in e-trike blue, a pinned bar, and a picker t
   assert.match(source, /<\/ScrollView>\s*<View\b[^<]*\{bar\}/);
   assert.match(source, /bar=\{\s*<EtrikeWaitPanel/);
   assert.match(source, /paddingBottom: insets\.bottom/);
+  // A dead connection cannot stop the questions about now.
+  assert.equal(source.match(/queryFn: \(\{ signal \}\) => limited\(/g)?.length, 2);
+  assert.match(source, /const liveFailed = routeQuery\.isError \|\| \(routeQuery\.failureCount > 0 && /);
+  // The bar's buttons are never cut off, however large the text.
+  assert.match(source, /barSheetMaxHeight\(windowHeight, topHeight, barHeight\)/);
+  // Where they are, also when they allowed the location only in the picker.
+  assert.match(source, /const onPoint = \(point: RoutePoint, from: LatLon \| null\)/);
+  assert.match(readFileSync(new URL("../components/RoutePointPicker.tsx", import.meta.url), "utf8"), /onPoint\(view\.point, isFallback \? null : \{ lat, lon \}\)/);
   // One request at a time, and none can hang the button.
   assert.match(source, /if \(busyRef\.current\) return;/);
   assert.match(source, /answerWithin\(createEtrikeWait\(/);

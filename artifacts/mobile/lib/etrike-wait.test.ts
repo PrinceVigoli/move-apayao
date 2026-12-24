@@ -27,7 +27,11 @@ test("waiting shows stop and minutes left, never below 1", () => {
   assert.equal(etrikeWaitView(w({ expiresAt: new Date(NOW + 20_000).toISOString() }), 1, names, NOW).text, "At Plaza · 1 min left");
   assert.equal(etrikeWaitView(w({ expiresAt: new Date(NOW - 5_000).toISOString() }), 1, names, NOW).text, "At Plaza · 1 min left");
   // No news for long after its 20 minutes (no signal): it is over.
-  assert.equal(etrikeWaitView(w({ expiresAt: new Date(NOW - 61_000).toISOString() }), 1, names, NOW).state, "expired");
+  const late = w({ expiresAt: new Date(NOW - 61_000).toISOString() });
+  assert.equal(etrikeWaitView(late, 1, names, NOW).state, "expired");
+  // The server just said that it is live: then the phone's clock is wrong, and it can still be cancelled.
+  const fresh = etrikeWaitView(late, 1, names, NOW, { fresh: true });
+  assert.deepEqual([fresh.state, fresh.canCancel, fresh.canStartWait], ["waiting", true, false]);
 });
 
 test("waiting at a stop with no known name says your stop", () => {
@@ -83,6 +87,10 @@ test("the place of a wait, and the chosen place in words", () => {
   assert.equal(samePlace(stopAt(12), SPOT), false);
   assert.equal(samePlace(stopAt(3), stopAt(3)), true);
   assert.equal(samePlace(null, stopAt(3)), false);
+  // The server puts the spot on its own line, a few steps from the phone's.
+  assert.equal(samePlace({ ...SPOT, lat: SPOT.lat + 0.00009 }, SPOT), true);
+  assert.equal(samePlace({ ...SPOT, lat: SPOT.lat + 0.0003 }, SPOT), false);
+  assert.equal(samePlace({ ...SPOT, nextStopId: 13 }, SPOT), false);
   assert.equal(placeText(stopAt(3), names), "At Plaza");
   assert.equal(placeText(SPOT, names), "Between Plaza and School");
 });

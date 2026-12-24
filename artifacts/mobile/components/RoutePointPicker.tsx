@@ -43,7 +43,8 @@ export interface RoutePointPickerProps {
   stopNames?: readonly string[];
   /** Why the screen opened again, until the dot is moved. */
   notice?: string | null;
-  onPoint(p: RoutePoint): void;
+  /** `here`: where the phone is, when that is known. */
+  onPoint(p: RoutePoint, here: LatLon | null): void;
   onChooseStop(): void;
   onTellDriver?(): void;
   onClose(): void;
@@ -185,7 +186,7 @@ function Picker({
     if (early()) return;
     if (!view.point || sent.current) return;
     sent.current = true;
-    onPoint(view.point);
+    onPoint(view.point, isFallback ? null : { lat, lon });
   };
 
   return (
