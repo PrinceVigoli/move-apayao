@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
-import { polylineOf, savedLoop, type Place } from "./fixtures/saved-loop";
+import { ALL_STOPS, polylineOf, savedLoop, type Place, type StopKey } from "./fixtures/saved-loop";
+import { decodePolyline, encodePolyline } from "./road-match";
 
 /**
  * The e-jeep road line against a real Postgres with the migrated schema.
@@ -18,7 +19,7 @@ const httpSkip = skip || (process.env.REDIS_URL ? false : "REDIS_URL is not set"
 type Lines = { outbound: any; return: any };
 type SavedRoute = { polyline: string; source?: string | null; service?: string | null };
 
-async function setup(origin: Place, options: { pinned?: ReturnType<typeof savedLoop>["allKeys"]; key?: string } = {}) {
+async function setup(origin: Place, options: { pinned?: readonly StopKey[]; key?: string } = {}) {
   process.env.DATABASE_URL = TEST_DATABASE_URL;
   process.env.JWT_SECRET ??= "test-secret-that-is-at-least-32-characters-long";
   const { sql } = await import("drizzle-orm");
@@ -208,7 +209,7 @@ test("confirming, using the loop again and setting the missing pins all keep the
     process.env.OSRM_URL = "http://osrm.test:5000";
     globalThis.fetch = (async (input: any) => { calls.push(String(input)); throw new Error("no outside call when stops are saved"); }) as typeof fetch;
     try {
-      const all = t.loop.stops(t.loop.allKeys);
+      const all = t.loop.stops(ALL_STOPS);
       const { service: { version } } = await adminStopsResponse(t.key);
       const saved = await updateServiceStops(t.admin.id, { expectedVersion: version, ...all }, t.key);
       assert.deepEqual([saved.service.roadLines.outbound.status, saved.service.roadLines.outbound.missingStops], ["confirmed", []]);
@@ -223,7 +224,7 @@ test("confirming, using the loop again and setting the missing pins all keep the
       assert.deepEqual([again.changed, again.service.roadLines.outbound.status], [false, "confirmed"]);
 
       // A pin on the wrong place takes the line away until it is corrected; nothing is lost.
-      const wrong = t.loop.stops(t.loop.allKeys);
+      const wrong = t.loop.stops(ALL_STOPS);
       Object.assign(wrong.outboundStops[2]!, t.loop.at(1000, 7000));
       const moved = await updateServiceStops(t.admin.id, { expectedVersion: again.service.version, ...wrong }, t.key);
       assert.equal(moved.service.roadLines.outbound.status, "does_not_fit");
@@ -281,6 +282,139 @@ test("two admins at once: one line, one confirmation, one audit row each", { ski
   }
 });
 
+/** Answers like OSRM, with a road straight from stop to stop, and remembers the stops it was asked about. */
+function fakeOsrm(options: { failOn?: number; onCall?: (n: number) => Promise<void> } = {}) {
+  const asked: [number, number][][] = [];
+  const fetchImpl = (async (input: any) => {
+    const coords = new URL(String(input)).pathname.split("/").at(-1)!.split(";").map((c) => c.split(",").map(Number) as [number, number]);
+    const n = asked.push(coords.map(([lon, lat]) => [lat, lon]));
+    await options.onCall?.(n);
+    if (n === options.failOn) return Response.json({ code: "NoRoute" }, { status: 400 });
+    return Response.json({
+      code: "Ok",
+      routes: [{ geometry: encodePolyline(coords.map(([lon, lat]) => [lat, lon])), legs: coords.slice(1).map(() => ({ distance: 1000, duration: 90 })) }],
+    });
+  }) as unknown as typeof fetch;
+  return { asked, options: { osrmUrl: "http://osrm.test:5000", fetchImpl } };
+}
+
+const isUnavailable = async (promise: Promise<unknown>) => {
+  const { FixedLoopError } = await import("./fixed-loop");
+  await assert.rejects(promise, (error: unknown) => error instanceof FixedLoopError && error.status === 503 && error.code === "ROAD_SERVICE_UNAVAILABLE");
+};
+
+test("rebuild: stops without a pin are refused before any call; with the road service down nothing changes", { skip }, async () => {
+  const t = await setup({ lat: 17.8, lon: 121.3 });
+  try {
+    const { confirmRoadLine, copySavedLoop, rebuildRoadLines } = await import("./fixed-loop-line-db");
+    const osrm = fakeOsrm();
+    await refused(rebuildRoadLines(t.admin.id, t.key, osrm.options), "STOPS_NEED_PINS");
+    assert.deepEqual(osrm.asked, []);
+
+    await t.setStops(t.loop.stops(ALL_STOPS));
+    await t.createRoute({ polyline: t.loop.polyline });
+    await copySavedLoop(t.admin.id, t.key);
+    await confirmRoadLine(t.admin.id, "outbound", (await t.lines()).outbound.builtAt, t.key);
+    const before = await t.lines();
+    await isUnavailable(rebuildRoadLines(t.admin.id, t.key, { osrmUrl: "" }));
+    // One direction is not enough: neither is saved.
+    for (const failOn of [1, 2]) await isUnavailable(rebuildRoadLines(t.admin.id, t.key, fakeOsrm({ failOn }).options));
+    assert.deepEqual(await t.lines(), before);
+    assert.equal((await t.audits()).length, 2);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("rebuild: the call is outside any lock; the new line is precision 5 and must be checked again", { skip }, async () => {
+  const t = await setup({ lat: 18.0, lon: 120.7 }, { pinned: ALL_STOPS });
+  try {
+    const { confirmRoadLine, rebuildRoadLines } = await import("./fixed-loop-line-db");
+    const osrm = fakeOsrm({
+      // Fails at once if the request itself holds the service row while it waits for the road service.
+      onCall: async () => {
+        await t.db.transaction(async (tx) => { await tx.execute(t.sql`select id from fixed_loop_services where id = ${t.serviceId} for share nowait`); });
+      },
+    });
+    const { service, changed } = await rebuildRoadLines(t.admin.id, t.key, osrm.options);
+    assert.equal(changed, true);
+    assert.deepEqual([service.roadLines.outbound.status, service.roadLines.return.status], ["needs_check", "needs_check"]);
+    assert.deepEqual(osrm.asked.map((stops) => stops.length).sort(), [4, 5], "one request for each direction");
+    const lines = await t.lines();
+    for (const line of [lines.outbound, lines.return]) assert.deepEqual([line.source, line.sourceRouteId, line.confirmedAt], ["osrm", null, null]);
+    const [lat, lon] = decodePolyline(lines.outbound.polyline, 5)[0]!;
+    assert.ok(Math.abs(lat - t.loop.pins.pudtol_market.lat) < 1e-5 && Math.abs(lon - t.loop.pins.pudtol_market.lon) < 1e-5);
+    assert.deepEqual((await t.audits()).map((a) => a.metadata), [{
+      serviceId: t.serviceId, source: "osrm", routeId: null, lengthM: { outbound: lines.outbound.lengthM, return: lines.return.lengthM },
+    }]);
+    // Even the same road again needs a new "Yes": the card says so before it builds.
+    await confirmRoadLine(t.admin.id, "outbound", lines.outbound.builtAt, t.key);
+    const again = await rebuildRoadLines(t.admin.id, t.key, osrm.options);
+    assert.equal(again.service.roadLines.outbound.status, "needs_check");
+    await refused(confirmRoadLine(t.admin.id, "outbound", lines.outbound.builtAt, t.key), "LINE_CHANGED");
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("rebuild: only a direction with all its pins is made; the other keeps its line and its Yes", { skip }, async () => {
+  const t = await setup({ lat: 18.0, lon: 120.9 }, { pinned: ["pudtol_market", "dagupan_gym", "luna_nhs", "capitol", "asc"] });
+  try {
+    const { confirmRoadLine, copySavedLoop, rebuildRoadLines } = await import("./fixed-loop-line-db");
+    await t.createRoute({ polyline: t.loop.polyline });
+    await copySavedLoop(t.admin.id, t.key);
+    await confirmRoadLine(t.admin.id, "return", (await t.lines()).return.builtAt, t.key);
+    const before = await t.lines();
+    const { service } = await rebuildRoadLines(t.admin.id, t.key, fakeOsrm().options);
+    const after = await t.lines();
+    assert.equal(after.outbound.source, "osrm");
+    assert.deepEqual(after.return, before.return);
+    assert.equal(service.roadLines.return.status, "confirmed");
+    assert.deepEqual(Object.keys((await t.audits()).at(-1)!.metadata.lengthM), ["outbound"]);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("rebuild: stops saved while the road service works give a line of the new stops, or none", { skip }, async () => {
+  const t = await setup({ lat: 18.0, lon: 121.1 }, { pinned: ALL_STOPS });
+  try {
+    const { rebuildRoadLines } = await import("./fixed-loop-line-db");
+    const moved = t.loop.stops(ALL_STOPS);
+    Object.assign(moved.outboundStops[2]!, t.loop.at(900, 4900));
+    const osrm = fakeOsrm({ onCall: async (n) => { if (n === 1) await t.setStops(moved); } });
+    await rebuildRoadLines(t.admin.id, t.key, osrm.options);
+    assert.equal(osrm.asked.length, 4, "both directions asked once more");
+    const place = decodePolyline((await t.lines()).outbound.polyline, 5)[2]!;
+    assert.ok(Math.abs(place[0] - moved.outboundStops[2]!.lat!) < 1e-5, "the line of the saved stops");
+
+    // Another name is the same place.
+    const renamed = t.loop.stops(ALL_STOPS);
+    renamed.outboundStops[2]! = { ...moved.outboundStops[2]!, name: "Luna National High School" };
+    const rename = fakeOsrm({ onCall: async (n) => { if (n === 1) await t.setStops(renamed); } });
+    await rebuildRoadLines(t.admin.id, t.key, rename.options);
+    assert.equal(rename.asked.length, 2);
+
+    // Stops that keep changing: nothing is saved.
+    const before = await t.lines();
+    const restless = fakeOsrm({
+      onCall: async (n) => {
+        const next = t.loop.stops(ALL_STOPS);
+        Object.assign(next.outboundStops[2]!, t.loop.at(900 + n, 4900));
+        await t.setStops(next);
+      },
+    });
+    await isUnavailable(rebuildRoadLines(t.admin.id, t.key, restless.options));
+    assert.deepEqual(await t.lines(), before);
+    // A pin taken off meanwhile: that direction cannot be made any more.
+    const none = fakeOsrm({ onCall: async (n) => { if (n === 1) await t.setStops(t.loop.stops()); } });
+    await refused(rebuildRoadLines(t.admin.id, t.key, none.options), "STOPS_NEED_PINS");
+    assert.deepEqual(await t.lines(), before);
+  } finally {
+    await t.cleanup();
+  }
+});
+
 type Call = (method: string, path: string, token: string, body?: unknown) => Promise<{ status: number; json: any; cache: string | null }>;
 async function withApi<T>(fn: (call: Call) => Promise<T>): Promise<T> {
   const { default: app } = await import("../app");
@@ -303,7 +437,7 @@ async function withApi<T>(fn: (call: Call) => Promise<T>): Promise<T> {
 }
 
 /** The pilot service is one row for the whole database: skip when it is already there. */
-async function withPilot(ctx: { skip: (why: string) => void }, origin: Place, pinned: ReturnType<typeof savedLoop>["allKeys"] | undefined,
+async function withPilot(ctx: { skip: (why: string) => void }, origin: Place, pinned: readonly StopKey[] | undefined,
   fn: (t: Awaited<ReturnType<typeof setup>>, call: Call, published: string[]) => Promise<void>) {
   process.env.DATABASE_URL = TEST_DATABASE_URL;
   const { sql } = await import("drizzle-orm");
@@ -334,7 +468,7 @@ test("HTTP: only province admins; the codes and the answer of from-saved-loop an
     const line = "/admin/fixed-loop/service/road-line";
     const others = [await t.createUser("municipal_admin", "Luna"), await t.createUser("driver"), await t.createUser("passenger")];
     for (const user of others) {
-      for (const action of ["from-saved-loop", "confirm"]) assert.equal((await call("POST", `${line}/${action}`, user.token, {})).status, 403);
+      for (const action of ["from-saved-loop", "confirm", "rebuild"]) assert.equal((await call("POST", `${line}/${action}`, user.token, {})).status, 403);
     }
     const none = await call("GET", "/admin/fixed-loop/service", t.admin.token);
     assert.deepEqual([none.json.service.roadLines.outbound.status, none.json.service.roadLines.return.status], ["none", "none"]);
@@ -365,5 +499,36 @@ test("HTTP: only province admins; the codes and the answer of from-saved-loop an
     // The passengers' service answer has no line: they get it from /map/routes.
     const passenger = await call("GET", "/fixed-loop/service", others[2]!.token);
     assert.doesNotMatch(JSON.stringify(passenger.json), /polyline|roadLines|outboundLine/);
+  });
+});
+
+test("HTTP: rebuild answers 409, 503 and 200 with its codes", { skip: httpSkip }, async (ctx) => {
+  await withPilot(ctx, { lat: 18.0, lon: 121.3 }, undefined, async (t, call, published) => {
+    const path = "/admin/fixed-loop/service/road-line/rebuild";
+    const pins = await call("POST", path, t.admin.token, {});
+    assert.deepEqual([pins.status, pins.json.code], [409, "STOPS_NEED_PINS"]);
+    await t.setStops(t.loop.stops(ALL_STOPS));
+
+    const realFetch = globalThis.fetch;
+    const osrmUrl = process.env.OSRM_URL;
+    process.env.OSRM_URL = "http://osrm.test:5000";
+    let osrm = (async () => { throw new TypeError("fetch failed"); }) as typeof fetch;
+    globalThis.fetch = ((input: any, init?: any) => (String(input).startsWith("http://osrm.test") ? osrm(input, init) : realFetch(input, init))) as typeof fetch;
+    try {
+      const down = await call("POST", path, t.admin.token, {});
+      assert.deepEqual([down.status, down.json], [503, {
+        error: "The road service did not answer. Nothing was changed. Try again in a minute.", code: "ROAD_SERVICE_UNAVAILABLE",
+      }]);
+      assert.deepEqual(published, []);
+      osrm = fakeOsrm().options.fetchImpl;
+      const built = await call("POST", path, t.admin.token);
+      assert.equal(built.status, 200);
+      assert.deepEqual([built.json.service.roadLines.outbound.status, built.json.service.roadLines.outbound.source], ["needs_check", "osrm"]);
+      assert.deepEqual(published, [`fixedloop:updates:${t.serviceId} {"runId":0}`]);
+    } finally {
+      globalThis.fetch = realFetch;
+      if (osrmUrl === undefined) delete process.env.OSRM_URL;
+      else process.env.OSRM_URL = osrmUrl;
+    }
   });
 });

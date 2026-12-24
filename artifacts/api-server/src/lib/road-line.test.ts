@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { FixedLoopRoadLine, FixedLoopStop } from "@workspace/db";
-import { placesFrom, polylineOf, savedLoop, type Place } from "./fixtures/saved-loop";
+import { ALL_STOPS, placesFrom, polylineOf, savedLoop, type Place } from "./fixtures/saved-loop";
 import {
   builtLine, decodeLine, fitsAsSavedLoop, lineForRun, lineForStops, nearestOn, passesNear, roadLineView, roadPath,
   snapAhead, splitSavedLoop,
@@ -173,7 +173,7 @@ test("splitSavedLoop: 4 stops without a pin still give both directions, split at
 });
 
 test("splitSavedLoop: all stops pinned, with a road driven both ways and Dagupan Gym in both directions", () => {
-  const { outboundStops, returnStops } = loop.stops(loop.allKeys);
+  const { outboundStops, returnStops } = loop.stops(ALL_STOPS);
   const halves = splitSavedLoop(loop.polyline, outboundStops, returnStops)!;
   const out = lineForStops(stored(halves.outbound.polyline), outboundStops)!;
   const back = lineForStops(stored(halves.return.polyline), returnStops)!;

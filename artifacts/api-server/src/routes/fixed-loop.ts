@@ -16,7 +16,7 @@ import { recordRunDistance, runDriverForStart } from "../lib/trail-distance-db";
 import { validateReservationCancel } from "../lib/cancel-reasons";
 import { stopsBodyError, UpdateFixedLoopStopsBody } from "../lib/fixed-loop-stops";
 import { adminStopsResponse, updateServiceStops } from "../lib/fixed-loop-stops-db";
-import { confirmRoadLine, copySavedLoop, type RoadLineChange } from "../lib/fixed-loop-line-db";
+import { confirmRoadLine, copySavedLoop, rebuildRoadLines, type RoadLineChange } from "../lib/fixed-loop-line-db";
 
 const router: IRouter = Router();
 // Inventory, vehicle location and tickets must be refreshed from the server.
@@ -201,6 +201,10 @@ function sendRoadLine(res: Response, { service, changed }: RoadLineChange) {
 
 router.post("/admin/fixed-loop/service/road-line/from-saved-loop", requireAuth, requireRole("admin"), safe(async (req, res) => {
   sendRoadLine(res, await copySavedLoop(req.user.id));
+}));
+
+router.post("/admin/fixed-loop/service/road-line/rebuild", requireAuth, requireRole("admin"), safe(async (req, res) => {
+  sendRoadLine(res, await rebuildRoadLines(req.user.id));
 }));
 
 const ConfirmRoadLineBody = z.object({ direction: z.enum(["outbound", "return"]), builtAt: z.string().min(1).max(64) });

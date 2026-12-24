@@ -59,6 +59,12 @@ const round1 = (metres: number) => Math.round(metres * 10) / 10;
 const pinOf = (stop: FixedLoopStop | undefined): LinePoint | null =>
   stop?.lat == null || stop.lon == null ? null : { lat: stop.lat, lon: stop.lon };
 
+/** Every stop's pin in order; null when one is missing. */
+export function allPins(stops: readonly FixedLoopStop[]): LinePoint[] | null {
+  const pins = stops.flatMap((stop) => pinOf(stop) ?? []);
+  return pins.length === stops.length ? pins : null;
+}
+
 // ── Lines and places on them ────────────────────────────────────────────────
 
 /** Null when the points are all one place. */
