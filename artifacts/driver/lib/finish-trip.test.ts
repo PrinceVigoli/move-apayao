@@ -60,6 +60,7 @@ test("the sheet's words", () => {
 test("one helper: one send at a time, and both earnings views count the trip", () => {
   assert.match(FILES.hook, /if \(inFlight\.current \|\| !inProgress\) return;/);
   assert.match(FILES.hook, /wanted: "completed"/);
+  assert.match(FILES.hook, /known: \(\) =>/);
   for (const key of [
     "getGetTripQueryKey(tripId)",
     "getListTripsQueryKey()",
@@ -68,6 +69,12 @@ test("one helper: one send at a time, and both earnings views count the trip", (
   ]) {
     assert.ok(FILES.hook.includes(`queryKey: ${key}`), key);
   }
+});
+
+test("a trip that reads as completed only later still updates the earnings", () => {
+  const later = FILES.hook.slice(FILES.hook.indexOf("useEffect("), FILES.hook.indexOf("const confirm ="));
+  assert.match(later, /was === "in_progress" && status === "completed"/);
+  assert.match(later, /refreshEarnings\(\)/);
 });
 
 test("both screens finish through it, and nowhere else", () => {

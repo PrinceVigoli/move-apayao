@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import {
@@ -8,6 +8,7 @@ import {
   getListTripsQueryKey,
   useCompleteTrip,
   type Trip,
+  type GetTripQueryResult,
   type TripStatus,
 } from "@workspace/api-client-react";
 import type { FinishTripSheetProps } from "@/components/FinishTripSheet";
@@ -33,15 +34,29 @@ export function useFinishTrip(
   const [asked, setAsked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const inProgress = input.trip?.status === "in_progress";
+  const status = input.trip?.status;
+  const inProgress = status === "in_progress";
 
-  const refresh = () => {
-    queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
-    queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
-    // Both earnings views count this trip.
+  // Both earnings views count this trip.
+  const refreshEarnings = () => {
     queryClient.invalidateQueries({ queryKey: getGetEarningsQueryKey() });
     queryClient.invalidateQueries({ queryKey: getGetMyEarningsQueryKey() });
   };
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
+    queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
+    refreshEarnings();
+  };
+
+  // On a weak signal the server may finish the trip after the driver was told
+  // there is no answer: the next read of the trip shows it.
+  const lastStatus = useRef(status);
+  useEffect(() => {
+    const was = lastStatus.current;
+    lastStatus.current = status;
+    if (was === "in_progress" && status === "completed") refreshEarnings();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
 
   const confirm = async () => {
     if (inFlight.current || !inProgress) return;
@@ -51,6 +66,7 @@ export function useFinishTrip(
     try {
       const result = await sendTripStep({
         send: () => completeTrip.mutateAsync({ id: tripId }),
+        known: () => queryClient.getQueryData<GetTripQueryResult>(getGetTripQueryKey(tripId))?.trip.status,
         readAgain: input.readAgain,
         wanted: "completed",
       });
