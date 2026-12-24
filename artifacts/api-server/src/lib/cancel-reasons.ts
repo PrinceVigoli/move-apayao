@@ -195,7 +195,7 @@ export function validateCancel(input: {
     // A pre-accept reason after accept: the driver accepted while the
     // passenger chose it. That is a lost race (409), not a bad request.
     if (actor === "passenger" && !includes(PRE_ACCEPT, stage) && includes(PASSENGER_PRE_ACCEPT_REASONS, reason)) {
-      return { ok: false, status: 409, code: "TRIP_CHANGED", error: "This trip already changed — refresh" };
+      return { ok: false, status: 409, code: "TRIP_CHANGED", error: "This trip already changed. Refresh and try again." };
     }
     return { ok: false, status: 400, code: "CANCEL_REASON_INVALID", error: "Choose one of the listed reasons for this stage." };
   }

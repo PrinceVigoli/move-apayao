@@ -45,7 +45,7 @@ export type CancelTripResult =
 
 const TRIP_CHANGED = {
   status: 409,
-  body: { error: "This trip already changed — refresh", code: "TRIP_CHANGED" },
+  body: { error: "This trip already changed. Refresh and try again.", code: "TRIP_CHANGED" },
 } as const;
 
 /** The passenger can still answer the fare question, by database time. */

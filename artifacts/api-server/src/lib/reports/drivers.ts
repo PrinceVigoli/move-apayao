@@ -358,6 +358,7 @@ export function driversDocument(data: DriversReportData): ReportDocument {
       "Listed: approved drivers, and any driver with work or ratings in the period, under their current class.",
       "Trike trips are dated by booking time, walk-ups by start time, e-jeep runs and their ratings by service date.",
       "Driver cancellations exclude passenger no-shows, which are shown separately and never counted against the driver. The cancel rate is driver cancellations over trips the driver accepted.",
+      "A trip the passenger ended because they did not accept a higher fare counts for nobody: it is in neither the accepted trips nor the cancellations.",
       "Km are measured km (GPS or road-matched) of completed trips, walk-ups and e-jeep runs. Recorded fares are trike and walk-up fares; e-jeep fares are not recorded.",
       "A vehicle's plate is the fleet vehicle on the trip where there is one, otherwise the driver's registered plate.",
     ],

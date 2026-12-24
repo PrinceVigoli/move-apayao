@@ -35,11 +35,11 @@ const setStatus = (id: number, status: string) =>
   kit.db.execute(kit.sql`update trips set status = ${status}, arrived_at = now() where id = ${id}`);
 
 /** A ride the driver accepted at 82 pesos, booked at 60. The question is open unless `newFare` is close. */
-const accepted = async (driver?: DriverAccount, newFare = 82) => {
+const accepted = async (driver?: DriverAccount, newFare = 82, mode: "nearest" | "terminal" = "nearest") => {
   const by = driver ?? (await kit.createDriver());
   const { id, passenger } = await kit.createTrip("requested", null);
   await kit.db.execute(kit.sql`update trips set estimated_fare_amount = 60, fare_confirm_supported = true where id = ${id}`);
-  const offer = await commitOffer(id, { driverId: by.id, ttlMs: 30_000, mode: "nearest", serviceClass: "ctrike" }, by.vehicleId, {
+  const offer = await commitOffer(id, { driverId: by.id, ttlMs: 30_000, mode, serviceClass: "ctrike" }, by.vehicleId, {
     pickupLegKm: 3.2,
     pickupLegSource: "osrm",
     fareAmount: newFare,
@@ -235,8 +235,46 @@ test("cancel and Start at second 30: one winner, never both", { skip }, async ()
   assert.ok(seen.cancelled >= 4 && seen.started >= 4, JSON.stringify(seen));
 });
 
+test("a normal cancel and Start at second 30: one winner, and only a cancel in time is free", { skip }, async () => {
+  const seen = { cancelled: 0, started: 0 };
+  for (let round = 0; round < 16; round++) {
+    const { id, passenger, driver } = await accepted();
+    await setStatus(id, "arrived");
+    await endsIn(id, round % 4 === 0 ? 5 : round % 4 === 1 ? -1 : 0.004 * round);
+    const [dropped, started] = await Promise.all([
+      cancel(id, passenger, "changed_mind"),
+      kit.call("POST", `/trips/${id}/start`, driver.token),
+    ]);
+    const stored = await row(id);
+    if (dropped.status === 200) {
+      seen.cancelled += 1;
+      assert.equal(started.status, 409, `round ${round}: both won`);
+      assert.equal(stored.status, "cancelled");
+      if (round % 4 === 0) assert.equal(stored.fare_confirm_status, "declined");
+      if (round % 4 === 1) assert.equal(stored.fare_confirm_status, "pending", "too late to be free");
+    } else {
+      seen.started += 1;
+      assert.equal(dropped.status, 409, `round ${round}`);
+      assert.equal(started.status, 200, `round ${round}: nobody won`);
+      assert.equal(stored.status, "in_progress");
+      assert.equal(stored.fare_confirm_status, "pending");
+    }
+  }
+  assert.ok(seen.cancelled >= 4, JSON.stringify(seen));
+});
+
+test("the driver's own cancel just after the passenger's: 409 in the agreed words, and still on duty", { skip }, async () => {
+  const { id, passenger, driver } = await accepted();
+  assert.equal((await answer(id, passenger, "cancel")).status, 200);
+  const late = await cancel(id, driver, "vehicle_problem");
+  assert.equal(late.status, 409);
+  assert.deepEqual(late.json, CHANGED);
+  const [profile] = await kit.rows(kit.sql`select is_on_shift from driver_profiles where user_id = ${driver.id}`);
+  assert.equal(profile.is_on_shift, true);
+});
+
 /** The driver waits in a line, then gets a ride with an open question. */
-const fromQueue = async () => {
+const fromQueue = async (mode: "nearest" | "terminal" = "nearest") => {
   const driver = await kit.createDriver();
   const [terminal] = await kit.rows(kit.sql`insert into trike_terminals (name, position)
     values (${`Fare terminal ${driver.id}`}, ST_SetSRID(ST_MakePoint(${SPOT.lon}, ${SPOT.lat}), 4326)) returning id`);
@@ -249,14 +287,14 @@ const fromQueue = async () => {
     await kit.db.execute(kit.sql`delete from trike_terminal_queue where terminal_id = ${terminal.id}`);
     await kit.db.execute(kit.sql`delete from trike_terminals where id = ${terminal.id}`);
   };
-  const ride = await accepted(driver);
-  assert.equal((await entries())[0].leave_reason, "trip");
+  const ride = await accepted(driver, 82, mode);
+  assert.equal((await entries())[0].leave_reason, mode === "terminal" ? "accepted" : "trip");
   return { ...ride, terminal, entry, join, entries, remove };
 };
 
 test("a declined fare gives the driver the same place in line back, once", { skip }, async () => {
-  for (const by of ["fare-confirm", "cancel"]) {
-    const t = await fromQueue();
+  for (const [by, mode] of [["fare-confirm", "nearest"], ["cancel", "nearest"], ["fare-confirm", "terminal"]] as const) {
+    const t = await fromQueue(mode);
     try {
       const res = await (by === "cancel" ? cancel(t.id, t.passenger, "changed_mind") : answer(t.id, t.passenger, "cancel"));
       assert.equal(res.status, 200, by);
@@ -292,6 +330,28 @@ test("the place stays closed when the driver went off duty, joined again, or the
     } finally {
       await t.remove();
     }
+  }
+});
+
+test("the terminal closes at the same moment: nobody is left waiting in a closed terminal", { skip }, async () => {
+  const { closeTerminalQueue } = await import("./terminal-queue-db");
+  const t = await fromQueue();
+  try {
+    let answered: ReturnType<typeof answer> | undefined;
+    await kit.db.transaction(async (trx) => {
+      await trx.execute(kit.sql`select id from trike_terminals where id = ${t.terminal.id} for update`);
+      // The cancel runs into the locked terminal and waits for the close.
+      answered = answer(t.id, t.passenger, "cancel");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.equal((await row(t.id)).status, "accepted", "still waiting");
+      await trx.execute(kit.sql`update trike_terminals set status = 'closed' where id = ${t.terminal.id}`);
+      await closeTerminalQueue(trx, t.terminal.id);
+    });
+    assert.equal((await answered)?.status, 200);
+    assert.equal((await row(t.id)).status, "cancelled");
+    assert.equal((await t.entries()).filter((e) => e.left_at === null).length, 0);
+  } finally {
+    await t.remove();
   }
 });
 

@@ -133,6 +133,7 @@ test("validateCancel: a pre-accept reason after accept lost a race with accept â
     const r = validateCancel({ actor: "passenger", stage, reason: "waited_too_long_for_match", legacy: false });
     assert.equal(!r.ok && r.status, 409, stage);
     assert.equal(!r.ok && r.code, "TRIP_CHANGED", stage);
+    assert.equal(!r.ok && r.error, "This trip already changed. Refresh and try again.", stage);
   }
 });
 
