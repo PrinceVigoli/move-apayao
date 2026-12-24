@@ -67,6 +67,7 @@ import {
 import { useToast } from "@/hooks/use-toast"
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes"
 import { SectionCard } from "@/components/section-card"
+import { EjeepRoadLineCard } from "@/components/ejeep-road-line-card"
 import { EmptyState, ErrorState, LoadingState } from "@/components/query-state"
 import { ToneBadge } from "@/components/status-badge"
 import { PinFields, pinFieldsError } from "@/components/stop-pin-fields"
@@ -574,6 +575,9 @@ export function EjeepStopsEditor() {
             </Button>
           </div>
         </div>
+
+        {/* Not part of the draft: it has its own buttons and works on the saved stops. */}
+        <EjeepRoadLineCard service={query.data.service} unsaved={dirty || stale} />
       </div>
 
       <PinDialog
