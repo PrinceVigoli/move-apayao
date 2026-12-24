@@ -17,7 +17,16 @@ import { Card } from "@/components/ui/Card";
 import { InlineNotice } from "@/components/ui/InlineNotice";
 import { spacing } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
-import { fareQuestionView, secondsUntil, sendFareAnswer, type FareDeadline } from "@/lib/fare-confirm";
+import {
+  fareQuestionView,
+  secondsUntil,
+  sendFareAnswer,
+  wayToTrip,
+  type FareDeadline,
+} from "@/lib/fare-confirm";
+
+/** It covers whatever the passenger was tapping: a tap this soon was not meant for it. */
+const TAP_GUARD_MS = 700;
 
 /**
  * Full screen: the driver who accepted is farther away, so the fare went up.
@@ -44,6 +53,7 @@ export function FareConfirmPrompt({
   const [sending, setSending] = useState<ConfirmTripFareBody["decision"] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
+  const shownAt = useRef(performance.now());
   const [secondsLeft, setSecondsLeft] = useState(() => secondsUntil(deadline, performance.now()));
 
   useEffect(() => {
@@ -66,11 +76,37 @@ export function FareConfirmPrompt({
     if (over) refreshRef.current();
   }, [over]);
 
+  // "Ride cancelled", "No charge" and "Book again" are on the trip screen.
+  const showTrip = () => {
+    const tripPath = `/trip/${trip.id}` as const;
+    const way = wayToTrip(pathname, trip.id);
+    if (way === "back") router.dismissTo(tripPath);
+    else if (way === "open") router.push(tripPath);
+  };
+  // A cancel without an answer may have worked. When the question ends, the
+  // trip screen says what happened, instead of the question just going away.
+  const cancelUnsure = useRef(false);
+  const gone = useRef(false);
+  const showUnsureTrip = () => {
+    if (!cancelUnsure.current) return;
+    cancelUnsure.current = false;
+    showTrip();
+  };
+  const showUnsureTripRef = useRef(showUnsureTrip);
+  showUnsureTripRef.current = showUnsureTrip;
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      showUnsureTripRef.current();
+    };
+  }, []);
+
   const view = fareQuestionView(trip);
   if (!view) return null;
 
   const answer = async (decision: ConfirmTripFareBody["decision"]) => {
-    if (inFlight.current) return;
+    if (inFlight.current || performance.now() - shownAt.current < TAP_GUARD_MS) return;
     if (decision === "keep" && over) {
       // The server has kept the ride by now; without signal it cannot say so.
       onClose();
@@ -84,9 +120,12 @@ export function FareConfirmPrompt({
     inFlight.current = false;
     setSending(null);
     if (outcome.kind === "failed") {
-      setError(outcome.message);
+      cancelUnsure.current ||= decision === "cancel";
+      if (gone.current) showUnsureTrip();
+      else setError(outcome.message);
       return;
     }
+    if (outcome.kind !== "changed") cancelUnsure.current = false;
     if (outcome.kind === "closed" || outcome.kind === "changed") {
       if (outcome.kind === "closed") onClose();
       onRefresh();
@@ -100,12 +139,7 @@ export function FareConfirmPrompt({
     onClose();
     void queryClient.invalidateQueries({ queryKey });
     void queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
-    if (outcome.kind === "cancelled") {
-      // "Ride cancelled", "No charge" and "Book again" are on the trip screen.
-      const tripPath = `/trip/${trip.id}` as const;
-      if (pathname.startsWith(`${tripPath}/`)) router.dismissTo(tripPath);
-      else if (pathname !== tripPath) router.push(tripPath);
-    }
+    if (outcome.kind === "cancelled") showTrip();
   };
 
   return (

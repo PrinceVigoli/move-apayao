@@ -691,7 +691,7 @@ export default function TripDetailScreen() {
       </ScrollView>
 
       <Modal
-        visible={cancelVisible}
+        visible={cancelVisible && trip?.status !== "cancelled"}
         transparent
         animationType="slide"
         onRequestClose={closeCancel}

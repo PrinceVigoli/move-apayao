@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { afterEach, describe, it } from "node:test";
+import { afterEach, describe, it, mock } from "node:test";
 import type { Trip, TripFareConfirm } from "@workspace/api-client-react";
 import {
   fareQuestionKey,
@@ -10,6 +10,7 @@ import {
   nextFareDeadline,
   secondsUntil,
   sendFareAnswer,
+  wayToTrip,
 } from "./fare-confirm";
 import { setDeviceOffline } from "./offline-errors";
 
@@ -63,18 +64,37 @@ describe("when the question is asked", () => {
     assert.notEqual(fareQuestionKey(trip()), fareQuestionKey(trip({ fareConfirm: question({ expiresAt: "later" }) })));
   });
 
-  it("watches the ride that can still get one, every 3 s until a driver accepted", () => {
-    assert.equal(fareWatchTripId([{ id: 9, status: "completed" }, { id: 8, status: "requested" }]), 8);
-    assert.equal(fareWatchTripId([{ id: 8, status: "matched" }]), 8);
-    assert.equal(fareWatchTripId([{ id: 8, status: "accepted" }]), 8);
-    for (const status of ["arrived", "in_progress", "completed", "cancelled"]) {
-      assert.equal(fareWatchTripId([{ id: 8, status }]), 0, status);
+  it("watches the ride that can get one, or can still have one open", () => {
+    assert.equal(fareWatchTripId([{ id: 9, status: "completed" }, { id: 8, status: "requested" }], "/"), 8);
+    // The driver may tap Arrived while the question is still open.
+    for (const status of ["matched", "accepted", "arrived"]) {
+      assert.equal(fareWatchTripId([{ id: 8, status }], "/"), 8, status);
     }
-    assert.equal(fareWatchTripId(undefined), 0);
+    for (const status of ["in_progress", "completed", "cancelled"]) {
+      assert.equal(fareWatchTripId([{ id: 8, status }], "/"), 0, status);
+    }
+    assert.equal(fareWatchTripId(undefined, "/"), 0);
+  });
 
+  it("knows the ride on the screen, also when the list of rides did not load after booking", () => {
+    assert.equal(fareWatchTripId(undefined, "/trip/12"), 12);
+    assert.equal(fareWatchTripId([{ id: 8, status: "completed" }], "/trip/12"), 12);
+    // The ride that is on wins over an old one being looked at.
+    assert.equal(fareWatchTripId([{ id: 8, status: "requested" }], "/trip/3"), 8);
+    for (const path of ["/trip/12/chat", "/trip/x", "/reservation/12", "/"]) {
+      assert.equal(fareWatchTripId(undefined, path), 0, path);
+    }
+  });
+
+  it("asks every 3 s only while a question can come or is open", () => {
     assert.equal(fareWatchPollMs(trip({ status: "requested", fareConfirm: null })), 3000);
+    assert.equal(fareWatchPollMs(trip({ status: "matched", fareConfirm: null })), 3000);
     assert.equal(fareWatchPollMs(trip()), 3000);
-    assert.equal(fareWatchPollMs(trip({ fareConfirm: null })), 5000);
+    assert.equal(fareWatchPollMs(trip({ status: "arrived" })), 3000);
+    // The question comes together with the accept, so now none can come: the
+    // screen in front asks for the ride itself, at its own pace.
+    assert.equal(fareWatchPollMs(trip({ fareConfirm: null })), false);
+    assert.equal(fareWatchPollMs(trip({ fareConfirm: question({ status: "kept" }) })), false);
     assert.equal(fareWatchPollMs(trip({ status: "in_progress", fareConfirm: null })), false);
     assert.equal(fareWatchPollMs(trip({ status: "cancelled" })), false);
     // Not loaded yet, for example after a failed first try.
@@ -164,8 +184,8 @@ describe("the answer", () => {
     });
   });
 
+  const lost = { kind: "failed", message: "No signal. Your ride is kept unless you cancel in time." };
   it("no signal is never 'cancelled'", async () => {
-    const lost = { kind: "failed", message: "No signal. Your ride is kept unless you cancel in time." };
     assert.deepEqual(
       await sendFareAnswer("cancel", () => Promise.reject(new TypeError("Network request failed"))),
       lost,
@@ -174,6 +194,19 @@ describe("the answer", () => {
     assert.deepEqual(await sendFareAnswer("cancel", () => new Promise(() => undefined), 5), lost);
     setDeviceOffline(true);
     assert.deepEqual(await sendFareAnswer("cancel", () => Promise.reject(new Error("aborted"))), lost);
+  });
+
+  it("gives up on a dead connection early enough to try again within the 30 s", async () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      let answer: unknown = null;
+      void sendFareAnswer("cancel", () => new Promise(() => undefined)).then((result) => (answer = result));
+      mock.timers.tick(8_000);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      assert.deepEqual(answer, lost);
+    } finally {
+      mock.timers.reset();
+    }
   });
 
   it("any other error leaves the buttons and says so", async () => {
@@ -194,6 +227,31 @@ describe("the screen", () => {
     assert.match(prompt, /onRequestClose=\{\(\) => \{\}\}/);
     assert.match(prompt, /useEffect\(\(\) => \{\s*Vibration\.vibrate\(\d+\);\s*\}, \[\]\)/);
     assert.match(prompt, /If you do nothing, your ride is kept\./);
+  });
+
+  it("the way to the ride's own screen", () => {
+    assert.equal(wayToTrip("/trip/7", 7), "here");
+    assert.equal(wayToTrip("/trip/7/chat", 7), "back");
+    assert.equal(wayToTrip("/trip/7/track", 7), "back");
+    assert.equal(wayToTrip("/trip/70", 7), "open");
+    assert.equal(wayToTrip("/", 7), "open");
+  });
+
+  it("a cancel nobody answered is never left open: the ride's screen says what happened", () => {
+    const prompt = read("components/FareConfirmPrompt.tsx");
+    // The question can end while the cancel travels, or after it got no answer.
+    assert.match(prompt, /if \(outcome\.kind === "failed"\) \{\s*cancelUnsure\.current \|\|= decision === "cancel";\s*if \(gone\.current\) showUnsureTrip\(\);/);
+    assert.match(prompt, /return \(\) => \{\s*gone\.current = true;\s*showUnsureTripRef\.current\(\);\s*\};/);
+    assert.match(prompt, /cancelUnsure\.current = false;/);
+  });
+
+  it("a tap meant for the screen under it does not answer", () => {
+    const prompt = read("components/FareConfirmPrompt.tsx");
+    assert.match(prompt, /if \(inFlight\.current \|\| performance\.now\(\) - shownAt\.current < TAP_GUARD_MS\) return;/);
+  });
+
+  it("the cancel sheet does not stay open over a ride that is cancelled", () => {
+    assert.match(read("app/trip/[id].tsx"), /visible=\{cancelVisible && trip\?\.status !== "cancelled"\}/);
   });
 
   it("no phone date in the countdown", () => {

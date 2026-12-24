@@ -8,7 +8,7 @@
  */
 import type { ConfirmTripFareBody, ConfirmTripFareResponse, Trip } from "@workspace/api-client-react";
 import { classifyCancelError } from "./cancel-reasons";
-import { ANSWER_TIMEOUT_MS, answerWithin, isOfflineFailure } from "./offline-errors";
+import { answerWithin, isOfflineFailure } from "./offline-errors";
 import { fareText, tripPollMs, tripStage } from "./trip-view";
 
 type QuestionFields = Pick<Trip, "id" | "status" | "offerPending" | "fareConfirm">;
@@ -20,15 +20,28 @@ export function fareQuestionKey(trip: QuestionFields | null | undefined): string
   return `${trip.id}:${trip.fareConfirm.expiresAt}`;
 }
 
-/** The ride that can still get a question; 0 when there is none. */
-export function fareWatchTripId(trips: readonly { id: number; status: string }[] | undefined): number {
-  return trips?.find((trip) => ["requested", "matched", "accepted"].includes(trip.status))?.id ?? 0;
+/**
+ * The ride that can get a question, or can still have one open (the driver may
+ * tap Arrived before it is answered); 0 when there is none. The list may not
+ * have loaded after a booking, so the ride on the screen counts too.
+ */
+export function fareWatchTripId(
+  trips: readonly { id: number; status: string }[] | undefined,
+  pathname: string,
+): number {
+  const active = trips?.find((trip) => ["requested", "matched", "accepted", "arrived"].includes(trip.status));
+  return active?.id ?? Number(/^\/trip\/(\d+)$/.exec(pathname)?.[1] ?? 0);
 }
 
-/** How often the watched ride is asked; false once it can get no question. */
+/**
+ * How often the watched ride is asked; false once it can get no question. The
+ * question comes with the accept itself, so a ride accepted without an open
+ * one gets none: from then on the screen in front asks, at its own pace.
+ */
 export function fareWatchPollMs(trip: QuestionFields | undefined): number | false {
   if (!trip) return 3_000;
-  return tripStage(trip) === "riding" ? false : tripPollMs(trip);
+  const stage = tripStage(trip);
+  return stage === "searching" || stage === "offered" || fareQuestionKey(trip) ? tripPollMs(trip) : false;
 }
 
 export interface FareQuestionView {
@@ -84,6 +97,16 @@ export function secondsUntil(deadline: FareDeadline, nowMs: number): number {
   return Math.max(0, Math.ceil((deadline.at - nowMs) / 1000));
 }
 
+/** How the ride's own screen is reached from here. */
+export function wayToTrip(pathname: string, tripId: number): "here" | "back" | "open" {
+  const tripPath = `/trip/${tripId}`;
+  if (pathname === tripPath) return "here";
+  return pathname.startsWith(`${tripPath}/`) ? "back" : "open";
+}
+
+/** Short, so a lost answer leaves time to try again before the question ends. */
+const FARE_ANSWER_TIMEOUT_MS = 8_000;
+
 export type FareAnswer =
   | { kind: "kept"; trip: Trip }
   | { kind: "cancelled"; trip: Trip }
@@ -96,7 +119,7 @@ export type FareAnswer =
 export async function sendFareAnswer(
   decision: ConfirmTripFareBody["decision"],
   send: (body: ConfirmTripFareBody) => Promise<Pick<ConfirmTripFareResponse, "trip" | "result">>,
-  timeoutMs: number = ANSWER_TIMEOUT_MS,
+  timeoutMs: number = FARE_ANSWER_TIMEOUT_MS,
 ): Promise<FareAnswer> {
   try {
     const { trip, result } = await answerWithin(send({ decision }), timeoutMs);

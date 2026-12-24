@@ -39,7 +39,7 @@ export function useFareQuestion(enabled: boolean): FareQuestion {
   // New rides come in through the shared list: a booking, a push and the home
   // screen all refresh it.
   const trips = useListTrips({ limit: 5 }, { query: { queryKey: getListTripsQueryKey({ limit: 5 }), enabled } });
-  const tripId = enabled ? fareWatchTripId(trips.data?.trips) : 0;
+  const tripId = enabled ? fareWatchTripId(trips.data?.trips, pathname) : 0;
   // The trip screen asks for the same ride itself.
   const watch = active && pathname !== `/trip/${tripId}`;
   const detail = useGetTrip(tripId, {
