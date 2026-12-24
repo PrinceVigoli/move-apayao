@@ -40,6 +40,8 @@ export const CANCEL_REASON_LABEL: Record<string, string> = {
   cannot_contact_driver: "Cannot contact driver",
   driver_asked_to_cancel: "Driver asked to cancel",
   safety_concern: "Safety concern",
+  // Set by the server when the passenger does not take a higher fare; never picked from a list.
+  fare_change_declined: "New fare not accepted",
   // Driver
   passenger_no_show: "Passenger no-show",
   passenger_asked_to_cancel: "Passenger asked to cancel",
@@ -83,7 +85,7 @@ export function cancelActorLabel(role: string | null | undefined): string {
  * and driver sets, so it is shown under both.
  */
 export const REASON_FILTER_GROUPS: { actor: CancelActor; reasons: string[] }[] = [
-  { actor: "passenger", reasons: Object.values(PassengerCancelReason) },
+  { actor: "passenger", reasons: [...Object.values(PassengerCancelReason), "fare_change_declined"] },
   { actor: "driver", reasons: Object.values(DriverCancelReason) },
   { actor: "admin", reasons: [...Object.values(AdminCancelReason), "admin_force_close"] },
   { actor: "system", reasons: [...Object.values(SystemCancelReason), "no_driver_available"] },

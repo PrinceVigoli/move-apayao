@@ -27,6 +27,8 @@ interface RouteMapPickerProps {
 interface RouteStopsMapProps {
   stops: RouteStop[]
   routePolyline?: string | null
+  /** Draw only a real road: with no polyline, show the stops and no line between them. */
+  requireLine?: boolean
 }
 
 const DEFAULT_CENTER = { lat: 18.05, lng: 121.13 }
@@ -57,18 +59,26 @@ function FitGooglePath({ path }: { path: Array<{ lat: number; lng: number }> }) 
   return null
 }
 
-/** Read-only street map used by the route-detail viewer. */
-export function RouteStopsMap({ stops, routePolyline }: RouteStopsMapProps) {
+/**
+ * The line to draw and the points to fit on screen. Without a polyline the
+ * line is straight between the stops, or nothing at all with `requireLine`,
+ * where a pin may be far from the road and so must be fitted too.
+ */
+export function routeMapPaths(orderedStops: RouteStop[], routePolyline: string | null | undefined, requireLine: boolean) {
+  const stopPath = orderedStops.map((stop) => ({ lat: stop.lat, lng: stop.lon }))
+  const line = routePolyline ? decodeGooglePolyline(routePolyline) : requireLine ? [] : stopPath
+  return { line, view: requireLine ? [...line, ...stopPath] : line.length > 0 ? line : stopPath }
+}
+
+/** Read-only street map used by the route-detail viewer and the e-jeep road line card. */
+export function RouteStopsMap({ stops, routePolyline, requireLine = false }: RouteStopsMapProps) {
   const orderedStops = useMemo(
     () => [...stops].sort((a, b) => a.sequence - b.sequence),
     [stops],
   )
-  const path = useMemo(
-    () =>
-      routePolyline
-        ? decodeGooglePolyline(routePolyline)
-        : orderedStops.map((stop) => ({ lat: stop.lat, lng: stop.lon })),
-    [orderedStops, routePolyline],
+  const { line, view } = useMemo(
+    () => routeMapPaths(orderedStops, routePolyline, requireLine),
+    [orderedStops, routePolyline, requireLine],
   )
 
   return (
@@ -88,9 +98,9 @@ export function RouteStopsMap({ stops, routePolyline }: RouteStopsMapProps) {
             clickableIcons
             styles={grabMapStyles}
           >
-            <FitGooglePath path={path} />
-            {path.length > 1 && (
-              <GooglePolyline path={path} strokeColor={ROUTE_COLOR} strokeOpacity={0.95} strokeWeight={5} />
+            <FitGooglePath path={view} />
+            {line.length > 1 && (
+              <GooglePolyline path={line} strokeColor={ROUTE_COLOR} strokeOpacity={0.95} strokeWeight={5} />
             )}
             {orderedStops.map((stop) => (
               <GoogleMarker
