@@ -144,4 +144,5 @@ test("ejeepRunsDocument: a Runs sheet with the Part 9 columns", () => {
   }
   const labels = doc.kpiTables[0]!.rows.map((r) => r.label);
   for (const l of ["Runs", "Average load factor", "No-show rate", "Total km"]) assert.ok(labels.includes(l), l);
+  assert.ok(doc.notes!.includes("No-shows include booked places the driver had not marked when the trip ended."));
 });

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { ejeepTestSkip, withEjeep } from "./ejeep-test-kit";
+import { ALL_STOPS } from "./fixtures/saved-loop";
 
 /**
  * The receipt loaders (Part 20) against a real Postgres with PostGIS and the
@@ -103,5 +105,38 @@ test("trip receipt loader: owner and completed only, blank addresses after delet
     assert.match((await loadAccountEmail(passenger)) ?? "", /@example\.test$/);
   } finally {
     for (const undo of cleanup) await undo().catch(() => undefined);
+  }
+});
+
+// Release 2: a point on the road is named by the stops around it, also on the receipt and in the rating question.
+test("e-jeep receipt and rating question: where the passenger really got on and off", { skip: ejeepTestSkip }, async (ctx) => {
+  process.env.DATABASE_URL = TEST_DATABASE_URL;
+  const { loadReservationReceipt } = await import("./receipt-db");
+  const tell = "Anywhere (passenger tells the driver)";
+  for (const pinned of [ALL_STOPS, undefined]) {
+    await withEjeep(ctx, { pinned }, async (t) => {
+      /** A finished ride with this booking, as its receipt and as the title of the rating question. */
+      const ride = async (pickup: object, dropoff: object) => {
+        const user = await t.passenger();
+        const booked = await t.book(user, await t.trip(), { pickup, dropoff });
+        assert.equal(booked.status, 201, JSON.stringify(booked.json));
+        const { id } = booked.json.reservation;
+        await t.db.execute(t.sql`update fixed_loop_reservations set status = 'completed' where id = ${id}`);
+        const receipt = await loadReservationReceipt(id, user.id);
+        assert.ok(receipt.ok);
+        const { json: { item } } = await t.call("GET", "/passenger/pending-rating", user);
+        assert.deepEqual([item.kind, item.id], ["reservation", id]);
+        assert.equal(item.title, `E-Jeep: ${receipt.receipt.boardingStop} to ${receipt.receipt.dropoffStop}`);
+        return [receipt.receipt.boardingStop, receipt.receipt.dropoffStop];
+      };
+      const spot = (eastM: number, northM: number) => ({ kind: "spot", ...t.at(eastM, northM) });
+      const stop = (index: number) => ({ kind: "stop", index });
+      assert.deepEqual(await ride(stop(0), stop(2)), ["Pudtol Public Market", "Luna NHS"]);
+      assert.deepEqual(await ride(stop(1), { kind: "tell_driver" }), ["Dagupan Gym", tell]);
+      assert.deepEqual(await ride(spot(500, 3500), spot(7700, 5100)), pinned
+        ? ["Between Dagupan Gym and Luna NHS", "Between Apayao Provincial Capitol and Apayao State College"]
+        // The gym and the school have no map pin, so nobody knows that the point is between them.
+        : ["Before Apayao Provincial Capitol", "Between Apayao Provincial Capitol and Apayao State College"]);
+    });
   }
 });

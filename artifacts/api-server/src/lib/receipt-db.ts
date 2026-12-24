@@ -11,6 +11,7 @@ import {
   usersTable,
 } from "@workspace/db";
 import { LEGACY_DEFAULT_FARE_POLICY } from "./fare";
+import { placeLabel } from "./fixed-loop";
 import {
   buildReservationReceipt,
   buildTripReceipt,
@@ -127,6 +128,8 @@ export async function loadReservationReceipt(reservationId: number, userId: stri
       driverNameSnapshot: reservation.driverNameSnapshot,
       pickupIndex: reservation.pickupIndex,
       dropoffIndex: reservation.dropoffIndex,
+      pickupKind: reservation.pickupKind,
+      dropoffKind: reservation.dropoffKind,
       stops: run.stops,
       serviceDate: run.serviceDate,
       direction: run.direction,
@@ -151,6 +154,7 @@ export async function loadReservationReceipt(reservationId: number, userId: stri
     ? await db.select({ name: usersTable.fullName }).from(usersTable).where(eq(usersTable.id, row.runDriverId))
     : [];
 
+  const known = row.dropoffIndex < row.stops.length;
   return {
     ok: true,
     receipt: buildReservationReceipt({
@@ -162,8 +166,8 @@ export async function loadReservationReceipt(reservationId: number, userId: stri
       departureAt: row.departureAt,
       // The run's real end when there is one, else the schedule.
       arrivalAt: row.endedAt ?? row.arrivalAt,
-      pickupName: row.stops[row.pickupIndex]?.name ?? "—",
-      dropoffName: row.stops[row.dropoffIndex]?.name ?? "—",
+      pickupName: known ? placeLabel(row.stops, row, "pickup") : "—",
+      dropoffName: known ? placeLabel(row.stops, row, "dropoff") : "—",
       driverName: pickDriverIdentity({ name: row.driverNameSnapshot }, driver).name,
       unitLabel: row.unitLabel,
     }),

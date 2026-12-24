@@ -12,6 +12,7 @@ import {
   usersTable,
 } from "@workspace/db";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
+import { placeLabel } from "../lib/fixed-loop";
 import {
   PENDING_RATING_WINDOW_DAYS,
   pickPendingRating,
@@ -73,6 +74,8 @@ router.get("/passenger/pending-rating", requireAuth, requireRole("passenger"), a
       completedAt: reservationCompletedAt,
       pickupIndex: fixedLoopReservationsTable.pickupIndex,
       dropoffIndex: fixedLoopReservationsTable.dropoffIndex,
+      pickupKind: fixedLoopReservationsTable.pickupKind,
+      dropoffKind: fixedLoopReservationsTable.dropoffKind,
       stops: fixedLoopRunsTable.stops,
       unitLabel: fixedLoopRunsTable.unitLabel,
       driverName: usersTable.fullName,
@@ -104,19 +107,17 @@ router.get("/passenger/pending-rating", requireAuth, requireRole("passenger"), a
     fareAmount: row.fareAmount,
     rated: false,
   }));
-  const reservations: PendingReservationCandidate[] = reservationRows.map((row) => {
-    const pickup = row.stops[row.pickupIndex]?.name;
-    const dropoff = row.stops[row.dropoffIndex]?.name;
-    return {
-      id: row.id,
-      // Raw SQL expressions skip drizzle's timestamp mapping.
-      completedAt: row.completedAt ? new Date(row.completedAt) : null,
-      title: pickup && dropoff ? `E-Jeep: ${pickup} to ${dropoff}` : "E-Jeep trip",
-      driverName: row.driverName,
-      vehiclePlate: row.profilePlate ?? row.unitLabel,
-      rated: false,
-    };
-  });
+  const reservations: PendingReservationCandidate[] = reservationRows.map((row) => ({
+    id: row.id,
+    // Raw SQL expressions skip drizzle's timestamp mapping.
+    completedAt: row.completedAt ? new Date(row.completedAt) : null,
+    title: row.dropoffIndex < row.stops.length
+      ? `E-Jeep: ${placeLabel(row.stops, row, "pickup")} to ${placeLabel(row.stops, row, "dropoff")}`
+      : "E-Jeep trip",
+    driverName: row.driverName,
+    vehiclePlate: row.profilePlate ?? row.unitLabel,
+    rated: false,
+  }));
 
   res.json({ item: pickPendingRating(trips, reservations, now) });
 });

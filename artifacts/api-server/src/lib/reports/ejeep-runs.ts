@@ -233,6 +233,7 @@ export function ejeepRunsDocument(data: EjeepRunsReportData): ReportDocument {
       ...(cap ? [cap] : []),
       `Passenger figures are places (seats and standing), each counted once per reservation. Capacity is ${SEATED_CAPACITY} seated + ${STANDING_CAPACITY} standing.`,
       "Load factor is boarded places over capacity; the average is over completed runs. The no-show rate is no-show places over reserved app places.",
+      "No-shows include booked places the driver had not marked when the trip ended.",
       "Km are the measured distance of each run (GPS or road-matched); a run without a measurement adds none.",
     ],
     kpiTables: [
