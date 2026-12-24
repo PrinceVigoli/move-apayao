@@ -148,6 +148,24 @@ test("wiring: retries through the tested rules, and Try again works off route to
   assert.match(again, /fetchRoute\("leg"\)/);
 });
 
+test("wiring: a failure for the leg before does not hold back the new leg", () => {
+  const nav = read("../app/trip/[id]/navigate.tsx");
+  const failed = nav.slice(nav.indexOf("const failure = classifyRouteError(e);"), nav.indexOf("// Once told, the driver"));
+  const moved = failed.indexOf("if (desiredLegRef.current !== leg) {");
+  assert.ok(moved > 0);
+  // Before anything closes the screen or shows the card for the wrong place.
+  assert.ok(moved < failed.indexOf("exitScreen()"));
+  assert.match(failed.slice(moved), /legChanged = true;\s*return false;/);
+  // Retry-After holds for both legs.
+  assert.ok(failed.indexOf("notBefore.current = Date.now() + failure.retryAfterMs") < moved);
+});
+
+test("wiring: plain words while the position is not known", () => {
+  const nav = read("../app/trip/[id]/navigate.tsx");
+  assert.match(nav, /"Waiting for your location…"/);
+  assert.doesNotMatch(nav, /Waiting for GPS|precise GPS fix/);
+});
+
 test("wiring: a shared place opens on MOVE's own map, with SOS in reach", () => {
   const chat = read("../app/trip/[id]/chat.tsx");
   assert.match(chat, /Tap to see on the map/);

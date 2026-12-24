@@ -392,6 +392,13 @@ export default function NavigateScreen() {
     } catch (e) {
       if (!mountedRef.current) return false;
       const failure = classifyRouteError(e);
+      if (failure.kind === "rate_limited") notBefore.current = Date.now() + failure.retryAfterMs;
+      if (desiredLegRef.current !== leg) {
+        // The trip moved on while this was in flight: it says nothing about
+        // the new leg, which is asked for at once.
+        legChanged = true;
+        return false;
+      }
       if (failure.kind === "not_navigable" || failure.kind === "not_found") {
         queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
         exitScreen();
@@ -401,7 +408,6 @@ export default function NavigateScreen() {
       // route stays on screen.
       const failed = countFailure(failure.kind) || failedLegRef.current === leg;
       if (failed) setFailedLeg(leg);
-      if (failure.kind === "rate_limited") notBefore.current = Date.now() + failure.retryAfterMs;
       // Off route, a later fix asks again (shouldReroute).
       if (failed && reason === "reroute") rerouteAfter.current = startedAt + ROUTE_RETRY_MS;
       if (reason === "leg") {
@@ -741,10 +747,10 @@ export default function NavigateScreen() {
     }
   } else if (active) {
     bannerIcon = "crosshair";
-    bannerText = "Waiting for a precise GPS fix…";
+    bannerText = "Waiting for your exact location…";
   } else if (routeStatus === "waiting_gps") {
     bannerIcon = "crosshair";
-    bannerText = "Waiting for GPS…";
+    bannerText = "Waiting for your location…";
   } else if (offline && !desiredLeg) {
     bannerIcon = "wifi-off";
     bannerText = "No signal. Your trip loads when it's back.";
