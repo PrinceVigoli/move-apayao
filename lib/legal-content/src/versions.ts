@@ -4,5 +4,5 @@
  * changes in a way users must agree to again; apps ask again when the stored
  * version is older than the bundled one (stored < bundled).
  */
-export const TERMS_VERSION = "2026-12-15";
-export const PRIVACY_VERSION = "2026-12-15";
+export const TERMS_VERSION = "2026-12-24";
+export const PRIVACY_VERSION = "2026-12-24";

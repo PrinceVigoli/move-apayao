@@ -21,9 +21,9 @@ export function consentComplete(choices: ConsentChoices, showAge: boolean): bool
 export const CONSENT_INCOMPLETE_MESSAGE = "Please tick every box to continue.";
 
 const SUMMARY = [
-  "We collect your name, contact details, profile photo, bookings and your location while you book or ride.",
-  "Your driver sees your name, photo and pickup point. The LGU and DOST project team see trip records for operations and safety.",
-  "You can download or delete your data anytime in Account & security.",
+  "We collect your name, contact details, profile photo, bookings, chat messages and photos, and your location while you book or ride.",
+  "Your driver sees your name and pickup point. A c-trike driver also sees your photo, phone number and chat. The LGU and DOST project team see trip records for operations and safety.",
+  "You can ask us to delete your data. Open Profile, then Privacy & security.",
 ];
 
 /**

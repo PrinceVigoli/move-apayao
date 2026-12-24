@@ -99,7 +99,7 @@ describe("required content", () => {
   });
 
   it("privacy has the sections later parts depend on", () => {
-    for (const id of ["wellness", "trip-sharing", "trip-chat", "trackers", "device-data", "ratings-feedback", "admin-reports", "location-trips"]) {
+    for (const id of ["wellness", "trip-sharing", "trip-chat", "trackers", "device-data", "ratings-feedback", "admin-reports", "location-trips", "etrike-waits"]) {
       assert.ok(ids(privacy).includes(id), `privacy missing ${id}`);
     }
   });
@@ -118,7 +118,7 @@ describe("required content", () => {
   });
 
   // Spec 2026-12-18 (anonymous wellness statistics).
-  it("privacy's wellness section describes the anonymous statistics, without a new notice version", () => {
+  it("privacy's wellness section describes the anonymous statistics", () => {
     const wellness = sectionText(privacy, "wellness");
     assert.doesNotMatch(wellness, /Wellness data is not included in routine reports/);
     assert.match(wellness, /Individual wellness data is not included in routine reports/);
@@ -127,8 +127,6 @@ describe("required content", () => {
     assert.match(wellness, /DOST reporting/);
     assert.match(wellness, /no names or identifiers/);
     assert.match(wellness, /kept after the summaries are deleted/);
-    // Drivers are asked again through the wellness consent; nobody re-accepts the whole notice.
-    assert.equal(PRIVACY_VERSION, "2026-12-15");
   });
 
   // Final review C-I1 and C-I2.
@@ -158,12 +156,150 @@ describe("required content", () => {
     }
   });
 
-  it("terms names the pilot area, both driver apps and the age rule", () => {
+  it("terms names the service area and the age rule", () => {
     const text = fullText(terms);
     assert.match(text, /Pudtol–Luna/);
-    assert.match(text, /MOVE E-Jeep Driver/);
-    assert.match(text, /MOVE Trike Driver/);
     assert.match(text, /18 or older/);
+  });
+});
+
+// The texts the owner approved on 2026-12-24 for release 2.
+describe("release 2 texts", () => {
+  const sectionText = (doc: typeof terms, id: string) => {
+    const section = doc.sections.find((s) => s.id === id);
+    assert.ok(section, `missing section ${id}`);
+    return section.blocks.flatMap(blockTexts).join("\n");
+  };
+  const fullText = (doc: typeof terms) =>
+    [doc.lead, ...doc.sections.flatMap((s) => [s.title, ...s.blocks.flatMap(blockTexts)])].join("\n");
+  const includesAll = (text: string, phrases: string[]) => {
+    for (const phrase of phrases) assert.ok(text.includes(phrase), phrase);
+  };
+
+  it("both documents use the new app names, and never the old ones", () => {
+    for (const doc of documents) {
+      assert.ok(doc.lead.includes("the MOVE LGU Driver and MOVE C-trike Driver apps"), doc.key);
+      assert.doesNotMatch(fullText(doc), /MOVE E-Jeep Driver|MOVE Trike Driver|formerly/, doc.key);
+    }
+    includesAll(sectionText(terms, "driver-apps"), ["**MOVE LGU Driver**", "**MOVE C-trike Driver**"]);
+    includesAll(sectionText(privacy, "wellness"), ["agree in the MOVE LGU Driver app"]);
+  });
+
+  it("neither document says pilot, promises a download or shows a note to ourselves", () => {
+    for (const doc of documents) {
+      assert.doesNotMatch(fullText(doc), /pilot/i, doc.key);
+      assert.doesNotMatch(fullText(doc), /download/i, doc.key);
+      assert.doesNotMatch(fullText(doc), /\bDPO\b/, doc.key);
+    }
+  });
+
+  it("privacy says how long chat photos are kept and who can open them", () => {
+    includesAll(sectionText(privacy, "trip-chat"), [
+      "during a c-trike ride and for 30 minutes after it",
+      "photos that either person takes or chooses to send",
+      "Location details inside a photo file are removed before we store it.",
+      "Messages and photos are kept for 90 days after the trip ends, and longer while an incident or report about the trip is open.",
+      "MOVE Apayao provincial administrators can read trip chats and open their photos",
+      "Each time an administrator opens a chat or a photo, the access is recorded in the audit log.",
+    ]);
+    includesAll(sectionText(privacy, "collection"), [
+      "the points on the road where you ask to get on or off, e-trike waiting records, trip chat messages and photos,",
+    ]);
+  });
+
+  it("privacy says the camera opens only after a tap", () => {
+    includesAll(sectionText(privacy, "security"), [
+      "The passenger app and the MOVE C-trike Driver app use the camera only when you tap the camera button in a trip chat.",
+      "You can refuse and choose a photo from your phone instead, or send no photo.",
+    ]);
+  });
+
+  it("privacy says who sees drivers who are online", () => {
+    includesAll(sectionText(privacy, "sharing"), [
+      "Signed-in passengers see on the map the c-trikes that are online and free: the driver’s first name, photo, rating or “new driver”, plate, vehicle colour and live location.",
+      "e-trikes on duty (plate, route and live location) and the e-jeep (live location and free places), without the driver’s name",
+      "An e-jeep receipt shows the driver’s first name and last initial.",
+    ]);
+  });
+
+  it("privacy says what the e-jeep driver sees, and until when", () => {
+    includesAll(sectionText(privacy, "sharing"), [
+      "The driver of an e-jeep sees the passenger list of that trip: names, places booked, where people get on and off, and who is on board.",
+      "After the trip, the driver can open the list only on that day and the day after.",
+    ]);
+  });
+
+  it("privacy says pickup sharing goes on after the e-jeep passes the stop", () => {
+    const text = sectionText(privacy, "security");
+    includesAll(text, [
+      "Sharing is available from one hour before departure, while your reservation screen is open.",
+      "when the driver marks you on board or not there, when the trip ends, and at the latest one hour after the planned arrival",
+      "It does not stop when the e-jeep passes your stop, so the driver can still find you.",
+      "they are saved with your reservation as the nearest point on the road",
+    ]);
+    assert.doesNotMatch(text, /pass the pickup stop/);
+  });
+
+  it("privacy describes e-trike waiting records", () => {
+    assert.equal(privacy.sections.find((s) => s.id === "etrike-waits")?.title, "E-trike waiting records");
+    includesAll(sectionText(privacy, "etrike-waits"), [
+      "When you tap **I’m waiting** for an e-trike, we keep a record of that wait.",
+      "The point is the nearest point on the road, not your own position.",
+      "see where people are waiting and how many, not who",
+      "a wait ends after 20 minutes",
+      "The records are kept for service planning.",
+      "The record stays without your name, and the point is rounded to about one kilometre.",
+    ]);
+  });
+
+  it("privacy says what stays on the phone", () => {
+    includesAll(sectionText(privacy, "device-data"), [
+      "A chat photo that is not sent yet is kept until it is sent, you delete it, you sign out, or a day has passed.",
+      "the MOVE office’s phone number",
+      "the MOVE LGU Driver app may keep the passenger lists of recent trips",
+      "the apps tell Android not to put it in your online backup",
+    ]);
+  });
+
+  it("privacy says GPS points, backups and the e-trike distance are kept", () => {
+    includesAll(sectionText(privacy, "retention"), [
+      "GPS points from driver phones and vehicle trackers, and the road taken on each trip, are kept for route planning, distances and safety, and a driver’s phone points are deleted with the account;",
+      "Backups can still hold deleted data until the backup itself is deleted.",
+    ]);
+    includesAll(sectionText(privacy, "location-trips"), [
+      "The distance driven while online on an assigned route, including driving to and from it, is recorded with the driver, the route and the times for the project’s DOST statistics.",
+    ]);
+  });
+
+  it("privacy says c-trike ride where only c-trikes are meant", () => {
+    includesAll(sectionText(privacy, "trip-sharing"), ["A passenger on a c-trike ride can create a link"]);
+    includesAll(sectionText(privacy, "security"), ["On a c-trike ride, the driver who accepted your trip sees your photo"]);
+  });
+
+  it("terms names three services, and only c-trikes are matched", () => {
+    const text = sectionText(terms, "service");
+    includesAll(text, [
+      "three kinds of service",
+      "**E-trike hop-on rides** along routes set by the LGU: wait at a stop or on the road and ride the next e-trike.",
+      "**C-trike rides**, point-to-point, requested in the app and matched with an approved available driver.",
+      "Payment is currently in cash to the driver or operator.",
+    ]);
+    assert.doesNotMatch(text, /C-Trike and E-Trike/);
+  });
+
+  it("terms explains the fare, no-shows and photos in the chat", () => {
+    includesAll(sectionText(terms, "bookings"), [
+      "The fare is set when a driver accepts and includes the driver’s way to you.",
+      "If it is more than ₱10 above the estimate, the app asks you first; without an answer in 30 seconds the ride is kept at the new fare.",
+    ]);
+    includesAll(sectionText(terms, "reservations"), [
+      "A reservation is recorded as a no-show when the driver marks that you were not there, or when the trip ends and you did not board.",
+    ]);
+    assert.doesNotMatch(sectionText(terms, "reservations"), /by the departure time/);
+    includesAll(sectionText(terms, "location-contact"), [
+      "do not send photos of other people without their permission",
+      "Chats and photos are kept and can be seen by MOVE Apayao administrators",
+    ]);
   });
 });
 
@@ -191,5 +327,10 @@ describe("versions", () => {
     assert.match(TERMS_VERSION, /^\d{4}-\d{2}-\d{2}$/);
     assert.match(PRIVACY_VERSION, /^\d{4}-\d{2}-\d{2}$/);
     assert.ok("2026-10-30" < TERMS_VERSION);
+  });
+
+  it("are the release 2 date, the same for both, so people are asked once", () => {
+    assert.equal(TERMS_VERSION, "2026-12-24");
+    assert.equal(PRIVACY_VERSION, TERMS_VERSION);
   });
 });

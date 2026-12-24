@@ -2,6 +2,7 @@ import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
+import { APP_VARIANT } from "@/lib/app-variant";
 import { font, minTarget, radius, space, typography } from "@/constants/theme";
 import { useRouter } from "expo-router";
 import type { LegalDocumentKey } from "@workspace/legal-content";
@@ -23,7 +24,10 @@ export const CONSENT_INCOMPLETE_MESSAGE = "Please tick every box to continue.";
 
 const SUMMARY = [
   "We collect your name, contact details, licence and vehicle details, and your location while you are online.",
-  "Passengers see your name, photo, vehicle and live location during their trip. The LGU and DOST project team see trip and location records for operations, safety and reports.",
+  // The passenger map shows a c-trike driver by name and photo, an LGU driver only by vehicle.
+  APP_VARIANT === "trike"
+    ? "While you are online, passengers see your first name, photo, rating, vehicle, plate and live location. During a ride your passenger also sees your full name and phone number. The LGU and DOST project team see trip and location records for operations, safety and reports."
+    : "While you are online, passengers see your vehicle and its live location. E-jeep receipts show your first name and last initial. The LGU and DOST project team see trip and location records for operations, safety and reports.",
 ];
 
 /**

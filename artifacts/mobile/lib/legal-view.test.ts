@@ -78,6 +78,21 @@ test("legalContact falls back to the support address", () => {
   assert.equal(legalContact("support").title, "Service support");
 });
 
+test("the box people agree to says what the app does (release 2)", () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  const box = read("../components/ConsentBlock.tsx");
+  for (const line of [
+    "We collect your name, contact details, profile photo, bookings, chat messages and photos, and your location while you book or ride.",
+    "Your driver sees your name and pickup point. A c-trike driver also sees your photo, phone number and chat. The LGU and DOST project team see trip records for operations and safety.",
+    "You can ask us to delete your data. Open Profile, then Privacy & security.",
+  ]) {
+    assert.ok(box.includes(`"${line}"`), line);
+  }
+  // There is no data download, and the row has this name in Profile.
+  assert.doesNotMatch(box, /download|Account & security/i);
+  assert.match(read("../app/(tabs)/profile.tsx"), /title="Privacy & security"/);
+});
+
 test("the email link in the legal pages is as big to tap as every other control", () => {
   const source = readFileSync(new URL("../components/LegalDocumentView.tsx", import.meta.url), "utf8");
   assert.match(source, /contactLink: \{ minHeight: MIN_TARGET, /);

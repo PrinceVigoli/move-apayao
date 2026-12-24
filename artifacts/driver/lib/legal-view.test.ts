@@ -72,6 +72,20 @@ test("sections that ask for contact get it, others do not", () => {
   assert.ok(privacyContacts.length > 0);
 });
 
+test("the box drivers agree to says who sees them while online, for each app (release 2)", () => {
+  const box = readFileSync(new URL("../components/ConsentBlock.tsx", import.meta.url), "utf8");
+  const trike =
+    "While you are online, passengers see your first name, photo, rating, vehicle, plate and live location. During a ride your passenger also sees your full name and phone number. The LGU and DOST project team see trip and location records for operations, safety and reports.";
+  const lgu =
+    "While you are online, passengers see your vehicle and its live location. E-jeep receipts show your first name and last initial. The LGU and DOST project team see trip and location records for operations, safety and reports.";
+  const picked = /APP_VARIANT === "trike"\s*\? "([^"]+)"\s*: "([^"]+)"/.exec(box);
+  assert.ok(picked, "the text is chosen by APP_VARIANT");
+  assert.equal(picked[1], trike);
+  assert.equal(picked[2], lgu);
+  assert.match(box, /import \{ APP_VARIANT \} from "@\/lib\/app-variant";/);
+  assert.doesNotMatch(box, /live location during their trip/);
+});
+
 test("Help & support on a phone without an email app shows the address", () => {
   const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
   const legal = read("./legal.ts");
