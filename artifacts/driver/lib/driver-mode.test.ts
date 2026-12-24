@@ -137,8 +137,12 @@ test("wiring: the e-jeep's day list without signal, and Start duty before the pr
   assert.match(panel, /runId && manifestView === "saved" && !manifest\.isError && \([\s\S]{0,120}\{NO_SIGNAL_BANNER\}/);
   assert.match(panel, /runId && manifest\.isError && manifestView !== "no_signal" && \(/);
   assert.match(panel, /body=\{manifestView === "saved" \? "Check your signal and try again\." : "Please try again\."\}/);
-  assert.match(panel, /\(!driver\.isOnline && start\.disabled\)/);
-  assert.match(panel, /\{start\.note\}/);
+  assert.match(panel, /startDisabled: start\.disabled, note: start\.note \?\?/);
+  // Both places of "Start duty": the big switch and the small button during a trip.
+  const bar = read("../components/ejeep/EjeepBottomBar.tsx").replace(/\r\n/g, "\n");
+  assert.match(bar, /disabled=\{main\.action === "start_duty" && duty\.startDisabled\}/);
+  assert.match(bar, /disabled=\{bar\.duty === "start_duty" && duty\.startDisabled\}/);
+  assert.match(bar, /main\.action === "start_duty" \? duty\.note/);
 });
 
 test("wiring: the LGU home decides from lguHomeView, with no e-jeep guess and SOS in the waiting view", () => {

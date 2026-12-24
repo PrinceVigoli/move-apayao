@@ -85,3 +85,23 @@ test("keep: a trip that was read for a refused tap is the one on the screen", ()
   s.trips.keep(trip(5));
   assert.equal(s.shown(), 5);
 });
+
+test("the trip in an answer goes into the lists of trips too: a finished trip is over on every screen at once", async () => {
+  const s = screen(trip(3));
+  const today = getListFixedLoopOperatorRunsQueryKey({ date: "2026-12-24" });
+  const other = getListFixedLoopOperatorRunsQueryKey({ date: "2026-12-25" });
+  s.client.setQueryData(today, { service: null, runs: [{ id: 6, status: "completed" }, { id: 7, status: "on_route" }] });
+  s.client.setQueryData(other, { service: null, runs: [{ id: 9, status: "scheduled" }] });
+  const statuses = (key: readonly unknown[]) =>
+    (s.client.getQueryData(key) as { runs: { status: string }[] }).runs.map((r) => r.status);
+
+  const run = { ...trip(3).run, status: "completed", currentStopIndex: 2 } as FixedLoopManifestResponse["run"];
+  await s.trips.apply({ ...on, kind: "arrive", fromIndex: 1, toName: "ASC" } as RunTap, { run });
+  assert.deepEqual([statuses(today), statuses(other)], [["completed", "completed"], ["scheduled"]]);
+
+  // The answer to "Open boarding" or "Start trip".
+  s.trips.keepRun({ ...run, status: "boarding" });
+  assert.equal(s.trips.saved(7)?.run.status, "boarding");
+  assert.deepEqual(statuses(today), ["completed", "boarding"]);
+  assert.equal(s.shown(), 3, "the count stays");
+});

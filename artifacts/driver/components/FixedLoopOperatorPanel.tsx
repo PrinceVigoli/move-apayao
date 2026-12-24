@@ -1,119 +1,377 @@
-import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
-import {
-  getListFixedLoopOperatorRunsQueryKey,
-  getGetFixedLoopManifestQueryKey,
-  getGetFixedLoopAvailabilityQueryKey,
-} from "@workspace/api-client-react";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Alert, AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { setLocationCadence } from "@/lib/location-task";
-import {
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Feather } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
 import {
   bookingRequestId,
-  fixedLoopDirection,
+  controlFixedLoopRun,
   formatManilaDay,
   formatManilaTime,
+  getDriverManifest,
+  getGetFixedLoopAvailabilityQueryKey,
+  getGetFixedLoopManifestQueryKey,
+  getListFixedLoopOperatorRunsQueryKey,
   getManilaDate,
   manilaDatePlus,
-  useCheckInFixedLoopReservation,
-  useControlFixedLoopRun,
   useGetFixedLoopAvailability,
   useGetFixedLoopManifest,
+  useGetProfile,
   useListFixedLoopOperatorRuns,
   useRecordFixedLoopWalkIn,
-  useGetProfile,
-  type ControlFixedLoopRunBodyAction,
   type FixedLoopOperatorService,
   type FixedLoopReservation,
+  type FixedLoopRun,
 } from "@workspace/api-client-react";
-import { useColors } from "@/hooks/useColors";
-import { useDataView } from "@/hooks/useDataView";
-import { useDriverStatus } from "@/contexts/DriverStatusContext";
-import { useDriverGate } from "@/contexts/DriverGateContext";
-import { newWorkBlockedMessage } from "@/lib/driver-gates";
-import { startDuty } from "@/lib/driver-mode";
-import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
+import { DriverMapHome } from "@/components/home/DriverMapHome";
+import { EjeepBottomBar } from "@/components/ejeep/EjeepBottomBar";
+import { UndoBar } from "@/components/ejeep/UndoBar";
+import { LguRouteMap } from "@/components/LguRouteMap";
+import { LocationSettingsChip, useLocationSettingsNeeded } from "@/components/LocationSettingsChip";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ChoiceChip, ChoiceGroup } from "@/components/ui/ChoiceChip";
 import { Notice } from "@/components/ui/Notice";
 import { SkeletonList, StateView } from "@/components/ui/StateView";
-import { StatRow, StatTile } from "@/components/ui/StatTile";
 import { StatusPill } from "@/components/ui/StatusPill";
-import { font, minTarget, radius, space, typography, withAlpha } from "@/constants/theme";
-import { APP_DISPLAY_NAME, APP_VARIANT } from "@/lib/app-variant";
+import { font, minTarget, radius, space, typography } from "@/constants/theme";
+import { useDriverGate } from "@/contexts/DriverGateContext";
+import { useDriverStatus } from "@/contexts/DriverStatusContext";
+import { useColors } from "@/hooks/useColors";
+import { useDataView } from "@/hooks/useDataView";
+import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
+import { useHomePosition } from "@/hooks/useHomePosition";
+import { useMapRoutes } from "@/hooks/useMapRoutes";
+import { useRunTaps, useUnsentTaps } from "@/hooks/useRunTaps";
+import { APP_VARIANT } from "@/lib/app-variant";
+import { reservationCancelNote } from "@/lib/cancel-reasons";
+import { newWorkBlockedMessage } from "@/lib/driver-gates";
+import { startDuty } from "@/lib/driver-mode";
+import {
+  ejeepBar,
+  ejeepHomeNotice,
+  ejeepLguStops,
+  ejeepPill,
+  ejeepStrips,
+  ejeepTripState,
+  firstName,
+  isLate,
+  isOver,
+  isUnderWay,
+  nextOnRoute,
+  nextRunAfter,
+  noTripText,
+  pastNextStop,
+  placesOf,
+  runsWithTaps,
+  sendTripControl,
+  shownTripId,
+  tripName,
+  unmarkedBookings,
+  type EjeepMainAction,
+} from "@/lib/ejeep-home";
+import { driverGreeting } from "@/lib/greeting";
+import { runLine } from "@/lib/lgu-map";
+import { setLocationCadence } from "@/lib/location-task";
+import { ejeepLine } from "@/lib/map-routes";
+import { NO_SIGNAL_BANNER, isDeviceOffline, offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { ejeepServerRules } from "@/lib/old-server";
+import { addRunTap, dismissLostTaps, flushRunTaps, undoRunTap, unsentRunTaps } from "@/lib/run-taps";
+import { tripCache } from "@/lib/run-taps-cache";
+import { lostText, waitingText, type TapAction } from "@/lib/run-taps-core";
 import { END_DUTY_BLOCKED, shiftWords } from "@/lib/shift-words";
 import { statusLabel } from "@/lib/status-label";
-import { NO_SIGNAL_BANNER, offlineAwareErrorMessage } from "@/lib/offline-errors";
-import { reservationCancelNote } from "@/lib/cancel-reasons";
+import { AlwaysLocationNotice } from "./AlwaysLocationNotice";
 import { FixedLoopPlacePicker } from "./FixedLoopPlacePicker";
 import { PassengerPickupMap } from "./PassengerPickupMap";
-import { SosButton } from "./SosButton";
-import { driverGreeting } from "@/lib/greeting";
-import { AlwaysLocationNotice } from "./AlwaysLocationNotice";
-import { vehicleIconName } from "@/lib/vehicle-icon";
 
-const BRAND_NAME = APP_DISPLAY_NAME.replace(/ Driver$/, "");
 const WORDS = shiftWords(APP_VARIANT);
-/** This panel is the E-Jeep operator view, so its vehicle is always an e-jeep. */
-const EJEEP_ICON = vehicleIconName({ serviceClass: "ejeep" });
+const OFF_DUTY_LINE = "Passengers can't see your e-jeep.";
 
-export default function FixedLoopOperatorPanel({
-  service,
-}: {
-  service: FixedLoopOperatorService;
-}) {
-  const colors = useColors(),
-    insets = useSafeAreaInsets(),
-    driver = useDriverStatus();
+type ControlAction = "boarding" | "start" | "cancel";
+
+/** The phone's time, so the next trip and the hints follow it without a new answer. */
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    const timer = setInterval(tick, 15_000);
+    // Timers may have stood still in the background.
+    const app = AppState.addEventListener("change", (state) => {
+      if (state === "active") tick();
+    });
+    return () => {
+      clearInterval(timer);
+      app.remove();
+    };
+  }, []);
+  return now;
+}
+
+/**
+ * The e-jeep driver's home: the trip on a full-screen map, one main button for
+ * each state, and "+ 1" and "− 1" while people get on and off. Every tap goes
+ * through the tap list on the phone (lib/run-taps.ts), so it works without
+ * signal. Which trip, and what is said: lib/ejeep-home.ts.
+ */
+export default function FixedLoopOperatorPanel({ service }: { service: FixedLoopOperatorService }) {
+  const colors = useColors();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const driver = useDriverStatus();
   const profile = useGetProfile();
-  // D5: a plain "Hello" until the profile has loaded, never "Hello, Driver".
-  const greeting = driverGreeting(profile.data?.user.fullName).text;
   // Saved runs can be on screen before this session's profile is.
   const start = startDuty({ profileLoaded: !!profile.data, profileView: useDataView(profile) });
   const gate = useDriverGate();
-  const [date, setDate] = useState(getManilaDate),
-    [runId, setRunId] = useState<number | null>(null);
-  const [dropoff, setDropoff] = useState(1),
-    [seats, setSeats] = useState<number[]>([]),
-    [standing, setStanding] = useState<number[]>([]);
-  const request = useRef<{ fingerprint: string; key: string } | null>(null);
-  const departures = useListFixedLoopOperatorRuns(
-    { date },
-    {
-      query: {
-        queryKey: getListFixedLoopOperatorRunsQueryKey({ date }),
-        refetchInterval: useFixedLoopPoll(15_000),
-      },
-    },
-  );
+  const position = useHomePosition();
+  const locationOff = useLocationSettingsNeeded();
+  const nowMs = useNow();
+
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  /** The day and the trip looked at in Details. */
+  const [day, setDay] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<number | null>(null);
+  /** The trip just driven: it stays, finished, until "Next trip". */
+  const [kept, setKept] = useState<number | null>(null);
+
+  const today = getManilaDate(new Date(nowMs));
+  const poll = useFixedLoopPoll(15_000);
+  const runsOf = (date: string) => ({
+    query: { queryKey: getListFixedLoopOperatorRunsQueryKey({ date }), refetchInterval: poll },
+  });
+  const todays = useListFixedLoopOperatorRuns({ date: today }, runsOf(today));
+  const todaysView = useDataView(todays);
+  const departures = useListFixedLoopOperatorRuns({ date: day ?? today }, runsOf(day ?? today));
   const departuresView = useDataView(departures);
+  // A trip nobody ended yesterday can still be ended. The driver gate keeps this list fresh.
+  const yesterday = manilaDatePlus(today, -1);
+  const yesterdays = useListFixedLoopOperatorRuns(
+    { date: yesterday },
+    { query: { queryKey: getListFixedLoopOperatorRunsQueryKey({ date: yesterday }), enabled: false } },
+  );
+
+  const unsent = useUnsentTaps();
+  const runs = runsWithTaps(
+    [...(yesterdays.data?.runs ?? []).filter((item) => isUnderWay(item.status)), ...(todays.data?.runs ?? [])],
+    unsent,
+  );
+  const runId = shownTripId({ runs, chosen, kept, sheetOpen: detailsOpen, nowMs });
   const manifest = useGetFixedLoopManifest(runId ?? 0, {
     query: {
       queryKey: getGetFixedLoopManifestQueryKey(runId ?? 0),
+      queryFn: ({ signal }) => getDriverManifest(runId ?? 0, { signal }),
       enabled: !!runId,
       refetchInterval: useFixedLoopPoll(5_000),
     },
   });
   const manifestView = useDataView(manifest);
-  const run = manifest.data?.run;
-  const active = !!run && ["boarding", "on_route"].includes(run.status);
+  const taps = useRunTaps(runId, manifest.data);
+  const load = taps.run?.load ?? null;
+  const tickets = taps.run?.reservations ?? [];
+  const rules = manifest.data ? ejeepServerRules(manifest.data) : null;
+  const known: FixedLoopRun | undefined =
+    manifest.data?.run ?? [...runs, ...(departures.data?.runs ?? [])].find((item) => item.id === runId);
+  const run =
+    known && taps.run
+      ? { ...known, status: taps.run.status, currentStopIndex: taps.run.currentStopIndex }
+      : (known ?? null);
+  const status = run?.status ?? null;
+  const active = isUnderWay(status);
+
+  // The trip was read after the list: another phone or the office changed it.
+  const read = manifest.data?.run;
+  const listed = todays.data?.runs.find((item) => item.id === read?.id);
+  const listIsOld = !!read && !!listed && listed.status !== read.status && manifest.dataUpdatedAt > todays.dataUpdatedAt;
+  useEffect(() => {
+    if (listIsOld && read) tripCache(queryClient).keepRun(read);
+  }, [listIsOld, read, queryClient]);
+
+  useEffect(() => {
+    if (active && runId !== null) setKept(runId);
+  }, [active, runId]);
+
   // Send the e-jeep position every 5 s while any run is boarding or on the road.
-  const runInProgress = !!departures.data?.runs.some((item) => ["boarding", "on_route"].includes(item.status));
+  const runInProgress = active || runs.some((item) => isUnderWay(item.status));
   useEffect(() => {
     setLocationCadence(runInProgress ? "run" : "idle").catch((e) => console.warn("[bg-location] cadence change failed:", e));
   }, [runInProgress]);
   useEffect(() => () => {
     setLocationCadence("run").catch(() => {});
   }, []);
+
+  // --- What the driver does ------------------------------------------------------------------
+
+  /** Why the last step was refused. It goes when the trip or the duty changes. */
+  const [refusal, setRefusal] = useState<string | null>(null);
+  useEffect(() => setRefusal(null), [runId, status, driver.isOnline]);
+
+  const tap = async (action: TapAction) => {
+    if (runId === null) return;
+    setRefusal(null);
+    const result = await addRunTap({ runId, ...action });
+    if (!result.ok && result.reason === "full") setRefusal("No place left. 1 person was not counted.");
+    if (!result.ok && result.reason === "signed_out") setRefusal("This tap was not saved. Sign in again.");
+  };
+  const undo = () => {
+    void Haptics.selectionAsync();
+    if (runId !== null) void undoRunTap(runId);
+  };
+
+  const [busy, setBusy] = useState<ControlAction | null>(null);
+  const acting = useRef(false);
+  const act = async (action: ControlAction) => {
+    if (!run || acting.current) return;
+    setRefusal(null);
+    // Task 36: a deferred gate blocks starting a run (new work). Moving or
+    // ending a run already under way is never blocked (rule 13).
+    if (action === "boarding") {
+      const blocked = newWorkBlockedMessage(gate);
+      if (blocked) {
+        setRefusal(blocked);
+        return;
+      }
+    }
+    acting.current = true;
+    setBusy(action);
+    try {
+      const trips = tripCache(queryClient);
+      const result = await sendTripControl({
+        action,
+        unsent: unsentRunTaps,
+        flush: flushRunTaps,
+        offline: isDeviceOffline,
+        send: () => controlFixedLoopRun(run.id, { action, ...(action === "cancel" ? { confirmAlighted: true } : {}) }),
+      });
+      if ("run" in result) trips.keepRun(result.run);
+      else setRefusal(result.refused);
+      // Every list of trips too: a run starting or ending switches the precise
+      // location mode now, not at the next poll (Part 24).
+      trips.refresh(run.id, true);
+    } finally {
+      acting.current = false;
+      setBusy(null);
+    }
+  };
+  const askCancel = () =>
+    Alert.alert(
+      "Cancel this trip?",
+      "Do this only when nobody is on board. Every booking on this trip will be cancelled.",
+      [
+        { text: "Keep the trip", style: "cancel" },
+        { text: "Nobody is on board. Cancel it", style: "destructive", onPress: () => void act("cancel") },
+      ],
+    );
+
+  const arrive = () => {
+    const next = run?.stops[run.currentStopIndex + 1];
+    if (!run || !next) return;
+    // An old server does not move on before every booking so far has an answer.
+    const first = rules?.answersBookingsBeforeArriving
+      ? tickets.find((ticket) => ticket.status === "confirmed" && ticket.pickupIndex <= run.currentStopIndex)
+      : undefined;
+    if (first) {
+      setRefusal(`First mark ${firstName(first.passengerName)}: Hopped on or Not here.`);
+      setDetails(true);
+      return;
+    }
+    void tap({ kind: "arrive", fromIndex: run.currentStopIndex, toName: next.name });
+  };
+  const nextTrip = () => {
+    setKept(null);
+    setChosen(null);
+  };
+  const onMain = (action: EjeepMainAction) => {
+    if (action === "start_duty") void driver.goOnline();
+    else if (action === "end_duty") {
+      nextTrip();
+      void driver.goOffline();
+    } else if (action === "arrive") arrive();
+    else if (action === "next_trip") nextTrip();
+    else void act(action);
+  };
+  const setDetails = (open: boolean) => {
+    setDetailsOpen(open);
+    // Details opens with the trip of Home, and Home keeps a trip chosen there
+    // only if that is one of today's that is still to come.
+    setDay(null);
+    if (shownTripId({ runs, chosen, kept, sheetOpen: false, nowMs }) !== chosen) setChosen(null);
+  };
+
+  // --- What the screen shows -------------------------------------------------------------------
+
+  const roads = useMapRoutes(null);
+  const polyline = run ? ejeepLine(roads, run.direction) : null;
+  const stops = run?.stops ?? [];
+  const places = stops.map((s) => `${s.lat},${s.lon}`).join(";");
+  const line = useMemo(
+    () => runLine({ polyline, stops }),
+    // The line is decoded again only when the road or the stops change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [polyline, places],
+  );
+  const way = {
+    line: line.find((l) => l.style === "road")?.points ?? null,
+    me: position.point,
+  };
+
+  const state = ejeepTripState({ onDuty: driver.isOnline, status });
+  const nextRun = run ? nextRunAfter(runs, run, nowMs) : null;
+  const dutyBusy = driver.toggling || driver.restoring;
+  const bar = ejeepBar({
+    state,
+    onDuty: driver.isOnline,
+    run,
+    load,
+    nextRun,
+    nowMs,
+    serviceOn: service.enabled,
+    pastStop: !!run && pastNextStop({ run, ...way }),
+  });
+  const pill = ejeepPill({
+    state,
+    onDuty: driver.isOnline,
+    noSignal: [todaysView, runId ? manifestView : null].some((view) => view === "saved" || view === "no_signal"),
+    direction: run?.direction ?? null,
+  });
+  const strips = ejeepStrips({
+    state,
+    run,
+    late: !!run && isLate(run, nowMs),
+    load,
+    counted: rules?.sendsHops ?? false,
+    next: run && nextOnRoute({ run, reservations: tickets, ...way }),
+    notMarked: run ? unmarkedBookings({ run, reservations: tickets, ...way }).length : 0,
+    noTrip: noTripText({ view: todaysView, trips: runs.length }),
+    hasNextRun: nextRun !== null,
+  }).map((strip) => ({ ...strip, onPress: () => setDetails(true) }));
+  const notice = ejeepHomeNotice({
+    refused: refusal !== null,
+    error: driver.error !== null,
+    lost: taps.lost.length > 0,
+    locationOff,
+    waiting: taps.waiting > 0,
+    refreshFailed: manifest.isError && manifestView === "fresh",
+    needsAlwaysLocation: driver.needsAlwaysLocation,
+    isOnline: driver.isOnline,
+    positionKnown: position.point !== null,
+  });
+  // Notices are see-through: over the map they need a ground.
+  const ground = [styles.noticeGround, { backgroundColor: colors.background }];
+  const refused = refusal && (
+    <Notice tone="error" onDismiss={() => setRefusal(null)}>
+      {refusal}
+    </Notice>
+  );
+
+  // --- The old details, until the details sheet replaces them ------------------------------------
+
+  const [dropoff, setDropoff] = useState(1),
+    [seats, setSeats] = useState<number[]>([]),
+    [standing, setStanding] = useState<number[]>([]);
+  const request = useRef<{ fingerprint: string; key: string } | null>(null);
+  const walkIn = useRecordFixedLoopWalkIn();
+  const pending = walkIn.isPending || busy !== null;
   const availability = useGetFixedLoopAvailability(
     runId ?? 0,
     { pickupIndex: run?.currentStopIndex ?? 0, dropoffIndex: dropoff },
@@ -132,11 +390,6 @@ export default function FixedLoopOperatorPanel({
       },
     },
   );
-  const queryClient = useQueryClient();
-  const control = useControlFixedLoopRun(),
-    checkIn = useCheckInFixedLoopReservation(),
-    walkIn = useRecordFixedLoopWalkIn();
-  const pending = control.isPending || checkIn.isPending || walkIn.isPending;
   useEffect(() => {
     setSeats([]);
     setStanding([]);
@@ -156,94 +409,14 @@ export default function FixedLoopOperatorPanel({
       return next.length === prev.length ? prev : next;
     });
   }, [availability.data]);
+
   const refresh = () => {
     manifest.refetch();
     departures.refetch();
     availability.refetch();
   };
-  const failed = (error: unknown) => {
-    refresh();
-    Alert.alert(
-      "Could not update run",
-      offlineAwareErrorMessage(error, "Check your connection and retry."),
-    );
-  };
-  const act = (action: ControlFixedLoopRunBodyAction) => {
-    if (!run || pending) return;
-    // Task 36: a deferred gate blocks starting a run (new work). Moving or
-    // ending a run already under way is never blocked (rule 13).
-    if (action === "boarding") {
-      const blocked = newWorkBlockedMessage(gate);
-      if (blocked) {
-        Alert.alert("Could not start run", blocked);
-        return;
-      }
-    }
-    const send = () =>
-      control.mutate(
-        {
-          id: run.id,
-          data: {
-            action,
-            expectedStopIndex: run.currentStopIndex,
-            ...(action === "cancel" ? { confirmAlighted: true } : {}),
-          },
-        },
-        {
-          onSuccess: () => {
-            refresh();
-            // Every operator-runs list (any date), including the gate
-            // context's active-work queries: a run starting or ending
-            // switches the precise location mode now, not at the next
-            // 30 s poll (Part 24).
-            void queryClient.invalidateQueries({
-              queryKey: getListFixedLoopOperatorRunsQueryKey(),
-            });
-          },
-          onError: failed,
-        },
-      );
-    if (action === "next_stop")
-      Alert.alert(
-        "Confirm arrival and alighting?",
-        `Confirm you have arrived at ${run.stops[run.currentStopIndex + 1]?.name} and passengers getting off here have alighted. Their places will be released.`,
-        [
-          { text: "Not yet", style: "cancel" },
-          { text: "Confirm", onPress: send },
-        ],
-      );
-    else if (action === "cancel")
-      Alert.alert(
-        "Cancel this departure?",
-        "Confirm all onboard passengers have alighted. All affected reservations will be cancelled and their places released.",
-        [
-          { text: "Keep run", style: "cancel" },
-          {
-            text: "Confirm empty and cancel",
-            style: "destructive",
-            onPress: send,
-          },
-        ],
-      );
-    else send();
-  };
-  const check = (ticket: FixedLoopReservation, action: "board" | "no_show") => {
-    const send = () =>
-      checkIn.mutate(
-        { id: ticket.id, data: { action } },
-        { onSuccess: refresh, onError: failed },
-      );
-    if (action === "no_show")
-      Alert.alert(
-        "Confirm no-show?",
-        `Release the places reserved by ${ticket.passengerName || "this passenger"} (${ticket.reference})?`,
-        [
-          { text: "Keep reservation", style: "cancel" },
-          { text: "Confirm no-show", style: "destructive", onPress: send },
-        ],
-      );
-    else send();
-  };
+  const check = (ticket: FixedLoopReservation, kind: "board" | "no_show") =>
+    void tap({ kind, reservationId: ticket.id, name: ticket.passengerName ?? "", places: placesOf(ticket) });
   const recordWalkIn = () => {
     if (!run || !active || pending || seats.length + standing.length === 0)
       return;
@@ -275,132 +448,23 @@ export default function FixedLoopOperatorPanel({
           request.current = null;
           refresh();
         },
-        onError: failed,
+        onError: (error) => {
+          refresh();
+          setRefusal(offlineAwareErrorMessage(error, "This could not be saved. Try again."));
+        },
       },
     );
   };
-  const tickets = manifest.data?.reservations ?? [];
-  const onboard = tickets.filter((ticket) => ticket.status === "boarded");
-  const seated = onboard.reduce(
-      (total, ticket) => total + ticket.seats.length,
-      0,
-    ),
-    standingCount = onboard.reduce(
-      (total, ticket) => total + ticket.standing.length,
-      0,
-    );
-  // Prefer an active run, then the next scheduled departure. Never mutate a run by selection.
-  useEffect(() => {
-    if (runId || !departures.data?.runs.length) return;
-    const runs = departures.data.runs;
-    const next =
-      runs.find((item) => ["boarding", "on_route"].includes(item.status)) ??
-      runs.find(
-        (item) =>
-          item.status === "scheduled" &&
-          new Date(item.departureAt).getTime() >= Date.now(),
-      ) ??
-      runs.find((item) => item.status === "scheduled") ??
-      runs[0];
-    setRunId(next.id);
-  }, [runId, departures.data]);
   const sectionTitle = (text: string) => (
     <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.foreground }]}>
       {text}
     </Text>
   );
-  const today = getManilaDate();
-  return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={{
-        paddingHorizontal: space.screenX,
-        paddingTop: insets.top + space.lg,
-        paddingBottom: insets.bottom + 120,
-        gap: space.xl,
-      }}
-    >
-      <View style={styles.header}>
-        <View style={styles.headerText}>
-          <Text accessibilityRole="header" style={[styles.brand, { color: colors.foreground }]}>
-            {BRAND_NAME} <Text style={{ color: colors.accent }}>Driver</Text>
-          </Text>
-          <Text style={[styles.greeting, { color: colors.foreground }]}>{greeting}</Text>
-        </View>
-        {/* Task 44: hold-to-send SOS on the Runs screen (Part 17). */}
-        <SosButton style={{ marginLeft: "auto" }} />
-      </View>
-      <Text style={[styles.hero, { color: colors.foreground }]}>
-        {run?.status === "boarding"
-          ? "Let's get everyone onboard."
-          : run?.status === "on_route"
-            ? "A good journey ahead."
-            : "Ready for your next run?"}
-      </Text>
-      <Card style={{ gap: space.md }}>
-        <View style={styles.gpsRow}>
-          <View
-            style={[
-              styles.gpsIcon,
-              { backgroundColor: driver.isOnline ? withAlpha(colors.accent, 0.16) : colors.muted },
-            ]}
-          >
-            <Feather
-              name={driver.isOnline ? "navigation" : "map-pin"}
-              size={20}
-              color={driver.isOnline ? colors.accent : colors.mutedForeground}
-            />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.gpsTitle, { color: colors.foreground }]}>
-              {driver.isOnline ? WORDS.on : WORDS.off}
-            </Text>
-            <Text
-              style={[
-                styles.gpsSub,
-                { color: driver.isOnline ? colors.primaryText : colors.mutedForeground },
-              ]}
-            >
-              {driver.isOnline ? "GPS sharing on" : "GPS sharing off"}
-            </Text>
-          </View>
-        </View>
-        <Button
-          title={driver.isOnline ? WORDS.end : WORDS.start}
-          variant={driver.isOnline ? "outline" : "default"}
-          size="lg"
-          icon={
-            <Feather
-              name="power"
-              size={18}
-              color={driver.isOnline ? colors.foreground : colors.accentForeground}
-            />
-          }
-          onPress={() =>
-            driver.isOnline ? driver.goOffline() : driver.goOnline()
-          }
-          loading={driver.toggling || driver.restoring}
-          disabled={pending || (driver.isOnline && active) || (!driver.isOnline && start.disabled)}
-        />
-        {!driver.isOnline && start.note && (
-          <Notice tone="warning" icon="wifi-off" announce={false}>
-            {start.note}
-          </Notice>
-        )}
-        {driver.isOnline && active && (
-          // Says why "End duty" is disabled (same rule as Trike Home).
-          <Notice tone="info" icon="lock" announce={false}>
-            {END_DUTY_BLOCKED}
-          </Notice>
-        )}
-      </Card>
-      {driver.error && <Notice tone="error">{driver.error}</Notice>}
-      <AlwaysLocationNotice />
-      {!service.enabled && (
-        <Notice tone="warning" announce={false}>
-          This service has not been enabled by the operator.
-        </Notice>
-      )}
+  const details = (
+    <View style={styles.details}>
+      {refused}
+      <UndoBar undo={taps.undo} onBoard={load?.onBoard ?? null} onUndo={undo} />
+      {run && <Text style={[styles.tripName, { color: colors.foreground }]}>{tripName(run)}</Text>}
       {runId && manifestView === "no_signal" && (
         <Card padding={0}>
           <StateView
@@ -432,93 +496,6 @@ export default function FixedLoopOperatorPanel({
           <SkeletonList rows={1} rowHeight={220} />
         </View>
       )}
-      {run && (
-        <Card tone="secondary" padding={space.xl} style={[styles.runCard, { borderColor: colors.primary }]}>
-          <View style={styles.runTop}>
-            <Text style={[styles.runOverline, { color: colors.secondaryForeground }]}>
-              {run.status === "scheduled" ? "Your departure" : statusLabel(run.status)}
-            </Text>
-            <MaterialCommunityIcons name={EJEEP_ICON} size={24} color={colors.accent} />
-          </View>
-          <Text style={[styles.runTime, { color: colors.foreground }]}>
-            {formatManilaTime(run.departureAt)}
-          </Text>
-          <Text style={[styles.runDirection, { color: colors.foreground }]}>
-            {fixedLoopDirection(run.direction)}
-          </Text>
-          <Text style={[styles.runVia, { color: colors.secondaryForeground }]}>
-            {run.direction === "to_asc"
-              ? "Via Payanan Road"
-              : "Via national highway"}{" "}
-            · {service.unitLabel}
-          </Text>
-          <StatRow style={[styles.runMetrics, { borderTopColor: withAlpha(colors.secondaryForeground, 0.2) }]}>
-            {[
-              { value: `${seated} / 19`, label: "Seated onboard", spoken: `Seated onboard, ${seated} of 19` },
-              { value: `${standingCount} / 10`, label: "Standing onboard", spoken: `Standing onboard, ${standingCount} of 10` },
-            ].map((metric) => (
-              <StatTile
-                key={metric.label}
-                label={metric.label}
-                value={metric.value}
-                accessibilityLabel={metric.spoken}
-                variant="flat"
-                style={[styles.metric, { backgroundColor: withAlpha(colors.background, 0.35) }]}
-              />
-            ))}
-          </StatRow>
-          <View style={styles.stopRow}>
-            <Feather name="map-pin" size={20} color={colors.accent} />
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={[styles.stopLabel, { color: colors.secondaryForeground }]}>
-                Current stop
-              </Text>
-              <Text style={[styles.stopName, { color: colors.foreground }]}>
-                {run.stops[run.currentStopIndex]?.name}
-              </Text>
-            </View>
-          </View>
-          {run.status === "scheduled" && (
-            <Button
-              title="Open boarding"
-              size="lg"
-              disabled={pending || !driver.isOnline || !service.enabled}
-              onPress={() => act("boarding")}
-            />
-          )}
-          {run.status === "boarding" && (
-            <Button
-              title="Confirm departure"
-              size="lg"
-              disabled={pending || !driver.isOnline}
-              onPress={() => act("start")}
-            />
-          )}
-          {run.status === "on_route" &&
-            run.currentStopIndex < run.stops.length - 1 && (
-              <>
-                <View style={styles.stopRow}>
-                  <Feather name="arrow-right-circle" size={20} color={colors.accent} />
-                  <Text style={[styles.nextStop, { color: colors.foreground }]}>
-                    Next: {run.stops[run.currentStopIndex + 1]?.name}
-                  </Text>
-                </View>
-                <Button
-                  title="Confirm arrival & alighting"
-                  size="lg"
-                  wrap
-                  disabled={pending}
-                  onPress={() => act("next_stop")}
-                />
-              </>
-            )}
-          {run.status === "scheduled" && !driver.isOnline && (
-            <Notice tone="warning" announce={false}>
-              Start duty to open boarding and share the vehicle location.
-            </Notice>
-          )}
-        </Card>
-      )}
       <View style={{ gap: space.md }}>
         {sectionTitle("Daily runs")}
         <ScrollView
@@ -529,14 +506,14 @@ export default function FixedLoopOperatorPanel({
           <ChoiceGroup label="Day" style={styles.noWrap}>
             {Array.from({ length: 7 }, (_, i) =>
               manilaDatePlus(today, i),
-            ).map((day) => (
+            ).map((item) => (
               <ChoiceChip
-                key={day}
-                label={day === today ? "Today" : formatManilaDay(day)}
-                selected={day === date}
+                key={item}
+                label={item === today ? "Today" : formatManilaDay(item)}
+                selected={item === (day ?? today)}
                 onPress={() => {
-                  setDate(day);
-                  setRunId(null);
+                  setDay(item);
+                  setChosen(null);
                 }}
               />
             ))}
@@ -558,7 +535,7 @@ export default function FixedLoopOperatorPanel({
                   accessibilityState={{ selected }}
                   accessibilityLabel={`${formatManilaTime(item.departureAt)}, ${route}, ${statusLabel(item.status)}`}
                   onPress={() => {
-                    setRunId(item.id);
+                    setChosen(item.id);
                     setDropoff(item.stops.length - 1);
                   }}
                   style={({ pressed }) => [
@@ -642,11 +619,11 @@ export default function FixedLoopOperatorPanel({
               const canBoard =
                 ticket.status === "confirmed" &&
                 active &&
-                ticket.pickupIndex === run.currentStopIndex;
+                (rules?.boardsAnywhere || ticket.pickupIndex === run.currentStopIndex);
               const canNoShow =
                 ticket.status === "confirmed" &&
                 run.status === "on_route" &&
-                ticket.pickupIndex <= run.currentStopIndex;
+                (rules?.boardsAnywhere || ticket.pickupIndex <= run.currentStopIndex);
               return (
                 <Card key={ticket.id} style={{ gap: space.md }}>
                   <View style={styles.ticketHead}>
@@ -683,7 +660,7 @@ export default function FixedLoopOperatorPanel({
                     <View style={styles.ticketActions}>
                       {canBoard && (
                         <Button
-                          title="Confirm boarded"
+                          title="Hopped on"
                           disabled={pending}
                           onPress={() => check(ticket, "board")}
                           style={styles.ticketAction}
@@ -692,7 +669,7 @@ export default function FixedLoopOperatorPanel({
                       )}
                       {canNoShow && (
                         <Button
-                          title="Mark no-show"
+                          title="Not here"
                           variant="destructiveOutline"
                           disabled={pending}
                           onPress={() => check(ticket, "no_show")}
@@ -770,43 +747,125 @@ export default function FixedLoopOperatorPanel({
               />
             </Card>
           )}
-          {!["completed", "cancelled"].includes(run.status) && (
+          {!isOver(run.status) && (
             <Button
-              title="Cancel this run"
+              title="Cancel this trip"
               variant="destructiveOutline"
               disabled={pending}
-              onPress={() => act("cancel")}
+              onPress={askCancel}
             />
           )}
         </>
       )}
-    </ScrollView>
+      {driver.isOnline && (
+        <View style={{ gap: space.sm }}>
+          <Button
+            title={WORDS.end}
+            variant="outline"
+            size="lg"
+            wrap
+            onPress={() => onMain("end_duty")}
+            loading={dutyBusy}
+            disabled={pending || runInProgress}
+          />
+          {runInProgress && (
+            // Says why "End duty" is disabled (same rule as Trike Home).
+            <Notice tone="info" icon="lock" announce={false}>
+              {END_DUTY_BLOCKED}
+            </Notice>
+          )}
+        </View>
+      )}
+    </View>
+  );
+
+  return (
+    <DriverMapHome
+      map={(padding) => (
+        <LguRouteMap
+          kind="ejeep"
+          stops={run ? ejeepLguStops(run, tickets) : []}
+          line={line}
+          me={position.point}
+          people={[]}
+          fit={driver.isOnline || active ? "follow" : "route"}
+          padding={padding}
+          accessibilityLabel={run ? `Route map: ${tripName(run)}` : "Map"}
+        />
+      )}
+      avatarInitials={driverGreeting(profile.data?.user.fullName).initial ?? ""}
+      onAvatar={() => router.push("/profile")}
+      avatarA11y="Your profile"
+      pill={{ ...pill, onPress: () => setDetails(true) }}
+      notices={
+        <>
+          {notice === "refused" && <View style={ground}>{refused}</View>}
+          {notice === "error" && (
+            <View style={ground}>
+              <Notice tone="error">{driver.error}</Notice>
+            </View>
+          )}
+          {notice === "lost" && (
+            <View style={ground}>
+              <Notice tone="error" onDismiss={dismissLostTaps}>
+                {taps.lost.map(lostText).join("\n")}
+              </Notice>
+            </View>
+          )}
+          {notice === "location_off" && <LocationSettingsChip />}
+          {notice === "waiting" && (
+            <View style={ground}>
+              <Notice tone="warning" icon="upload-cloud">
+                {waitingText(taps.waiting)}
+              </Notice>
+            </View>
+          )}
+          {notice === "refresh_failed" && (
+            <View style={ground}>
+              <Notice tone="warning" icon="alert-circle">
+                Couldn't refresh. Showing saved information.
+              </Notice>
+            </View>
+          )}
+          {notice === "always_location" && <AlwaysLocationNotice style={[ground, styles.noticePadding]} />}
+          {notice === "no_position" && (
+            <View style={ground}>
+              <Notice tone="info" icon="map-pin">
+                Start duty to show your position on the map.
+              </Notice>
+            </View>
+          )}
+        </>
+      }
+      strips={strips}
+      primary={
+        <EjeepBottomBar
+          bar={bar}
+          shownKey={`${runId}|${state}`}
+          // In Details its own Undo shows, and only one is read out.
+          undo={detailsOpen ? null : taps.undo}
+          onBoard={load?.onBoard ?? null}
+          onUndo={undo}
+          onHop={(kind) => void tap({ kind })}
+          onMain={onMain}
+          busy={busy !== null}
+          duty={{ busy: dutyBusy, startDisabled: start.disabled, note: start.note ?? OFF_DUTY_LINE }}
+        />
+      }
+      detailsTitle="Trip details"
+      details={details}
+      detailsOpen={detailsOpen}
+      onDetailsOpenChange={setDetails}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: "row", alignItems: "flex-start", gap: space.md },
-  headerText: { flex: 1, gap: space.xs },
-  brand: { ...typography.h2 },
-  greeting: { ...typography.h3, fontFamily: font.medium },
-  hero: { ...typography.h2, marginTop: -space.sm },
-  gpsRow: { flexDirection: "row", alignItems: "center", gap: space.md },
-  gpsIcon: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
-  gpsTitle: { ...typography.h3 },
-  gpsSub: { ...typography.caption },
+  noticeGround: { borderRadius: radius.md },
+  noticePadding: { padding: space.sm },
+  details: { gap: space.lg },
+  tripName: { ...typography.h2 },
   cardState: { paddingVertical: space.xl },
-  runCard: { gap: space.md },
-  runTop: { flexDirection: "row", alignItems: "center", gap: 10 },
-  runOverline: { ...typography.overline, flex: 1 },
-  runTime: { ...typography.display, fontSize: 36, lineHeight: 42 },
-  runDirection: { ...typography.h2, fontSize: 22, lineHeight: 28 },
-  runVia: { ...typography.bodySm },
-  runMetrics: { borderTopWidth: 1, paddingTop: space.lg },
-  metric: { flexBasis: 120, borderWidth: 0 },
-  stopRow: { flexDirection: "row", alignItems: "center", gap: space.sm },
-  stopLabel: { ...typography.overline },
-  stopName: { ...typography.h3 },
-  nextStop: { ...typography.bodyStrong, flex: 1 },
   sectionTitle: { ...typography.section, flexShrink: 1 },
   noWrap: { flexWrap: "nowrap" },
   runChip: { padding: space.lg, borderRadius: radius.lg, width: 186, gap: space.sm },

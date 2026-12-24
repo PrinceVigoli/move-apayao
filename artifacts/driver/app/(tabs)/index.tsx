@@ -160,14 +160,6 @@ function LguDriveContent() {
 }
 
 function EjeepRunsContent() {
-  return (
-    <WithLocationChip>
-      <EjeepRuns />
-    </WithLocationChip>
-  );
-}
-
-function EjeepRuns() {
   const profile = useGetProfile();
   const endDuty = useEndDuty();
   // Only e-jeep mode ever calls the operator endpoints.
@@ -182,41 +174,41 @@ function EjeepRuns() {
     failed: assignment.isError,
     refused: assignment.isError && shouldRefetchProfileAfter(assignment.error),
   });
-  if (state === "loading")
-    return (
-      <StateView
-        fill
-        kind="loading"
-        title="Loading your trips…"
-        leading={<SosButton style={{ alignSelf: "center" }} />}
-        secondaryAction={endDuty}
-      />
-    );
-  if (state === "no_signal")
-    return (
-      <StateView
-        fill
-        kind="offline"
-        title="No signal"
-        body="Your trips will show when it's back."
-        leading={<SosButton style={{ alignSelf: "center", marginBottom: space.md }} />}
-        secondaryAction={endDuty}
-      />
-    );
-  if (state === "error")
-    return <AssignmentErrorView endDuty={endDuty} onRetry={() => { profile.refetch(); assignment.refetch(); }} />;
-  if (state === "not_assigned" || !service)
-    return (
-      <NotAssignedView
-        mode="ejeep"
-        onCheck={() => {
-          // The office may have moved this account to an e-trike instead.
-          void profile.refetch();
-          return assignment.refetch();
-        }}
-      />
-    );
-  return <FixedLoopOperatorPanel service={service} />;
+  // It has its own place for the location chip.
+  if (state === "ready" && service) return <FixedLoopOperatorPanel service={service} />;
+  return (
+    <WithLocationChip>
+      {state === "loading" ? (
+        <StateView
+          fill
+          kind="loading"
+          title="Loading your trips…"
+          leading={<SosButton style={{ alignSelf: "center" }} />}
+          secondaryAction={endDuty}
+        />
+      ) : state === "no_signal" ? (
+        <StateView
+          fill
+          kind="offline"
+          title="No signal"
+          body="Your trips will show when it's back."
+          leading={<SosButton style={{ alignSelf: "center", marginBottom: space.md }} />}
+          secondaryAction={endDuty}
+        />
+      ) : state === "error" ? (
+        <AssignmentErrorView endDuty={endDuty} onRetry={() => { profile.refetch(); assignment.refetch(); }} />
+      ) : (
+        <NotAssignedView
+          mode="ejeep"
+          onCheck={() => {
+            // The office may have moved this account to an e-trike instead.
+            void profile.refetch();
+            return assignment.refetch();
+          }}
+        />
+      )}
+    </WithLocationChip>
+  );
 }
 
 /** The recenter button's size and its gap to the buttons under it. */

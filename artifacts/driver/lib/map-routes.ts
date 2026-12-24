@@ -81,6 +81,11 @@ export function etrikeLine(
   return samePlaces(route, [...saved.stops].sort((a, b) => a.sequence - b.sequence)) ? saved.polyline : null;
 }
 
+/** The e-jeep's road in one direction. Null: not known, so the stops are joined with dashes. */
+export function ejeepLine(roads: MapRoads, direction: string): string | null {
+  return roads.routes?.ejeep?.directions.find((d) => d.direction === direction)?.line?.polyline ?? null;
+}
+
 /** Roads rarely change. */
 export const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 

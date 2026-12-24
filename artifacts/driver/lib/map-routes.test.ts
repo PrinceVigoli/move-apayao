@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { MapRoutesResponse, PublicServiceMap } from "@workspace/api-client-react";
-import { etrikeLine, etrikeRoad, mapRoads, roadsOutOfDate, roadsRefetchMs } from "./map-routes";
+import { ejeepLine, etrikeLine, etrikeRoad, mapRoads, roadsOutOfDate, roadsRefetchMs } from "./map-routes";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const stops = [
@@ -69,6 +69,20 @@ test("the line on the map: loaded, else kept on the phone for the same stops, el
   assert.equal(etrikeLine(nothing, { id: 9, stops }, saved), null);
   assert.equal(etrikeLine(nothing, { id: 7, stops }, null), null);
   assert.equal(etrikeLine(nothing, { id: 7, stops }, undefined), null);
+});
+
+test("ejeepLine: the road of the trip's own direction, else dashes", () => {
+  const ejeep = {
+    directions: [
+      { direction: "to_asc", line: { polyline: "out" } },
+      { direction: "to_pudtol", line: null },
+    ],
+  };
+  const roads = mapRoads({ routes: { ...routes, ejeep } as unknown as typeof routes, missing: false });
+  assert.equal(ejeepLine(roads, "to_asc"), "out");
+  assert.equal(ejeepLine(roads, "to_pudtol"), null, "not the other direction's road");
+  assert.equal(ejeepLine(mapRoads({ routes: { ...routes, ejeep: null }, missing: false }), "to_asc"), null);
+  assert.equal(ejeepLine(mapRoads({ missing: true }), "to_asc"), null, "an old server");
 });
 
 test("changed stops ask for the lines again; lines not loaded yet do not", () => {

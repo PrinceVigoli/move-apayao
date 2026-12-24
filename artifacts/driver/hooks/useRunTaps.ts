@@ -15,13 +15,19 @@ export interface RunTapsView {
   lost: readonly LostTaps[];
 }
 
+/** Every tap that is not confirmed yet, of all trips. */
+export function useUnsentTaps(): readonly RunTap[] {
+  return useSyncExternalStore(subscribeRunTaps, runTapsState, runTapsState).taps;
+}
+
 /**
  * What an e-jeep trip looks like now. The taps themselves: lib/run-taps.ts.
  * Call it where the trip is read (useGetFixedLoopManifest), not in a child: a
  * child gets the new trip a moment after the tap left the list, and the count
- * would jump back and forth.
+ * would jump back and forth. A trip that never loaded can still be counted in,
+ * and those taps can be undone, so `runId` comes on its own.
  */
-export function useRunTaps(trip: FixedLoopManifestResponse | undefined): RunTapsView {
+export function useRunTaps(runId: number | null, trip: FixedLoopManifestResponse | undefined): RunTapsView {
   const state = useSyncExternalStore(subscribeRunTaps, runTapsState, runTapsState);
   const run = useMemo(() => (trip ? shownRun(state, trip.run.id, trip) : null), [state, trip]);
 
@@ -37,8 +43,8 @@ export function useRunTaps(trip: FixedLoopManifestResponse | undefined): RunTaps
   const now = Date.now();
   return {
     run,
-    undo: trip ? undoOffer(state.taps, trip.run.id, now, state.sent) : null,
-    waiting: trip ? waitingFor(state, trip.run.id, trip, now) : 0,
+    undo: runId === null ? null : undoOffer(state.taps, runId, now, state.sent),
+    waiting: runId === null ? 0 : waitingFor(state, runId, trip, now),
     lost: state.lost,
   };
 }

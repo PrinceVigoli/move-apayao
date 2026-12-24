@@ -1,4 +1,4 @@
-const NO_ANSWER_MESSAGE = "No answer yet. Check your signal and try again.";
+export const NO_ANSWER_MESSAGE = "No answer yet. Check your signal and try again.";
 
 /** Fails with a "TimeoutError" after `ms`: on a weak signal the phone itself waits for an answer without end. */
 export async function withinTime<T>(work: Promise<T>, ms: number): Promise<T> {
