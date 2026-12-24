@@ -39,12 +39,14 @@ const RAD = Math.PI / 180;
 /** Closer than this along the line it is the same pass of the road. */
 const PASS_GAP_M = 200;
 /** Two passes this alike in distance: only the person knows which one. */
-const ASK_WITHIN_M = 30;
+export const ASK_WITHIN_M = 30;
 /** Two places this close are the same spot on a road driven twice. */
 const SAME_SPOT_M = 50;
 
 export const ON_ROUTE_M = 100;
 export const WALK_LIMIT_M = 2_000;
+/** Getting off is at least this far after getting on; the server refuses less. */
+export const MIN_RIDE_M = 50;
 
 type XY = { x: number; y: number };
 
@@ -110,6 +112,18 @@ function stopBefore(line: RouteLine, alongM: number): number {
   });
   if (best >= 0) return best;
   return line.closed ? last : 0;
+}
+
+/** The place at `alongM` metres along the line, seen from `from`. */
+export function pointAlong(line: RouteLine, alongM: number, from?: LatLon): RoutePoint {
+  const own = measure(line.coords);
+  const ownM = (Math.min(line.lengthM, Math.max(0, alongM)) / line.lengthM) * own.at(-1)!;
+  const i = Math.max(1, own.findIndex((m) => m >= ownM));
+  const [a, b] = [line.coords[i - 1]!, line.coords[i]!];
+  const length = own[i]! - own[i - 1]!;
+  const t = length === 0 ? 0 : (ownM - own[i - 1]!) / length;
+  const place = { lat: a.lat + t * (b.lat - a.lat), lon: a.lon + t * (b.lon - a.lon) };
+  return { ...place, distanceM: from ? metres(from, place) : 0, alongM, afterStop: stopBefore(line, alongM) };
 }
 
 type Candidate = LatLon & { distanceM: number; ownM: number; segment: number };

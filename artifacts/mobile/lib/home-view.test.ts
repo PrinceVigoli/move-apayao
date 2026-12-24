@@ -209,7 +209,10 @@ describe("the screen", () => {
   });
 
   it("the location button works while no position is known yet", () => {
-    assert.match(home, /if \(gate === "ok"\) return location\.refresh\(\);/);
+    assert.match(home, /void turnOnLocation\(location\)/);
+    const turnOn = read("../components/TrikeLocationGate.tsx").match(/export async function turnOnLocation[\s\S]*?\n\}/)?.[0] ?? "";
+    assert.match(turnOn, /if \(gate === "ok"\) return location\.refresh\(\);/);
+    assert.match(turnOn, /if \(canAskAgain\) return location\.refresh\(\);/);
     assert.match(home, /onRecenter=\{user \? \(\) => undefined : askLocation\}/);
     assert.match(home, /homeFocus\(routes, view, user, askedForMe\)/);
   });

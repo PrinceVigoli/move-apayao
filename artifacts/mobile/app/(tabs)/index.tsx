@@ -10,7 +10,6 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import * as Location from "expo-location";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -19,7 +18,7 @@ import { ActiveRideCards } from "@/components/ActiveRideCard";
 import { PopupCard, VehiclePopupCard, WhichOneCard } from "@/components/home/HomePopup";
 import { ServiceButton } from "@/components/home/ServiceButton";
 import { AppMap } from "@/components/map/AppMap";
-import { openLocationSettings } from "@/components/TrikeLocationGate";
+import { turnOnLocation } from "@/components/TrikeLocationGate";
 import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { ChoiceChip } from "@/components/ui/ChoiceChip";
@@ -97,19 +96,10 @@ export default function HomeScreen() {
   const gate = locationGateState(location);
   // Services are null until the first check, so the pill does not flash.
   const showLocationPill = location.servicesEnabled !== null && gate !== "ok";
-  const turnOnLocation = async () => {
-    // Allowed, but there is no position yet: try again.
-    if (gate === "ok") return location.refresh();
-    if (gate === "no_permission") {
-      const { canAskAgain } = await Location.getForegroundPermissionsAsync();
-      if (canAskAgain) return location.refresh();
-    }
-    await openLocationSettings(gate);
-  };
   const [askedForMe, setAskedForMe] = useState<number | null>(null);
   const askLocation = () => {
     setAskedForMe(Date.now());
-    void turnOnLocation().catch(() => undefined);
+    void turnOnLocation(location).catch(() => undefined);
   };
 
   const [chosenFilter, setFilter] = useState<HomeFilter>("all");
