@@ -93,6 +93,7 @@ import {
   routeFetchDelayMs,
   routeProblemShown,
   routeRetryMs,
+  ROUTE_RETRY_MS,
   shouldNudge,
   shouldReroute,
   voicePrompt,
@@ -300,6 +301,15 @@ export default function NavigateScreen() {
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** The end of the server's Retry-After. */
   const notBefore = useRef(0);
+  /** Off route, the earliest next request after one that failed. */
+  const rerouteAfter = useRef(0);
+  useEffect(() => {
+    // Signal back: ask at once.
+    if (offline) rerouteAfter.current = 0;
+  }, [offline]);
+  const screenVisible = useScreenVisible();
+  const screenVisibleRef = useRef(screenVisible);
+  screenVisibleRef.current = screenVisible;
   const [fetching, setFetching] = useState(false);
   /** The leg whose route does not load, until one does. */
   const [failedLeg, setFailedLeg] = useState<NavLeg | null>(null);
@@ -331,7 +341,17 @@ export default function NavigateScreen() {
   const fetchRoute = async (reason: "leg" | "reroute"): Promise<boolean> => {
     const leg = desiredLegRef.current;
     if (!leg || inFlight.current) return false;
-    if (reason === "reroute" && Date.now() < notBefore.current) return false;
+    const startedAt = Date.now();
+    if (reason === "reroute") {
+      const wait = routeFetchDelayMs({
+        online: !offlineRef.current,
+        visible: screenVisibleRef.current,
+        failed: failedLegRef.current === leg,
+        notBeforeMs: Math.max(notBefore.current, rerouteAfter.current),
+        nowMs: startedAt,
+      });
+      if (wait !== 0) return false;
+    }
     inFlight.current = true;
     setFetching(true);
     const controller = new AbortController();
@@ -382,7 +402,8 @@ export default function NavigateScreen() {
       const failed = countFailure(failure.kind) || failedLegRef.current === leg;
       if (failed) setFailedLeg(leg);
       if (failure.kind === "rate_limited") notBefore.current = Date.now() + failure.retryAfterMs;
-      // Off route, the next fix asks again (shouldReroute).
+      // Off route, a later fix asks again (shouldReroute).
+      if (failed && reason === "reroute") rerouteAfter.current = startedAt + ROUTE_RETRY_MS;
       if (reason === "leg") {
         setRouteStatus(failure.kind === "rate_limited" || failure.kind === "waiting_gps" ? failure.kind : "loading");
         scheduleRetry(routeRetryMs(failure, failed));
@@ -406,7 +427,6 @@ export default function NavigateScreen() {
   const fetchRouteRef = useRef(fetchRoute);
   fetchRouteRef.current = fetchRoute;
 
-  const screenVisible = useScreenVisible();
   // Leg changes: a new leg drops the old route and fetches its own (Start
   // trip moves to the drop-off automatically). Arrived, completed and
   // cancelled stop guidance.
@@ -443,6 +463,7 @@ export default function NavigateScreen() {
   // One request per tap, also during a Retry-After: the driver asked for it.
   const retryNow = () => {
     notBefore.current = 0;
+    rerouteAfter.current = 0;
     if (active) reroute();
     else void fetchRoute("leg");
   };
@@ -554,6 +575,7 @@ export default function NavigateScreen() {
       // Back on the route: an earlier failure no longer matters.
       setFailedLeg(null);
       failures.current = { leg: null, count: 0 };
+      rerouteAfter.current = 0;
     }
     if (r.reroute) reroute();
     if (fresh) {

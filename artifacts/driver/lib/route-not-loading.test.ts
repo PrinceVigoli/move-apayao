@@ -136,6 +136,13 @@ test("wiring: retries through the tested rules, and Try again works off route to
   assert.match(nav, /visible: screenVisible/);
   assert.match(nav, /scheduleRetry\(routeRetryMs\(failure, failed\)\)/);
   assert.match(nav, /\[desiredLeg, activeLeg, offline, retryTick, screenVisible\]/);
+  // Off route with the card up, a new route follows the same rule, not the 15 s reroute clock.
+  const guard = nav.slice(nav.indexOf('if (reason === "reroute") {'), nav.indexOf("inFlight.current = true;"));
+  assert.match(guard, /routeFetchDelayMs\(\{/);
+  assert.match(guard, /visible: screenVisibleRef\.current/);
+  assert.match(guard, /failed: failedLegRef\.current === leg/);
+  assert.match(nav, /if \(failed && reason === "reroute"\) rerouteAfter\.current = startedAt \+ ROUTE_RETRY_MS;/);
+  assert.match(nav, /if \(offline\) rerouteAfter\.current = 0;/);
   const again = nav.slice(nav.indexOf("const retryNow ="), nav.indexOf("// ── Progress, reroute"));
   assert.match(again, /reroute\(\)/);
   assert.match(again, /fetchRoute\("leg"\)/);
