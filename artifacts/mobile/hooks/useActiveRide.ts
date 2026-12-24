@@ -12,6 +12,7 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { useScreenVisible } from "@/hooks/useTripChat";
 import { ACTIVE_RIDE_POLL_MS, activeRideCards, ridesFailed, ridesSaved, type ActiveRideCard } from "@/lib/active-ride";
+import { positionKnown } from "@/lib/ejeep-booking";
 import { useIsOffline } from "@/lib/network";
 
 /**
@@ -71,6 +72,7 @@ export function useActiveRide(): { cards: ActiveRideCard[]; saved: boolean; fail
     wait: wait.data?.wait,
     reservations: reservations.data?.reservations,
     saved,
+    ticketsKnown: positionKnown({ offline, isError: reservations.isError, dataUpdatedAt: reservations.dataUpdatedAt }, nowMs),
     nowMs,
   });
   return { cards, saved, failed: ridesFailed(offline, lists) };

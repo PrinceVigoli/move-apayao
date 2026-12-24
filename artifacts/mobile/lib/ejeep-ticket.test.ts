@@ -3,11 +3,14 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { FixedLoopReservation, FixedLoopRun, FixedLoopService, MapRoutesResponse } from "@workspace/api-client-react";
 import {
+  didNotLeave,
+  didNotLeaveText,
   dropoffText,
   placesText,
   sharingWindow,
   ticketEndText,
   ticketLive,
+  ticketNotice,
   ticketPill,
   ticketPoints,
   ticketTrack,
@@ -128,8 +131,35 @@ describe("the e-jeep on the ticket's map", () => {
     const late = track({ ticket: ticket({ run: run({ departureAt: minutes(-5) }) }) });
     assert.equal(late.title, "Your e-jeep was planned for 4:55 PM.");
     assert.equal(late.detail, "It has not started yet. It will show here when the trip starts.");
+  });
+
+  it("more than 20 minutes late and not started: it did not leave on time and may not come", () => {
+    const at = (min: number, over: Partial<FixedLoopReservation> = {}) => ticket({ run: run({ departureAt: minutes(min) }), ...over });
+    assert.equal(didNotLeave(at(-20), NOW), false);
+    assert.equal(didNotLeave(at(-20 - 1 / 60), NOW), true);
+    assert.equal(didNotLeave(at(-40, { status: "boarded" }), NOW), false);
+    assert.equal(didNotLeave(at(-40, { status: "cancelled" }), NOW), false);
+    assert.equal(didNotLeave(ticket({ run: run({ status: "boarding", departureAt: minutes(-40) }) }), NOW), false);
+
+    assert.equal(track({ ticket: at(-20) }).title, "Your e-jeep was planned for 4:40 PM.");
+    const late = track({ ticket: at(-25) });
+    assert.deepEqual([late.title, late.detail, late.vehicle], ["The 4:35 PM e-jeep did not leave on time.", "It may not come.", null]);
+    assert.deepEqual(didNotLeaveText(at(-25).run, NOW), { title: late.title, detail: late.detail });
     const yesterday = ticket({ run: run({ departureAt: "2026-12-23T08:55:00.000Z" }) });
-    assert.equal(track({ ticket: yesterday }).title, "Your e-jeep was planned for Wed, Dec 23 at 4:55 PM.");
+    assert.equal(track({ ticket: yesterday }).title, "The e-jeep of Wed, Dec 23 at 4:55 PM did not leave on time.");
+    // It started after all.
+    assert.equal(onRoad(1).vehicle?.kind, "ejeep");
+  });
+
+  it("the same without an answer of now: the plan, and no promise that it comes", () => {
+    const late = ticket({ run: run({ departureAt: minutes(-25) }) });
+    const words = (answer: TrackInput["answer"]) => track({ ticket: late, answer });
+    for (const answer of ["offline", "failed", "loading"] as const) {
+      assert.equal(words(answer).title, "Your e-jeep was planned for 4:35 PM.", answer);
+    }
+    assert.equal(words("offline").detail, "No signal.");
+    assert.equal(words("failed").detail, "Can't update where the e-jeep is right now.");
+    assert.equal(words("loading").detail, "Looking for your e-jeep…");
   });
 
   it("on the road from the first stop means it left there", () => {
@@ -325,6 +355,24 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf
 
 describe("the ticket screens", () => {
   const screen = read("../app/reservation/[id].tsx");
+
+  it("a trip that did not leave: the ticket says so, only with an answer of now, and stays open", () => {
+    const show = "Show this reference to the driver. The time is when the e-jeep leaves Pudtol Market.";
+    const near = `${show} Track it to see when it is near you.`;
+    const late = ticket({ run: run({ departureAt: minutes(-25) }) });
+    assert.deepEqual(ticketNotice(ticket(), true, NOW), { tone: "info", text: near });
+    assert.deepEqual(ticketNotice(ticket(), false, NOW), { tone: "info", text: near });
+    assert.deepEqual(ticketNotice(late, true, NOW), {
+      tone: "warning",
+      text: "The 4:35 PM e-jeep did not leave on time. It may not come. If it does, show this reference to the driver.",
+    });
+    assert.deepEqual(ticketNotice(late, false, NOW), { tone: "info", text: show });
+    assert.equal(ticketLive(late), true);
+    assert.match(
+      screen,
+      /ticketNotice\(\s*ticket,\s*positionKnown\(\{ offline, isError: query\.isError, dataUpdatedAt: query\.dataUpdatedAt \}, nowMs\),\s*nowMs,?\s*\)/,
+    );
+  });
 
   it("cancel: until on board, and only a ticket fetched now", () => {
     assert.match(screen, /ticketCancellable\(ticket\) && \(/);

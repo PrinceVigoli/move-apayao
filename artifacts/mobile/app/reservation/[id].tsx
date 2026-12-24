@@ -25,12 +25,14 @@ import {
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
+import { positionKnown } from "@/lib/ejeep-booking";
 import {
   dropoffText,
   placesText,
   sharingWindow,
   ticketEndText,
   ticketLive,
+  ticketNotice,
   ticketPill,
 } from "@/lib/ejeep-ticket";
 import { updatedText } from "@/lib/live-map";
@@ -144,6 +146,14 @@ export default function ReservationScreen() {
   // Location sharing has its own filled button; keep one obvious primary.
   const sharingFirst = sharing.state === "open";
   const endText = ticket ? ticketEndText(ticket) : null;
+  const notice =
+    ticket && ticketLive(ticket)
+      ? ticketNotice(
+          ticket,
+          positionKnown({ offline, isError: query.isError, dataUpdatedAt: query.dataUpdatedAt }, nowMs),
+          nowMs,
+        )
+      : null;
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <Screen gap={spacing.md} refreshing={pull.refreshing} onRefresh={valid ? pull.onRefresh : undefined}>
@@ -186,10 +196,14 @@ export default function ReservationScreen() {
             {endText && ticket.status !== "completed" && (
               <InlineNotice tone="info">{endText}</InlineNotice>
             )}
-            {ticketLive(ticket) && (
+            {notice && (
               <>
-                <InlineNotice tone="info" icon="check-square" live="none">
-                  {`Show this reference to the driver. The time is when the e-jeep leaves ${ticket.run.stops[0]?.name ?? "the first stop"}. Track it to see when it is near you.`}
+                <InlineNotice
+                  tone={notice.tone}
+                  icon={notice.tone === "info" ? "check-square" : undefined}
+                  live={notice.tone === "info" ? "none" : "polite"}
+                >
+                  {notice.text}
                 </InlineNotice>
                 <Button
                   title="Track the e-jeep"

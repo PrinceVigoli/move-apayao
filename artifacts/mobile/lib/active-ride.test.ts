@@ -24,7 +24,7 @@ const ticket = (id: number, over: Partial<FixedLoopReservation> = {}): FixedLoop
   id, reference: `PL-${id}`, run: run(), pickupIndex: 0, dropoffIndex: 3, pickupName: "Pudtol Market", dropoffName: "ASC Luna",
   seats: [4], standing: [], status: "confirmed", source: "app", createdAt: inMin(-60), ...over,
 });
-const cards = (i: Partial<Parameters<typeof activeRideCards>[0]>) => activeRideCards({ nowMs: NOW, saved: false, ...i });
+const cards = (i: Partial<Parameters<typeof activeRideCards>[0]>) => activeRideCards({ nowMs: NOW, saved: false, ticketsKnown: true, ...i });
 
 describe("order", () => {
   it("trip, wait, boarded ticket, then confirmed tickets by departure", () => {
@@ -135,6 +135,38 @@ describe("ticket words", () => {
     }
   });
 
+  it("more than 20 minutes late and not started: it says so, and is not Right now", () => {
+    const at = (min: number, over: Partial<FixedLoopReservation> = {}) =>
+      one({ run: run({ departureAt: inMin(min), arrivalAt: inMin(min + 60) }), ...over });
+    assert.equal(at(-20).heading, "Right now");
+    const late = at(-20 - 1 / 60);
+    assert.deepEqual([late.heading, late.title, late.detail], ["Late", "The 7:39 AM e-jeep did not leave on time.", "It may not come."]);
+    assert.equal(late.href, "/reservation/9");
+    // It started after all, or they are on board.
+    assert.equal(one({ run: run({ status: "boarding", departureAt: inMin(-40) }) }).heading, "Right now");
+    assert.equal(at(-40, { status: "boarded" }).title, "You are on the e-jeep to Luna");
+  });
+
+  it("without an answer of now the phone cannot know whether it left: the plain plan", () => {
+    const late = ticket(9, { run: run({ departureAt: inMin(-40), arrivalAt: inMin(20) }) });
+    for (const saved of [true, false]) {
+      const c = cards({ saved, ticketsKnown: false, reservations: [late] })[0]!;
+      assert.deepEqual([c.heading, c.title, c.detail], ["Planned", "E-jeep to Luna · 7:20 AM", "Get on: Pudtol Market"]);
+    }
+  });
+
+  it("a trip that did not leave comes after the other open tickets", () => {
+    const reservations = [
+      ticket(1, { run: run({ departureAt: inMin(-40) }) }),
+      ticket(2, { run: run({ departureAt: inMin(500) }) }),
+      ticket(3, { run: run({ departureAt: inMin(-5) }) }),
+      ticket(4, { status: "boarded", run: run({ status: "on_route", departureAt: inMin(-50) }) }),
+    ];
+    for (const ticketsKnown of [true, false]) {
+      assert.deepEqual(cards({ reservations, ticketsKnown }).map((c) => c.id), [4, 3, 2, 1]);
+    }
+  });
+
   it("says when it leaves, on which day, and where to get on", () => {
     const c = one({});
     assert.equal(c.title, "E-jeep to Luna · 8:30 AM");
@@ -215,6 +247,13 @@ describe("wiring", () => {
     assert.match(hook, /useListMyFixedLoopReservations\(\s*\{ active: true \}/);
     assert.match(hook, /if \(!visible \|\| !isAuthenticated\) return;[\s\S]*setInterval\(refresh, ACTIVE_RIDE_POLL_MS\)/);
     assert.doesNotMatch(hook, /refetchInterval|AppState/);
+  });
+
+  it("a ticket kept on the phone is not an answer of now", () => {
+    assert.match(
+      hook,
+      /ticketsKnown: positionKnown\(\{ offline, isError: reservations\.isError, dataUpdatedAt: reservations\.dataUpdatedAt \}, nowMs\),/,
+    );
   });
 
   it("asks for the driver's name only once a driver accepted", () => {

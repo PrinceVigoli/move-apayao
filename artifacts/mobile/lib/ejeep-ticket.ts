@@ -23,12 +23,38 @@ type Ticket = FixedLoopReservation;
 const HOUR_MS = 60 * 60_000;
 /** The server calls a position newer than this fresh. */
 const FRESH_MS = 60_000;
+/** Later than this, the server takes no more bookings for a trip and the driver's home leaves it out. */
+const LATE_DEPARTURE_MS = 20 * 60_000;
 
 const runOver = (run: FixedLoopRun): boolean => run.status === "completed" || run.status === "cancelled";
 
 /** The trip can still come, or is on the road with them. */
 export function ticketLive(ticket: Ticket): boolean {
   return (ticket.status === "confirmed" || ticket.status === "boarded") && !runOver(ticket.run);
+}
+
+/** It did not start, long after its time. It can still come, so the ticket stays open. */
+export function didNotLeave({ status, run }: Ticket, nowMs: number): boolean {
+  return status === "confirmed" && run.status === "scheduled" && nowMs - Date.parse(run.departureAt) > LATE_DEPARTURE_MS;
+}
+
+/** Only with an answer of now: without one the phone cannot know whether it left. */
+export function didNotLeaveText(run: FixedLoopRun, nowMs: number): { title: string; detail: string } {
+  const time = formatManilaTime(run.departureAt);
+  const date = getManilaDate(new Date(run.departureAt));
+  const which = date === getManilaDate(new Date(nowMs)) ? `${time} e-jeep` : `e-jeep of ${formatManilaDay(date)} at ${time}`;
+  return { title: `The ${which} did not leave on time.`, detail: "It may not come." };
+}
+
+/** What to do with an open ticket. `known`: the ticket is an answer of now. */
+export function ticketNotice(ticket: Ticket, known: boolean, nowMs: number): { tone: "info" | "warning"; text: string } {
+  const late = didNotLeave(ticket, nowMs);
+  if (late && known) {
+    const { title, detail } = didNotLeaveText(ticket.run, nowMs);
+    return { tone: "warning", text: `${title} ${detail} If it does, show this reference to the driver.` };
+  }
+  const show = `Show this reference to the driver. The time is when the e-jeep leaves ${ticket.run.stops[0]?.name ?? "the first stop"}.`;
+  return { tone: "info", text: late ? show : `${show} Track it to see when it is near you.` };
 }
 
 /** Nobody said whether they rode: they may have, so it is not called a no-show. */
@@ -102,7 +128,10 @@ const NO_ANSWER = {
 } as const;
 
 /** Before the trip starts. The timetable is true without signal too. */
-function plannedView(run: FixedLoopRun, answer: TrackInput["answer"], nowMs: number): TrackView {
+function plannedView(ticket: Ticket, answer: TrackInput["answer"], nowMs: number): TrackView {
+  const { run } = ticket;
+  const gone = didNotLeave(ticket, nowMs);
+  if (gone && answer === "known") return { ...didNotLeaveText(run, nowMs), vehicle: null };
   const time = formatManilaTime(run.departureAt);
   const date = getManilaDate(new Date(run.departureAt));
   const late = Date.parse(run.departureAt) < nowMs;
@@ -113,12 +142,14 @@ function plannedView(run: FixedLoopRun, answer: TrackInput["answer"], nowMs: num
   const shows = "It will show here when the trip starts.";
   const detail =
     answer === "offline"
-      ? `${NO_ANSWER.offline.title}. ${NO_ANSWER.offline.detail}`
+      ? `${NO_ANSWER.offline.title}.${gone ? "" : ` ${NO_ANSWER.offline.detail}`}`
       : answer === "failed"
         ? NO_ANSWER.failed.title
-        : late && answer === "known"
-          ? `It has not started yet. ${shows}`
-          : shows;
+        : gone
+          ? NO_ANSWER.loading.title
+          : late && answer === "known"
+            ? `It has not started yet. ${shows}`
+            : shows;
   return { title, detail, vehicle: null };
 }
 
@@ -166,7 +197,7 @@ export function ticketTrack({ ticket, service, answer, line, nowMs }: TrackInput
   if (ended) return { title: ended, detail: null, vehicle: null };
   const run = answer === "known" && service?.activeRun?.id === ticket.run.id ? service.activeRun : null;
   if (!service || !run) {
-    if (ticket.run.status === "scheduled") return plannedView(ticket.run, answer, nowMs);
+    if (ticket.run.status === "scheduled") return plannedView(ticket, answer, nowMs);
     if (answer !== "known") return { ...NO_ANSWER[answer], vehicle: null };
     return { title: "The e-jeep is not on this trip now.", detail: null, vehicle: null };
   }

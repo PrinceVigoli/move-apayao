@@ -14,6 +14,7 @@ import {
   type Trip,
 } from "@workspace/api-client-react";
 import { tripSearchingTitle } from "./ctrike-view";
+import { didNotLeave, didNotLeaveText } from "./ejeep-ticket";
 import { minutesLeft } from "./etrike-wait";
 import { isOfflineFailure } from "./offline-errors";
 import { offerOut } from "./old-server";
@@ -28,7 +29,7 @@ const SAVED_TICKET_GRACE_MS = 60 * 60_000;
 export interface ActiveRideCard {
   kind: "trip" | "wait" | "ticket";
   id: number;
-  heading: "Right now" | "Coming up";
+  heading: "Right now" | "Coming up" | "Late" | "Planned";
   title: string;
   detail: string;
   href: string;
@@ -42,6 +43,8 @@ export interface ActiveRideInput {
   reservations?: readonly FixedLoopReservation[];
   /** No answer from the server: this is what the phone saved. */
   saved: boolean;
+  /** The tickets are an answer of now, so one that did not start really did not. */
+  ticketsKnown: boolean;
   nowMs: number;
 }
 
@@ -105,8 +108,11 @@ function isOpenTicket(ticket: FixedLoopReservation, saved: boolean, nowMs: numbe
   return !saved || Date.parse(ticket.run.arrivalAt) + SAVED_TICKET_GRACE_MS > nowMs;
 }
 
-function ticketCard(ticket: FixedLoopReservation, nowMs: number): ActiveRideCard {
+function ticketCard(ticket: FixedLoopReservation, known: boolean, nowMs: number): ActiveRideCard {
   const { run } = ticket;
+  const late = didNotLeave(ticket, nowMs);
+  const link = { kind: "ticket" as const, id: ticket.id, href: `/reservation/${ticket.id}` };
+  if (late && known) return { ...link, heading: "Late", ...didNotLeaveText(run, nowMs) };
   const town = directionTown(run.direction);
   const aboard = ticket.status === "boarded";
   const running = run.status === "boarding" || run.status === "on_route";
@@ -116,30 +122,26 @@ function ticketCard(ticket: FixedLoopReservation, nowMs: number): ActiveRideCard
     ticket.dropoff?.kind === "tell_driver"
       ? "Tell the driver where to get off."
       : `Get off: ${ticket.dropoff?.label ?? ticket.dropoffName}`;
+  const now = aboard || running || Date.parse(run.departureAt) - nowMs <= SOON_MS;
   return {
-    kind: "ticket",
-    id: ticket.id,
-    heading: aboard || running || Date.parse(run.departureAt) - nowMs <= SOON_MS ? "Right now" : "Coming up",
+    ...link,
+    heading: late ? "Planned" : now ? "Right now" : "Coming up",
     title: aboard ? `You are on the e-jeep to ${town}` : `E-jeep to ${town} · ${when}`,
     detail: aboard ? getOff : `Get on: ${ticket.pickup?.label ?? ticket.pickupName}`,
-    href: `/reservation/${ticket.id}`,
   };
 }
 
-/** Trip, then wait, then the ticket on board, then tickets by departure. */
+/** Trip, then wait, then the ticket on board, then tickets by departure; last the trips that did not leave. */
 export function activeRideCards(input: ActiveRideInput): ActiveRideCard[] {
-  const { saved, nowMs } = input;
-  const boardedFirst = (ticket: FixedLoopReservation) => (ticket.status === "boarded" ? 0 : 1);
+  const { saved, ticketsKnown, nowMs } = input;
+  const rank = (ticket: FixedLoopReservation) => (ticket.status === "boarded" ? 0 : didNotLeave(ticket, nowMs) ? 2 : 1);
   const tickets = (input.reservations ?? [])
     .filter((ticket) => isOpenTicket(ticket, saved, nowMs))
-    .sort(
-      (a, b) =>
-        boardedFirst(a) - boardedFirst(b) || Date.parse(a.run.departureAt) - Date.parse(b.run.departureAt),
-    );
+    .sort((a, b) => rank(a) - rank(b) || Date.parse(a.run.departureAt) - Date.parse(b.run.departureAt));
   return [
     ...(input.trips ?? []).map((trip) => tripCard(trip, input.driverName)),
     input.wait ? waitCard(input.wait, saved, nowMs) : null,
-    ...tickets.map((ticket) => ticketCard(ticket, nowMs)),
+    ...tickets.map((ticket) => ticketCard(ticket, ticketsKnown, nowMs)),
   ].filter((card): card is ActiveRideCard => card !== null);
 }
 
