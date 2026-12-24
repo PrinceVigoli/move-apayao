@@ -119,3 +119,16 @@ export function ctrikeVehiclePins(
   }
   return pins;
 }
+
+/** Pins closer than this on the screen cannot be tapped apart. */
+const PINS_TOGETHER_DP = 24;
+
+/** The tapped pin, then the ones that lie on top of it. `at` is in screen points. */
+export function pinsTogether(tappedId: string, at: readonly { id: string; x: number; y: number }[]): string[] {
+  const tapped = at.find((pin) => pin.id === tappedId);
+  if (!tapped) return [tappedId];
+  const near = at.filter(
+    (pin) => pin.id !== tappedId && Math.hypot(pin.x - tapped.x, pin.y - tapped.y) < PINS_TOGETHER_DP,
+  );
+  return [tappedId, ...near.map((pin) => pin.id)];
+}

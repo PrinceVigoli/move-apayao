@@ -18,6 +18,7 @@ import {
 } from "@/lib/map-focus";
 import { ARROW_EVERY_M, ARROW_MAX, arrowPoints } from "@/lib/map-arrows";
 import {
+  pinsTogether,
   stopNumberText,
   vehicleBadge,
   type MapStopPin,
@@ -78,7 +79,8 @@ export interface AppMapProps {
   userAccuracyM?: number | null;
   /** A tap on the map, or on a named place (then with its name). */
   onPressMap?: (point: LatLng, poiName?: string) => void;
-  onPressVehicle?: (id: string) => void;
+  /** `together`: that pin first, then the ones lying on top of it. */
+  onPressVehicle?: (id: string, together: string[]) => void;
   onPressStop?: (id: string) => void;
   onPointDragEnd?: (id: "pickup" | "dropoff", point: LatLng) => void;
   /** Shows the recenter button; called after the map moved. */
@@ -169,6 +171,24 @@ export function AppMap({
     focusMemory.current = { ...focusMemory.current, touched: true };
   };
 
+  const pressVehicle = async (id: string) => {
+    // Someone who taps a vehicle is looking at it: do not frame again.
+    markTouched();
+    let together = [id];
+    try {
+      const at = await Promise.all(
+        vehicles.map(async (pin) => ({
+          id: pin.id,
+          ...(await mapRef.current!.pointForCoordinate({ latitude: pin.latitude, longitude: pin.longitude })),
+        })),
+      );
+      together = pinsTogether(id, at);
+    } catch {
+      /* the map cannot tell now: just the tapped one */
+    }
+    onPressVehicle?.(id, together);
+  };
+
   const recenter = () => {
     if (focus?.type === "follow") {
       focusMemory.current = { ...focusMemory.current, touched: false };
@@ -200,7 +220,7 @@ export function AppMap({
         zIndex={assigned ? 30 : 20}
         anchor={{ x: 0.5, y: pinAnchorY(look.size, badge !== "") }}
         accessibilityLabel={pin.accessibilityLabel}
-        onPress={onPressVehicle ? () => onPressVehicle(pin.id) : undefined}
+        onPress={onPressVehicle ? () => void pressVehicle(pin.id) : undefined}
       >
         <PinBadge text={badge} />
         <View style={[styles.disc, discSize(look.size), { backgroundColor: look.fill }]}>

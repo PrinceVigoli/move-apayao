@@ -1,11 +1,22 @@
-import React, { useCallback, useMemo, useRef, useState } from "react";
-import { AppState, Image, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AppState,
+  BackHandler,
+  Image,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import * as Location from "expo-location";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useGetProfile } from "@workspace/api-client-react";
 import { ActiveRideCards } from "@/components/ActiveRideCard";
+import { PopupCard, VehiclePopupCard, WhichOneCard } from "@/components/home/HomePopup";
 import { ServiceButton } from "@/components/home/ServiceButton";
 import { AppMap } from "@/components/map/AppMap";
 import { openLocationSettings } from "@/components/TrikeLocationGate";
@@ -17,6 +28,7 @@ import { MIN_TARGET, radius, shadow, spacing } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
 import { useLiveMap } from "@/hooks/useLiveMap";
 import { useLocation } from "@/hooks/useLocation";
+import { followVehicle, openVehicle, pointPopup, type OpenVehicle } from "@/lib/home-popup";
 import { DIRECTIONS, HOME_REGION, homeFocus, homeSheet, SERVICE_NAMES, servicePress } from "@/lib/home-view";
 import {
   homeDirection,
@@ -25,17 +37,24 @@ import {
   homeVehicles,
   serviceCount,
   shownRouteId,
+  vehiclePinId,
   type EjeepDirection,
   type HomeFilter,
   type HomeView,
   type ServiceKind,
 } from "@/lib/live-map";
 import { locationGateState } from "@/lib/location-gate";
+import type { LatLng } from "@/lib/map-focus";
 import { tabBarHeight } from "@/lib/tabs";
 
 const SERVICES: readonly ServiceKind[] = ["ejeep", "etrike", "ctrike"];
 /** An older position is taken again when the person comes back to Home. */
 const POSITION_MAX_AGE_MS = 60_000;
+
+type Popup =
+  | { kind: "vehicle"; open: OpenVehicle }
+  | { kind: "which"; pinIds: string[] }
+  | { kind: "point"; point: LatLng; name: string | null; key: string };
 
 /** The live map with every ride that is online, and "Where to?" under it. */
 export default function HomeScreen() {
@@ -92,6 +111,37 @@ export default function HomeScreen() {
   const focus = useMemo(() => homeFocus(routes, view, user), [routes, view, user]);
   const sheet = homeSheet({ routes, live, view, running });
 
+  const [popup, setPopup] = useState<Popup | null>(null);
+  const closePopup = () => setPopup(null);
+  const showVehicle = (pinId: string) => {
+    const open = live && openVehicle(live, pinId);
+    setPopup(open && { kind: "vehicle", open });
+  };
+  useEffect(() => {
+    setPopup((now) => {
+      if (now?.kind !== "vehicle") return now;
+      const open = followVehicle(now.open, live);
+      return open === now.open ? now : { kind: "vehicle", open };
+    });
+  }, [live]);
+  const popupOpen = popup !== null;
+  useFocusEffect(
+    useCallback(() => {
+      if (!popupOpen) return;
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        setPopup(null);
+        return true;
+      });
+      return () => sub.remove();
+    }, [popupOpen]),
+  );
+  const pressMap = (point: LatLng, name?: string) => {
+    // A tap beside an open vehicle closes it.
+    if (popup && popup.kind !== "point") closePopup();
+    else setPopup({ kind: "point", point, name: name?.trim() || null, key: String(Date.now()) });
+  };
+  const place = popup?.kind === "point" ? pointPopup({ ...popup, filter, routes, routeId }) : null;
+
   const [topHeight, setTopHeight] = useState(0);
   const [sheetHeight, setSheetHeight] = useState(0);
   const tabBar = tabBarHeight(Platform.OS, insets.bottom);
@@ -103,12 +153,34 @@ export default function HomeScreen() {
   const pressService = (service: ServiceKind) => {
     const next = servicePress(state, filter, service);
     if ("href" in next) router.push(next.href as never);
-    else setFilter(next.filter);
+    else {
+      setFilter(next.filter);
+      // The only e-jeep: say at once where it is going.
+      const only = next.filter === "ejeep" && live?.ejeep.vehicles.length === 1 ? live.ejeep.vehicles[0] : null;
+      if (only) showVehicle(vehiclePinId("ejeep", only.id));
+      else closePopup();
+    }
   };
   const serviceHint = (service: ServiceKind) => {
     if (state === "off") return `Opens ${SERVICE_NAMES[service]}`;
     return filter === service ? "Shows all rides again" : "Shows only this ride on the map";
   };
+
+  const routeChips = (
+    <View style={styles.choice}>
+      <AppText variant="label">Which route?</AppText>
+      <View style={styles.chips} accessibilityRole="radiogroup">
+        {routes?.etrikeRoutes.map((route) => (
+          <ChoiceChip
+            key={route.id}
+            label={route.name}
+            selected={route.id === routeId}
+            onPress={() => setRoute(route.id)}
+          />
+        ))}
+      </View>
+    </View>
+  );
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
@@ -120,6 +192,11 @@ export default function HomeScreen() {
         lines={lines}
         stops={stops}
         vehicles={homeVehicles(live, view)}
+        points={place && popup?.kind === "point" ? [{ ...popup.point, id: place.pin, title: place.title }] : []}
+        onPressMap={pressMap}
+        onPressVehicle={(id, together) =>
+          together.length > 1 ? setPopup({ kind: "which", pinIds: together }) : showVehicle(id)
+        }
         userLocation={user}
         onRecenter={user ? () => undefined : askLocation}
         underStatusBar
@@ -200,71 +277,80 @@ export default function HomeScreen() {
         onLayout={(e) => setSheetHeight(e.nativeEvent.layout.height)}
       >
         <ScrollView contentContainerStyle={styles.sheetContent} bounces={false}>
-          <ActiveRideCards limit={1} />
-
-          <View style={styles.words} accessibilityLiveRegion="polite">
-            <AppText variant="headline" accessibilityRole="header">
-              {sheet.title}
-            </AppText>
-            {sheet.text && <AppText tone="muted">{sheet.text}</AppText>}
-          </View>
-
-          {sheet.search && (
-            <Pressable
-              onPress={() => router.push({ pathname: "/ctrike", params: { focus: "dropoff" } } as never)}
-              accessibilityRole="button"
-              accessibilityLabel="Search a place"
-              accessibilityHint="Opens the c-trike booking"
-              style={({ pressed }) => [
-                styles.search,
-                { borderColor: colors.borderStrong, backgroundColor: pressed ? colors.secondary : colors.background },
-              ]}
-            >
-              <Feather name="search" size={20} color={colors.mutedForeground} />
-              <AppText tone="muted" style={styles.shrink}>
-                Search a place or tap the map
-              </AppText>
-            </Pressable>
+          {popup?.kind === "vehicle" && (
+            <VehiclePopupCard open={popup.open} live={live} routes={routes} user={user} onClose={closePopup} />
           )}
-
-          {sheet.choose === "route" && (
-            <View style={styles.choice}>
-              <AppText variant="label">Which route?</AppText>
-              <View style={styles.chips} accessibilityRole="radiogroup">
-                {routes?.etrikeRoutes.map((route) => (
-                  <ChoiceChip
-                    key={route.id}
-                    label={route.name}
-                    selected={route.id === routeId}
-                    onPress={() => setRoute(route.id)}
-                  />
-                ))}
-              </View>
-            </View>
-          )}
-          {sheet.choose === "direction" && (
-            <View style={styles.choice}>
-              <AppText variant="label">Going to:</AppText>
-              <View style={styles.chips} accessibilityRole="radiogroup">
-                {DIRECTIONS.map((option) => (
-                  <ChoiceChip
-                    key={option.direction}
-                    label={option.label}
-                    accessibilityLabel={`Going to ${option.label}`}
-                    selected={option.direction === direction}
-                    onPress={() => setDirection(option.direction)}
-                  />
-                ))}
-              </View>
-            </View>
-          )}
-
-          {sheet.button && (
-            <Button
-              title={sheet.button.title}
-              size="lg"
-              onPress={() => router.push(sheet.button!.href as never)}
+          {popup?.kind === "which" && (
+            <WhichOneCard
+              pinIds={popup.pinIds}
+              live={live}
+              routes={routes}
+              user={user}
+              onChoose={showVehicle}
+              onClose={closePopup}
             />
+          )}
+          {place && (
+            <PopupCard title={place.title} note={place.note} buttons={place.buttons} onClose={closePopup}>
+              {place.chooseRoute && routeChips}
+            </PopupCard>
+          )}
+
+          {!popup && (
+            <>
+              <ActiveRideCards limit={1} />
+
+              <View style={styles.words} accessibilityLiveRegion="polite">
+                <AppText variant="headline" accessibilityRole="header">
+                  {sheet.title}
+                </AppText>
+                {sheet.text && <AppText tone="muted">{sheet.text}</AppText>}
+              </View>
+
+              {sheet.search && (
+                <Pressable
+                  onPress={() => router.push({ pathname: "/ctrike", params: { focus: "dropoff" } } as never)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Search a place"
+                  accessibilityHint="Opens the c-trike booking"
+                  style={({ pressed }) => [
+                    styles.search,
+                    { borderColor: colors.borderStrong, backgroundColor: pressed ? colors.secondary : colors.background },
+                  ]}
+                >
+                  <Feather name="search" size={20} color={colors.mutedForeground} />
+                  <AppText tone="muted" style={styles.shrink}>
+                    Search a place or tap the map
+                  </AppText>
+                </Pressable>
+              )}
+
+              {sheet.choose === "route" && routeChips}
+              {sheet.choose === "direction" && (
+                <View style={styles.choice}>
+                  <AppText variant="label">Going to:</AppText>
+                  <View style={styles.chips} accessibilityRole="radiogroup">
+                    {DIRECTIONS.map((option) => (
+                      <ChoiceChip
+                        key={option.direction}
+                        label={option.label}
+                        accessibilityLabel={`Going to ${option.label}`}
+                        selected={option.direction === direction}
+                        onPress={() => setDirection(option.direction)}
+                      />
+                    ))}
+                  </View>
+                </View>
+              )}
+
+              {sheet.button && (
+                <Button
+                  title={sheet.button.title}
+                  size="lg"
+                  onPress={() => router.push(sheet.button!.href as never)}
+                />
+              )}
+            </>
           )}
         </ScrollView>
       </View>

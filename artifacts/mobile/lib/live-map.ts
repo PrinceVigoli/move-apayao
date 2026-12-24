@@ -161,6 +161,9 @@ export function homeDirection(
   return { direction: chosen ?? live?.nextEjeepDeparture?.direction ?? "to_asc", running: false };
 }
 
+/** The id of a vehicle's pin; lib/home-popup.ts finds the vehicle by it. */
+export const vehiclePinId = (service: ServiceKind, id: number | string): string => `${service}-${id}`;
+
 export function homeVehicles(
   live: MapLiveResponse | null,
   { filter, routeId }: Pick<HomeView, "filter" | "routeId">,
@@ -172,7 +175,7 @@ export function homeVehicles(
     for (const v of live.ejeep.vehicles) {
       const heading = v.status !== "between_trips" && v.nextStopName ? `, heading to ${v.nextStopName}` : "";
       pins.push({
-        id: `ejeep-${v.id}`,
+        id: vehiclePinId("ejeep", v.id),
         latitude: v.lat,
         longitude: v.lon,
         kind: "ejeep",
@@ -186,7 +189,7 @@ export function homeVehicles(
     for (const v of live.etrikes.vehicles) {
       if (filter === "etrike" && routeId !== null && v.routeId !== routeId) continue;
       pins.push({
-        id: `etrike-${v.id}`,
+        id: vehiclePinId("etrike", v.id),
         latitude: v.lat,
         longitude: v.lon,
         kind: "etrike",
@@ -199,7 +202,7 @@ export function homeVehicles(
   if (shows("ctrike")) {
     for (const v of live.ctrikes.vehicles) {
       pins.push({
-        id: `ctrike-${v.driverId}`,
+        id: vehiclePinId("ctrike", v.driverId),
         latitude: v.lat,
         longitude: v.lon,
         kind: "ctrike",
