@@ -155,10 +155,12 @@ export const RefreshSessionResponse = zod.object({
 
 
 /**
+ * Takes a driver off duty, unless they are using another session (this may be sent long after the sign-out). Always answers 204, also for a token that is unknown or was signed out before.
  * @summary Revoke a refresh token
  */
 export const LogoutBody = zod.object({
-  "refreshToken": zod.string()
+  "refreshToken": zod.string(),
+  "pushToken": zod.string().optional().describe('This phone\'s push token. It is removed from the account that owns the refresh token, never from another one.')
 })
 
 export const LogoutResponse = zod.void()
@@ -2356,6 +2358,8 @@ export const ForceCloseTripBody = zod.object({
   "reason": zod.string().min(forceCloseTripBodyReasonMin).max(forceCloseTripBodyReasonMax)
 })
 
+export const forceCloseTripResponseTripOfferSecondsLeftMin = 0;
+
 export const forceCloseTripResponseTripFareConfirmOneSecondsLeftMin = 0;
 
 
@@ -2388,6 +2392,7 @@ export const ForceCloseTripResponse = zod.object({
   "driverRatingTags": zod.array(zod.string()).nullish(),
   "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
   "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(forceCloseTripResponseTripOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
   "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
   "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
   "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
@@ -2547,6 +2552,8 @@ export const CreateTripBody = zod.object({
   "canConfirmFare": zod.boolean().optional().describe('This app can answer the fare question (`fareConfirm`). Without it the passenger is never asked. Optional.')
 }))
 
+export const createTripResponseTripOfferSecondsLeftMin = 0;
+
 export const createTripResponseTripFareConfirmOneSecondsLeftMin = 0;
 
 
@@ -2579,6 +2586,7 @@ export const CreateTripResponse = zod.object({
   "driverRatingTags": zod.array(zod.string()).nullish(),
   "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
   "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(createTripResponseTripOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
   "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
   "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
   "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
@@ -2650,6 +2658,8 @@ export const ListTripsQueryParams = zod.object({
   "offset": zod.coerce.number().default(listTripsQueryOffsetDefault)
 })
 
+export const listTripsResponseTripsItemOfferSecondsLeftMin = 0;
+
 export const listTripsResponseTripsItemFareConfirmOneSecondsLeftMin = 0;
 
 
@@ -2682,6 +2692,7 @@ export const ListTripsResponse = zod.object({
   "driverRatingTags": zod.array(zod.string()).nullish(),
   "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
   "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(listTripsResponseTripsItemOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
   "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
   "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
   "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
@@ -3196,6 +3207,8 @@ export const GetTripParams = zod.object({
   "id": zod.coerce.number()
 })
 
+export const getTripResponseTripOfferSecondsLeftMin = 0;
+
 export const getTripResponseTripFareConfirmOneSecondsLeftMin = 0;
 
 
@@ -3228,6 +3241,7 @@ export const GetTripResponse = zod.object({
   "driverRatingTags": zod.array(zod.string()).nullish(),
   "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
   "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(getTripResponseTripOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
   "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
   "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
   "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
@@ -3689,6 +3703,8 @@ export const AcceptTripParams = zod.object({
   "id": zod.coerce.number()
 })
 
+export const acceptTripResponseTripOfferSecondsLeftMin = 0;
+
 export const acceptTripResponseTripFareConfirmOneSecondsLeftMin = 0;
 
 
@@ -3721,6 +3737,7 @@ export const AcceptTripResponse = zod.object({
   "driverRatingTags": zod.array(zod.string()).nullish(),
   "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
   "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(acceptTripResponseTripOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
   "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
   "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
   "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
@@ -3792,6 +3809,8 @@ export const DeclineTripBody = zod.object({
   "reason": zod.enum(['too_far', 'vehicle_issue', 'unsafe_pickup', 'personal_emergency', 'other'])
 })
 
+export const declineTripResponseTripOfferSecondsLeftMin = 0;
+
 export const declineTripResponseTripFareConfirmOneSecondsLeftMin = 0;
 
 
@@ -3824,6 +3843,7 @@ export const DeclineTripResponse = zod.object({
   "driverRatingTags": zod.array(zod.string()).nullish(),
   "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
   "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(declineTripResponseTripOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
   "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
   "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
   "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
@@ -3892,6 +3912,8 @@ export const ArriveTripParams = zod.object({
   "id": zod.coerce.number()
 })
 
+export const arriveTripResponseTripOfferSecondsLeftMin = 0;
+
 export const arriveTripResponseTripFareConfirmOneSecondsLeftMin = 0;
 
 
@@ -3924,6 +3946,7 @@ export const ArriveTripResponse = zod.object({
   "driverRatingTags": zod.array(zod.string()).nullish(),
   "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
   "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(arriveTripResponseTripOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
   "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
   "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
   "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
@@ -3998,6 +4021,8 @@ export const StartTripBody = zod.object({
   "pickupCode": zod.string().optional().describe('Ignored since release 2. Only an older server checks it.')
 })
 
+export const startTripResponseTripOfferSecondsLeftMin = 0;
+
 export const startTripResponseTripFareConfirmOneSecondsLeftMin = 0;
 
 
@@ -4030,6 +4055,7 @@ export const StartTripResponse = zod.object({
   "driverRatingTags": zod.array(zod.string()).nullish(),
   "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
   "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(startTripResponseTripOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
   "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
   "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
   "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
@@ -4104,6 +4130,8 @@ export const ConfirmTripFareBody = zod.object({
   "decision": zod.enum(['keep', 'cancel'])
 })
 
+export const confirmTripFareResponseTripOfferSecondsLeftMin = 0;
+
 export const confirmTripFareResponseTripFareConfirmOneSecondsLeftMin = 0;
 
 
@@ -4136,6 +4164,7 @@ export const ConfirmTripFareResponse = zod.object({
   "driverRatingTags": zod.array(zod.string()).nullish(),
   "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
   "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(confirmTripFareResponseTripOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
   "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
   "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
   "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
@@ -4182,6 +4211,8 @@ export const CompleteTripParams = zod.object({
   "id": zod.coerce.number()
 })
 
+export const completeTripResponseTripOfferSecondsLeftMin = 0;
+
 export const completeTripResponseTripFareConfirmOneSecondsLeftMin = 0;
 
 
@@ -4214,6 +4245,7 @@ export const CompleteTripResponse = zod.object({
   "driverRatingTags": zod.array(zod.string()).nullish(),
   "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
   "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(completeTripResponseTripOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
   "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
   "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
   "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
@@ -4305,6 +4337,8 @@ export const CancelTripBody = zod.object({
   "clientRequestId": zod.string().min(cancelTripBodyClientRequestIdMin).max(cancelTripBodyClientRequestIdMax).optional().describe('Made when the user acts and kept until success (rule 6). Its presence marks a current build.')
 })
 
+export const cancelTripResponseTripOfferSecondsLeftMin = 0;
+
 export const cancelTripResponseTripFareConfirmOneSecondsLeftMin = 0;
 
 
@@ -4337,6 +4371,7 @@ export const CancelTripResponse = zod.object({
   "driverRatingTags": zod.array(zod.string()).nullish(),
   "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
   "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(cancelTripResponseTripOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
   "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
   "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
   "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),
@@ -7020,6 +7055,8 @@ export const GetAllTripsQueryParams = zod.object({
   "cancelReasonCode": zod.coerce.string().optional().describe('Only trips cancelled with this reason code.')
 })
 
+export const getAllTripsResponseTripsItemOfferSecondsLeftMin = 0;
+
 export const getAllTripsResponseTripsItemFareConfirmOneSecondsLeftMin = 0;
 
 
@@ -7052,6 +7089,7 @@ export const GetAllTripsResponse = zod.object({
   "driverRatingTags": zod.array(zod.string()).nullish(),
   "status": zod.enum(['requested', 'matched', 'accepted', 'arrived', 'in_progress', 'completing', 'completed', 'cancelled']).describe('While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.'),
   "offerPending": zod.boolean().optional().describe('For the passenger, a driver has been offered this ride and has not answered yet.'),
+  "offerSecondsLeft": zod.number().min(getAllTripsResponseTripsItemOfferSecondsLeftMin).nullish().describe('Seconds the offer has left by the server\'s clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone\'s date.'),
   "fareAmount": zod.number().nullish().describe('The fixed fare once a driver accepted; the offer\'s fare for the offered driver; the estimate before that.'),
   "estimatedFareAmount": zod.number().nullish().describe('The fare shown when the passenger booked. Null on trips booked before release 2.'),
   "estimatedPickupLegKm": zod.number().nullish().describe('The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.'),

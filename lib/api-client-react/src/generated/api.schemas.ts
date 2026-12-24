@@ -307,6 +307,12 @@ export interface RefreshBody {
   refreshToken: string;
 }
 
+export interface LogoutBody {
+  refreshToken: string;
+  /** This phone's push token. It is removed from the account that owns the refresh token, never from another one. */
+  pushToken?: string;
+}
+
 export interface ForgotPasswordBody {
   email: string;
 }
@@ -1635,6 +1641,11 @@ export interface Trip {
   status: TripStatus;
   /** For the passenger, a driver has been offered this ride and has not answered yet. */
   offerPending?: boolean;
+  /**
+     * Seconds the offer has left by the server's clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone's date.
+     * @minimum 0
+     */
+  offerSecondsLeft?: number | null;
   /** The fixed fare once a driver accepted; the offer's fare for the offered driver; the estimate before that. */
   fareAmount?: number | null;
   /** The fare shown when the passenger booked. Null on trips booked before release 2. */

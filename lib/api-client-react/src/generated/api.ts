@@ -190,6 +190,7 @@ import type {
   ListWalletsParams,
   ListWalletsResponse,
   LoginBody,
+  LogoutBody,
   LoopDriverAssignmentsResponse,
   LoopRouteDetailResponse,
   LoopVehicleResponse,
@@ -796,16 +797,17 @@ export const getLogoutUrl = () => {
 }
 
 /**
+ * Takes a driver off duty, unless they are using another session (this may be sent long after the sign-out). Always answers 204, also for a token that is unknown or was signed out before.
  * @summary Revoke a refresh token
  */
-export const logout = async (refreshBody: RefreshBody, options?: RequestInit): Promise<void> => {
+export const logout = async (logoutBody: LogoutBody, options?: RequestInit): Promise<void> => {
 
   return customFetch<void>(getLogoutUrl(),
   {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...options?.headers },
-    body: JSON.stringify(refreshBody)
+    body: JSON.stringify(logoutBody)
   }
 );}
 
@@ -813,8 +815,8 @@ export const logout = async (refreshBody: RefreshBody, options?: RequestInit): P
 
 
 export const getLogoutMutationOptions = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof logout>>, TError,{data: BodyType<RefreshBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof logout>>, TError,{data: BodyType<RefreshBody>}, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof logout>>, TError,{data: BodyType<LogoutBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof logout>>, TError,{data: BodyType<LogoutBody>}, TContext> => {
 
 const mutationKey = ['logout'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -826,7 +828,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof logout>>, {data: BodyType<RefreshBody>}> = (props) => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof logout>>, {data: BodyType<LogoutBody>}> = (props) => {
           const {data} = props ?? {};
 
           return  logout(data,requestOptions)
@@ -840,18 +842,18 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type LogoutMutationResult = NonNullable<Awaited<ReturnType<typeof logout>>>
-    export type LogoutMutationBody = BodyType<RefreshBody>
+    export type LogoutMutationBody = BodyType<LogoutBody>
     export type LogoutMutationError = ErrorType<unknown>
 
     /**
  * @summary Revoke a refresh token
  */
 export const useLogout = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof logout>>, TError,{data: BodyType<RefreshBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof logout>>, TError,{data: BodyType<LogoutBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof logout>>,
         TError,
-        {data: BodyType<RefreshBody>},
+        {data: BodyType<LogoutBody>},
         TContext
       > => {
       return useMutation(getLogoutMutationOptions(options));
