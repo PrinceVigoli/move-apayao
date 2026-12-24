@@ -228,7 +228,7 @@ test("live map: an e-trike says which way it goes only when that is sure, and wh
   });
 });
 
-test("live map: the next departure is the first one still to come, after the last trip tomorrow's 6:00 AM", { skip }, async (ctx) => {
+test("live map: the next departure is the first one that still takes bookings, after the last trip tomorrow's 6:00 AM", { skip }, async (ctx) => {
   await withVehicles(ctx, async (t) => {
     const { nextDeparture } = await import("./map-live");
     const { loadService } = await import("./fixed-loop");
@@ -243,16 +243,44 @@ test("live map: the next departure is the first one still to come, after the las
     const market = "Pudtol Public Market";
     const asc = "Apayao State College";
     assert.deepEqual(await next("05:00:00"), [iso(today, "06:00"), "to_pudtol", asc, market]);
-    assert.deepEqual(await next("06:00:00"), [iso(today, "06:30"), "to_asc", market, asc], "the 6:00 AM trip leaves now");
-    assert.deepEqual(await next("18:30:00"), [iso(addDays(today, 1), "06:00"), "to_pudtol", asc, market]);
+    assert.deepEqual(await next("06:20:00"), [iso(today, "06:00"), "to_pudtol", asc, market], "late, but it can still leave");
+    assert.deepEqual(await next("06:20:01"), [iso(today, "06:30"), "to_asc", market, asc], "over 20 minutes late: not coming any more");
+    assert.deepEqual(await next("18:50:00"), [iso(today, "18:30"), "to_asc", market, asc]);
+    assert.deepEqual(await next("18:50:01"), [iso(addDays(today, 1), "06:00"), "to_pudtol", asc, market]);
 
     const at = async (time: string, status: string) => t.db.execute(t.sql`
       update fixed_loop_runs set status = ${status} where service_id = ${t.serviceId} and departure_at = ${iso(today, time)}`);
+    await at("06:00", "on_route");
+    assert.equal((await next("06:10:00"))![0], iso(today, "06:30"), "the 6:00 AM trip has left");
     await at("06:30", "cancelled");
     assert.equal((await next("06:10:00"))![0], iso(today, "07:00"));
+    await at("06:00", "completed");
     await at("07:00", "boarding");
     assert.equal((await next("06:10:00"))![0], iso(today, "07:00"), "people can still get on");
+    assert.equal((await next("07:25:00"))![0], iso(today, "07:00"), "also when it is late: it is boarding");
     assert.ok((await live()).nextEjeepDeparture, "the answer has it too");
+  });
+});
+
+test("live map: the next departure is the first trip in the booking list that can be booked, a late one too", { skip }, async (ctx) => {
+  await withVehicles(ctx, async (t) => {
+    const passenger = await t.passenger();
+    // Only these trips today, so that the hour of the test does not matter.
+    await t.call("GET", "/fixed-loop/runs", passenger);
+    await t.db.execute(t.sql`update fixed_loop_runs set status = 'cancelled' where service_id = ${t.serviceId}`);
+    const gone = await t.trip({ departsInMin: -21 });
+    const late = await t.trip({ departsInMin: -19 });
+    const soon = await t.trip({ departsInMin: 30 });
+    const agree = async (runId: number) => {
+      const { runs } = (await t.call("GET", "/fixed-loop/runs", passenger)).json;
+      assert.equal(runs.find((run: any) => run.pickupOpen).id, runId);
+      assert.equal((await live()).nextEjeepDeparture!.runId, runId);
+    };
+    await agree(late);
+    assert.equal((await t.book(passenger, gone)).json.code, "PICKUP_CLOSED");
+    assert.equal((await t.book(passenger, late)).status, 201);
+    await t.db.execute(t.sql`update fixed_loop_runs set status = 'cancelled' where id = ${late}`);
+    await agree(soon);
   });
 });
 

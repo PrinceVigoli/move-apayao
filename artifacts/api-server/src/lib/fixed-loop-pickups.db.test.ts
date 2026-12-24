@@ -151,8 +151,8 @@ test("which trips take a booking", { skip }, async (ctx) => {
       return ticket.json.run.pickupOpen;
     };
     for (const [trip, isOpen] of [
-      [{ status: "completed" }, false], [{ status: "cancelled" }, false], [{ departsInMin: -61 }, false],
-      [{ departsInMin: -59 }, true], [{ status: "boarding", departsInMin: -1 }, true], [{ status: "on_route", departsInMin: -90 }, true],
+      [{ status: "completed" }, false], [{ status: "cancelled" }, false], [{ departsInMin: -21 }, false],
+      [{ departsInMin: -19 }, true], [{ status: "boarding", departsInMin: -1 }, true], [{ status: "on_route", departsInMin: -90 }, true],
     ] as const) {
       const run = await t.trip(trip);
       assert.equal(await open(run), isOpen, JSON.stringify(trip));

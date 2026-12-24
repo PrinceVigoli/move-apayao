@@ -79,12 +79,16 @@ export async function roadLinesOf(serviceId: number): Promise<RoadLines> {
   return lines ?? { outboundLine: null, returnLine: null };
 }
 
-/** A departure this late that never started is not coming any more. */
-const LATE_DEPARTURE_MS = 60 * 60_000;
+/**
+ * A departure over this late that never started is not coming any more. It must
+ * equal LATE_KEPT_MS in artifacts/driver/lib/ejeep-home.ts, or people book a
+ * trip that the driver does not see (fixed-loop-late.test.ts compares them).
+ */
+export const LATE_DEPARTURE_MS = 20 * 60_000;
 
 /** Whether `/fixed-loop/pickups` takes bookings for this trip: also while it is boarding or running, but not when the driver forgot to end it yesterday. */
-export function pickupOpen(run: FixedRun): boolean {
-  return validBookingDate(run.serviceDate) && (isRunActive(run) || (run.status === "scheduled" && run.departureAt.getTime() > Date.now() - LATE_DEPARTURE_MS));
+export function pickupOpen(run: FixedRun, nowMs = Date.now()): boolean {
+  return validBookingDate(run.serviceDate) && (isRunActive(run) || (run.status === "scheduled" && run.departureAt.getTime() >= nowMs - LATE_DEPARTURE_MS));
 }
 
 export function runResponse(run: FixedRun, roads: RoadLines) {

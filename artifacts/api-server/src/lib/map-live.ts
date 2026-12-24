@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { db, driverProfilesTable, fixedLoopRunsTable as runs, usersTable } from "@workspace/db";
 import { eligibleDriver } from "./driver-eligibility";
 import { directionLabels, isFresh } from "./etrike";
@@ -57,14 +57,15 @@ async function ejeepVehicle(service: Service, location: LinePoint & { capturedAt
   };
 }
 
-/** The first trip that has not left yet: today's, or tomorrow's after the last one. */
+/** The first trip that has not left yet and still takes bookings, a late one too: today's, or tomorrow's after the last one. */
 export async function nextDeparture(service: Service, now: Date) {
   const today = manilaDate(now);
   for (const date of [today, addDays(today, 1)]) {
     await ensureRuns(service, date);
-    const [run] = await db.select().from(runs)
-      .where(and(eq(runs.serviceId, service.id), eq(runs.serviceDate, date), inArray(runs.status, ["scheduled", "boarding"]), gt(runs.departureAt, now)))
-      .orderBy(asc(runs.departureAt)).limit(1);
+    const waiting = await db.select().from(runs)
+      .where(and(eq(runs.serviceId, service.id), eq(runs.serviceDate, date), inArray(runs.status, ["scheduled", "boarding"])))
+      .orderBy(asc(runs.departureAt));
+    const run = waiting.find((trip) => pickupOpen(trip, now.getTime()));
     if (run) {
       return {
         runId: run.id, departureAt: run.departureAt.toISOString(), direction: run.direction,
