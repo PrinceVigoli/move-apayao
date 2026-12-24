@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { AppState } from "react-native";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   useGetPendingRating,
   getGetPendingRatingQueryKey,
@@ -33,4 +34,12 @@ export function usePendingRating() {
   return {
     item: isAuthenticated ? (query.data?.item ?? null) : null,
   };
+}
+
+/** The ride on this screen ended: its rating is asked for now, also when no push says so. */
+export function useRatingOnceOver(completed: boolean): void {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (completed) void queryClient.invalidateQueries({ queryKey: getGetPendingRatingQueryKey() });
+  }, [completed, queryClient]);
 }

@@ -51,6 +51,7 @@ import { ErrorState, LoadingState } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { radius, spacing, type as typeScale } from "@/constants/theme";
 import { PassengerLocationSharing } from "@/components/PassengerLocationSharing";
+import { useRatingOnceOver } from "@/hooks/usePendingRating";
 import { useSessionData } from "@/hooks/useSessionData";
 import {
   CANCEL_DETAILS_MAX,
@@ -82,6 +83,7 @@ export default function ReservationScreen() {
     mutation: { mutationFn: ({ id, data }) => answerWithin(cancelFixedLoopReservation(id, data), ANSWER_TIMEOUT_MS) },
   });
   const ticket = query.data?.reservation;
+  useRatingOnceOver(ticket?.status === "completed");
   // Rule 16: cancel only a ticket fetched this session, never a restored copy.
   const sessionTicket = useSessionData(query, valid)?.reservation;
   const [nowMs, setNowMs] = useState(() => Date.now());

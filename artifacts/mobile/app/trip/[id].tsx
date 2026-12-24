@@ -45,6 +45,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { ANSWER_TIMEOUT_MS, answerWithin, offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { useRatingOnceOver } from "@/hooks/usePendingRating";
 import { useSessionData } from "@/hooks/useSessionData";
 import {
   CANCEL_DETAILS_MAX,
@@ -145,6 +146,7 @@ export default function TripDetailScreen() {
   });
 
   const trip = data?.trip;
+  useRatingOnceOver(trip?.status === "completed");
   // Rule 16: the cancel reasons follow the trip as fetched this session,
   // never a restored copy. Until then the Cancel button stays disabled.
   const sessionTrip = useSessionData(tripQuery, !!tripId)?.trip;

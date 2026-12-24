@@ -7,6 +7,9 @@ import { needsReconsent } from "./legal-versions";
 
 const TODAY = "2026-12-24";
 
+// Source checks: the hooks and screens need React Native.
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replaceAll("\r\n", "\n");
+
 test("gate order is fixed: the new fare, then reconsent, then rating", () => {
   assert.deepEqual(PASSENGER_GATE_ORDER, ["fare_confirm", "reconsent", "rating"]);
 });
@@ -66,7 +69,6 @@ test("the rating comes when the ride is over, and an e-jeep trip that nobody end
 });
 
 test("the app asks for the rides while a rating waits, and shows it only when none is on", () => {
-  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replaceAll("\r\n", "\n");
   const layout = read("../app/_layout.tsx");
   assert.match(layout, /const reconsent = useReconsent\(pendingRating !== null\);/);
   assert.match(layout, /openRide: reconsent\.openRide,/);
@@ -84,6 +86,16 @@ test("the app asks for the rides while a rating waits, and shows it only when no
     push,
     /if \(statusTripId !== null\) \{[\s\S]*?invalidateQueries\(\{ queryKey: getGetPendingRatingQueryKey\(\) \}\);\s*\}\s*\}\);/,
   );
+});
+
+test("the rating is asked for when the ride ends on the screen, also without a push and for an e-jeep", () => {
+  const hook = read("../hooks/usePendingRating.ts");
+  assert.match(
+    hook,
+    /export function useRatingOnceOver\(completed: boolean\)[\s\S]*?useEffect\(\(\) => \{\s*if \(completed\) void queryClient\.invalidateQueries\(\{ queryKey: getGetPendingRatingQueryKey\(\) \}\);\s*\}, \[completed, queryClient\]\);/,
+  );
+  assert.match(read("../app/trip/[id].tsx"), /useRatingOnceOver\(trip\?\.status === "completed"\);/);
+  assert.match(read("../app/reservation/[id].tsx"), /useRatingOnceOver\(ticket\?\.status === "completed"\);/);
 });
 
 test("deriveActiveRide", () => {
