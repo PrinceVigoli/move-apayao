@@ -191,6 +191,10 @@ const MUNICIPAL_ROUTES = [
   "GET /admin/drivers/:id/trips/export",
   // Part 14 / Task 35: the five reports, filtered in SQL to their own town.
   "GET /admin/reports/:report",
+  // Office phone (owner, 2026-12-24): reads the provincial number and their own
+  // town's; the route refuses a change to any other area (office-phone.db.test.ts).
+  "GET /admin/office-phones",
+  "PUT /admin/office-phones/:area",
 ];
 
 type Layer = {
