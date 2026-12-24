@@ -1,0 +1,106 @@
+/** The map-first Home shell: offsets, map padding, the details sheet (release 2, D05). */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  HOME_GAP,
+  OFFLINE_BANNER_HEIGHT,
+  TopBanners,
+  homeBottomOffset,
+  homeMapPadding,
+  homeTopOffset,
+  settleDetails,
+  sheetProgress,
+} from "./home-layout";
+
+const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+
+test("the top bar sits below the phone's bar, and below each banner that shows", () => {
+  const inset = 32;
+  assert.equal(homeTopOffset(inset, 0), 32 + HOME_GAP);
+  assert.equal(homeTopOffset(inset, OFFLINE_BANNER_HEIGHT), 32 + 30 + HOME_GAP);
+
+  const banners = new TopBanners();
+  let told = 0;
+  const stop = banners.subscribe(() => told++);
+  assert.equal(banners.height(), 0);
+  // Only "no signal".
+  banners.set("signal", 30);
+  assert.equal(banners.height(), 30);
+  // Both: the gate notice is under the signal bar, two lines tall.
+  banners.set("gate", 49);
+  assert.equal(banners.height(), 79);
+  // Signal is back: only the gate notice.
+  banners.set("signal", 0);
+  assert.equal(banners.height(), 49);
+  banners.set("gate", 0);
+  assert.equal(banners.height(), 0);
+  assert.equal(told, 4);
+  // The same height again is not news.
+  banners.set("gate", 0);
+  assert.equal(told, 4);
+  stop();
+  banners.set("signal", 30);
+  assert.equal(told, 4);
+});
+
+test("the buttons clear the tab bar and the phone's own bar", () => {
+  assert.equal(homeBottomOffset(0, false), 64 + HOME_GAP);
+  assert.equal(homeBottomOffset(48, false), 64 + 48 + HOME_GAP);
+});
+
+test("the map's padding is what the top bar and the buttons cover", () => {
+  assert.deepEqual(homeMapPadding({ pageHeight: 800, top: 92, bottom: 250 }), {
+    top: 92,
+    right: 0,
+    bottom: 250,
+    left: 0,
+  });
+  // Small phone, big text: some map always stays free, or Google drops the padding.
+  const tight = homeMapPadding({ pageHeight: 500, top: 150, bottom: 420 });
+  assert.ok(500 - tight.top - tight.bottom >= 119, JSON.stringify(tight));
+  assert.ok(tight.bottom > tight.top);
+  // Before the first layout.
+  assert.deepEqual(homeMapPadding({ pageHeight: 0, top: 92, bottom: 250 }), { top: 0, right: 0, bottom: 0, left: 0 });
+});
+
+test("dragging the handle moves the sheet with the finger, and never past its ends", () => {
+  assert.equal(sheetProgress(0, -300, 600), 0.5);
+  assert.equal(sheetProgress(1, 150, 600), 0.75);
+  assert.equal(sheetProgress(1, -200, 600), 1);
+  assert.equal(sheetProgress(0, 200, 600), 0);
+  assert.equal(sheetProgress(0, -10, 0), 0);
+});
+
+test("letting go: a flick decides, else the nearer end", () => {
+  assert.equal(settleDetails(0.1, -900), true, "flick up");
+  assert.equal(settleDetails(0.9, 900), false, "flick down");
+  assert.equal(settleDetails(0.6, 0), true);
+  assert.equal(settleDetails(0.4, 0), false);
+});
+
+test("wiring: the sheet is part of the page, SOS is the shell's own and only one", () => {
+  const shell = read("../components/home/DriverMapHome.tsx");
+  assert.doesNotMatch(shell, /\bModal\b|BottomSheet/);
+  assert.equal(shell.match(/<SosButton/g)?.length, 1);
+  assert.match(shell, /homeTopOffset\(insets\.top, banners\)/);
+  assert.match(shell, /homeBottomOffset\(insets\.bottom/);
+  // Back closes the sheet, only while this tab is in front.
+  assert.match(shell, /hardwareBackPress/);
+  assert.match(shell, /useFocusEffect/);
+  // LGU's additions.
+  for (const prop of ["detailsOpen", "onDetailsOpenChange", "bottomOverride", "tone"]) {
+    assert.match(shell, new RegExp(`${prop}\\?:`), prop);
+  }
+  assert.doesNotMatch(shell, /request\w*Permission/);
+  // Both banners tell the shell how tall they are.
+  assert.match(read("../components/OfflineBanner.tsx"), /topBanners\.set\("signal"/);
+  assert.match(read("../components/DeferredGateBanner.tsx"), /topBanners\.set\("gate"/);
+});
+
+test("wiring: the online button is one big switch that cannot be pressed twice", () => {
+  const src = read("../components/home/OnlineButton.tsx");
+  assert.match(src, /accessibilityRole="switch"/);
+  assert.match(src, /disabled=\{disabled \|\| busy\}/);
+  assert.match(src, /minHeight: 72/);
+});

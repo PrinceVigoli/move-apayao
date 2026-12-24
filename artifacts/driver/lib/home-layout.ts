@@ -1,0 +1,89 @@
+import { driverTabBarHeight } from "./tab-bar";
+
+/**
+ * Sizes and places of the map-first Home (components/home/DriverMapHome.tsx).
+ * Pure, so they are tested. All in dp.
+ */
+
+/** The "No signal" bar at normal text size (components/OfflineBanner.tsx). */
+export const OFFLINE_BANNER_HEIGHT = 30;
+/** Space between the parts floating on the map, and to the screen's edges. */
+export const HOME_GAP = 8;
+/** The SOS button's size, the tallest thing in the top bar at normal text size. */
+export const HOME_TOP_BAR_HEIGHT = 52;
+/** Map that must stay free between the top bar and the buttons. */
+const MIN_FREE_MAP = 120;
+
+type BannerSlot = "signal" | "gate";
+
+/**
+ * How much of the screen's top the app's own banners cover, below the phone's
+ * bar. The banners are drawn over every screen and grow with the text size, so
+ * they report their real height here and Home moves its top bar down.
+ */
+export class TopBanners {
+  private heights: Record<BannerSlot, number> = { signal: 0, gate: 0 };
+  private readonly listeners = new Set<() => void>();
+
+  set = (slot: BannerSlot, height: number): void => {
+    if (this.heights[slot] === height) return;
+    this.heights = { ...this.heights, [slot]: height };
+    this.listeners.forEach((listener) => listener());
+  };
+
+  height = (): number => this.heights.signal + this.heights.gate;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+}
+
+/** One per app: components/OfflineBanner.tsx and DeferredGateBanner.tsx write it. */
+export const topBanners = new TopBanners();
+
+/** Top of the top bar (avatar, pill, SOS). */
+export function homeTopOffset(topInset: number, bannersHeight: number): number {
+  return topInset + bannersHeight + HOME_GAP;
+}
+
+/** Bottom of the buttons: above the tab bar, which is above the phone's own bar. */
+export function homeBottomOffset(bottomInset: number, isWeb: boolean): number {
+  return driverTabBarHeight(bottomInset, isWeb) + HOME_GAP;
+}
+
+export interface HomeMapPadding {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+/**
+ * The part of the map that is covered, so the vehicle is centred in the rest.
+ * `top` and `bottom` are measured from the page's edges.
+ */
+export function homeMapPadding(input: { pageHeight: number; top: number; bottom: number }): HomeMapPadding {
+  const covered = input.top + input.bottom;
+  const room = Math.max(0, input.pageHeight - MIN_FREE_MAP);
+  const scale = covered > room ? room / covered : 1;
+  return { top: Math.floor(input.top * scale), right: 0, bottom: Math.floor(input.bottom * scale), left: 0 };
+}
+
+// --- The details sheet: 0 is closed, 1 is open ----------------------------------
+
+/** Where the sheet is while a finger drags it. */
+export function sheetProgress(from: number, translationY: number, sheetHeight: number): number {
+  if (sheetHeight <= 0) return from;
+  return Math.min(1, Math.max(0, from - translationY / sheetHeight));
+}
+
+const FLICK_DP_PER_S = 500;
+
+/** Whether the sheet opens when the finger lets go. */
+export function settleDetails(progress: number, velocityY: number): boolean {
+  if (Math.abs(velocityY) >= FLICK_DP_PER_S) return velocityY < 0;
+  return progress >= 0.5;
+}
