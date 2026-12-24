@@ -9,6 +9,7 @@ import type { Trip, TripStatus } from "@workspace/api-client-react";
 import { pesoText } from "./earnings-view";
 import { offlineAwareErrorMessage } from "./offline-errors";
 import { startRefusal } from "./old-server";
+import { withinTime } from "./within-time";
 
 export type TripMainAction =
   | "accept"
@@ -79,25 +80,7 @@ export function fareDeclined(
 
 // --- Accept, Start and Finish --------------------------------------------------------
 
-/** The phone itself waits for an answer without end on a weak signal. */
 const STEP_LIMITS = { sendMs: 12_000, readMs: 6_000 };
-const NO_ANSWER_MESSAGE = "No answer yet. Check your signal and try again.";
-
-async function withinTime<T>(work: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      const error = new Error(NO_ANSWER_MESSAGE);
-      error.name = "TimeoutError";
-      reject(error);
-    }, ms);
-  });
-  try {
-    return await Promise.race([work, late]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 /**
  * Sends an Accept, Start or Finish. If it fails or gets no answer in time, the

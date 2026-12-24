@@ -19,7 +19,11 @@ import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import { SectionTitle } from "@/components/ui/TabScreen";
 import { space, typography } from "@/constants/theme";
 import { useAuth } from "@/contexts/AuthContext";
+import { APP_VARIANT } from "@/lib/app-variant";
 import { openLegalDocument } from "@/lib/legal";
+
+const SHIFT_ENDS =
+  APP_VARIANT === "trike" ? "You will be taken offline and signed out." : "Your duty will end and you will be signed out.";
 
 /**
  * The server's message from a failed call (final review B minor 6). The
@@ -91,7 +95,7 @@ export default function AccountScreen() {
     if (!deactivatePassword) return Alert.alert("Password required", "Enter your password first.");
     Alert.alert(
       "Deactivate account?",
-      "You will be taken offline and signed out. Trip records remain available for safety and audit purposes.",
+      `${SHIFT_ENDS} Trip records remain available for safety and audit purposes.`,
       [
         { text: "Keep account", style: "cancel" },
         {

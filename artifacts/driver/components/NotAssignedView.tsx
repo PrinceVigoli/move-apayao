@@ -13,7 +13,7 @@ import { APP_VARIANT } from "@/lib/app-variant";
 import { openSupportEmail } from "@/lib/legal";
 import type { DataQuery } from "@/lib/lgu-signal";
 import { useIsOffline } from "@/lib/network";
-import { checkAnswer, notAssignedView } from "@/lib/not-assigned";
+import { checkNow, notAssignedView } from "@/lib/not-assigned";
 import { OFFLINE_ACTION_MESSAGE } from "@/lib/offline-errors";
 import { shiftWords } from "@/lib/shift-words";
 
@@ -59,7 +59,7 @@ export function NotAssignedView({
     setChecking(true);
     setAnswer(null);
     try {
-      setAnswer(checkAnswer(await onCheck(), false));
+      setAnswer(await checkNow(onCheck));
     } finally {
       inFlight.current = false;
       setChecking(false);

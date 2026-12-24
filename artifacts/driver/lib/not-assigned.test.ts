@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkAnswer, notAssignedView } from "./not-assigned";
+import { checkAnswer, checkNow, notAssignedView } from "./not-assigned";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
@@ -48,6 +48,14 @@ test("Check again always answers", () => {
   assert.equal(checkAnswer({ ...ok, isError: true, error: busy }, false), "Could not check. Try again.");
 });
 
+test("Check again answers also when the server never does", async () => {
+  const none = { data: { service: null }, isError: false, error: null, fetchStatus: "idle" as const };
+  assert.equal(await checkNow(async () => none), "Checked just now. Still not assigned.");
+  // A weak signal: the phone waits without end.
+  assert.equal(await checkNow(() => new Promise(() => {}), 5), "No signal. Try again when it's back.");
+  assert.equal(await checkNow(() => Promise.reject(new Error("x"))), "Could not check. Try again.");
+});
+
 test("wiring: one view for both modes, with SOS on top", () => {
   const view = read("../components/NotAssignedView.tsx");
   // StateView draws `leading` above everything else.
@@ -55,6 +63,7 @@ test("wiring: one view for both modes, with SOS on top", () => {
   assert.match(view, /title="Check again"/);
   assert.match(view, /loading=\{checking && !offline\}/, "no spinner that waits for signal");
   assert.match(view, /if \(inFlight\.current\) return;/, "two quick taps check once");
+  assert.match(view, /setAnswer\(await checkNow\(onCheck\)\);/, "the spinner always stops");
   assert.match(view, /title=\{WORDS\.end\}/);
   assert.match(view, /SUPPORT_PHONE/);
   assert.match(view, /openSupportEmail\(\)/);

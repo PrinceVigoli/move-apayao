@@ -44,6 +44,12 @@ test("wiring: the shift's errors and the location notification use the build's w
   assert.match(read("./location-task.ts"), /const shiftOn = shiftWords\(APP_VARIANT\)\.on;/);
 });
 
+test("wiring: leaving the account says duty in the LGU build", () => {
+  const account = read("../app/account.tsx");
+  assert.match(account, /APP_VARIANT === "trike" \? "You will be taken offline and signed out\." : "Your duty will end and you will be signed out\."/);
+  assert.equal(account.split("taken offline").length - 1, 1);
+});
+
 test("wiring: no LGU screen calls duty online or offline", () => {
   for (const p of [
     "../components/EtrikeRoutePanel.tsx",
