@@ -442,6 +442,25 @@ test("a driver reads the passengers of a finished trip until the day after it; t
   });
 });
 
+test("an \"Arrived\" whose answer got lost is a yes when it comes again, also days after the trip ended", { skip }, async (ctx) => {
+  await withEjeep(ctx, {}, async (t) => {
+    const { control, moveTo } = buttons(t);
+    const run = await t.trip({ status: "boarding" });
+    await moveTo(run, 3);
+    const arrive = (expectedStopIndex?: number) => control(run, "next_stop", { expectedStopIndex });
+    assert.equal(ok(await arrive(3)).run.status, "completed");
+    const saved = async () => (await t.rows(t.sql`select ended_at, distance_km, current_stop_index from fixed_loop_runs where id = ${run}`))[0];
+    const before = await saved();
+    await t.db.execute(t.sql`update fixed_loop_runs set service_date = ${addDays(manilaDate(), -3)} where id = ${run}`);
+    for (const index of [3, 0]) assert.equal(ok(await arrive(index)).run.status, "completed", `from stop ${index}`);
+    assert.deepEqual(await saved(), before, "nothing is worked out again");
+    // An arrival that nobody saved, or one that does not say from where, is still refused.
+    for (const index of [4, undefined]) assert.equal((await arrive(index)).status, 409, String(index));
+    await t.db.execute(t.sql`update fixed_loop_runs set status = 'cancelled' where id = ${run}`);
+    assert.equal((await arrive(3)).status, 409, "cancelled");
+  });
+});
+
 test("the last place: someone hops on while the passenger who was \"Not here\" comes after all", { skip }, async (ctx) => {
   await withEjeep(ctx, {}, async (t) => {
     const { on, fill, booking, checkIn, moveTo, manifest } = buttons(t);

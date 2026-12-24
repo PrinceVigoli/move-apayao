@@ -330,6 +330,20 @@ test("a booking without an answer that was made all the same is not left in the 
   assert.match(late, /if \(sentKey !== routeKey\) return;\s*dropPoint\("dropoff", ""\);\s*forgetPickup\(\);\s*backRef\.current\(0\);\s*setPassengerCount\(1\);\s*setSelectMode\("dropoff"\);/);
 });
 
+test("a booking without an answer is never called failed: the ride may be booked", () => {
+  const send = block(booking(), /const sendBooking = [\s\S]*?\n  \};/, "sendBooking");
+  const noAnswer = send.match(/\n {10}if \(isOfflineFailure\(error\)\) \{[\s\S]*?\n {10}\}/)?.[0] ?? "";
+  // The ride card may have shown the ride already. The list as it is now, not
+  // the one from when Book was tapped.
+  assert.match(noAnswer, /queryClient\s*\.getQueryData<typeof tripList>\(getListTripsQueryKey\(\{ limit: 5 \}\)\)/);
+  assert.match(noAnswer, /trip\.clientRequestId === clientRequestId && trip\.status !== "cancelled"/);
+  // It shows on this screen, or they opened it from there.
+  assert.match(noAnswer, /if \(!made\) Alert\.alert\("No answer yet",/);
+  assert.match(noAnswer, /return;\s*\}$/);
+  assert.doesNotMatch(noAnswer, /failed/i);
+  assert.ok(send.indexOf(noAnswer) < send.indexOf('"Booking failed"'), "before the message that it failed");
+});
+
 test("a booking without an answer that is cancelled already keeps the places for a new one", () => {
   const late = block(booking(), /const booked = tripList[\s\S]*?\}, \[tripList, createTrip\.isPending\]\);/, "the late answer");
   // The same request id would only bring the cancelled ride back; the id of

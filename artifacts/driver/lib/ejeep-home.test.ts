@@ -755,6 +755,13 @@ test("wiring: 'End this trip' asks first, is not there on an old server, and one
   for (const list of details.match(/<ScrollView\s[\s\S]*?>/g) ?? []) assert.match(list, /horizontal/);
 });
 
+test("wiring: a finished trip stays on Home until the day after it, as long as the server shows it", () => {
+  assert.match(
+    read(PANEL),
+    /const keptIsOld = !!read && read\.id === kept && isOver\(read\.status\) && read\.serviceDate < yesterday;\s*useEffect\(\(\) => \{\s*if \(keptIsOld\) setKept\(null\);\s*\}, \[keptIsOld\]\);/,
+  );
+});
+
 test("wiring: recording walk-ins by seat is gone; '+ 1' is all it takes", () => {
   const panel = read(PANEL) + read("../components/ejeep/EjeepSheet.tsx");
   assert.doesNotMatch(panel, /useGetFixedLoopAvailability|useRecordFixedLoopWalkIn|FixedLoopPlacePicker|Record walk-ins/);

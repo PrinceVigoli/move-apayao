@@ -128,6 +128,15 @@ export default function ReservationScreen() {
           // Without an answer it may be cancelled all the same.
           query.refetch();
           if (status === 409) setCancelOpen(false);
+          // It is, and the screen shows it already.
+          if (
+            status === undefined &&
+            client.getQueryData<typeof query.data>(getGetFixedLoopReservationQueryKey(id))?.reservation.status === "cancelled"
+          ) {
+            setCancelOpen(false);
+            client.invalidateQueries({ queryKey: getListMyFixedLoopReservationsQueryKey() });
+            return;
+          }
           Alert.alert(
             "Could not cancel",
             offlineAwareErrorMessage(

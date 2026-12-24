@@ -1026,6 +1026,15 @@ function BookRideScreen({
             ]);
             return;
           }
+          if (isOfflineFailure(error)) {
+            // The ride may be booked all the same, or show here already. Book
+            // sends the same request id, so it cannot make a second one.
+            const made = queryClient
+              .getQueryData<typeof tripList>(getListTripsQueryKey({ limit: 5 }))
+              ?.trips.find((trip) => trip.clientRequestId === clientRequestId && trip.status !== "cancelled");
+            if (!made) Alert.alert("No answer yet", "The signal may be weak. If your ride is booked, it will show on this screen. If not, tap Book again.");
+            return;
+          }
           Alert.alert("Booking failed", bookErrorMessage(error));
         },
       },

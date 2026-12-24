@@ -231,6 +231,16 @@ export default function TripDetailScreen() {
           }
           // Without an answer the ride may be cancelled all the same.
           if (failure.kind === "invalid" || failure.kind === "unknown") refetch();
+          // It is, and the screen shows it already.
+          if (
+            failure.kind === "unknown" &&
+            queryClient.getQueryData<TripResponse>(getGetTripQueryKey(tripId))?.trip.status === "cancelled"
+          ) {
+            cancelKey.current = null;
+            setCancelVisible(false);
+            refreshTrip();
+            return;
+          }
           Alert.alert("Could not cancel", offlineAwareErrorMessage(error));
         },
         onSettled: () => {

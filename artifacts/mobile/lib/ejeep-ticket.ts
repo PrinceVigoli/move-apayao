@@ -33,9 +33,12 @@ export function ticketLive(ticket: Ticket): boolean {
   return (ticket.status === "confirmed" || ticket.status === "boarded") && !runOver(ticket.run);
 }
 
-/** It did not start, long after its time. It can still come, so the ticket stays open. */
-export function didNotLeave({ status, run }: Ticket, nowMs: number): boolean {
-  return status === "confirmed" && run.status === "scheduled" && nowMs - Date.parse(run.departureAt) > LATE_DEPARTURE_MS;
+/** It did not start, long after its time. It can still come, so the ticket stays open. `known`: the ticket is an answer of now. */
+export function didNotLeave({ status, run }: Ticket, known: boolean, nowMs: number): boolean {
+  if (status !== "confirmed" || run.status !== "scheduled") return false;
+  // The phone's clock can be wrong. An old server does not say it.
+  if (known && run.pickupOpen !== undefined) return !run.pickupOpen;
+  return nowMs - Date.parse(run.departureAt) > LATE_DEPARTURE_MS;
 }
 
 /** Only with an answer of now: without one the phone cannot know whether it left. */
@@ -48,7 +51,7 @@ export function didNotLeaveText(run: FixedLoopRun, nowMs: number): { title: stri
 
 /** What to do with an open ticket. `known`: the ticket is an answer of now. */
 export function ticketNotice(ticket: Ticket, known: boolean, nowMs: number): { tone: "info" | "warning"; text: string } {
-  const late = didNotLeave(ticket, nowMs);
+  const late = didNotLeave(ticket, known, nowMs);
   if (late && known) {
     const { title, detail } = didNotLeaveText(ticket.run, nowMs);
     return { tone: "warning", text: `${title} ${detail} If it does, show this reference to the driver.` };
@@ -132,7 +135,7 @@ const NO_ANSWER = {
 /** Before the trip starts. The timetable is true without signal too. */
 function plannedView(ticket: Ticket, answer: TrackInput["answer"], nowMs: number): TrackView {
   const { run } = ticket;
-  const gone = didNotLeave(ticket, nowMs);
+  const gone = didNotLeave(ticket, answer === "known", nowMs);
   if (gone && answer === "known") return { ...didNotLeaveText(run, nowMs), vehicle: null };
   const time = formatManilaTime(run.departureAt);
   const date = getManilaDate(new Date(run.departureAt));

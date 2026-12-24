@@ -111,7 +111,7 @@ function isOpenTicket(ticket: FixedLoopReservation, saved: boolean, nowMs: numbe
 
 function ticketCard(ticket: FixedLoopReservation, known: boolean, nowMs: number): ActiveRideCard {
   const { run } = ticket;
-  const late = didNotLeave(ticket, nowMs);
+  const late = didNotLeave(ticket, known, nowMs);
   const link = { kind: "ticket" as const, id: ticket.id, href: `/reservation/${ticket.id}` };
   if (late && known) return { ...link, heading: "Late", ...didNotLeaveText(run, nowMs) };
   const town = directionTown(run.direction);
@@ -135,7 +135,7 @@ function ticketCard(ticket: FixedLoopReservation, known: boolean, nowMs: number)
 /** Trip, then wait, then the ticket on board, then tickets by departure; last the trips that did not leave. */
 export function activeRideCards(input: ActiveRideInput): ActiveRideCard[] {
   const { saved, ticketsKnown, nowMs } = input;
-  const rank = (ticket: FixedLoopReservation) => (ticket.status === "boarded" ? 0 : didNotLeave(ticket, nowMs) ? 2 : 1);
+  const rank = (ticket: FixedLoopReservation) => (ticket.status === "boarded" ? 0 : didNotLeave(ticket, ticketsKnown, nowMs) ? 2 : 1);
   const tickets = (input.reservations ?? [])
     .filter((ticket) => isOpenTicket(ticket, saved, nowMs))
     .sort((a, b) => rank(a) - rank(b) || Date.parse(a.run.departureAt) - Date.parse(b.run.departureAt));

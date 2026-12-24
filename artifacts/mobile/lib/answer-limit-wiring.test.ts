@@ -28,6 +28,24 @@ test("cancel, rate, agree and book wait 20 seconds at the most", () => {
   }
 });
 
+test("a cancel without an answer does not say 'Could not cancel' over a ride that reads as cancelled", () => {
+  const part = (path: string, from: string) => {
+    const text = read(path);
+    const start = text.indexOf("onError", text.indexOf(from));
+    return text.slice(start, text.indexOf('"Could not cancel"', start));
+  };
+  const trip = part("../app/trip/[id].tsx", "cancelTrip.mutate(");
+  assert.match(
+    trip,
+    /failure\.kind === "unknown" &&\s*queryClient\.getQueryData<TripResponse>\(getGetTripQueryKey\(tripId\)\)\?\.trip\.status === "cancelled"\s*\) \{\s*cancelKey\.current = null;\s*setCancelVisible\(false\);\s*refreshTrip\(\);\s*return;/,
+  );
+  const ticket = part("../app/reservation/[id].tsx", "cancel.mutate(");
+  assert.match(
+    ticket,
+    /status === undefined &&\s*client\.getQueryData<typeof query\.data>\(getGetFixedLoopReservationQueryKey\(id\)\)\?\.reservation\.status === "cancelled"\s*\) \{\s*setCancelOpen\(false\);\s*client\.invalidateQueries\(\{ queryKey: getListMyFixedLoopReservationsQueryKey\(\) \}\);\s*return;/,
+  );
+});
+
 test("no other sheet or full-screen box sends without a limit", () => {
   for (const folder of ["app", "components"]) {
     const root = fileURLToPath(new URL(`../${folder}`, import.meta.url));

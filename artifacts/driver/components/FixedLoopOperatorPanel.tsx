@@ -182,6 +182,11 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
   useEffect(() => {
     if (active && runId !== null) setKept(runId);
   }, [active, runId]);
+  // The server shows a finished trip only until the day after it.
+  const keptIsOld = !!read && read.id === kept && isOver(read.status) && read.serviceDate < yesterday;
+  useEffect(() => {
+    if (keptIsOld) setKept(null);
+  }, [keptIsOld]);
 
   // Send the e-jeep position every 5 s while any run is boarding or on the road.
   const runInProgress = active || runs.some((item) => isUnderWay(item.status));

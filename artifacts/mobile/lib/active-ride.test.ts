@@ -137,8 +137,10 @@ describe("ticket words", () => {
 
   it("more than 20 minutes late and not started: it says so, and is not Right now", () => {
     const at = (min: number, over: Partial<FixedLoopReservation> = {}) =>
-      one({ run: run({ departureAt: inMin(min), arrivalAt: inMin(min + 60) }), ...over });
+      one({ run: run({ departureAt: inMin(min), arrivalAt: inMin(min + 60), pickupOpen: min >= -20 }), ...over });
     assert.equal(at(-20).heading, "Right now");
+    // The phone's clock is 40 minutes ahead; the server says it can still come.
+    assert.equal(one({ run: run({ departureAt: inMin(-40), arrivalAt: inMin(20), pickupOpen: true }) }).heading, "Right now");
     const late = at(-20 - 1 / 60);
     assert.deepEqual([late.heading, late.title, late.detail], ["Late", "The 7:39 AM e-jeep did not leave on time.", "It may not come."]);
     assert.equal(late.href, "/reservation/9");

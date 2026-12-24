@@ -328,6 +328,8 @@ router.post("/fixed-loop/runs/:id/control", requireAuth, requireRole("driver", "
       ended = current.status !== "completed";
       return finished;
     }
+    // The answer to an earlier "Arrived" got lost: that arrival is saved already.
+    if (action === "next_stop" && current.status === "completed" && (body.data.expectedStopIndex ?? Infinity) < current.currentStopIndex) return current;
     if (!service?.enabled || ["cancelled", "completed"].includes(current.status)) throw new FixedLoopError(409, "This trip is unavailable.");
     if (action === "boarding" || action === "start") {
       if (current.serviceDate !== manilaDate() || Date.now() < current.departureAt.getTime() - 30 * 60_000) throw new FixedLoopError(409, "Open boarding within 30 minutes of this departure on its scheduled date.");
