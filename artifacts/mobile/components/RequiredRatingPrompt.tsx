@@ -8,6 +8,7 @@ import {
 } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   useRateTrip,
@@ -126,8 +127,9 @@ export function RequiredRatingPrompt() {
       presentationStyle="fullScreen"
       onRequestClose={() => {}}
     >
+      <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.background }} behavior="padding">
       <ScrollView
-        style={{ flex: 1, backgroundColor: colors.background }}
+        style={{ flex: 1 }}
         contentContainerStyle={{
           paddingTop: insets.top + 32,
           paddingBottom: insets.bottom + 24,
@@ -227,6 +229,7 @@ export function RequiredRatingPrompt() {
           </InlineNotice>
         )}
       </ScrollView>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

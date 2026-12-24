@@ -65,6 +65,24 @@ test("the keyboard does not cover a box to write in or its button", () => {
   }
 });
 
+test("signing in, and the cancel and rating sheets, make room for the keyboard on Android too", () => {
+  // The app's own window does not get smaller (edge to edge), and the keyboard
+  // library switches that off for every Modal. Its view measures both.
+  const views = {
+    "../app/(auth)/login.tsx": 1,
+    "../app/(auth)/signup.tsx": 1,
+    "../app/trip/[id].tsx": 2,
+    "../app/reservation/[id].tsx": 1,
+    "../components/RequiredRatingPrompt.tsx": 1,
+  };
+  for (const [path, count] of Object.entries(views)) {
+    const source = read(path);
+    assert.match(source, /import \{ KeyboardAvoidingView \} from "react-native-keyboard-controller";/, path);
+    assert.equal(source.match(/<KeyboardAvoidingView\s[^>]*behavior="padding"/g)?.length, count, path);
+    assert.doesNotMatch(source, /behavior=\{Platform\.OS/, path);
+  }
+});
+
 test("the account page shows the server's own reason", () => {
   const account = read("../app/account.tsx");
   assert.doesNotMatch(account, /response\?\.data/);

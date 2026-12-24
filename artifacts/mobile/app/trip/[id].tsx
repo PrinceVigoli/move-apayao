@@ -10,9 +10,9 @@ import {
   Platform,
   ActivityIndicator,
   RefreshControl,
-  KeyboardAvoidingView,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
@@ -699,10 +699,7 @@ export default function TripDetailScreen() {
         animationType="slide"
         onRequestClose={closeCancel}
       >
-        <KeyboardAvoidingView
-          style={{ flex: 1 }}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-        >
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           {/* The backdrop is behind the sheet, hidden from screen readers
               ("Keep my ride" closes it), so the sheet's own controls stay
               reachable (review M3). */}
@@ -806,10 +803,7 @@ export default function TripDetailScreen() {
         animationType="slide"
         onRequestClose={() => setRateVisible(false)}
       >
-        <KeyboardAvoidingView
-          style={{ flex: 1 }}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-        >
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <BottomSheet
           onBackdropPress={() => setRateVisible(false)}
           title="Rate your trip"

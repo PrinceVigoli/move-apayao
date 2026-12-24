@@ -3,15 +3,14 @@ import { getGetFixedLoopReservationQueryKey } from "@workspace/api-client-react"
 import React, { useEffect, useRef, useState } from "react";
 import {
   Alert,
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   ScrollView,
   StyleSheet,
   TextInput,
   View,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQueryClient } from "@tanstack/react-query";
 import { Feather } from "@expo/vector-icons";
@@ -257,10 +256,7 @@ export default function ReservationScreen() {
         animationType="slide"
         onRequestClose={closeCancel}
       >
-        <KeyboardAvoidingView
-          style={{ flex: 1 }}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-        >
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           {/* Backdrop behind the sheet is hidden from screen readers; "Keep
               reservation" closes it (review M3). */}
           <BottomSheet onBackdropPress={closeCancel} padBottomInset={false}>

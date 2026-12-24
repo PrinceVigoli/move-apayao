@@ -2,10 +2,9 @@ import React, { useRef, useState } from "react";
 import {
   View,
   StyleSheet,
-  Platform,
-  KeyboardAvoidingView,
   ScrollView,
 } from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
@@ -80,7 +79,7 @@ export default function SignupScreen() {
   return (
     <KeyboardAvoidingView
       style={[styles.page, { backgroundColor: colors.background }]}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      behavior="padding"
     >
       <ScrollView
         contentContainerStyle={[
