@@ -6,6 +6,7 @@
 import {
   getMapRoutes,
   getPublicServiceMap,
+  type FixedLoopRun,
   type MapRoutesResponse,
   type PublicServiceMap,
   type Trip,
@@ -34,6 +35,14 @@ export function oldServerCodeText(trip: Pick<Trip, "status" | "pickupCode">): st
 /** Camera and gallery buttons: only a server that said it takes photos. */
 export function chatPhotosAllowed(chat: Pick<TripChatMessagesResponse, "photosAllowed"> | undefined): boolean {
   return chat?.photosAllowed === true;
+}
+
+/**
+ * Booking a place on the road, on a running trip or with "I'll tell the
+ * driver". An old server does not say `pickupOpen` and only books seats by stop.
+ */
+export function pickupsOpen(run: Pick<FixedLoopRun, "pickupOpen">): boolean {
+  return run.pickupOpen === true;
 }
 
 /** `fallback` when the server does not know the address (404); any other failure is thrown. */

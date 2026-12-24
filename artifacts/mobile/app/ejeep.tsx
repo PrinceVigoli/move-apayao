@@ -1,9 +1,11 @@
 import React from "react";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import FixedLoopBookingScreen from "@/components/FixedLoopBookingScreen";
+import { ejeepStart } from "@/lib/ejeep-booking";
 
-/** The E-jeep card's screen: the loop timetable and seat reservation. */
+/** The e-jeep: its timetable and seats, or "Pick me up here" from Home. */
 export default function EjeepScreen() {
   const router = useRouter();
-  return <FixedLoopBookingScreen onBack={() => router.back()} />;
+  const params = useLocalSearchParams();
+  return <FixedLoopBookingScreen start={ejeepStart(params)} onBack={() => router.back()} />;
 }

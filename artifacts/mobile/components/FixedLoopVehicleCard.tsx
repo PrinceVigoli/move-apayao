@@ -1,21 +1,27 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { StyleSheet, View } from "react-native";
-import { Feather } from "@expo/vector-icons";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import {
   fixedLoopDirection,
   formatManilaTime,
   type FixedLoopRun,
   type FixedLoopService,
+  type MapRoutesResponse,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { useFixedLoopLiveStatus } from "@/hooks/useFixedLoopLive";
-import { RouteMap } from "@/components/RouteMap";
+import { AppMap } from "@/components/map/AppMap";
 import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { StatusPill } from "@/components/ui/StatusPill";
 import type { StatusTone } from "@/constants/colors";
 import { radius, spacing } from "@/constants/theme";
+import { ejeepPin } from "@/lib/ejeep-booking";
+import { HOME_REGION } from "@/lib/home-view";
+import { homeLines, homeStops, type HomeView } from "@/lib/live-map";
+import { vehicleIconName } from "@/lib/vehicle-icon";
 
+const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 const statusLabels: Record<string, string> = {
   off_duty: "Off duty",
   scheduled: "Ready for service",
@@ -30,6 +36,7 @@ const statusTones: Record<string, StatusTone> = {
 };
 export function FixedLoopVehicleCard({
   service,
+  routes,
   map = true,
   nextRun,
   onReserve,
@@ -38,6 +45,8 @@ export function FixedLoopVehicleCard({
   onRetryDepartures,
 }: {
   service: FixedLoopService;
+  /** The road and stops to draw under the e-jeep. */
+  routes?: MapRoutesResponse;
   map?: boolean;
   nextRun?: FixedLoopRun;
   onReserve?: () => void;
@@ -47,10 +56,14 @@ export function FixedLoopVehicleCard({
 }) {
   const live = useFixedLoopLiveStatus();
   const colors = useColors();
-  const point = service.location
-    ? { latitude: service.location.lat, longitude: service.location.lon }
-    : null;
+  const pin = ejeepPin(service);
+  const point = pin && { latitude: pin.latitude, longitude: pin.longitude };
   const displayRun = nextRun ?? service.activeRun;
+  const direction = displayRun?.direction ?? "to_asc";
+  const [lines, stops] = useMemo(() => {
+    const view: HomeView = { filter: "ejeep", routeId: null, direction };
+    return [homeLines(routes, view), homeStops(routes, view)];
+  }, [routes, direction]);
   return (
     <View
       style={[
@@ -61,7 +74,11 @@ export function FixedLoopVehicleCard({
       <View style={styles.body}>
         <View style={styles.headRow}>
           <View style={[styles.vehicleIcon, { backgroundColor: colors.primary }]}>
-            <Feather name="truck" size={30} color={colors.primaryForeground} />
+            <MaterialCommunityIcons
+              name={vehicleIconName({ serviceClass: "ejeep" })}
+              size={34}
+              color={colors.primaryForeground}
+            />
           </View>
           <View style={styles.headText}>
             <StatusPill
@@ -149,15 +166,19 @@ export function FixedLoopVehicleCard({
             : ""}
         </AppText>
       </View>
-      {map && point && (
+      {map && pin && point && (
         <View style={styles.map}>
-          <RouteMap
-            driver={point}
-            driverKind="ejeep"
-            followDriver
-            interactive
-            showRecenterButton={false}
-            style={{ flex: 1 }}
+          <AppMap
+            insets={NO_INSETS}
+            initialRegion={{ ...HOME_REGION, ...point }}
+            focus={{ key: "ejeep", type: "follow", point }}
+            lines={lines}
+            stops={stops}
+            vehicles={[pin]}
+            onRecenter={() => undefined}
+            recenterLabel="Center on the e-jeep"
+            accessibilityLabel="Map with the e-jeep and its stops"
+            style={styles.flex}
           />
         </View>
       )}
@@ -200,7 +221,7 @@ const styles = StyleSheet.create({
   line: { flex: 1, height: 2, borderRadius: 1 },
   nextBlock: { borderTopWidth: 1, paddingTop: spacing.md, gap: spacing.xxs + 2 },
   retry: { alignSelf: "flex-start", marginTop: spacing.xxs },
-  map: { height: 200 },
+  map: { height: 240 },
   mapCaption: {
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.md,

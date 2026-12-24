@@ -7,6 +7,7 @@ import {
   OLD_SERVER_RETRY_MS,
   OLD_SERVER_ROUTES,
   orOldServer,
+  pickupsOpen,
   routesFromServiceMap,
 } from "./old-server";
 import { buildRouteLine } from "./route-point";
@@ -21,6 +22,12 @@ it("chat photos: only for a server that said it takes them", () => {
   assert.equal(chatPhotosAllowed({ photosAllowed: false }), false);
   assert.equal(chatPhotosAllowed({}), false);
   assert.equal(chatPhotosAllowed(undefined), false);
+});
+
+it("e-jeep pick-ups: only for a server that said they are open", () => {
+  assert.equal(pickupsOpen({ pickupOpen: true }), true);
+  assert.equal(pickupsOpen({ pickupOpen: false }), false);
+  assert.equal(pickupsOpen({}), false);
 });
 
 describe("an old server without the map calls", () => {
