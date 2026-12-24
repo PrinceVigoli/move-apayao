@@ -159,6 +159,27 @@ test("a ride that ends while the passenger watches says so and stops", { skip },
   }
 });
 
+test("a position that comes while the ride ends is not sent after it", { skip }, async () => {
+  const driver = await kit.createDriver();
+  const { id, passenger } = await kit.createTrip("in_progress", driver);
+  const stream = await openStream(id, passenger.token);
+  let going = true;
+  const moving = (async () => {
+    while (going) await Promise.all(Array.from({ length: 20 }, () => kit.redis.publishDriverLocation(driver.id, SPOT.lat, SPOT.lon)));
+  })();
+  try {
+    await kit.waitFor(() => stream.of("location")[0], "the position during the ride");
+    await kit.db.execute(kit.sql`update trips set status = 'completed', completed_at = now() where id = ${id}`);
+    await kit.waitFor(() => stream.of("end")[0], "the end", 6_000);
+    // Without a driver id: the stream knew already that there is nobody to follow.
+    assert.equal(stream.of("location").filter((at) => at.driverId === null).length, 0);
+  } finally {
+    going = false;
+    await moving;
+    await stream.stop();
+  }
+});
+
 test("an admin and the asked driver still get the position while the offer is out", { skip }, async () => {
   const driver = await kit.createDriver();
   const admin = await kit.createUser("admin");

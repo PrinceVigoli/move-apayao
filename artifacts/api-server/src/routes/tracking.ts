@@ -325,13 +325,14 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
         redisSub = getRedisSub().duplicate();
         redisSub.on("message", onMessage);
       }
-      if (subscribedChannels.length > 0) {
-        await redisSub.unsubscribe(...subscribedChannels);
-      }
+      // onMessage reads this list: from here on nothing of the driver before
+      // is sent, also not what comes in while Redis is being told.
+      const before = subscribedChannels;
       subscribedChannels = [
         ...(driverId ? [`driver:location:${driverId}`] : []),
         ...(vehicleId ? [`vehicle:location:${vehicleId}`] : []),
       ];
+      if (before.length > 0) await redisSub.unsubscribe(...before);
       if (subscribedChannels.length > 0) {
         await redisSub.subscribe(...subscribedChannels);
       }
