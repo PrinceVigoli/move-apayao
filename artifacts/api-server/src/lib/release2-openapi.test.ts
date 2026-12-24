@@ -187,3 +187,17 @@ test("direction words shared by both apps", async () => {
   assert.equal(fixedLoopDirection("to_asc"), "Pudtol → ASC · Payanan Road");
   assert.equal(fixedLoopDirection("to_pudtol"), "ASC → Pudtol · National highway");
 });
+
+test("office phone numbers: the operations, their refusals and a number that may be empty", () => {
+  operations([
+    ["listOfficePhones", "get", "/admin/office-phones"],
+    ["updateOfficePhone", "put", "/admin/office-phones/{area}"],
+    ["getDriverOfficePhone", "get", "/driver/office-phone"],
+  ]);
+  const save = operation("put", "/admin/office-phones/{area}");
+  for (const status of ["400", "403", "404"]) assert.match(save, new RegExp(`"${status}":`), status);
+  assert.match(schema("OfficePhoneArea"), /enum: \[province, Calanasan, Conner, Flora, Kabugao, Luna, Pudtol, Santa Marcela\]/);
+  for (const name of ["OfficePhone", "OfficePhoneBody", "DriverOfficePhoneResponse"]) {
+    assert.match(schema(name), /\bphone:\n\s+type: string\n\s+nullable: true\n/, name);
+  }
+});

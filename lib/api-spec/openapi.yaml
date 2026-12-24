@@ -67,6 +67,8 @@ tags:
       driver Full flag, admin route editing and the public service map.
   - name: map
     description: Route lines and live vehicles for the apps' own maps (release 2)
+  - name: office-phone
+    description: The MOVE office number drivers call from the app, one for the province and one per town
 
 paths:
   /healthz:
@@ -832,6 +834,106 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           description: Administrator or municipal admin role required
+
+  /admin/office-phones:
+    get:
+      operationId: listOfficePhones
+      tags: [office-phone]
+      summary: The office phone numbers (admin or municipal admin)
+      description: >-
+        A provincial admin gets 8 items: the province first, then the towns in
+        list order. A municipal admin gets 2: the province, whose number is
+        used while theirs is empty, and their own town. An area without a
+        number has `phone: null`. `canEdit` lists the areas the caller may
+        change.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The numbers the caller may see
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OfficePhonesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Administrator or municipal admin role required
+
+  /admin/office-phones/{area}:
+    put:
+      operationId: updateOfficePhone
+      tags: [office-phone]
+      summary: Change or remove one office phone number (admin or municipal admin)
+      description: >-
+        A provincial admin may change every area, a municipal admin only their
+        own town. The number may be typed with spaces, dashes, dots and
+        brackets, starting with 0 or +63: a mobile (09 and 9 digits) or a
+        landline with its area code (9 or 10 digits in all). It is stored as
+        digits starting with 0. Null or an empty text removes it. Audited
+        `office_phone.updated` when the number changes; the same number again
+        changes nothing.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: area
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/OfficePhoneArea"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OfficePhoneBody"
+      responses:
+        "200":
+          description: The area as it is now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OfficePhone"
+        "400":
+          description: Not a full number (OFFICE_PHONE_INVALID); `error` is a sentence to show under the field
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not an admin, or another town's or the province's number (OFFICE_PHONE_NOT_YOURS)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: No such area (OFFICE_PHONE_AREA_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /driver/office-phone:
+    get:
+      operationId: getDriverOfficePhone
+      tags: [office-phone]
+      summary: The office number for the signed-in driver (approved or waiting)
+      description: >-
+        The number of the driver's own town. The provincial number when the
+        town has none or the driver has no town yet; null when that is empty
+        too, and the app then shows no call button. An old server answers 404.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The number, digits only and starting with 0. Sent with Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DriverOfficePhoneResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Driver or driver applicant role required
 
   # ── Driver SOS (Part 17) ─────────────────────────────────────────────────────
 
@@ -7917,6 +8019,63 @@ components:
       type: string
       description: A municipality of Apayao (Part 14). The code is the display name.
       enum: [Calanasan, Conner, Flora, Kabugao, Luna, Pudtol, Santa Marcela]
+
+    OfficePhoneArea:
+      type: string
+      description: Where an office number is for, the whole province or one Municipality.
+      enum: [province, Calanasan, Conner, Flora, Kabugao, Luna, Pudtol, Santa Marcela]
+
+    OfficePhone:
+      type: object
+      properties:
+        area:
+          $ref: "#/components/schemas/OfficePhoneArea"
+        phone:
+          type: string
+          nullable: true
+          description: Digits only, starting with 0 (09171234567). Null when the area has no number.
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the number was last changed; null without a number.
+        updatedByArea:
+          type: string
+          nullable: true
+          description: "`province` or the town of the admin who last changed the number."
+      required: [area, phone, updatedAt, updatedByArea]
+
+    OfficePhonesResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OfficePhone"
+        canEdit:
+          type: array
+          description: The areas the caller may change.
+          items:
+            $ref: "#/components/schemas/OfficePhoneArea"
+      required: [items, canEdit]
+
+    OfficePhoneBody:
+      type: object
+      properties:
+        phone:
+          type: string
+          nullable: true
+          description: The number as typed; null or an empty text removes it.
+      required: [phone]
+
+    DriverOfficePhoneResponse:
+      type: object
+      properties:
+        phone:
+          type: string
+          nullable: true
+          description: Null when neither the driver's town nor the province has a number.
+      required: [phone]
 
     MunicipalityBody:
       type: object

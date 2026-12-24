@@ -24,6 +24,8 @@ async function inRolledBackTx(fn: (tx: any, sql: typeof import("drizzle-orm").sq
   const { db } = await import("@workspace/db");
   try {
     await db.transaction(async (tx) => {
+      // Another test file may save numbers at the same time: it waits until the rollback.
+      await tx.execute(sql`lock table office_phones in access exclusive mode`);
       await tx.execute(sql`delete from office_phones`);
       await fn(tx, sql);
       throw new Rollback();

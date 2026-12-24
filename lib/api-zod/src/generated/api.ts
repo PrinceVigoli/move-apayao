@@ -833,6 +833,50 @@ export const ListAdminShiftChecksResponse = zod.object({
 
 
 /**
+ * A provincial admin gets 8 items: the province first, then the towns in list order. A municipal admin gets 2: the province, whose number is used while theirs is empty, and their own town. An area without a number has `phone: null`. `canEdit` lists the areas the caller may change.
+ * @summary The office phone numbers (admin or municipal admin)
+ */
+export const ListOfficePhonesResponse = zod.object({
+  "items": zod.array(zod.object({
+  "area": zod.enum(['province', 'Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('Where an office number is for, the whole province or one Municipality.'),
+  "phone": zod.string().nullable().describe('Digits only, starting with 0 (09171234567). Null when the area has no number.'),
+  "updatedAt": zod.coerce.date().nullable().describe('When the number was last changed; null without a number.'),
+  "updatedByArea": zod.string().nullable().describe('`province` or the town of the admin who last changed the number.')
+})),
+  "canEdit": zod.array(zod.enum(['province', 'Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('Where an office number is for, the whole province or one Municipality.')).describe('The areas the caller may change.')
+})
+
+
+/**
+ * A provincial admin may change every area, a municipal admin only their own town. The number may be typed with spaces, dashes, dots and brackets, starting with 0 or +63: a mobile (09 and 9 digits) or a landline with its area code (9 or 10 digits in all). It is stored as digits starting with 0. Null or an empty text removes it. Audited `office_phone.updated` when the number changes; the same number again changes nothing.
+ * @summary Change or remove one office phone number (admin or municipal admin)
+ */
+export const UpdateOfficePhoneParams = zod.object({
+  "area": zod.enum(['province', 'Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela'])
+})
+
+export const UpdateOfficePhoneBody = zod.object({
+  "phone": zod.string().nullable().describe('The number as typed; null or an empty text removes it.')
+})
+
+export const UpdateOfficePhoneResponse = zod.object({
+  "area": zod.enum(['province', 'Calanasan', 'Conner', 'Flora', 'Kabugao', 'Luna', 'Pudtol', 'Santa Marcela']).describe('Where an office number is for, the whole province or one Municipality.'),
+  "phone": zod.string().nullable().describe('Digits only, starting with 0 (09171234567). Null when the area has no number.'),
+  "updatedAt": zod.coerce.date().nullable().describe('When the number was last changed; null without a number.'),
+  "updatedByArea": zod.string().nullable().describe('`province` or the town of the admin who last changed the number.')
+})
+
+
+/**
+ * The number of the driver's own town. The provincial number when the town has none or the driver has no town yet; null when that is empty too, and the app then shows no call button. An old server answers 404.
+ * @summary The office number for the signed-in driver (approved or waiting)
+ */
+export const GetDriverOfficePhoneResponse = zod.object({
+  "phone": zod.string().nullable().describe('Null when neither the driver\'s town nor the province has a number.')
+})
+
+
+/**
  * Never blocked by the app variant, shift, pre-shift check, consent, municipality or location gates. Make `sosRequestId` (a UUID) when the hold completes, persist it, and resend it on every retry. Outcomes: 201 `created` (the office is pushed); 200 `replay` (this sosRequestId was already accepted; that SOS is returned whatever its status; `currentOpen` is the driver's open SOS when that is a different one, so clear the local SOS only when the returned id is the local id); 200 `reused` (the driver already has an open or reviewing SOS, at any age, which is returned and gets the posted point). With no open SOS a raise always creates, with or without `sosRequestId`; a resolved SOS is never returned as `reused`. The office is pushed for at most 3 created SOS per driver per 10 minutes; later ones are still created and shown on the dashboard. Missing coordinates come from the driver's last known position, or stay null. The SOS is linked to the driver's active trip or e-jeep run and never changes it. Send `sentAt` (device time at this send, regenerated on every retry) with `capturedAt` so the server can correct clock skew. Not behind the API-wide per-IP rate limit.
  * @summary Raise an SOS (driver or driver_applicant, both apps)
  */

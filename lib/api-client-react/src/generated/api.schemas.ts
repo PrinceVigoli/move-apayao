@@ -651,6 +651,49 @@ export interface DriverApprovalResponse {
   profile: DriverProfile;
 }
 
+/**
+ * Where an office number is for, the whole province or one Municipality.
+ */
+export type OfficePhoneArea = typeof OfficePhoneArea[keyof typeof OfficePhoneArea];
+
+
+export const OfficePhoneArea = {
+  province: 'province',
+  Calanasan: 'Calanasan',
+  Conner: 'Conner',
+  Flora: 'Flora',
+  Kabugao: 'Kabugao',
+  Luna: 'Luna',
+  Pudtol: 'Pudtol',
+  Santa_Marcela: 'Santa Marcela',
+} as const;
+
+export interface OfficePhone {
+  area: OfficePhoneArea;
+  /** Digits only, starting with 0 (09171234567). Null when the area has no number. */
+  phone: string | null;
+  /** When the number was last changed; null without a number. */
+  updatedAt: string | null;
+  /** `province` or the town of the admin who last changed the number. */
+  updatedByArea: string | null;
+}
+
+export interface OfficePhonesResponse {
+  items: OfficePhone[];
+  /** The areas the caller may change. */
+  canEdit: OfficePhoneArea[];
+}
+
+export interface OfficePhoneBody {
+  /** The number as typed; null or an empty text removes it. */
+  phone: string | null;
+}
+
+export interface DriverOfficePhoneResponse {
+  /** Null when neither the driver's town nor the province has a number. */
+  phone: string | null;
+}
+
 export interface MunicipalityBody {
   municipality: Municipality;
 }
