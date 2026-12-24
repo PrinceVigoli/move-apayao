@@ -885,6 +885,9 @@ function BookRideScreen({
           vehicleClass: "ctrike",
           clientRequestId: bookingRequestIdRef.current,
           ...shownFare(shown),
+          // This app asks when a driver from farther away raises the fare
+          // (FareConfirmPrompt); an older server ignores it.
+          canConfirmFare: true,
           // Part 24: how good the device fix was, and whether the passenger
           // placed the pin themselves.
           pickupAccuracyM: pickupAccuracyForRequest(

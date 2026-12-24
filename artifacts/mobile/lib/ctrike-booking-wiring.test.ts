@@ -181,8 +181,8 @@ test("a booking sends the fare and driver distance shown on the button", () => {
   assert.match(screen, /submitBooking\(pickupCoord, dropoffCoord, farePreview\)/);
   const send = block(screen, /const sendBooking = [\s\S]*?\n  \};/, "sendBooking");
   assert.match(send, /\.\.\.shownFare\(shown\)/);
-  // The fare question screen (P13) switches this on.
-  assert.doesNotMatch(screen, /canConfirmFare/);
+  // P13: this app can show the question about a higher fare.
+  assert.match(send, /canConfirmFare: true,/);
   // A new price or distance is a new booking, not a repeat of the last one.
   assert.match(
     screen,

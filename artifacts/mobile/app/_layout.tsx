@@ -30,10 +30,12 @@ import { useColors } from "@/hooks/useColors";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
 import { RequiredRatingPrompt } from "@/components/RequiredRatingPrompt";
 import { ReconsentGate } from "@/components/ReconsentGate";
+import { FareConfirmPrompt } from "@/components/FareConfirmPrompt";
 import { DeferredReconsentBanner } from "@/components/DeferredReconsentBanner";
 import { NO_CONSENT, type ConsentChoices } from "@/components/ConsentBlock";
 import { usePendingRating } from "@/hooks/usePendingRating";
 import { useReconsent } from "@/hooks/useReconsent";
+import { useFareQuestion } from "@/hooks/useFareQuestion";
 import { resolvePassengerGate } from "@/lib/passenger-gates";
 import {
   OfflineBanner,
@@ -103,10 +105,12 @@ function RootLayoutNav() {
   const inAuthGroup = segments[0] === "(auth)";
   const reconsent = useReconsent();
   const { item: pendingRating } = usePendingRating();
-  // Both gates are full screen; the order is decided in one place (B9).
+  const fareQuestion = useFareQuestion(isAuthenticated && !inAuthGroup);
+  // Every gate is full screen; the order is decided in one place (B9).
   const decision =
     isAuthenticated && !inAuthGroup
       ? resolvePassengerGate({
+          fareConfirmPending: fareQuestion.question !== null,
           needsReconsent: reconsent.needed,
           hasPendingRating: pendingRating !== null,
           activeRide: reconsent.activeRide,
@@ -239,6 +243,15 @@ function RootLayoutNav() {
         deferral, so the re-consent screen always comes before the required
         rating prompt and never covers a ride in progress. The offline banner
         is not a gate; it renders above the Stack. */}
+    {decision.gate === "fare_confirm" && fareQuestion.question && (
+      <FareConfirmPrompt
+        key={fareQuestion.question.key}
+        trip={fareQuestion.question.trip}
+        deadline={fareQuestion.question.deadline}
+        onClose={fareQuestion.close}
+        onRefresh={fareQuestion.refresh}
+      />
+    )}
     {decision.gate === "reconsent" && !decision.deferred && (
       <ReconsentGate
         showAge={reconsent.showAge}

@@ -4,8 +4,17 @@ import { PASSENGER_GATE_ORDER, deriveActiveRide, resolvePassengerGate } from "./
 import { nextSessionLatch, sessionData } from "./session-latch";
 import { needsReconsent } from "./legal-versions";
 
-test("gate order is fixed: reconsent, then rating", () => {
-  assert.deepEqual(PASSENGER_GATE_ORDER, ["reconsent", "rating"]);
+test("gate order is fixed: the new fare, then reconsent, then rating", () => {
+  assert.deepEqual(PASSENGER_GATE_ORDER, ["fare_confirm", "reconsent", "rating"]);
+});
+
+test("the new fare comes first: it has a time limit", () => {
+  for (const activeRide of [true, false, "unknown"] as const) {
+    assert.deepEqual(
+      resolvePassengerGate({ fareConfirmPending: true, needsReconsent: true, hasPendingRating: true, activeRide }),
+      { gate: "fare_confirm", deferred: false },
+    );
+  }
 });
 
 test("resolvePassengerGate table", () => {
