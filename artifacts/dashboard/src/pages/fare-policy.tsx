@@ -325,8 +325,8 @@ export default function FarePolicyPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Activate the new fare policy?</AlertDialogTitle>
             <AlertDialogDescription>
-              New point-to-point bookings will use these rates as soon as you activate them. Existing quotes and trips keep
-              their fares.
+              New point-to-point bookings will use these rates as soon as you activate them. Rides already booked keep
+              the rates they were booked with.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <dl className="divide-y rounded-lg border text-sm">
