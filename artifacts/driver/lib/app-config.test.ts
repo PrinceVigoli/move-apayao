@@ -87,6 +87,10 @@ test("the photo picker's own Android rules give each build exactly that", async 
   }
 });
 
+test("no phone backup of trips, chat and unsent photos, in both builds", () => {
+  for (const v of ["ejeep", "trike"]) assert.equal(configFor(v).android.allowBackup, false, v);
+});
+
 test("lib/app-variant.ts carries the same names", () => {
   const src = readFileSync(new URL("./app-variant.ts", import.meta.url), "utf8");
   assert.match(src, /name: "MOVE LGU Driver"/);

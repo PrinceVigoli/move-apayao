@@ -21,6 +21,7 @@
       }
     },
     "android": {
+      "allowBackup": false,
       "edgeToEdgeEnabled": true,
       "package": "com.moveapayao.driver",
       "adaptiveIcon": {
