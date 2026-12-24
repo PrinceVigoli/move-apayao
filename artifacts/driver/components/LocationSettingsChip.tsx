@@ -7,6 +7,15 @@ import { useDriverGate } from "@/contexts/DriverGateContext";
 import { openLocationSettings } from "@/components/LocationGate";
 import { LOCATION_SETTINGS_CHIP_LABEL, deferredBannerGate } from "@/lib/location-gate";
 
+/** Location is off during active work: the chip shows. */
+export function useLocationSettingsNeeded(): boolean {
+  const gate = useDriverGate();
+  return (
+    gate.locationState !== null &&
+    deferredBannerGate({ gate: gate.gate, deferred: gate.deferred, locationOff: gate.locationOff }) === "location"
+  );
+}
+
 /**
  * The "Open settings" action of the deferred location gate (review B2, I1):
  * a compact 48 dp chip, shown only while location is off and the gate is
@@ -16,15 +25,12 @@ import { LOCATION_SETTINGS_CHIP_LABEL, deferredBannerGate } from "@/lib/location
  */
 export function LocationSettingsChip({ style }: { style?: StyleProp<ViewStyle> }) {
   const colors = useColors();
-  const gate = useDriverGate();
+  const state = useDriverGate().locationState;
+  const needed = useLocationSettingsNeeded();
   // Single flight (rule 7).
   const opening = useRef(false);
   const [busy, setBusy] = useState(false);
-  const state = gate.locationState;
-  const show =
-    state !== null &&
-    deferredBannerGate({ gate: gate.gate, deferred: gate.deferred, locationOff: gate.locationOff }) === "location";
-  if (!show) return null;
+  if (!needed || state === null) return null;
 
   const open = () => {
     if (opening.current) return;

@@ -55,12 +55,12 @@ test("D7: the location notification uses the build's name, not 'MOVE Apayao Driv
   assert.match(task, /title: `\$\{APP_DISPLAY_NAME\} — Online`/);
 });
 
-test("D2/D3: the Home maps frame the offer's pickup and drop-off, or the driver", () => {
-  const home = read("../app/(tabs)/index.tsx");
-  assert.match(home, /pickup=\{\{ latitude: incoming\.pickupLat, longitude: incoming\.pickupLon \}\}/);
-  assert.match(home, /dropoff=\{\{ latitude: incoming\.dropoffLat, longitude: incoming\.dropoffLon \}\}/);
-  assert.match(home, /routePolyline=\{incoming\.routePolyline\}/);
-  assert.match(home, /driver=\{coord\}\s*driverIcon=\{vehicleIcon\}/);
+test("D2/D3: the request screen frames the offer's pickup and drop-off, Home the driver", () => {
+  const offer = read("../app/trip/[id].tsx");
+  assert.match(offer, /pickup=\{\{ latitude: trip\.pickupLat, longitude: trip\.pickupLon \}\}/);
+  assert.match(offer, /dropoff=\{\{ latitude: trip\.dropoffLat, longitude: trip\.dropoffLon \}\}/);
+  assert.match(offer, /routePolyline=\{trip\.routePolyline\}/);
+  assert.match(read("../app/(tabs)/index.tsx"), /driver=\{position\.point\}\s*driverIcon=\{vehicleIcon\}/);
   // RouteMap re-frames once ready and when the frame moves.
   const map = read("../components/RouteMap.tsx");
   assert.match(map, /animateToRegion\(frame,/);

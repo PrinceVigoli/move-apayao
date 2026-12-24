@@ -127,11 +127,12 @@ test("wiring: the tabs layout mounts the watcher for the C-trike build only", ()
   assert.match(watcher, /offerAutoOpen\.take\(/);
   assert.match(watcher, /router\.push\(offerPath\(offerId\)/);
   assert.match(watcher, /LIVE_QUERY_TAG/);
-  // Home shares the same query and poll, and keeps its offer card.
+  // Home shares the same query and poll, and shows a request the driver backed out of.
   const home = read("../app/(tabs)/index.tsx");
   assert.match(home, /queryKey: offerTripsQueryKey\(\)/);
   assert.match(home, /refetchInterval: isOnline \? OFFER_POLL_MS : false/);
-  assert.match(home, /"New ride request"/);
+  assert.match(home, /offer: !!incoming && offerSeconds > 0/);
+  assert.match(home, /New ride request · \$\{offerSeconds\} s/);
 });
 
 test("wiring: the offer screen vibrates, closes at 0 and on a late accept", () => {

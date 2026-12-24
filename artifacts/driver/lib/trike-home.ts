@@ -63,8 +63,10 @@ export type QueueCardState =
       hint: string | null;
     };
 
+const IN_QUEUE = "In queue · ";
+
 export function queueLabel(place: number, waitingCount: number): string {
-  return `In queue · #${place} of ${Math.max(place, waitingCount)}`;
+  return `${IN_QUEUE}#${place} of ${Math.max(place, waitingCount)}`;
 }
 
 export function queueCardState(input: QueueCardInput): QueueCardState {
@@ -93,6 +95,64 @@ export function queueCardState(input: QueueCardInput): QueueCardState {
     canJoin: nearest.insideRadius && !busy,
     hint,
   };
+}
+
+/** The strip above Home's main button. `offline`: the phone has no signal. */
+export function terminalStrip(card: QueueCardState, offline: boolean): { label: string; value: string } | null {
+  switch (card.kind) {
+    case "hidden":
+      return null;
+    case "queued":
+      return { label: "IN QUEUE", value: `${card.terminalName} · ${card.label.slice(IN_QUEUE.length)}` };
+    case "loading":
+      return { label: "NEAREST TERMINAL", value: offline ? "No signal" : "Loading…" };
+    case "no_terminal":
+      return { label: "NEAREST TERMINAL", value: "None open right now" };
+    case "nearest": {
+      const { name, distanceM } = card.terminal;
+      return { label: "NEAREST TERMINAL", value: distanceM === null ? name : `${name} · ${card.distanceLabel}` };
+    }
+  }
+}
+
+/** Home's big button: open work first, else the online switch. */
+export function trikeHomeMain(work: { tripId: number | undefined; walkUp: boolean }): "trip" | "walk_up" | "switch" {
+  if (work.tripId !== undefined) return "trip";
+  return work.walkUp ? "walk_up" : "switch";
+}
+
+export type TrikeHomeNotice =
+  | "offer"
+  | "error"
+  | "location_off"
+  | "offline_blocked"
+  | "queue_dropped"
+  | "always_location"
+  | "ring_off"
+  | "no_position";
+
+/**
+ * The one notice over the map. What the driver can lose now comes first; the
+ * two about phone settings stay until fixed, so they come last.
+ */
+export function trikeHomeNotice(input: {
+  offer: boolean;
+  error: boolean;
+  locationOff: boolean;
+  offlineBlocked: boolean;
+  queueDropped: boolean;
+  needsAlwaysLocation: boolean;
+  isOnline: boolean;
+  positionKnown: boolean;
+}): TrikeHomeNotice | null {
+  if (input.offer) return "offer";
+  if (input.error) return "error";
+  if (input.locationOff) return "location_off";
+  if (input.offlineBlocked) return "offline_blocked";
+  if (input.queueDropped) return "queue_dropped";
+  if (input.needsAlwaysLocation) return "always_location";
+  if (input.isOnline) return "ring_off";
+  return input.positionKnown ? null : "no_position";
 }
 
 /**
