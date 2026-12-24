@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
-import { and, asc, eq } from "drizzle-orm";
-import { db, ETRIKE_SERVICE, loopRoutesTable, type FixedLoopStop } from "@workspace/db";
+import { db, type FixedLoopStop } from "@workspace/db";
 import { directionLabels, loopLine } from "./etrike";
-import { loadStopsByRoute } from "./etrike-routes-db";
+import { activeEtrikeRoutes, loadStopsByRoute } from "./etrike-routes-db";
 import { loadService, published } from "./fixed-loop";
 import { HOP_RADIUS_M, lineForRun, type StopLine } from "./road-line";
 
@@ -47,9 +46,7 @@ const onlyStops = (line: StopLine, count: number): StopLine =>
 /** Read as one snapshot, so the stops, their version and the road belong together. */
 function etrikeRoutes() {
   return db.transaction(async (tx) => {
-    const routes = await tx.select().from(loopRoutesTable)
-      .where(and(eq(loopRoutesTable.service, ETRIKE_SERVICE), eq(loopRoutesTable.isActive, true)))
-      .orderBy(asc(loopRoutesTable.name), asc(loopRoutesTable.id));
+    const routes = await activeEtrikeRoutes(tx);
     const stopsOf = await loadStopsByRoute(tx, routes.map((route) => route.id));
     return routes.map((route) => {
       const stops = stopsOf.get(route.id) ?? [];

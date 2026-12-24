@@ -166,12 +166,17 @@ export function toEtrikeRouteSummary(route: LoopRoute, stopCount: number, liveVe
 }
 
 /** Active e-trike routes, by name. */
-export async function listEtrikeRouteSummaries(): Promise<EtrikeRouteSummary[]> {
-  const routes = await db
+export async function activeEtrikeRoutes(reader: Reader = db): Promise<LoopRoute[]> {
+  return reader
     .select()
     .from(loopRoutesTable)
     .where(and(isEtrike, eq(loopRoutesTable.isActive, true)))
     .orderBy(asc(loopRoutesTable.name), asc(loopRoutesTable.id));
+}
+
+/** Active e-trike routes with how many stops and live e-trikes each has. */
+export async function listEtrikeRouteSummaries(): Promise<EtrikeRouteSummary[]> {
+  const routes = await activeEtrikeRoutes();
   const ids = routes.map((r) => r.id);
   if (ids.length === 0) return [];
   const [stopCounts, live] = await Promise.all([

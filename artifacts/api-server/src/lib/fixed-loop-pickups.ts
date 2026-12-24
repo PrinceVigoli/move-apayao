@@ -68,7 +68,7 @@ function farthestM(path: RoadPath, line: StopLine, index: number): number {
 }
 
 /** Metres along the line for the e-jeep; null when it is not on its road. Where the road passes twice, the first pass that its reached stops allow. */
-function vehicleOnLine(path: RoadPath, line: StopLine, reached: number, at: LinePoint): number | null {
+export function vehicleOnLine(path: RoadPath, line: StopLine, reached: number, at: LinePoint): number | null {
   const passes = passesOf(path, at);
   const fromM = lastPinnedM(line, reached) - HOP_RADIUS_M;
   return (passes.find((pass) => pass.measureM >= fromM) ?? passes.at(-1))?.measureM ?? null;

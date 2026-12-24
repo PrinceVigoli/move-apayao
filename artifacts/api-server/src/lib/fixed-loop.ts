@@ -36,18 +36,24 @@ export function published(row: Awaited<ReturnType<typeof loadService>>) {
   return !!row && row.service.enabled && row.active && row.role === "driver" && row.approval === "approved";
 }
 
+/** Where the e-jeep is, when its driver is on shift and the position is under 3 minutes old, and the trip it is on. */
+export async function vehicleNow({ service, driverId }: NonNullable<Awaited<ReturnType<typeof loadService>>>) {
+  const location = (await getBestDriverLocations([driverId])).get(driverId);
+  const fresh = location && location.isOnShift && location.capturedAt.getTime() >= Date.now() - 3 * 60_000;
+  const [activeRun] = await db.select().from(runs).where(and(eq(runs.serviceId, service.id), inArray(runs.status, ["boarding", "on_route"]))).limit(1);
+  return { location: fresh ? location : null, activeRun: activeRun ?? null };
+}
+
 export async function serviceResponse() {
   const row = await loadService();
   if (!published(row) || !row) return { service: null };
-  const location = (await getBestDriverLocations([row.driverId])).get(row.driverId);
-  const fresh = location && location.isOnShift && location.capturedAt.getTime() >= Date.now() - 3 * 60_000;
-  const [activeRun] = await db.select().from(runs).where(and(eq(runs.serviceId, row.service.id), inArray(runs.status, ["boarding", "on_route"]))).limit(1);
+  const { location, activeRun } = await vehicleNow(row);
   return { service: {
     id: row.service.id, name: row.service.name, vehicleId: row.service.vehicleId, unitLabel: row.service.unitLabel,
     seatedCapacity: SEATED_CAPACITY, standingCapacity: STANDING_CAPACITY, bookingDays: BOOKING_DAYS,
     outboundStops: row.service.outboundStops, returnStops: row.service.returnStops,
     vehicleStatus: activeRun?.status ?? (row.onShift ? "scheduled" : "off_duty"),
-    location: fresh ? { lat: location.lat, lon: location.lon, updatedAt: location.capturedAt.toISOString() } : null,
+    location: location ? { lat: location.lat, lon: location.lon, updatedAt: location.capturedAt.toISOString() } : null,
     activeRun: activeRun ? runResponse(activeRun, row.service) : null,
   } };
 }

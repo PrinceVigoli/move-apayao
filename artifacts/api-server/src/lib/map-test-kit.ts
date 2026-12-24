@@ -77,3 +77,37 @@ export function mapEtrikes({ db, sql, rows, createUser }: Ejeep) {
   };
   return { route, driver, cleanup };
 }
+
+type CtrikeOptions = { secondsAgo?: number; totalTrips?: number };
+
+export function mapCtrikes({ db, sql, createUser }: Ejeep) {
+  const mark = randomUUID().slice(0, 6);
+  const ids: string[] = [];
+
+  /** A c-trike that can be booked now: approved, subscribed, on shift, free. */
+  const driver = async (fullName: string, { secondsAgo = 0, totalTrips = 12 }: CtrikeOptions = {}) => {
+    const { id } = await createUser("driver");
+    ids.push(id);
+    const plate = `CT-${mark}-${ids.length}`;
+    const at = { lat: 17.15 + ids.length / 1000, lon: 121.95 };
+    await db.execute(sql`update users set full_name = ${fullName} where id = ${id}`);
+    await db.execute(sql`
+      insert into driver_profiles (user_id, vehicle_type, service_class, approval_status, is_on_shift, is_available, plate_number,
+                                   vehicle_color, rating, total_trips, current_lat, current_lon, last_location_at)
+      values (${id}, 'c-trike', 'ctrike', 'approved', true, true, ${plate}, 'Red', 4.5, ${totalTrips}, ${at.lat}, ${at.lon},
+              ${new Date(Date.now() - secondsAgo * 1000).toISOString()})`);
+    await db.execute(sql`
+      insert into subscriptions (user_id, status, starts_at, expires_at)
+      values (${id}, 'active', now() - interval '1 day', now() + interval '30 days')`);
+    return { id, plate, at };
+  };
+
+  /** Before the kit's own clean-up, which removes the accounts. */
+  const cleanup = async () => {
+    for (const id of ids) {
+      for (const table of ["walk_up_trips", "trips"]) await db.execute(sql`delete from ${sql.identifier(table)} where driver_id = ${id}`);
+      for (const table of ["subscriptions", "driver_profiles"]) await db.execute(sql`delete from ${sql.identifier(table)} where user_id = ${id}`);
+    }
+  };
+  return { driver, cleanup };
+}
