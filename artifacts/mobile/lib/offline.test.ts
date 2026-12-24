@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
-import { shouldPersistQuery } from "./query-persist-rules";
+import type { PersistedClient } from "@tanstack/react-query-persist-client";
+import { shouldPersistQuery, stripLivePositions } from "./query-persist-rules";
 import {
   OFFLINE_ACTION_MESSAGE,
   isOfflineState,
@@ -25,6 +26,8 @@ describe("shouldPersistQuery", () => {
       ["/api/fixed-loop/service"],
       ["/api/fixed-loop/runs", { date: "2026-12-15" }],
       ["/api/trips/12/messages"],
+      // The route lines and stops: no vehicle, driver or position.
+      ["/api/map/routes"],
     ]) {
       assert.equal(shouldPersistQuery(q(key)), true, JSON.stringify(key));
     }
@@ -33,6 +36,9 @@ describe("shouldPersistQuery", () => {
   it("never persists live, wallet, admin, pending-rating or unknown data", () => {
     for (const key of [
       ["/api/drivers/nearby", { lat: 1 }],
+      ["/api/map/live"],
+      ["/api/map/live/c-trikes/abc"],
+      ["/api/map/routes/1"],
       ["/api/loops"],
       ["/api/loops/3"],
       ["/api/loops/3/vehicles"],
@@ -58,6 +64,54 @@ describe("shouldPersistQuery", () => {
   it("does not persist queries that are not successful", () => {
     assert.equal(shouldPersistQuery(q(["/api/trips"], "error")), false);
     assert.equal(shouldPersistQuery(q(["/api/trips"], "pending")), false);
+  });
+});
+
+describe("stripLivePositions", () => {
+  const saved = (key: string, data: unknown) => ({
+    queryKey: [key],
+    queryHash: JSON.stringify([key]),
+    state: { status: "success", data },
+  });
+  const client = (queries: unknown[]) =>
+    ({ timestamp: 1, buster: "1.1.0", clientState: { mutations: [], queries } }) as unknown as PersistedClient;
+  const service = {
+    id: 1,
+    name: "Pudtol–Luna loop",
+    outboundStops: [{ key: "a", name: "Pudtol", lat: 18.2, lon: 121.3 }],
+    location: { lat: 18.25, lon: 121.35, updatedAt: "2026-12-24T01:00:00.000Z" },
+  };
+
+  it("saves the e-jeep service without where the e-jeep is", () => {
+    const out = stripLivePositions(client([saved("/api/fixed-loop/service", { service }), saved("/api/trips", { trips: [] })]));
+    const [first, second] = out.clientState.queries;
+    assert.deepEqual(first!.state.data, { service: { ...service, location: null } });
+    assert.deepEqual(second!.state.data, { trips: [] });
+    assert.equal(JSON.stringify(out).includes("18.25"), false);
+  });
+
+  it("leaves the data the open app is using untouched", () => {
+    const input = client([saved("/api/fixed-loop/service", { service })]);
+    stripLivePositions(input);
+    assert.deepEqual(input.clientState.queries[0]!.state.data, { service });
+    assert.equal(service.location.lat, 18.25);
+  });
+
+  it("copes with no service and with no data", () => {
+    for (const data of [{ service: null }, undefined, null]) {
+      const out = stripLivePositions(client([saved("/api/fixed-loop/service", data)]));
+      assert.deepEqual(out.clientState.queries[0]!.state.data, data);
+    }
+  });
+
+  // query-persist.ts needs React Native, so its wiring is checked in source.
+  it("runs on every save, under a new key, and the old saved copy is deleted", () => {
+    const src = readFileSync(new URL("./query-persist.ts", import.meta.url), "utf8");
+    assert.match(src, /key: "moveapayao\.queryCache\.v2"/);
+    assert.match(src, /serialize: \(client\) => JSON\.stringify\(stripLivePositions\(client\)\)/);
+    assert.match(src, /^void AsyncStorage\.removeItem\("moveapayao\.queryCache\.v1"\)/m);
+    const app = JSON.parse(readFileSync(new URL("../app.json", import.meta.url), "utf8"));
+    assert.equal(app.expo.version, "1.1.0");
   });
 });
 

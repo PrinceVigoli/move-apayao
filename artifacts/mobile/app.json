@@ -2,7 +2,7 @@
   "expo": {
     "name": "MOVE Apayao",
     "slug": "mobile",
-    "version": "1.0.1",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon-route-m.png",
     "scheme": "moveapayao",
