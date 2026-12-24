@@ -112,6 +112,17 @@ export async function makeSmallPhoto(
 /** The folders in the app's cache where the picker and the shrinking put their copies. */
 const TEMPORARY_FOLDERS = ["ImagePicker/", "ImageManipulator/"] as const;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whether Android may still bring a photo back to the chat its camera was
+ * opened from. `mark` is what was saved then. After a day that chat is closed.
+ */
+export function photoStillComing(mark: string | null, nowMs: number): boolean {
+  const at = (parseBody(mark ?? "null") as { atMs?: unknown } | null)?.atMs;
+  return typeof at === "number" && Math.abs(nowMs - at) <= DAY_MS;
+}
+
 /**
  * Removes copies left behind when the app was closed during a preview. None
  * while `waiting`: Android still brings a photo back to the chat.

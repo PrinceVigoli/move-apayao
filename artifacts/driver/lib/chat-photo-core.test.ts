@@ -12,6 +12,7 @@ import {
   makeSmallPhoto,
   photoBox,
   photoButtonsState,
+  photoStillComing,
   pickShrunk,
   shrinkSteps,
   shrinkToFit,
@@ -116,6 +117,28 @@ test("photos left behind when the app was closed go, but not one Android is stil
   assert.deepEqual(gone, []);
   await clearTemporaryPhotos(phone(false));
   assert.deepEqual(gone, ["file:///cache/ImagePicker/a.jpg", "file:///cache/ImagePicker/b.jpg"]);
+});
+
+test("a camera that never gave its photo back does not keep the leftovers for good", () => {
+  const DAY = 24 * 3_600_000;
+  const now = 100 * DAY;
+  const mark = (over: object) => JSON.stringify({ tripId: 7, ownerId: "A", source: "camera", atMs: now, ...over });
+  assert.equal(photoStillComing(null, now), false, "no camera was open");
+  assert.equal(photoStillComing(mark({}), now), true);
+  assert.equal(photoStillComing(mark({ atMs: now - DAY }), now), true);
+  assert.equal(photoStillComing(mark({ atMs: now - DAY - 1 }), now), false, "that chat closed long ago");
+  assert.equal(photoStillComing(mark({ atMs: now + DAY + 1 }), now), false, "the phone's clock was wrong");
+  assert.equal(photoStillComing(mark({ atMs: undefined }), now), false, "saved by an older app");
+  assert.equal(photoStillComing("{", now), false);
+});
+
+test("wiring: the time is saved when the camera opens, and the cleaning looks at it", () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  assert.match(read("./chat-photo.ts"), /setItem\(PHOTO_PICK_KEY, JSON\.stringify\(\{ \.\.\.mark, atMs: Date\.now\(\) \}\)\)/);
+  assert.match(
+    read("./chat-photo-files.ts"),
+    /waiting: async \(\) => photoStillComing\(await AsyncStorage\.getItem\(PHOTO_PICK_KEY\), Date\.now\(\)\)/,
+  );
 });
 
 // --- The two buttons ------------------------------------------------------------

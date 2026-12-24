@@ -44,7 +44,7 @@ export async function pickPhoto(mark: PickMark): Promise<PickedPhoto> {
     if (mark.source === "camera" && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
       return { kind: "denied" };
     }
-    await AsyncStorage.setItem(PHOTO_PICK_KEY, JSON.stringify(mark)).catch(() => undefined);
+    await AsyncStorage.setItem(PHOTO_PICK_KEY, JSON.stringify({ ...mark, atMs: Date.now() })).catch(() => undefined);
     return read(
       mark.source === "camera"
         ? await ImagePicker.launchCameraAsync(OPTIONS)

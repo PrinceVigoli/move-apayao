@@ -4,7 +4,7 @@ import type { TripChatMessage } from "@workspace/api-client-react";
 import { API_BASE_URL } from "@/lib/api-config";
 import { appHeaders } from "@/lib/app-variant";
 import { jwtSubject } from "@/lib/chat-core";
-import { clearTemporaryPhotos, uploadPhoto } from "@/lib/chat-photo-core";
+import { clearTemporaryPhotos, photoStillComing, uploadPhoto } from "@/lib/chat-photo-core";
 import { forceRefreshAccessToken, getAccessToken } from "@/lib/session";
 
 /**
@@ -63,7 +63,7 @@ export const forgetPhotoPick = (): Promise<void> => AsyncStorage.removeItem(PHOT
 export function removeTemporaryPhotos(): Promise<void> {
   return clearTemporaryPhotos({
     cache: FileSystem.cacheDirectory,
-    waiting: async () => (await AsyncStorage.getItem(PHOTO_PICK_KEY)) !== null,
+    waiting: async () => photoStillComing(await AsyncStorage.getItem(PHOTO_PICK_KEY), Date.now()),
     list: (dir) => FileSystem.readDirectoryAsync(dir),
     remove: deletePhotoFile,
   }).catch(() => undefined);
