@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   getGetProfileQueryKey,
+  setMyMunicipality,
   useSetMyMunicipality,
   type Municipality,
   type ProfileResponse,
@@ -21,6 +22,7 @@ import {
   isMunicipalityChoice,
 } from "@/lib/municipality";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { ANSWER_TIMEOUT_MS, withinTime } from "@/lib/within-time";
 
 /**
  * Full-screen "Choose your municipality" gate (Part 14), for a driver whose
@@ -44,7 +46,9 @@ export function MunicipalityGate({
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const bannerStatus = useOfflineBannerStatus();
-  const save = useSetMyMunicipality();
+  const save = useSetMyMunicipality({
+    mutation: { mutationFn: ({ data }) => withinTime(setMyMunicipality(data), ANSWER_TIMEOUT_MS) },
+  });
   const [choice, setChoice] = useState<Municipality | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Single flight (rule 7): set synchronously, so a double tap sends once.

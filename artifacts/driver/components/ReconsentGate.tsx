@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   getGetProfileQueryKey,
+  recordConsent,
   useRecordConsent,
   type ProfileResponse,
 } from "@workspace/api-client-react";
@@ -22,6 +23,7 @@ import { space, typography } from "@/constants/theme";
 import type { LegalDocumentKey } from "@workspace/legal-content";
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { ANSWER_TIMEOUT_MS, withinTime } from "@/lib/within-time";
 
 export const RECONSENT_TITLE = "We've updated our terms and privacy notice";
 
@@ -55,7 +57,9 @@ export function ReconsentGate({
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const bannerStatus = useOfflineBannerStatus();
-  const record = useRecordConsent();
+  const record = useRecordConsent({
+    mutation: { mutationFn: ({ data }) => withinTime(recordConsent(data), ANSWER_TIMEOUT_MS) },
+  });
   const [error, setError] = useState<string | null>(null);
   // The Terms and Privacy open inside this gate: it replaces the whole
   // navigator, so a pushed route has nowhere to show. Closing the reader never

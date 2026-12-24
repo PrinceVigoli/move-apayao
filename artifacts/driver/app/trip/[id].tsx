@@ -30,6 +30,7 @@ import { SosButton } from "@/components/SosButton";
 import { PickupCodeSheet } from "@/components/trip/PickupCodeSheet";
 import { Feather } from "@expo/vector-icons";
 import {
+  cancelTrip as postCancelTrip,
   useGetTrip,
   useAcceptTrip,
   useDeclineTrip,
@@ -71,6 +72,7 @@ import {
   tripMainAction,
   tripSecondAction,
 } from "@/lib/trip-stage";
+import { ANSWER_TIMEOUT_MS, withinTime } from "@/lib/within-time";
 import { FinishTripSheet } from "@/components/FinishTripSheet";
 import { useFinishTrip } from "@/hooks/useFinishTrip";
 import { useSessionData } from "@/hooks/useSessionData";
@@ -225,7 +227,9 @@ export default function DriverTripScreen() {
   }, [wasOffer, trip?.status, trip?.offerExpiresAt, offerSeconds, readErrorStatus]);
 
   // Part 23 driver cancel (accepted or arrived) and the no-show flow.
-  const cancelTrip = useCancelTrip();
+  const cancelTrip = useCancelTrip({
+    mutation: { mutationFn: ({ id, data }) => withinTime(postCancelTrip(id, data), ANSWER_TIMEOUT_MS) },
+  });
   const [cancelVisible, setCancelVisible] = useState(false);
   const [noShowVisible, setNoShowVisible] = useState(false);
   const [cancelReason, setCancelReason] = useState<DriverCancelReason | null>(null);
