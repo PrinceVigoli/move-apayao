@@ -13,10 +13,10 @@ test("the e-jeep screen shows the live card with its map", () => {
   assert.doesNotMatch(card, /map=\{false\}/);
 });
 
-test("Track the E-jeep opens the e-jeep screen, not Home", () => {
+test("Track the e-jeep opens this ticket's own map, not Home", () => {
   const screen = read("../app/reservation/[id].tsx");
-  const track = screen.match(/title="Track the E-jeep"[\s\S]*?onPress=\{([^}]*)\}/)?.[1] ?? "";
-  assert.match(track, /router\.push\("\/ejeep"/);
+  const track = screen.match(/title="Track the e-jeep"[\s\S]*?onPress=\{([\s\S]*?)\n/)?.[1] ?? "";
+  assert.match(track, /router\.push\(`\/reservation\/\$\{id\}\/track`/);
 });
 
 test("the e-trike route screen preselects the stop of a live wait", () => {

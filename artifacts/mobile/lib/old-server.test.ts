@@ -9,6 +9,7 @@ import {
   orOldServer,
   pickupsOpen,
   routesFromServiceMap,
+  ticketCancellable,
 } from "./old-server";
 import { buildRouteLine } from "./route-point";
 
@@ -28,6 +29,16 @@ it("e-jeep pick-ups: only for a server that said they are open", () => {
   assert.equal(pickupsOpen({ pickupOpen: true }), true);
   assert.equal(pickupsOpen({ pickupOpen: false }), false);
   assert.equal(pickupsOpen({}), false);
+});
+
+it("cancelling a ticket: by the server's word, on an old server until it leaves", () => {
+  const ticket = (status: "confirmed" | "boarded", bookingOpen: boolean, canCancel?: boolean) => ({ status, canCancel, run: { bookingOpen } });
+  // Booking closes when the trip leaves; cancelling does not any more.
+  assert.equal(ticketCancellable(ticket("confirmed", false, true)), true);
+  assert.equal(ticketCancellable(ticket("confirmed", true, false)), false);
+  assert.equal(ticketCancellable(ticket("confirmed", true)), true);
+  assert.equal(ticketCancellable(ticket("confirmed", false)), false);
+  assert.equal(ticketCancellable(ticket("boarded", true)), false);
 });
 
 describe("an old server without the map calls", () => {

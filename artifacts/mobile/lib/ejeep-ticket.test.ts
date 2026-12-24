@@ -1,0 +1,344 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { describe, it } from "node:test";
+import type { FixedLoopReservation, FixedLoopRun, FixedLoopService, MapRoutesResponse } from "@workspace/api-client-react";
+import {
+  dropoffText,
+  placesText,
+  sharingWindow,
+  ticketEndText,
+  ticketLive,
+  ticketPill,
+  ticketPoints,
+  ticketTrack,
+  tripStopPins,
+  type TrackInput,
+} from "./ejeep-ticket";
+import type { RouteLine } from "./route-point";
+
+const NOW = Date.parse("2026-12-24T09:00:00.000Z"); // 5:00 PM in Manila
+const minutes = (n: number) => new Date(NOW + n * 60_000).toISOString();
+
+const STOPS = ["Pudtol Market", "Payanan Road", "Dagupan Gym", "Luna NHS", "ASC"].map((name, i) => ({
+  key: `s${i}`,
+  name,
+  lat: 18.2,
+  lon: 121.3 + i / 100,
+}));
+
+const run = (over: Partial<FixedLoopRun> = {}): FixedLoopRun => ({
+  id: 40,
+  serviceDate: "2026-12-24",
+  direction: "to_asc",
+  unitLabel: "Unit 1",
+  departureAt: minutes(30),
+  arrivalAt: minutes(75),
+  stops: STOPS,
+  status: "scheduled",
+  currentStopIndex: 0,
+  bookingOpen: true,
+  pickupOpen: true,
+  hasRoadLine: true,
+  ...over,
+});
+const running = (currentStopIndex: number, over: Partial<FixedLoopRun> = {}) =>
+  run({ status: "on_route", departureAt: minutes(-20), bookingOpen: false, currentStopIndex, ...over });
+
+const stopPlace = (index: number) => ({
+  kind: "stop" as const,
+  lat: STOPS[index]!.lat,
+  lon: STOPS[index]!.lon,
+  label: STOPS[index]!.name,
+  segment: index,
+});
+/** On the road after stop `segment`, `part` of the way to the next one. */
+const spotPlace = (segment: number, part = 0.5) => ({
+  kind: "spot" as const,
+  lat: 18.2,
+  lon: 121.3 + (segment + part) / 100,
+  label: `Between ${STOPS[segment]!.name} and ${STOPS[segment + 1]!.name}`,
+  segment,
+});
+const TELL = { kind: "tell_driver" as const, lat: null, lon: null, label: "Anywhere (passenger tells the driver)", segment: null };
+
+const ticket = (over: Partial<FixedLoopReservation> = {}): FixedLoopReservation => ({
+  id: 7,
+  reference: "PL-000007",
+  run: run(),
+  pickupIndex: 3,
+  dropoffIndex: 4,
+  pickupName: "Luna NHS",
+  dropoffName: "ASC",
+  seats: [4],
+  standing: [],
+  status: "confirmed",
+  source: "app",
+  createdAt: minutes(-60),
+  pickup: stopPlace(3),
+  dropoff: stopPlace(4),
+  canCancel: true,
+  ...over,
+} as FixedLoopReservation);
+
+const service = (activeRun: FixedLoopRun | null, at: number | null = 1.5, updatedAt = minutes(0)): FixedLoopService => ({
+  id: 1,
+  name: "Loop",
+  vehicleId: 1,
+  unitLabel: "Unit 1",
+  seatedCapacity: 19,
+  standingCapacity: 10,
+  bookingDays: 7,
+  outboundStops: STOPS,
+  returnStops: [...STOPS].reverse(),
+  vehicleStatus: activeRun ? "on_route" : "scheduled",
+  location: at === null ? null : { lat: 18.2, lon: 121.3 + at / 100, updatedAt },
+  activeRun,
+});
+
+const STOP_M = 1056;
+const LINE: RouteLine = {
+  coords: [{ lat: 18.2, lon: 121.3 }, { lat: 18.2, lon: 121.34 }],
+  closed: false,
+  lengthM: 4 * STOP_M,
+  stops: STOPS.map((s, i) => ({ id: s.key, alongM: i * STOP_M, pinned: true })),
+};
+
+const track = (over: Partial<TrackInput> = {}) =>
+  ticketTrack({ ticket: ticket(), service: service(null), answer: "known", line: null, nowMs: NOW, ...over });
+/** The words while this passenger's own trip is the one on the road. */
+const onRoad = (at: number, over: Partial<FixedLoopReservation> = {}, more: Partial<TrackInput> = {}) =>
+  track({ ticket: ticket({ run: running(at), ...over }), service: service(running(at)), ...more });
+
+describe("the e-jeep on the ticket's map", () => {
+  it("shows the e-jeep only on this ticket's own trip", () => {
+    const other = track({ service: service(run({ id: 39, status: "on_route" })) });
+    assert.equal(other.vehicle, null);
+    assert.equal(other.title, "Your e-jeep leaves at 5:30 PM.");
+    assert.equal(other.detail, "It will show here when the trip starts.");
+    // Parked between trips: its place is not this passenger's trip either.
+    assert.equal(track().vehicle, null);
+    const mine = onRoad(1);
+    assert.equal(mine.vehicle?.kind, "ejeep");
+    assert.equal(mine.vehicle?.old, false);
+  });
+
+  it("another day names the day; a late start does not promise a time that is over", () => {
+    const tomorrow = ticket({ run: run({ departureAt: "2026-12-24T21:30:00.000Z" }) });
+    assert.equal(track({ ticket: tomorrow }).title, "Your e-jeep leaves on Fri, Dec 25 at 5:30 AM.");
+    const late = track({ ticket: ticket({ run: run({ departureAt: minutes(-5) }) }) });
+    assert.equal(late.title, "Your e-jeep was planned for 4:55 PM.");
+    assert.equal(late.detail, "It has not started yet. It will show here when the trip starts.");
+  });
+
+  it("says where it is and how many stops before you", () => {
+    assert.equal(onRoad(1).title, "Now at Payanan Road · 2 stops before you");
+    assert.equal(onRoad(2).title, "Now at Dagupan Gym · your stop is next");
+    assert.equal(onRoad(3).title, "The e-jeep is at your stop.");
+    assert.equal(onRoad(4).title, "Now at ASC · it has passed where you get on");
+    const boarding = run({ status: "boarding" });
+    const atStart = track({ ticket: ticket({ run: boarding }), service: service(boarding, 0) });
+    assert.equal(atStart.title, "Boarding at Pudtol Market");
+    assert.equal(atStart.detail, "Leaves at 5:30 PM.");
+    assert.ok(atStart.vehicle);
+  });
+
+  it("a spot on the road is after its stop, so that stop comes first", () => {
+    const spot = { pickup: spotPlace(2), pickupIndex: 2 };
+    assert.equal(onRoad(0, spot).title, "Now at Pudtol Market · 2 stops before you");
+    assert.equal(onRoad(1, spot).title, "Now at Payanan Road · 1 stop before you");
+    assert.equal(onRoad(2, spot).title, "Now at Dagupan Gym · you are next");
+    assert.equal(onRoad(3, spot).title, "Now at Luna NHS · it has passed where you get on");
+  });
+
+  it("the e-jeep is already past the spot before the driver taps the next stop", () => {
+    const spot = { pickup: spotPlace(2, 0.3), pickupIndex: 2 };
+    const at = (place: number, line: RouteLine | null = LINE, updatedAt = minutes(0)) =>
+      onRoad(2, spot, { service: service(running(2), place, updatedAt), line }).title;
+    assert.equal(at(2.1), "Now at Dagupan Gym · you are next");
+    assert.equal(at(2.35), "Now at Dagupan Gym · you are next");
+    assert.equal(at(2.8), "Now at Dagupan Gym · it has passed where you get on");
+    // An old position, or no road to measure on: only the driver's stop counts.
+    assert.equal(at(2.8, LINE, minutes(-2)), "Now at Dagupan Gym · you are next");
+    assert.equal(at(2.8, null), "Now at Dagupan Gym · you are next");
+    // The same for a stop that it left.
+    const left = (place: number) => onRoad(3, {}, { service: service(running(3), place), line: LINE }).title;
+    assert.equal(left(3.02), "The e-jeep is at your stop.");
+    assert.equal(left(3.4), "Now at Luna NHS · it has passed where you get on");
+  });
+
+  it("on board it counts to where you get off", () => {
+    const aboard = { status: "boarded" as const, pickup: stopPlace(0), pickupIndex: 0 };
+    assert.equal(onRoad(1, aboard).title, "Now at Payanan Road · 3 stops before you get off");
+    assert.equal(onRoad(1, aboard).detail, "You are on board.");
+    assert.equal(onRoad(3, aboard).title, "Now at Luna NHS · you get off next");
+    assert.equal(onRoad(1, { ...aboard, dropoff: spotPlace(1) }).title, "Now at Payanan Road · you get off next");
+    assert.equal(onRoad(2, { ...aboard, dropoff: TELL }).title, "Now at Dagupan Gym");
+    assert.equal(onRoad(2, { ...aboard, dropoff: TELL }).detail, "You are on board. Tell the driver where to stop.");
+    assert.equal(onRoad(3, { ...aboard, dropoff: stopPlace(3), dropoffIndex: 3 }).title, "Now at Luna NHS · you get off here");
+  });
+
+  it("an old server names only the stop numbers", () => {
+    const old = { pickup: undefined, dropoff: undefined, canCancel: undefined, pickupIndex: 3, dropoffIndex: 4 };
+    assert.equal(onRoad(1, old).title, "Now at Payanan Road · 2 stops before you");
+  });
+
+  it("the newest trip wins over the older ticket", () => {
+    const view = track({ ticket: ticket({ run: running(0) }), service: service(running(2)) });
+    assert.equal(view.title, "Now at Dagupan Gym · your stop is next");
+  });
+
+  it("an old position is grey with its time; none is said", () => {
+    const old = onRoad(1, {}, { service: service(running(1), 1.5, minutes(-2)) });
+    assert.equal(old.vehicle?.old, true);
+    assert.equal(old.detail, "Last seen at 4:58 PM.");
+    const none = onRoad(1, {}, { service: service(running(1), null) });
+    assert.equal(none.vehicle, null);
+    assert.equal(none.detail, "Waiting for the e-jeep's position.");
+  });
+
+  it("without a new answer nothing old is shown as now", () => {
+    for (const answer of ["loading", "offline", "failed"] as const) {
+      const view = onRoad(1, {}, { answer });
+      assert.equal(view.vehicle, null, answer);
+      assert.doesNotMatch(view.title, /Now at/, answer);
+    }
+    assert.equal(onRoad(1, {}, { answer: "offline" }).title, "No signal");
+    assert.equal(onRoad(1, {}, { answer: "offline" }).detail, "The e-jeep will show here when it's back.");
+    assert.equal(onRoad(1, {}, { answer: "loading" }).title, "Looking for your e-jeep…");
+    assert.equal(onRoad(1, {}, { answer: "failed" }).title, "Can't update where the e-jeep is right now.");
+    // The timetable is still true.
+    assert.equal(track({ answer: "offline" }).title, "Your e-jeep leaves at 5:30 PM.");
+    assert.equal(track({ answer: "offline" }).detail, "No signal. The e-jeep will show here when it's back.");
+  });
+
+  it("the trip ended on the road, but the ticket does not say so yet", () => {
+    const view = track({ ticket: ticket({ run: running(3) }), service: service(null) });
+    assert.equal(view.vehicle, null);
+    assert.equal(view.title, "The e-jeep is not on this trip now.");
+  });
+
+  it("a ticket that is over shows no e-jeep", () => {
+    for (const status of ["cancelled", "completed", "no_show"] as const) {
+      const over = onRoad(1, { status });
+      assert.equal(over.vehicle, null, status);
+      assert.equal(over.title, ticketEndText(ticket({ status })), status);
+    }
+  });
+});
+
+describe("how a ticket ended", () => {
+  it("nobody marked: neutral words, never no-show", () => {
+    const ended = ticket({ status: "no_show", noShowSource: "run_end", run: run({ status: "completed" }) });
+    assert.equal(ticketEndText(ended), "The trip ended before the driver marked you on board.");
+    assert.deepEqual(ticketPill(ended), { label: "Trip ended", tone: "neutral" });
+    const marked = ticket({ status: "no_show", noShowSource: "driver" });
+    assert.equal(ticketEndText(marked), "The driver marked you as not there.");
+    assert.deepEqual(ticketPill(marked), {});
+    // An old server does not say who did it.
+    assert.deepEqual(ticketPill(ticket({ status: "no_show", noShowSource: undefined })), {});
+    assert.equal(ticketEndText(ticket({ status: "no_show", noShowSource: undefined })), "You were not marked on board.");
+    assert.equal(ticketEndText(ticket()), null);
+  });
+
+  it("only a ticket for a trip that can still come is tracked", () => {
+    assert.equal(ticketLive(ticket()), true);
+    assert.equal(ticketLive(ticket({ status: "boarded", run: running(1) })), true);
+    assert.equal(ticketLive(ticket({ status: "cancelled" })), false);
+    assert.equal(ticketLive(ticket({ run: run({ status: "cancelled" }) })), false);
+    assert.equal(ticketEndText(ticket({ run: run({ status: "cancelled" }) })), "This trip was cancelled.");
+  });
+});
+
+describe("sharing where you are", () => {
+  it("opens one hour before departure, as on the server", () => {
+    const at = (minutesBefore: number, over: Partial<FixedLoopReservation> = {}) =>
+      sharingWindow(ticket({ run: run({ departureAt: minutes(minutesBefore), arrivalAt: minutes(minutesBefore + 45) }), ...over }), NOW);
+    assert.deepEqual(at(90), { state: "early", text: "You can share your location from 5:30 PM." });
+    assert.deepEqual(at(60), { state: "open" });
+    assert.deepEqual(at(-20), { state: "open" });
+    assert.deepEqual(at(24 * 60), { state: "early", text: "You can share your location on Fri, Dec 25 from 4:00 PM." });
+    // One hour after the planned arrival it is over.
+    assert.deepEqual(at(-105), { state: "open" });
+    assert.deepEqual(at(-106), { state: "off" });
+    assert.deepEqual(at(30, { status: "boarded" }), { state: "off" });
+    assert.deepEqual(sharingWindow(ticket({ run: run({ status: "completed" }) }), NOW), { state: "off" });
+  });
+});
+
+describe("what the ticket says", () => {
+  it("the places", () => {
+    assert.equal(placesText({ seats: [4], standing: [] }), "Seat 04");
+    assert.equal(placesText({ seats: [4, 12], standing: [] }), "Seats 04, 12");
+    assert.equal(placesText({ seats: [], standing: [3] }), "Standing S3");
+    assert.equal(placesText({ seats: [4], standing: [1, 2] }), "Seat 04 · Standing S1, S2");
+    assert.equal(placesText({ seats: [], standing: [] }), "None");
+  });
+
+  it("where to get off", () => {
+    assert.equal(dropoffText(ticket()), "ASC");
+    assert.equal(dropoffText(ticket({ dropoff: TELL, dropoffName: TELL.label })), "Tell the driver where to stop");
+    assert.equal(dropoffText(ticket({ dropoff: undefined })), "ASC");
+  });
+});
+
+describe("the pins", () => {
+  it("get on and get off, by point or by stop", () => {
+    assert.deepEqual(
+      ticketPoints(ticket({ pickup: spotPlace(2) })).map((p) => [p.id, p.latitude, p.longitude]),
+      [["board", 18.2, 121.3 + 2.5 / 100], ["alight", 18.2, 121.34]],
+    );
+    assert.deepEqual(ticketPoints(ticket({ dropoff: TELL })).map((p) => p.id), ["board"]);
+    // An old server gives only stop numbers.
+    const old = ticketPoints(ticket({ pickup: undefined, dropoff: undefined }));
+    assert.deepEqual(old.map((p) => [p.id, p.longitude]), [["board", 121.3 + 3 / 100], ["alight", 121.34]]);
+    // A stop without a map pin has no place to draw.
+    const unpinned = STOPS.map((s) => ({ ...s, lat: null, lon: null }));
+    assert.deepEqual(ticketPoints(ticket({ run: run({ stops: unpinned }), pickup: undefined, dropoff: undefined })), []);
+  });
+
+  it("the trip's own stops, with the place from the map when the trip has none", () => {
+    const names = STOPS.map(({ key, name }) => ({ key, name }));
+    const routes = {
+      ejeep: { directions: [{ direction: "to_asc", stops: [{ ...STOPS[1], lat: 18.21 }, { ...STOPS[2], lat: null, lon: null }] }] },
+    } as unknown as MapRoutesResponse;
+    const pins = tripStopPins(run({ stops: names }), routes);
+    assert.deepEqual(pins.map((p) => [p.id, p.number, p.latitude, p.line]), [["s1", 2, 18.21, "ejeep"]]);
+    assert.equal(tripStopPins(run(), undefined).length, 5);
+  });
+});
+
+// Source checks: these screens need React Native, which node cannot load.
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replaceAll("\r\n", "\n");
+
+describe("the ticket screens", () => {
+  const screen = read("../app/reservation/[id].tsx");
+
+  it("cancel: until on board, and only a ticket fetched now", () => {
+    assert.match(screen, /ticketCancellable\(ticket\) && \(/);
+    assert.match(screen, /disabled=\{!sessionTicket \|\| !ticketCancellable\(sessionTicket\)\}/);
+    assert.match(screen, /You can cancel until you are on board\./);
+    assert.doesNotMatch(screen, /run\.bookingOpen/);
+  });
+
+  it("sharing is off, with its time, until the server takes it", () => {
+    assert.match(screen, /<PassengerLocationSharing reservationId=\{id\} notYet=\{sharing\.state === "early" \? sharing\.text : null\} \/>/);
+    const card = read("../components/PassengerLocationSharing.tsx");
+    assert.match(card, /disabled=\{!sharing && notYet !== null\}/);
+    assert.match(card, /\{notYet\}<\/AppText>/);
+  });
+
+  it("the ticket and the list use the neutral words", () => {
+    assert.match(screen, /<StatusPill status=\{ticket\.status\} \{\.\.\.ticketPill\(ticket\)\} \/>/);
+    assert.match(read("../app/reservations.tsx"), /<StatusPill status=\{ticket\.status\} \{\.\.\.ticketPill\(ticket\)\} \/>/);
+  });
+
+  it("its map draws the e-jeep's road and only what the rules allow", () => {
+    const map = read("../app/reservation/[id]/track.tsx");
+    assert.match(map, /<AppMap\b/);
+    assert.match(map, /kind: "ejeep"/);
+    assert.match(map, /assignedVehicle=\{view\.vehicle\}/);
+    assert.doesNotMatch(map, /\bvehicles=/);
+    assert.match(map, /insets=\{\{[^}]*bottom: sheetHeight/);
+    assert.match(read("../app/_layout.tsx"), /name="reservation\/\[id\]\/track"/);
+  });
+});

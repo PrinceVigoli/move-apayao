@@ -20,6 +20,7 @@ import {
   startsHere,
   stopChoices,
   stopsNote,
+  tripRoad,
   type OffPlace,
   type OnPlace,
 } from "./ejeep-booking";
@@ -157,6 +158,10 @@ describe("the road line of a trip", () => {
     // An old server cannot book a place on the road.
     assert.equal(runLine(routes(), oldRun()), null);
     assert.equal(runLine(routes(), run({ pickupOpen: false })), null);
+    // A ticket's map still shows the road then.
+    assert.equal(tripRoad(routes(), run({ pickupOpen: false }))?.stops.length, 4);
+    assert.equal(tripRoad(routes(), oldRun()), null);
+    assert.equal(tripRoad(routes(), run({ stops: OUT.slice(1) })), null);
   });
 });
 

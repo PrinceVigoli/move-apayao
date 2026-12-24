@@ -225,6 +225,10 @@ function RootLayoutNav() {
       <Stack.Screen name="trip/[id]/chat" options={{ headerShown: false }} />
       <Stack.Screen name="trip/[id]/receipt" options={{ headerShown: false }} />
       <Stack.Screen
+        name="reservation/[id]/track"
+        options={{ headerShown: false, presentation: "card" }}
+      />
+      <Stack.Screen
         name="reservation/[id]/receipt"
         options={{ headerShown: false, presentation: "card" }}
       />

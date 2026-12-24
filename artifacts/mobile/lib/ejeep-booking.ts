@@ -60,13 +60,18 @@ function directionLine(routes: MapRoutesResponse | undefined | null, direction: 
   return found ? buildRouteLine(found.line, found.stops.map((stop) => stop.key), false) : null;
 }
 
-/** The road to pick on for this trip, or null: then only its stops. */
-export function runLine(routes: MapRoutesResponse | undefined | null, run: FixedLoopRun): RouteLine | null {
-  if (!pickupsOpen(run) || run.hasRoadLine !== true) return null;
+/** The road this trip follows, also to look at once booking is closed. */
+export function tripRoad(routes: MapRoutesResponse | undefined | null, run: FixedLoopRun): RouteLine | null {
+  if (run.hasRoadLine !== true) return null;
   const line = directionLine(routes, run.direction);
   // A trip that kept its old stops: the line's measures are not for them.
   const same = line?.stops.length === run.stops.length && line.stops.every((stop, i) => stop.id === run.stops[i]!.key);
   return same ? line : null;
+}
+
+/** The road to pick on for this trip, or null: then only its stops. */
+export function runLine(routes: MapRoutesResponse | undefined | null, run: FixedLoopRun): RouteLine | null {
+  return pickupsOpen(run) ? tripRoad(routes, run) : null;
 }
 
 export interface SpotWay {

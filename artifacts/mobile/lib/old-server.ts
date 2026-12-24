@@ -6,6 +6,7 @@
 import {
   getMapRoutes,
   getPublicServiceMap,
+  type FixedLoopReservation,
   type FixedLoopRun,
   type MapRoutesResponse,
   type PublicServiceMap,
@@ -43,6 +44,13 @@ export function chatPhotosAllowed(chat: Pick<TripChatMessagesResponse, "photosAl
  */
 export function pickupsOpen(run: Pick<FixedLoopRun, "pickupOpen">): boolean {
   return run.pickupOpen === true;
+}
+
+/** An old server does not say `canCancel`: there it closes when the trip leaves. */
+export function ticketCancellable(
+  ticket: Pick<FixedLoopReservation, "status" | "canCancel"> & { run: Pick<FixedLoopRun, "bookingOpen"> },
+): boolean {
+  return ticket.status === "confirmed" && (ticket.canCancel ?? ticket.run.bookingOpen);
 }
 
 /** `fallback` when the server does not know the address (404); any other failure is thrown. */

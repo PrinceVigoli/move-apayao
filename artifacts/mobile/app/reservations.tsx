@@ -14,6 +14,7 @@ import { Screen } from "@/components/ui/Screen";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
+import { dropoffText, placesText, ticketPill } from "@/lib/ejeep-ticket";
 import { statusLabel } from "@/lib/status-labels";
 import { spacing } from "@/constants/theme";
 
@@ -55,13 +56,13 @@ export default function ReservationsScreen() {
             <Card
               key={ticket.id}
               onPress={() => router.push(`/reservation/${ticket.id}` as never)}
-              accessibilityLabel={`${when}. ${statusLabel(ticket.status)}. ${ticket.reference}. ${ticket.pickupName} to ${ticket.dropoffName}`}
+              accessibilityLabel={`${when}. ${ticketPill(ticket).label ?? statusLabel(ticket.status)}. ${ticket.reference}. ${ticket.pickupName} to ${dropoffText(ticket)}`}
               accessibilityHint="Opens this reservation"
               style={styles.ticket}
             >
               <View style={styles.ticketTop}>
                 <AppText variant="subtitle" style={{ flex: 1 }}>{when}</AppText>
-                <StatusPill status={ticket.status} />
+                <StatusPill status={ticket.status} {...ticketPill(ticket)} />
               </View>
               <AppText variant="bodySm" tone="muted">
                 {fixedLoopDirection(ticket.run.direction)} · Ref {ticket.reference}
@@ -69,12 +70,12 @@ export default function ReservationsScreen() {
               <View style={styles.route}>
                 <Feather name="map-pin" size={16} color={colors.primaryStrong} />
                 <AppText variant="body" style={{ flex: 1 }}>
-                  {ticket.pickupName} → {ticket.dropoffName}
+                  {ticket.pickupName} → {dropoffText(ticket)}
                 </AppText>
               </View>
               <View style={styles.footer}>
                 <AppText variant="caption" tone="muted" style={{ flex: 1 }}>
-                  {ticket.seats.length} seated · {ticket.standing.length} standing
+                  {placesText(ticket)}
                 </AppText>
                 <Feather name="chevron-right" size={20} color={colors.mutedForeground} />
               </View>
