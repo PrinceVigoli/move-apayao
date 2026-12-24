@@ -1,9 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   PHOTO_MAX_BYTES,
   PHOTO_SEND_TIMEOUT_MS,
   PHOTO_TARGET_BYTES,
+  afterPhotoLoadError,
+  photoBox,
   photoButtonsState,
   pickShrunk,
   shrinkSteps,
@@ -108,6 +111,42 @@ test("three waiting photos: the next one waits, and failed ones do not count", (
 test("after the server's photo limit only photos stop; typing goes on", () => {
   const items = [waiting(1, { status: "failed", failure: "photo_limit" })];
   assert.deepEqual(buttons({ tripItems: items }), { visible: true, enabled: false, hint: PHOTO_LIMIT_TEXT });
+});
+
+// --- Showing ---
+
+test("a photo keeps its shape in the chat, within limits; an unknown size gets a plain box", () => {
+  assert.deepEqual(photoBox(1600, 1200), { width: 220, height: 165 });
+  assert.deepEqual(photoBox(1200, 1600), { width: 210, height: 280 });
+  assert.deepEqual(photoBox(null, null), { width: 220, height: 165 });
+  const thin = photoBox(2048, 10);
+  assert.ok(thin.height >= 110 && thin.width === 220, "still big enough to tap");
+  const tall = photoBox(10, 2048);
+  assert.ok(tall.width >= 110 && tall.height === 280);
+});
+
+test("a photo that does not load: a new token once, gone when the server says so, else 'try again'", () => {
+  assert.equal(afterPhotoLoadError(401, 0), "refresh");
+  assert.equal(afterPhotoLoadError(401, 1), "failed");
+  assert.equal(afterPhotoLoadError(404, 0), "gone");
+  assert.equal(afterPhotoLoadError(200, 0), "reload");
+  assert.equal(afterPhotoLoadError(200, 1), "failed");
+  assert.equal(afterPhotoLoadError(null, 0), "failed", "no signal");
+  assert.equal(afterPhotoLoadError(500, 0), "failed");
+});
+
+test("received photos stay in memory only, and never leave without the driver's own token", () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  const image = read("../components/chat/ChatPhotoImage.tsx");
+  assert.match(image, /cachePolicy="memory"/);
+  for (const file of ["ChatPhotoImage", "PhotoBubble", "PhotoPreview", "PhotoViewer"]) {
+    const src = read(`../components/chat/${file}.tsx`);
+    assert.doesNotMatch(src, /cachePolicy="(?:disk|memory-disk)"/, file);
+    assert.doesNotMatch(src, /downloadAsync|prefetch/, file);
+  }
+  const chat = read("../app/trip/[id]/chat.tsx");
+  assert.match(chat, /photoButtons\.visible && \(\s*<PhotoButtons/);
+  assert.match(chat, /allowed: latched && chatPhotosAllowed\(snapshot\)/);
 });
 
 // --- Sending ---------------------------------------------------------------------

@@ -102,6 +102,32 @@ export function photoButtonsState(input: {
   return { visible: true, enabled: true, hint: null };
 }
 
+// --- Showing ---------------------------------------------------------------------
+
+const BOX = { width: 220, height: 280, shortest: 110 } as const;
+
+/** The size of a photo in the chat: its own shape, never too small to tap. */
+export function photoBox(width: number | null, height: number | null): { width: number; height: number } {
+  const w = width && width > 0 ? width : 4;
+  const h = height && height > 0 ? height : 3;
+  const scale = Math.min(BOX.width / w, BOX.height / h);
+  return {
+    width: Math.max(BOX.shortest, Math.round(w * scale)),
+    height: Math.max(BOX.shortest, Math.round(h * scale)),
+  };
+}
+
+/**
+ * What to do when a photo did not load. `status`: what the server says about
+ * it, or null when it does not answer. `tries`: repairs already made.
+ */
+export function afterPhotoLoadError(status: number | null, tries: number): "refresh" | "reload" | "gone" | "failed" {
+  if (status === 404) return "gone";
+  if (tries > 0) return "failed";
+  if (status === 401) return "refresh";
+  return status === 200 ? "reload" : "failed";
+}
+
 // --- Sending ---------------------------------------------------------------------
 
 export interface PhotoUploadDeps {

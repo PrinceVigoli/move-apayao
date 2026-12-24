@@ -56,6 +56,7 @@ import {
   closeChatOutboxTrip,
   discardChatMessage,
   enqueueChatMessage,
+  enqueueChatPhoto,
   reconcileChatOutbox,
   retryChatMessage,
   useChatOutbox,
@@ -76,6 +77,9 @@ import {
 } from "@/lib/chat-core";
 import {
   DRIVER_QUICK_REPLIES,
+  PHOTOS_WAITING_TEXT,
+  PHOTO_INVALID_TEXT,
+  PHOTO_TOO_LARGE_TEXT,
   bubbleAccessibilityLabel,
   failureText,
   insideApayao,
@@ -83,8 +87,16 @@ import {
   splitLinks,
 } from "@/lib/chat-copy";
 import { arrivalNotice, chatArrivals } from "@/lib/chat-driving";
+import { dropTemporary, photoFromBeforeRestart, pickPhoto, shrinkPhoto, type PhotoSource } from "@/lib/chat-photo";
+import { photoButtonsState } from "@/lib/chat-photo-core";
+import { chatPhotosAllowed } from "@/lib/old-server";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { LocationSettingsChip } from "@/components/LocationSettingsChip";
+import { PhotoBubble } from "@/components/chat/PhotoBubble";
+import { PhotoButtons } from "@/components/chat/PhotoButtons";
+import { PhotoPreview } from "@/components/chat/PhotoPreview";
+import { PhotoViewer } from "@/components/chat/PhotoViewer";
+import type { ChatPhotoRef } from "@/components/chat/ChatPhotoImage";
 import { SharedLocationMap } from "@/components/SharedLocationMap";
 import { SosButton } from "@/components/SosButton";
 
@@ -314,6 +326,105 @@ export default function DriverTripChatScreen() {
     else enqueueFailed(result);
   };
 
+  // --- Photos ---------------------------------------------------------------
+
+  const photoButtons = photoButtonsState({
+    allowed: latched && chatPhotosAllowed(snapshot),
+    composer,
+    movingLocked,
+    tripItems,
+  });
+  const photosOn = useRef(photoButtons.enabled);
+  photosOn.current = photoButtons.enabled;
+  /** The photo waiting for "Send photo". It is kept while the vehicle moves. */
+  const [draft, setDraft] = useState<{ uri: string; source: PhotoSource } | null>(null);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const [preparing, setPreparing] = useState(false);
+  const [photoProblem, setPhotoProblem] = useState<string | null>(null);
+  const [openPhoto, setOpenPhoto] = useState<ChatPhotoRef | null>(null);
+  const picking = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      dropTemporary(draftRef.current?.uri ?? null);
+    };
+  }, []);
+
+  const showDraft = (next: { uri: string; source: PhotoSource } | null) => {
+    if (!mounted.current) {
+      dropTemporary(next?.uri ?? null);
+      return;
+    }
+    if (draftRef.current?.uri !== next?.uri) dropTemporary(draftRef.current?.uri ?? null);
+    draftRef.current = next;
+    setPhotoProblem(null);
+    setDraft(next);
+  };
+
+  const choosePhoto = async (source: PhotoSource) => {
+    if (!photosOn.current || !ownerId || picking.current) return;
+    picking.current = true;
+    Keyboard.dismiss();
+    const picked = await pickPhoto({ tripId, ownerId, source });
+    picking.current = false;
+    if (picked.kind === "photo") showDraft({ uri: picked.uri, source });
+    else if (!mounted.current) return;
+    else if (picked.kind === "denied") {
+      Alert.alert("Camera is off", "MOVE needs the camera to take a photo.", [
+        { text: "Cancel", style: "cancel" },
+        { text: "Open settings", onPress: () => void Linking.openSettings().catch(() => undefined) },
+      ]);
+    } else if (picked.kind === "failed") {
+      Alert.alert(source === "camera" ? "The camera did not open" : "Your photos did not open", "Please try again.");
+    }
+  };
+
+  // Android may close the app while the camera is open; the photo is shown
+  // again when this same chat opens.
+  useEffect(() => {
+    if (!enabled || !ownerId || picking.current) return;
+    void photoFromBeforeRestart(tripId, ownerId).then((back) => {
+      if (!back) return;
+      if (draftRef.current) dropTemporary(back.uri);
+      else showDraft(back);
+    });
+    // showDraft reads refs only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, ownerId, tripId]);
+
+  const sendDraft = async () => {
+    const photo = draftRef.current;
+    if (!photo || preparing || !photosOn.current) return;
+    setPreparing(true);
+    setPhotoProblem(null);
+    const problem = await (async (): Promise<string | null> => {
+      const small = await shrinkPhoto(photo.uri);
+      if (small === "too_large") return PHOTO_TOO_LARGE_TEXT;
+      if (small === "unreadable") return PHOTO_INVALID_TEXT;
+      try {
+        // Cancelled, or moving again: nothing is sent (the preview says why).
+        if (draftRef.current !== photo || !photosOn.current) return null;
+        const result = await enqueueChatPhoto(tripId, small.uri);
+        if (result.ok) {
+          void Haptics.selectionAsync();
+          if (draftRef.current === photo) showDraft(null);
+          return null;
+        }
+        if (result.reason === "storage") return "Couldn't save the photo. Free some space and try again.";
+        if (result.reason === "signed_out") return "Your account is still loading. Try again in a moment.";
+        return PHOTOS_WAITING_TEXT;
+      } finally {
+        dropTemporary(small.uri);
+      }
+    })();
+    if (!mounted.current) return;
+    setPreparing(false);
+    if (draftRef.current === photo) setPhotoProblem(problem);
+  };
+
   const [reported, setReported] = useState<ReadonlySet<number>>(new Set());
   const reporting = useRef(new Set<number>());
   const doReport = (messageId: number) => {
@@ -364,8 +475,9 @@ export default function DriverTripChatScreen() {
       retryChatMessage(item.clientMessageId);
       return;
     }
-    Alert.alert("Message not sent", failureText(item.failure, item.failureMessage), [
-      { text: "Delete message", style: "destructive", onPress: () => discardChatMessage(item.clientMessageId) },
+    const photo = item.kind === "photo";
+    Alert.alert(photo ? "Photo not sent" : "Message not sent", failureText(item.failure, item.failureMessage), [
+      { text: photo ? "Delete photo" : "Delete message", style: "destructive", onPress: () => discardChatMessage(item.clientMessageId) },
       { text: "Keep", style: "cancel" },
     ]);
   };
@@ -446,7 +558,7 @@ export default function DriverTripChatScreen() {
     const mine = m.mine;
     const content = messageText(m);
     const time = timeLabel(m.createdAt);
-    const segments = m.kind === "text" && m.body ? splitLinks(m.body) : null;
+    const segments = m.kind === "text" && m.body && !m.photo ? splitLinks(m.body) : null;
     const firstLink = segments?.find((s) => s.url)?.url ?? null;
     const isLocation = m.kind === "location" && m.lat !== null && m.lon !== null && insideApayao(m.lat, m.lon);
     const state = mine ? (row.seen ? "Seen" : "Sent") : reported.has(m.id) ? "Reported" : null;
@@ -461,83 +573,102 @@ export default function DriverTripChatScreen() {
       else if (e.nativeEvent.actionName === "report") confirmReport(m);
     };
     const sender = mine ? "You" : passengerLabel;
+    const ref: ChatPhotoRef = { tripId, messageId: m.id };
     return (
       <View style={[styles.row, mine ? styles.rowMine : styles.rowTheirs]}>
-        <Pressable
-          onLongPress={() => messageOptions(m)}
-          onPress={isLocation ? () => openShared({ lat: m.lat!, lon: m.lon! }) : undefined}
-          delayLongPress={350}
-          accessible
-          accessibilityRole={isLocation ? "button" : "text"}
-          accessibilityLabel={bubbleAccessibilityLabel({
-            sender,
-            time,
-            text: isLocation ? "Shared their location" : content,
-            state,
-          })}
-          accessibilityHint={
-            isLocation
-              ? "Opens this location on a map"
-              : !mine && m.kind !== "deleted"
-                ? "Long press for options"
-                : undefined
-          }
-          accessibilityActions={actions}
-          onAccessibilityAction={onAction}
-          style={[
-            styles.bubble,
-            // Your own messages get a lime-tinted surface with a lime edge, so
-            // "mine vs theirs" reads from colour as well as from alignment.
-            mine
-              ? {
-                  backgroundColor: ownBubbleFill,
-                  borderColor: ownBubbleEdge,
-                  borderWidth: 1,
-                  borderBottomRightRadius: 6,
-                }
-              : { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderBottomLeftRadius: 6 },
-            isLocation && { borderColor: colors.primary, borderWidth: 1.5 },
-          ]}
-        >
-          {isLocation ? (
-            <View style={styles.locationRow}>
-              <View style={[styles.locationIcon, { backgroundColor: colors.secondary }]}>
-                <Feather name="map-pin" size={20} color={colors.primaryStrong} />
+        {m.photo ? (
+          <PhotoBubble
+            photo={ref}
+            width={m.photo.width}
+            height={m.photo.height}
+            state="sent"
+            mine={mine}
+            accessibilityLabel={bubbleAccessibilityLabel({ sender, time, text: content, state })}
+            accessibilityActions={actions}
+            onAccessibilityAction={onAction}
+            onOpen={() => {
+              Keyboard.dismiss();
+              setOpenPhoto(ref);
+            }}
+            onLongPress={() => messageOptions(m)}
+          />
+        ) : (
+          <Pressable
+            onLongPress={() => messageOptions(m)}
+            onPress={isLocation ? () => openShared({ lat: m.lat!, lon: m.lon! }) : undefined}
+            delayLongPress={350}
+            accessible
+            accessibilityRole={isLocation ? "button" : "text"}
+            accessibilityLabel={bubbleAccessibilityLabel({
+              sender,
+              time,
+              text: isLocation ? "Shared their location" : content,
+              state,
+            })}
+            accessibilityHint={
+              isLocation
+                ? "Opens this location on a map"
+                : !mine && m.kind !== "deleted"
+                  ? "Long press for options"
+                  : undefined
+            }
+            accessibilityActions={actions}
+            onAccessibilityAction={onAction}
+            style={[
+              styles.bubble,
+              // Your own messages get a lime-tinted surface with a lime edge, so
+              // "mine vs theirs" reads from colour as well as from alignment.
+              mine
+                ? {
+                    backgroundColor: ownBubbleFill,
+                    borderColor: ownBubbleEdge,
+                    borderWidth: 1,
+                    borderBottomRightRadius: 6,
+                  }
+                : { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderBottomLeftRadius: 6 },
+              isLocation && { borderColor: colors.primary, borderWidth: 1.5 },
+            ]}
+          >
+            {isLocation ? (
+              <View style={styles.locationRow}>
+                <View style={[styles.locationIcon, { backgroundColor: colors.secondary }]}>
+                  <Feather name="map-pin" size={20} color={colors.primaryStrong} />
+                </View>
+                <View style={{ flexShrink: 1 }}>
+                  <Text style={[styles.locationTitle, { color: colors.foreground }]}>Passenger's location</Text>
+                  <Text style={[styles.linkText, { color: colors.primaryStrong }]}>Tap to see on the map</Text>
+                </View>
               </View>
-              <View style={{ flexShrink: 1 }}>
-                <Text style={[styles.locationTitle, { color: colors.foreground }]}>Passenger's location</Text>
-                <Text style={[styles.linkText, { color: colors.primaryStrong }]}>Tap to see on the map</Text>
-              </View>
-            </View>
-          ) : (
-            <Text
-              style={[
-                styles.bubbleText,
-                { color: mine ? colors.secondaryForeground : colors.foreground },
-                m.kind === "deleted" && styles.italic,
-              ]}
-            >
-              {segments
-                ? segments.map((s, i) =>
-                    s.url ? (
-                      <Text
-                        key={i}
-                        style={[styles.inlineLink, { color: colors.primaryText }]}
-                        onPress={() => confirmOpenLink(s.url!)}
-                        accessibilityRole="link"
-                      >
-                        {s.text}
-                      </Text>
-                    ) : (
-                      s.text
-                    ),
-                  )
-                : m.kind === "location"
-                  ? "Shared a location (not available)"
-                  : content}
-            </Text>
-          )}
-        </Pressable>
+            ) : (
+              <Text
+                style={[
+                  styles.bubbleText,
+                  { color: mine ? colors.secondaryForeground : colors.foreground },
+                  m.kind === "deleted" && styles.italic,
+                ]}
+              >
+                {segments
+                  ? segments.map((s, i) =>
+                      s.url ? (
+                        <Text
+                          key={i}
+                          style={[styles.inlineLink, { color: colors.primaryText }]}
+                          onPress={() => confirmOpenLink(s.url!)}
+                          accessibilityRole="link"
+                        >
+                          {s.text}
+                        </Text>
+                      ) : (
+                        s.text
+                      ),
+                    )
+                  : m.kind === "location"
+                    ? "Shared a location (not available)"
+                    : content}
+              </Text>
+            )}
+          </Pressable>
+        )}
         <View style={[styles.meta, mine ? styles.metaMine : null]} importantForAccessibility="no-hide-descendants">
           <Text style={[styles.metaText, { color: colors.mutedForeground }]}>{time}</Text>
           {mine && !row.seen && <Feather name="check" size={12} color={colors.mutedForeground} />}
@@ -560,33 +691,51 @@ export default function DriverTripChatScreen() {
         : item.lastError === "rate_limited"
           ? "Sending soon"
           : "Sending…";
+    const label = bubbleAccessibilityLabel({ sender: "You", time: "now", text: content, state });
+    const fileUri = item.kind === "photo" ? item.fileUri : null;
     return (
       <View style={[styles.row, styles.rowMine]}>
-        <Pressable
-          onPress={failed ? () => pendingPress(item) : undefined}
-          accessible
-          accessibilityRole={failed ? "button" : "text"}
-          accessibilityLabel={bubbleAccessibilityLabel({ sender: "You", time: "now", text: content, state })}
-          accessibilityHint={
-            failed ? (item.failure === "gave_up" ? "Double tap to send again" : "Double tap for options") : undefined
-          }
-          style={[
-            styles.bubble,
-            {
-              // Pending reads from the dashed edge and the clock line below,
-              // not from fading the text.
-              backgroundColor: failed ? colors.card : ownBubbleFill,
-              borderColor: failed ? colors.destructiveText : colors.borderStrong,
-              borderWidth: 1,
-              borderStyle: failed ? "solid" : "dashed",
-              borderBottomRightRadius: 6,
-            },
-          ]}
-        >
-          <Text style={[styles.bubbleText, { color: failed ? colors.foreground : colors.secondaryForeground }]}>
-            {content}
-          </Text>
-        </Pressable>
+        {fileUri ? (
+          <PhotoBubble
+            photo={{ uri: fileUri }}
+            width={null}
+            height={null}
+            state={failed ? "failed" : "sending"}
+            mine
+            accessibilityLabel={label}
+            onOpen={() => {
+              Keyboard.dismiss();
+              setOpenPhoto({ uri: fileUri });
+            }}
+            onRetry={() => pendingPress(item)}
+          />
+        ) : (
+          <Pressable
+            onPress={failed ? () => pendingPress(item) : undefined}
+            accessible
+            accessibilityRole={failed ? "button" : "text"}
+            accessibilityLabel={label}
+            accessibilityHint={
+              failed ? (item.failure === "gave_up" ? "Double tap to send again" : "Double tap for options") : undefined
+            }
+            style={[
+              styles.bubble,
+              {
+                // Pending reads from the dashed edge and the clock line below,
+                // not from fading the text.
+                backgroundColor: failed ? colors.card : ownBubbleFill,
+                borderColor: failed ? colors.destructiveText : colors.borderStrong,
+                borderWidth: 1,
+                borderStyle: failed ? "solid" : "dashed",
+                borderBottomRightRadius: 6,
+              },
+            ]}
+          >
+            <Text style={[styles.bubbleText, { color: failed ? colors.foreground : colors.secondaryForeground }]}>
+              {content}
+            </Text>
+          </Pressable>
+        )}
         <View style={[styles.meta, styles.metaMine]} importantForAccessibility="no-hide-descendants">
           {failed ? (
             <Feather name="alert-circle" size={14} color={colors.destructiveText} />
@@ -788,6 +937,14 @@ export default function DriverTripChatScreen() {
             </ScrollView>
 
             <View style={styles.inputRow}>
+              {photoButtons.visible && (
+                <PhotoButtons
+                  enabled={photoButtons.enabled}
+                  hint={photoButtons.hint}
+                  onCamera={() => void choosePhoto("camera")}
+                  onGallery={() => void choosePhoto("gallery")}
+                />
+              )}
               <TextInput
                 ref={inputRef}
                 value={text}
@@ -830,6 +987,9 @@ export default function DriverTripChatScreen() {
                 <Feather name="send" size={20} color={composer.canSend ? colors.primaryForeground : colors.mutedForeground} />
               </Pressable>
             </View>
+            {photoButtons.hint && (
+              <Text style={[styles.counter, { color: colors.mutedForeground }]}>{photoButtons.hint}</Text>
+            )}
             {counterVisible && (
               // Not a live region: it would speak on every keystroke (Task 67 review m3).
               <Text
@@ -855,6 +1015,20 @@ export default function DriverTripChatScreen() {
         })}
         onClose={() => setSharedPlace(null)}
       />
+      <PhotoViewer photo={openPhoto} onClose={() => setOpenPhoto(null)} />
+      {draft && (
+        <PhotoPreview
+          key={draft.uri}
+          uri={draft.uri}
+          source={draft.source}
+          locked={!photoButtons.enabled}
+          problem={photoButtons.enabled ? photoProblem : (photoButtons.hint ?? composer.notice)}
+          preparing={preparing}
+          onSend={() => void sendDraft()}
+          onAgain={() => void choosePhoto(draft.source)}
+          onCancel={() => showDraft(null)}
+        />
+      )}
     </View>
   );
 }

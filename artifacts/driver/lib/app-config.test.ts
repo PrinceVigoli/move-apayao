@@ -51,6 +51,42 @@ test("other plugins and the location flags are unchanged", () => {
   }
 });
 
+test("camera: only the C-trike build asks for it; the LGU build gets no camera, microphone or photos", () => {
+  const picker = (c: any) => c.plugins.find((p: unknown) => Array.isArray(p) && p[0] === "expo-image-picker")[1];
+  const lgu = picker(configFor("ejeep"));
+  assert.deepEqual(lgu, { photosPermission: false, cameraPermission: false, microphonePermission: false });
+  const trike = picker(configFor("trike"));
+  assert.match(trike.cameraPermission, /^MOVE C-trike Driver uses the camera/);
+  assert.equal(trike.microphonePermission, false);
+});
+
+test("the photo picker's own Android rules give each build exactly that", async () => {
+  // The real plugin of the installed package, run on each build's settings.
+  const { withAndroidImagePickerPermissions } = require("expo-image-picker/plugin/build/withImagePicker");
+  for (const [variant, camera] of [["ejeep", false], ["trike", true]] as const) {
+    const c = configFor(variant);
+    const options = c.plugins.find((p: unknown) => Array.isArray(p) && p[0] === "expo-image-picker")[1];
+    const out = withAndroidImagePickerPermissions(c, options);
+    // What it takes out of the app's manifest, beside what app.json blocks.
+    const written = await out.mods.android.manifest({
+      ...out,
+      modResults: { manifest: { $: {} } },
+      modRequest: { platform: "android", modName: "manifest", nextMod: (x: unknown) => x },
+    });
+    const removed: string[] = written.modResults.manifest["uses-permission"]
+      .filter((p: any) => p.$["tools:node"] === "remove")
+      .map((p: any) => p.$["android:name"]);
+    const blocked = [...c.android.blockedPermissions, ...removed];
+    assert.equal(blocked.includes("android.permission.CAMERA"), !camera, variant);
+    assert.ok(blocked.includes("android.permission.RECORD_AUDIO"), variant);
+    assert.ok(blocked.includes("android.permission.READ_MEDIA_IMAGES"), variant);
+    assert.ok(blocked.includes("android.permission.READ_MEDIA_VIDEO"), variant);
+    assert.equal(out.android.permissions.some((p: string) => /CAMERA|RECORD_AUDIO|READ_MEDIA/.test(p)), false, variant);
+    // Android 9 and older: the camera refuses to open without this one.
+    assert.equal(blocked.includes("android.permission.WRITE_EXTERNAL_STORAGE"), false, variant);
+  }
+});
+
 test("lib/app-variant.ts carries the same names", () => {
   const src = readFileSync(new URL("./app-variant.ts", import.meta.url), "utf8");
   assert.match(src, /name: "MOVE LGU Driver"/);
