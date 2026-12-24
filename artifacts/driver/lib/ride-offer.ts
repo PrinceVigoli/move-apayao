@@ -251,6 +251,20 @@ export function isOfferGoneError(error: unknown): boolean {
 }
 
 /**
+ * Why a trip could not be read. Refused or not found: it is not this driver's
+ * (any more), so a request tapped late in the notification list has ended.
+ */
+export function tripReadFailure(status: number | null): "ended" | "signal" {
+  return status === 403 || status === 404 ? "ended" : "signal";
+}
+
+/** A refusal is final; anything else is tried 3 times more, as the query library does by itself. */
+export function retryTripRead(failures: number, error: unknown): boolean {
+  const status = (error as { status?: unknown } | null | undefined)?.status;
+  return failures < 3 && tripReadFailure(typeof status === "number" ? status : null) === "signal";
+}
+
+/**
  * Whether the offer on screen has ended. `wasOffer`: this screen showed the
  * trip as an offer to this driver. It ends when the countdown reaches 0,
  * when the trip is no longer this driver's offer (the server let it go to
@@ -265,7 +279,7 @@ export function offerEnded(input: {
   readErrorStatus: number | null;
 }): boolean {
   if (!input.wasOffer) return false;
-  if (input.readErrorStatus === 403 || input.readErrorStatus === 404) return true;
+  if (tripReadFailure(input.readErrorStatus) === "ended") return true;
   if (input.status === undefined) return false;
   if (input.status === "matched") return input.secondsLeft <= 0;
   // Accepted (or further on) is the driver's own trip: not an ended offer.

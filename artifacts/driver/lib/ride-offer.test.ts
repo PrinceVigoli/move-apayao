@@ -23,7 +23,9 @@ import {
   offerSecondsLeftSince,
   receivesRideOffers,
   resetTripScreen,
+  retryTripRead,
   tripPushTap,
+  tripReadFailure,
   tripScreenShowing,
 } from "./ride-offer";
 import { setDeviceOffline } from "./offline-errors";
@@ -113,6 +115,29 @@ test("offerEnded: countdown at 0, refused read, or released before accepting", (
   assert.equal(offerEnded({ ...base, status: undefined, secondsLeft: 0 }), false);
   // Never an offer on this screen (an old trip opened from the list).
   assert.equal(offerEnded({ ...base, wasOffer: false, secondsLeft: 0, status: "cancelled" }), false);
+});
+
+test("a trip that was never read: refused means the request has ended, all else is the signal", () => {
+  assert.equal(tripReadFailure(403), "ended");
+  assert.equal(tripReadFailure(404), "ended");
+  for (const status of [500, 503, 429, 401, null]) assert.equal(tripReadFailure(status), "signal", String(status));
+  // A refusal does not change: told at once. The rest is tried 3 times more, as every query.
+  assert.equal(retryTripRead(0, { status: 403 }), false);
+  assert.equal(retryTripRead(0, { status: 404 }), false);
+  for (const error of [{ status: 500 }, new TypeError("Network request failed"), null]) {
+    assert.deepEqual([0, 1, 2, 3].map((failures) => retryTripRead(failures, error)), [true, true, true, false]);
+  }
+});
+
+test("wiring: a late tap on the notification says the request has ended, with one way on: Home", () => {
+  const screen = read("../app/trip/[id].tsx");
+  assert.match(screen, /retry: retryTripRead/);
+  const noTrip = screen.slice(screen.indexOf("if (isLoading || !trip) {"), screen.indexOf('title="Loading trip…"'));
+  const ended = noTrip.slice(noTrip.indexOf('tripReadFailure(readErrorStatus) === "ended"'), noTrip.indexOf("Couldn't load this trip."));
+  assert.match(ended, /title=\{OFFER_ENDED_TITLE\}/);
+  assert.match(ended, /body=\{OFFER_ENDED_MESSAGE\}/);
+  assert.match(ended, /router\.dismissTo\("\/"\)/);
+  assert.doesNotMatch(ended, /signal|Try again|secondaryAction/);
 });
 
 test("the ended message is plain words", () => {

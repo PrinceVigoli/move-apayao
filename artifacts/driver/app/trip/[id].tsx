@@ -83,6 +83,8 @@ import {
   isOfferGoneError,
   offerClock,
   offerEnded,
+  retryTripRead,
+  tripReadFailure,
 } from "@/lib/ride-offer";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { vehicleIconName } from "@/lib/vehicle-icon";
@@ -130,6 +132,7 @@ export default function DriverTripScreen() {
     query: {
       queryKey: getGetTripQueryKey(tripId),
       enabled: !!tripId,
+      retry: retryTripRead,
       // Poll while the trip is live so a passenger cancelling mid-ride shows
       // up on the driver's screen within seconds.
       refetchInterval: (query) => {
@@ -677,7 +680,17 @@ export default function DriverTripScreen() {
     const failed = !isLoading && isError;
     return (
       <View style={[styles.center, { backgroundColor: colors.background }]}>
-        {failed ? (
+        {failed && tripReadFailure(readErrorStatus) === "ended" ? (
+          // A request tapped in the notification list after its time.
+          <StateView
+            kind="empty"
+            icon="clock"
+            title={OFFER_ENDED_TITLE}
+            body={OFFER_ENDED_MESSAGE}
+            action={{ title: "Go to Home", onPress: () => router.dismissTo("/") }}
+            fill
+          />
+        ) : failed ? (
           <StateView
             kind="error"
             title="Couldn't load this trip."
