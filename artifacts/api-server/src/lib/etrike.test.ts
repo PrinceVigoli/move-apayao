@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   advanceProgress, CreateEtrikeRouteBody, CreateEtrikeWaitBody, directionLabels, directionOptions, dutySessionAction, etaSecondsTo, etaToSpot, fallbackLeg,
-  loopLine, ReplaceEtrikeStopsBody, spotLabel, spotsOnLoop, UpdateEtrikeRouteBody, vehicleEtas,
+  loopLine, ReplaceEtrikeStopsBody, spotLabel, spotsOnLoop, UpdateEtrikeRouteBody, vehicleEtas, wentPast,
 } from "./etrike";
 import { builtLine } from "./road-line";
 
@@ -169,6 +169,18 @@ test("ETA to a spot: the next stop's, without the part of the leg after the spot
   assert.equal(eta(1, 0, S[0], { lastStopId: null }), null); // starting soon
   assert.equal(eta(1, 601, S[0]), null);
   assert.equal(etaToSpot(LINE, S, at(1, 0), R, { ...spot, nextStopId: 99 }, S[0], 0), null);
+});
+test("a driver went past a spot: before it, then after it, on the same leg", () => {
+  const past = (nextStopId: number, fromM: number, toM: number | null) =>
+    wentPast(LINE, S, nextStopId, between, N(S[0], fromM), toM === null ? null : N(S[0], toM));
+  assert.ok(past(3, 1300, 1900));
+  assert.ok(past(3, 1300, null));                            // at C, or past it
+  assert.ok(!past(3, 1300, 1600) && !past(3, 1700, 1900) && !past(3, 1700, null));
+  assert.ok(past(6, 1900, 1300) && !past(6, 1300, 1900));    // on the way back it is the other way round
+  // Not certain: seen off the road, or before the leg began.
+  assert.ok(!wentPast(LINE, S, 3, between, { lat: 18.012, lon: 121.002 }, null));
+  assert.ok(!wentPast(LINE, S, 3, between, N(S[0], 1300), { lat: 18.018, lon: 121.002 }));
+  assert.ok(!past(3, 900, null));
 });
 test("a wait is at a stop or at a spot, never both or neither", () => {
   const base = { routeId: 1, clientRequestId: "12345678" };

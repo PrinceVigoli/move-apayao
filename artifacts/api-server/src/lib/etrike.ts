@@ -56,7 +56,11 @@ export type EtrikeStopPoint = { id: number; name: string; lat: number; lon: numb
 /** A driver's position along the loop: the last stop reached and when. */
 export type EtrikeProgress = { routeId: number; stopsVersion: number; lastStopId: number | null; lastStopAtMs: number | null;
   /** They started where the stops of both directions are: which way they go shows only at the next stop. */
-  unsure?: true };
+  unsure?: true;
+  /** Their last position while not Full; missing when they were Full then. */
+  seen?: LinePoint & { atMs: number };
+  /** They were Full at some time since the last stop. */
+  wasFull?: true };
 
 type LatLon = LinePoint;
 type RouteRef = { id: number; stopsVersion: number };
@@ -210,6 +214,25 @@ export function spotLabel(stops: EtrikeStopPoint[], nextStopId: number): string 
   return next ? `Between ${stopBefore(stops, nextStopId)!.name} and ${next.name}` : "On the route";
 }
 
+/** Metres along the line where someone on the leg after `stops[leg]` can be; none when they are not on it. */
+function onLeg(line: StopLine, leg: number, at: LatLon): number[] {
+  const [fromM, toM] = [line.stopMeasuresM[leg], line.stopMeasuresM[leg + 1]];
+  return passesOf(decodeLine(line.polyline)!, at).map(({ measureM }) => measureM).filter((m) => m >= fromM && m <= toM);
+}
+
+/**
+ * Whether a driver on the way to a stop was before a spot at `from` and is past
+ * it at `to` (null: at that stop, or past it). Only what is certain counts.
+ */
+export function wentPast(line: StopLine, stops: EtrikeStopPoint[], nextStopId: number, spot: LatLon, from: LatLon, to: LatLon | null): boolean {
+  const leg = (stops.findIndex((s) => s.id === nextStopId) + stops.length - 1) % stops.length;
+  const isBefore = (a: LatLon, b: LatLon) => {
+    const [first, second] = [onLeg(line, leg, a), onLeg(line, leg, b)];
+    return first.length > 0 && second.length > 0 && Math.max(...first) < Math.min(...second);
+  };
+  return isBefore(from, spot) && (to === null || isBefore(spot, to));
+}
+
 /**
  * Seconds until the driver reaches a spot: the next stop's ETA without the part
  * of the leg after the spot. A driver who is on that leg and past the spot
@@ -224,9 +247,8 @@ export function etaToSpot(line: StopLine, stops: EtrikeStopPoint[], progress: Et
   const share = Math.min(1, Math.max(0, (toM - spot.measureM) / (toM - fromM || 1)));
   const seconds = secondsTo(stops, progress!, spot.nextStopId, nowMs) - share * legSeconds(stops, leg);
 
-  const driverOnLeg = progress!.lastStopId !== stops[leg].id ? []
-    : passesOf(decodeLine(line.polyline)!, driver).filter(({ measureM }) => measureM >= fromM && measureM <= toM);
-  const passed = driverOnLeg.length > 0 && driverOnLeg.every(({ measureM }) => measureM > spot.measureM + ETRIKE_STOP_RADIUS_M);
+  const driverOnLeg = progress!.lastStopId === stops[leg].id ? onLeg(line, leg, driver) : [];
+  const passed = driverOnLeg.length > 0 && driverOnLeg.every((m) => m > spot.measureM + ETRIKE_STOP_RADIUS_M);
   return shownEta(passed ? seconds + stops.reduce((sum, _, i) => sum + legSeconds(stops, i), 0) : seconds);
 }
 

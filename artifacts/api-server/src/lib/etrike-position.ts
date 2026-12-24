@@ -2,7 +2,7 @@ import { db } from "@workspace/db";
 import { advanceProgress, isFresh } from "./etrike";
 import { getEtrikeLiveStore } from "./etrike-live";
 import { loadDriverEtrikeAssignment, loadRouteStops } from "./etrike-routes-db";
-import { serveSpotsNear, serveWaitsAtStop } from "./etrike-waits-db";
+import { serveSpotsNear, serveSpotsPassed, serveWaitsAtStop } from "./etrike-waits-db";
 import { LIVE_POSITION_MAX_AGE_MS } from "./freshness";
 import { logger } from "./logger";
 import { MAX_ACCURACY_M } from "./trail-distance";
@@ -16,9 +16,9 @@ const nothing = () => ({ reachedStopId: null, served: 0 });
  * captured under LIVE_POSITION_MAX_AGE_MS ago, not older than the stored
  * last stop, from a driver who is class etrike, on shift and assigned to an
  * active route. A reached stop serves its waits, and so does every spot on the
- * way to the next stop as the driver passes it, unless the direction is not
- * known yet (ruling R2) or the driver is Full. Never throws: a failure is
- * logged and reaches nothing.
+ * way to the next stop as the driver passes it, also when a weak signal hid the
+ * moment itself. Not while the direction is not known yet (ruling R2) or the
+ * driver is Full. Never throws: a failure is logged and reaches nothing.
  */
 export async function noteEtrikePosition(
   driverId: string,
@@ -36,21 +36,28 @@ export async function noteEtrikePosition(
     if (!assignment || assignment.serviceClass !== "etrike" || !assignment.onShift || !assignment.routeActive) return nothing();
 
     const store = getEtrikeLiveStore();
-    const stored = await store.getProgress(driverId);
+    const [stored, full] = await Promise.all([store.getProgress(driverId), store.getFull(driverId)]);
     if (stored?.lastStopAtMs != null && stored.lastStopAtMs > atMs) return nothing();
 
     const route = { id: assignment.routeId, stopsVersion: assignment.stopsVersion };
     const stops = await loadRouteStops(db, assignment.routeId);
-    const step = advanceProgress(stored, route, stops, fix, atMs);
-    await store.setProgress(driverId, step.progress);
-    const { reachedStopId, progress } = step;
-    if (progress.lastStopId === null || progress.unsure || (await store.getFull(driverId))) return { reachedStopId, served: 0 };
+    const { reachedStopId, progress } = advanceProgress(stored, route, stops, fix, atMs);
+    const came = isFresh(stored, route, stops, atMs) ? null : stored;
+    // The phone and the vehicle's tracker both report: a fix older than the last one says nothing new.
+    const isLate = came?.seen !== undefined && came.seen.atMs >= atMs;
+    const seen = isLate ? came.seen : { lat: fix.lat, lon: fix.lon, atMs };
+    await store.setProgress(driverId, { ...progress, ...(full ? { seen: undefined, wasFull: true as const } : { seen }) });
+    if (progress.lastStopId === null || progress.unsure || full) return { reachedStopId, served: 0 };
 
-    const nextStopId = stops[(stops.findIndex((s) => s.id === progress.lastStopId) + 1) % stops.length]!.id;
-    if (reachedStopId === null) return { reachedStopId, served: await serveSpotsNear([nextStopId], fix, driverId) };
-    const onTheWaySince = isFresh(stored, route, stops, atMs) ? null : new Date(stored!.lastStopAtMs!);
-    const near = await serveSpotsNear([reachedStopId, nextStopId], fix, driverId);
-    return { reachedStopId, served: near + (await serveWaitsAtStop(reachedStopId, driverId, onTheWaySince)) };
+    const stopAfter = (stopId: number | null) => stops[(stops.findIndex((s) => s.id === stopId) + 1) % stops.length]!.id;
+    const nextStopId = stopAfter(progress.lastStopId);
+    let served = await serveSpotsNear(reachedStopId === null ? [nextStopId] : [reachedStopId, nextStopId], fix, driverId);
+    if (came?.seen && !isLate) {
+      served += await serveSpotsPassed(stopAfter(came.lastStopId), stops, came.seen, reachedStopId === null ? fix : null, driverId);
+    }
+    // A driver who was Full on the way may have driven past people: then only the spots above count.
+    if (reachedStopId !== null) served += await serveWaitsAtStop(reachedStopId, driverId, came && !came.wasFull ? new Date(came.lastStopAtMs!) : null);
+    return { reachedStopId, served };
   } catch (err) {
     logger.warn({ err, driverId }, "E-trike reached-stop detection failed (non-fatal)");
     return nothing();

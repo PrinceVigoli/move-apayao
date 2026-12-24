@@ -11,7 +11,7 @@ import {
 } from "@workspace/db";
 import type { Transaction } from "./driver-lock";
 import {
-  directionOptions, ETRIKE_RECENT_END_MS, ETRIKE_STOP_RADIUS_M, ETRIKE_WAIT_TTL_MS, loopLine, spotLabel, spotsOnLoop,
+  directionOptions, ETRIKE_RECENT_END_MS, ETRIKE_STOP_RADIUS_M, ETRIKE_WAIT_TTL_MS, loopLine, spotLabel, spotsOnLoop, wentPast,
   type CreateEtrikeWaitInput, type DriverSpotWait, type EtrikeSpot, type EtrikeStopPoint, type EtrikeWaitStats, type EtrikeWaitStatus, type EtrikeWaitView,
 } from "./etrike";
 // etrike-routes-db imports this file too; both sides use the other only inside functions.
@@ -235,7 +235,7 @@ async function serve(which: SQL | undefined, driverId: string): Promise<number> 
  * A driver reached the stop: every live wait there is served by them. Returns
  * how many. A spot before the stop counts only when its passenger waited before
  * `onTheWaySince`, when the driver was still at an earlier stop: someone who
- * began to wait later may have seen this e-trike drive away.
+ * began to wait later may have seen this e-trike drive away. Null: no spot.
  */
 export function serveWaitsAtStop(stopId: number, driverId: string, onTheWaySince: Date | null = null): Promise<number> {
   const passed = or(isNull(waits.spotLat), onTheWaySince ? lt(waits.createdAt, onTheWaySince) : undefined);
@@ -250,6 +250,24 @@ export async function serveSpotsNear(nextStopIds: number[], at: LinePoint, drive
     .where(and(inArray(waits.stopId, nextStopIds), isNotNull(waits.spotLat), isLive()));
   const near = spots.filter(({ lat, lon }) => haversineMeters(at, { lat: lat!, lon: lon! }) <= ETRIKE_STOP_RADIUS_M);
   return near.length === 0 ? 0 : serve(inArray(waits.id, near.map(({ id }) => id)), driverId);
+}
+
+/**
+ * The driver was last seen at `from`, on the way to `nextStopId`, and next at `to` (null: at that stop, or past it): a weak
+ * signal in between. The live waits at the spots they passed are served, if these had begun when the driver was still
+ * before them. Returns how many.
+ */
+export async function serveSpotsPassed(nextStopId: number, stops: EtrikeStopPoint[], from: LinePoint & { atMs: number }, to: LinePoint | null,
+  driverId: string): Promise<number> {
+  const spots = await db
+    .select({ id: waits.id, lat: waits.spotLat, lon: waits.spotLon, polyline: loopRoutesTable.routePolyline })
+    .from(waits)
+    .innerJoin(loopRoutesTable, eq(loopRoutesTable.id, waits.routeId))
+    .where(and(eq(waits.stopId, nextStopId), isNotNull(waits.spotLat), lte(waits.createdAt, new Date(from.atMs)), isLive()));
+  const line = spots.length > 0 ? loopLine(spots[0]!.polyline, stops) : null;
+  if (!line) return 0;
+  const passed = spots.filter(({ lat, lon }) => wentPast(line, stops, nextStopId, { lat: lat!, lon: lon! }, from, to));
+  return passed.length === 0 ? 0 : serve(inArray(waits.id, passed.map(({ id }) => id)), driverId);
 }
 
 /** The live waits at spots on a route, for its drivers: where, never who. */

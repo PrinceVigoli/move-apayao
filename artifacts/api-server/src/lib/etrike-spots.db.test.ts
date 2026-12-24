@@ -121,8 +121,9 @@ async function setup(polyline: string | null) {
   return {
     sql, routeId, stops: { a, b, c, d, c2, b2 }, api, waitAt, createUser, createDriver, cleanup, store: getEtrikeLiveStore(),
     status: async (id: number): Promise<string> => (await sql`select status from etrike_waits where id = ${id}`)[0].status,
-    /** The driver's phone is here now. */
-    drive: (driver: Account, at: Point) => noteEtrikePosition(driver.id, at, new Date()),
+    /** The driver's phone is here now, or was a moment ago. */
+    drive: (driver: Account, at: Point, secondsAgo = 0) => noteEtrikePosition(driver.id, at, new Date(Date.now() - secondsAgo * 1000)),
+    waitingSince: (id: number, secondsAgo: number) => sql`update etrike_waits set created_at = now() - make_interval(secs => ${secondsAgo}) where id = ${id}`,
     /** The driver has already reached this stop, a while ago. */
     reached: (driver: Account, lastStopId: number, secondsAgo = 0, more: { unsure?: true } = {}) =>
       getEtrikeLiveStore().setProgress(driver.id, { routeId, stopsVersion: 7, lastStopId, lastStopAtMs: Date.now() - secondsAgo * 1000, ...more }),
@@ -279,6 +280,47 @@ test("the next stop serves a spot only when the e-trike has passed it while they
     await t.reached(other, t.stops.b);
     assert.deepEqual(await t.drive(other, SPOT), { reachedStopId: null, served: 1 });
     assert.equal(await t.status(missed.id), "served");
+  });
+});
+
+test("no signal at the spot: seen before it and then past it, the e-trike has served who was waiting", { skip }, async () => {
+  await withRoute(async (t) => {
+    // Everyone began to wait after the e-trike had left B.
+    const people = async (since: number) => {
+      const [ahead, behind, back] = [await t.waitAt({ spot: { ...SPOT, nextStopId: t.stops.c } }), await t.waitAt({ spot: { ...up(1200), nextStopId: t.stops.c } }), await t.waitAt({ spot: { ...SPOT, nextStopId: t.stops.b2 } })];
+      for (const { id } of [ahead, behind, back]) await t.waitingSince(id, since);
+      const unseen = await t.waitAt({ spot: { ...SPOT, nextStopId: t.stops.c } });
+      return { all: [ahead, behind, back, unseen], left: async () => Promise.all([ahead, behind, back, unseen].map(({ id }) => t.status(id))) };
+    };
+    for (const [place, reachedStopId] of [[up(1900), null], [C, t.stops.c], [D, t.stops.d]] as const) {
+      const driver = await t.createDriver();
+      await t.reached(driver, t.stops.b, 90);
+      const { all, left } = await people(60);
+      assert.deepEqual(await t.drive(driver, up(1320), 30), { reachedStopId: null, served: 0 });
+      assert.deepEqual(await t.drive(driver, place), { reachedStopId, served: 1 }, `next seen at ${place.lat}`);
+      // It was past the second one already, goes the other way for the third, and the last one began while nobody saw it.
+      assert.deepEqual(await left(), ["served", "waiting", "waiting", "waiting"]);
+      for (const { id, user } of all) await t.api("POST", `/etrike/waits/${id}/cancel`, user);
+    }
+  });
+});
+
+test("a Full e-trike drives past a spot and has a place again before the next stop: they still wait", { skip }, async () => {
+  await withRoute(async (t) => {
+    const driver = await t.createDriver();
+    const wait = await t.waitAt({ spot: { ...SPOT, nextStopId: t.stops.c } });
+    const further = await t.waitAt({ spot: { ...up(2100), nextStopId: t.stops.c } });
+    for (const { id } of [wait, further]) await t.waitingSince(id, 300);
+    await t.reached(driver, t.stops.b, 90);
+    await t.store.setFull(driver.id, true);
+    for (const [metres, secondsAgo] of [[1500, 40], [1670, 30]] as const) {
+      assert.deepEqual(await t.drive(driver, up(metres), secondsAgo), { reachedStopId: null, served: 0 });
+    }
+    // Someone gets off here.
+    await t.store.setFull(driver.id, false);
+    assert.deepEqual(await t.drive(driver, up(1850), 20), { reachedStopId: null, served: 0 });
+    assert.deepEqual(await t.drive(driver, C), { reachedStopId: t.stops.c, served: 1 });
+    assert.deepEqual([await t.status(wait.id), await t.status(further.id)], ["waiting", "served"]);
   });
 });
 

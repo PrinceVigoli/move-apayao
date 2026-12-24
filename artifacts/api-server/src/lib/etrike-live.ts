@@ -30,6 +30,8 @@ const StoredProgress = z.object({
   lastStopId: z.number().int().nullable(),
   lastStopAtMs: z.number().nullable(),
   unsure: z.literal(true).optional(),
+  seen: z.object({ lat: z.number(), lon: z.number(), atMs: z.number() }).optional(),
+  wasFull: z.literal(true).optional(),
 });
 
 /** A stored progress value, or null when it is missing or not one (a hand-edited key, an older shape). */

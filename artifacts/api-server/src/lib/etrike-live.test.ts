@@ -47,6 +47,9 @@ test("redis store keeps both keys for 12 hours and clear removes them", { skip: 
   const store = redisEtrikeLiveStore();
   const id = `live-test-${process.pid}-${Date.now()}`;
   try {
+    const onTheWay = { ...progress, seen: { lat: 18, lon: 121, atMs: 2_000 }, wasFull: true as const, unsure: true as const };
+    await store.setProgress(id, onTheWay);
+    assert.deepEqual(await store.getProgress(id), onTheWay, "nothing that is remembered gets lost");
     await store.setProgress(id, progress);
     await store.setFull(id, true);
     assert.deepEqual(await store.getProgress(id), progress);
