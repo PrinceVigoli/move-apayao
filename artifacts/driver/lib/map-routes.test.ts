@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { MapRoutesResponse, PublicServiceMap } from "@workspace/api-client-react";
-import { etrikeRoad, mapRoads, roadsOutOfDate, roadsRefetchMs } from "./map-routes";
+import { etrikeLine, etrikeRoad, mapRoads, roadsOutOfDate, roadsRefetchMs } from "./map-routes";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const stops = [
@@ -53,6 +53,22 @@ test("old server: no such address, so the lines come from its service map, witho
   assert.equal(etrikeRoad(mapRoads({ missing: false, older: serviceMap }), { id: 7, stops })?.polyline, "old");
   // The new address wins as soon as it answers.
   assert.equal(etrikeRoad(mapRoads({ routes, missing: false, older: serviceMap }), { id: 7, stopsVersion: 4, stops })?.polyline, "abc");
+});
+
+test("the line on the map: loaded, else kept on the phone for the same stops, else dashes", () => {
+  const loaded = mapRoads({ routes, missing: false });
+  const nothing = mapRoads({ missing: false });
+  const saved = { route: { id: 7 }, stops, polyline: "kept" };
+  assert.equal(etrikeLine(loaded, { id: 7, stopsVersion: 4, stops }, saved), "abc");
+  assert.equal(etrikeLine(nothing, { id: 7, stopsVersion: 4, stops }, saved), "kept", "a start without signal");
+  assert.equal(etrikeLine(nothing, { id: 7, stops: [stops[1], stops[0]] }, saved), "kept", "whatever the order");
+  // The server says there is no road: the kept one is not used any more.
+  assert.equal(etrikeLine(loaded, { id: 8, stopsVersion: 1, stops }, { ...saved, route: { id: 8 } }), null);
+  // Kept for other stops, or for another route.
+  assert.equal(etrikeLine(nothing, { id: 7, stops: [stops[0]] }, saved), null);
+  assert.equal(etrikeLine(nothing, { id: 9, stops }, saved), null);
+  assert.equal(etrikeLine(nothing, { id: 7, stops }, null), null);
+  assert.equal(etrikeLine(nothing, { id: 7, stops }, undefined), null);
 });
 
 test("changed stops ask for the lines again; lines not loaded yet do not", () => {

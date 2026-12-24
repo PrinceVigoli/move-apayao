@@ -5,13 +5,10 @@ import {
   View,
   Text,
   StyleSheet,
-  Platform,
   useWindowDimensions,
 } from "react-native";
-import { LocationSettingsChip, useLocationSettingsNeeded } from "@/components/LocationSettingsChip";
+import { LocationSettingsChip, WithLocationChip, useLocationSettingsNeeded } from "@/components/LocationSettingsChip";
 import { SosButton } from "@/components/SosButton";
-import { driverTabBarHeight } from "@/lib/tab-bar";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
@@ -68,32 +65,12 @@ import { vehicleIconName, vehicleKindLabel } from "@/lib/vehicle-icon";
 
 const WORDS = shiftWords(APP_VARIANT);
 
-export default function DriveScreen() {
-  const insets = useSafeAreaInsets();
-  // Task 41 (I1): the location settings chip sits just above the floating
-  // tab bar, centred, over the scroll content's bottom padding (Home 110,
-  // Runs 120 above the inset; the chip's top edge is at 116). It covers no
-  // control on the Home or Runs tab, and shows only during active work with
-  // location off. On the C-trike's map Home it is one of the notices.
-  const chipBottom = driverTabBarHeight(insets.bottom, Platform.OS === "web") + 8;
-  return (
-    <View style={{ flex: 1 }}>
-      <DriveContent />
-      {APP_VARIANT !== "trike" && (
-        <View pointerEvents="box-none" style={[styles.chipWrap, { bottom: chipBottom }]}>
-          <LocationSettingsChip style={{ alignSelf: "center" }} />
-        </View>
-      )}
-    </View>
-  );
-}
-
 /**
  * One screen component per mode, so no hook ever runs conditionally: the
  * C-trike build is always on-demand; the LGU build picks its mode from the
  * signed-in account.
  */
-function DriveContent() {
+export default function DriveScreen() {
   if (APP_VARIANT === "trike") return <OnDemandDriveScreen />;
   return <LguDriveContent />;
 }
@@ -148,33 +125,49 @@ function LguDriveContent() {
     savedEtrikeRoute: savedRoute === undefined ? undefined : savedRoute !== null,
   });
   if (view === "error")
-    return <AssignmentErrorView endDuty={endDuty} onRetry={() => { profile.refetch(); }} />;
+    return (
+      <WithLocationChip>
+        <AssignmentErrorView endDuty={endDuty} onRetry={() => { profile.refetch(); }} />
+      </WithLocationChip>
+    );
   if (view === "waiting")
     return (
-      <StateView
-        fill
-        kind="offline"
-        title="No signal"
-        body="Your route or trips will show when it's back."
-        leading={<SosButton style={{ alignSelf: "center", marginBottom: space.md }} />}
-        secondaryAction={endDuty}
-      />
+      <WithLocationChip>
+        <StateView
+          fill
+          kind="offline"
+          title="No signal"
+          body="Your route or trips will show when it's back."
+          leading={<SosButton style={{ alignSelf: "center", marginBottom: space.md }} />}
+          secondaryAction={endDuty}
+        />
+      </WithLocationChip>
     );
   // The mode is not known yet, so this is not "Loading your trips…".
   if (view === "loading")
     return (
-      <StateView
-        fill
-        kind="loading"
-        title="Loading…"
-        leading={<SosButton style={{ alignSelf: "center" }} />}
-        secondaryAction={endDuty}
-      />
+      <WithLocationChip>
+        <StateView
+          fill
+          kind="loading"
+          title="Loading…"
+          leading={<SosButton style={{ alignSelf: "center" }} />}
+          secondaryAction={endDuty}
+        />
+      </WithLocationChip>
     );
   return view === "etrike" ? <EtrikeRoutePanel /> : <EjeepRunsContent />;
 }
 
 function EjeepRunsContent() {
+  return (
+    <WithLocationChip>
+      <EjeepRuns />
+    </WithLocationChip>
+  );
+}
+
+function EjeepRuns() {
   const profile = useGetProfile();
   const endDuty = useEndDuty();
   // Only e-jeep mode ever calls the operator endpoints.
@@ -495,7 +488,6 @@ function OnDemandDriveScreen() {
 }
 
 const styles = StyleSheet.create({
-  chipWrap: { position: "absolute", left: 0, right: 0, alignItems: "center" },
   noticeGround: { borderRadius: radius.md },
   noticePadding: { padding: space.sm },
   offer: {

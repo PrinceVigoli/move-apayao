@@ -86,7 +86,8 @@ test("D9: offer stat tiles are wide enough, and labels move under the icon inste
 test("L1: maps inside scrolling pages do not take the scroll gesture", () => {
   const home = read("../app/(tabs)/index.tsx");
   assert.doesNotMatch(home, /^\s*interactive\s*$/m);
-  assert.match(read("../components/EtrikeRoutePanel.tsx"), /interactive=\{false\}/);
+  // The e-trike map fills the screen now, so it moves under the finger.
+  assert.match(read("../components/EtrikeRoutePanel.tsx"), /<DriverMapHome\s+map=\{\(padding\) => \(\s*<LguRouteMap/);
   for (const f of ["../components/PassengerPickupMap.tsx", "../app/(tabs)/charging.tsx"]) {
     const src = read(f);
     assert.match(src, /scrollEnabled=\{false\}/, f);

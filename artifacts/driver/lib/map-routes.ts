@@ -66,6 +66,21 @@ export function etrikeRoad(roads: MapRoads, route: EtrikeRouteStops): EtrikeRoad
   return older.polyline ? { polyline: older.polyline, line: null } : null;
 }
 
+/**
+ * The road to draw: the one just loaded, else the one kept on the phone if it
+ * was made for these stops. Null: the stops are joined with dashes.
+ */
+export function etrikeLine(
+  roads: MapRoads,
+  route: EtrikeRouteStops,
+  saved: { route: { id: number }; stops: EtrikeRouteStops["stops"]; polyline: string | null } | null | undefined,
+): string | null {
+  const road = etrikeRoad(roads, route);
+  if (road !== undefined) return road?.polyline ?? null;
+  if (saved?.route.id !== route.id) return null;
+  return samePlaces(route, [...saved.stops].sort((a, b) => a.sequence - b.sequence)) ? saved.polyline : null;
+}
+
 /** Roads rarely change. */
 export const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 

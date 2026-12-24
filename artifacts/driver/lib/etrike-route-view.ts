@@ -1,21 +1,22 @@
 /**
  * View model for the e-trike Route tab (LGU Driver app, e-trike mode).
  *
- * Pure logic, so it runs under node:test. The route types are
- * structural: the generated `EtrikeStop` / `DriverEtrikeRoute` satisfy them
- * without this module loading the API client.
+ * Pure logic, so it runs under node:test. The route types are structural: the
+ * generated `EtrikeStop` and `DriverEtrikeRoute` satisfy them.
  */
+import type { DriverEtrikeRoute } from "@workspace/api-client-react";
 import type { DataView } from "./lgu-signal";
+import { distanceText } from "./lgu-map";
 import { NO_SIGNAL_BANNER } from "./offline-errors";
+import { spotWaitsOf, waitingAt } from "./old-server";
 
-/** Stops after the last one reached that the server clears waits at (contract §2). */
-export const ETRIKE_STOP_LOOKAHEAD = 2;
 /** The Route tab polls /drivers/me/etrike-route this often (contract §3). */
 export const ETRIKE_ROUTE_POLL_MS = 10_000;
 
 export const ETRIKE_LOAD_ERROR_TITLE = "Couldn't load your route.";
 export const ETRIKE_START_HINT = "Drive to a stop on your route to start.";
 export const ETRIKE_OFF_DUTY_LINE = "Passengers can't see you on the route map.";
+export const ETRIKE_NO_POSITION_HINT = "Start duty to show your position on the map.";
 export const ETRIKE_FULL_LABEL = "Full";
 export const ETRIKE_FULL_HINT =
   "Turn on when there is no room. Passengers at the stops you pass stay waiting for the next e-trike.";
@@ -26,19 +27,27 @@ export interface EtrikeStopLike {
   name: string;
   sequence: number;
   directionLabel: string;
-  /** null: not known now, because there is no signal. */
+  /** Everyone waiting for this stop. null: not known now, because there is no signal. */
   waitingCount: number | null;
+  /** How many of them wait on the road before it. */
+  spotWaitingCount?: number;
 }
 
 export interface EtrikeStopRow {
   id: number;
+  /** 1-based place on the route, as on the map. */
+  ordinal: number;
   name: string;
   directionLabel: string;
-  waitingText: string;
-  /** The same for a screen reader. */
-  waitingLabel: string;
+  /** People at the stop itself; null: not known now. */
+  waiting: number | null;
+  /** People on the road before it: pins of their own on the map. */
+  onRoad: number;
   isNext: boolean;
+  /** The last stop the e-trike reached. */
   isLast: boolean;
+  /** The whole row for a screen reader. */
+  a11y: string;
 }
 
 export type EtrikeHomeState = "loading" | "error" | "no_signal" | "unassigned" | "assigned";
@@ -49,26 +58,14 @@ export function sortStops<T extends { sequence: number }>(stops: readonly T[]): 
 }
 
 /**
- * The stops after `lastStopId` in loop order, wrapping round, at most
- * `lookahead` of them and never the last stop itself. Empty before the first
- * stop is reached, or when `lastStopId` is no longer on the route (an admin
- * retired it mid-shift).
+ * The stop after `lastStopId` in loop order, wrapping round. Null before the
+ * first stop is reached, or when `lastStopId` is no longer on the route (an
+ * admin retired it mid-shift).
  */
-export function nextStopIds(
-  stops: readonly EtrikeStopLike[],
-  lastStopId: number | null,
-  lookahead: number = ETRIKE_STOP_LOOKAHEAD,
-): number[] {
-  if (lastStopId === null) return [];
+export function nextStopId(stops: readonly EtrikeStopLike[], lastStopId: number | null): number | null {
   const sorted = sortStops(stops);
   const i = sorted.findIndex((s) => s.id === lastStopId);
-  if (i < 0) return [];
-  const n = sorted.length;
-  const ids: number[] = [];
-  for (let k = 1; k <= Math.min(lookahead, n - 1); k++) {
-    ids.push(sorted[(i + k) % n].id);
-  }
-  return ids;
+  return i < 0 || sorted.length < 2 ? null : sorted[(i + 1) % sorted.length].id;
 }
 
 export function waitingText(count: number | null): string {
@@ -79,16 +76,90 @@ export function etrikeStopRows(
   stops: readonly EtrikeStopLike[],
   lastStopId: number | null,
 ): EtrikeStopRow[] {
-  const next = nextStopIds(stops, lastStopId);
-  return sortStops(stops).map((s) => ({
-    id: s.id,
-    name: s.name,
-    directionLabel: s.directionLabel,
-    waitingText: waitingText(s.waitingCount),
-    waitingLabel: s.waitingCount === null ? "How many are waiting is not known" : waitingText(s.waitingCount),
-    isNext: next.includes(s.id),
-    isLast: s.id === lastStopId,
-  }));
+  const next = nextStopId(stops, lastStopId);
+  return sortStops(stops).map((s, i) => {
+    const { waitingCount } = s;
+    const people = waitingCount === null ? null : waitingAt({ waitingCount, spotWaitingCount: s.spotWaitingCount });
+    const waiting = people && Math.trunc(people.atStop);
+    const onRoad = people?.onRoad ?? 0;
+    const isNext = s.id === next;
+    const isLast = s.id === lastStopId;
+    return {
+      id: s.id,
+      ordinal: i + 1,
+      name: s.name,
+      directionLabel: s.directionLabel,
+      waiting,
+      onRoad,
+      isNext,
+      isLast,
+      a11y: [
+        `Stop ${i + 1}`,
+        s.name,
+        s.directionLabel,
+        waiting === null ? "how many are waiting is not known" : waitingText(waiting),
+        onRoad > 0 ? `${onRoad} more on the road before it` : null,
+        isNext ? "next stop" : null,
+        isLast ? "last reached" : null,
+      ]
+        .filter(Boolean)
+        .join(", "),
+    };
+  });
+}
+
+/** What the driver comes to next. */
+export type NextUp =
+  | { kind: "stop"; ordinal: number; name: string; waiting: number | null }
+  /** People on the road before the next stop. `m`: still to go; null: not known. */
+  | { kind: "point"; count: number; m: number | null; before: string }
+  /** No stop reached yet this shift. */
+  | { kind: "start" };
+
+/** People this close together are one place to stop at. */
+const SAME_PLACE_M = 30;
+
+/**
+ * The next stop, or whoever waits on the road before it. `metersTo`: how far
+ * the e-trike still has to drive to a place; null when that is not known.
+ * Null: nobody knows, because the phone started without signal.
+ */
+export function nextUp<S extends EtrikeStopLike, P extends { nextStopId: number }>(input: {
+  stops: readonly S[];
+  lastStopId: number | null;
+  /** The server's answer of now. */
+  live: boolean;
+  spots: readonly P[];
+  metersTo: (place: S | P) => number | null;
+}): NextUp | null {
+  const { stops, lastStopId, live, spots, metersTo } = input;
+  const row = etrikeStopRows(stops, lastStopId).find((r) => r.isNext);
+  const stop = stops.find((s) => s.id === row?.id);
+  if (!row || !stop) return live ? { kind: "start" } : null;
+  const stopM = metersTo(stop);
+  const toGo = spots
+    .filter((spot) => spot.nextStopId === stop.id)
+    .map((spot) => metersTo(spot))
+    // On a loop, someone already passed is ahead again, but only after this stop.
+    .filter((m) => m === null || stopM === null || m <= stopM);
+  if (toGo.length > 0) {
+    const known = toGo.filter((m) => m !== null);
+    const m = known.length > 0 ? Math.min(...known) : null;
+    const count = m === null ? toGo.length : known.filter((other) => other - m <= SAME_PLACE_M).length;
+    return { kind: "point", count, m, before: stop.name };
+  }
+  return { kind: "stop", ordinal: row.ordinal, name: row.name, waiting: row.waiting };
+}
+
+/** `nextUp` in the small card above the buttons. */
+export function nextUpStrip(next: NextUp): { label: string; value: string } {
+  if (next.kind === "start") return { label: "Next stop", value: ETRIKE_START_HINT };
+  if (next.kind === "stop") {
+    return { label: "Next stop", value: `${next.ordinal} · ${next.name} · ${waitingText(next.waiting)}` };
+  }
+  const away = next.m === null ? null : distanceText(next.m);
+  const where = away === null ? `before ${next.before}` : away === "here" ? away : `${away} ahead`;
+  return { label: "Next", value: `${waitingText(next.count)} · ${where}` };
 }
 
 /**
@@ -109,12 +180,27 @@ export function etrikeHomeState(q: {
   return q.view === "loading" || q.saved === undefined ? "loading" : "no_signal";
 }
 
+/** Someone waiting on the road between two stops. */
+export interface EtrikeSpot {
+  id: number;
+  lat: number;
+  lon: number;
+  nextStopId: number;
+}
+
 /**
  * The route on screen: this session's, else the saved one. Unless the answer
- * is `live`, nobody knows how many are waiting now, so the counts are null.
+ * is `live`, nobody knows who is waiting now: the counts are null and there
+ * are no people on the road.
  */
 export function shownEtrikeRoute<R, S extends object>(input: {
-  assignment: { route: R; stops: readonly (S & { waitingCount: number })[]; lastStopId: number | null; full: boolean } | null;
+  assignment: {
+    route: R;
+    stops: readonly (S & { waitingCount: number })[];
+    lastStopId: number | null;
+    full: boolean;
+    spotWaits?: DriverEtrikeRoute["spotWaits"];
+  } | null;
   live: boolean;
   saved: { route: R; stops: readonly S[] } | null | undefined;
 }): {
@@ -123,11 +209,18 @@ export function shownEtrikeRoute<R, S extends object>(input: {
   lastStopId: number | null;
   /** null: not known, so there is no switch to show. */
   full: boolean | null;
+  spots: EtrikeSpot[];
 } | null {
   const { assignment, live, saved } = input;
   if (assignment) {
     const { route, stops, lastStopId, full } = assignment;
-    return { route, stops: live ? [...stops] : stops.map((s) => ({ ...s, waitingCount: null })), lastStopId, full };
+    return {
+      route,
+      stops: live ? [...stops] : stops.map((s) => ({ ...s, waitingCount: null })),
+      lastStopId,
+      full,
+      spots: live ? spotWaitsOf(assignment) : [],
+    };
   }
   if (!saved) return null;
   return {
@@ -135,7 +228,50 @@ export function shownEtrikeRoute<R, S extends object>(input: {
     stops: saved.stops.map((s) => ({ ...s, waitingCount: null })),
     lastStopId: null,
     full: null,
+    spots: [],
   };
+}
+
+/** Duty and route at the top of the map; a tap opens the details. */
+export function etrikePill(i: { onDuty: boolean; noSignal: boolean; route: string }): {
+  dot: "on" | "off";
+  tone: "normal" | "warning";
+  text: string;
+  a11y: string;
+} {
+  const duty = i.onDuty ? "On duty" : "Off duty";
+  return {
+    dot: i.onDuty ? "on" : "off",
+    tone: i.noSignal ? "warning" : "normal",
+    text: `${i.noSignal ? "No signal" : duty} · ${i.route}`,
+    a11y: `${i.noSignal ? "No signal. " : ""}${duty}, ${i.route}. Opens the details.`,
+  };
+}
+
+export type EtrikeHomeNotice =
+  | "error"
+  | "full_error"
+  | "location_off"
+  | "refresh_failed"
+  | "always_location"
+  | "no_position";
+
+/** The one notice over the map: what the driver just tried first, phone settings last. */
+export function etrikeHomeNotice(i: {
+  error: boolean;
+  fullError: boolean;
+  locationOff: boolean;
+  refreshFailed: boolean;
+  needsAlwaysLocation: boolean;
+  isOnline: boolean;
+  positionKnown: boolean;
+}): EtrikeHomeNotice | null {
+  if (i.error) return "error";
+  if (i.fullError) return "full_error";
+  if (i.locationOff) return "location_off";
+  if (i.refreshFailed) return "refresh_failed";
+  if (i.needsAlwaysLocation) return "always_location";
+  return i.isOnline || i.positionKnown ? null : "no_position";
 }
 
 /** Over a route that is not the server's answer of now; null: nothing to say. */
@@ -163,12 +299,6 @@ export function etrikeOnlineControl(i: {
 /** The value being sent (`pending`) wins until the PUT settles. */
 export function displayedFull(serverFull: boolean, pending: boolean | null): boolean {
   return pending ?? serverFull;
-}
-
-export function etrikeStatusLine(i: { isOnline: boolean; lastStopName: string | null }): string {
-  if (!i.isOnline) return ETRIKE_OFF_DUTY_LINE;
-  if (!i.lastStopName) return ETRIKE_START_HINT;
-  return `Last stop reached: ${i.lastStopName}`;
 }
 
 /** 403/404 mean the class or assignment changed; network errors and 5xx do not. */

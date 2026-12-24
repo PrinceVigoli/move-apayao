@@ -105,7 +105,7 @@ test("wiring: the C-trike Home is the map-first shell, with its own position and
   assert.match(trike, /HOME_NO_POSITION_HINT/);
   assert.doesNotMatch(trike, /<SosButton|<ScrollView/);
   // The chip would cover the buttons here: it is one of the notices.
-  assert.match(home, /APP_VARIANT !== "trike" && \(/);
+  assert.doesNotMatch(trike, /<WithLocationChip/);
   assert.match(trike, /<LocationSettingsChip/);
 });
 
