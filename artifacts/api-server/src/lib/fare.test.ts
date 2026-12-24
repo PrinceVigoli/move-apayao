@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FARE_ASK_OVER_PESOS, LEGACY_DEFAULT_FARE_POLICY, chargedKm, estimateFare } from "./fare";
+import { FARE_ASK_OVER_PESOS, LEGACY_DEFAULT_FARE_POLICY, bookingEstimate, chargedKm, estimateFare } from "./fare";
 
 test("LEGACY_DEFAULT_FARE_POLICY is pinned to 40/8/40/10 and frozen", () => {
   // Null-policy trips were priced with these values. Changing them would
@@ -48,4 +48,16 @@ test("chargedKm: a missing pickup leg is 0, so trips from before release 2 keep 
 
 test("the passenger is asked only above 10 pesos more", () => {
   assert.equal(FARE_ASK_OVER_PESOS, 10);
+});
+
+test("bookingEstimate: the leg always belongs to the fare that is kept", () => {
+  const server = { fareAmount: 68, pickupLegKm: 1.5, tripOnlyFareAmount: 56 };
+  const kept = { fareAmount: 68, pickupLegKm: 1.5 };
+  assert.deepEqual(bookingEstimate({}, server), kept);
+  assert.deepEqual(bookingEstimate({ pickupLegKm: 0.4 }, server), kept, "a leg without its fare says nothing");
+  assert.deepEqual(bookingEstimate({ fareAmount: 55.99, pickupLegKm: null }, server), kept);
+  assert.deepEqual(bookingEstimate({ fareAmount: 56, pickupLegKm: null }, server), { fareAmount: 56, pickupLegKm: null });
+  assert.deepEqual(bookingEstimate({ fareAmount: 60, pickupLegKm: 0.5 }, server), { fareAmount: 60, pickupLegKm: 0.5 });
+  assert.deepEqual(bookingEstimate({ fareAmount: 60, pickupLegKm: 0 }, server), { fareAmount: 60, pickupLegKm: 0 });
+  assert.deepEqual(bookingEstimate({ fareAmount: 60 }, server), { fareAmount: 60, pickupLegKm: 1.5 });
 });

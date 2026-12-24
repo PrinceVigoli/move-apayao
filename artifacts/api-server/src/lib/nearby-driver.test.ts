@@ -72,5 +72,11 @@ test("the rest of the card (photo, rating, plate, position) is passed through", 
     isNewDriver: true,
     avatarUrl: "https://example.test/juan.jpg",
     distanceKm: 2,
+    fareEstimate: null,
   });
+});
+
+test("the fare for this driver is passed on when the passenger's trip is known", () => {
+  const fareEstimate = { fareAmount: 68, pickupLegKm: 1.5, approximate: false };
+  assert.deepEqual(nearbyDriverView(row(), 1, fareEstimate).fareEstimate, fareEstimate);
 });

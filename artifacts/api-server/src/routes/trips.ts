@@ -23,6 +23,7 @@ import { markDriverAvailable } from "../lib/driver-availability";
 import { withDriverLock } from "../lib/driver-lock";
 import { clearQueueOutMarks, closeOpenQueueEntry } from "../lib/terminal-queue-db";
 import {
+  MATCH_RADIUS_KM,
   OFFER_TTL_MS,
   dispatchTrip,
   findTerminalForPickup,
@@ -53,7 +54,8 @@ import { computeDrivingRoute } from "../lib/google-routes";
 import { sensitiveActionLimiter } from "../lib/rate-limit";
 import { getActiveFarePolicy } from "./fare-policy";
 // C7: the single fare function, shared with the earnings breakdown.
-import { estimateFare } from "../lib/fare";
+import { bookingEstimate, chargedKm, estimateFare, type FarePolicyParts } from "../lib/fare";
+import { quoteNearestPickupLeg, type PickupLeg } from "../lib/pickup-leg";
 import { validatePilotEndpoints, validatePilotTripDistance } from "../lib/service-area";
 import { getAssignedVehicleId } from "../lib/vehicles";
 import { driverReceiptSnapshot } from "../lib/receipt-snapshot";
@@ -148,13 +150,40 @@ const CreateTripBody = TripRouteBodySchema.extend({
   // Part 24: how precise the pickup is. Optional; older apps send neither.
   pickupAccuracyM: z.number().min(0).max(10_000).nullish(),
   pickupSource: z.enum(["gps", "pin_adjusted", "terminal"]).nullish(),
+  // Release 2: what the passenger saw when they tapped Book. Optional; older
+  // apps send none. A null leg means the screen showed a trip-only fare.
+  shownFareAmount: z.number().min(0).max(10_000).optional(),
+  shownPickupLegKm: z.number().min(0).max(200).nullable().optional(),
+  /** This app can answer the fare question; without it the passenger is never asked. */
+  canConfirmFare: z.boolean().optional(),
 });
+
+/** The trip's road route and the nearest c-trike's road to the pickup, asked at the same time. */
+async function quoteRide(body: z.infer<typeof TripRouteBodySchema>) {
+  const pickup = { lat: body.pickupLat, lon: body.pickupLon };
+  const [route, pickupLeg] = await Promise.all([
+    computeDrivingRoute([pickup, { lat: body.dropoffLat, lon: body.dropoffLon }]),
+    quoteNearestPickupLeg(pickup, body.passengerCount, body.vehicleClass, MATCH_RADIUS_KM),
+  ]);
+  return { route, pickupLeg };
+}
+
+/** The fare with and without the driver's road to the pickup; both are the same when nobody is online. */
+function serverEstimate(tripKm: number, pickupLeg: PickupLeg | null, passengerCount: number, policy: FarePolicyParts) {
+  const pickupLegKm = pickupLeg?.km ?? null;
+  return {
+    fareAmount: estimateFare(chargedKm({ distanceKm: tripKm, pickupLegKm }), passengerCount, policy),
+    pickupLegKm,
+    tripOnlyFareAmount: estimateFare(tripKm, passengerCount, policy),
+  };
+}
 
 /**
  * POST /api/trips/fare-estimate
  * Uses the same road route and fare function as final trip creation so the
  * passenger never confirms a straight-line estimate and receives a different
- * server fare afterward.
+ * server fare afterward. Since release 2 the fare includes the nearest online
+ * c-trike's road to the pickup.
  */
 router.post(
   "/trips/fare-estimate",
@@ -179,10 +208,7 @@ router.post(
       });
       return;
     }
-    const route = await computeDrivingRoute([
-      { lat: body.pickupLat, lon: body.pickupLon },
-      { lat: body.dropoffLat, lon: body.dropoffLon },
-    ]);
+    const { route, pickupLeg } = await quoteRide(body);
     if (route.source !== "google_routes") {
       res.status(503).json({
         error: "Road-distance pricing is temporarily unavailable. Please try again shortly.",
@@ -197,7 +223,9 @@ router.post(
     const policy = await getActiveFarePolicy();
     res.json({
       route,
-      fareAmount: estimateFare(route.distanceKm, body.passengerCount, policy),
+      ...serverEstimate(route.distanceKm, pickupLeg, body.passengerCount, policy),
+      tripKm: route.distanceKm,
+      pickupLegApproximate: pickupLeg?.source === "straight_line",
     });
   },
 );
@@ -267,10 +295,7 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
     return;
   }
 
-  const drivingRoute = await computeDrivingRoute([
-    { lat: body.pickupLat, lon: body.pickupLon },
-    { lat: body.dropoffLat, lon: body.dropoffLon },
-  ]);
+  const { route: drivingRoute, pickupLeg } = await quoteRide(body);
   if (drivingRoute.source !== "google_routes") {
     res.status(503).json({
       error: "Road-distance pricing is temporarily unavailable. No booking was created.",
@@ -284,7 +309,10 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
   }
   const distanceKm = drivingRoute.distanceKm;
   const farePolicy = await getActiveFarePolicy();
-  const fareAmount = estimateFare(distanceKm, body.passengerCount, farePolicy);
+  const estimate = bookingEstimate(
+    { fareAmount: body.shownFareAmount, pickupLegKm: body.shownPickupLegKm },
+    serverEstimate(distanceKm, pickupLeg, body.passengerCount, farePolicy),
+  );
 
   // Terminal mode (Part 11): a pickup inside an open terminal's radius offers
   // the trip to that terminal's queue first.
@@ -305,7 +333,11 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
     requestedClass: body.vehicleClass,
     clientRequestId: body.clientRequestId,
     distanceKm: drivingRoute.distanceKm,
-    fareAmount,
+    // The fare is the estimate until a driver is offered the ride.
+    fareAmount: estimate.fareAmount,
+    estimatedFareAmount: estimate.fareAmount,
+    estimatedPickupLegKm: estimate.pickupLegKm,
+    fareConfirmSupported: body.canConfirmFare ?? false,
     farePolicyId: farePolicy.id,
     routeDurationSeconds: drivingRoute.durationSeconds,
     routePolyline: drivingRoute.encodedPolyline,
