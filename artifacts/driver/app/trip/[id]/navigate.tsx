@@ -25,13 +25,13 @@ import {
   getListTripsQueryKey,
   useGetProfile,
   getMyNavigationRoute,
-  useArriveTrip,
   useGetTrip,
   type NavigationRoute,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import palette from "@/constants/colors";
 import { FinishTripSheet } from "@/components/FinishTripSheet";
+import { useArriveStep } from "@/hooks/useArriveStep";
 import { useFinishTrip } from "@/hooks/useFinishTrip";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useAuth } from "@/contexts/AuthContext";
@@ -43,7 +43,7 @@ import { RouteNotLoadingCard } from "@/components/RouteNotLoadingCard";
 import { SosButton } from "@/components/SosButton";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { useIsOffline } from "@/lib/network";
-import { isDeviceOffline, offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { isDeviceOffline } from "@/lib/offline-errors";
 import { cancelledTripNotice } from "@/lib/cancel-reasons";
 import { fareConfirmPollMs } from "@/lib/offer-view";
 import { fareWaiting } from "@/lib/old-server";
@@ -628,37 +628,21 @@ export default function NavigateScreen() {
     ((nudge === "pickup" && status === "accepted") || (nudge === "dropoff" && status === "in_progress"));
 
   // ── Trip actions from the nudge (single-flight, rule 7) ───────────────────
-  const arriveTrip = useArriveTrip();
-  const actionInFlight = useRef(false);
-  const invalidateTrip = () => {
-    queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
-    queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
+  /** The trip's status now, for an answer that got lost. Offline it cannot be read. */
+  const readTripAgain = async () => {
+    if (isDeviceOffline()) return undefined;
+    const fresh = await tripQuery.refetch();
+    return fresh.isSuccess ? fresh.data.trip.status : undefined;
   };
+  const arrival = useArriveStep(tripId, readTripAgain);
   const onMarkArrived = () => {
     // Rule 16: only for a trip fetched this session as accepted.
-    if (phase.kind !== "navigate" || status !== "accepted" || actionInFlight.current || arriveTrip.isPending) return;
-    actionInFlight.current = true;
-    arriveTrip.mutate(
-      { id: tripId },
-      {
-        onSuccess: invalidateTrip,
-        onError: (e: unknown) => {
-          invalidateTrip();
-          Alert.alert("Could not confirm arrival", offlineAwareErrorMessage(e, "Try again."));
-        },
-        onSettled: () => {
-          actionInFlight.current = false;
-        },
-      },
-    );
+    if (phase.kind !== "navigate" || status !== "accepted") return;
+    arrival.send();
   };
   const finish = useFinishTrip(tripId, {
     trip: sessionTrip,
-    readAgain: async () => {
-      if (isDeviceOffline()) return undefined;
-      const fresh = await tripQuery.refetch();
-      return fresh.isSuccess ? fresh.data.trip.status : undefined;
-    },
+    readAgain: readTripAgain,
     // The trip screen asks for the rating.
     onFinished: exitScreen,
   });
@@ -967,7 +951,7 @@ export default function NavigateScreen() {
                 title="I've arrived at pickup"
                 size="lg"
                 onPress={onMarkArrived}
-                loading={arriveTrip.isPending}
+                loading={arrival.busy}
                 disabled={status !== "accepted"}
                 accessibilityHint="Tells the passenger you have arrived at the pickup"
               />

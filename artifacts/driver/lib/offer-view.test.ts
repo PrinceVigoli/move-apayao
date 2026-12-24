@@ -98,7 +98,7 @@ test("wiring: a decline still being sent when the offer ends does not hold the d
   assert.match(effect, /closeEndedOffer\(\{ quiet: declineInFlight\.current \}\)/);
   assert.doesNotMatch(screen, /acceptInFlight\.current \|\| declineInFlight\.current \|\| offerAnswered/);
   // A late answer to that decline must not leave Home as well.
-  const decline = screen.slice(screen.indexOf("const onDecline ="), screen.indexOf("const onArrive ="));
+  const decline = screen.slice(screen.indexOf("const onDecline ="), screen.indexOf("const knownTrip ="));
   assert.match(decline, /if \(offerClosed\.current\) return;/);
 });
 

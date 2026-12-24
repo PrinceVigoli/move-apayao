@@ -78,12 +78,12 @@ export function fareDeclined(
   return trip.cancelReasonCode === "fare_change_declined" || trip.fareConfirm?.status === "declined";
 }
 
-// --- Accept, Start and Finish --------------------------------------------------------
+// --- Accept, Arrived, Start and Finish -----------------------------------------------
 
 const STEP_LIMITS = { sendMs: 12_000, readMs: 6_000 };
 
 /**
- * Sends an Accept, Start or Finish. If it fails or gets no answer in time, the
+ * Sends an Accept, Arrived, Start or Finish. If it fails or gets no answer in time, the
  * trip is read again: the server may have done it, and then it counts as done.
  */
 export async function sendTripStep(input: {
@@ -108,6 +108,18 @@ export async function sendTripStep(input: {
     const status = again ? await withinTime(input.readAgain(), limits.readMs).catch(() => undefined) : undefined;
     return status === input.wanted || seen() ? { done: true } : { done: false, error, status };
   }
+}
+
+/** Not for a refusal with a reason ("too far from the pickup"): the driver reads it at once. */
+export function rereadAfterArrive(error: unknown): boolean {
+  const e = error as { status?: unknown; data?: { code?: unknown } | null } | null;
+  return !(e?.status === 409 && typeof e.data?.code === "string");
+}
+
+/** Why Arrived did not work. Null when the trip as read again went on without it: its screen tells. */
+export function arriveFailure(error: unknown, status: TripStatus | undefined): string | null {
+  if (status !== undefined && status !== "accepted") return null;
+  return offlineAwareErrorMessage(error, "Try again.");
 }
 
 /** Not for an old server's questions about the code, or "busy": nothing started then. */

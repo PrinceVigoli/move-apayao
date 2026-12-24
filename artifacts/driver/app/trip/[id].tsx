@@ -34,7 +34,6 @@ import {
   useGetTrip,
   useAcceptTrip,
   useDeclineTrip,
-  useArriveTrip,
   useStartTrip,
   useRateTrip,
   useCancelTrip,
@@ -74,6 +73,7 @@ import {
 } from "@/lib/trip-stage";
 import { ANSWER_TIMEOUT_MS, withinTime } from "@/lib/within-time";
 import { FinishTripSheet } from "@/components/FinishTripSheet";
+import { useArriveStep } from "@/hooks/useArriveStep";
 import { useFinishTrip } from "@/hooks/useFinishTrip";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
@@ -159,7 +159,6 @@ export default function DriverTripScreen() {
   // Accepted or declined: the screen no longer treats the trip as an open offer.
   const offerAnswered = useRef(false);
   const declineTrip = useDeclineTrip();
-  const arriveTrip = useArriveTrip();
   const startTrip = useStartTrip();
   const rateTrip = useRateTrip();
   const startInFlight = useRef(false);
@@ -582,17 +581,6 @@ export default function DriverTripScreen() {
     );
   };
 
-  const onArrive = () => {
-    arriveTrip.mutate(
-      { id: tripId },
-      {
-        onSuccess: invalidate,
-        onError: (e: any) =>
-          Alert.alert("Could not confirm arrival", offlineAwareErrorMessage(e, "Try again.")),
-      },
-    );
-  };
-
   const knownTrip = () => queryClient.getQueryData<typeof data>(getGetTripQueryKey(tripId))?.trip;
   const knownStatus = () => knownTrip()?.status;
 
@@ -602,6 +590,8 @@ export default function DriverTripScreen() {
     const fresh = await tripQuery.refetch();
     return fresh.isSuccess ? fresh.data.trip.status : undefined;
   };
+
+  const arrival = useArriveStep(tripId, readTripAgain);
 
   const sendStart = async (code?: string) => {
     if (startInFlight.current) return;
@@ -793,7 +783,7 @@ export default function DriverTripScreen() {
           />
         );
       case "arrive":
-        return <Button {...shared} title="I've arrived at pickup" onPress={onArrive} loading={arriveTrip.isPending} />;
+        return <Button {...shared} title="I've arrived at pickup" onPress={arrival.send} loading={arrival.busy} />;
       case "start":
         return (
           <Button {...shared} title="Passenger on board · Start trip" onPress={onStart} loading={starting} />

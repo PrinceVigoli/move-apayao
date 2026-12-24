@@ -10,8 +10,10 @@ import {
   FARE_DECLINED_MESSAGE,
   FARE_DECLINED_TITLE,
   alreadyRated,
+  arriveFailure,
   fareDeclined,
   fareWaitText,
+  rereadAfterArrive,
   rereadAfterStart,
   sendTripStep,
   startFailure,
@@ -227,6 +229,62 @@ test("the screen's own poll saw it done while the answer was awaited: done, what
     wanted: "in_progress",
   });
   assert.deepEqual(late, { done: true });
+});
+
+test("Arrived with a lost answer counts as done, and so does a second tap", async () => {
+  // "Trip is not ready for arrival": also the server's answer when it has the arrival already.
+  for (const error of [new TypeError("Network request failed"), apiError(400, { error: "x" }), apiError(502)]) {
+    assert.equal(rereadAfterArrive(error), true);
+    assert.deepEqual(
+      await sendTripStep({
+        send: () => Promise.reject(error),
+        readAgain: async () => "arrived",
+        wanted: "arrived",
+        reread: rereadAfterArrive,
+      }),
+      { done: true },
+    );
+  }
+});
+
+test("Arrived refused with a reason: the driver reads it at once", async () => {
+  const far = apiError(409, { code: "TOO_FAR_FROM_PICKUP", error: "You are about 900 m from the pickup point." });
+  let reads = 0;
+  const result = await sendTripStep({
+    send: () => Promise.reject(far),
+    readAgain: async () => {
+      reads += 1;
+      return "accepted";
+    },
+    wanted: "arrived",
+    reread: rereadAfterArrive,
+  });
+  assert.deepEqual(result, { done: false, error: far, status: undefined });
+  assert.equal(reads, 0);
+  assert.equal(arriveFailure(far, undefined), "You are about 900 m from the pickup point.");
+  // Without a reason of its own it is read again.
+  assert.equal(rereadAfterArrive(apiError(409)), true);
+  // Cancelled meanwhile: the screen shows that, not a second message.
+  assert.equal(arriveFailure(apiError(400, { error: "x" }), "cancelled"), null);
+  assert.equal(arriveFailure(new TypeError("Network request failed"), "accepted"), "No signal. Try again when it's back.");
+});
+
+test("wiring: both screens send Arrived as a step with a limit, and read the trip after it", () => {
+  const hook = read("../hooks/useArriveStep.ts");
+  assert.match(hook, /if \(inFlight\.current\) return;/);
+  assert.match(hook, /sendTripStep\(\{/);
+  assert.match(hook, /wanted: "arrived"/);
+  assert.match(hook, /known: \(\) =>/);
+  assert.match(hook, /reread: rereadAfterArrive/);
+  // In every case, before anything is said.
+  const refresh = hook.indexOf("invalidateQueries({ queryKey: getGetTripQueryKey(tripId) })");
+  assert.ok(refresh > 0 && refresh < hook.indexOf("if (result.done || left.current) return;"));
+  for (const path of ["../app/trip/[id].tsx", "../app/trip/[id]/navigate.tsx"]) {
+    const screen = read(path);
+    assert.match(screen, /useArriveStep\(tripId, readTripAgain\)/, path);
+    assert.match(screen, /title="I've arrived at pickup"[\s\S]{0,120}loading=\{arrival\.busy\}/, path);
+    assert.doesNotMatch(screen, /useArriveTrip/, path);
+  }
 });
 
 test("wiring: an answer that comes after the driver left the screen moves nothing", () => {
