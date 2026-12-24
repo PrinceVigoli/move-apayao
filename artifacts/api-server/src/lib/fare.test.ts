@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FARE_ASK_OVER_PESOS, LEGACY_DEFAULT_FARE_POLICY, bookingEstimate, chargedKm, estimateFare } from "./fare";
+import { FARE_ASK_OVER_PESOS, LEGACY_DEFAULT_FARE_POLICY, bookingEstimate, chargedKm, estimateFare, pesos } from "./fare";
 
 test("LEGACY_DEFAULT_FARE_POLICY is pinned to 40/8/40/10 and frozen", () => {
   // Null-policy trips were priced with these values. Changing them would
@@ -60,4 +60,10 @@ test("bookingEstimate: the leg always belongs to the fare that is kept", () => {
   assert.deepEqual(bookingEstimate({ fareAmount: 60, pickupLegKm: 0.5 }, server), { fareAmount: 60, pickupLegKm: 0.5 });
   assert.deepEqual(bookingEstimate({ fareAmount: 60, pickupLegKm: 0 }, server), { fareAmount: 60, pickupLegKm: 0 });
   assert.deepEqual(bookingEstimate({ fareAmount: 60 }, server), { fareAmount: 60, pickupLegKm: 1.5 });
+});
+
+test("pesos: no decimals when whole, else two", () => {
+  assert.equal(pesos(67), "₱67");
+  assert.equal(pesos(67.5), "₱67.50");
+  assert.equal(pesos(0), "₱0");
 });

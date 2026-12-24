@@ -49,6 +49,8 @@ export interface QuoteOptions {
   fetchImpl?: typeof fetch;
   /** OSRM just failed in this run: do not wait for it again. */
   skipOsrm?: boolean;
+  /** OSRM did not answer. One driver without a road is not a failure. */
+  onOsrmFailure?: () => void;
 }
 
 const roundKm = (km: number) => Math.round(km * 1000) / 1000;
@@ -93,6 +95,7 @@ export async function quotePickupLegs(
       meters = await fetchTableMeters(baseUrl, pickup, from, options.fetchImpl);
     } catch (err) {
       logger.warn({ err, drivers: from.length }, "OSRM pickup distance failed; using the straight line");
+      options.onOsrmFailure?.();
     }
   }
   return new Map(

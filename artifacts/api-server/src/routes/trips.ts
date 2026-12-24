@@ -23,8 +23,10 @@ import { markDriverAvailable } from "../lib/driver-availability";
 import { withDriverLock } from "../lib/driver-lock";
 import { clearQueueOutMarks, closeOpenQueueEntry } from "../lib/terminal-queue-db";
 import {
+  FARE_CONFIRM_MS,
   MATCH_RADIUS_KM,
   OFFER_TTL_MS,
+  acceptedNotice,
   dispatchTrip,
   findTerminalForPickup,
   markOfferAccepted,
@@ -54,7 +56,7 @@ import { computeDrivingRoute } from "../lib/google-routes";
 import { sensitiveActionLimiter } from "../lib/rate-limit";
 import { getActiveFarePolicy } from "./fare-policy";
 // C7: the single fare function, shared with the earnings breakdown.
-import { bookingEstimate, chargedKm, estimateFare, type FarePolicyParts } from "../lib/fare";
+import { FARE_ASK_OVER_PESOS, bookingEstimate, chargedKm, estimateFare, type FarePolicyParts } from "../lib/fare";
 import { quoteNearestPickupLeg, type PickupLeg } from "../lib/pickup-leg";
 import { validatePilotEndpoints, validatePilotTripDistance } from "../lib/service-area";
 import { getAssignedVehicleId } from "../lib/vehicles";
@@ -520,6 +522,10 @@ router.get("/trips/:id", requireAuth, async (req, res): Promise<void> => {
  * and race to overwrite each other. The UPDATE's WHERE clause makes the
  * transition itself atomic: at most one caller can ever flip a given trip
  * from 'matched' to 'accepted'.
+ *
+ * The offered fare is now fixed. When it is more than FARE_ASK_OVER_PESOS over
+ * what the passenger saw, and their app can answer, the same UPDATE opens the
+ * fare question; the driver can't start until it is over.
  */
 router.post(
   "/trips/:id/accept",
@@ -548,6 +554,7 @@ router.post(
         .from(driverProfilesTable)
         .where(eq(driverProfilesTable.userId, authReq.user.id));
       if (shift?.onShift !== true) return { trip: undefined, leftQueue: null };
+      const asks = sql`${tripsTable.fareConfirmSupported} and ${tripsTable.fareAmount} > ${tripsTable.estimatedFareAmount} + ${FARE_ASK_OVER_PESOS}`;
       const [trip] = await trx
         .update(tripsTable)
         .set({
@@ -555,6 +562,9 @@ router.post(
           acceptedAt: new Date(),
           offerExpiresAt: null,
           vehicleId,
+          fareConfirmStatus: sql`case when ${asks} then 'pending' end`,
+          // clock_timestamp: the wait for the driver lock must not eat into the 30 seconds.
+          fareConfirmExpiresAt: sql`case when ${asks} then clock_timestamp() + make_interval(secs => ${FARE_CONFIRM_MS / 1000}) end`,
         })
         .where(
           and(
@@ -575,12 +585,12 @@ router.post(
       // A terminal-queue offer closes the entry with `accepted`; an ordinary
       // (nearest-driver) booking that claimed a queued driver with `trip` (C12).
       const mode = await offerModeFor(trx, tripId, authReq.user.id);
-      await markOfferAccepted(trx, tripId, authReq.user.id);
       const closed = await closeOpenQueueEntry(
         trx,
         authReq.user.id,
         mode === "terminal" ? "accepted" : "trip",
       );
+      await markOfferAccepted(trx, tripId, authReq.user.id, closed?.id ?? null);
       return { trip, leftQueue: closed };
     });
 
@@ -592,8 +602,7 @@ router.post(
 
     await safePublishTripUpdate(tripId, { event: "accepted", trip: updated });
     void sendPushToUser(updated.passengerId, {
-      title: "Your driver accepted",
-      body: "Your driver is heading to the pickup point.",
+      ...acceptedNotice(updated),
       data: { type: "trip_status", tripId, status: "accepted" },
     });
     res.json({ trip: tripView(updated, "driver") });

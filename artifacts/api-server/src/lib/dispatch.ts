@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import {
   db,
   driverProfilesTable,
+  farePoliciesTable,
   tripOfferAttemptsTable,
   tripsTable,
   trikeTerminalQueueTable,
@@ -25,6 +26,8 @@ import { getAssignedVehicleId } from "./vehicles";
 import { sendPushToUser } from "./push";
 import { isUniqueViolation, uniqueConstraint } from "./pg-errors";
 import { WALK_UP_OPEN } from "./walk-up";
+import { LEGACY_DEFAULT_FARE_POLICY, chargedKm, estimateFare, pesos, type FarePolicyParts } from "./fare";
+import { freshDriverPositions, quotePickupLegs, type PickupLeg } from "./pickup-leg";
 
 /**
  * Trike dispatch: terminal-first offers, then nearest-driver matching
@@ -45,6 +48,9 @@ import { WALK_UP_OPEN } from "./walk-up";
  * - Every assignment goes Redis claim → conditional write under the driver
  *   lock → 23505 handling (A1); the partial unique index on active trips per
  *   driver stays the only authority. Side effects run after commit (rule 22).
+ * - Each offer has its own fare (release 2): the driver's road to the pickup
+ *   plus the trip. It is worked out between the claim and the commit, outside
+ *   every lock, and accepting the offer fixes it.
  */
 
 /**
@@ -72,6 +78,12 @@ export const REQUEST_TTL_MS = 5 * 60 * 1000;
 
 /** Search radius of nearest-driver matching. */
 export const MATCH_RADIUS_KM = 10;
+
+/** How long the passenger can answer a higher fare; no answer keeps the ride. */
+export const FARE_CONFIRM_MS = 30_000;
+
+/** The driver app's ringing channel. A phone without it falls back to its default channel. */
+const RIDE_OFFER_CHANNEL = "ride-offers-v1";
 
 export function ttlFor(mode: OfferMode): number {
   return mode === "terminal" ? TERMINAL_OFFER_TTL_MS : OFFER_TTL_MS;
@@ -179,6 +191,41 @@ export function nextOfferTarget(input: OfferPlanInput): OfferTarget | null {
 }
 
 /* ------------------------------------------------------------------ */
+/* Push copy                                                           */
+/* ------------------------------------------------------------------ */
+
+type OfferNoticeTrip = Pick<
+  Trip,
+  "pickupLegKm" | "pickupLegSource" | "distanceKm" | "fareAmount" | "pickupAddress" | "dropoffAddress"
+>;
+
+/** What the asked driver reads. A ride booked before release 2 has no pickup leg to name. */
+export function offerNotice(trip: OfferNoticeTrip): { title: string; body: string } {
+  const about = trip.pickupLegSource === "straight_line" ? "about " : "";
+  const figures = [
+    trip.pickupLegKm === null ? null : `To pickup ${about}${trip.pickupLegKm.toFixed(1)} km`,
+    trip.distanceKm === null ? null : `Trip ${trip.distanceKm.toFixed(1)} km`,
+    trip.fareAmount === null ? null : pesos(trip.fareAmount),
+  ].filter((part) => part !== null);
+  const places = `${trip.pickupAddress ?? "Pickup"} → ${trip.dropoffAddress ?? "Destination"}`;
+  return { title: "New ride request", body: figures.length > 0 ? `${figures.join(" · ")}\n${places}` : places };
+}
+
+/** What the passenger reads when a driver accepts: the fixed fare, or the question about a higher one. */
+export function acceptedNotice(trip: Pick<Trip, "fareAmount" | "fareConfirmStatus">): { title: string; body: string } {
+  if (trip.fareConfirmStatus === "pending" && trip.fareAmount !== null) {
+    return {
+      title: `New fare ${pesos(trip.fareAmount)}`,
+      body: `Your driver is farther away. Keep the ride or cancel for free within ${FARE_CONFIRM_MS / 1000} seconds.`,
+    };
+  }
+  return {
+    title: "Your driver accepted",
+    body: `Your driver is on the way.${trip.fareAmount === null ? "" : ` Fare ${pesos(trip.fareAmount)}.`}`,
+  };
+}
+
+/* ------------------------------------------------------------------ */
 /* Database                                                            */
 /* ------------------------------------------------------------------ */
 
@@ -230,6 +277,46 @@ async function loadQueueCandidates(
   return rows.map((r) => ({ ...r, serviceClass: r.serviceClass as TerminalQueueClass }));
 }
 
+/** What one driver is offered: their road to the pickup, and the fare with it. */
+export interface OfferQuote {
+  pickupLegKm: number;
+  pickupLegSource: PickupLeg["source"];
+  fareAmount: number;
+}
+
+/** The policy the ride was booked with, also when the active one changed since. */
+async function bookedFarePolicy(farePolicyId: number | null): Promise<FarePolicyParts> {
+  if (farePolicyId === null) return LEGACY_DEFAULT_FARE_POLICY;
+  const [policy] = await db.select().from(farePoliciesTable).where(eq(farePoliciesTable.id, farePolicyId)).limit(1);
+  return policy ?? LEGACY_DEFAULT_FARE_POLICY;
+}
+
+/**
+ * Prices `trip` for one driver at a time, for one `offerTrip` run. Once OSRM
+ * fails, the rest of the run does not wait for it again. `no_position`: it is
+ * not known where the driver is now, so they cannot get a fair fare. A null
+ * quote is a ride booked before release 2, which keeps its fare.
+ */
+function offerPricer(trip: Trip): (driverId: string) => Promise<OfferQuote | null | "no_position"> {
+  let policy: FarePolicyParts | undefined;
+  let osrmDown = false;
+  return async (driverId) => {
+    const position = (await freshDriverPositions([driverId])).get(driverId);
+    if (!position) return "no_position";
+    if (trip.estimatedFareAmount === null) return null;
+    policy ??= await bookedFarePolicy(trip.farePolicyId);
+    const legs = await quotePickupLegs({ lat: trip.pickupLat, lon: trip.pickupLon }, [position], {
+      skipOsrm: osrmDown,
+      onOsrmFailure: () => {
+        osrmDown = true;
+      },
+    });
+    const { km, source } = legs.get(driverId)!;
+    const charged = chargedKm({ distanceKm: trip.distanceKm, pickupLegKm: km });
+    return { pickupLegKm: km, pickupLegSource: source, fareAmount: estimateFare(charged, trip.passengerCount, policy) };
+  };
+}
+
 export type CommitOfferResult =
   | { kind: "matched"; trip: Trip }
   /**
@@ -244,7 +331,8 @@ export type CommitOfferResult =
  * The match commit (A1, A5): under the driver lock, refuses a driver with an
  * open walk-up, moves the trip `requested → matched` with a conditional
  * UPDATE (only inside its search window, by DB time), and records the offer
- * attempt. `trips_active_driver_unique_idx`
+ * attempt. The `quote` (null for a ride booked before release 2, which keeps
+ * its fare) goes on both rows. `trips_active_driver_unique_idx`
  * and the attempt's unique (trip, driver) turn a lost race into a 23505,
  * which rolls the whole transaction back.
  */
@@ -252,6 +340,7 @@ export async function commitOffer(
   tripId: number,
   target: OfferTarget & { serviceClass: string },
   vehicleId: string | null,
+  quote: OfferQuote | null,
 ): Promise<CommitOfferResult> {
   try {
     return await db.transaction(async (trx): Promise<CommitOfferResult> => {
@@ -282,6 +371,7 @@ export async function commitOffer(
           vehicleClass: target.serviceClass,
           matchedAt: now,
           offerExpiresAt: new Date(now.getTime() + target.ttlMs),
+          ...quote,
         })
         .where(
           and(
@@ -296,7 +386,7 @@ export async function commitOffer(
       if (!trip) return { kind: "trip_changed" };
       await trx
         .insert(tripOfferAttemptsTable)
-        .values({ tripId, driverId: target.driverId, mode: target.mode, offeredAt: now });
+        .values({ tripId, driverId: target.driverId, mode: target.mode, offeredAt: now, ...quote });
       return { kind: "matched", trip };
     });
   } catch (err) {
@@ -326,6 +416,7 @@ async function offerToTargets(
   targets: readonly OfferTarget[],
   classOf: (driverId: string) => string,
   tried: Set<string>,
+  priceFor: ReturnType<typeof offerPricer>,
 ): Promise<{ trip: Trip | null; stop: boolean }> {
   for (const target of targets) {
     tried.add(target.driverId);
@@ -333,7 +424,11 @@ async function offerToTargets(
     let result: CommitOfferResult;
     try {
       const vehicleId = await getAssignedVehicleId(target.driverId);
-      result = await commitOffer(trip.id, { ...target, serviceClass: classOf(target.driverId) }, vehicleId);
+      const quote = await priceFor(target.driverId);
+      result =
+        quote === "no_position"
+          ? { kind: "driver_busy" }
+          : await commitOffer(trip.id, { ...target, serviceClass: classOf(target.driverId) }, vehicleId, quote);
     } catch (err) {
       // The claim removed the driver from the geo index; hand them back.
       await markDriverAvailable(target.driverId);
@@ -343,9 +438,10 @@ async function offerToTargets(
       await markDriverUnavailable(target.driverId);
       await safePublish(trip.id, { event: "matched", trip: result.trip, driverId: target.driverId });
       void sendPushToUser(target.driverId, {
-        title: "New ride request",
-        body: `${trip.pickupAddress ?? "Pickup"} → ${trip.dropoffAddress ?? "Destination"}`,
+        ...offerNotice(result.trip),
         data: { type: "trip_offer", tripId: trip.id, ttlMs: target.ttlMs },
+        channelId: RIDE_OFFER_CHANNEL,
+        ttl: target.ttlMs / 1000,
       });
       return { trip: result.trip, stop: true };
     }
@@ -370,6 +466,7 @@ export async function offerTrip(tripId: number): Promise<Trip | null> {
   const requested = trip.requestedClass as RequestedClass;
   const allowed = allowedClassesFor(requested);
   const tried = new Set<string>();
+  const priceFor = offerPricer(trip);
 
   // 1. Terminal mode: the queue first, in queue order (30 s offers).
   if (trip.terminalId !== null) {
@@ -381,7 +478,7 @@ export async function offerTrip(tripId: number): Promise<Trip | null> {
       const classByDriver = new Map(profiles.map((p) => [p.userId, p.serviceClass as string]));
       const queue = pickFromQueue(entries, profiles, trip.passengerCount, allowed, attempted);
       const targets = offerPlan({ terminalId: trip.terminalId, queue, attempted, nearest: [] });
-      const outcome = await offerToTargets(trip, targets, (id) => classByDriver.get(id)!, tried);
+      const outcome = await offerToTargets(trip, targets, (id) => classByDriver.get(id)!, tried, priceFor);
       if (outcome.stop) return outcome.trip;
     }
   }
@@ -403,7 +500,7 @@ export async function offerTrip(tripId: number): Promise<Trip | null> {
     attempted: excluded,
     nearest: nearest.map((n) => n.driverId),
   });
-  const outcome = await offerToTargets(trip, targets, (id) => classByDriver.get(id)!, tried);
+  const outcome = await offerToTargets(trip, targets, (id) => classByDriver.get(id)!, tried, priceFor);
   return outcome.trip;
 }
 
@@ -478,6 +575,8 @@ async function applyQueueOfferOutcome(
  * walk-up start. Inside `trx`, under the released driver's lock:
  * - moves the trip `matched → requested` with a conditional UPDATE (for an
  *   expiry, only once the offer really expired, so a racing accept wins);
+ * - puts the fare back to the passenger's estimate: the offered one was this
+ *   driver's alone;
  * - records the attempt's outcome;
  * - updates the driver's queue entry (C11).
  * Returns null when the offer was no longer this driver's to release.
@@ -511,6 +610,9 @@ export async function rematchTrip(
       vehicleClass: null,
       matchedAt: null,
       offerExpiresAt: null,
+      pickupLegKm: null,
+      pickupLegSource: null,
+      fareAmount: sql`coalesce(${tripsTable.estimatedFareAmount}, ${tripsTable.fareAmount})`,
     })
     .where(reason === "expired" ? and(stillOffered, expired) : stillOffered)
     .returning();
@@ -563,11 +665,19 @@ export async function offerModeFor(
   return (attempt?.mode as OfferMode | undefined) ?? null;
 }
 
-/** Records an accepted offer (inside the accept transaction). */
-export async function markOfferAccepted(trx: Transaction, tripId: number, driverId: string): Promise<void> {
+/**
+ * Records an accepted offer (inside the accept transaction), with the queue
+ * entry it closed, so a declined fare can give the driver their place back.
+ */
+export async function markOfferAccepted(
+  trx: Transaction,
+  tripId: number,
+  driverId: string,
+  closedQueueEntryId: number | null,
+): Promise<void> {
   await trx
     .update(tripOfferAttemptsTable)
-    .set({ outcome: "accepted", respondedAt: new Date() })
+    .set({ outcome: "accepted", respondedAt: new Date(), closedQueueEntryId })
     .where(
       and(
         eq(tripOfferAttemptsTable.tripId, tripId),

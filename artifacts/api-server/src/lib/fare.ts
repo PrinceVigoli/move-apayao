@@ -61,6 +61,11 @@ export function chargedKm(trip: { distanceKm: number | null; pickupLegKm: number
 /** A fare more than this many pesos above the passenger's estimate is asked about; exactly this much is not. */
 export const FARE_ASK_OVER_PESOS = 10;
 
+/** An amount as people read it: "₱67", or "₱67.50" when it is not whole. */
+export function pesos(amount: number): string {
+  return `₱${Number.isInteger(amount) ? amount : amount.toFixed(2)}`;
+}
+
 /** The server's own figures for a booking; `pickupLegKm` null = no c-trike is online. */
 export interface ServerEstimate {
   fareAmount: number;

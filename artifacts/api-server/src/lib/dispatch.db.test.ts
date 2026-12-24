@@ -171,10 +171,10 @@ test("no new offer once a trip's 5-minute search window is over (the sweeper can
     await t.db.execute(t.sql`update trips set created_at = now() - interval '5 minutes 1 second' where id = ${late}`);
     await t.db.execute(t.sql`update trips set created_at = now() - interval '4 minutes 50 seconds' where id = ${inTime}`);
     const nearest = { ...terminalTarget(driver.id), mode: "nearest" as const, ttlMs: 30_000 };
-    assert.equal((await t.dispatch.commitOffer(late, nearest, null)).kind, "trip_changed");
+    assert.equal((await t.dispatch.commitOffer(late, nearest, null, null)).kind, "trip_changed");
     assert.deepEqual(await t.tripRow(late), { status: "requested", driver_id: null });
     // Just inside the window the offer still gets its full TTL.
-    const offered = await t.dispatch.commitOffer(inTime, nearest, null);
+    const offered = await t.dispatch.commitOffer(inTime, nearest, null, null);
     assert.equal(offered.kind, "matched");
     if (offered.kind === "matched") {
       assert.equal(offered.trip.offerExpiresAt!.getTime() - offered.trip.matchedAt!.getTime(), 30_000);
@@ -191,8 +191,8 @@ test("two concurrent matches for one driver → exactly one trip in matched, oth
       const driver = await t.createDriver();
       const [tripA, tripB] = [await t.requestedTrip(), await t.requestedTrip()];
       const results = await Promise.all([
-        t.dispatch.commitOffer(tripA, { ...terminalTarget(driver.id), mode: "nearest" }, null),
-        t.dispatch.commitOffer(tripB, { ...terminalTarget(driver.id), mode: "nearest" }, null),
+        t.dispatch.commitOffer(tripA, { ...terminalTarget(driver.id), mode: "nearest" }, null, null),
+        t.dispatch.commitOffer(tripB, { ...terminalTarget(driver.id), mode: "nearest" }, null, null),
       ]);
       assert.deepEqual(results.map((r) => r.kind).sort(), ["driver_busy", "matched"], `round ${round}`);
       const rows = [await t.tripRow(tripA), await t.tripRow(tripB)];
@@ -211,7 +211,7 @@ test("concurrent match and walk-up start never both active (A5)", { skip }, asyn
       const driver = await t.createDriver();
       const tripId = await t.requestedTrip();
       const [offer, walkUp] = await Promise.all([
-        t.dispatch.commitOffer(tripId, terminalTarget(driver.id), null),
+        t.dispatch.commitOffer(tripId, terminalTarget(driver.id), null, null),
         t.walkUps.startWalkUp(driver.id, { passengerCount: 2, clientRequestId: `walkup-${randomUUID()}` }),
       ]);
       if (walkUp.kind === "started") await walkUp.after();
@@ -233,7 +233,7 @@ test("walk-up start refuses a driver who accepted a ride (409)", { skip }, async
   try {
     const driver = await t.createDriver();
     const tripId = await t.requestedTrip();
-    assert.equal((await t.dispatch.commitOffer(tripId, terminalTarget(driver.id), null)).kind, "matched");
+    assert.equal((await t.dispatch.commitOffer(tripId, terminalTarget(driver.id), null, null)).kind, "matched");
     await t.db.execute(t.sql`update trips set status = 'accepted', accepted_at = now() where id = ${tripId}`);
     await withApi(async (call) => {
       const res = await call("POST", "/drivers/walk-up-trips", driver.token, {
@@ -374,7 +374,7 @@ test("decline releases a terminal offer, keeps the place, and never re-offers th
     const driver = await t.createDriver();
     await t.queue(terminalId, driver.id);
     const tripId = await t.requestedTrip(terminalId);
-    assert.equal((await t.dispatch.commitOffer(tripId, terminalTarget(driver.id), null)).kind, "matched");
+    assert.equal((await t.dispatch.commitOffer(tripId, terminalTarget(driver.id), null, null)).kind, "matched");
 
     await withApi(async (call) => {
       const res = await call("POST", `/trips/${tripId}/decline`, driver.token, { reason: "too_far" });
@@ -389,7 +389,7 @@ test("decline releases a terminal offer, keeps the place, and never re-offers th
     assert.equal(rows[0]!.outcome, "declined");
 
     // The attempt row makes a second offer to the same driver impossible.
-    const again = await t.dispatch.commitOffer(tripId, terminalTarget(driver.id), null);
+    const again = await t.dispatch.commitOffer(tripId, terminalTarget(driver.id), null, null);
     assert.equal(again.kind, "driver_busy");
     assert.equal((await t.tripRow(tripId)).status, "requested");
   } finally {
@@ -405,7 +405,7 @@ test("three consecutive expired offers remove the driver with offer_timeout (C11
     await t.queue(terminalId, driver.id);
     for (let i = 1; i <= 3; i++) {
       const tripId = await t.requestedTrip(terminalId);
-      assert.equal((await t.dispatch.commitOffer(tripId, terminalTarget(driver.id), null)).kind, "matched");
+      assert.equal((await t.dispatch.commitOffer(tripId, terminalTarget(driver.id), null, null)).kind, "matched");
       // Not yet expired: the release refuses (a racing accept would win).
       assert.equal(await t.db.transaction((trx) => t.dispatch.rematchTrip(trx, tripId, driver.id, "expired")), null);
       await t.expireOffer(tripId);
@@ -434,8 +434,8 @@ test("accepting a terminal offer closes the queue entry with accepted; a nearest
     await t.queue(terminalId, viaNearest.id);
     const tripA = await t.requestedTrip(terminalId);
     const tripB = await t.requestedTrip(null);
-    await t.dispatch.commitOffer(tripA, terminalTarget(viaQueue.id), null);
-    await t.dispatch.commitOffer(tripB, { ...terminalTarget(viaNearest.id), mode: "nearest", ttlMs: 30_000 }, null);
+    await t.dispatch.commitOffer(tripA, terminalTarget(viaQueue.id), null, null);
+    await t.dispatch.commitOffer(tripB, { ...terminalTarget(viaNearest.id), mode: "nearest", ttlMs: 30_000 }, null, null);
     await withApi(async (call) => {
       assert.equal((await call("POST", `/trips/${tripA}/accept`, viaQueue.token)).status, 200);
       assert.equal((await call("POST", `/trips/${tripB}/accept`, viaNearest.token)).status, 200);
