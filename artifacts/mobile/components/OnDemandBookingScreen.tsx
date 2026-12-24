@@ -85,9 +85,6 @@ import * as Haptics from "expo-haptics";
 type LatLng = { latitude: number; longitude: number };
 type SelectMode = "pickup" | "dropoff";
 
-/** Height of the back button row and the tap hint, below the phone's clock. */
-const MAP_TOP_BARS = 112;
-
 // Reverse-geocodes a coordinate into a short human-readable label using the
 // free OS geocoder. Only used for taps on UNLABELED map spots — POI taps
 // carry their own name, which is better. Falls back to raw coordinates.
@@ -190,7 +187,8 @@ function BookRideScreen({
   locationView: TrikeLocationView;
 }) {
   const insets = useSafeAreaInsets();
-  // The map frames the route in the part above the booking sheet.
+  // The map frames the route between the bars on top and the booking sheet.
+  const [topBarsBottom, setTopBarsBottom] = useState(0);
   const [sheetHeight, setSheetHeight] = useState(0);
   const colors = useColors();
   const router = useRouter();
@@ -796,7 +794,7 @@ function BookRideScreen({
         onMapPress={handleMapPress}
         onPickupDragEnd={(c) => void applyPoint("pickup", c)}
         onDropoffDragEnd={(c) => void applyPoint("dropoff", c)}
-        insets={{ top: insets.top + MAP_TOP_BARS, bottom: sheetHeight }}
+        insets={{ top: topBarsBottom, bottom: sheetHeight }}
         underStatusBar
         interactive
         style={StyleSheet.absoluteFill}
@@ -849,6 +847,10 @@ function BookRideScreen({
           pills never overlap at large font sizes. */}
       <View
         pointerEvents="box-none"
+        onLayout={(e) => {
+          const { layout } = e.nativeEvent;
+          setTopBarsBottom(layout.y + layout.height);
+        }}
         style={[styles.overlayStack, { top: insets.top + 68 }]}
       >
       {/* Tap-target hint */}

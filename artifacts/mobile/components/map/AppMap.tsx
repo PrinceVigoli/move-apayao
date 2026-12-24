@@ -294,8 +294,13 @@ export function AppMap({
                   anchor={{ x: 0.5, y: 0.5 }}
                   flat
                   rotation={arrow.bearing}
-                  tappable={false}
                   accessible={false}
+                  // Android gives the tap to the arrow, not to the map below it.
+                  onPress={
+                    onPressMap
+                      ? () => onPressMap({ latitude: arrow.latitude, longitude: arrow.longitude })
+                      : undefined
+                  }
                 >
                   <View style={styles.arrow}>
                     <MaterialCommunityIcons name="navigation" size={20} color={PIN_BADGE.fill} />
@@ -429,7 +434,11 @@ export function AppMap({
       </MapView>
 
       {slow && !ready && (
-        <View style={[StyleSheet.absoluteFill, styles.failed]} pointerEvents="none">
+        <View
+          style={[styles.failed, { top: padding.top, bottom: padding.bottom }]}
+          pointerEvents="none"
+          accessibilityLiveRegion="polite"
+        >
           <Text style={[styles.failedText, { color: colors.foreground }]}>The map did not load.</Text>
         </View>
       )}
@@ -522,7 +531,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   badgeText: { color: PIN_BADGE.text, fontFamily: "Inter_600SemiBold", fontSize: 12, lineHeight: 16 },
-  failed: { alignItems: "center", justifyContent: "center", padding: 24 },
+  failed: { position: "absolute", left: 0, right: 0, alignItems: "center", justifyContent: "center", padding: 24 },
   failedText: { fontFamily: "Inter_600SemiBold", fontSize: 16, textAlign: "center" },
   statusStrip: { position: "absolute", top: 0, left: 0, right: 0, backgroundColor: "rgba(255,255,255,0.6)" },
   credit: {

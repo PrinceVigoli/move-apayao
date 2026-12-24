@@ -47,6 +47,17 @@ test("a sheet that grows frames again, but never after the person moved the map"
   assert.deepEqual(replay([[fit, none], "pan", [{ ...fit, key: "next" }, sheet]]), [true, true]);
 });
 
+test("the trip's road frames again when it arrives, once, and never after a pan", () => {
+  const trip = (road: boolean): MapFocus => routeMapFocus({ pickup: A, dropoff: B, road: road ? [A, B] : [] })!;
+  assert.deepEqual(replay([[trip(false), none], [trip(true), none], [trip(true), none]]), [true, true, false]);
+  // A new passenger count asks the fare again: the road goes away and comes back.
+  assert.deepEqual(replay([[trip(true), none], [trip(false), none], [trip(true), none]]), [true, false, false]);
+  assert.deepEqual(replay([[trip(true), none], "pan", [trip(false), none], [trip(true), none]]), [true, false, false]);
+  assert.deepEqual(replay([[trip(false), none], "pan", [trip(true), none]]), [true, false]);
+  // Framed without the road because the sheet changed meanwhile: the road still gets its turn.
+  assert.deepEqual(replay([[trip(true), none], [trip(false), sheet], [trip(true), sheet]]), [true, true, true]);
+});
+
 test("follow moves with the vehicle until a pan", () => {
   const at = (point: typeof A): MapFocus => ({ key: "follow", type: "follow", point });
   assert.deepEqual(replay([[at(A), none], [at(A), none], [at(B), none], "pan", [at(A), none]]), [true, false, true, false]);
@@ -108,14 +119,15 @@ test("routeMapFocus: following a vehicle comes first", () => {
   assert.equal(routeMapFocus({ followDriver: true, driver: null, pickup: A, dropoff: B })?.type, "fit");
 });
 
-test("routeMapFocus: a trip fits its whole road, again when the road arrives", () => {
+test("routeMapFocus: a trip fits its whole road", () => {
   const before = routeMapFocus({ pickup: A, dropoff: B });
   const bend = { latitude: 18.5, longitude: 121.2 };
   const after = routeMapFocus({ pickup: A, dropoff: B, road: [A, bend, B] });
   assert.ok(before?.type === "fit" && after?.type === "fit");
   assert.deepEqual(before.points, [A, B]);
   assert.ok(after.points.includes(bend));
-  assert.notEqual(before.key, after.key);
+  // The same trip: the road is more to show, not a new place.
+  assert.equal(before.key, after.key);
   // A refreshed fare for the same trip does not move the map.
   assert.equal(routeMapFocus({ pickup: A, dropoff: B, road: [A, B] })?.key, after.key);
   assert.notEqual(routeMapFocus({ pickup: B, dropoff: A, road: [A, B] })?.key, after.key);

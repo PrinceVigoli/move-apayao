@@ -14,7 +14,7 @@ function sources(dir: string): string[] {
     return /\.tsx?$/.test(entry.name) && !entry.name.endsWith(".test.ts") ? [path] : [];
   });
 }
-const read = (path: string) => readFileSync(join(root, path), "utf8");
+const read = (path: string) => readFileSync(join(root, path), "utf8").replaceAll("\r\n", "\n");
 const appSources = ["app", "components", "hooks", "lib", "contexts"].flatMap(sources);
 
 test("the map library is imported by the shared map only", () => {
@@ -49,6 +49,21 @@ test("RouteMap draws through the shared map, with lime pins in navy", () => {
   }
 });
 
+test("a tap on an arrow is a tap on the map", () => {
+  // Android ignores `tappable` on a marker: the arrow would swallow the tap.
+  const map = read("components/map/AppMap.tsx");
+  const arrow = map.match(/key=\{`\$\{line\.id\}-arrow-[\s\S]*?>\n/)?.[0] ?? "";
+  assert.match(arrow, /onPress=\{/);
+  assert.match(arrow, /onPressMap\(\{ latitude: arrow\.latitude, longitude: arrow\.longitude \}\)/);
+  assert.doesNotMatch(map, /tappable=/);
+});
+
+test("the words for a map that did not load are not behind the sheet", () => {
+  const map = read("components/map/AppMap.tsx");
+  const failed = map.match(/\{slow && !ready && \([\s\S]*?<\/View>/)?.[0] ?? "";
+  assert.match(failed, /top: padding\.top, bottom: padding\.bottom/);
+});
+
 test("loop lines get direction arrows and stops their numbers", () => {
   const map = read("components/map/AppMap.tsx");
   assert.match(map, /arrowPoints\(line\.coords, ARROW_EVERY_M, ARROW_MAX\)/);
@@ -63,4 +78,8 @@ test("screens tell the map what their bars and sheets cover", () => {
     assert.match(map, /insets=\{\{[^}]*bottom: sheetHeight/, path);
     assert.match(source, /setSheetHeight\(e\.nativeEvent\.layout\.height\)/, path);
   }
+  // Large text or a notice makes the top bars taller: measured, not guessed.
+  const booking = read("components/OnDemandBookingScreen.tsx");
+  assert.match(booking, /insets=\{\{ top: topBarsBottom, bottom: sheetHeight \}\}/);
+  assert.match(booking, /setTopBarsBottom\(layout\.y \+ layout\.height\)/);
 });

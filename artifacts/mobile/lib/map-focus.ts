@@ -11,8 +11,12 @@ export type MapSize = { width: number; height: number };
 export type MapRegion = LatLng & { latitudeDelta: number; longitudeDelta: number };
 
 export type MapFocus =
-  /** Shows all the points. Runs once per key. */
-  | { key: string; type: "fit"; points: LatLng[]; maxZoom?: number }
+  /**
+   * Shows all the points. Runs once per key. A higher `detail` under the same
+   * key means there is more to show now (the road arrived): that frames again,
+   * unless the person moved the map. A lower one never moves the map.
+   */
+  | { key: string; type: "fit"; points: LatLng[]; maxZoom?: number; detail?: number }
   /** Runs once per key; with `once` never again, even after another focus. */
   | { key: string; type: "center"; point: LatLng; delta?: number; once?: boolean }
   /** Moves along with the point until the person pans. */
@@ -22,12 +26,14 @@ export interface FocusMemory {
   key: string | null;
   point: string;
   insets: string;
+  /** The `detail` that was framed last. */
+  detail: number;
   /** The person moved the map since the last focus. */
   touched: boolean;
   doneOnce: readonly string[];
 }
 
-export const NO_FOCUS: FocusMemory = { key: null, point: "", insets: "", touched: false, doneOnce: [] };
+export const NO_FOCUS: FocusMemory = { key: null, point: "", insets: "", detail: 0, touched: false, doneOnce: [] };
 
 /**
  * Whether the camera must move now. Also moves again when the sheet or top
@@ -42,6 +48,7 @@ export function planFocus(
   if (!focus) return { run: false, memory: { ...memory, key: null } };
   const insetsKey = [insets.top, insets.right, insets.bottom, insets.left].map(Math.round).join();
   const point = focus.type === "follow" ? `${focus.point.latitude},${focus.point.longitude}` : "";
+  const detail = focus.type === "fit" ? (focus.detail ?? 0) : 0;
   const next = { ...memory, key: focus.key, point, insets: insetsKey };
   if (focus.key !== memory.key) {
     const once = focus.type === "center" && focus.once;
@@ -52,13 +59,15 @@ export function planFocus(
       run: true,
       memory: {
         ...next,
+        detail,
         touched: false,
         doneOnce: once ? [...memory.doneOnce, focus.key] : memory.doneOnce,
       },
     };
   }
-  const changed = insetsKey !== memory.insets || point !== memory.point;
-  return { run: changed && !memory.touched, memory: next };
+  const changed = insetsKey !== memory.insets || point !== memory.point || detail > memory.detail;
+  const run = changed && !memory.touched;
+  return { run, memory: run ? { ...next, detail } : next };
 }
 
 const pointKey = (p: LatLng) => `${p.latitude},${p.longitude}`;
@@ -82,8 +91,9 @@ export function routeMapFocus(input: {
   if (input.followDriver && driver) return { key: "follow", type: "follow", point: driver };
   if (pickup && dropoff) {
     return {
-      key: `trip:${pointKey(pickup)}|${pointKey(dropoff)}${road.length > 0 ? "|road" : ""}`,
+      key: `trip:${pointKey(pickup)}|${pointKey(dropoff)}`,
       type: "fit",
+      detail: road.length > 0 ? 1 : 0,
       points: [pickup, dropoff, ...road],
     };
   }
