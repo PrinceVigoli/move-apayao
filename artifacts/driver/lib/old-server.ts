@@ -17,6 +17,7 @@ import type {
   FixedLoopRun,
   FixedLoopRunLoad,
   PublicServiceMap,
+  StartTripBody,
   Trip,
   TripChatMessagesResponse,
 } from "@workspace/api-client-react";
@@ -27,6 +28,11 @@ type ServerError = { status?: unknown; data?: { code?: unknown; attemptsRemainin
 
 export const START_BUSY_MESSAGE = "Try again in a minute.";
 export const START_CODE_LOCKED_MESSAGE = "Too many wrong codes. Wait 15 minutes, or call the MOVE office.";
+
+/** The body of a Start. The updated server needs nothing. */
+export function startBody(code?: string): StartTripBody {
+  return code === undefined ? {} : { pickupCode: code };
+}
 
 export type StartRefusal =
   /** Open the code sheet. */

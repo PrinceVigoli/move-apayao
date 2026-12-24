@@ -507,6 +507,8 @@ export type NavPhase =
   | { kind: "loading" }
   | { kind: "navigate"; leg: NavLeg }
   | { kind: "at_pickup" }
+  /** The passenger is being asked about the new fare: nowhere to drive yet. */
+  | { kind: "wait_fare" }
   | { kind: "cancelled" }
   | { kind: "close" };
 
@@ -516,7 +518,8 @@ export type NavPhase =
  * stops guidance at the pickup; cancelled stops with the cancel notice; any
  * other status closes the screen.
  */
-export function navigationPhase(status: string | undefined): NavPhase {
+export function navigationPhase(status: string | undefined, fareWaiting = false): NavPhase {
+  if (fareWaiting && (status === "accepted" || status === "arrived")) return { kind: "wait_fare" };
   switch (status) {
     case undefined:
       return { kind: "loading" };

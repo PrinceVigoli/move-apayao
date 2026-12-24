@@ -43,6 +43,9 @@ import { APP_VARIANT } from "@/lib/app-variant";
 import { useIsOffline } from "@/lib/network";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { cancelledTripNotice } from "@/lib/cancel-reasons";
+import { fareConfirmPollMs } from "@/lib/offer-view";
+import { fareWaiting } from "@/lib/old-server";
+import { FARE_DECLINED_MESSAGE, FARE_DECLINED_TITLE, fareDeclined, fareWaitText } from "@/lib/trip-stage";
 import { openExternalNavigation } from "@/lib/external-maps";
 import { setNavigationNotice } from "@/lib/location-task";
 import { LIGHT_MAP_STYLE, mapStyle } from "@/lib/map-style";
@@ -142,11 +145,16 @@ export default function NavigateScreen() {
 
   // ── Trip (shared cache with the trip screen; polled while open) ───────────
   const tripQuery = useGetTrip(tripId, {
-    query: { queryKey: getGetTripQueryKey(tripId), enabled, refetchInterval: 5000 },
+    query: {
+      queryKey: getGetTripQueryKey(tripId),
+      enabled,
+      refetchInterval: (query) => fareConfirmPollMs(query.state.data?.trip),
+    },
   });
   const sessionTrip = useSessionData(tripQuery, enabled)?.trip;
   const status = sessionTrip?.status;
-  const phase = navigationPhase(status);
+  const waitingFare = fareWaiting(sessionTrip);
+  const phase = navigationPhase(status, waitingFare);
   const desiredLeg: NavLeg | null = phase.kind === "navigate" ? phase.leg : null;
   const desiredLegRef = useRef(desiredLeg);
   desiredLegRef.current = desiredLeg;
@@ -176,11 +184,19 @@ export default function NavigateScreen() {
     if (phase.kind === "cancelled" && sessionTrip && !cancelShown.current) {
       cancelShown.current = true;
       stopNavigationSpeech();
+      if (fareDeclined(sessionTrip)) {
+        exited.current = true;
+        void forgetActiveNavigation(tripId);
+        queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
+        Alert.alert(FARE_DECLINED_TITLE, FARE_DECLINED_MESSAGE);
+        router.dismissTo("/");
+        return;
+      }
       Alert.alert("Trip cancelled", cancelledTripNotice(sessionTrip) ?? "This trip was cancelled.", [
         { text: "OK", onPress: exitScreen },
       ]);
     }
-  }, [phase.kind, sessionTrip, exitScreen]);
+  }, [phase.kind, sessionTrip, exitScreen, queryClient, router, tripId]);
 
   // ── Notification text and cold-start resume ──────────────────────────────
   useEffect(() => {
@@ -550,7 +566,8 @@ export default function NavigateScreen() {
   const nudgeRef = useRef(INITIAL_NUDGE_STATE);
   const [nudge, setNudge] = useState<NudgeKind | null>(null);
   useEffect(() => {
-    if (!sessionTrip || !fix) return;
+    // Not while the passenger decides about the fare: it comes after.
+    if (!sessionTrip || !fix || waitingFare) return;
     const r = shouldNudge(nudgeRef.current, {
       status: sessionTrip.status,
       fix,
@@ -567,9 +584,10 @@ export default function NavigateScreen() {
       voiceRef.current = markArrivalAnnounced(voiceRef.current, leg);
       sayRef.current(nudgeText(r.nudge, voiceSettingsRef.current.language));
     }
-  }, [fix, sessionTrip]);
+  }, [fix, sessionTrip, waitingFare]);
   const showNudge =
-    (nudge === "pickup" && status === "accepted") || (nudge === "dropoff" && status === "in_progress");
+    phase.kind === "navigate" &&
+    ((nudge === "pickup" && status === "accepted") || (nudge === "dropoff" && status === "in_progress"));
 
   // ── Trip actions from the nudge (single-flight, rule 7) ───────────────────
   const arriveTrip = useArriveTrip();
@@ -581,7 +599,7 @@ export default function NavigateScreen() {
   };
   const onMarkArrived = () => {
     // Rule 16: only for a trip fetched this session as accepted.
-    if (status !== "accepted" || actionInFlight.current || arriveTrip.isPending) return;
+    if (phase.kind !== "navigate" || status !== "accepted" || actionInFlight.current || arriveTrip.isPending) return;
     actionInFlight.current = true;
     arriveTrip.mutate(
       { id: tripId },
@@ -682,9 +700,13 @@ export default function NavigateScreen() {
   let bannerIcon: React.ComponentProps<typeof Feather>["name"] = "map-pin";
   let bannerDistance: string | null = null;
   let bannerText: string;
-  if (phase.kind === "at_pickup") {
+  if (phase.kind === "wait_fare" && sessionTrip) {
+    const wait = fareWaitText(sessionTrip, offline);
+    bannerIcon = "clock";
+    bannerText = `${wait.title}\n${wait.body}`;
+  } else if (phase.kind === "at_pickup") {
     bannerIcon = "flag";
-    bannerText = "You're at the pickup. Check the passenger's PIN on the trip screen.";
+    bannerText = "You're at the pickup. Wait for your passenger.";
   } else if (gpsDenied) {
     bannerIcon = "alert-triangle";
     bannerText = "Allow location access to navigate.";
