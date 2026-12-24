@@ -152,6 +152,20 @@ test("the offered driver and an admin see the offer", () => {
   }
 });
 
+test("only the offered driver is told how many seconds the offer has left, by the server's clock", () => {
+  // A 30 s offer made 15 s ago, whatever the phone's own clock says.
+  const offer = trip({ matchedAt: at(-15), offerExpiresAt: at(15) });
+  assert.equal(tripView(offer, "driver", NOW).offerSecondsLeft, 15);
+  assert.equal(tripView(offer, "passenger", NOW).offerSecondsLeft, null);
+  assert.equal(tripView(offer, "admin", NOW).offerSecondsLeft, null);
+  assert.equal(tripView({ ...offer, offerExpiresAt: at(14.2) }, "driver", NOW).offerSecondsLeft, 15, "whole seconds");
+  assert.equal(tripView({ ...offer, offerExpiresAt: at(-3) }, "driver", NOW).offerSecondsLeft, 0, "over, but not swept yet");
+  assert.equal(tripView({ ...offer, offerExpiresAt: null }, "driver", NOW).offerSecondsLeft, null);
+  for (const status of TRIP_STATUSES.filter((s) => s !== "matched")) {
+    assert.equal(tripView({ ...offer, status }, "driver", NOW).offerSecondsLeft, null, status);
+  }
+});
+
 test("pickupCode is always null and the raw question columns are never sent", () => {
   for (const status of TRIP_STATUSES) {
     for (const viewer of ["passenger", "driver", "admin"] as const) {

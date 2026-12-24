@@ -58,7 +58,8 @@ test("trips: the new operations are under their path and method", () => {
 });
 
 test("trips: every new response field is optional, so an old server still fits", () => {
-  optionalFields("Trip", ["pickupLegKm", "pickupLegSource", "pickupLegApproximate", "estimatedFareAmount", "estimatedPickupLegKm", "offerPending", "fareConfirm"]);
+  optionalFields("Trip", ["pickupLegKm", "pickupLegSource", "pickupLegApproximate", "estimatedFareAmount", "estimatedPickupLegKm", "offerPending", "offerSecondsLeft", "fareConfirm"]);
+  assert.match(schema("Trip"), /offerSecondsLeft:\n\s+type: integer\n\s+nullable: true\n/);
   optionalFields("TripFarePreviewResponse", ["tripKm", "pickupLegKm", "pickupLegApproximate", "tripOnlyFareAmount"]);
   optionalFields("NearbyDriver", ["fareEstimate"]);
   optionalFields("FareBreakdown", ["pickupDistance"]);

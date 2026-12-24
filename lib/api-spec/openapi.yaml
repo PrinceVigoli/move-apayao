@@ -9153,6 +9153,11 @@ components:
         offerPending:
           type: boolean
           description: For the passenger, a driver has been offered this ride and has not answered yet.
+        offerSecondsLeft:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: Seconds the offer has left by the server's clock, for the offered driver while the status is `matched`; otherwise null. Count down from this, not from the phone's date.
         fareAmount:
           type: number
           nullable: true

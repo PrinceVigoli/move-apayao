@@ -67,6 +67,12 @@ function fareConfirmView(trip: Trip, now: Date): FareConfirmView | null {
   };
 }
 
+/** For the driver who is asked: a phone's own clock can be wrong. */
+function offerSecondsLeft(trip: Trip, viewer: TripViewer, now: Date): number | null {
+  if (viewer !== "driver" || trip.status !== "matched" || trip.offerExpiresAt === null) return null;
+  return Math.max(0, Math.ceil((trip.offerExpiresAt.getTime() - now.getTime()) / 1000));
+}
+
 export function tripView<T extends Trip>(trip: T, viewer: TripViewer, now: Date = new Date()) {
   const { fareConfirmSupported: _supported, fareConfirmStatus: _status, fareConfirmExpiresAt: _expiresAt, ...row } =
     // The other party never sees free-text cancel details or blame (Part 23).
@@ -76,6 +82,7 @@ export function tripView<T extends Trip>(trip: T, viewer: TripViewer, now: Date 
     // No pickup PIN since release 2. Old rows still hold one.
     pickupCode: null,
     offerPending: trip.status === "matched",
+    offerSecondsLeft: offerSecondsLeft(trip, viewer, now),
     pickupLegApproximate: trip.pickupLegSource === "straight_line",
     fareConfirm: fareConfirmView(trip, now),
   };
