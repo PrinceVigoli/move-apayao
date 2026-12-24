@@ -6,7 +6,7 @@ import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { spacing } from "@/constants/theme";
-import type { CtrikePopupView } from "@/lib/ctrike-view";
+import { FIRST_DRIVER_NOTE, type CtrikePopupView } from "@/lib/ctrike-view";
 
 export interface CtrikeDriverPopupProps {
   /** The tapped c-trike, from `ctrikePopupView`. */
@@ -20,7 +20,7 @@ const PHOTO_SIZE = 56;
 
 /**
  * The pop-up shown when a c-trike on the map is tapped: who is driving, the
- * vehicle and the minimum fare. Book does not target this driver; it opens
+ * vehicle and the price (this driver's own estimate, or the lowest fare). Book does not target this driver; it opens
  * the normal booking flow, and matching picks the driver. The screen owns
  * the state; this only renders.
  */
@@ -63,11 +63,14 @@ export function CtrikeDriverPopup({ view, onBook, onClose }: CtrikeDriverPopupPr
           <AppText variant="bodySm" tone="muted">
             {view.distanceText}
           </AppText>
-          {view.fromFareText != null && (
-            <AppText variant="bodyStrong">{view.fromFareText}</AppText>
+          {view.fareText != null && (
+            <AppText variant="bodyStrong">{view.fareText}</AppText>
           )}
         </View>
       </View>
+      <AppText variant="bodySm" tone="muted">
+        {FIRST_DRIVER_NOTE}
+      </AppText>
       <View style={styles.actions}>
         <Button title="Close" variant="outline" onPress={onClose} style={styles.action} />
         <Button title="Book" onPress={onBook} style={styles.action} />

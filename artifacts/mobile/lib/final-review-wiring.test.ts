@@ -30,5 +30,7 @@ test("setting a point closes the c-trike pop-up", () => {
   const screen = read("../components/OnDemandBookingScreen.tsx");
   const apply = screen.match(/const applyPoint = useCallback\(([\s\S]*?)\n  \);/)?.[1] ?? "";
   assert.match(apply, /setPopupDriver\(null\)/);
-  assert.match(screen, /\{popupDriver && !bothSet && \(/);
+  // P11: with both points set the c-trikes and the pop-up stay, with a price.
+  assert.match(screen, /\{popupDriver && \(/);
+  assert.match(screen, /vehicles=\{ctrikeVehiclePins\(nearbyData\?\.drivers \?\? \[\]\)\}/);
 });

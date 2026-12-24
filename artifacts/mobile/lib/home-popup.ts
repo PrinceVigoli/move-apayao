@@ -10,6 +10,7 @@ import type {
   MapLiveResponse,
   MapRoutesResponse,
 } from "@workspace/api-client-react";
+import { FIRST_DRIVER_NOTE } from "./ctrike-view";
 import { departurePlace, type HomeFilter } from "./live-map";
 import type { LatLng } from "./map-focus";
 import { formatReceiptPeso } from "./receipt-view";
@@ -179,7 +180,7 @@ function ctrikeView(v: MapLiveCtrike, user: LatLng | null): View {
         km !== null && `${Math.max(0.1, km).toFixed(1)} km away`,
       ]),
     ],
-    note: "The first available driver will take your ride. It may not be this one.",
+    note: FIRST_DRIVER_NOTE,
     buttons: [{ title: "Book a c-trike", pathname: "/ctrike", params: {} }],
   };
 }

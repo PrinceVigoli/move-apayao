@@ -20,7 +20,7 @@ import { OFFLINE_ACTION_MESSAGE, isOfflineFailure } from "./offline-errors";
 export const ROUTE_UNAVAILABLE = "Route unavailable";
 
 export const PRICING_UNAVAILABLE_MESSAGE =
-  "We can't work out the fare right now. Please try again in a moment.";
+  "We can't get the fare right now. Try again in a minute.";
 
 const DEFAULT_MIN_TRIP_M = 200;
 
@@ -123,7 +123,7 @@ export function bookErrorMessage(
   if (code === "TRIP_TOO_SHORT") return tooCloseMessage(error);
   if (code === "OUTSIDE_PILOT_SERVICE_AREA") return outsideAreaMessage(error);
   if (statusOf(error) === 503) {
-    return "We can't work out the fare right now, so no ride was booked. Please try again in a moment.";
+    return "We can't get the fare right now, so no ride was booked. Try again in a minute.";
   }
   if (statusOf(error) === 409 && activeTripIdOf(error) !== null) {
     return "You already have a ride in progress.";

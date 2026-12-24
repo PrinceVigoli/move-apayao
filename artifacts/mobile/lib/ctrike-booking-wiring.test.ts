@@ -15,7 +15,7 @@ test("P2: the booking sheet has no pilot banner", () => {
 
 test("P6: the C-trike option card uses the map's c-trike icon, not a truck", () => {
   const screen = booking();
-  const card = screen.match(/<ListRow[\s\S]*?title="C-trike"/)?.[0] ?? "";
+  const card = screen.match(/<ListRow[\s\S]*?title="C-trike · first available driver"/)?.[0] ?? "";
   assert.ok(card, "the C-trike option card is rendered");
   assert.doesNotMatch(card, /icon="truck"/);
   assert.match(card, /<MaterialCommunityIcons\s+name=\{vehicleIconName\(\{ serviceClass: "ctrike" \}\)\}/);
@@ -171,4 +171,62 @@ test("no plus code and no numbers as an address, new or stored", () => {
 
 test("a ride that is on now shows on the booking screen too", () => {
   assert.match(booking(), /<ActiveRideCards limit=\{1\} \/>/);
+});
+
+// P11: the fare on the button is the fare that is booked.
+test("a booking sends the fare and driver distance shown on the button", () => {
+  const screen = booking();
+  assert.match(screen, /title=\{bookButtonTitle\(farePreview, farePreviewing\)\}/);
+  assert.match(screen, /submitBooking\(pickupCoord, dropoffCoord, farePreview\)/);
+  const send = block(screen, /const sendBooking = [\s\S]*?\n  \};/, "sendBooking");
+  assert.match(send, /\.\.\.shownFare\(shown\)/);
+  // The fare question screen (P13) switches this on.
+  assert.doesNotMatch(screen, /canConfirmFare/);
+  // A new price or distance is a new booking, not a repeat of the last one.
+  assert.match(
+    screen,
+    /bookingRequestIdRef\.current = null;\s*\}, \[routeKey, farePreview\?\.fareAmount, farePreview\?\.pickupLegKm\]\);/,
+  );
+});
+
+test("an old fare is asked again before booking, and a higher one is never booked unseen", () => {
+  const submit = block(booking(), /const submitBooking = [\s\S]*?\n  \};/, "submitBooking");
+  assert.match(submit, /Date\.now\(\) - fareAtRef\.current > FARE_MAX_AGE_MS/);
+  assert.match(
+    submit,
+    /await requestFare\(pickupAt, dropoffAt\)[\s\S]*if \(check !== bookCheckRef\.current\) return;[\s\S]*if \(fareWentUp\(shown, fresh\)\) \{[^}]*setFarePreview\(fresh\);[^}]*return;\s*\}/,
+  );
+  // A failed check books nothing.
+  assert.match(submit, /catch \(error: unknown\) \{[\s\S]*?Alert\.alert\([\s\S]*?return;/);
+  assert.ok(submit.lastIndexOf("sendBooking(") > submit.lastIndexOf("fareWentUp("));
+});
+
+test("the fare refreshes every minute in front, on return, and not while typing", () => {
+  const screen = booking();
+  const poll =
+    screen.match(/useFocusEffect\(\s*useCallback\(\(\) => \{\s*\/\/ Back on the screen[\s\S]*?\}, \[\]\),\s*\);/)?.[0] ?? "";
+  assert.ok(poll, "the fare refresh is a focus effect");
+  assert.match(poll, /let inFront = true;\s*refreshFareRef\.current\(0\);/);
+  assert.match(poll, /if \(inFront\) refreshFareRef\.current\(FARE_MAX_AGE_MS\);/);
+  assert.match(poll, /if \(state === "active"\) refreshFareRef\.current\(0\);/);
+  assert.match(poll, /clearInterval\(timer\)/);
+  assert.doesNotMatch(poll, /AppState\.currentState/);
+  const refresh = block(screen, /refreshFareRef\.current = [\s\S]*?\n  \};/, "refreshFare");
+  assert.match(refresh, /typingIn/);
+  assert.match(refresh, /createTrip\.isPending/);
+});
+
+test("the pop-up price is for this pickup, trip and count, never an older one", () => {
+  const screen = booking();
+  const query = block(screen, /useGetNearbyDrivers\([\s\S]*?\n {2}\);/, "the nearby query");
+  assert.match(query, /tripKm, passengerCount/);
+  assert.match(query, /queryKey: \["nearby-drivers", nearLat, nearLon, "ctrike", tripKm \?\? null, tripKm === undefined \? null : passengerCount\]/);
+  assert.match(screen, /isPlaceholderData: nearbyIsOld/);
+  assert.match(screen, /farePreviewing \|\| \(tripKm !== undefined && \(nearbyLoading \|\| nearbyIsOld\)\)/);
+  assert.match(read("../components/CtrikeDriverPopup.tsx"), /\{FIRST_DRIVER_NOTE\}/);
+});
+
+test("the booking sheet says how to pay and has no safety card", () => {
+  assert.match(booking(), /Pay the driver in cash\./);
+  assert.doesNotMatch(booking(), /Your safety matters/);
 });
