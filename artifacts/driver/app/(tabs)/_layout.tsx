@@ -46,7 +46,7 @@ export default function DriverTabLayout() {
   const insets = useSafeAreaInsets();
   // The build decides the tabs: LGU hides Trips and Earnings, C-trike shows the on-demand set.
   const fixedLoop = APP_VARIANT === "ejeep";
-  // The account decides the home tab's title: Runs (e-jeep), Route (e-trike) or Home (C-trike).
+  // The account decides the home tab's title: Trips (e-jeep), Route (e-trike) or Home (C-trike).
   const mode = useDriverGate().mode;
   const isWeb = Platform.OS === "web";
   const tabBarBottomInset = isWeb ? 0 : insets.bottom;
