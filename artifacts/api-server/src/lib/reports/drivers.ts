@@ -427,6 +427,8 @@ async function loadDriverSources(trx: Transaction, range: ManilaRange, scope: Ad
   const tripInRange = and(gte(T.createdAt, range.start), lt(T.createdAt, range.endExclusive));
   const tripCompleted = sql`${T.status} = 'completed'`;
   const tripMeasured = sql`${tripCompleted} and ${T.travelledKm} is not null and ${T.travelledKmSource} in (${MEASURED_SQL})`;
+  // A ride ended over a higher fare counts for nobody, as in cancel-stats.ts.
+  const fareNotDeclined = sql`${T.fareConfirmStatus} is distinct from 'declined'`;
   const driverCancel = sql`${T.status} = 'cancelled' and ${T.cancelledByRole} = 'driver'`;
 
   const profileRows = await trx
@@ -454,7 +456,7 @@ async function loadDriverSources(trx: Transaction, range: ManilaRange, scope: Ad
       fares: num(sql`coalesce(sum(${T.fareAmount}) filter (where ${tripCompleted}), 0)`),
     })
     .from(T)
-    .where(and(isNotNull(T.driverId), tripInRange, driverIdScopeCondition(scope, T.driverId)))
+    .where(and(isNotNull(T.driverId), tripInRange, fareNotDeclined, driverIdScopeCondition(scope, T.driverId)))
     .groupBy(T.driverId);
 
   const W = walkUpTripsTable;

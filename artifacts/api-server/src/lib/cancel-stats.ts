@@ -1,7 +1,9 @@
 /**
  * Cancellation counts for the dashboard (Part 23): split by who cancelled,
  * so a driver is never marked down for a passenger-side cancel. Information
- * only; nothing here flags or penalises anyone.
+ * only; nothing here flags or penalises anyone. A ride the passenger ended
+ * because of a higher fare (`declined`, release 2) counts for neither side,
+ * whatever reason they gave, so both summaries leave it out.
  */
 
 export const CANCEL_STATS_WINDOW_DAYS = 30;
@@ -11,7 +13,10 @@ export type CancelStatsRow = {
   acceptedAt: Date | null;
   cancelledByRole: string | null;
   cancelReasonCode: string | null;
+  fareConfirmStatus: string | null;
 };
+
+const withoutDeclinedFares = (rows: CancelStatsRow[]) => rows.filter((r) => r.fareConfirmStatus !== "declined");
 
 export type ReasonCount = { reason: string; count: number };
 
@@ -35,7 +40,8 @@ const cancelledBy = (rows: CancelStatsRow[], role: string) =>
  * own cancels over the trips they accepted. A `passenger_no_show` is the
  * passenger's: it is counted as a no-show, never against the driver.
  */
-export function summarizeDriverCancellations(rows: CancelStatsRow[]) {
+export function summarizeDriverCancellations(allRows: CancelStatsRow[]) {
+  const rows = withoutDeclinedFares(allRows);
   const acceptedTrips = rows.filter((r) => r.acceptedAt != null).length;
   const driverCancels = cancelledBy(rows, "driver");
   const counted = driverCancels.filter((r) => r.cancelReasonCode !== "passenger_no_show");
@@ -50,7 +56,8 @@ export function summarizeDriverCancellations(rows: CancelStatsRow[]) {
 }
 
 /** One passenger's trips in the window: their own cancels, and their no-shows. */
-export function summarizePassengerCancellations(rows: CancelStatsRow[]) {
+export function summarizePassengerCancellations(allRows: CancelStatsRow[]) {
+  const rows = withoutDeclinedFares(allRows);
   const own = cancelledBy(rows, "passenger");
   return {
     trips: rows.length,

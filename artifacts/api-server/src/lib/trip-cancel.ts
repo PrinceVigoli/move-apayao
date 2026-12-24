@@ -26,6 +26,7 @@ import { logger } from "./logger";
 import { sendPushToUser } from "./push";
 import { publishTripUpdate } from "./redis";
 import { NO_SHOW_LOCATION_FRESH_MS } from "./freshness";
+import { restoreQueueEntry } from "./terminal-queue-db";
 import { getBestDriverLocations } from "./vehicles";
 
 export type CancelViewer = "passenger" | "driver" | "admin";
@@ -46,6 +47,9 @@ const TRIP_CHANGED = {
   status: 409,
   body: { error: "This trip already changed — refresh", code: "TRIP_CHANGED" },
 } as const;
+
+/** The passenger can still answer the fare question, by database time. */
+export const fareQuestionOpenSql = sql<boolean>`coalesce(${tripsTable.fareConfirmStatus} = 'pending' and ${tripsTable.fareConfirmExpiresAt} > now(), false)`;
 
 /** Who the caller is for this trip, or null when they may not cancel it. */
 function actorFor(trip: Trip, user: { id: string; role: string }): Exclude<CancelActor, "system"> | null {
@@ -109,6 +113,10 @@ function isReplay(trip: Trip, userId: string): boolean {
  * dispatched between the cancel and going offline), and the `safety_report`
  * incident (so a cancel never commits without its report). After commit:
  * availability, the trip publish, the pushes.
+ *
+ * A passenger's cancel while the fare question is open also declines the new
+ * fare (release 2), so it is as free as answering "cancel": it keeps its own
+ * reason, counts against nobody, and gives the driver their queue place back.
  */
 export async function cancelTripAs(input: {
   tripId: number;
@@ -189,6 +197,10 @@ export async function cancelTripAs(input: {
         cancelledByRole: actor,
         cancelStage: stage,
         offerExpiresAt: null,
+        fareConfirmStatus:
+          actor === "passenger"
+            ? sql`case when ${fareQuestionOpenSql} then 'declined' else ${tripsTable.fareConfirmStatus} end`
+            : undefined,
       })
       .where(
         and(
@@ -201,6 +213,9 @@ export async function cancelTripAs(input: {
       )
       .returning();
     if (!updated) return { kind: "lost" as const };
+    if (updated.fareConfirmStatus === "declined" && updated.driverId) {
+      await restoreQueueEntry(trx, tripId, updated.driverId);
+    }
 
     let shiftEnded: EndShiftResult | null = null;
     if (effects.goOffline && updated.driverId) shiftEnded = await endDriverShift(trx, updated.driverId);
@@ -248,7 +263,7 @@ export async function cancelTripAs(input: {
   };
 }
 
-async function afterTripCancelled(
+export async function afterTripCancelled(
   trip: Trip,
   actor: Exclude<CancelActor, "system">,
   shiftEnded: EndShiftResult | null,

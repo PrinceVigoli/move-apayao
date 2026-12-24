@@ -12,6 +12,7 @@ import { walkUpTripsTable } from "@workspace/db";
 import { mergeEarningDays } from "../lib/earnings";
 import { WALK_UP_SERVICE_LABEL } from "../lib/walk-up";
 import { CANCEL_ACTORS } from "../lib/cancel-reasons";
+import { tripView } from "../lib/trip-view";
 import {
   CANCEL_STATS_WINDOW_DAYS,
   summarizeDriverCancellations,
@@ -238,7 +239,7 @@ router.get(
       .limit(limit)
       .offset(offset);
 
-    res.json({ trips, limit, offset });
+    res.json({ trips: trips.map((trip) => tripView(trip, "admin")), limit, offset });
   },
 );
 
@@ -277,6 +278,7 @@ router.get(
         acceptedAt: tripsTable.acceptedAt,
         cancelledByRole: tripsTable.cancelledByRole,
         cancelReasonCode: tripsTable.cancelReasonCode,
+        fareConfirmStatus: tripsTable.fareConfirmStatus,
       })
       .from(tripsTable)
       .where(

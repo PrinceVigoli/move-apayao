@@ -87,6 +87,12 @@ export type AdminCancelReason = (typeof ADMIN_CANCEL_REASONS)[number];
 /** The code `POST /admin/trips/:id/force-close` writes (D3); not accepted on /cancel. */
 export const ADMIN_FORCE_CLOSE_REASON = "admin_force_close";
 
+/**
+ * Written only by `POST /trips/:id/fare-confirm`: the passenger did not take the
+ * higher fare. Free, and counted against nobody; not accepted on /cancel.
+ */
+export const FARE_CANCEL_REASON = "fare_change_declined";
+
 /** Written only by the trip sweeper. */
 export const SYSTEM_CANCEL_REASONS = ["no_driver_found", "offer_timeouts_exhausted"] as const;
 export type SystemCancelReason = (typeof SYSTEM_CANCEL_REASONS)[number];
@@ -310,6 +316,15 @@ export function cancelNotice(
 ): { title: string; body: string } {
   const title = "Trip cancelled";
   const { actor, reasonCode } = cancel;
+  if (reasonCode === FARE_CANCEL_REASON) {
+    return {
+      title: "Ride cancelled",
+      body:
+        audience === "passenger"
+          ? "You did not take the new fare."
+          : "The passenger did not OK the new fare. This does not count against you.",
+    };
+  }
   if (actor === "passenger") {
     const label = reasonCode ? PASSENGER_REASON_LABEL_FOR_DRIVER[reasonCode] : undefined;
     if (audience === "passenger") return { title, body: "You cancelled the trip." };
@@ -355,6 +370,7 @@ export function cancelFieldsForViewer<T extends CancelFields>(
   const code = trip.cancelReasonCode;
   const neutral =
     actor === "system" ||
+    code === FARE_CANCEL_REASON ||
     (actor === "passenger" && code != null && code in PASSENGER_REASON_LABEL_FOR_DRIVER) ||
     (actor === "driver" && code != null && (code in DRIVER_REASON_LABEL_FOR_PASSENGER || code === "passenger_no_show"));
   return {

@@ -5,6 +5,7 @@ import {
   ADMIN_CANCEL_REASONS,
   CANCEL_ACTORS,
   DRIVER_CANCEL_REASONS,
+  FARE_CANCEL_REASON,
   LEGACY_PASSENGER_REASONS,
   NO_SHOW_RADIUS_M,
   NO_SHOW_WAIT_MS,
@@ -485,4 +486,24 @@ test("the migration's backfill SQL mirrors backfillCancelMetadata", () => {
     from = at;
   }
   assert.match(update, /WHERE t\."status" = 'cancelled'/);
+});
+
+test("fare_change_declined: only the server writes it, and both sides read that it is free", () => {
+  for (const actor of ["passenger", "driver", "admin"] as const) {
+    for (const stage of ["requested", "matched", "accepted", "arrived"]) {
+      assert.ok(!reasonsFor(actor, stage)?.includes(FARE_CANCEL_REASON), `${actor} ${stage}`);
+    }
+  }
+  for (const legacy of [true, false]) {
+    const refused = validateCancel({ actor: "passenger", stage: "accepted", reason: FARE_CANCEL_REASON, legacy });
+    assert.equal(!refused.ok && refused.code, "CANCEL_REASON_INVALID");
+  }
+  const cancelled = { actor: "passenger" as const, reasonCode: FARE_CANCEL_REASON };
+  assert.deepEqual(cancelNotice(cancelled, "driver"), {
+    title: "Ride cancelled",
+    body: "The passenger did not OK the new fare. This does not count against you.",
+  });
+  assert.equal(cancelNotice(cancelled, "passenger").body, "You did not take the new fare.");
+  const row = { cancelledByRole: "passenger", cancelReasonCode: FARE_CANCEL_REASON, cancelReason: FARE_CANCEL_REASON, cancelDetails: null };
+  assert.equal(cancelFieldsForViewer(row, "driver").cancelReasonCode, FARE_CANCEL_REASON);
 });

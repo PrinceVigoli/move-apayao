@@ -34,7 +34,8 @@ import {
   rematchTrip,
 } from "../lib/dispatch";
 import { ADMIN_FORCE_CLOSE_REASON, DRIVER_OFFLINE_NOTICE } from "../lib/cancel-reasons";
-import { cancelTripAs } from "../lib/trip-cancel";
+import { cancelTripAs, fareQuestionOpenSql } from "../lib/trip-cancel";
+import { confirmFare } from "../lib/fare-confirm";
 import { offerHidden, tripView, type TripViewer } from "../lib/trip-view";
 import {
   FORCE_CLOSABLE,
@@ -720,6 +721,40 @@ router.post(
 );
 
 /**
+ * POST /api/trips/:id/fare-confirm
+ *
+ * The passenger keeps the ride at the new fare, or cancels for free
+ * (lib/fare-confirm.ts). Not behind `sensitiveActionLimiter`: its counter is
+ * shared, and a 429 here would cost the passenger the free cancel.
+ */
+const ConfirmFareBody = z.object({ decision: z.enum(["keep", "cancel"]) });
+
+router.post("/trips/:id/fare-confirm", requireAuth, async (req, res): Promise<void> => {
+  const authReq = req as AuthenticatedRequest;
+  const tripId = parseIdParam(req.params.id);
+  if (tripId === null) {
+    res.status(400).json({ error: "Invalid trip ID" });
+    return;
+  }
+  const parsed = ConfirmFareBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Choose to keep or cancel this ride" });
+    return;
+  }
+  const answer = await confirmFare(tripId, authReq.user.id, parsed.data.decision);
+  if (answer.kind === "error") {
+    res.status(answer.status).json(answer.body);
+    return;
+  }
+  await answer.after?.();
+  res.json({
+    trip: tripView(answer.trip, "passenger"),
+    result: answer.result,
+    ...(answer.replay ? { idempotentReplay: true } : {}),
+  });
+});
+
+/**
  * POST /api/trips/:id/start
  *
  * The driver has the passenger on board. No PIN since release 2: the body is
@@ -741,8 +776,6 @@ router.post(
       res.status(400).json({ error: "Invalid trip ID" });
       return;
     }
-    const questionOpen = sql<boolean>`coalesce(${tripsTable.fareConfirmStatus} = 'pending' and ${tripsTable.fareConfirmExpiresAt} > now(), false)`;
-
     // Twice: the question can end, or Arrived can land, between a refused
     // update and the read that explains it.
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -754,7 +787,7 @@ router.post(
             eq(tripsTable.id, tripId),
             eq(tripsTable.driverId, authReq.user.id),
             eq(tripsTable.status, "arrived"),
-            sql`not ${questionOpen}`,
+            sql`not ${fareQuestionOpenSql}`,
           ),
         )
         .returning();
@@ -772,7 +805,7 @@ router.post(
       const [current] = await db
         .select({
           trip: tripsTable,
-          questionOpen,
+          questionOpen: fareQuestionOpenSql,
           secondsLeft: sql<number>`ceil(extract(epoch from ${tripsTable.fareConfirmExpiresAt} - now()))::int`,
         })
         .from(tripsTable)
