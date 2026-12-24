@@ -38,6 +38,9 @@ test("the answers use the names that are on the buttons", () => {
   };
   both("Pick me up here", "ejeep-stop", "./home-popup.ts");
   both("See the e-jeep timetable", "ejeep-reserve", "./home-view.ts");
+  // The sheet on Home has no fare: it is one tap further.
+  both("See the stops", "etrike-routes", "./home-view.ts");
+  assert.match(answer("etrike-routes").a, /Tap “See the stops” for the fare\./);
   both("I'm waiting here", "etrike-wait", "../components/EtrikeWaitPanel.tsx");
   both("Where to?", "ctrike-book", "./home-view.ts");
   both("Go here by c-trike", "ctrike-book", "./home-popup.ts");

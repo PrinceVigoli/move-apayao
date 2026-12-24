@@ -74,7 +74,7 @@ export const FAQ_GROUPS: FaqGroup[] = [
       {
         id: "etrike-routes",
         q: "Where does it go and how much is it?",
-        a: "Tap E-trike on Home and choose a route. You see the road it follows, its stops and the fare. Each route has one fare. Pay on board.",
+        a: "Tap E-trike on Home and choose a route. You see the road it follows and its stops. Tap “See the stops” for the fare. Each route has one fare. Pay on board.",
         keywords: ["price", "cash", "pay", "map"],
       },
       {
