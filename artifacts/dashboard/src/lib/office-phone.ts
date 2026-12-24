@@ -8,7 +8,7 @@ import type { OfficePhone, OfficePhoneArea, OfficePhonesResponse } from "@worksp
 export const LEAVE_MESSAGE = "You have an office phone number that is not saved. Leave this page and lose it?"
 export const SAVE_FAILED_TEXT = "The number could not be saved. Check your connection and try again."
 
-export const areaName = (area: OfficePhoneArea) => (area === "province" ? "Province of Apayao" : area)
+export const areaName = (area: OfficePhoneArea) => (area === "province" ? "Provincial office" : area)
 
 /** "0917 123 4567", "078 123 4567", "02 8123 4567". Anything else is shown as it is. */
 export function spacedPhone(phone: string | null): string {
@@ -20,9 +20,12 @@ export function spacedPhone(phone: string | null): string {
 const manilaDay = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Manila" })
 const manilaTime = new Intl.DateTimeFormat("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" })
 
-function smallLine(item: OfficePhone, now: Date): string {
+/** Your own change shows when; a change by the other office shows who. */
+function smallLine(item: OfficePhone, now: Date, reader: OfficePhoneArea | undefined): string {
   if (!item.phone) return item.area === "province" ? "Empty" : "Empty, uses provincial"
-  if (item.updatedByArea && item.updatedByArea !== "province") return `Changed by the ${item.updatedByArea} admin`
+  if (item.updatedByArea && item.updatedByArea !== reader) {
+    return `Changed by the ${item.updatedByArea === "province" ? "provincial" : item.updatedByArea} admin`
+  }
   if (!item.updatedAt) return ""
   const at = new Date(item.updatedAt)
   const day = manilaDay.format(at)
@@ -87,6 +90,7 @@ export interface OfficePhoneRow {
 
 /** The rows this admin may change, as they are shown now. */
 export function officePhoneRows(list: OfficePhonesResponse, edits: OfficePhoneEdits, now: Date): OfficePhoneRow[] {
+  const reader = list.canEdit.includes("province") ? "province" : list.canEdit[0]
   return list.items
     .filter((item) => list.canEdit.includes(item.area))
     .map((item) => {
@@ -97,7 +101,7 @@ export function officePhoneRows(list: OfficePhonesResponse, edits: OfficePhoneEd
       return {
         area,
         name: areaName(area),
-        small: smallLine(item, now),
+        small: smallLine(item, now, reader),
         value: draft ?? spacedPhone(item.phone),
         changed,
         state: edits.saving[area] ? "saving" : mine && mine.updatedAt === item.updatedAt ? "saved" : "idle",

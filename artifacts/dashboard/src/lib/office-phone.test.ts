@@ -57,7 +57,7 @@ test("numbers are shown spaced", () => {
 
 test("the province has a row for itself and for each town; a town only its own", () => {
   assert.deepEqual(officePhoneRows(province(), NO_EDITS, NOW).map((r) => r.name), [
-    "Province of Apayao", "Calanasan", "Conner", "Flora", "Kabugao", "Luna", "Pudtol", "Santa Marcela",
+    "Provincial office", "Calanasan", "Conner", "Flora", "Kabugao", "Luna", "Pudtol", "Santa Marcela",
   ])
   assert.deepEqual(officePhoneRows(luna(null, "09170000001"), NO_EDITS, NOW).map((r) => r.name), ["Luna"])
 })
@@ -79,6 +79,13 @@ test("the small line says what is used and who changed it", () => {
   assert.equal(rows.Flora!.small, "Changed 20 Dec 2026")
   assert.equal(rows.Conner!.small, "Changed 23 Dec 2026")
   assert.equal(rows.Kabugao!.small, "Changed today, 12:30 AM")
+})
+
+test("a town admin sees when their own number was changed, not who they are", () => {
+  const own = (over: Partial<OfficePhone>) =>
+    officePhoneRows({ items: [row("province"), row("Luna", "09170000002", over)], canEdit: ["Luna"] }, NO_EDITS, NOW)[0]!.small
+  assert.equal(own({ updatedByArea: "Luna" }), "Changed today, 9:15 AM")
+  assert.equal(own({ updatedByArea: "province" }), "Changed by the provincial admin")
 })
 
 test("Save is active only while the row holds another number", () => {
@@ -182,6 +189,7 @@ test("each row has a labelled field, its small line, its error and its own Save"
   assert.equal(forms.length, 8)
   const ids = [...html.matchAll(/<input[^>]* id="([^"]+)"/g)].map((m) => m[1]!)
   assert.equal(new Set(ids).size, 8)
+  assert.equal(html.match(/placeholder="Phone number"/g)?.length, 8)
   for (const id of ids) {
     assert.match(id, /^[\w-]+$/, "no spaces: aria-describedby is a list of ids")
     assert.ok(html.includes(`<label for="${id}"`) || html.includes(`for="${id}"`), `label for ${id}`)
@@ -219,7 +227,7 @@ test("a town admin gets one row and what happens when it is empty", async () => 
   assert.equal(forms.length, 1)
   assert.match(html, /Drivers of Luna call this number from the app\./)
   assert.match(html, /If you leave it empty, drivers see the provincial number: 0917 000 0001/)
-  assert.doesNotMatch(html, /Province of Apayao/)
+  assert.doesNotMatch(html, /Provincial office/)
 })
 
 test("the page shows the rows the server lets this admin change, and first that it is loading", async () => {

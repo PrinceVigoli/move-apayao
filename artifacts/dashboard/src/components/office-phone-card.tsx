@@ -63,6 +63,7 @@ function phoneRow(row: OfficePhoneRow, onType: CardProps["onType"], onSave: Card
             id={id}
             type="tel"
             autoComplete="off"
+            placeholder="Phone number"
             value={row.value}
             readOnly={row.state === "saving"}
             aria-invalid={row.error ? true : undefined}
