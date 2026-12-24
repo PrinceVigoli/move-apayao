@@ -27,13 +27,26 @@ describe("shouldPersistQuery", () => {
       ["/api/trips/12/messages"], // trip chat (Part 26): readable offline
       ["/api/analytics/earnings", { startDate: "2026-12-15" }],
       ["/api/fixed-loop/operator/runs", { date: "2026-12-15" }],
-      ["/api/fixed-loop/runs/4/manifest"],
       ["/api/drivers/charging-stations", { lat: 1 }],
       ["/api/map/routes"], // road lines and stops: no people, no positions
       ["/api/public/service-map"],
     ]) {
       assert.equal(shouldPersistQuery(q(key)), true, JSON.stringify(key));
     }
+  });
+
+  it("keeps the passengers of an e-jeep trip only until the day after it, however often the app starts", () => {
+    // 12:30 AM on Dec 24 in Manila.
+    const now = new Date("2026-12-23T16:30:00.000Z");
+    const saved = (serviceDate?: string) =>
+      shouldPersistQuery(q(["/api/fixed-loop/runs/4/manifest"], "success", { run: { id: 4, serviceDate }, reservations: [] }), now);
+    assert.equal(saved("2026-12-24"), true);
+    assert.equal(saved("2026-12-23"), true);
+    assert.equal(saved("2026-12-22"), false);
+    assert.equal(saved(undefined), false);
+    // An old copy is not read back either: a restore starts its day again.
+    const persister = readFileSync(new URL("./query-persist.ts", import.meta.url), "utf8");
+    assert.match(persister, /const queries = saved\.clientState\.queries\.filter\(\(query\) => shouldPersistQuery\(query\)\);\s*return \{ \.\.\.saved, clientState: \{ \.\.\.saved\.clientState, queries \} \};/);
   });
 
   it("never persists live, wallet, admin or unknown data", () => {

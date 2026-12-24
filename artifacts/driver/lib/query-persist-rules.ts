@@ -17,7 +17,12 @@
  * own AsyncStorage cache (CHARGING_CACHE_KEY) which stays as it is; this entry
  * only makes the list available at once on a cold start.
  */
+import { getManilaDate, manilaDatePlus } from "@workspace/api-client-react";
+
 export const LIVE_QUERY_TAG = "live";
+
+/** An e-jeep run manifest: it names the passengers of that trip. */
+const MANIFEST_PATH = /^\/api\/fixed-loop\/runs\/\d+\/manifest$/;
 
 const ALLOWED_PATHS: RegExp[] = [
   // The profile is deliberately NOT persisted: its service class gates
@@ -28,7 +33,7 @@ const ALLOWED_PATHS: RegExp[] = [
   /^\/api\/drivers\/me\/earnings$/, // Trike earnings breakdown (Part 18)
   /^\/api\/drivers\/me\/work-summary$/, // E-Jeep "My work" summary (Part 18)
   /^\/api\/fixed-loop\/operator\/runs$/, // e-jeep run list
-  /^\/api\/fixed-loop\/runs\/\d+\/manifest$/, // e-jeep run manifests
+  MANIFEST_PATH, // until the day after the trip, see shouldPersistQuery
   /^\/api\/drivers\/charging-stations$/, // charging stations
   // Road lines and stops: the same for everyone, no people and no positions.
   // /api/map/live is not here: it says where vehicles are now.
@@ -75,13 +80,19 @@ export interface PersistableQueryLike {
   state: { status: string; data?: unknown };
 }
 
-export function shouldPersistQuery(query: PersistableQueryLike): boolean {
+export function shouldPersistQuery(query: PersistableQueryLike, now = new Date()): boolean {
   if (query.state.status !== "success") return false;
   const head = query.queryKey[0];
   if (typeof head !== "string") return false;
   if (query.queryKey.includes(LIVE_QUERY_TAG)) return false;
   if (isDeniedPersistPath(head)) return false;
   if (!ALLOWED_PATHS.some((re) => re.test(head))) return false;
+  if (MANIFEST_PATH.test(head)) {
+    // As the server does it. Every app start restores the saved copy and gives
+    // it a new day, so its age alone would never remove it.
+    const day = (query.state.data as { run?: { serviceDate?: string } } | undefined)?.run?.serviceDate;
+    return !!day && day >= manilaDatePlus(getManilaDate(now), -1);
+  }
   // Response shapes: GET /trips/:id -> { trip }, GET /trips -> { trips: [] }.
   const data = query.state.data as
     | { trip?: { status?: unknown }; trips?: { status?: unknown }[] }
