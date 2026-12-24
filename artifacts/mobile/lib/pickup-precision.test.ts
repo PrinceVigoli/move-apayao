@@ -11,6 +11,7 @@ import {
   createLookups,
   isOldFix,
   needsPinConfirm,
+  pickupIsOld,
   pickupAccuracyForRequest,
   pickupSourceFor,
   shouldFollowGpsFix,
@@ -123,6 +124,23 @@ test("isOldFix: 'Use my current location' takes a position of the last 30 s only
   assert.equal(isOldFix(100_000, 130_000), false);
   assert.equal(isOldFix(100_000, 130_001), true);
   assert.equal(isOldFix(null, 130_000), true, "no position yet");
+});
+
+test("pickupIsOld: back on the screen, a position of before is taken again; a pin the passenger placed stays", () => {
+  const now = 10_000_000;
+  const back = { origin: "gps" as PickupOrigin, confirmed: false, fixAtMs: now - 30_001, awayMs: 1_000, nowMs: now };
+  assert.equal(pickupIsOld(back), true);
+  assert.equal(pickupIsOld({ ...back, fixAtMs: now - 30_000 }), false, "still of now");
+  assert.equal(pickupIsOld({ ...back, origin: "terminal" }), true);
+  // After a booking the pickup is empty.
+  assert.equal(pickupIsOld({ ...back, origin: null, fixAtMs: null }), true);
+  // Placed by hand, from "Book again", being typed, or emptied on purpose.
+  for (const origin of ["manual", "cleared"] as const) {
+    assert.equal(pickupIsOld({ ...back, origin, awayMs: 3_600_000 }), false, origin);
+  }
+  // "Pickup spot is correct", and back within a minute.
+  assert.equal(pickupIsOld({ ...back, confirmed: true, awayMs: 60_000 }), false);
+  assert.equal(pickupIsOld({ ...back, confirmed: true, awayMs: 60_001 }), true);
 });
 
 test("createLookups: only the last lookup of a field counts", () => {

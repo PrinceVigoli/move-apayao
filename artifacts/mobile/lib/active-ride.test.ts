@@ -24,7 +24,7 @@ const ticket = (id: number, over: Partial<FixedLoopReservation> = {}): FixedLoop
   id, reference: `PL-${id}`, run: run(), pickupIndex: 0, dropoffIndex: 3, pickupName: "Pudtol Market", dropoffName: "ASC Luna",
   seats: [4], standing: [], status: "confirmed", source: "app", createdAt: inMin(-60), ...over,
 });
-const cards = (i: Partial<Parameters<typeof activeRideCards>[0]>) => activeRideCards({ nowMs: NOW, saved: false, ...i });
+const cards = (i: Partial<Parameters<typeof activeRideCards>[0]>) => activeRideCards({ nowMs: NOW, saved: false, ticketsKnown: true, ...i });
 
 describe("order", () => {
   it("trip, wait, boarded ticket, then confirmed tickets by departure", () => {
@@ -135,6 +135,51 @@ describe("ticket words", () => {
     }
   });
 
+  it("more than 20 minutes late and not started: it says so, and is not Right now", () => {
+    const at = (min: number, over: Partial<FixedLoopReservation> = {}) =>
+      one({ run: run({ departureAt: inMin(min), arrivalAt: inMin(min + 60) }), ...over });
+    assert.equal(at(-20).heading, "Right now");
+    const late = at(-20 - 1 / 60);
+    assert.deepEqual([late.heading, late.title, late.detail], ["Late", "The 7:39 AM e-jeep did not leave on time.", "It may not come."]);
+    assert.equal(late.href, "/reservation/9");
+    // It started after all, or they are on board.
+    assert.equal(one({ run: run({ status: "boarding", departureAt: inMin(-40) }) }).heading, "Right now");
+    assert.equal(at(-40, { status: "boarded" }).title, "You are on the e-jeep to Luna");
+  });
+
+  it("without an answer of now the phone cannot know whether it left: the plain plan", () => {
+    const late = ticket(9, { run: run({ departureAt: inMin(-40), arrivalAt: inMin(20) }) });
+    for (const saved of [true, false]) {
+      const c = cards({ saved, ticketsKnown: false, reservations: [late] })[0]!;
+      assert.deepEqual([c.heading, c.title, c.detail], ["Planned", "E-jeep to Luna · 7:20 AM", "Get on: Pudtol Market"]);
+    }
+  });
+
+  it("a trip of an earlier day is over, though an old server still sends its ticket", () => {
+    const of = (serviceDate: string, over: Partial<FixedLoopReservation> = {}) =>
+      ticket(9, { run: run({ serviceDate, departureAt: `${serviceDate}T00:30:00.000Z`, arrivalAt: `${serviceDate}T01:30:00.000Z` }), ...over });
+    for (const ticketsKnown of [true, false]) {
+      assert.deepEqual(cards({ ticketsKnown, reservations: [of("2026-12-23"), of("2026-12-23", { status: "boarded" })] }), []);
+      assert.equal(cards({ ticketsKnown, reservations: [of("2026-12-24"), of("2026-12-25")] }).length, 2);
+    }
+    // The day in Manila: at 00:30 there it is still the day before in UTC.
+    const atNight = Date.parse("2026-12-23T16:30:00.000Z");
+    assert.equal(cards({ nowMs: atNight, reservations: [of("2026-12-24")] }).length, 1);
+    assert.deepEqual(cards({ nowMs: atNight, reservations: [of("2026-12-23")] }), []);
+  });
+
+  it("a trip that did not leave comes after the other open tickets", () => {
+    const reservations = [
+      ticket(1, { run: run({ departureAt: inMin(-40) }) }),
+      ticket(2, { run: run({ departureAt: inMin(500) }) }),
+      ticket(3, { run: run({ departureAt: inMin(-5) }) }),
+      ticket(4, { status: "boarded", run: run({ status: "on_route", departureAt: inMin(-50) }) }),
+    ];
+    for (const ticketsKnown of [true, false]) {
+      assert.deepEqual(cards({ reservations, ticketsKnown }).map((c) => c.id), [4, 3, 2, 1]);
+    }
+  });
+
   it("says when it leaves, on which day, and where to get on", () => {
     const c = one({});
     assert.equal(c.title, "E-jeep to Luna · 8:30 AM");
@@ -217,6 +262,13 @@ describe("wiring", () => {
     assert.doesNotMatch(hook, /refetchInterval|AppState/);
   });
 
+  it("a ticket kept on the phone is not an answer of now", () => {
+    assert.match(
+      hook,
+      /ticketsKnown: positionKnown\(\{ offline, isError: reservations\.isError, dataUpdatedAt: reservations\.dataUpdatedAt \}, nowMs\),/,
+    );
+  });
+
   it("asks for the driver's name only once a driver accepted", () => {
     assert.match(hook, /status === "accepted"/);
     assert.match(hook, /enabled: isAuthenticated && accepted !== undefined/);
@@ -231,6 +283,10 @@ describe("wiring", () => {
   it("saved data is labelled, and the card opens the ride", () => {
     assert.match(card, /"Saved · no signal"/);
     assert.match(card, /router\.push\(card\.href as never\)/);
+  });
+
+  it("large text: the words that an e-jeep did not leave are never cut off", () => {
+    assert.match(card, /<AppText variant="bodyStrong" numberOfLines=\{card\.heading === "Late" \? undefined : 2\}>\s*\{card\.title\}/);
   });
 
   it("My rides shows every active ride", () => {

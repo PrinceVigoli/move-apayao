@@ -234,8 +234,11 @@ export function useLocation(options: { precise?: boolean; ask?: boolean } = {}):
         e instanceof Error ? e.message : "Could not determine your location.",
       );
     } finally {
-      if (seq === loadSeqRef.current) loadingRef.current = false;
-      if (mountedRef.current) setLoading(false);
+      // A refresh stopped this one: the new search is still running.
+      if (seq === loadSeqRef.current) {
+        loadingRef.current = false;
+        if (mountedRef.current) setLoading(false);
+      }
     }
   }, [
     precise,

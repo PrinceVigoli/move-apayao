@@ -135,6 +135,28 @@ export function shouldFollowGpsFix(input: {
   return input.origin === "gps" && !input.pinTouched;
 }
 
+/** Back this soon, a pin the passenger said is right still is. */
+const CONFIRMED_PIN_AWAY_MS = 60_000;
+
+/**
+ * Whether the pickup must be taken again when the passenger comes back to the
+ * booking screen or to the app: they may be somewhere else by now. A pin they
+ * placed or emptied themselves is theirs and stays as it is.
+ */
+export function pickupIsOld(input: {
+  origin: PickupOrigin;
+  /** They said that this pin is right. */
+  confirmed: boolean;
+  /** When the position it was taken from was measured; null without a pickup. */
+  fixAtMs: number | null;
+  awayMs: number;
+  nowMs: number;
+}): boolean {
+  if (input.origin === "manual" || input.origin === "cleared") return false;
+  if (input.confirmed && input.awayMs <= CONFIRMED_PIN_AWAY_MS) return false;
+  return isOldFix(input.fixAtMs, input.nowMs);
+}
+
 export type PointField = "pickup" | "dropoff";
 
 /**

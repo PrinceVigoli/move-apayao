@@ -26,9 +26,11 @@ import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
 import * as Location from "expo-location";
 import {
+  createTrip as sendCreateTrip,
   useGetNearbyDrivers,
   useCreateTrip,
   useListTerminals,
+  useListTrips,
   getListTerminalsQueryKey,
   getListTripsQueryKey,
   previewTripFare,
@@ -73,7 +75,7 @@ import {
 } from "@/lib/fare-view";
 import { GONE_AFTER } from "@/lib/home-popup";
 import { sheetMaxHeight } from "@/lib/home-view";
-import { ANSWER_TIMEOUT_MS, answerWithin } from "@/lib/offline-errors";
+import { ANSWER_TIMEOUT_MS, answerWithin, isOfflineFailure } from "@/lib/offline-errors";
 import { bookedAddress, cleanAddress, LOCATING, placeLabel, searchNote } from "@/lib/place-label";
 import { parseBookingStart, parseRebookParams } from "@/lib/rebook";
 import { within } from "@/lib/session-core";
@@ -90,6 +92,7 @@ import {
   isOldFix,
   needsPinConfirm,
   pickupAccuracyForRequest,
+  pickupIsOld,
   pickupSourceFor,
   shouldFollowGpsFix,
   type PickupOrigin,
@@ -279,12 +282,15 @@ function BookRideScreen({
   const mountedAtRef = useRef(Date.now());
   const pinTouchedRef = useRef(false);
   const terminalDefaultDoneRef = useRef(false);
-  // Latched when Book is tapped: the pickup is then committed.
+  // Latched when Book is tapped: the pickup is then committed, until it is
+  // taken again (a return to the screen, the next booking).
   const bookingStartedRef = useRef(false);
-  // Latched once a destination has been chosen; never reset (the preview and
-  // dropoff state flip on every route change).
+  // Latched once a destination has been chosen, for this booking (the preview
+  // and dropoff state flip on every route change).
   const destinationChosenRef = useRef(false);
-  const createTrip = useCreateTrip();
+  const createTrip = useCreateTrip({
+    mutation: { mutationFn: ({ data }) => answerWithin(sendCreateTrip(data), ANSWER_TIMEOUT_MS) },
+  });
 
   // Where the pickup came from (Part 24): the device fix, the terminal
   // default, or the passenger (drag, tap or search). Mirrored in a ref for
@@ -307,6 +313,8 @@ function BookRideScreen({
   const settlePickupRef = useRef(false);
   // Fixes up to this moment are too old to become the pickup.
   const tooOldFixRef = useRef(0);
+  // When the fix behind a gps or terminal pickup was measured.
+  const pickupFixAtRef = useRef<number | null>(null);
 
   // Seed the pickup from the device fix, and keep it on the best fix while
   // the GPS settles (up to 10 s) - but only while it is still the device fix:
@@ -332,13 +340,16 @@ function BookRideScreen({
     const key = `${lat},${lon},${accuracyM}`;
     if (pickupOriginRef.current === "gps" && gpsPickupKeyRef.current === key)
       return;
+    // The name in the field is of the pickup from before.
+    const firstOfNew = gpsPickupKeyRef.current === "";
     gpsPickupKeyRef.current = key;
+    pickupFixAtRef.current = fixedAtMs;
     const coord = { latitude: lat, longitude: lon };
     setPickupCoord(coord);
     setPickupOrigin("gps");
     setPickupFixAccuracyM(accuracyM);
     const isLatest = lookups.start("pickup");
-    setPickupLabel((label) => label || LOCATING);
+    setPickupLabel((label) => (firstOfNew ? LOCATING : label || LOCATING));
     void labelForCoord(coord).then((label) => {
       // A later fix, a pin move or typed text wins over this name.
       if (isLatest()) setPickupLabel(label);
@@ -382,7 +393,7 @@ function BookRideScreen({
       })
     )
       return;
-    if (isFallback || locLoading) return;
+    if (isFallback || locLoading || (fixedAtMs ?? Infinity) <= tooOldFixRef.current) return;
     const match = nearestTerminalForPickup(
       terminalData,
       { lat, lon, accuracyM, fixedAtMs },
@@ -390,6 +401,7 @@ function BookRideScreen({
     );
     if (!match) return;
     terminalDefaultDoneRef.current = true;
+    pickupFixAtRef.current = fixedAtMs;
     const coord = {
       latitude: match.terminal.lat,
       longitude: match.terminal.lon,
@@ -714,7 +726,8 @@ function BookRideScreen({
   );
 
   // The passenger's own position as the pickup, also after they typed or
-  // moved the pin. An old position is taken again first.
+  // moved the pin. An old position, or one from before a booking, is taken
+  // again first.
   const useMyLocation = () => {
     Haptics.selectionAsync();
     Keyboard.dismiss();
@@ -722,14 +735,16 @@ function BookRideScreen({
     pinTouchedRef.current = false;
     terminalDefaultDoneRef.current = true;
     settlePickupRef.current = true;
+    bookingStartedRef.current = false;
     gpsPickupKeyRef.current = "";
+    pickupFixAtRef.current = null;
     setSearchField(null);
     setPickupCoord(null);
     setPickupLabel("");
     setPickupFixAccuracyM(null);
     setPickupOrigin(null);
     setSelectMode("dropoff");
-    if (!isOldFix(fixedAtMs, Date.now())) return;
+    if (!isOldFix(fixedAtMs, Date.now()) && (fixedAtMs ?? Infinity) > tooOldFixRef.current) return;
     tooOldFixRef.current = fixedAtMs ?? 0;
     if (!locLoading) void refresh();
   };
@@ -739,6 +754,93 @@ function BookRideScreen({
     !locLoading &&
     !isFallback &&
     (fixedAtMs ?? Infinity) <= tooOldFixRef.current;
+  const canUseMyLocation =
+    noNewFix || (pickupOrigin === "gps" ? !locLoading && isOldFix(fixedAtMs, Date.now()) : pickupOrigin !== null);
+
+  // The booking is made: the next one starts like a new screen. A pickup
+  // placed by hand goes too, after a ride it is just as old.
+  const forgetPickup = () => {
+    lookups.start("pickup");
+    bookingStartedRef.current = false;
+    destinationChosenRef.current = false;
+    settlePickupRef.current = false;
+    terminalDefaultDoneRef.current = false;
+    pinTouchedRef.current = false;
+    missedBackRef.current = null;
+    gpsPickupKeyRef.current = "";
+    pickupFixAtRef.current = null;
+    // Until the passenger is back on this screen, no position is the next pickup.
+    tooOldFixRef.current = Infinity;
+    setPickupCoord(null);
+    setPickupLabel("");
+    setPickupFixAccuracyM(null);
+    setConfirmedPinKey(null);
+    setPickupOrigin(null);
+  };
+
+  // Back on this screen or in the app after `awayMs`: a position from before
+  // is taken again. The pin stays until the new one is there, so nothing is
+  // lost without a position, but Book then asks whether it is right.
+  const missedBackRef = useRef<number | null>(null);
+  const backRef = useRef<(awayMs: number) => void>(() => {});
+  backRef.current = (awayMs) => {
+    // Looked at again when the booking failed (below).
+    if (createTrip.isPending || checkingFare) {
+      missedBackRef.current = awayMs;
+      return;
+    }
+    missedBackRef.current = null;
+    const origin = pickupOriginRef.current;
+    if (
+      !pickupIsOld({
+        origin,
+        confirmed: pinTouchedRef.current,
+        fixAtMs: pickupFixAtRef.current,
+        awayMs,
+        nowMs: Date.now(),
+      })
+    )
+      return;
+    if (origin !== null) {
+      if (origin === "terminal") {
+        terminalDefaultDoneRef.current = false;
+        setPickupOrigin("gps");
+      }
+      bookingStartedRef.current = false;
+      pinTouchedRef.current = false;
+      settlePickupRef.current = true;
+      gpsPickupKeyRef.current = "";
+      setPickupFixAccuracyM(null);
+      setConfirmedPinKey(null);
+    }
+    tooOldFixRef.current = fixedAtMs ?? 0;
+    // Location off, or not found: the gate and the Retry notice are there.
+    if (locationView === "ok" && !locLoading) void refresh();
+  };
+  const leftAtRef = useRef(0);
+  useFocusEffect(
+    useCallback(() => {
+      backRef.current(Date.now() - leftAtRef.current);
+      let inFront = true;
+      const sub = AppState.addEventListener("change", (state) => {
+        if (state === "active") {
+          if (!inFront) backRef.current(Date.now() - leftAtRef.current);
+          inFront = true;
+        } else if (inFront) {
+          inFront = false;
+          leftAtRef.current = Date.now();
+        }
+      });
+      return () => {
+        sub.remove();
+        if (inFront) leftAtRef.current = Date.now();
+      };
+    }, []),
+  );
+  useEffect(() => {
+    if (createTrip.isPending || checkingFare || missedBackRef.current === null) return;
+    backRef.current(missedBackRef.current);
+  }, [createTrip.isPending, checkingFare]);
 
   // Part 24: a pickup on an approximate (> 50 m) fix needs a pin confirm.
   // The confirm belongs to one pin position; moving the pin clears it.
@@ -786,6 +888,8 @@ function BookRideScreen({
         {
           text: "Pickup spot is correct",
           onPress: () => {
+            // Away for longer meanwhile: the pickup is taken again (backRef).
+            if (!pinTouchedRef.current) return;
             setConfirmedPinKey(key);
             void submitBooking(pickupCoord, dropoffCoord, farePreview);
           },
@@ -870,8 +974,8 @@ function BookRideScreen({
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     bookingStartedRef.current = true;
 
-    bookingRequestIdRef.current ??=
-      `booking-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const clientRequestId = (bookingRequestIdRef.current ??=
+      `booking-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
     createTrip.mutate(
       {
         data: {
@@ -883,7 +987,7 @@ function BookRideScreen({
           dropoffLon: dropoffAt.longitude,
           passengerCount,
           vehicleClass: "ctrike",
-          clientRequestId: bookingRequestIdRef.current,
+          clientRequestId,
           ...shownFare(shown),
           // This app asks when a driver from farther away raises the fare
           // (FareConfirmPrompt); an older server ignores it.
@@ -905,11 +1009,16 @@ function BookRideScreen({
           queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
           setUnmatched(res.trip.status === "requested" && !res.trip.driverId);
           dropPoint("dropoff", "");
+          forgetPickup();
           setPassengerCount(1);
           setSelectMode("dropoff");
           router.push(`/trip/${res.trip.id}`);
         },
         onError: (error: unknown) => {
+          // Without an answer the ride may be booked all the same: it then
+          // shows on this screen.
+          if (isOfflineFailure(error)) unansweredRef.current.set(clientRequestId, routeKey);
+          queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
           const activeTripId = activeTripIdOf(error);
           if (activeTripId !== null) {
             Alert.alert("Active booking", "You already have a ride in progress.", [
@@ -925,6 +1034,35 @@ function BookRideScreen({
 
   const bothSet = !!pickupCoord && !!dropoffCoord;
   const routeKey = `${pickupCoord?.latitude ?? ""},${pickupCoord?.longitude ?? ""}|${dropoffCoord?.latitude ?? ""},${dropoffCoord?.longitude ?? ""}|${passengerCount}`;
+  // The ride of a booking without an answer shows in the list that the ride
+  // card asks for: that booking is made, so its places leave the fields.
+  const unansweredRef = useRef(new Map<string, string>());
+  const { data: tripList } = useListTrips(
+    { limit: 5 },
+    { query: { queryKey: getListTripsQueryKey({ limit: 5 }), enabled: false } },
+  );
+  useEffect(() => {
+    const booked = tripList?.trips.find((trip) => unansweredRef.current.has(trip.clientRequestId ?? ""));
+    if (!booked) return;
+    const sentId = booked.clientRequestId ?? "";
+    // It is over already, nobody took it: the places stay for a new booking.
+    if (booked.status === "cancelled") {
+      unansweredRef.current.delete(sentId);
+      if (bookingRequestIdRef.current === sentId) bookingRequestIdRef.current = null;
+      return;
+    }
+    const sentKey = unansweredRef.current.get(sentId);
+    unansweredRef.current.clear();
+    // Other places since then are the next booking.
+    if (sentKey !== routeKey) return;
+    dropPoint("dropoff", "");
+    forgetPickup();
+    backRef.current(0);
+    setPassengerCount(1);
+    setSelectMode("dropoff");
+    // Once for each list, and when a booking failed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tripList, createTrip.isPending]);
   // Asks for the fare. A failed refresh keeps the fare that is on the button:
   // it is asked again when it is old and Book is tapped.
   const loadFare = (pickupAt: LatLng, dropoffAt: LatLng) => {
@@ -1324,19 +1462,18 @@ function BookRideScreen({
                     </View>
 
                     {chooseNote("pickup")}
-                    {(noNewFix || (pickupOrigin !== null && pickupOrigin !== "gps")) &&
-                      (selectMode === "pickup" || !pickupCoord) && (
-                        <Pressable
-                          accessibilityRole="button"
-                          onPress={useMyLocation}
-                          style={({ pressed }) => [styles.myLocation, { opacity: pressed ? 0.7 : 1 }]}
-                        >
-                          <Feather name="crosshair" size={18} color={colors.primaryStrong} />
-                          <AppText variant="label" tone="primary" style={styles.shrink}>
-                            Use my current location
-                          </AppText>
-                        </Pressable>
-                      )}
+                    {canUseMyLocation && (selectMode === "pickup" || !pickupCoord) && (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={useMyLocation}
+                        style={({ pressed }) => [styles.myLocation, { opacity: pressed ? 0.7 : 1 }]}
+                      >
+                        <Feather name="crosshair" size={18} color={colors.primaryStrong} />
+                        <AppText variant="label" tone="primary" style={styles.shrink}>
+                          Use my current location
+                        </AppText>
+                      </Pressable>
+                    )}
 
                     {/* Dropoff row */}
                     <View
@@ -1410,7 +1547,7 @@ function BookRideScreen({
                   </AppText>
                 )}
 
-                {!typingIn && pinConfirmNeeded && pinKey && (
+                {!typingIn && !locLoading && pinConfirmNeeded && pinKey && (
                   <InlineNotice
                     tone="warning"
                     icon="alert-circle"

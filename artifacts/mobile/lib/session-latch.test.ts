@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nextSessionLatch, sessionData, type QuerySnapshot } from "./session-latch";
+import { answeredSince, nextSessionLatch, sessionData, type QuerySnapshot } from "./session-latch";
 
 const data = { user: { termsVersion: null } };
 const restored: QuerySnapshot<typeof data> = { data, isFetchedAfterMount: false, isSuccess: true };
@@ -31,4 +31,13 @@ test("success, then an error refetch, keeps the last good data", () => {
 
 test("disabling the query (sign-out) resets the latch", () => {
   assert.equal(nextSessionLatch(true, fetched, false), false);
+});
+
+test("an answer from before the question does not count; the first one after it stays", () => {
+  const at = (dataUpdatedAt: number, isSuccess = true) => answeredSince({ ...fetched, isSuccess, dataUpdatedAt }, 1000);
+  assert.equal(nextSessionLatch(false, at(999), true), false);
+  assert.equal(nextSessionLatch(false, at(1000), true), true);
+  // Later without signal: the last good answer still counts.
+  assert.equal(nextSessionLatch(true, at(1000, false), true), true);
+  assert.equal(nextSessionLatch(false, answeredSince({ ...restored, dataUpdatedAt: 2000 }, 1000), true), false);
 });

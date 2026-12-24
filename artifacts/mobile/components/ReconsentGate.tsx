@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   getGetProfileQueryKey,
+  recordConsent,
   useRecordConsent,
   type ProfileResponse,
 } from "@workspace/api-client-react";
@@ -20,7 +21,7 @@ import { LegalDocumentView } from "@/components/LegalDocumentView";
 import { useColors } from "@/hooks/useColors";
 import type { LegalDocumentKey } from "@workspace/legal-content";
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal";
-import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { ANSWER_TIMEOUT_MS, answerWithin, offlineAwareErrorMessage } from "@/lib/offline-errors";
 
 export const RECONSENT_TITLE = "We've updated our terms and privacy notice";
 
@@ -48,7 +49,10 @@ export function ReconsentGate({
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const bannerStatus = useOfflineBannerStatus();
-  const record = useRecordConsent();
+  // Nothing else can be reached while it sends, so never without a limit.
+  const record = useRecordConsent({
+    mutation: { mutationFn: ({ data }) => answerWithin(recordConsent(data), ANSWER_TIMEOUT_MS) },
+  });
   const [error, setError] = useState<string | null>(null);
   // The Terms and Privacy open inside this modal: a route pushed from here
   // would sit under it. Closing the reader never closes the gate or touches
