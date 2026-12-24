@@ -315,6 +315,11 @@ describe("asking", () => {
     assert.equal(await limited(async () => 4, 60_000), 4);
   });
 
+  it("lines and stops that never arrive are given up too", () => {
+    const hook = readFileSync(new URL("../hooks/useLiveMap.ts", import.meta.url), "utf8");
+    assert.match(hook, /queryFn: \(\{ signal \}\) => limited\(askMapRoutes, ROUTES_TIMEOUT_MS, signal\)/);
+  });
+
   it("the poll runs only while Home is in front, on its own timer", () => {
     const hook = readFileSync(new URL("../hooks/useLiveMap.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
     const poll = hook.match(/useFocusEffect\(\s*useCallback\(\(\) => \{[\s\S]*?\}, \[[^\]]*\]\),\s*\);/)?.[0] ?? "";

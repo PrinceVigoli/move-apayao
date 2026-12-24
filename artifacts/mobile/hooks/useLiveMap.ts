@@ -19,6 +19,7 @@ import {
   liveView,
   newestLive,
   ROUTES_MAX_AGE_MS,
+  ROUTES_TIMEOUT_MS,
   type LiveState,
 } from "@/lib/live-map";
 import { useIsOffline } from "@/lib/network";
@@ -30,7 +31,7 @@ export function useMapRoutes() {
   const { isAuthenticated } = useAuth();
   return useQuery({
     queryKey: getGetMapRoutesQueryKey(),
-    queryFn: ({ signal }) => askMapRoutes(signal),
+    queryFn: ({ signal }) => limited(askMapRoutes, ROUTES_TIMEOUT_MS, signal),
     enabled: isAuthenticated,
     staleTime: ROUTES_MAX_AGE_MS,
   });

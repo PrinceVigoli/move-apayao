@@ -110,6 +110,16 @@ describe("e-trike", () => {
     assert.deepEqual(one({ full: true }).lines[1], "Full right now");
     assert.deepEqual(one({ routeId: 99 }).lines, ["towards Luna", "AB 123"]);
   });
+  it("a fare that is not known is left out, never \"₱0\"", () => {
+    const saved = routes();
+    for (const route of saved.etrikeRoutes) route.fare = 0;
+    assert.deepEqual(one({}, saved).lines, ["towards Luna", "AB 123"]);
+  });
+  it("a route the phone does not know yet: only its stops, no promise of a pick-up on the road", () => {
+    assert.deepEqual(titles(one({ routeId: 99 })), ["See the stops"]);
+    const p = popup(live({ etrikes: [etrike()] }), "etrike-7", { routes: undefined });
+    assert.deepEqual([titles(p), p.note], [["See the stops"], null]);
+  });
   it("no road line: choose a stop", () => {
     const p = one({}, routes(false));
     assert.deepEqual([titles(p), p.buttons[0]!.pathname], [["Choose a stop"], "/etrike/[id]"]);
@@ -220,6 +230,11 @@ describe("a tap on the map", () => {
     assert.deepEqual(titles(tap({ filter: "etrike", routeId: 12, routes: routes(false) })), ["Choose a stop"]);
     const which = tap({ filter: "etrike" });
     assert.deepEqual([which.chooseRoute, which.buttons], [true, []]);
+    // Nothing to choose from: a way on, not an empty question.
+    for (const none of [undefined, { ...routes(), etrikeRoutes: [] }]) {
+      const p = tap({ filter: "etrike", routes: none });
+      assert.deepEqual([p.chooseRoute, p.buttons], [false, [{ title: "See the e-trike routes", pathname: "/etrike", params: {} }]]);
+    }
   });
 });
 
@@ -236,6 +251,12 @@ describe("pins on top of each other", () => {
 describe("the screen", () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const home = read("../app/(tabs)/index.tsx");
+  it("the buttons stay in view when large text makes the pop-up scroll", () => {
+    const card = read("../components/home/HomePopup.tsx").match(/export function PopupCard[\s\S]*?\n\}\n/)?.[0] ?? "";
+    const [scrolls, pinned] = card.split("</ScrollView>");
+    assert.match(scrolls!, /\{children\}/);
+    assert.match(pinned ?? "", /buttons\.map/);
+  });
   it("Android Back closes the pop-up first", () => {
     assert.match(home, /BackHandler\.addEventListener\("hardwareBackPress", \(\) => \{\s*setPopup\(null\);\s*return true;/);
   });

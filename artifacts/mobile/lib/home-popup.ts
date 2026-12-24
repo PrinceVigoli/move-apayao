@@ -17,7 +17,7 @@ import { distanceMeters } from "./terminal-pickup";
 
 export interface PopupButton {
   title: string;
-  pathname: "/ejeep" | "/etrike/[id]" | "/ctrike";
+  pathname: "/ejeep" | "/etrike" | "/etrike/[id]" | "/ctrike";
   params: Record<string, string>;
 }
 
@@ -149,16 +149,18 @@ function ejeepView(v: MapLiveEjeep, live: MapLiveResponse | null, routes: MapRou
 
 function etrikeView(v: MapLiveEtrike, routes: MapRoutesResponse | undefined): View {
   const route = routes?.etrikeRoutes.find((r) => r.id === v.routeId);
-  // "₱15", with cents only when there are any.
-  const fare = route && `${formatReceiptPeso(route.fare).replace(/\.00$/, "")}, pay on board`;
+  // "₱15", with cents only when there are any. Routes saved from an old server have no fare (0).
+  const fare = route && route.fare > 0 && `${formatReceiptPeso(route.fare).replace(/\.00$/, "")}, pay on board`;
   const lines = [joined([fare, v.directionLabel]), v.full && FULL_COPY, v.plateNumber?.trim()].filter(
     (text): text is string => !!text,
   );
   const stops: PopupButton = { title: "See the stops", pathname: "/etrike/[id]", params: { id: String(v.routeId) } };
+  // A route the phone does not know yet: nobody can tell if it has a road line.
+  if (!route) return { title: v.routeName, lines, note: null, buttons: [stops] };
   return {
     title: v.routeName,
     lines,
-    ...(route && !canPickOn(route.line)
+    ...(!canPickOn(route.line)
       ? { note: NO_LINE_COPY, buttons: [{ ...stops, title: "Choose a stop" }] }
       : { note: null, buttons: [etrikePickup(v.routeId, {}), stops] }),
   };
@@ -229,8 +231,11 @@ export function pointPopup(input: {
       ? { ...base, pin: "board", buttons: [ejeepPickup({ lat, lon })] }
       : { ...base, pin: "board", note: NO_LINE_COPY, buttons: [{ ...RESERVE, title: "Choose a stop" }] };
   }
+  if (!routes?.etrikeRoutes.length) {
+    return { ...base, pin: "board", buttons: [{ title: "See the e-trike routes", pathname: "/etrike", params: {} }] };
+  }
   if (routeId === null) return { ...base, pin: "board", chooseRoute: true, buttons: [] };
-  return canPickOn(routes?.etrikeRoutes.find((r) => r.id === routeId)?.line)
+  return canPickOn(routes.etrikeRoutes.find((r) => r.id === routeId)?.line)
     ? { ...base, pin: "board", buttons: [etrikePickup(routeId, { lat, lon })] }
     : {
         ...base,

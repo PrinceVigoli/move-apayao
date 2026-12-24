@@ -29,7 +29,15 @@ import { useColors } from "@/hooks/useColors";
 import { useLiveMap } from "@/hooks/useLiveMap";
 import { useLocation } from "@/hooks/useLocation";
 import { followVehicle, openVehicle, pointPopup, type OpenVehicle } from "@/lib/home-popup";
-import { DIRECTIONS, HOME_REGION, homeFocus, homeSheet, SERVICE_NAMES, servicePress } from "@/lib/home-view";
+import {
+  DIRECTIONS,
+  HOME_REGION,
+  homeFocus,
+  homeSheet,
+  SERVICE_NAMES,
+  servicePress,
+  sheetMaxHeight,
+} from "@/lib/home-view";
 import {
   homeDirection,
   homeLines,
@@ -90,14 +98,19 @@ export default function HomeScreen() {
   // Services are null until the first check, so the pill does not flash.
   const showLocationPill = location.servicesEnabled !== null && gate !== "ok";
   const turnOnLocation = async () => {
-    if (gate === "ok") return;
+    // Allowed, but there is no position yet: try again.
+    if (gate === "ok") return location.refresh();
     if (gate === "no_permission") {
       const { canAskAgain } = await Location.getForegroundPermissionsAsync();
       if (canAskAgain) return location.refresh();
     }
     await openLocationSettings(gate);
   };
-  const askLocation = () => void turnOnLocation().catch(() => undefined);
+  const [askedForMe, setAskedForMe] = useState<number | null>(null);
+  const askLocation = () => {
+    setAskedForMe(Date.now());
+    void turnOnLocation().catch(() => undefined);
+  };
 
   const [chosenFilter, setFilter] = useState<HomeFilter>("all");
   const [chosenRoute, setRoute] = useState<number | null>(null);
@@ -108,7 +121,7 @@ export default function HomeScreen() {
   const view = useMemo<HomeView>(() => ({ filter, routeId, direction }), [filter, routeId, direction]);
   const lines = useMemo(() => homeLines(routes, view), [routes, view]);
   const stops = useMemo(() => homeStops(routes, view), [routes, view]);
-  const focus = useMemo(() => homeFocus(routes, view, user), [routes, view, user]);
+  const focus = useMemo(() => homeFocus(routes, view, user, askedForMe), [routes, view, user, askedForMe]);
   const sheet = homeSheet({ routes, live, view, running });
 
   const [popup, setPopup] = useState<Popup | null>(null);
@@ -155,6 +168,7 @@ export default function HomeScreen() {
     if ("href" in next) router.push(next.href as never);
     else {
       setFilter(next.filter);
+      setAskedForMe(null);
       // The only e-jeep: say at once where it is going.
       const only = next.filter === "ejeep" && live?.ejeep.vehicles.length === 1 ? live.ejeep.vehicles[0] : null;
       if (only) showVehicle(vehiclePinId("ejeep", only.id));
@@ -273,31 +287,38 @@ export default function HomeScreen() {
       </View>
 
       <View
-        style={[styles.sheet, { bottom: tabBar, maxHeight: windowHeight * 0.6, backgroundColor: colors.card }]}
+        style={[
+          styles.sheet,
+          {
+            bottom: tabBar,
+            maxHeight: sheetMaxHeight(windowHeight, topHeight, tabBar),
+            backgroundColor: colors.card,
+          },
+        ]}
         onLayout={(e) => setSheetHeight(e.nativeEvent.layout.height)}
       >
-        <ScrollView contentContainerStyle={styles.sheetContent} bounces={false}>
-          {popup?.kind === "vehicle" && (
-            <VehiclePopupCard open={popup.open} live={live} routes={routes} user={user} onClose={closePopup} />
-          )}
-          {popup?.kind === "which" && (
-            <WhichOneCard
-              pinIds={popup.pinIds}
-              live={live}
-              routes={routes}
-              user={user}
-              onChoose={showVehicle}
-              onClose={closePopup}
-            />
-          )}
-          {place && (
-            <PopupCard title={place.title} note={place.note} buttons={place.buttons} onClose={closePopup}>
-              {place.chooseRoute && routeChips}
-            </PopupCard>
-          )}
+        {popup?.kind === "vehicle" && (
+          <VehiclePopupCard open={popup.open} live={live} routes={routes} user={user} onClose={closePopup} />
+        )}
+        {popup?.kind === "which" && (
+          <WhichOneCard
+            pinIds={popup.pinIds}
+            live={live}
+            routes={routes}
+            user={user}
+            onChoose={showVehicle}
+            onClose={closePopup}
+          />
+        )}
+        {place && (
+          <PopupCard title={place.title} note={place.note} buttons={place.buttons} onClose={closePopup}>
+            {place.chooseRoute && routeChips}
+          </PopupCard>
+        )}
 
-          {!popup && (
-            <>
+        {!popup && (
+          <>
+            <ScrollView contentContainerStyle={styles.sheetContent} bounces={false}>
               <ActiveRideCards limit={1} />
 
               <View style={styles.words} accessibilityLiveRegion="polite">
@@ -342,17 +363,18 @@ export default function HomeScreen() {
                   </View>
                 </View>
               )}
-
-              {sheet.button && (
+            </ScrollView>
+            {sheet.button && (
+              <View style={styles.sheetButton}>
                 <Button
                   title={sheet.button.title}
                   size="lg"
                   onPress={() => router.push(sheet.button!.href as never)}
                 />
-              )}
-            </>
-          )}
-        </ScrollView>
+              </View>
+            )}
+          </>
+        )}
       </View>
     </View>
   );
@@ -406,6 +428,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: -4 },
   },
   sheetContent: { padding: spacing.md, gap: spacing.sm },
+  sheetButton: { paddingHorizontal: spacing.md, paddingBottom: spacing.md },
   words: { gap: spacing.xxs },
   search: {
     minHeight: 56,

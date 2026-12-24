@@ -44,10 +44,16 @@ export function servicePress(
   return state === "off" ? { href: SERVICE_SCREENS[tapped] } : { filter: toggleFilter(filter, tapped) };
 }
 
-/** Names only the lines that are really on the map. */
-export function linesText(routes: MapRoutesResponse | undefined): string {
-  const ejeep = routes?.ejeep?.directions.some((d) => d.line);
-  const etrike = routes?.etrikeRoutes.some((r) => r.line);
+/** Names only the lines that are really on the map, so with a filter only that ride's. */
+export function linesText(
+  routes: MapRoutesResponse | undefined,
+  { filter, routeId }: Pick<HomeView, "filter" | "routeId">,
+): string {
+  const shows = (service: ServiceKind) => filter === "all" || filter === service;
+  const only = filter === "etrike" ? routeId : null;
+  const ejeep = shows("ejeep") && routes?.ejeep?.directions.some((d) => d.line);
+  const etrike =
+    shows("etrike") && routes?.etrikeRoutes.some((r) => r.line && (only === null || r.id === only));
   if (ejeep && etrike) return "The lines show where the e-jeep and e-trikes pass.";
   if (ejeep) return "The lines show where the e-jeep passes.";
   return etrike ? "The lines show where the e-trikes pass." : "";
@@ -75,7 +81,7 @@ export function homeSheet(input: {
   const empty = nothingOnline(live);
   const emptyWords = {
     title: "No rides online right now",
-    text: live && [nextDepartureText(live), linesText(routes)].filter(Boolean).join(" "),
+    text: live && [nextDepartureText(live), linesText(routes, view)].filter(Boolean).join(" "),
   };
   const timetable = { title: "See the e-jeep timetable", href: SERVICE_SCREENS.ejeep };
 
@@ -113,7 +119,24 @@ export function homeSheet(input: {
   }
 
   if (empty) return { ...emptyWords, search: false, choose: null, button: timetable };
-  return { title: "Where to?", text: null, search: true, choose: null, button: null };
+  const noCtrike =
+    view.filter === "ctrike" && live && !live.unavailable.includes("ctrikes") && live.ctrikes.online === 0;
+  return {
+    title: "Where to?",
+    text: noCtrike ? "No c-trike online right now" : null,
+    search: true,
+    choose: null,
+    button: null,
+  };
+}
+
+/** Room for the map between the top bar and the sheet. */
+const MAP_GAP = 24;
+
+/** The sheet takes at most 60% of the screen, and does not cover the buttons and notices at the top. */
+export function sheetMaxHeight(windowHeight: number, topHeight: number, tabBar: number): number {
+  const room = windowHeight - topHeight - tabBar - MAP_GAP;
+  return Math.max(windowHeight * 0.3, Math.min(windowHeight * 0.6, room));
 }
 
 /** The chips for "Going to:". */
@@ -121,12 +144,17 @@ export const DIRECTIONS: readonly { direction: EjeepDirection; label: string }[]
   ["to_asc", "to_pudtol"] as const
 ).map((direction) => ({ direction, label: directionTown(direction) }));
 
-/** What the map shows first, and after a filter is chosen. */
+/**
+ * What the map shows first, and after a filter is chosen. `asked`: the
+ * person asked where they are before a position was known (new for each tap).
+ */
 export function homeFocus(
   routes: MapRoutesResponse | undefined,
   view: HomeView,
   user: LatLng | null,
+  asked: number | null = null,
 ): MapFocus | null {
+  if (asked !== null && user) return { key: `asked:${asked}`, type: "center", point: user, once: true };
   const own = view.filter === "ejeep" || view.filter === "etrike";
   if (!own && user) {
     const from = { lat: HOME_REGION.latitude, lon: HOME_REGION.longitude };

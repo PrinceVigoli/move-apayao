@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
@@ -109,7 +109,7 @@ export function WhichOneCard({
   );
 }
 
-/** One pop-up: takes the place of "Where to?" in the sheet. */
+/** One pop-up: takes the place of "Where to?" in the sheet. The text scrolls, the buttons stay in view. */
 export function PopupCard({
   title,
   lines = [],
@@ -130,22 +130,24 @@ export function PopupCard({
   const router = useRouter();
   return (
     <View style={styles.card}>
-      <View style={styles.header}>
-        {leading}
-        <View style={styles.text} accessibilityLiveRegion="polite">
-          <AppText variant="subtitle" accessibilityRole="header">
-            {title}
-          </AppText>
-          {lines.map((line) => (
-            <AppText key={line} variant="bodySm" tone="muted">
-              {line}
+      <ScrollView contentContainerStyle={styles.words} bounces={false}>
+        <View style={styles.header}>
+          {leading}
+          <View style={styles.text} accessibilityLiveRegion="polite">
+            <AppText variant="subtitle" accessibilityRole="header">
+              {title}
             </AppText>
-          ))}
+            {lines.map((line) => (
+              <AppText key={line} variant="bodySm" tone="muted">
+                {line}
+              </AppText>
+            ))}
+          </View>
+          <IconButton icon="x" accessibilityLabel="Close" onPress={onClose} />
         </View>
-        <IconButton icon="x" accessibilityLabel="Close" onPress={onClose} />
-      </View>
-      {!!note && <AppText variant="bodySm">{note}</AppText>}
-      {children}
+        {!!note && <AppText variant="bodySm">{note}</AppText>}
+        {children}
+      </ScrollView>
       {buttons.length > 0 && (
         <View style={styles.buttons}>
           {buttons.map((button, i) => (
@@ -207,7 +209,8 @@ function DriverPhoto({ url, initial }: { url: string | null; initial: string | n
 }
 
 const styles = StyleSheet.create({
-  card: { gap: spacing.sm },
+  card: { flexShrink: 1, padding: spacing.md, gap: spacing.sm },
+  words: { gap: spacing.sm },
   header: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm },
   text: { flex: 1, gap: 2 },
   icon: {

@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { MapLiveResponse, MapRoutesResponse } from "@workspace/api-client-react";
-import { homeFocus, homeSheet, linesText, servicePress, type HomeSheet } from "./home-view";
+import { homeFocus, homeSheet, linesText, servicePress, sheetMaxHeight, type HomeSheet } from "./home-view";
 import type { HomeView } from "./live-map";
+import { NO_FOCUS, planFocus } from "./map-focus";
 import { tabBarHeight } from "./tabs";
 
 const vehicles = <T>(list: T[] = []) => ({ online: list.length, vehicles: list });
@@ -58,11 +59,32 @@ describe("the sheet", () => {
   });
 
   it("promises only the lines that are on the map", () => {
-    assert.equal(linesText(routes(false, 1)), "The lines show where the e-trikes pass.");
-    assert.equal(linesText(routes(true, 0)), "The lines show where the e-jeep passes.");
-    assert.equal(linesText(routes(false, 0)), "");
-    assert.equal(linesText(undefined), "");
+    assert.equal(linesText(routes(false, 1), view()), "The lines show where the e-trikes pass.");
+    assert.equal(linesText(routes(true, 0), view()), "The lines show where the e-jeep passes.");
+    assert.equal(linesText(routes(false, 0), view()), "");
+    assert.equal(linesText(undefined, view()), "");
     assert.equal(sheet({ live: live(), routes: undefined }).text, "Next e-jeep leaves Pudtol at 7:30 AM.");
+  });
+
+  it("nothing online with a filter: names only the lines that filter leaves on the map", () => {
+    const text = (over: Partial<HomeView>, r = routes(true, 2)) => sheet({ live: live(), routes: r, view: view(over) }).text;
+    assert.equal(text({ filter: "ejeep" }), "Next e-jeep leaves Pudtol at 7:30 AM. The lines show where the e-jeep passes.");
+    assert.equal(text({ filter: "etrike" }), "Next e-jeep leaves Pudtol at 7:30 AM. The lines show where the e-trikes pass.");
+    // C-trikes go anywhere: then there is no line at all.
+    assert.equal(text({ filter: "ctrike" }), "Next e-jeep leaves Pudtol at 7:30 AM.");
+    const noRoad = routes(true, 2);
+    noRoad.etrikeRoutes[1]!.line = null;
+    assert.equal(text({ filter: "etrike", routeId: 13 }, noRoad), "Next e-jeep leaves Pudtol at 7:30 AM.");
+  });
+
+  it("c-trike: says when none is online, and the search stays", () => {
+    const ctrikes = view({ filter: "ctrike" });
+    const none = sheet({ view: ctrikes, live: live({ etrikes: vehicles([etrike]) }) });
+    assert.deepEqual([none.title, none.text, none.search], ["Where to?", "No c-trike online right now", true]);
+    assert.equal(sheet({ view: ctrikes }).text, null);
+    for (const unknown of [null, live({ unavailable: ["ctrikes"] })]) {
+      assert.equal(sheet({ view: ctrikes, live: unknown }).text, null);
+    }
   });
 
   it("e-jeep: which way when none is running, and always the timetable", () => {
@@ -128,6 +150,28 @@ describe("the first frame", () => {
   });
 });
 
+describe("a person who asks for their own place", () => {
+  const far = { latitude: 14.6, longitude: 121 };
+  it("is shown it, also with a filter, after panning, or outside the area", () => {
+    for (const over of [{}, { filter: "ejeep" as const }]) {
+      const focus = homeFocus(routes(true, 1), view(over), far, 5);
+      assert.deepEqual(focus, { key: "asked:5", type: "center", point: far, once: true });
+      assert.equal(planFocus({ ...NO_FOCUS, key: "all", touched: true }, focus, { top: 0, right: 0, bottom: 0, left: 0 }).run, true);
+    }
+    // Still looking, or refused: the map stays as it was.
+    assert.equal(homeFocus(routes(true, 1), view(), null, 5)?.key, "all");
+  });
+});
+
+describe("the sheet's height", () => {
+  it("leaves the buttons and notices at the top free, but is never too small to use", () => {
+    assert.equal(sheetMaxHeight(800, 150, 88), 480);
+    // A small phone with large text.
+    assert.equal(sheetMaxHeight(640, 300, 88), 228);
+    assert.equal(sheetMaxHeight(640, 500, 88), 192);
+  });
+});
+
 describe("the screen", () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const home = read("../app/(tabs)/index.tsx");
@@ -157,11 +201,17 @@ describe("the screen", () => {
   it("the map gets the measured bars, and the sheet stays above the tab bar", () => {
     assert.match(home, /insets=\{\{ top: topHeight, right: 0, bottom: tabBar \+ sheetHeight, left: 0 \}\}/);
     assert.match(home, /setSheetHeight\(e\.nativeEvent\.layout\.height\)/);
-    assert.match(home, /maxHeight: windowHeight \* 0\.6/);
+    assert.match(home, /maxHeight: sheetMaxHeight\(windowHeight, topHeight, tabBar\)/);
     assert.equal(tabBarHeight("android", 24), 88);
     assert.equal(tabBarHeight("ios", 34), 84);
     assert.equal(tabBarHeight("web", 34), 84);
     assert.match(read("../app/(tabs)/_layout.tsx"), /tabBarHeight\(Platform\.OS, insets\.bottom\)/);
+  });
+
+  it("the location button works while no position is known yet", () => {
+    assert.match(home, /if \(gate === "ok"\) return location\.refresh\(\);/);
+    assert.match(home, /onRecenter=\{user \? \(\) => undefined : askLocation\}/);
+    assert.match(home, /homeFocus\(routes, view, user, askedForMe\)/);
   });
 
   it("the old cards are gone", () => {

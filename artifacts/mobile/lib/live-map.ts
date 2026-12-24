@@ -23,6 +23,8 @@ export const LIVE_POLL_MS = 10_000;
 export const LIVE_STALE_MS = 30_000;
 /** React Native has no limit of its own; a dead connection must not block the next poll. */
 export const LIVE_TIMEOUT_MS = 15_000;
+/** The lines are a bigger answer than the vehicles, so on a weak signal they get longer. */
+export const ROUTES_TIMEOUT_MS = 30_000;
 /** The server allows its lines and stops to be kept this long. */
 export const ROUTES_MAX_AGE_MS = 5 * 60_000;
 /** An answer built this much earlier than the last one is not late: the server's clock changed. */
