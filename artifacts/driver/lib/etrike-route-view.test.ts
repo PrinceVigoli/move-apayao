@@ -60,7 +60,7 @@ test("displayedFull: the value being sent wins until the PUT settles", () => {
 });
 
 test("etrikeStatusLine", () => {
-  assert.equal(v.etrikeStatusLine({ isOnline: false, lastStopName: "Stop 1" }), v.ETRIKE_OFFLINE_LINE);
+  assert.equal(v.etrikeStatusLine({ isOnline: false, lastStopName: "Stop 1" }), v.ETRIKE_OFF_DUTY_LINE);
   assert.equal(v.etrikeStatusLine({ isOnline: true, lastStopName: null }), v.ETRIKE_START_HINT);
   assert.equal(v.ETRIKE_START_HINT, "Drive to a stop on your route to start.");
   assert.equal(v.etrikeStatusLine({ isOnline: true, lastStopName: "Stop 1" }), "Last stop reached: Stop 1");

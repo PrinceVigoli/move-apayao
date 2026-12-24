@@ -30,7 +30,9 @@ import {
   preciseLocationWanted,
   stationaryKeepaliveDue,
 } from "@/lib/location-mode";
+import { APP_VARIANT } from "@/lib/app-variant";
 import { goOnlineLocationError, shouldRestoreShift } from "@/lib/location-gate";
+import { shiftWords } from "@/lib/shift-words";
 import { enqueuePoints, flushLocationQueue } from "@/lib/location-queue";
 import { toQueuePoint } from "@/lib/location-queue-core";
 import { isOfflineFailure, offlineAwareErrorMessage } from "@/lib/offline-errors";
@@ -46,6 +48,9 @@ import {
 } from "@/lib/pending-offline";
 
 type Coords = { lat: number; lon: number };
+
+/** "Start duty" in the LGU build, "Go online" in the C-trike build. */
+const WORDS = shiftWords(APP_VARIANT);
 
 interface DriverStatusValue {
   isOnline: boolean;
@@ -222,7 +227,7 @@ export function DriverStatusProvider({
       }
       const fg = await Location.requestForegroundPermissionsAsync();
       if (fg.status !== "granted") {
-        setError("Location permission is required to go online.");
+        setError(WORDS.locationNeeded);
         void recheckLocationRef.current();
         return false;
       }
@@ -230,7 +235,7 @@ export function DriverStatusProvider({
       // to a banner. Checked fresh here, not from the last 30 s result, and
       // before anything reaches the server.
       const servicesEnabled = await Location.hasServicesEnabledAsync().catch(() => null);
-      const locationError = goOnlineLocationError({ permission: fg.status, servicesEnabled });
+      const locationError = goOnlineLocationError({ permission: fg.status, servicesEnabled }, WORDS.locationOff);
       if (locationError) {
         setError(locationError);
         void recheckLocationRef.current();
@@ -274,7 +279,7 @@ export function DriverStatusProvider({
         // Don't leave the account marked available; sent with retries.
         await markWentOffline().catch(() => undefined);
       }
-      setError(offlineAwareErrorMessage(e, "Could not go online."));
+      setError(offlineAwareErrorMessage(e, WORDS.startFailed));
       return false;
     } finally {
       goOnlineInFlight.current = false;
@@ -364,7 +369,7 @@ export function DriverStatusProvider({
     }
     // Signed out or gated meanwhile: those paths tear down and show their own state.
     if (authRef.current && !suspendedRef.current) {
-      setError("Could not restore your shift. Go online again.");
+      setError(WORDS.restoreFailed);
     }
   };
   const runRestoreRef = useRef<() => Promise<"done" | "stale">>(async () => "done");
@@ -442,7 +447,7 @@ export function DriverStatusProvider({
         case "offline":
           await AsyncStorage.removeItem(SHIFT_ONLINE_KEY).catch(() => undefined);
           await markWentOffline(startedIn).catch(() => undefined);
-          setError(offlineAwareErrorMessage(err, "Could not restore your shift. Go online again."));
+          setError(offlineAwareErrorMessage(err, WORDS.restoreFailed));
           return "done";
         case "wait_gate":
         case "none":

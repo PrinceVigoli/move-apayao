@@ -131,8 +131,11 @@ export function shouldAskLocationPermission(input: {
  * Go-online precondition for the location gate (the one gate goOnline
  * honours itself). Made from a fresh check, not the last 30 s result.
  */
-export function goOnlineLocationError(check: LocationCheck): string | null {
-  return locationGateState(check) === "ok" ? null : GO_ONLINE_LOCATION_ERROR;
+export function goOnlineLocationError(
+  check: LocationCheck,
+  message: string = GO_ONLINE_LOCATION_ERROR,
+): string | null {
+  return locationGateState(check) === "ok" ? null : message;
 }
 
 /**

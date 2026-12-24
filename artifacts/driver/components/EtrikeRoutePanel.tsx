@@ -19,9 +19,10 @@ import { Notice } from "@/components/ui/Notice";
 import { StateView } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { font, radius, space, typography, withAlpha } from "@/constants/theme";
-import { APP_DISPLAY_NAME } from "@/lib/app-variant";
+import { APP_DISPLAY_NAME, APP_VARIANT } from "@/lib/app-variant";
 import { formatPeso } from "@/lib/earnings-view";
 import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
+import { shiftWords } from "@/lib/shift-words";
 import {
   ETRIKE_FULL_ERROR,
   ETRIKE_FULL_HINT,
@@ -54,10 +55,11 @@ import { driverGreeting } from "@/lib/greeting";
 import { AlwaysLocationNotice } from "./AlwaysLocationNotice";
 
 const BRAND_NAME = APP_DISPLAY_NAME.replace(/ Driver$/, "");
+const WORDS = shiftWords(APP_VARIANT);
 
 /**
  * The Route tab of MOVE LGU Driver for an e-trike account (spec §5.4): the
- * assigned route and its stops with waiting counts, go online / offline, the
+ * assigned route and its stops with waiting counts, start / end duty, the
  * Full switch, the route map (ruling C7) and SOS. No ETA, ride requests,
  * queue or earnings.
  */
@@ -129,7 +131,7 @@ export function EtrikeRoutePanel() {
   const busy = driver.toggling || driver.restoring;
   const goOfflineAction =
     control === "go_offline"
-      ? { title: "Go offline", onPress: () => { void driver.goOffline(); }, loading: busy }
+      ? { title: WORDS.end, onPress: () => { void driver.goOffline(); }, loading: busy }
       : undefined;
   const refetchRoute = () => { void routeQuery.refetch(); };
 
@@ -210,7 +212,7 @@ export function EtrikeRoutePanel() {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[styles.onlineTitle, { color: colors.foreground }]}>
-                {driver.isOnline ? "You're online" : "You're offline"}
+                {driver.isOnline ? WORDS.on : WORDS.off}
               </Text>
               <Text
                 style={[
@@ -223,7 +225,7 @@ export function EtrikeRoutePanel() {
             </View>
           </View>
           <Button
-            title={control === "go_offline" ? "Go offline" : "Go online"}
+            title={control === "go_offline" ? WORDS.end : WORDS.start}
             variant={control === "go_offline" ? "outline" : "default"}
             size="lg"
             icon={

@@ -79,5 +79,5 @@ test("go-online goes straight to location and the server, with no check step", (
   assert.doesNotMatch(goOnline, /shift.?check|pre-?shift|SHIFT_CHECK/i);
   assert.match(goOnline, /requestForegroundPermissionsAsync/);
   assert.match(goOnline, /updateAvailability\.mutateAsync\(\{ data: \{ isAvailable: true \} \}\)/);
-  assert.match(goOnline, /setError\(offlineAwareErrorMessage\(e, "Could not go online\."\)\)/);
+  assert.match(goOnline, /setError\(offlineAwareErrorMessage\(e, WORDS\.startFailed\)\)/);
 });

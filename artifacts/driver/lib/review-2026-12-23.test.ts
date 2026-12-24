@@ -52,7 +52,8 @@ test("D6 wiring: going online without 'Always' sets the prompt, not an error lin
 test("D7: the location notification uses the build's name, not 'MOVE Apayao Driver'", () => {
   const task = read("./location-task.ts");
   assert.doesNotMatch(task, /MOVE Apayao Driver/);
-  assert.match(task, /title: `\$\{APP_DISPLAY_NAME\} — Online`/);
+  // Then the shift in the build's words: "Online" or "On duty".
+  assert.match(task, /title: `\$\{APP_DISPLAY_NAME\} — \$\{shiftOn\}`/);
 });
 
 test("D2/D3: the request screen frames the offer's pickup and drop-off, Home the driver", () => {

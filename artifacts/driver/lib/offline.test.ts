@@ -237,13 +237,8 @@ describe("the phone has no signal; only a driver is offline (release 2)", () => 
 
   it("no screen says \"You're offline\" about the phone", () => {
     const root = fileURLToPath(new URL("..", import.meta.url));
-    // These four mean the driver's shift.
-    const shift = [
-      "app/trip/[id].tsx",
-      "components/EtrikeRoutePanel.tsx",
-      "components/FixedLoopOperatorPanel.tsx",
-      "lib/etrike-route-view.ts",
-    ];
+    // This one means the C-trike driver's shift; the LGU build says "Off duty".
+    const shift = ["app/trip/[id].tsx"];
     const found: string[] = [];
     const walk = (dir: string) => {
       for (const name of readdirSync(join(root, dir))) {

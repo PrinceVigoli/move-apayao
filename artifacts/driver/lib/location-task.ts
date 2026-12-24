@@ -2,7 +2,8 @@ import * as TaskManager from "expo-task-manager";
 import * as Location from "expo-location";
 import { getAccessToken, hasSession, loadSessionIfStored } from "@/lib/session";
 import { API_BASE_URL } from "@/lib/api-config";
-import { APP_DISPLAY_NAME, appHeaders } from "@/lib/app-variant";
+import { APP_DISPLAY_NAME, APP_VARIANT, appHeaders } from "@/lib/app-variant";
+import { shiftWords } from "@/lib/shift-words";
 import { enqueuePoints, flushLocationQueue } from "@/lib/location-queue";
 import { toQueuePoint, type QueuedPoint } from "@/lib/location-queue-core";
 import {
@@ -436,18 +437,20 @@ async function startUpdates(): Promise<void> {
   const options = locationOptionsFor(mode);
   const leg = navigationLeg;
   const sosOnly = sosOnlyNotice();
+  // "Online" in the C-trike build, "On duty" in the LGU build.
+  const shiftOn = shiftWords(APP_VARIANT).on;
   const notice = sosOnly !== "none"
     ? {
         title: "MOVE SOS active",
         body: sosOnly === "sos_shift"
-          ? "Sharing your location with the MOVE Apayao office (and passengers while online)."
+          ? `Sharing your location with the MOVE Apayao office (and passengers while ${shiftOn.toLowerCase()}).`
           : "Sharing your location with the MOVE Apayao office.",
       }
     : leg
       ? navigationNotice(leg)
       : {
           // The build's own name (D7): "MOVE C-trike Driver" or "MOVE LGU Driver".
-          title: `${APP_DISPLAY_NAME} — Online`,
+          title: `${APP_DISPLAY_NAME} — ${shiftOn}`,
           body: "Sharing your location so passengers can find you.",
         };
   await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK, {

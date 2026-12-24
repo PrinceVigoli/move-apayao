@@ -16,7 +16,7 @@ export const ETRIKE_NOT_ASSIGNED_BODY =
   "An administrator has not assigned you to an e-trike route. Tap Refresh or check back soon.";
 export const ETRIKE_LOAD_ERROR_TITLE = "Couldn't load your route.";
 export const ETRIKE_START_HINT = "Drive to a stop on your route to start.";
-export const ETRIKE_OFFLINE_LINE = "You're offline. Passengers can't see you on the route map.";
+export const ETRIKE_OFF_DUTY_LINE = "Passengers can't see you on the route map.";
 export const ETRIKE_FULL_LABEL = "Full";
 export const ETRIKE_FULL_HINT =
   "Turn on when there is no room. Passengers at the stops you pass stay waiting for the next e-trike.";
@@ -100,7 +100,7 @@ export function etrikeHomeState(q: {
   return q.isError ? "error" : "loading";
 }
 
-/** Go offline is reachable in every state; go online only with a route. */
+/** End duty is reachable in every state; start duty only with a route. */
 export function etrikeOnlineControl(i: {
   state: EtrikeHomeState;
   isOnline: boolean;
@@ -115,7 +115,7 @@ export function displayedFull(serverFull: boolean, pending: boolean | null): boo
 }
 
 export function etrikeStatusLine(i: { isOnline: boolean; lastStopName: string | null }): string {
-  if (!i.isOnline) return ETRIKE_OFFLINE_LINE;
+  if (!i.isOnline) return ETRIKE_OFF_DUTY_LINE;
   if (!i.lastStopName) return ETRIKE_START_HINT;
   return `Last stop reached: ${i.lastStopName}`;
 }

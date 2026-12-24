@@ -47,7 +47,8 @@ import { SkeletonList, StateView } from "@/components/ui/StateView";
 import { StatRow, StatTile } from "@/components/ui/StatTile";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { font, minTarget, radius, space, typography, withAlpha } from "@/constants/theme";
-import { APP_DISPLAY_NAME } from "@/lib/app-variant";
+import { APP_DISPLAY_NAME, APP_VARIANT } from "@/lib/app-variant";
+import { END_DUTY_BLOCKED, shiftWords } from "@/lib/shift-words";
 import { statusLabel } from "@/lib/status-label";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { reservationCancelNote } from "@/lib/cancel-reasons";
@@ -59,6 +60,7 @@ import { AlwaysLocationNotice } from "./AlwaysLocationNotice";
 import { vehicleIconName } from "@/lib/vehicle-icon";
 
 const BRAND_NAME = APP_DISPLAY_NAME.replace(/ Driver$/, "");
+const WORDS = shiftWords(APP_VARIANT);
 /** This panel is the E-Jeep operator view, so its vehicle is always an e-jeep. */
 const EJEEP_ICON = vehicleIconName({ serviceClass: "ejeep" });
 
@@ -345,7 +347,7 @@ export default function FixedLoopOperatorPanel({
           </View>
           <View style={{ flex: 1 }}>
             <Text style={[styles.gpsTitle, { color: colors.foreground }]}>
-              {driver.isOnline ? "You're online" : "You're offline"}
+              {driver.isOnline ? WORDS.on : WORDS.off}
             </Text>
             <Text
               style={[
@@ -358,7 +360,7 @@ export default function FixedLoopOperatorPanel({
           </View>
         </View>
         <Button
-          title={driver.isOnline ? "Go offline" : "Go online"}
+          title={driver.isOnline ? WORDS.end : WORDS.start}
           variant={driver.isOnline ? "outline" : "default"}
           size="lg"
           icon={
@@ -375,9 +377,9 @@ export default function FixedLoopOperatorPanel({
           disabled={pending || (driver.isOnline && active)}
         />
         {driver.isOnline && active && (
-          // Says why "Go offline" is disabled (same rule as Trike Home).
+          // Says why "End duty" is disabled (same rule as Trike Home).
           <Notice tone="info" icon="lock" announce={false}>
-            You can go offline after this run ends.
+            {END_DUTY_BLOCKED}
           </Notice>
         )}
       </Card>
@@ -486,7 +488,7 @@ export default function FixedLoopOperatorPanel({
             )}
           {run.status === "scheduled" && !driver.isOnline && (
             <Notice tone="warning" announce={false}>
-              Go online to open boarding and share the vehicle location.
+              Start duty to open boarding and share the vehicle location.
             </Notice>
           )}
         </Card>
