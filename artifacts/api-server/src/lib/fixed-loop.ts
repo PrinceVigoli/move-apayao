@@ -105,7 +105,7 @@ export function runResponse(run: FixedRun, roads: RoadLines) {
 
 export function assertJourney(run: FixedRun, pickupIndex: number, dropoffIndex: number) {
   if (pickupIndex < 0 || dropoffIndex <= pickupIndex || dropoffIndex >= run.stops.length) {
-    throw new FixedLoopError(400, "Choose pickup and drop-off stops in this run's travel order.");
+    throw new FixedLoopError(400, "Choose pickup and drop-off stops in this trip's travel order.");
   }
 }
 
@@ -207,13 +207,15 @@ export async function requireOperator(user: { id: string; role: string }, run: P
   if (user.role === "admin" || user.role === "superadmin") return;
   const [assignment] = await db.select({ driverId: loopVehiclesTable.driverId, approval: driverProfilesTable.approvalStatus }).from(loopVehiclesTable)
     .innerJoin(driverProfilesTable, eq(loopVehiclesTable.driverId, driverProfilesTable.userId)).where(eq(loopVehiclesTable.id, run.vehicleId));
-  if (user.role !== "driver" || assignment?.driverId !== user.id || assignment.approval !== "approved") throw new FixedLoopError(403, "This run is assigned to another operator.");
+  if (user.role !== "driver" || assignment?.driverId !== user.id || assignment.approval !== "approved") throw new FixedLoopError(403, "This trip is assigned to another operator.");
 }
 
-/** Names and pickup points of past trips are not for whoever drives the e-jeep now. A trip that nobody ended stays readable, so it can still be ended. */
+/** Names and pickup points of past trips are not for whoever drives the e-jeep now. A trip that is still under way stays readable, so it can still be ended. */
+export const tooOldFor = (user: { role: string }, run: Pick<FixedRun, "status" | "serviceDate">) =>
+  user.role === "driver" && !isRunActive(run) && run.serviceDate < addDays(manilaDate(), -1);
+
 export function requireRecentRun(user: { role: string }, run: Pick<FixedRun, "status" | "serviceDate">) {
-  const over = run.status === "completed" || run.status === "cancelled";
-  if (user.role === "driver" && over && run.serviceDate < addDays(manilaDate(), -1)) {
+  if (tooOldFor(user, run)) {
     throw new FixedLoopError(403, "This trip is over. You can see its passengers only on the day of the trip and the day after.", "RUN_TOO_OLD");
   }
 }
@@ -273,7 +275,7 @@ export async function allocate(tx: Transaction, run: FixedRun, actorId: string, 
   if (problem) throw new FixedLoopError(409, problem);
   if (source === "app" && !validBookingDate(run.serviceDate)) throw new FixedLoopError(409, "This departure is outside the booking window.");
   if (source === "app" && !runResponse(run, service).bookingOpen) throw new FixedLoopError(409, "Reservations for this departure have closed.");
-  if (source === "walk_in" && (!isRunActive(run) || body.pickupIndex !== run.currentStopIndex)) throw new FixedLoopError(409, "Record walk-ins at the vehicle's current stop during an active run.");
+  if (source === "walk_in" && (!isRunActive(run) || body.pickupIndex !== run.currentStopIndex)) throw new FixedLoopError(409, "Record walk-ins at the vehicle's current stop during an active trip.");
   if (source === "app" && await activeReservationId(tx, run.id, actorId)) {
     throw new FixedLoopError(409, "You already have a reservation on this departure. Cancel it before changing places.", ALREADY_BOOKED);
   }

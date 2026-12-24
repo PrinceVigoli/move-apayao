@@ -7,7 +7,7 @@ import { hopTapLimiter, sensitiveActionLimiter } from "../lib/rate-limit";
 import { requireDriverApp } from "../lib/app-variant";
 import { DRIVER_FEEDBACK_TAGS } from "./trips";
 import { z } from "zod";
-import { allocate, availablePlaces, canCancel, ensureRuns, FixedLoopError, getRun, loadService, lockRun, published, releaseReservation, requireOperator, requireRecentRun, reservationsForRun, roadLinesOf, runResponse, serviceResponse, ticketResponse, type RoadLines } from "../lib/fixed-loop";
+import { allocate, availablePlaces, canCancel, ensureRuns, FixedLoopError, getRun, loadService, lockRun, published, releaseReservation, requireOperator, requireRecentRun, reservationsForRun, roadLinesOf, runResponse, serviceResponse, ticketResponse, tooOldFor, type RoadLines } from "../lib/fixed-loop";
 import { arriveAtNextStop, checkIn, finishRun } from "../lib/fixed-loop-boarding";
 import { HopBody, recordHop, runLoad } from "../lib/fixed-loop-hops";
 import { bookPickup, CreatePickupBody } from "../lib/fixed-loop-pickups";
@@ -29,7 +29,7 @@ const safe = (handler: (req: AuthenticatedRequest, res: Response) => Promise<voi
   catch (error) {
     if (error instanceof FixedLoopError) { res.status(error.status).json({ error: error.message, ...(error.code ? { code: error.code } : {}), ...error.extra }); return; }
     const pgCode = (error as { code?: string; cause?: { code?: string } })?.cause?.code ?? (error as { code?: string })?.code;
-    if (pgCode === "23505") { res.status(409).json({ error: "A place or active run has just changed. Refresh and try again." }); return; }
+    if (pgCode === "23505") { res.status(409).json({ error: "A place or active trip has just changed. Refresh and try again." }); return; }
     next(error);
   }
 };
@@ -292,14 +292,18 @@ router.post("/fixed-loop/reservations/:id/check-in", requireAuth, requireRole("d
     return { ticket: ticketResponse(saved, current, roads, allocations), changed };
   });
   if (result.changed) void publishFixedLoopChange(run.serviceId, run.id);
-  res.json({ reservation: result.ticket });
+  const { ticket } = result;
+  // A late tap for an old trip still gets its yes, without the points on the map.
+  const noPoint = { lat: null, lon: null };
+  const old = tooOldFor(req.user, run) && { pickup: { ...ticket.pickup, ...noPoint }, dropoff: { ...ticket.dropoff, ...noPoint } };
+  res.json({ reservation: { ...ticket, ...old } });
 }));
 
 router.post("/fixed-loop/runs/:id/control", requireAuth, requireRole("driver", "admin"), requireDriverApp("ejeep-driver"), safe(async (req, res) => {
   const run = await getRun(idParam(req.params.id));
   await requireOperator(req.user, run);
   const body = z.object({ action: z.enum(["boarding", "start", "next_stop", "cancel", "finish"]), expectedStopIndex: z.number().int().min(0).optional(), confirmAlighted: z.boolean().optional(), keepBoarded: z.boolean().optional() }).safeParse(req.body);
-  if (!body.success) throw new FixedLoopError(400, "Invalid run action.");
+  if (!body.success) throw new FixedLoopError(400, "Invalid trip action.");
   const cancelledPassengers: string[] = [];
   let ended = false;
   const updated = await db.transaction(async tx => {
@@ -309,9 +313,9 @@ router.post("/fixed-loop/runs/:id/control", requireAuth, requireRole("driver", "
     const action = body.data.action;
     if (action === "cancel") {
       if (current.status === "cancelled") return current;
-      if (current.status === "completed") throw new FixedLoopError(409, "A completed run cannot be cancelled.");
+      if (current.status === "completed") throw new FixedLoopError(409, "A completed trip cannot be cancelled.");
       const active = await tx.select().from(reservations).where(and(eq(reservations.runId, current.id), inArray(reservations.status, ["confirmed", "boarded"])));
-      if (active.some(r=>r.status === "boarded") && !body.data.confirmAlighted) throw new FixedLoopError(409, "Confirm that all onboard passengers have alighted before cancelling this run.");
+      if (active.some(r=>r.status === "boarded") && !body.data.confirmAlighted) throw new FixedLoopError(409, "Confirm that all onboard passengers have alighted before cancelling this trip.");
       cancelledPassengers.push(...active.flatMap(r=>r.passengerId ? [r.passengerId] : []));
       for (const reservation of active) await releaseReservation(tx, reservation.id, "cancelled");
       const [cancelled] = await tx.update(runs).set({ status: "cancelled", endedAt: new Date() }).where(eq(runs.id, current.id)).returning();
@@ -324,11 +328,11 @@ router.post("/fixed-loop/runs/:id/control", requireAuth, requireRole("driver", "
       ended = current.status !== "completed";
       return finished;
     }
-    if (!service?.enabled || ["cancelled", "completed"].includes(current.status)) throw new FixedLoopError(409, "This run is unavailable.");
+    if (!service?.enabled || ["cancelled", "completed"].includes(current.status)) throw new FixedLoopError(409, "This trip is unavailable.");
     if (action === "boarding" || action === "start") {
       if (current.serviceDate !== manilaDate() || Date.now() < current.departureAt.getTime() - 30 * 60_000) throw new FixedLoopError(409, "Open boarding within 30 minutes of this departure on its scheduled date.");
       if (action === "start" && Date.now() < current.departureAt.getTime()) throw new FixedLoopError(409, "Wait until the published departure time before starting.");
-      if (current.status === "on_route" && action === "boarding") throw new FixedLoopError(409, "The run has already departed.");
+      if (current.status === "on_route" && action === "boarding") throw new FixedLoopError(409, "The trip has already departed.");
       const status = action === "boarding" ? "boarding" : "on_route";
       let startFields = {};
       if (action === "start") {

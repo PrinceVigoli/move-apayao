@@ -108,7 +108,7 @@ test("the PDF is written for trike and e-jeep, also when the table crosses pages
   assert.equal(ejeepPdf.subarray(0, 5).toString("latin1"), "%PDF-");
 });
 
-test("totals lines: trips or runs, km, passengers, and the fare total for trike only", () => {
+test("totals lines: trips, km, passengers, and the fare total for trike only", () => {
   const trike = buildTrikeExport({ driver, range, trips: [trip(1)], walkUps: [], generatedAt });
   assert.deepEqual(
     totalLines(trike).map((l) => l.label),
@@ -118,7 +118,7 @@ test("totals lines: trips or runs, km, passengers, and the fare total for trike 
   const ejeep = buildEjeepExport({ driver, range, runs: [], generatedAt });
   assert.deepEqual(
     totalLines(ejeep).map((l) => l.label),
-    ["Runs", "Distance (measured km)", "Passengers"],
+    ["Trips", "Distance (measured km)", "Passengers"],
   );
-  assert.deepEqual(tripExportReportDocument(ejeep).kpiTables[0]!.rows.map((r) => r.label), ["Runs", "Distance (measured km)", "Passengers"]);
+  assert.deepEqual(tripExportReportDocument(ejeep).kpiTables[0]!.rows.map((r) => r.label), ["Trips", "Distance (measured km)", "Passengers"]);
 });

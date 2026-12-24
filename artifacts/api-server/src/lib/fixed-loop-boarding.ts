@@ -25,7 +25,7 @@ function alreadyDone(reservation: Reservation, action: CheckInAction): boolean {
 export async function checkIn(tx: Transaction, run: FixedRun, reservation: Reservation, action: CheckInAction, actorId: string) {
   if (alreadyDone(reservation, action)) return { reservation, changed: false };
   const awaited = reservation.status === "confirmed" || (action === "board" && reservation.status === "no_show");
-  if (!awaited || !isRunActive(run)) throw new FixedLoopError(409, "This reservation is not awaiting boarding on an active run.");
+  if (!awaited || !isRunActive(run)) throw new FixedLoopError(409, "This reservation is not awaiting boarding on an active trip.");
   if (action === "board") await getOn(tx, run, reservation);
   else {
     // Before that the passenger may still come.
@@ -98,7 +98,7 @@ export async function arriveAtNextStop(tx: Transaction, run: FixedRun, actorId: 
 /** "End this trip", from any stop. */
 export async function finishRun(tx: Transaction, run: FixedRun, actorId: string, confirmAlighted: boolean): Promise<FixedRun> {
   if (run.status === "completed") return run;
-  if (run.status === "cancelled") throw new FixedLoopError(409, "This run is unavailable.");
+  if (run.status === "cancelled") throw new FixedLoopError(409, "This trip is unavailable.");
   if (run.status !== "on_route") throw new FixedLoopError(409, "This trip has not left yet.");
   if (!confirmAlighted) {
     const [aboard] = await tx.select({ id: reservations.id }).from(reservations).where(and(eq(reservations.runId, run.id), eq(reservations.status, "boarded"))).limit(1);

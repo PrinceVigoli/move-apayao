@@ -413,7 +413,8 @@ test("a driver reads the passengers of a finished trip until the day after it; t
         assert.equal((await get(path, t.driver)).status, 200, `${status}, ${daysAgo} days ago: ${path}`);
       }
     }
-    for (const status of ["completed", "cancelled"]) {
+    // "scheduled": it never left, so nobody can end it either.
+    for (const status of ["completed", "cancelled", "scheduled"]) {
       await on(2, status);
       for (const path of [manifest, `${manifest}?view=driver`, one]) {
         const refusal = await get(path, t.driver);
@@ -427,6 +428,14 @@ test("a driver reads the passengers of a finished trip until the day after it; t
       assert.equal(ok(await get(one, admin)).reservation.id, ticket);
       assert.equal(ok(await get(manifest, admin)).reservations.length, 1);
     }
+    // A late "board" for somebody who is on board already still gets its yes, but no longer the points on the map.
+    const late = async (daysAgo: number) => {
+      await on(daysAgo, "completed");
+      const { pickup, dropoff } = ok(await t.call("POST", `${one}/check-in`, t.driver, { action: "board" })).reservation;
+      return [pickup, dropoff].flatMap(({ lat, lon }) => [lat, lon]).every((n) => n === null);
+    };
+    await t.db.execute(t.sql`update fixed_loop_reservations set status = 'completed', boarded_at = now(), boarded_stop_index = 1 where id = ${ticket}`);
+    assert.deepEqual([await late(1), await late(2)], [false, true]);
     // A driver's own booking as a passenger is theirs.
     await t.db.execute(t.sql`update fixed_loop_reservations set passenger_id = ${t.driver.id} where id = ${ticket}`);
     assert.equal(ok(await get(one, t.driver)).reservation.id, ticket);

@@ -420,7 +420,8 @@ export function outcomeOf(tap: RunTap, error: unknown, fresh?: ManifestLike): Se
   if (status === 404 && isHop(tap) && !body?.code) return { outcome: "old_server" };
   // Every refusal from MOVE is JSON. Anything else is, for example, a Wi-Fi sign-in page.
   if (!body) return { outcome: "retry" };
-  if (status === 403) return { outcome: "drop", reason: "not_your_run", restOfRun: true };
+  // An old trip is still the driver's, it is only over: its passengers are no longer shown.
+  if (status === 403) return body.code === "RUN_TOO_OLD" ? RUN_ENDED : { outcome: "drop", reason: "not_your_run", restOfRun: true };
   if (status !== 409) return drop("other");
 
   if (body.code === "FULL") return drop("full");

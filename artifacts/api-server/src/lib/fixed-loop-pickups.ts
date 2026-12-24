@@ -88,7 +88,7 @@ export function planJourney(
   const last = run.stops.length - 1;
   const choices = [pickup, dropoff].flatMap((place) => (place.kind === "stop" ? [place] : []));
   if (stopKeysMismatch(run.stops, choices)) throw stopsChanged();
-  if (choices.some(({ index }) => index > last)) throw new FixedLoopError(400, "Choose pickup and drop-off stops in this run's travel order.");
+  if (choices.some(({ index }) => index > last)) throw new FixedLoopError(400, "Choose pickup and drop-off stops in this trip's travel order.");
 
   const path = line && decodeLine(line.polyline);
   if (!path && (pickup.kind === "spot" || dropoff.kind === "spot")) throw cannotChoose(NO_ROAD_LINE);

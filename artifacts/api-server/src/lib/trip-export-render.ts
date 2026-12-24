@@ -32,13 +32,11 @@ import type { ReportFormat } from "./reports/range";
  * and no official styling.
  */
 
-const totalsLabel = (doc: TripExportDocument) => (doc.kind === "ejeep" ? "Runs" : "Trips");
-
-/** The footer totals as label/value text pairs: trips or runs, km, passengers, fare (trike only). */
+/** The footer totals as label/value text pairs: trips, km, passengers, fare (trike only). */
 export function totalLines(doc: TripExportDocument): { label: string; value: string }[] {
   const t: ExportTotals = doc.totals;
   return [
-    { label: totalsLabel(doc), value: formatNumber(t.count) },
+    { label: "Trips", value: formatNumber(t.count) },
     { label: "Distance (measured km)", value: `${formatNumber(t.km, 2)} km` },
     { label: "Passengers", value: formatNumber(t.passengers) },
     ...(t.fare == null ? [] : [{ label: "Fare total (cash)", value: formatPeso(t.fare) }]),
@@ -51,7 +49,7 @@ function totalsKpi(doc: TripExportDocument): KpiTable {
     title: "Totals",
     columns: ["Total"],
     rows: [
-      { label: totalsLabel(doc), type: "int", values: [t.count] },
+      { label: "Trips", type: "int", values: [t.count] },
       { label: "Distance (measured km)", type: "km", values: [t.km] },
       { label: "Passengers", type: "int", values: [t.passengers] },
       ...(t.fare == null ? [] : [{ label: "Fare total (cash) PHP", type: "money" as const, values: [t.fare] }]),
@@ -72,7 +70,7 @@ export function tripExportReportDocument(doc: TripExportDocument): ReportDocumen
       EXPORT_FOOTER,
     ],
     kpiTables: [totalsKpi(doc)],
-    sheets: [{ name: doc.kind === "ejeep" ? "Runs" : "Trips", columns: doc.columns, rows: doc.rows }],
+    sheets: [{ name: "Trips", columns: doc.columns, rows: doc.rows }],
     tops: [],
   };
 }

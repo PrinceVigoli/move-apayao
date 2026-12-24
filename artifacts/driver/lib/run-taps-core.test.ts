@@ -330,6 +330,8 @@ test("no such address for hops: an old server; the tap stays but holds back noth
 
 test("403: not this driver's trip any more, so the rest of its taps go too", () => {
   for (const tap of ANY) assert.deepEqual(t.outcomeOf(tap, answer(403)), { outcome: "drop", reason: "not_your_run", restOfRun: true });
+  // A tap that waited for days without signal: the trip is still the driver's, it is only over.
+  for (const tap of ANY) assert.deepEqual(t.outcomeOf(tap, answer(403, { code: "RUN_TOO_OLD" })), { outcome: "drop", reason: "run_ended", restOfRun: true });
 });
 
 test("409 for a hop: full, ended, or nobody on board", () => {
