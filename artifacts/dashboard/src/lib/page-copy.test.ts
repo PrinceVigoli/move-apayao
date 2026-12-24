@@ -40,7 +40,8 @@ test("the fare page says that the driver's road to the pickup is charged too", (
   assert.match(page, />Km charged<\/th>/)
   assert.match(page, /Km charged = driver to pickup \+ trip\./)
   // A booked ride gets its final fare with its driver, at the rates it was booked with.
-  assert.doesNotMatch(page, /keep\s+their\s+fares/)
+  assert.doesNotMatch(page, /keep\s+their\s+fares|Existing quotes/)
+  assert.match(page, /New bookings will use these rates\. Rides already booked keep theirs\./)
   assert.match(page, /Rides already booked keep\s+the rates they were booked with\./)
 })
 

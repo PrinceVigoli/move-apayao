@@ -127,7 +127,7 @@ export default function FarePolicyPage() {
         onSuccess: () => {
           setConfirmOpen(false);
           void refetch();
-          toast({ title: "Fare policy activated", description: "New bookings will use these rates. Existing quotes are unchanged." });
+          toast({ title: "Fare policy activated", description: "New bookings will use these rates. Rides already booked keep theirs." });
         },
         onError: (error: any) => {
           setConfirmOpen(false);
