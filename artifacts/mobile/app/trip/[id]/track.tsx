@@ -42,7 +42,7 @@ import {
   vehicleLook,
   type StatusMemory,
 } from "@/lib/tracking-retry";
-import { tripScreenView } from "@/lib/trip-view";
+import { tripScreenView, withNewerStatus } from "@/lib/trip-view";
 
 export default function TrackDriverScreen() {
   const { id } = useLocalSearchParams();
@@ -123,7 +123,7 @@ export default function TrackDriverScreen() {
     status === "accepted" && fresh
       ? pickupEtaSeconds(fresh, { lat: trip.pickupLat, lon: trip.pickupLon })
       : null;
-  const view = tripScreenView({ ...trip, status }, data?.driver, eta);
+  const view = tripScreenView(withNewerStatus(trip, status), data?.driver, eta);
   const driver = view.stage === "cancelled" ? null : view.driver;
   const ongoing = view.canTrack;
   // Never the position of a driver who had this ride before.

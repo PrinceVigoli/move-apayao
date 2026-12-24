@@ -68,7 +68,10 @@ export interface TrackingDeps {
 
 export interface TrackingLink {
   start: () => void;
-  /** The signal is back, or the app is in front again: do not wait. */
+  /**
+   * The signal is back, or the app is in front again: connect anew at once. A
+   * connection from before can be dead without saying so.
+   */
   nudge: () => void;
   stop: () => void;
 }
@@ -82,14 +85,17 @@ export function createTrackingLink(deps: TrackingDeps): TrackingLink {
   let stream: EventStreamHandle | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let silentTimer: ReturnType<typeof setTimeout> | null = null;
-  /** The server's clock minus the phone's running clock. */
+  /** The server's clock minus the phone's running clock; null while not known. */
   let clockGap: number | null = null;
+  /** Only the newest try may speak. */
+  let attempt = 0;
 
   const set = (change: Partial<TrackingSnapshot>) => {
     snapshot = { ...snapshot, ...change };
     deps.onChange(snapshot);
   };
   const disconnect = () => {
+    attempt++;
     if (retryTimer) clearTimeout(retryTimer);
     if (silentTimer) clearTimeout(silentTimer);
     retryTimer = null;
@@ -102,10 +108,16 @@ export function createTrackingLink(deps: TrackingDeps): TrackingLink {
     disconnect();
     set({ ...change, state: "stopped" });
   };
+  /** Without the server's clock nobody can say how old the last position is: not live. */
+  const doubtLastFix = () => {
+    if (clockGap !== null || snapshot.lastFixAt === null) return;
+    set({ lastFixAt: Math.min(snapshot.lastFixAt, deps.now() - VEHICLE_OLD_MS) });
+  };
   const retry = () => {
     if (stopped) return;
     disconnect();
     set({ state: "reconnecting" });
+    doubtLastFix();
     retryTimer = setTimeout(() => void connect(), trackingRetryMs(failures++));
   };
   const heard = () => {
@@ -136,24 +148,28 @@ export function createTrackingLink(deps: TrackingDeps): TrackingLink {
   };
 
   const connect = async (): Promise<void> => {
+    const mine = ++attempt;
+    const current = () => !stopped && mine === attempt;
     retryTimer = null;
     let answer: TicketAnswer;
     try {
       answer = await answerWithin(deps.ticket(), ANSWER_TIMEOUT_MS);
     } catch {
-      retry();
+      if (current()) retry();
       return;
     }
-    if (stopped) return;
+    if (!current()) return;
     if (answer.status === 403 || answer.status === 404) return finish();
     if (answer.status !== 200 || !answer.ticket) return retry();
-    if (num(answer.serverNowMs)) clockGap = answer.serverNowMs - deps.now();
+    if (num(answer.serverNowMs)) {
+      const now = deps.now();
+      clockGap = answer.serverNowMs - now;
+      const last = snapshot.location;
+      if (last && last.ts > 0) set({ lastFixAt: Math.min(now, last.ts - clockGap) });
+    } else doubtLastFix();
 
-    // Only the newest connection may speak.
-    let mine: EventStreamHandle | null = null;
-    const current = () => !stopped && (mine === null || mine === stream);
     heard();
-    mine = stream = deps.open(answer.ticket, {
+    const opened = deps.open(answer.ticket, {
       onOpen: (status) => {
         if (!current()) return;
         if (status === 200) {
@@ -188,6 +204,8 @@ export function createTrackingLink(deps: TrackingDeps): TrackingLink {
         if (current()) retry();
       },
     });
+    if (current()) stream = opened;
+    else opened.close();
   };
 
   return {
@@ -196,9 +214,12 @@ export function createTrackingLink(deps: TrackingDeps): TrackingLink {
       void connect();
     },
     nudge: () => {
-      if (stopped || !retryTimer) return;
-      clearTimeout(retryTimer);
+      if (stopped) return;
+      disconnect();
       failures = 0;
+      // The running clock can stand still while the phone sleeps.
+      clockGap = null;
+      set({ state: "reconnecting" });
       void connect();
     },
     stop: () => {

@@ -242,6 +242,16 @@ export function tripScreenView(
   }
 }
 
+/**
+ * The trip with a newer status from the live stream. The stream does not say
+ * from when a ride was cancelled, so until the trip itself does, nothing is
+ * said about a charge: the same as for a ride that had begun.
+ */
+export function withNewerStatus<T extends Pick<Trip, "status" | "cancelStage">>(trip: T, status: Trip["status"]): T {
+  if (trip.status === status) return trip;
+  return { ...trip, status, ...(status === "cancelled" ? { cancelStage: "in_progress" } : {}) };
+}
+
 /** How often the trip is asked again; false when it is over. */
 export function tripPollMs(
   trip: (StageFields & Pick<Trip, "fareConfirm">) | null | undefined,

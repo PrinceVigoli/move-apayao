@@ -142,12 +142,47 @@ describe("connecting again", () => {
     await settle();
     assert.equal(t.asked(), 4);
     assert.equal(t.streams.length, 1);
-    // Already connected or connecting: nothing twice.
-    t.link.nudge();
     t.streams[0]!.handlers.onOpen?.(200);
-    t.link.nudge();
     await t.pass(15_000);
     assert.equal(t.asked(), 4);
+  });
+
+  it("also when a connection still looks open: it can be dead after a pause", async () => {
+    const t = setup(good);
+    t.link.start();
+    await settle();
+    t.streams[0]!.handlers.onOpen?.(200);
+    t.send("location", fix());
+    t.link.nudge();
+    assert.equal(t.state().state, "reconnecting");
+    assert.equal(t.streams[0]!.closed, true);
+    // The c-trike stays on the map meanwhile.
+    assert.equal(t.state().location?.lat, 18.2);
+    await settle();
+    assert.equal(t.streams.length, 2);
+    t.streams[1]!.handlers.onOpen?.(200);
+    // Something late from the old one changes nothing.
+    t.streams[0]!.handlers.onEnd?.("error", 0);
+    assert.equal(t.state().state, "live");
+    await t.pass(15_000);
+    assert.equal(t.streams.length, 2);
+  });
+
+  it("does not wait for a request from before the pause, and drops its late answer", async () => {
+    const answers: ((value: TicketAnswer) => void)[] = [];
+    const t = setup(() => new Promise((resolve) => void answers.push(resolve)));
+    t.link.start();
+    t.link.nudge();
+    await settle();
+    assert.equal(t.asked(), 2);
+    answers[1]!({ status: 200, ticket: "new" });
+    await settle();
+    answers[0]!({ status: 200, ticket: "old" });
+    await settle();
+    assert.deepEqual(t.streams.map((stream) => stream.ticket), ["new"]);
+    assert.equal(t.streams[0]!.closed, false);
+    await t.pass(30_000);
+    assert.equal(t.asked(), 2);
   });
 });
 
@@ -245,6 +280,36 @@ describe("how old a position is", () => {
     await t.pass(1_000);
     t.send("location", fix({ ts: 991_000 }));
     assert.equal(t.state().lastFixAt, 1_000);
+  });
+
+  it("after a pause in which the phone's clock stood still", async () => {
+    let serverNowMs: number | null = 1_000_000;
+    let works = true;
+    const t = setup(async () => {
+      if (!works) throw new TypeError("Network request failed");
+      return { status: 200, ticket: "t", serverNowMs };
+    });
+    t.link.start();
+    await settle();
+    t.streams[0]!.handlers.onOpen?.(200);
+    t.send("location", fix({ ts: 1_000_000 }));
+    assert.equal(t.state().lastFixAt, 0);
+    // Ten minutes went by, the running clock says none.
+    serverNowMs = 1_600_000;
+    t.link.nudge();
+    await settle();
+    assert.equal(vehicleLook(0 - t.state().lastFixAt!), "gone");
+
+    // No signal after the pause, so nobody can say how old it is: not live.
+    t.send("location", fix({ ts: 1_600_000 }));
+    assert.equal(vehicleLook(0 - t.state().lastFixAt!), "live");
+    works = false;
+    t.link.nudge();
+    await settle();
+    assert.equal(vehicleLook(0 - t.state().lastFixAt!), "old");
+    works = true;
+    await t.pass(3_000);
+    assert.equal(vehicleLook(3_000 - t.state().lastFixAt!), "live");
   });
 
   it("a position without numbers is ignored", async () => {
@@ -345,7 +410,7 @@ describe("the screen", () => {
   });
 
   it("the driver comes from the view, never from the raw answer", () => {
-    assert.match(screen, /tripScreenView\(\{ \.\.\.trip, status \}, data\?\.driver, eta\)/);
+    assert.match(screen, /tripScreenView\(withNewerStatus\(trip, status\), data\?\.driver, eta\)/);
     assert.equal(screen.match(/data\??\.driver/g)?.length, 1);
     assert.match(screen, /const driver = view\.stage === "cancelled" \? null : view\.driver;/);
   });

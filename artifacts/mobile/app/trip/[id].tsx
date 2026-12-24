@@ -121,13 +121,16 @@ export default function TripDetailScreen() {
   // Rule 7: one cancel in flight.
   const cancelInFlight = useRef(false);
 
+  // In front and the app open. Under the tracking or chat screen this one rests:
+  // they ask for the trip themselves.
+  const tripScreenVisible = useScreenVisible();
   const tripQuery = useGetTrip(tripId, {
     query: {
       queryKey: getGetTripQueryKey(tripId),
       enabled: !!tripId,
       // Through the whole ride, so each step shows up within seconds without
       // a manual refresh. Stops once the trip is over.
-      refetchInterval: (query) => tripPollMs(query.state.data?.trip),
+      refetchInterval: (query) => (tripScreenVisible ? tripPollMs(query.state.data?.trip) : false),
     },
   });
   const { data, isLoading, isRefetching, refetch } = tripQuery;
@@ -269,12 +272,6 @@ export default function TripDetailScreen() {
   const MAP_W = 600;
   const MAP_H = 400;
 
-  // Driver chat (Part 26, trike trips only): the button and its unread badge.
-  // While the trip is live and this screen is the one in front, the chat is
-  // re-read every 15 s for the badge (a push refreshes it sooner). Paused
-  // under the chat screen (which polls and streams itself) and in the
-  // background, so the two screens never poll together (review m5).
-  const tripScreenVisible = useScreenVisible();
   // Accepted: the driver's live position gives "N min away" (ruling D-4; no
   // server ETA exists). Only while this screen is in front, so it never runs
   // beside the track screen's own stream.
@@ -288,6 +285,11 @@ export default function TripDetailScreen() {
   const driver = view?.driver ?? null;
   const oldServerCode = trip ? oldServerCodeText(trip) : null;
   const waiting = view?.stage === "searching" || view?.stage === "offered";
+  // Driver chat (Part 26, trike trips only): the button and its unread badge.
+  // While the trip is live and this screen is the one in front, the chat is
+  // re-read every 15 s for the badge (a push refreshes it sooner). Paused
+  // under the chat screen (which polls and streams itself) and in the
+  // background, so the two screens never poll together (review m5).
   const chatQuery = useTripChatQuery(tripId, {
     enabled: !!tripId && driver !== null && CHAT_QUERY_STATUSES.includes(trip?.status ?? ""),
     refetchInterval:

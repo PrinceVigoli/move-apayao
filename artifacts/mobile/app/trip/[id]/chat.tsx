@@ -36,6 +36,7 @@ import { useColors } from "@/hooks/useColors";
 import { MIN_TARGET } from "@/constants/theme";
 import { useIsOffline } from "@/lib/network";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { tripPollMs } from "@/lib/trip-view";
 import { setVisibleChatTrip } from "@/hooks/usePushNotifications";
 import {
   chatFetchedThisSession,
@@ -153,7 +154,11 @@ export default function TripChatScreen() {
   const visible = useScreenVisible();
 
   const tripQuery = useGetTrip(tripId, {
-    query: { queryKey: getGetTripQueryKey(tripId), enabled: validTrip },
+    query: {
+      queryKey: getGetTripQueryKey(tripId),
+      enabled: validTrip,
+      refetchInterval: (query) => (visible ? tripPollMs(query.state.data?.trip) : false),
+    },
   });
   const trip = tripQuery.data?.trip;
   const driver = tripQuery.data?.driver;

@@ -3,7 +3,15 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { Trip, TripDriver } from "@workspace/api-client-react";
 import { oldServerCodeText } from "./old-server";
-import { colourSwatch, fareText, spokenPlate, tripListFare, tripPollMs, tripScreenView } from "./trip-view";
+import {
+  colourSwatch,
+  fareText,
+  spokenPlate,
+  tripListFare,
+  tripPollMs,
+  tripScreenView,
+  withNewerStatus,
+} from "./trip-view";
 
 const trip = (over: Partial<Trip> = {}): Trip => ({
   id: 7,
@@ -238,6 +246,18 @@ describe("the code of an old server", () => {
   });
 });
 
+it("cancelled by the live stream's word: nothing about a charge until the trip itself says it", () => {
+  const riding = trip({ status: "in_progress" });
+  const cancelled = tripScreenView(withNewerStatus(riding, "cancelled"), null);
+  assert.equal(cancelled.title, "Ride cancelled");
+  assert.ok(!cancelled.lines.includes("No charge"));
+  // The trip itself: cancelled before the ride began.
+  const known = trip({ status: "cancelled", cancelStage: "accepted" });
+  assert.equal(withNewerStatus(known, "cancelled"), known);
+  assert.ok(tripScreenView(known, null).lines.includes("No charge"));
+  assert.equal(withNewerStatus(trip({ status: "accepted" }), "arrived").status, "arrived");
+});
+
 describe("the trip screen", () => {
   const screen = readFileSync(new URL("../app/trip/[id].tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
@@ -256,8 +276,13 @@ describe("the trip screen", () => {
     assert.match(screen, /title="Close"[\s\S]{0,80}onPress=\{closeTrip\}/);
   });
 
-  it("polls by tripPollMs", () => {
-    assert.match(screen, /refetchInterval: \(query\) => tripPollMs\(query\.state\.data\?\.trip\)/);
+  it("polls by tripPollMs, and only while it is the screen in front", () => {
+    // Under the tracking screen it would keep asking every 5 s instead of 10.
+    const poll = /refetchInterval: \(query\) => \((\w+) \? tripPollMs\(query\.state\.data\?\.trip\) : false\)/;
+    assert.equal(screen.match(poll)?.[1], "tripScreenVisible");
+    // The chat shows the status of the ride too, with the trip screen asleep under it.
+    const chat = readFileSync(new URL("../app/trip/[id]/chat.tsx", import.meta.url), "utf8");
+    assert.equal(chat.match(poll)?.[1], "visible");
   });
 });
 
