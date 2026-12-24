@@ -16,6 +16,7 @@ import { recordRunDistance, runDriverForStart } from "../lib/trail-distance-db";
 import { validateReservationCancel } from "../lib/cancel-reasons";
 import { stopsBodyError, UpdateFixedLoopStopsBody } from "../lib/fixed-loop-stops";
 import { adminStopsResponse, updateServiceStops } from "../lib/fixed-loop-stops-db";
+import { confirmRoadLine, copySavedLoop, type RoadLineChange } from "../lib/fixed-loop-line-db";
 
 const router: IRouter = Router();
 // Inventory, vehicle location and tickets must be refreshed from the server.
@@ -188,6 +189,25 @@ router.put("/admin/fixed-loop/service/stops", requireAuth, requireRole("admin"),
   // stops (routes tab) changed even when no departure switched.
   if (saved.changed) void publishFixedLoopChange(saved.service.id, 0);
   res.json({ service: saved.service, changed: saved.changed, departuresUpdated: saved.departuresUpdated, departuresKept: saved.departuresKept });
+}));
+
+// The e-jeep's road line (release 2). Passengers can pick a spot on the road
+// only after an admin said "Yes, this is the road" for that direction.
+function sendRoadLine(res: Response, { service, changed }: RoadLineChange) {
+  if (changed) void publishFixedLoopChange(service.id, 0);
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ service });
+}
+
+router.post("/admin/fixed-loop/service/road-line/from-saved-loop", requireAuth, requireRole("admin"), safe(async (req, res) => {
+  sendRoadLine(res, await copySavedLoop(req.user.id));
+}));
+
+const ConfirmRoadLineBody = z.object({ direction: z.enum(["outbound", "return"]), builtAt: z.string().min(1).max(64) });
+router.post("/admin/fixed-loop/service/road-line/confirm", requireAuth, requireRole("admin"), safe(async (req, res) => {
+  const body = ConfirmRoadLineBody.safeParse(req.body);
+  if (!body.success) throw new FixedLoopError(400, "Choose a direction and send the line that you checked.");
+  sendRoadLine(res, await confirmRoadLine(req.user.id, body.data.direction, body.data.builtAt));
 }));
 
 router.get("/fixed-loop/runs/:id/manifest", requireAuth, requireRole("driver", "admin"), requireDriverApp("ejeep-driver"), safe(async (req, res) => {
