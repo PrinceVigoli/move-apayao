@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { EtrikeWait, FixedLoopReservation, Trip } from "@workspace/api-client-react";
-import { ACTIVE_RIDE_POLL_MS, activeRideCards, moreRidesText } from "./active-ride";
+import { ACTIVE_RIDE_POLL_MS, activeRideCards, moreRidesText, ridesFailed, ridesSaved } from "./active-ride";
 
 // 08:00 in Manila on 24 December 2026.
 const NOW = Date.parse("2026-12-24T00:00:00.000Z");
@@ -167,6 +167,31 @@ describe("ticket words", () => {
   });
 });
 
+describe("no signal and failed loads", () => {
+  const lost = new TypeError("Network request failed");
+  const good = { data: {}, error: null, failureReason: null, errorUpdateCount: 0 };
+
+  it("saved: the phone is offline, or a request got no answer", () => {
+    assert.equal(ridesSaved(false, [good, good]), false);
+    assert.equal(ridesSaved(true, [good]), true);
+    assert.equal(ridesSaved(false, [good, { ...good, failureReason: lost }]), true);
+    assert.equal(ridesSaved(false, [{ ...good, error: { status: 500 }, failureReason: { status: 500 } }]), false);
+  });
+
+  it("stays saved while the next try is on its way", () => {
+    // React Query clears failureReason when a new try starts, but keeps error.
+    assert.equal(ridesSaved(false, [{ ...good, error: lost, failureReason: null }]), true);
+  });
+
+  it("failed: a list never loaded, so an active ride could be missing", () => {
+    const never = { ...good, data: undefined };
+    assert.equal(ridesFailed(false, [good, never]), false, "still loading");
+    assert.equal(ridesFailed(false, [good, { ...never, errorUpdateCount: 1 }]), true);
+    assert.equal(ridesFailed(true, [{ ...never, errorUpdateCount: 1 }]), false, "the No signal bar says it");
+    assert.equal(ridesFailed(false, [{ ...good, errorUpdateCount: 3 }]), false, "there is data to show");
+  });
+});
+
 describe("more rides", () => {
   it("the line under the first card", () => {
     assert.equal(moreRidesText(0), null);
@@ -194,6 +219,12 @@ describe("wiring", () => {
   it("asks for the driver's name only once a driver accepted", () => {
     assert.match(hook, /status === "accepted"/);
     assert.match(hook, /enabled: isAuthenticated && accepted !== undefined/);
+  });
+
+  it("the hook uses those rules, and My rides says when a list did not load", () => {
+    assert.match(hook, /const saved = ridesSaved\(offline, lists\)/);
+    assert.match(hook, /failed: ridesFailed\(offline, lists\)/);
+    assert.match(card, /"Could not load your active rides\. Trying again…"/);
   });
 
   it("saved data is labelled, and the card opens the ride", () => {

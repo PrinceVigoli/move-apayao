@@ -15,6 +15,7 @@ import {
 } from "@workspace/api-client-react";
 import { tripSearchingTitle } from "./ctrike-view";
 import { minutesLeft } from "./etrike-wait";
+import { isOfflineFailure } from "./offline-errors";
 
 export const ACTIVE_RIDE_POLL_MS = 15_000;
 /** A ticket is "Right now" from this long before departure. */
@@ -138,6 +139,29 @@ export function activeRideCards(input: ActiveRideInput): ActiveRideCard[] {
     input.wait ? waitCard(input.wait, saved, nowMs) : null,
     ...tickets.map((ticket) => ticketCard(ticket, nowMs)),
   ].filter((card): card is ActiveRideCard => card !== null);
+}
+
+/** What useActiveRide needs to know about each of its three lists. */
+export interface RideListState {
+  data: unknown;
+  error: unknown;
+  failureReason: unknown;
+  errorUpdateCount: number;
+}
+
+/**
+ * True when the cards show what the phone kept. `failureReason` is set at the
+ * first failed try but emptied when the next one starts; `error` stays until
+ * an answer comes, so the label does not go on and off every 15 s.
+ */
+export function ridesSaved(offline: boolean, lists: readonly RideListState[]): boolean {
+  const lost = (reason: unknown) => reason != null && isOfflineFailure(reason);
+  return offline || lists.some((list) => lost(list.error) || lost(list.failureReason));
+}
+
+/** A list never loaded, so an active ride could be missing without a word. */
+export function ridesFailed(offline: boolean, lists: readonly RideListState[]): boolean {
+  return !offline && lists.some((list) => list.data === undefined && list.errorUpdateCount > 0);
 }
 
 /** The line under the cards that fit, or null when nothing is left out. */

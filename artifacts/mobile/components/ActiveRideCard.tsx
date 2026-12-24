@@ -6,6 +6,7 @@ import { useActiveRide } from "@/hooks/useActiveRide";
 import { useColors } from "@/hooks/useColors";
 import { AppText } from "@/components/ui/AppText";
 import { Card } from "@/components/ui/Card";
+import { InlineNotice } from "@/components/ui/InlineNotice";
 import { MIN_TARGET, radius, spacing } from "@/constants/theme";
 import { moreRidesText, type ActiveRideCard } from "@/lib/active-ride";
 import { vehicleIconName } from "@/lib/vehicle-icon";
@@ -15,16 +16,21 @@ const SERVICE = { trip: "ctrike", wait: "etrike", ticket: "ejeep" } as const;
 /**
  * The passenger's rides that are on now or coming up; a tap opens the ride.
  * Nothing is drawn when there is none. `limit` shows only the first ones,
- * with "+1 more" to My rides (Home).
+ * with "+1 more" to My rides (Home). My rides also says when a list did not
+ * load, so nobody thinks a ride is gone.
  */
 export function ActiveRideCards({ limit }: { limit?: number }) {
   const router = useRouter();
-  const { cards, saved } = useActiveRide();
-  if (cards.length === 0) return null;
+  const { cards, saved, failed } = useActiveRide();
+  const showFailed = failed && limit === undefined;
+  if (cards.length === 0 && !showFailed) return null;
   const shown = cards.slice(0, limit ?? cards.length);
   const more = moreRidesText(cards.length - shown.length);
   return (
     <View style={styles.list}>
+      {showFailed && (
+        <InlineNotice tone="warning">{"Could not load your active rides. Trying again…"}</InlineNotice>
+      )}
       {shown.map((card) => (
         <RideCard
           key={`${card.kind}-${card.id}`}

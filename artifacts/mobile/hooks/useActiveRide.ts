@@ -11,16 +11,15 @@ import {
 } from "@workspace/api-client-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useScreenVisible } from "@/hooks/useTripChat";
-import { ACTIVE_RIDE_POLL_MS, activeRideCards, type ActiveRideCard } from "@/lib/active-ride";
+import { ACTIVE_RIDE_POLL_MS, activeRideCards, ridesFailed, ridesSaved, type ActiveRideCard } from "@/lib/active-ride";
 import { useIsOffline } from "@/lib/network";
-import { isOfflineFailure } from "@/lib/offline-errors";
 
 /**
  * The passenger's active rides, refreshed when the screen comes into view and
  * every 15 s while it stays there. `saved`: no signal, so the cards show what
- * the phone kept.
+ * the phone kept. `failed`: a list never loaded, so a ride may be missing.
  */
-export function useActiveRide(): { cards: ActiveRideCard[]; saved: boolean } {
+export function useActiveRide(): { cards: ActiveRideCard[]; saved: boolean; failed: boolean } {
   const { isAuthenticated } = useAuth();
   const visible = useScreenVisible();
   const offline = useIsOffline();
@@ -64,8 +63,8 @@ export function useActiveRide(): { cards: ActiveRideCard[]; saved: boolean } {
     return () => clearInterval(timer);
   }, [visible, isAuthenticated]);
 
-  const saved =
-    offline || [trips, wait, reservations].some((query) => query.failureReason && isOfflineFailure(query.failureReason));
+  const lists = [trips, wait, reservations];
+  const saved = ridesSaved(offline, lists);
   const cards = activeRideCards({
     trips: trips.data?.trips,
     driverName,
@@ -74,5 +73,5 @@ export function useActiveRide(): { cards: ActiveRideCard[]; saved: boolean } {
     saved,
     nowMs,
   });
-  return { cards, saved };
+  return { cards, saved, failed: ridesFailed(offline, lists) };
 }
