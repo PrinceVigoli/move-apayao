@@ -24,7 +24,7 @@ export interface EtrikeWaitView {
 }
 
 /** Whole minutes left on a wait, rounded up and never below 1. */
-function minutesLeft(expiresAt: string, nowMs: number): number {
+export function minutesLeft(expiresAt: string, nowMs: number): number {
   return Math.max(1, Math.ceil((Date.parse(expiresAt) - nowMs) / 60_000));
 }
 
