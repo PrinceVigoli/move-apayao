@@ -24,7 +24,7 @@ export default function HistoryScreen() {
   const colors = useColors();
   const router = useRouter();
 
-  const { data, isLoading, isError, isRefetching, refetch } = useListTrips(
+  const { data, isLoading, isRefetching, refetch } = useListTrips(
     { limit: 30 },
     { query: { queryKey: getListTripsQueryKey({ limit: 30 }) } },
   );
@@ -42,7 +42,14 @@ export default function HistoryScreen() {
             </Card>
           ))}
         </View>
-      ) : data?.trips?.length ? (
+      ) : !data ? (
+        <ErrorState
+          title="Could not load your trips"
+          message="Check your connection and try again."
+          onRetry={() => refetch()}
+          retrying={isRefetching}
+        />
+      ) : data.trips.length ? (
         <View style={{ gap: spacing.sm }}>
           {data.trips.map((trip) => {
             const dropoff = cleanAddress(trip.dropoffAddress) || "Unknown drop-off";
@@ -98,13 +105,6 @@ export default function HistoryScreen() {
             );
           })}
         </View>
-      ) : isError ? (
-        <ErrorState
-          title="Could not load your trips"
-          message="Check your connection and try again."
-          onRetry={() => refetch()}
-          retrying={isRefetching}
-        />
       ) : (
         <EmptyState
           icon="map"

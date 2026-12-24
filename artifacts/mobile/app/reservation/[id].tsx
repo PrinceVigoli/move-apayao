@@ -33,6 +33,8 @@ import {
   ticketLive,
   ticketPill,
 } from "@/lib/ejeep-ticket";
+import { updatedText } from "@/lib/live-map";
+import { useIsOffline } from "@/lib/network";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { ticketCancellable } from "@/lib/old-server";
 import { Button } from "@/components/ui/Button";
@@ -72,6 +74,7 @@ export default function ReservationScreen() {
       refetchInterval: useFixedLoopPoll(10_000),
     },
   });
+  const offline = useIsOffline();
   const cancel = useCancelFixedLoopReservation();
   const ticket = query.data?.reservation;
   // Rule 16: cancel only a ticket fetched this session, never a restored copy.
@@ -143,17 +146,14 @@ export default function ReservationScreen() {
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <Screen gap={spacing.md} refreshing={pull.refreshing} onRefresh={valid ? pull.onRefresh : undefined}>
         <ScreenHeader title="Your reservation" onBack={() => router.back()} />
-        {query.isLoading ? (
-          <LoadingState label="Loading your reservation…" />
-        ) : !valid || query.isError || !ticket ? (
-          <ErrorState
-            title="This reservation could not be loaded"
-            message="Please try again in a moment."
-            onRetry={() => query.refetch()}
-            retrying={query.isRefetching}
-          />
-        ) : (
+        {ticket ? (
           <>
+            {/* The ticket stays: the driver asks for its reference. Without signal the banner says so. */}
+            {query.isError && !offline && (
+              <InlineNotice tone="warning">
+                {`Can't update right now. ${updatedText(query.dataUpdatedAt, nowMs)}`}
+              </InlineNotice>
+            )}
             <Card style={styles.ticket}>
               <View style={styles.ticketTop}>
                 <View style={{ flex: 1, gap: 2 }}>
@@ -240,6 +240,15 @@ export default function ReservationScreen() {
               </View>
             )}
           </>
+        ) : valid && query.isLoading ? (
+          <LoadingState label="Loading your reservation…" />
+        ) : (
+          <ErrorState
+            title="This reservation could not be loaded"
+            message={offline ? "No signal. Try again when it's back." : "Please try again in a moment."}
+            onRetry={() => query.refetch()}
+            retrying={query.isRefetching}
+          />
         )}
       </Screen>
       <Modal

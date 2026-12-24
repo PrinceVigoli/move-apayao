@@ -5,9 +5,6 @@
  */
 import {
   decodeRoutePolyline,
-  formatManilaDay,
-  formatManilaTime,
-  getManilaDate,
   type EtrikeRouteDetail,
   type EtrikeRouteSummary,
   type EtrikeStop,
@@ -17,7 +14,7 @@ import {
   type MapRoutesResponse,
 } from "@workspace/api-client-react";
 import type { WaitPlace } from "./etrike-wait";
-import { LIVE_STALE_MS } from "./live-map";
+import { LIVE_STALE_MS, updatedText } from "./live-map";
 import type { LatLng } from "./map-focus";
 import { OLD_SERVER_ROUTES } from "./old-server";
 import { formatReceiptPeso } from "./receipt-view";
@@ -184,13 +181,6 @@ export interface ScreenRouteInput {
   savedAt: number;
   offline: boolean;
   nowMs: number;
-}
-
-function updatedText(at: number, nowMs: number): string {
-  const time = new Date(at).toISOString();
-  const date = getManilaDate(new Date(at));
-  const day = date === getManilaDate(new Date(nowMs)) ? "" : `${formatManilaDay(date)}, `;
-  return `Last updated ${day}${formatManilaTime(time)}.`;
 }
 
 /** An old server's map has no stop ids or fare: nothing may be sent with its numbers. */

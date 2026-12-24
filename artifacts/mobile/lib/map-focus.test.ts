@@ -19,12 +19,13 @@ const sheet = { ...none, bottom: 300 };
 const fit: MapFocus = { key: "trip", type: "fit", points: [A, B] };
 const size = { width: 360, height: 700 };
 
-function replay(steps: ([MapFocus | null, typeof none] | "pan")[]): boolean[] {
+/** "recenter": a tap on the button of a map that does not know where the phone is. */
+function replay(steps: ([MapFocus | null, typeof none] | "pan" | "recenter")[]): boolean[] {
   let memory: FocusMemory = NO_FOCUS;
   const runs: boolean[] = [];
   for (const step of steps) {
-    if (step === "pan") {
-      memory = { ...memory, touched: true };
+    if (step === "pan" || step === "recenter") {
+      memory = { ...memory, touched: step === "pan" };
       continue;
     }
     const plan = planFocus(memory, step[0], step[1]);
@@ -78,6 +79,15 @@ test("a polite focus gives way to the person's own panning", () => {
   assert.deepEqual(replay([[all, none], "pan", [me, none], [me, sheet]]), [true, false, false]);
   // Passed over is done: it does not come back later.
   assert.deepEqual(replay([[all, none], "pan", [me, none], [fit, none], [me, none]]), [true, false, true, false]);
+});
+
+test("a recenter tap lets the map move once; panning after it counts again", () => {
+  const at = (key: string): [MapFocus, typeof none] => [{ ...fit, key, polite: true }, none];
+  // The e-jeep goes and comes back on a weak signal.
+  assert.deepEqual(
+    replay([at("0|ride"), "pan", "recenter", at("1|ride"), "pan", at("1|ejeep"), at("1|ride")]),
+    [true, true, false, false],
+  );
 });
 
 test("boundsCorners", () => {

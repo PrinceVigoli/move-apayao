@@ -106,10 +106,10 @@ function plannedView(run: FixedLoopRun, answer: TrackInput["answer"], nowMs: num
   const time = formatManilaTime(run.departureAt);
   const date = getManilaDate(new Date(run.departureAt));
   const late = Date.parse(run.departureAt) < nowMs;
-  const day = date === getManilaDate(new Date(nowMs)) ? "" : `on ${formatManilaDay(date)} at `;
+  const day = date === getManilaDate(new Date(nowMs)) ? "" : `${formatManilaDay(date)} at `;
   const title = late
     ? `Your e-jeep was planned for ${day}${time}.`
-    : `Your e-jeep leaves ${day ? `${day}${time}` : `at ${time}`}.`;
+    : `Your e-jeep leaves ${day ? `on ${day}` : "at "}${time}.`;
   const shows = "It will show here when the trip starts.";
   const detail =
     answer === "offline"
@@ -149,6 +149,8 @@ function whereText(ticket: Ticket, run: FixedLoopRun, service: FixedLoopService,
       ? { lat: place.lat, lon: place.lon, segment: place.segment }
       : null;
   const left = (spot ? spot.segment : aboard ? ticket.dropoffIndex : ticket.pickupIndex) - at;
+  // At the first stop a trip is "boarding"; on the road it has left there.
+  if (!aboard && !spot && at === 0 && left === 0) return `The e-jeep has left ${ticket.pickupName}, where you get on.`;
   if (left < 0 || (left === 0 && drovePast(line, spot, service, at, nowMs))) {
     return aboard ? now : `${now} · it has passed where you get on`;
   }

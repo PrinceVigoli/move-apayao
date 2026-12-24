@@ -17,6 +17,8 @@ import { radius, spacing } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 
+const SEEN = "The driver can see where you are now.";
+
 export function PassengerLocationSharing({
   reservationId,
   notYet = null,
@@ -53,7 +55,7 @@ export function PassengerLocationSharing({
         void stopPassengerSharing(reservationId, old).catch(() => {
           if (visible)
             setMessage(
-              "Sharing stopped on this phone. The last pin will disappear within a minute.",
+              "Sharing stopped on this phone. Your last place leaves the driver's map within a minute.",
             );
         });
     },
@@ -123,24 +125,21 @@ export function PassengerLocationSharing({
       }
       watch.current = subscription;
       setSharing(true);
-      setMessage("Your assigned driver can now see your live pickup location.");
+      setMessage(SEEN);
       timer.current = setInterval(() => {
         const id = session.current,
           latest = point.current;
         if (!wanted.current || !id || !latest || sending.current) return;
         if (Date.now() - Date.parse(latest.capturedAt) > 40_000) {
           setMessage(
-            "Waiting for a fresh GPS fix. Your old location will expire automatically.",
+            "Your phone is looking for where you are. Your last place leaves the driver's map within a minute.",
           );
           return;
         }
         sending.current = true;
         void updatePassengerSharing(reservationId, id, latest)
           .then(() => {
-            if (wanted.current)
-              setMessage(
-                "Your assigned driver can see your live pickup location.",
-              );
+            if (wanted.current) setMessage(SEEN);
           })
           .catch((error) => {
             const status = (error as { status?: number }).status;
@@ -148,9 +147,7 @@ export function PassengerLocationSharing({
               stop();
               setMessage(offlineAwareErrorMessage(error, "Location sharing has ended."));
             } else if (wanted.current)
-              setMessage(
-                "Connection interrupted. The driver sees only recent location updates.",
-              );
+              setMessage("Weak signal. The driver may not see where you are right now.");
           })
           .finally(() => {
             sending.current = false;
@@ -183,8 +180,8 @@ export function PassengerLocationSharing({
         </AppText>
       </View>
       <AppText variant="bodySm">
-        Share your current location, name and profile photo with the driver
-        assigned to this reservation.
+        Share where you are now, your name and your photo with the driver of
+        this e-jeep.
       </AppText>
       <AppText variant="caption" tone="muted">
         Keep this screen open while you wait. Sharing stops when you leave it

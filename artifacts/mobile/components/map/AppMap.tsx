@@ -197,6 +197,9 @@ export function AppMap({
     } else if (userLocation) {
       markTouched();
       moveTo({ key: "me", type: "center", point: userLocation });
+    } else {
+      // The screen shows its own place again, also a polite one.
+      focusMemory.current = { ...focusMemory.current, touched: false };
     }
     onRecenter?.();
   };

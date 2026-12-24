@@ -128,6 +128,19 @@ describe("the e-jeep on the ticket's map", () => {
     const late = track({ ticket: ticket({ run: run({ departureAt: minutes(-5) }) }) });
     assert.equal(late.title, "Your e-jeep was planned for 4:55 PM.");
     assert.equal(late.detail, "It has not started yet. It will show here when the trip starts.");
+    const yesterday = ticket({ run: run({ departureAt: "2026-12-23T08:55:00.000Z" }) });
+    assert.equal(track({ ticket: yesterday }).title, "Your e-jeep was planned for Wed, Dec 23 at 4:55 PM.");
+  });
+
+  it("on the road from the first stop means it left there", () => {
+    const first = { pickup: stopPlace(0), pickupIndex: 0, pickupName: "Pudtol Market" };
+    const at = (place: number | null, line: RouteLine | null = LINE) =>
+      onRoad(0, first, { service: service(running(0), place), line }).title;
+    assert.equal(at(0.5), "The e-jeep has left Pudtol Market, where you get on.");
+    assert.equal(at(null), "The e-jeep has left Pudtol Market, where you get on.");
+    assert.equal(at(0.5, null), "The e-jeep has left Pudtol Market, where you get on.");
+    // A spot a little further is still ahead of it.
+    assert.equal(onRoad(0, { pickup: spotPlace(0), pickupIndex: 0 }).title, "Now at Pudtol Market · you are next");
   });
 
   it("says where it is and how many stops before you", () => {
@@ -330,6 +343,42 @@ describe("the ticket screens", () => {
   it("the ticket and the list use the neutral words", () => {
     assert.match(screen, /<StatusPill status=\{ticket\.status\} \{\.\.\.ticketPill\(ticket\)\} \/>/);
     assert.match(read("../app/reservations.tsx"), /<StatusPill status=\{ticket\.status\} \{\.\.\.ticketPill\(ticket\)\} \/>/);
+  });
+
+  it("a weak signal does not hide the ticket that is already there", () => {
+    // The ticket comes before the question whether the last try failed.
+    assert.match(screen, /\{ticket \? \(\s*<>/);
+    assert.doesNotMatch(screen, /query\.isError \|\| !ticket/);
+    assert.match(screen, /query\.isError && [\s\S]{0,200}Can't update right now\. \$\{updatedText\(query\.dataUpdatedAt, nowMs\)\}/);
+  });
+
+  it("without signal and nothing saved, no list says that there are no rides", () => {
+    for (const path of ["../app/reservations.tsx", "../app/history.tsx"]) {
+      const list = read(path);
+      const empty = list.search(/<EmptyState/);
+      const failed = list.search(/!(?:query\.)?data \? \(\s*<ErrorState/);
+      assert.ok(failed > 0 && failed < empty, path);
+    }
+    // A list that is there stays, and says when it is not of now.
+    assert.match(read("../app/reservations.tsx"), /query\.data && query\.isError && !offline && [\s\S]{0,120}updatedText\(query\.dataUpdatedAt, Date\.now\(\)\)/);
+  });
+
+  it("the sharing card uses plain words", () => {
+    const card = read("../components/PassengerLocationSharing.tsx");
+    assert.doesNotMatch(card, /GPS fix|expire automatically|interrupted|assigned|live pickup location/);
+  });
+
+  it("its map: no signal is not a loading that never ends, and no request can hang", () => {
+    const map = read("../app/reservation/[id]/track.tsx");
+    // Without signal the question waits: that is not `isError`, but not loading either.
+    assert.match(map, /valid && query\.isLoading \? \(\s*<LoadingState/);
+    assert.equal(map.match(/queryFn: \(\{ signal \}\) => limited\(/g)?.length, 2);
+    // A tap on "show the e-jeep and me" gives the map back once, not for good.
+    assert.match(map, /polite: true,/);
+    assert.match(
+      read("../components/map/AppMap.tsx"),
+      /\} else \{\n[^\n]*\n\s*focusMemory\.current = \{ \.\.\.focusMemory\.current, touched: false \};\n\s*\}\n\s*onRecenter\?\.\(\);/,
+    );
   });
 
   it("its map draws the e-jeep's road and only what the rules allow", () => {

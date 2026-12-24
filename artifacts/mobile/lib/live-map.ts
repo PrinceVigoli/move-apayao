@@ -320,6 +320,13 @@ export function askRoutesAgain(
   return saved.version === OLD_SERVER_ROUTES && saved.liveKnown;
 }
 
+/** "Last updated 4:43 PM.", with the day when it was not today. */
+export function updatedText(at: number, nowMs: number): string {
+  const date = getManilaDate(new Date(at));
+  const day = date === getManilaDate(new Date(nowMs)) ? "" : `${formatManilaDay(date)}, `;
+  return `Last updated ${day}${formatManilaTime(new Date(at).toISOString())}.`;
+}
+
 /** Runs a request that is given up after `ms`, or when `outer` stops. */
 export async function limited<T>(
   ask: (signal: AbortSignal) => Promise<T>,

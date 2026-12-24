@@ -5,6 +5,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   directionTown,
   formatManilaTime,
+  getFixedLoopReservation,
+  getFixedLoopService,
   getGetFixedLoopReservationQueryKey,
   getGetFixedLoopServiceQueryKey,
   useGetFixedLoopReservation,
@@ -23,6 +25,7 @@ import { useScreenVisible } from "@/hooks/useTripChat";
 import { positionKnown, tripRoad } from "@/lib/ejeep-booking";
 import { dropoffText, ticketPoints, ticketTrack, tripStopPins } from "@/lib/ejeep-ticket";
 import { HOME_REGION, sheetMaxHeight } from "@/lib/home-view";
+import { limited, LIVE_TIMEOUT_MS } from "@/lib/live-map";
 import type { MapFocus } from "@/lib/map-focus";
 import { useIsOffline } from "@/lib/network";
 
@@ -48,12 +51,17 @@ export default function TrackEjeepScreen() {
   const query = useGetFixedLoopReservation(id, {
     query: {
       queryKey: getGetFixedLoopReservationQueryKey(id),
+      queryFn: ({ signal }) => limited((s) => getFixedLoopReservation(id, { signal: s }), LIVE_TIMEOUT_MS, signal),
       enabled: valid,
       refetchInterval: useFixedLoopPoll(10_000),
     },
   });
   const fleet = useGetFixedLoopService({
-    query: { queryKey: getGetFixedLoopServiceQueryKey(), refetchInterval: useFixedLoopPoll(10_000) },
+    query: {
+      queryKey: getGetFixedLoopServiceQueryKey(),
+      queryFn: ({ signal }) => limited((s) => getFixedLoopService({ signal: s }), LIVE_TIMEOUT_MS, signal),
+      refetchInterval: useFixedLoopPoll(10_000),
+    },
   });
   const routes = useMapRoutes().data;
   const offline = useIsOffline();
@@ -80,23 +88,20 @@ export default function TrackEjeepScreen() {
 
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
   if (!ticket) {
-    const failed = !valid || query.isError;
     return (
       <View style={[styles.center, { backgroundColor: colors.background }]}>
-        {failed ? (
-          <>
-            <ErrorState
-              title="This reservation could not be loaded"
-              message="Please try again in a moment."
-              onRetry={() => query.refetch()}
-              retrying={query.isRefetching}
-              style={styles.wide}
-            />
-            <Button title="Back" variant="ghost" onPress={back} />
-          </>
-        ) : (
+        {valid && query.isLoading ? (
           <LoadingState label="Loading your reservation…" />
+        ) : (
+          <ErrorState
+            title="This reservation could not be loaded"
+            message={offline ? "No signal. Try again when it's back." : "Please try again in a moment."}
+            onRetry={() => query.refetch()}
+            retrying={query.isRefetching}
+            style={styles.wide}
+          />
         )}
+        <Button title="Back" variant="ghost" onPress={back} />
       </View>
     );
   }
@@ -105,7 +110,7 @@ export default function TrackEjeepScreen() {
   const view = ticketTrack({
     ticket,
     service: fleet.data?.service,
-    answer: offline ? "offline" : known ? "known" : fleet.isError ? "failed" : "loading",
+    answer: offline ? "offline" : known ? "known" : fleet.isError || fleet.failureCount > 0 ? "failed" : "loading",
     line: road,
     nowMs,
   });
@@ -121,7 +126,7 @@ export default function TrackEjeepScreen() {
           points: framed,
           maxZoom: NEAR_ZOOM,
           // The e-jeep coming onto the map must not take the map from somebody who moved it.
-          polite: recentered === 0,
+          polite: true,
         }
       : null;
 
