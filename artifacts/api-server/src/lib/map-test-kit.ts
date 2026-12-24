@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { get, type IncomingHttpHeaders } from "node:http";
-import type { Account, Ejeep } from "./ejeep-test-kit";
+import { callerAddress, type Account, type Ejeep } from "./ejeep-test-kit";
 import { builtLine } from "./road-line";
 
 /** Shared set-up for the map DB tests (not a test file): e-trike routes beside the kit's e-jeep, and plain HTTP requests. */
@@ -10,7 +10,7 @@ export type RawAnswer = { status: number; headers: IncomingHttpHeaders; body: st
 /** Like a phone. (Node's fetch adds "Cache-Control: no-cache" to If-None-Match, which asks for a full answer.) */
 export const rawGet = (url: string, user: Account | null, headers: Record<string, string> = {}) =>
   new Promise<RawAnswer>((resolve, reject) => {
-    get(url, { headers: { ...(user && { authorization: `Bearer ${user.token}` }), ...headers } }, (res) => {
+    get(url, { headers: { ...callerAddress, ...(user && { authorization: `Bearer ${user.token}` }), ...headers } }, (res) => {
       let body = "";
       res.setEncoding("utf8");
       res.on("data", (part: string) => { body += part; });

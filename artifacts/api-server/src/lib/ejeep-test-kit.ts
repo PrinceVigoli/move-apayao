@@ -15,6 +15,13 @@ export const ejeepTestSkip = !process.env.TEST_DATABASE_URL
     ? "REDIS_URL is not set"
     : false;
 
+/**
+ * The address this test file calls from. The API-wide limit counts by address
+ * (600 a minute), and test files that run together share one Redis: from the
+ * same address they would use up each other's requests.
+ */
+export const callerAddress = { "x-forwarded-for": `10.${[1, 2, 3].map(() => Math.floor(Math.random() * 256)).join(".")}` };
+
 export type Account = { id: string; token: string };
 export type Answer = { status: number; json: any };
 type TripOptions = { status?: string; current?: number; direction?: "to_asc" | "to_pudtol"; departsInMin?: number };
@@ -68,13 +75,14 @@ async function createEjeep(options: { pinned?: readonly StopKey[]; confirmed?: b
   const publish = pub.publish;
   const published: string[] = [];
   pub.publish = (async (channel: string, message: string) => published.push(`${channel} ${message}`)) as typeof publish;
+  app.set("trust proxy", 1);
   const server = app.listen(0);
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
 
   const call = async (method: string, path: string, user: Account, body?: unknown, headers: Record<string, string> = {}): Promise<Answer> => {
     const res = await fetch(`${base}${path}`, {
       method,
-      headers: { authorization: `Bearer ${user.token}`, "content-type": "application/json", ...headers },
+      headers: { ...callerAddress, authorization: `Bearer ${user.token}`, "content-type": "application/json", ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();
