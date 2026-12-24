@@ -65,7 +65,7 @@ test("wiring: one view for both modes, with SOS on top", () => {
   assert.match(view, /if \(inFlight\.current\) return;/, "two quick taps check once");
   assert.match(view, /setAnswer\(await checkNow\(onCheck\)\);/, "the spinner always stops");
   assert.match(view, /title=\{WORDS\.end\}/);
-  assert.match(view, /SUPPORT_PHONE/);
+  assert.match(view, /supportPhone: officePhone,/);
   assert.match(view, /openSupportEmail\(\)/);
   assert.match(read("../app/(tabs)/index.tsx"), /<NotAssignedView\s+mode="ejeep"/);
   assert.match(read("../components/EtrikeRoutePanel.tsx"), /<NotAssignedView\s+mode="etrike"/);

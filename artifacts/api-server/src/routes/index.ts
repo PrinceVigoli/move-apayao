@@ -42,6 +42,7 @@ import wellnessRouter from "./wellness";
 import reportsRouter from "./reports";
 import driverTripExportRouter from "./driver-trip-export";
 import receiptsRouter from "./receipts";
+import officePhoneRouter from "./office-phone";
 
 const router = Router();
 
@@ -88,6 +89,7 @@ router.use(wellnessRouter);
 router.use(reportsRouter);
 router.use(driverTripExportRouter);
 router.use(receiptsRouter);
+router.use(officePhoneRouter);
 
 
 export default router;

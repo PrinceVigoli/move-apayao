@@ -253,7 +253,7 @@ export function parseSavedRoute(raw: string | null, owner: string | null): Saved
 
 `components/NotAssignedView.tsx`, both modes:
 - "No route yet" / "No e-jeep yet" · "Ask the MOVE office to assign you."
-- **Call the office** when `SUPPORT_PHONE` is set (`contexts/SosContext.tsx:41`), else **Email the office** (`openSupportEmail`, `lib/legal.ts`).
+- **Call the office** when the phone knows the office number (`lib/office-phone.ts`), else **Email the office** (`openSupportEmail`, `lib/legal.ts`).
 - **Check again** shows its spinner, then "Checked just now. Still not assigned."
 - **End duty** when on duty, now also for e-jeep. SOS on top.
 

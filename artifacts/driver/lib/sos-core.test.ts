@@ -44,7 +44,7 @@ import {
   sosOutboxNext,
   sosSmsText,
   sosSmsUrl,
-  supportPhoneFrom,
+  takesSms,
   withFix,
   type HoldState,
   type SosFix,
@@ -559,8 +559,21 @@ test("no signal copy and SMS fallback", () => {
   assert.equal(showSmsFallback({ supportPhone: null, deviceOffline: true, state: failing }), false);
   assert.equal(showSmsFallback({ supportPhone: "+639171234567", deviceOffline: true, state: fresh() }), true);
   assert.equal(showSmsFallback({ supportPhone: "+639171234567", deviceOffline: false, state: opened() }), false);
-  assert.equal(supportPhoneFrom("  "), null);
-  assert.equal(supportPhoneFrom(" 0917 "), "0917");
+});
+
+test("an SMS goes only to a mobile; a landline gets the call button alone", () => {
+  assert.equal(takesSms("09171234567"), true);
+  assert.equal(takesSms("+639171234567"), true);
+  for (const landline of ["0781234567", "078123456", "0281234567", "+63781234567"]) {
+    assert.equal(takesSms(landline), false, landline);
+    assert.equal(showSmsFallback({ supportPhone: landline, deviceOffline: true, state: fresh() }), false, landline);
+  }
+  assert.equal(takesSms(null), false);
+  const screen = readFileSync(new URL("../components/SosScreen.tsx", import.meta.url), "utf8");
+  assert.match(screen, /\{officePhone && state && state\.phase !== "refused" && \(\s*<SosActionButton\s*title=\{SOS_CALL_OFFICE\}/);
+  assert.match(screen, /\{sms && \(\s*<SosActionButton\s*title=\{SOS_SEND_SMS\}/);
+  const card = readFileSync(new URL("../components/SosNotSentCard.tsx", import.meta.url), "utf8");
+  assert.match(card, /\{officePhone && \([\s\S]*?\{SOS_CALL_OFFICE\}[\s\S]*?\{takesSms\(officePhone\) && \([\s\S]*?\{SOS_SEND_SMS\}/);
 });
 
 test("SMS text and link", () => {

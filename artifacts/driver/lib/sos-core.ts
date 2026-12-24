@@ -696,10 +696,9 @@ export function holdSecondsLeft(state: HoldState, now: number): number {
 
 // --- Fallbacks (Part 17) -------------------------------------------------------------
 
-/** EXPO_PUBLIC_SUPPORT_PHONE, trimmed; null when unset or blank. */
-export function supportPhoneFrom(value: string | undefined | null): string | null {
-  const v = (value ?? "").trim();
-  return v.length > 0 ? v : null;
+/** Whether the office number can get an SMS: a mobile (09...), not a landline. */
+export function takesSms(phone: string | null): phone is string {
+  return phone !== null && /^(0|\+63)9\d{9}$/.test(phone);
 }
 
 /** "MOVE SOS: <driver name>, <plate>, at https://maps.google.com/?q=<lat>,<lon>". */
@@ -718,13 +717,13 @@ export function sosSmsUrl(phone: string, text: string, platform: string): string
   return `sms:${phone}${sep}body=${encodeURIComponent(text)}`;
 }
 
-/** Whether to offer "Send SMS instead": a support number and no way through. */
+/** Whether to offer "Send SMS instead": an office mobile number and no way through. */
 export function showSmsFallback(input: {
   supportPhone: string | null;
   deviceOffline: boolean;
   state: SosLocalState | null;
 }): boolean {
-  if (!input.supportPhone || !input.state) return false;
+  if (!takesSms(input.supportPhone) || !input.state) return false;
   if (input.deviceOffline) return true;
   return input.state.phase === "sending" && input.state.raiseFailing;
 }

@@ -91,6 +91,7 @@ import type {
   DriverLocationBatchBody,
   DriverLocationBatchResult,
   DriverMunicipalityResponse,
+  DriverOfficePhoneResponse,
   DriverProfileResponse,
   DriverQueueResponse,
   DriverServiceClassBody,
@@ -210,6 +211,10 @@ import type {
   NavigationUnavailableResponse,
   NearbyDriversResponse,
   NotFoundResponse,
+  OfficePhone,
+  OfficePhoneArea,
+  OfficePhoneBody,
+  OfficePhonesResponse,
   OkResponse,
   PendingRatingResponse,
   PickupSharingPoint,
@@ -2480,6 +2485,234 @@ export function useListAdminShiftChecks<TData = Awaited<ReturnType<typeof listAd
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getListAdminShiftChecksQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListOfficePhonesUrl = () => {
+
+
+
+
+  return `/api/admin/office-phones`
+}
+
+/**
+ * A provincial admin gets 8 items: the province first, then the towns in list order. A municipal admin gets 2: the province, whose number is used while theirs is empty, and their own town. An area without a number has `phone: null`. `canEdit` lists the areas the caller may change.
+ * @summary The office phone numbers (admin or municipal admin)
+ */
+export const listOfficePhones = async ( options?: RequestInit): Promise<OfficePhonesResponse> => {
+
+  return customFetch<OfficePhonesResponse>(getListOfficePhonesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListOfficePhonesQueryKey = () => {
+    return [
+    `/api/admin/office-phones`
+    ] as const;
+    }
+
+
+export const getListOfficePhonesQueryOptions = <TData = Awaited<ReturnType<typeof listOfficePhones>>, TError = ErrorType<UnauthorizedResponse | void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listOfficePhones>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListOfficePhonesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listOfficePhones>>> = ({ signal }) => listOfficePhones({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listOfficePhones>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListOfficePhonesQueryResult = NonNullable<Awaited<ReturnType<typeof listOfficePhones>>>
+export type ListOfficePhonesQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary The office phone numbers (admin or municipal admin)
+ */
+
+export function useListOfficePhones<TData = Awaited<ReturnType<typeof listOfficePhones>>, TError = ErrorType<UnauthorizedResponse | void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listOfficePhones>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListOfficePhonesQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateOfficePhoneUrl = (area: OfficePhoneArea,) => {
+
+
+
+
+  return `/api/admin/office-phones/${area}`
+}
+
+/**
+ * A provincial admin may change every area, a municipal admin only their own town. The number may be typed with spaces, dashes, dots and brackets, starting with 0 or +63: a mobile (09 and 9 digits) or a landline with its area code (9 or 10 digits in all). It is stored as digits starting with 0. Null or an empty text removes it. Audited `office_phone.updated` when the number changes; the same number again changes nothing.
+ * @summary Change or remove one office phone number (admin or municipal admin)
+ */
+export const updateOfficePhone = async (area: OfficePhoneArea,
+    officePhoneBody: OfficePhoneBody, options?: RequestInit): Promise<OfficePhone> => {
+
+  return customFetch<OfficePhone>(getUpdateOfficePhoneUrl(area),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(officePhoneBody)
+  }
+);}
+
+
+
+
+export const getUpdateOfficePhoneMutationOptions = <TError = ErrorType<ErrorResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateOfficePhone>>, TError,{area: OfficePhoneArea;data: BodyType<OfficePhoneBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateOfficePhone>>, TError,{area: OfficePhoneArea;data: BodyType<OfficePhoneBody>}, TContext> => {
+
+const mutationKey = ['updateOfficePhone'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateOfficePhone>>, {area: OfficePhoneArea;data: BodyType<OfficePhoneBody>}> = (props) => {
+          const {area,data} = props ?? {};
+
+          return  updateOfficePhone(area,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateOfficePhoneMutationResult = NonNullable<Awaited<ReturnType<typeof updateOfficePhone>>>
+    export type UpdateOfficePhoneMutationBody = BodyType<OfficePhoneBody>
+    export type UpdateOfficePhoneMutationError = ErrorType<ErrorResponse | UnauthorizedResponse>
+
+    /**
+ * @summary Change or remove one office phone number (admin or municipal admin)
+ */
+export const useUpdateOfficePhone = <TError = ErrorType<ErrorResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateOfficePhone>>, TError,{area: OfficePhoneArea;data: BodyType<OfficePhoneBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateOfficePhone>>,
+        TError,
+        {area: OfficePhoneArea;data: BodyType<OfficePhoneBody>},
+        TContext
+      > => {
+      return useMutation(getUpdateOfficePhoneMutationOptions(options));
+    }
+
+export const getGetDriverOfficePhoneUrl = () => {
+
+
+
+
+  return `/api/driver/office-phone`
+}
+
+/**
+ * The number of the driver's own town. The provincial number when the town has none or the driver has no town yet; null when that is empty too, and the app then shows no call button. An old server answers 404.
+ * @summary The office number for the signed-in driver (approved or waiting)
+ */
+export const getDriverOfficePhone = async ( options?: RequestInit): Promise<DriverOfficePhoneResponse> => {
+
+  return customFetch<DriverOfficePhoneResponse>(getGetDriverOfficePhoneUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetDriverOfficePhoneQueryKey = () => {
+    return [
+    `/api/driver/office-phone`
+    ] as const;
+    }
+
+
+export const getGetDriverOfficePhoneQueryOptions = <TData = Awaited<ReturnType<typeof getDriverOfficePhone>>, TError = ErrorType<UnauthorizedResponse | void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDriverOfficePhone>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetDriverOfficePhoneQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getDriverOfficePhone>>> = ({ signal }) => getDriverOfficePhone({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDriverOfficePhone>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetDriverOfficePhoneQueryResult = NonNullable<Awaited<ReturnType<typeof getDriverOfficePhone>>>
+export type GetDriverOfficePhoneQueryError = ErrorType<UnauthorizedResponse | void>
+
+
+/**
+ * @summary The office number for the signed-in driver (approved or waiting)
+ */
+
+export function useGetDriverOfficePhone<TData = Awaited<ReturnType<typeof getDriverOfficePhone>>, TError = ErrorType<UnauthorizedResponse | void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDriverOfficePhone>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetDriverOfficePhoneQueryOptions(options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

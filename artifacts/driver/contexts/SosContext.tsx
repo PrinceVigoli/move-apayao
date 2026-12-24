@@ -32,13 +32,9 @@ import {
   sosIsActive,
   sosLocationReasonFor,
   sosOwnerFrom,
-  supportPhoneFrom,
   type SosFix,
   type SosLocalState,
 } from "@/lib/sos-core";
-
-/** The office number from the build env (Part 17); null hides its buttons. */
-export const SUPPORT_PHONE = supportPhoneFrom(process.env.EXPO_PUBLIC_SUPPORT_PHONE);
 
 const FRESH_FIX_TIMEOUT_MS = 10_000;
 
