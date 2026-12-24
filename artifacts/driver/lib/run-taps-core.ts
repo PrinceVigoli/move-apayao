@@ -174,9 +174,12 @@ export function forgetHops(
   return taps.length === store.taps.length ? store : { ...store, taps };
 }
 
-/** How many taps have been waiting too long; the skipped ones are never told. */
+/**
+ * How many taps have been waiting too long; the skipped ones are never told. A
+ * tap from the future waits too: the phone's clock was set back after it.
+ */
 export function waitingTaps(taps: readonly RunTap[], now: number, skips: (tap: RunTap) => boolean): number {
-  return taps.filter((tap) => !skips(tap) && now - tap.at > WAITING_AFTER_MS).length;
+  return taps.filter((tap) => !skips(tap) && Math.abs(now - tap.at) > WAITING_AFTER_MS).length;
 }
 
 /** When Undo ends or the waiting line starts, so the screen is drawn again then. */
@@ -300,14 +303,14 @@ export function projectRun<T extends Ticket>(m: ManifestLike<T>, taps: readonly 
       carried += 1;
       free -= 1;
     } else if (tap.kind === "off") {
-      if (onBoard === 0) continue;
+      const ticket = reservations.find((other) => other.id === tap.reservationId);
+      // An old server lets riders off by itself at their stop: this one is counted already.
+      if (onBoard === 0 || (m.load === undefined && ticket && ticket.status !== "boarded")) continue;
       if (standing > 0) standing -= 1;
       else seated = Math.max(0, seated - 1);
       onBoard -= 1;
       free += 1;
-      if (tap.reservationId !== undefined) {
-        replace(tap.reservationId, (ticket) => (ticket.status === "boarded" ? withoutOnePlace(ticket) : ticket));
-      }
+      if (ticket?.status === "boarded") replace(ticket.id, withoutOnePlace);
     } else if (tap.kind === "arrive") {
       if (tap.fromIndex !== currentStopIndex || status === "completed") continue;
       const next = currentStopIndex + 1;
@@ -333,9 +336,10 @@ export function projectRun<T extends Ticket>(m: ManifestLike<T>, taps: readonly 
       if (m.load === undefined) {
         reservations = reservations.map((ticket) => {
           if (ticket.status !== "boarded" || ticket.dropoffIndex > next) return ticket;
-          onBoard -= placesOf(ticket);
-          seated -= ticket.seats.length;
-          standing -= ticket.standing.length;
+          // Never below nobody: "− 1" may have counted this rider off already.
+          onBoard = Math.max(0, onBoard - placesOf(ticket));
+          seated = Math.max(0, seated - ticket.seats.length);
+          standing = Math.max(0, standing - ticket.standing.length);
           free += placesOf(ticket);
           return { ...ticket, status: "completed" };
         });
@@ -461,11 +465,19 @@ export function checkedAnswer(tap: RunTap, raw: unknown): TapAnswer | null {
 /**
  * The saved trip with the answer in it, so nothing jumps when the tap leaves
  * the list. A trip without the server's own count never gets one here: that is
- * how an old server is known.
+ * how an old server is known. `before`: the trip as it was before this tap; a
+ * newer one may have it already.
  */
-export function withAnswer<M extends ManifestLike<FixedLoopReservation>>(m: M, tap: RunTap, answer: TapAnswer): M {
+export function withAnswer<M extends ManifestLike<FixedLoopReservation>>(m: M, tap: RunTap, answer: TapAnswer, before: M = m): M {
+  if ("load" in answer) {
+    const rider = projectRun(before, [tap]).reservations.find((ticket) => ticket.id === reservationOf(tap));
+    return {
+      ...m,
+      load: answer.load,
+      reservations: rider ? m.reservations.map((ticket) => (ticket.id === rider.id ? rider : ticket)) : m.reservations,
+    };
+  }
   const { reservations, load, currentStopIndex, status } = projectRun(m, [tap]);
-  if ("load" in answer) return { ...m, reservations, load: answer.load };
   const counted = m.load === undefined ? {} : { load };
   if ("run" in answer) return { ...m, ...counted, reservations, run: answer.run };
   return {

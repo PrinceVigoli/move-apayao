@@ -144,6 +144,9 @@ test("taps that wait longer than 10 seconds are told once, without the ones that
   assert.equal(t.waitingTaps(s.taps, T0 + 9_000, never), 0);
   assert.equal(t.waitingTaps(s.taps, T0 + 12_001, never), 3);
   assert.equal(t.waitingTaps(s.taps, T0 + 60_000, t.isHop), 1);
+  // The phone's clock was put right while they waited: they wait no less.
+  assert.equal(t.waitingTaps(s.taps, T0 - 3_600_000, never), 4);
+  assert.equal(t.waitingTaps(s.taps, T0 - 1_000, never), 0);
   assert.equal(t.waitingText(3), "3 taps saved. They will send when the signal is back.");
   assert.equal(t.waitingText(1), "1 tap saved. It will send when the signal is back.");
 });
@@ -247,6 +250,23 @@ test("got off by name: one place of that booking", () => {
   const one = t.projectRun(m, [off({ reservationId: 1 })]);
   assert.deepEqual([one.load.onBoard, one.reservations[0].status, one.reservations[0].standing], [2, "boarded", []]);
   assert.equal(t.projectRun(m, [off({ reservationId: 1 }), off({ reservationId: 1 })]).reservations[0].status, "completed");
+});
+
+test("old server: who was tapped off and is let off again on arrival does not eat the next person", () => {
+  const m = trip([ticket(1, { status: "boarded", dropoffIndex: 1 })]);
+  const { load: after } = t.projectRun(m, [off(), arrive(0), on(), on()]);
+  assert.deepEqual([after.onBoard, after.seated, after.standing, after.placesFree], [2, 2, 0, 27]);
+});
+
+test("old server: tapped off by name, then let off on arrival, is one person", () => {
+  const m = trip([
+    ticket(1, { status: "boarded", dropoffIndex: 1 }), ticket(2, { status: "boarded" }), ticket(3, { status: "boarded" }),
+  ]);
+  const taps = [off({ reservationId: 1 }), arrive(0)];
+  assert.equal(t.projectRun(m, taps).load.onBoard, 2);
+  // "Arrived" was sent, the count stays on the phone: still one person.
+  const arrived = t.withAnswer(m, taps[1], { run: { ...m.run, currentStopIndex: 1 } } as t.TapAnswer);
+  assert.equal(t.projectRun(arrived, [taps[0]]).load.onBoard, 2);
 });
 
 test("arrived: the next stop, with the places booked from there kept", () => {
@@ -386,6 +406,19 @@ test("the answer goes into the saved trip, so the number does not jump when the 
     const after = t.projectRun(t.withAnswer(m, tap, reply), []);
     assert.deepEqual([after.load, after.currentStopIndex, after.reservations], [shown.load, shown.currentStopIndex, shown.reservations]);
   }
+});
+
+test("got off by name, and the list already has it: one place of the booking, not two", () => {
+  const before = updated(trip([ticket(1, { status: "boarded", seats: [1, 2] }), ticket(2)]));
+  const tap = off({ reservationId: 1 });
+  const fresh = load({ onBoard: 1, seated: 1, booked: 1, placesFree: 27, carried: 2 });
+  // A newer list came in while the answer was on its way; Ana cancelled too.
+  const newer = trip([ticket(1, { status: "boarded", seats: [1] }), ticket(2, { status: "cancelled" })], { load: fresh });
+  const after = t.withAnswer(newer, tap, { load: fresh }, before);
+  assert.deepEqual(after.reservations.map((r) => [r.status, r.seats]), [["boarded", [1]], ["cancelled", [2]]]);
+  assert.deepEqual(after.load, fresh);
+  // The usual way: the list does not have it yet.
+  assert.deepEqual(t.withAnswer(before, tap, { load: fresh }, before).reservations[0].seats, [1]);
 });
 
 test("an old server's trip never gets a count of ours: that would look like an updated server", () => {
