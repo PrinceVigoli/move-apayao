@@ -262,6 +262,11 @@ test("Arrived refused with a reason: the driver reads it at once", async () => {
   assert.deepEqual(result, { done: false, error: far, status: undefined });
   assert.equal(reads, 0);
   assert.equal(arriveFailure(far, undefined), "You are about 900 m from the pickup point.");
+  // "Not ready for arrival" and the trip cannot be read: the server may have it already.
+  assert.equal(
+    arriveFailure(apiError(400, { error: "Trip is not ready for arrival" }), undefined),
+    "This trip already changed. Refresh and try again.",
+  );
   // Without a reason of its own it is read again.
   assert.equal(rereadAfterArrive(apiError(409)), true);
   // Cancelled meanwhile: the screen shows that, not a second message.

@@ -81,6 +81,7 @@ export function fareDeclined(
 // --- Accept, Arrived, Start and Finish -----------------------------------------------
 
 const STEP_LIMITS = { sendMs: 12_000, readMs: 6_000 };
+const TRIP_CHANGED_MESSAGE = "This trip already changed. Refresh and try again.";
 
 /**
  * Sends an Accept, Arrived, Start or Finish. If it fails or gets no answer in time, the
@@ -119,6 +120,8 @@ export function rereadAfterArrive(error: unknown): boolean {
 /** Why Arrived did not work. Null when the trip as read again went on without it: its screen tells. */
 export function arriveFailure(error: unknown, status: TripStatus | undefined): string | null {
   if (status !== undefined && status !== "accepted") return null;
+  // "Not ready for arrival" and it cannot be read: the server may have the arrival already.
+  if (status === undefined && (error as { status?: unknown } | null)?.status === 400) return TRIP_CHANGED_MESSAGE;
   return offlineAwareErrorMessage(error, "Try again.");
 }
 
@@ -134,8 +137,6 @@ export type StartFailure =
   | { kind: "alert"; message: string }
   /** The trip as read again already shows why. */
   | { kind: "quiet" };
-
-const TRIP_CHANGED_MESSAGE = "This trip already changed. Refresh and try again.";
 
 export function startFailure(
   error: unknown,
