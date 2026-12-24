@@ -113,13 +113,19 @@ never been restored is not yet a verified backup.
 ## 10. Deploy an update
 
 ```bash
+git rev-parse --short HEAD
 git pull --ff-only
-docker compose --env-file deploy/.env.production -f compose.production.yml build
+docker compose --env-file deploy/.env.production -f compose.production.yml --profile tools build
 docker compose --env-file deploy/.env.production -f compose.production.yml stop api
 docker compose --env-file deploy/.env.production -f compose.production.yml --profile tools run --rm migrate
 docker compose --env-file deploy/.env.production -f compose.production.yml up -d
 docker compose --env-file deploy/.env.production -f compose.production.yml ps
 ```
+
+Write down what the first command prints: it is the version that runs now, and
+you need it to go back. `--profile tools` belongs in the build line too. Without
+it `migrate` is not built again: it then runs with the old migrations, reports no
+error, and the new version starts on a database that is not ready for it.
 
 Back up first (section 9). The apps cannot reach the server between `stop api`
 and `up -d`, so do it at a quiet time and run the commands one after the other.
@@ -138,7 +144,8 @@ is: the migration only adds to it, and the old version does not use the new
 tables and columns. Two things must be put right for the rides that are open at
 that moment. Keep this order.
 
-1. Build the old version while the new one still runs:
+1. Build the old version while the new one still runs. `OLD_COMMIT` is the version
+   you wrote down before the update:
 
    ```bash
    git checkout OLD_COMMIT
