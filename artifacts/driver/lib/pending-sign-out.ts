@@ -8,22 +8,37 @@ import { createPendingSignOuts, type PendingSignOut } from "@/lib/pending-sign-o
 /** On a weak signal the phone itself waits for an answer without end. */
 const LIMIT_MS = 12_000;
 
-async function tellServer({ refreshToken, pushToken }: PendingSignOut): Promise<boolean> {
+/** The status of the answer. */
+async function ask(
+  method: "POST" | "DELETE",
+  path: string,
+  body: object,
+  headers: Record<string, string> = {},
+): Promise<number> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), LIMIT_MS);
   try {
-    const { status } = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}/api/auth/logout`, {
-      method: "POST",
-      headers: { ...appHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify(pushToken ? { refreshToken, pushToken } : { refreshToken }),
+    const answer = await fetch(`${API_BASE_URL.replace(/\/+$/, "")}${path}`, {
+      method,
+      headers: { ...appHeaders(), "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
       signal: stop.signal,
     });
-    // The server's own answer; a Wi-Fi sign-in page answers 200.
-    return status === 204;
+    return answer.status;
   } finally {
     clearTimeout(timer);
   }
 }
+
+async function tellServer({ refreshToken, pushToken }: PendingSignOut): Promise<boolean> {
+  const status = await ask("POST", "/api/auth/logout", pushToken ? { refreshToken, pushToken } : { refreshToken });
+  // The server's own answer; a Wi-Fi sign-in page answers 200.
+  return status === 204;
+}
+
+/** No more notices to this phone. An older server does not do that with the sign-out itself. */
+export const takePhoneOff = (accessToken: string, pushToken: string): Promise<number> =>
+  ask("DELETE", "/api/notifications/device", { token: pushToken }, { Authorization: `Bearer ${accessToken}` });
 
 const pending = createPendingSignOuts({
   // The refresh token is a secret, so it is kept where the session keeps it.

@@ -68,9 +68,13 @@ export function createPendingSignOuts({
     async forgetUser(userId: string): Promise<void> {
       await change((all) => all.filter((e) => e.userId !== userId)).catch(() => undefined);
     },
-    /** One try for each, after any send that is under way. Never rejects. */
-    sendAll(): Promise<void> {
-      sending = sending.then(sendEach).catch(() => undefined);
+    /** One try for each, after any send that is under way. `first` goes before them. Never rejects. */
+    sendAll(first?: () => Promise<unknown>): Promise<void> {
+      sending = sending
+        .then(() => first?.())
+        .catch(() => undefined)
+        .then(sendEach)
+        .catch(() => undefined);
       return sending;
     },
     /** When nothing is on its way any more. */

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { AppState } from "react-native";
 import NetInfo from "@react-native-community/netinfo";
 import { onlineManager } from "@tanstack/react-query";
 import { isOfflineState, setDeviceOffline } from "@/lib/offline-errors";
@@ -41,6 +42,10 @@ export function startNetworkMonitoring(): void {
   if (started) return;
   started = true;
   void sendPendingSignOuts();
+  // A weak signal may never count as offline, and then it never "comes back".
+  AppState.addEventListener("change", (state) => {
+    if (state === "active") void sendPendingSignOuts();
+  });
   onlineManager.setEventListener((setOnline) =>
     NetInfo.addEventListener((state) => {
       const isOffline = isOfflineState(state);

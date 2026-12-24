@@ -91,8 +91,10 @@ export function usePushNotifications(enabled: boolean) {
       }
       // An old sign-out still on its way removes this phone from the server: only then add it.
       await signOutsSettled();
-      await registerNotificationDevice({ token, platform: Platform.OS as "ios" | "android", app: "driver" });
+      if (!active) return;
+      // First, because the answer can get lost: the sign-out must know which phone to take off.
       await AsyncStorage.setItem(PUSH_TOKEN_KEY, token);
+      await registerNotificationDevice({ token, platform: Platform.OS as "ios" | "android", app: "driver" });
     })().catch(() => undefined);
 
     /**

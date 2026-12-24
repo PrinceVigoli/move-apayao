@@ -118,6 +118,31 @@ test("one sender: a sign-out during a send is sent too, and nothing twice", asyn
   assert.equal(storage.data.has(PENDING_SIGN_OUTS_KEY), false);
 });
 
+test("an old server's own step goes before the sign-out, and never holds it back", async () => {
+  const storage = memoryStorage();
+  const heard: string[] = [];
+  const pending = createPendingSignOuts({ storage, send: async (e) => heard.push(`sign-out ${e.userId}`) > 0 });
+  await pending.add(entry("ana"));
+  let answer!: () => void;
+  const waiting = new Promise<void>((resolve) => (answer = resolve));
+  const sent = pending.sendAll(async () => {
+    heard.push("phone taken off");
+    await waiting;
+  });
+  let settled = false;
+  void pending.settled().then(() => (settled = true));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(heard, ["phone taken off"]);
+  assert.equal(settled, false, "this phone is not registered again before that step is over");
+  answer();
+  await sent;
+  assert.deepEqual(heard, ["phone taken off", "sign-out ana"]);
+
+  await pending.add(entry("ben"));
+  await pending.sendAll(async () => Promise.reject(new TypeError("Network request failed")));
+  assert.deepEqual(heard.slice(2), ["sign-out ben"]);
+});
+
 test("a damaged or unreadable record is no record, and nothing here ever throws at the sign-in", async () => {
   const storage = memoryStorage();
   const { state, send } = server();
@@ -143,15 +168,31 @@ test("wiring: kept before the session goes, sent after it, with the phone's push
   const signOut = session.slice(session.indexOf("export async function signOut("), session.indexOf("export async function requestPasswordReset("));
   assert.match(
     signOut,
-    /await keepSignOut\(\{ userId, refreshToken: newest, pushToken \}\);[\s\S]*await clearSession\(\);\n  void sendPendingSignOuts\(\);/,
+    /await keepSignOut\(\{ userId, refreshToken: newest, pushToken \}\);[\s\S]*await clearSession\(\);\n[\s\S]*void sendPendingSignOuts\(/,
   );
   // The refresh above may have changed it.
-  assert.match(signOut, /await getAccessToken\(\);[\s\S]*const newest = refreshToken \?\? token;/);
+  assert.match(signOut, /getAccessToken\(\)[\s\S]*const newest = refreshToken \?\? token;/);
   // An older server ignores the push token in the sign-out.
-  assert.match(signOut, /\/api\/notifications\/device/);
+  assert.match(signOut, /sendPendingSignOuts\([^;]*takePhoneOff\(authToken, pushToken\)/);
+  assert.match(read("./pending-sign-out.ts"), /"DELETE", "\/api\/notifications\/device"/);
   // Signing in and signing up, but not a refresh of the session.
   assert.equal(session.match(/await forgetSignOuts\(data\.user\.id\);\n  await persistSession\(data\);/g)?.length, 2);
   assert.equal(session.match(/forgetSignOuts\(/g)?.length, 2);
+});
+
+test("wiring: a weak signal does not hold up the sign-out, and a late answer does not sign in again", () => {
+  const session = read("./session.ts");
+  const signOut = session.slice(session.indexOf("export async function signOut("), session.indexOf("export async function requestPasswordReset("));
+  // The phone itself waits for an answer without end.
+  assert.match(signOut, /withinTime\(getAccessToken\(\), SIGN_OUT_WAIT_MS\)\.catch\(\(\) => null\)/);
+  assert.doesNotMatch(signOut, /await fetch\(|await sendPendingSignOuts|await takePhoneOff/);
+  const refresh = session.slice(session.indexOf("async function doRefresh("), session.indexOf("export async function getAccessToken("));
+  assert.match(refresh, /JSON\.stringify\(\{ refreshToken: sent \}\)/);
+  const late = refresh.indexOf("if (refreshToken !== sent) return null;");
+  assert.ok(late > refresh.indexOf("await fetch("));
+  assert.ok(late > refresh.indexOf("await resp.json()"));
+  assert.ok(late < refresh.indexOf('clearSession("expired")'));
+  assert.ok(late < refresh.indexOf("persistSession(data)"));
 });
 
 test("wiring: a secret, so in the phone's safe storage; only the server's own 204 clears it", () => {
@@ -162,13 +203,18 @@ test("wiring: a secret, so in the phone's safe storage; only the server's own 20
   assert.match(lib, /abort\(\)/);
 });
 
-test("wiring: sent at app start and when signal is back, also with nobody signed in", () => {
+test("wiring: sent at app start, when the app is opened and when signal is back, also with nobody signed in", () => {
   const network = read("./network.ts");
+  // On a weak signal the phone may never count as offline, so "signal is back" may not come.
+  assert.match(network, /AppState\.addEventListener\("change", \(state\) => \{\n\s*if \(state === "active"\) void sendPendingSignOuts\(\);/);
   assert.match(network, /if \(wasOffline && !next\) void sendPendingSignOuts\(\);/);
   assert.match(network, /started = true;\n[^}]*void sendPendingSignOuts\(\);/);
 });
 
 test("wiring: this phone is registered again only after an old sign-out is on the server", () => {
   const hook = read("../hooks/usePushNotifications.ts");
-  assert.match(hook, /await signOutsSettled\(\);\n\s*await registerNotificationDevice\(/);
+  // The driver may sign out during that wait.
+  assert.match(hook, /await signOutsSettled\(\);\n\s*if \(!active\) return;\n/);
+  // The sign-out knows this phone also when the answer to this request got lost.
+  assert.match(hook, /await AsyncStorage\.setItem\(PUSH_TOKEN_KEY, token\);\n\s*await registerNotificationDevice\(/);
 });
