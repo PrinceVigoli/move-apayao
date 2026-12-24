@@ -1,7 +1,9 @@
 /**
  * Pure helpers for the read-only admin trip chat transcript. The labels
- * mirror the server's quick-reply lists (api-server lib/chat.ts).
+ * mirror the server's quick-reply lists (api-server lib/chat.ts). Only
+ * `createPhotoOpener` talks to the server.
  */
+import { getAdminTripMessagePhoto } from "@workspace/api-client-react"
 
 export const DRIVER_QUICK_REPLY_LABELS: Record<string, string> = {
   on_my_way: "I'm on my way",
@@ -75,12 +77,15 @@ export type ChatMessageLike = {
   quickReplyCode: string | null
   lat: number | null
   lon: number | null
+  /** Set for a photo; missing from a server that has no chat photos. */
+  photo?: { width: number; height: number } | null
   createdAt: string
   reportIncidentIds: number[]
   erasePending: boolean
 }
 
 export type MessageContent =
+  | { type: "photo"; width: number; height: number }
   | { type: "text"; text: string }
   | { type: "quick_reply"; text: string; label: string | null }
   | { type: "location"; coordinates: string; href: string }
@@ -92,6 +97,8 @@ export type MessageContent =
  * content (kept as evidence) and is shown as such; the caller adds the note.
  */
 export function describeMessage(m: ChatMessageLike): MessageContent {
+  // Before `kind`: a photo is stored as a text message with words for older apps.
+  if (m.photo) return { type: "photo", width: m.photo.width, height: m.photo.height }
   switch (m.kind) {
     case "deleted":
       return { type: "deleted", text: DELETED_LABEL }
@@ -172,4 +179,51 @@ export function transcriptQueryOptions(clicked: boolean) {
     refetchOnMount: false,
     refetchInterval: false,
   } as const
+}
+
+export type PhotoState =
+  | { type: "idle" }
+  | { type: "loading" }
+  | { type: "shown"; url: string }
+  | { type: "error"; text: string }
+
+export const PHOTO_ERROR_TEXT: Record<ChatErrorKind, string> = {
+  forbidden: "You are not permitted to see this photo.",
+  not_found: "This photo was removed.",
+  error: "The photo could not be loaded. Try again.",
+}
+
+/**
+ * Opens one photo. Every request writes an audit row
+ * (`trip_chat.photo_viewed`), so `open` makes exactly one, and none while the
+ * photo is loading or on screen. Nothing here loads, retries or refreshes by
+ * itself. `close` lets go of the picture; it is never kept.
+ */
+export function createPhotoOpener(tripId: number, messageId: number, onState: (state: PhotoState) => void) {
+  let state: PhotoState = { type: "idle" }
+  let opening = 0
+  const set = (next: PhotoState) => {
+    state = next
+    onState(next)
+  }
+  return {
+    async open() {
+      if (state.type === "loading" || state.type === "shown") return
+      const mine = ++opening
+      set({ type: "loading" })
+      try {
+        const picture: unknown = await getAdminTripMessagePhoto(tripId, messageId)
+        if (mine !== opening) return
+        if (!(picture instanceof Blob)) throw new Error("Not a picture")
+        set({ type: "shown", url: URL.createObjectURL(picture) })
+      } catch (error) {
+        if (mine === opening) set({ type: "error", text: PHOTO_ERROR_TEXT[chatErrorKind(error)] })
+      }
+    },
+    close() {
+      opening++
+      if (state.type === "shown") URL.revokeObjectURL(state.url)
+      state = { type: "idle" }
+    },
+  }
 }

@@ -12,6 +12,7 @@ import {
   formatPeso,
   inclusiveDays,
   onlineHoursLabel,
+  quotedDistanceNote,
   tripKey,
   unmeasuredNote,
 } from "./driver-earnings"
@@ -110,6 +111,35 @@ test("breakdown: Rounding hidden at 0, Other shown only when not 0", () => {
   assert.equal(breakdownLines({ ...base, rounding: 0.001, unexplained: -0.004 }).length, 3)
   // A one-centavo difference is shown.
   assert.equal(breakdownLines({ ...base, unexplained: 0.01 }).length, 4)
+})
+
+test("breakdown: the driver's road to the pickup is a part of the distance pesos", () => {
+  const base = { base: 40, distance: 28, extraPassengers: 0, minimumTopUp: 0, rounding: 0, unexplained: 0 }
+  assert.deepEqual(breakdownLines({ ...base, pickupDistance: 11.2 }), [
+    { key: "base", label: "Base fare", amount: 40 },
+    { key: "pickupDistance", label: "Driver to pickup", amount: 11.2 },
+    { key: "distance", label: "Trip distance", amount: 16.8 },
+  ])
+  // Old server (no field) and a trip without a pickup leg (0): one "Distance" line, as before.
+  for (const b of [base, { ...base, pickupDistance: 0 }]) {
+    assert.deepEqual(breakdownLines(b).map((l) => [l.label, l.amount]), [["Base fare", 40], ["Distance", 28]])
+  }
+  // The lines still add up, without float noise.
+  const lines = breakdownLines({ ...base, distance: 0.3, pickupDistance: 0.1 })
+  assert.deepEqual(lines.map((l) => l.amount), [40, 0.1, 0.2])
+})
+
+test("the distances under a trip's breakdown", () => {
+  assert.equal(quotedDistanceNote({ routeKm: 2, pickupKm: 1.42 }), "Fare quoted on: driver to pickup 1.4 km, trip 2.0 km")
+  for (const pickupKm of [null, undefined]) {
+    assert.equal(quotedDistanceNote({ routeKm: 2, pickupKm }), "Route distance the fare was quoted on: 2.0 km")
+  }
+  assert.equal(quotedDistanceNote({ routeKm: null, pickupKm: null }), null)
+})
+
+test("wiring: the tab shows that note", () => {
+  const tab = readFileSync(new URL("../components/driver-earnings-tab.tsx", import.meta.url), "utf8")
+  assert.match(tab, /quotedDistanceNote\(trip\)/)
 })
 
 test("trip key combines source and id", () => {

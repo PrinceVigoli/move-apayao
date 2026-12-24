@@ -127,6 +127,8 @@ export function onlineHoursLabel(onlineMinutes: number | null | undefined): stri
 export interface BreakdownInput {
   base: number
   distance: number
+  /** The part of `distance` for the driver's road to the pickup; missing from an older server. */
+  pickupDistance?: number
   extraPassengers: number
   rounding: number
   minimumTopUp: number
@@ -134,22 +136,28 @@ export interface BreakdownInput {
 }
 
 export interface BreakdownLine {
-  key: "base" | "distance" | "extraPassengers" | "minimumTopUp" | "rounding" | "unexplained"
+  key: "base" | "pickupDistance" | "distance" | "extraPassengers" | "minimumTopUp" | "rounding" | "unexplained"
   label: string
   amount: number
 }
 
 /**
  * The lines to show for a fare breakdown (one trip or the period totals).
- * Base fare and Distance always show. Extra passengers, Minimum fare top-up and
+ * Base fare and Distance always show. When part of the distance pesos is for the
+ * driver's road to the pickup, it is shown as "Driver to pickup" and the rest as
+ * "Trip distance", so the lines still add up. Extra passengers, Minimum fare top-up and
  * Rounding are hidden when 0; "Other" shows only when `unexplained` is not 0
  * (the server could not explain that part, so it is never merged elsewhere).
  */
 export function breakdownLines(b: BreakdownInput): BreakdownLine[] {
-  const lines: BreakdownLine[] = [
-    { key: "base", label: "Base fare", amount: b.base },
-    { key: "distance", label: "Distance", amount: b.distance },
-  ]
+  const lines: BreakdownLine[] = [{ key: "base", label: "Base fare", amount: b.base }]
+  const pickup = b.pickupDistance ?? 0
+  if (isZero(pickup)) {
+    lines.push({ key: "distance", label: "Distance", amount: b.distance })
+  } else {
+    lines.push({ key: "pickupDistance", label: "Driver to pickup", amount: pickup })
+    lines.push({ key: "distance", label: "Trip distance", amount: Math.round((b.distance - pickup) * 100) / 100 })
+  }
   if (!isZero(b.extraPassengers)) lines.push({ key: "extraPassengers", label: "Extra passengers", amount: b.extraPassengers })
   if (!isZero(b.minimumTopUp)) lines.push({ key: "minimumTopUp", label: "Minimum fare top-up", amount: b.minimumTopUp })
   if (!isZero(b.rounding)) lines.push({ key: "rounding", label: "Rounding", amount: b.rounding })
@@ -159,6 +167,14 @@ export function breakdownLines(b: BreakdownInput): BreakdownLine[] {
 
 function isZero(amount: number): boolean {
   return Math.round(amount * 100) === 0
+}
+
+/** The km a trip's fare was quoted on, or null when there is none (a walk-up). */
+export function quotedDistanceNote(trip: { routeKm: number | null; pickupKm?: number | null }): string | null {
+  if (trip.routeKm == null) return null
+  return trip.pickupKm == null
+    ? `Route distance the fare was quoted on: ${formatKm(trip.routeKm)}`
+    : `Fare quoted on: driver to pickup ${formatKm(trip.pickupKm)}, trip ${formatKm(trip.routeKm)}`
 }
 
 /** A trip id is unique only together with its source (app trip or walk-up). */
