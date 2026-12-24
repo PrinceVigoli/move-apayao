@@ -137,3 +137,9 @@ test("app permissions: the camera, but no microphone and no access to all photos
     assert.ok(blocked.includes(name), name);
   }
 });
+
+test("Android makes no backup of trips, chat and unsent photos", () => {
+  // They are deleted at sign-out; a copy in the Google account would stay.
+  const config = createRequire(import.meta.url)("../app.config.js")();
+  assert.equal(config.android.allowBackup, false);
+});
