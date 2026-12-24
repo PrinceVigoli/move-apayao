@@ -92,6 +92,15 @@ test("leaving the chat right after 'Send photo' does not lose the photo", () => 
   assert.match(draft, /case "signed_out":\s*return mounted\.current \? NO_ACCOUNT_TEXT : null;/);
 });
 
+test("a photo or text that gave up can be sent again or deleted", () => {
+  const press = chat.match(/const pendingPress = [\s\S]*?\n  \};/)?.[0] ?? "";
+  assert.doesNotMatch(press, /gave_up"\) \{\s*retryChatMessage/, "a tap does not send it at once");
+  assert.match(press, /text: `Delete \$\{what\}`, style: "destructive", onPress: \(\) => discardChatMessage\(item\.clientMessageId\)/);
+  assert.match(press, /\{ text: "Keep", style: "cancel" \}/);
+  assert.match(press, /\.\.\.\(gaveUp \? \[\{ text: "Send again", onPress: \(\) => retryChatMessage\(item\.clientMessageId\) \}\] : \[\]\)/);
+  assert.match(chat, /const unsentHint = "Double tap for options";/);
+});
+
 test("two quick taps on Send photo send it once: the second tap is stopped before any redraw", () => {
   const send = draft.slice(draft.indexOf("const send = async"));
   assert.match(send, /if \(!photo \|\| sending\.current \|\| !allowed\.current\) return;\s*sending\.current = true;/);

@@ -456,14 +456,13 @@ export default function TripChatScreen() {
 
   const pendingPress = (item: OutboxItem) => {
     if (item.status !== "failed") return;
-    if (item.failure === "gave_up") {
-      retryChatMessage(item.clientMessageId);
-      return;
-    }
+    const gaveUp = item.failure === "gave_up";
     const what = item.kind === "photo" ? "photo" : "message";
-    Alert.alert(`${what === "photo" ? "Photo" : "Message"} not sent`, failureText(item.failure, item.failureMessage), [
+    const why = gaveUp ? "Send it again, or delete it." : failureText(item.failure, item.failureMessage);
+    Alert.alert(`${what === "photo" ? "Photo" : "Message"} not sent`, why, [
       { text: `Delete ${what}`, style: "destructive", onPress: () => discardChatMessage(item.clientMessageId) },
       { text: "Keep", style: "cancel" },
+      ...(gaveUp ? [{ text: "Send again", onPress: () => retryChatMessage(item.clientMessageId) }] : []),
     ]);
   };
 
@@ -653,7 +652,7 @@ export default function TripChatScreen() {
         : item.lastError === "rate_limited"
           ? "Sending soon"
           : "Sending…";
-    const unsentHint = item.failure === "gave_up" ? "Double tap to send again" : "Double tap for options";
+    const unsentHint = "Double tap for options";
     const photo = item.kind === "photo" && item.fileUri ? { uri: item.fileUri } : null;
     return (
       <View style={[styles.row, styles.rowMine]}>
