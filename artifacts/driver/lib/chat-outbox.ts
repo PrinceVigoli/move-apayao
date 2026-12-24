@@ -10,7 +10,14 @@ import {
 } from "@workspace/api-client-react";
 import { getAccessToken } from "@/lib/session";
 import { uuidV4 } from "@/lib/trike-home";
-import { deletePhotoFile, sendPhoto, storePhotoForOutbox, sweepPhotoFiles } from "@/lib/chat-photo-files";
+import {
+  deletePhotoFile,
+  forgetPhotoPick,
+  removeTemporaryPhotos,
+  sendPhoto,
+  storePhotoForOutbox,
+  sweepPhotoFiles,
+} from "@/lib/chat-photo-files";
 import {
   applyChatPatch,
   classifyChatError,
@@ -19,7 +26,7 @@ import {
   type OutboxItem,
   type OutboxKind,
 } from "@/lib/chat-core";
-import { createOutboxEngine, type EnqueueResult } from "@/lib/chat-outbox-engine";
+import { createOutboxEngine, type EnqueuePhotoResult, type EnqueueResult } from "@/lib/chat-outbox-engine";
 
 /**
  * The trip chat outbox (Part 26) for the Trike Driver app: messages the
@@ -28,9 +35,10 @@ import { createOutboxEngine, type EnqueueResult } from "@/lib/chat-outbox-engine
  * - Saved in AsyncStorage, each message stamped with its owner and trip and
  *   carrying its own clientMessageId, so a retry after an app restart is the
  *   same request (the server answers a replay with 200).
- * - One photo and one other message are sent at a time, each trip's oldest first, with backoff (2, 4, 8 …
- *   60 s) while online, giving up to "tap to retry" after 8 online failures,
- *   and at once when the device is back online or the app back in front.
+ * - One photo and one other message are sent at a time, each trip's oldest
+ *   first, with backoff (2, 4, 8 … 60 s) while online, giving up to "tap to
+ *   retry" after 8 online failures, and at once when the device is back online
+ *   or the app back in front.
  * - Only ever sent as its owner (the access token's subject). A different
  *   user signing in drops the previous user's messages; an explicit sign-out
  *   clears the outbox; an involuntary one keeps it unsent (rule 18).
@@ -49,9 +57,9 @@ let client: QueryClient | null = null;
 
 const engine = createOutboxEngine<TripChatMessage>({
   storage: AsyncStorage,
-  send: async (tripId, { kind, fileUri, ...body }): Promise<TripChatMessage> => {
+  send: async (tripId, { kind, fileUri, ...body }, ownerId): Promise<TripChatMessage> => {
     if (kind === "photo") {
-      return sendPhoto(tripId, { clientMessageId: body.clientMessageId, fileUri: fileUri! }, engine.getOwner());
+      return sendPhoto(tripId, { clientMessageId: body.clientMessageId, fileUri: fileUri! }, ownerId);
     }
     const { message } = await sendTripMessage(tripId, {
       ...body,
@@ -73,7 +81,10 @@ const engine = createOutboxEngine<TripChatMessage>({
 });
 
 /** Explicit sign-out: forget every unsent message and photo. */
-export const clearChatOutbox = (): void => engine.clear();
+export const clearChatOutbox = (): void => {
+  engine.clear();
+  void forgetPhotoPick().then(removeTemporaryPhotos);
+};
 
 /** Every outbox message (filter with tripOutbox). */
 export function useChatOutbox(): readonly OutboxItem[] {
@@ -93,26 +104,10 @@ export function enqueueChatMessage(input: {
 /**
  * Queues a photo that is ready to send (shrunk, a JPEG). It is copied to a
  * folder that lasts until the server has it. "storage": the phone is full.
+ * "not_wanted": `wanted` said no before the photo was queued.
  */
-export async function enqueueChatPhoto(
-  tripId: number,
-  uri: string,
-): Promise<EnqueueResult | { ok: false; reason: "storage" }> {
-  const owner = engine.getOwner();
-  if (!owner) return { ok: false, reason: "signed_out" };
-  const clientMessageId = uuidV4();
-  let fileUri: string;
-  try {
-    fileUri = await storePhotoForOutbox(uri, clientMessageId);
-  } catch {
-    return { ok: false, reason: "storage" };
-  }
-  const result: EnqueueResult =
-    engine.getOwner() === owner
-      ? engine.enqueue({ tripId, kind: "photo", fileUri, clientMessageId })
-      : { ok: false, reason: "signed_out" };
-  if (!result.ok) deletePhotoFile(fileUri);
-  return result;
+export function enqueueChatPhoto(tripId: number, uri: string, wanted: () => boolean): Promise<EnqueuePhotoResult> {
+  return engine.enqueuePhoto({ tripId, store: (clientMessageId) => storePhotoForOutbox(uri, clientMessageId), wanted });
 }
 
 /** "Tap to retry" on a message that gave up. */
@@ -137,7 +132,7 @@ export function useChatOutboxRunner(ownerId: string | null): void {
   useEffect(() => {
     client = queryClient;
     engine.start();
-    void engine.load();
+    void engine.load().then(removeTemporaryPhotos);
     const unsubscribeOnline = onlineManager.subscribe((online) => {
       if (online) engine.online();
     });

@@ -71,8 +71,8 @@ export interface SendBody {
 
 export interface OutboxEngineDeps<M extends ChatMessage = ChatMessage> {
   storage: OutboxStorage;
-  /** Sends the text or the photo; resolves with the server's message. */
-  send(tripId: number, body: SendBody): Promise<M>;
+  /** Sends the text or the photo as `ownerId`, who wrote it; resolves with the server's message. */
+  send(tripId: number, body: SendBody, ownerId: string): Promise<M>;
   getAccessToken(): Promise<string | null>;
   isOnline(): boolean;
   /** Applies a patch to the trip's cached chat (the echo, or the close). */
@@ -105,6 +105,8 @@ export interface EnqueueInput {
   /** When the caller already named the photo's file with it. */
   clientMessageId?: string;
 }
+
+export type EnqueuePhotoResult = EnqueueResult | { ok: false; reason: "storage" | "not_wanted" };
 
 export function createOutboxEngine<M extends ChatMessage = ChatMessage>(deps: OutboxEngineDeps<M>) {
   const setTimer = deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
@@ -199,7 +201,7 @@ export function createOutboxEngine<M extends ChatMessage = ChatMessage>(deps: Ou
         pausedUntil = deps.now() + OWNER_MISMATCH_PAUSE_MS;
         return;
       }
-      const message = await deps.send(item.tripId, {
+      const body: SendBody = {
         clientMessageId: item.clientMessageId,
         kind: item.kind,
         body: item.kind === "text" ? item.body : null,
@@ -207,7 +209,8 @@ export function createOutboxEngine<M extends ChatMessage = ChatMessage>(deps: Ou
         lat: item.kind === "location" ? item.lat : null,
         lon: item.kind === "location" ? item.lon : null,
         fileUri: item.kind === "photo" ? item.fileUri : null,
-      });
+      };
+      const message = await deps.send(item.tripId, body, item.ownerId);
       if (gen !== generation) return; // signed out meanwhile: keep nothing
       deps.patchCache(item.tripId, { messages: [message] });
       update((c) => markSent(c, item.clientMessageId));
@@ -222,6 +225,20 @@ export function createOutboxEngine<M extends ChatMessage = ChatMessage>(deps: Ou
       inFlight[lane] = false;
       kick();
     }
+  };
+
+  const enqueueItem = (input: EnqueueInput): EnqueueResult => {
+    if (!owner) return { ok: false, reason: "signed_out" };
+    const item = newOutboxItem({
+      ...input,
+      ownerId: owner,
+      clientMessageId: input.clientMessageId ?? deps.newId(),
+      nowMs: deps.now(),
+    });
+    const result = enqueue(items, item);
+    if (!result.ok) return result;
+    update(() => result.items);
+    return { ok: true, clientMessageId: item.clientMessageId };
   };
 
   return {
@@ -312,18 +329,37 @@ export function createOutboxEngine<M extends ChatMessage = ChatMessage>(deps: Ou
       kick();
     },
 
-    enqueue(input: EnqueueInput): EnqueueResult {
+    enqueue: enqueueItem,
+
+    /**
+     * Queues a photo once `store` has put its file where it outlives the app.
+     * `wanted` is asked again after that: the driver may have tapped Cancel or
+     * driven off meanwhile. A photo that is not queued leaves no file.
+     */
+    async enqueuePhoto(input: {
+      tripId: number;
+      store(clientMessageId: string): Promise<string>;
+      wanted(): boolean;
+    }): Promise<EnqueuePhotoResult> {
       if (!owner) return { ok: false, reason: "signed_out" };
-      const item = newOutboxItem({
-        ...input,
-        ownerId: owner,
-        clientMessageId: input.clientMessageId ?? deps.newId(),
-        nowMs: deps.now(),
-      });
-      const result = enqueue(items, item);
-      if (!result.ok) return result;
-      update(() => result.items);
-      return { ok: true, clientMessageId: item.clientMessageId };
+      if (!input.wanted()) return { ok: false, reason: "not_wanted" };
+      const by = owner;
+      const gen = generation;
+      const clientMessageId = deps.newId();
+      let fileUri: string;
+      try {
+        fileUri = await input.store(clientMessageId);
+      } catch {
+        return { ok: false, reason: "storage" };
+      }
+      const result: EnqueuePhotoResult =
+        owner !== by || gen !== generation
+          ? { ok: false, reason: "signed_out" }
+          : !input.wanted()
+            ? { ok: false, reason: "not_wanted" }
+            : enqueueItem({ tripId: input.tripId, kind: "photo", fileUri, clientMessageId });
+      if (!result.ok) deps.deleteFile?.(fileUri);
+      return result;
     },
 
     retry(clientMessageId: string): void {

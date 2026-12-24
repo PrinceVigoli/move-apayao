@@ -95,7 +95,7 @@ interface HarnessOptions {
 function harness(opts: HarnessOptions = {}) {
   const mem = memoryStorage(opts.stored);
   const state = { session: opts.session === undefined ? "A" : opts.session, online: opts.online ?? true, now: T0 };
-  const sends: { tripId: number; body: SendBody }[] = [];
+  const sends: { tripId: number; body: SendBody; as: string }[] = [];
   const patches: { tripId: number; patch: ChatPatch }[] = [];
   const timers: { fn: () => void; ms: number }[] = [];
   const deleted: string[] = [];
@@ -105,8 +105,8 @@ function harness(opts: HarnessOptions = {}) {
   let nextServerId = 100;
   const engine = createOutboxEngine({
     storage: mem.storage,
-    send: async (tripId, body) => {
-      sends.push({ tripId, body });
+    send: async (tripId, body, as) => {
+      sends.push({ tripId, body, as });
       if (opts.send) return opts.send(tripId, body);
       return serverMessage(tripId, body, nextServerId++);
     },
@@ -525,6 +525,73 @@ test("the photo limit leaves the text of the same trip alone", async () => {
   const items = h.engine.getItems();
   assert.equal(items.length, 1);
   assert.equal(items[0]!.failure, "photo_limit");
+});
+
+test("a photo is sent as the person who took it, also when another account signs in meanwhile", async () => {
+  const h = await ready();
+  h.engine.enqueue(photoInput(1));
+  h.engine.setOwner("B"); // while the token is being read
+  await settle();
+  for (const s of h.sends) assert.equal(s.as, "A");
+  assert.deepEqual(h.deleted, ["file:///p1.jpg"]);
+  h.state.session = "B";
+  h.engine.enqueue(photoInput(2));
+  await settle();
+  assert.equal(h.sends.at(-1)!.as, "B");
+});
+
+test("a photo is queued with the name its file was stored under", async () => {
+  const h = await ready({ online: false });
+  const r = await h.engine.enqueuePhoto({ tripId: 7, store: async (id) => `file:///${id}.jpg`, wanted: () => true });
+  assert.ok(r.ok);
+  const [item] = h.engine.getItems();
+  assert.equal(item!.kind, "photo");
+  assert.equal(item!.fileUri, `file:///${item!.clientMessageId}.jpg`);
+  assert.deepEqual(h.deleted, []);
+});
+
+test("Cancel, or driving off, while the photo is being saved: nothing is sent and no file stays", async () => {
+  const h = await ready();
+  let wanted = true;
+  let stored!: (uri: string) => void;
+  const result = h.engine.enqueuePhoto({ tripId: 7, store: () => new Promise((r) => (stored = r)), wanted: () => wanted });
+  wanted = false;
+  stored("file:///p1.jpg");
+  assert.deepEqual(await result, { ok: false, reason: "not_wanted" });
+  await settle();
+  assert.equal(h.sends.length, 0);
+  assert.equal(h.engine.getItems().length, 0);
+  assert.deepEqual(h.deleted, ["file:///p1.jpg"]);
+
+  let copies = 0;
+  const late = await h.engine.enqueuePhoto({ tripId: 7, store: async () => (copies++, "x"), wanted: () => false });
+  assert.deepEqual(late, { ok: false, reason: "not_wanted" });
+  assert.equal(copies, 0, "not even copied");
+});
+
+test("signing out while the photo is being saved: it is not queued, not for the same driver either", async () => {
+  const h = await ready({ online: false });
+  let stored!: (uri: string) => void;
+  const result = h.engine.enqueuePhoto({ tripId: 7, store: () => new Promise((r) => (stored = r)), wanted: () => true });
+  h.engine.clear();
+  h.engine.setOwner("A");
+  stored("file:///p1.jpg");
+  assert.deepEqual(await result, { ok: false, reason: "signed_out" });
+  assert.equal(h.engine.getItems().length, 0);
+  assert.deepEqual(h.deleted, ["file:///p1.jpg"]);
+});
+
+test("a photo that cannot be saved, or is one too many, is refused with the reason", async () => {
+  const h = await ready({ online: false });
+  const full = await h.engine.enqueuePhoto({ tripId: 7, store: async () => Promise.reject(new Error("ENOSPC")), wanted: () => true });
+  assert.deepEqual(full, { ok: false, reason: "storage" });
+  for (const n of [1, 2, 3]) h.engine.enqueue(photoInput(n));
+  const fourth = await h.engine.enqueuePhoto({ tripId: 7, store: async () => "file:///p4.jpg", wanted: () => true });
+  assert.deepEqual(fourth, { ok: false, reason: "photos_full" });
+  assert.deepEqual(h.deleted, ["file:///p4.jpg"]);
+  h.engine.clear();
+  const out = await h.engine.enqueuePhoto({ tripId: 7, store: async () => "x", wanted: () => true });
+  assert.deepEqual(out, { ok: false, reason: "signed_out" });
 });
 
 test("a fourth waiting photo is refused", async () => {

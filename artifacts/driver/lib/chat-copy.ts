@@ -98,6 +98,7 @@ export const PHOTOS_WAITING_TEXT = "Wait for your photos to send first.";
 export const PHOTO_LIMIT_TEXT = "You have sent the most photos for this trip.";
 export const PHOTO_INVALID_TEXT = "This photo could not be read. Choose another photo.";
 export const PHOTO_TOO_LARGE_TEXT = "This photo is too big. Choose another photo.";
+export const PHOTO_NOT_SAVED_TEXT = "Couldn't save the photo. Free some space and try again.";
 export const PHOTO_TYPE_TEXT = "Only photos can be sent.";
 /** A server that is not updated yet has no address for photos. */
 export const PHOTO_NOT_YET_TEXT = "Photos can't be sent yet.";

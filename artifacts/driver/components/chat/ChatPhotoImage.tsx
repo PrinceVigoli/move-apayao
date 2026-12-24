@@ -3,7 +3,7 @@ import type { StyleProp, ImageStyle } from "react-native";
 import { Image, type ImageSource } from "expo-image";
 import { API_BASE_URL } from "@/lib/api-config";
 import { appHeaders } from "@/lib/app-variant";
-import { afterPhotoLoadError } from "@/lib/chat-photo-core";
+import { afterPhotoLoadError, askPhotoStatus } from "@/lib/chat-photo-core";
 import { useIsOffline } from "@/lib/network";
 import { forceRefreshAccessToken, getAccessToken } from "@/lib/session";
 
@@ -20,15 +20,6 @@ export interface ChatPhotoLoad {
   onLoad: () => void;
   onError: () => void;
   retry: () => void;
-}
-
-/** The status the server gives for the photo, without fetching it again; null with no answer. */
-async function photoStatus(url: string, headers: Record<string, string>): Promise<number | null> {
-  try {
-    return (await fetch(url, { method: "HEAD", headers })).status;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -50,7 +41,7 @@ export function useChatPhoto(photo: ChatPhotoRef): ChatPhotoLoad {
   const offline = useIsOffline();
 
   const open = useCallback(async () => {
-    const next = await getAccessToken();
+    const next = await getAccessToken().catch(() => null);
     if (!alive.current) return;
     if (!next) setState("failed");
     else {
@@ -88,7 +79,9 @@ export function useChatPhoto(photo: ChatPhotoRef): ChatPhotoLoad {
       return;
     }
     void (async () => {
-      const step = afterPhotoLoadError(await photoStatus(url, headers), tries.current);
+      // Why, without fetching the photo again.
+      const status = await askPhotoStatus((signal) => fetch(url, { method: "HEAD", headers, signal }));
+      const step = afterPhotoLoadError(status, tries.current);
       if (!alive.current) return;
       if (step === "failed" || step === "gone") {
         setState(step);

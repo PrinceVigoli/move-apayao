@@ -59,16 +59,74 @@ export async function shrinkToFit(
   drop: (uri: string) => void,
 ): Promise<string | "too_large"> {
   const saved: { uri: string; bytes: number }[] = [];
-  for (const step of shrinkSteps(width, height)) {
-    const copy = await save(step);
-    saved.push(copy);
-    if (copy.bytes <= PHOTO_TARGET_BYTES) break;
+  try {
+    for (const step of shrinkSteps(width, height)) {
+      const copy = await save(step);
+      saved.push(copy);
+      if (copy.bytes <= 0) throw new Error("Nothing was written");
+      if (copy.bytes <= PHOTO_TARGET_BYTES) break;
+    }
+  } catch (error) {
+    saved.forEach((s) => drop(s.uri)); // the phone may be full
+    throw error;
   }
   const pick = pickShrunk(saved.map((s) => s.bytes));
   saved.forEach((s, i) => {
     if (i !== pick) drop(s.uri);
   });
   return pick === "too_large" ? pick : saved[pick]!.uri;
+}
+
+/** A photo opened for making smaller copies of it. */
+export interface OpenedPhoto {
+  width: number;
+  height: number;
+  /** Rejects when the copy cannot be written. */
+  save(step: ShrinkStep): Promise<{ uri: string; bytes: number }>;
+  close(): void;
+}
+
+export type SmallPhoto = { uri: string } | "too_large" | "unreadable" | "not_saved";
+
+/** "unreadable": not a picture this phone can open. "not_saved": no room for a copy. */
+export async function makeSmallPhoto(
+  open: () => Promise<OpenedPhoto>,
+  drop: (uri: string) => void,
+): Promise<SmallPhoto> {
+  let photo: OpenedPhoto;
+  try {
+    photo = await open();
+  } catch {
+    return "unreadable";
+  }
+  try {
+    const small = await shrinkToFit(photo.width, photo.height, (step) => photo.save(step), drop);
+    return small === "too_large" ? small : { uri: small };
+  } catch {
+    return "not_saved";
+  } finally {
+    photo.close();
+  }
+}
+
+/** The folders in the app's cache where the picker and the shrinking put their copies. */
+const TEMPORARY_FOLDERS = ["ImagePicker/", "ImageManipulator/"] as const;
+
+/**
+ * Removes copies left behind when the app was closed during a preview. None
+ * while `waiting`: Android still brings a photo back to the chat.
+ */
+export async function clearTemporaryPhotos(deps: {
+  cache: string | null;
+  waiting(): Promise<boolean>;
+  list(dir: string): Promise<string[]>;
+  remove(uri: string): void;
+}): Promise<void> {
+  if (!deps.cache || (await deps.waiting())) return;
+  for (const folder of TEMPORARY_FOLDERS) {
+    const dir = `${deps.cache}${folder}`;
+    for (const name of await deps.list(dir).catch(() => [])) deps.remove(`${dir}${name}`);
+  }
 }
 
 // --- The camera and gallery buttons -----------------------------------------------
@@ -126,6 +184,39 @@ export function afterPhotoLoadError(status: number | null, tries: number): "refr
   if (tries > 0) return "failed";
   if (status === 401) return "refresh";
   return status === 200 ? "reload" : "failed";
+}
+
+/** How long to wait for the server to say why a photo did not load. */
+export const PHOTO_STATUS_TIMEOUT_MS = 15_000;
+
+type Timers = Pick<PhotoUploadDeps, "setTimer" | "clearTimer">;
+
+/** The status of `head`, or null with no answer in time: on a dead signal a request can hang for minutes. */
+export async function askPhotoStatus(
+  head: (signal: AbortSignal) => Promise<{ status: number }>,
+  timers: Timers = {},
+): Promise<number | null> {
+  const setTimer = timers.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  const clearTimer = timers.clearTimer ?? ((h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>));
+  const controller = new AbortController();
+  let timer: unknown;
+  const tooSlow = new Promise<null>((resolve) => {
+    timer = setTimer(() => {
+      controller.abort();
+      resolve(null);
+    }, PHOTO_STATUS_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([
+      head(controller.signal).then(
+        (r) => r.status,
+        () => null,
+      ),
+      tooSlow,
+    ]);
+  } finally {
+    clearTimer(timer);
+  }
 }
 
 // --- Sending ---------------------------------------------------------------------

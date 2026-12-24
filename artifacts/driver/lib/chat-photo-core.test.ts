@@ -4,8 +4,12 @@ import { readFileSync } from "node:fs";
 import {
   PHOTO_MAX_BYTES,
   PHOTO_SEND_TIMEOUT_MS,
+  PHOTO_STATUS_TIMEOUT_MS,
   PHOTO_TARGET_BYTES,
   afterPhotoLoadError,
+  askPhotoStatus,
+  clearTemporaryPhotos,
+  makeSmallPhoto,
   photoBox,
   photoButtonsState,
   pickShrunk,
@@ -56,6 +60,62 @@ test("shrinking stops at the first good size and removes the copies it does not 
   dropped.length = 0;
   assert.equal(await run([900_000, 900_000, 900_000, 900_000]), "too_large");
   assert.deepEqual(dropped, ["f0", "f1", "f2", "f3"]);
+});
+
+function opened(saves: (number | Error)[]) {
+  const log: string[] = [];
+  let n = 0;
+  return {
+    log,
+    open: async () => ({
+      width: 4000,
+      height: 3000,
+      save: async () => {
+        const next = saves[n++]!;
+        if (next instanceof Error) throw next;
+        return { uri: `f${n - 1}`, bytes: next };
+      },
+      close: () => void log.push("close"),
+    }),
+    drop: (uri: string) => void log.push(`drop ${uri}`),
+  };
+}
+
+test("a photo that cannot be opened is unreadable; one that cannot be saved is a full phone", async () => {
+  const bad = opened([]);
+  assert.equal(await makeSmallPhoto(async () => Promise.reject(new Error("no image")), bad.drop), "unreadable");
+  const ok = opened([250_000]);
+  assert.deepEqual(await makeSmallPhoto(ok.open, ok.drop), { uri: "f0" });
+  assert.deepEqual(ok.log, ["close"]);
+  const big = opened([900_000, 900_000, 900_000, 900_000]);
+  assert.equal(await makeSmallPhoto(big.open, big.drop), "too_large");
+});
+
+test("a full phone: the copies already made are removed, and an empty copy is never sent", async () => {
+  const full = opened([900_000, new Error("ENOSPC")]);
+  assert.equal(await makeSmallPhoto(full.open, full.drop), "not_saved");
+  assert.deepEqual(full.log, ["drop f0", "close"]);
+  // Android can answer "saved" for a file it could not write.
+  const empty = opened([900_000, 0]);
+  assert.equal(await makeSmallPhoto(empty.open, empty.drop), "not_saved");
+  assert.deepEqual(empty.log, ["drop f0", "drop f1", "close"]);
+});
+
+test("photos left behind when the app was closed go, but not one Android is still bringing back", async () => {
+  const gone: string[] = [];
+  const phone = (waiting: boolean) => ({
+    cache: "file:///cache/",
+    waiting: async () => waiting,
+    list: async (dir: string) => {
+      if (dir !== "file:///cache/ImagePicker/") throw new Error("no such folder");
+      return ["a.jpg", "b.jpg"];
+    },
+    remove: (uri: string) => void gone.push(uri),
+  });
+  await clearTemporaryPhotos(phone(true));
+  assert.deepEqual(gone, []);
+  await clearTemporaryPhotos(phone(false));
+  assert.deepEqual(gone, ["file:///cache/ImagePicker/a.jpg", "file:///cache/ImagePicker/b.jpg"]);
 });
 
 // --- The two buttons ------------------------------------------------------------
@@ -135,6 +195,25 @@ test("a photo that does not load: a new token once, gone when the server says so
   assert.equal(afterPhotoLoadError(500, 0), "failed");
 });
 
+test("asking why a photo did not load ends by itself on a dead signal", async () => {
+  assert.equal(await askPhotoStatus(async () => ({ status: 404 })), 404);
+  assert.equal(await askPhotoStatus(async () => Promise.reject(new TypeError("Network request failed"))), null);
+  let stop!: () => void;
+  let ms = 0;
+  let aborted = false;
+  const asked = askPhotoStatus(
+    (signal) => {
+      signal.addEventListener("abort", () => (aborted = true));
+      return new Promise(() => undefined);
+    },
+    { setTimer: (fn, after) => ((stop = fn), (ms = after)), clearTimer: () => undefined },
+  );
+  assert.equal(ms, PHOTO_STATUS_TIMEOUT_MS);
+  stop();
+  assert.equal(await asked, null, "the bubble then says 'Tap to try again'");
+  assert.equal(aborted, true);
+});
+
 test("received photos stay in memory only, and never leave without the driver's own token", () => {
   const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
   const image = read("../components/chat/ChatPhotoImage.tsx");
@@ -147,6 +226,18 @@ test("received photos stay in memory only, and never leave without the driver's 
   const chat = read("../app/trip/[id]/chat.tsx");
   assert.match(chat, /photoButtons\.visible && \(\s*<PhotoButtons/);
   assert.match(chat, /allowed: latched && chatPhotosAllowed\(snapshot\)/);
+});
+
+test("two quick taps on Send photo send it once: the second tap is stopped before any redraw", () => {
+  const chat = readFileSync(new URL("../app/trip/[id]/chat.tsx", import.meta.url), "utf8");
+  const send = chat.slice(chat.indexOf("const sendDraft = async"), chat.indexOf("enqueueChatPhoto(tripId"));
+  assert.match(send, /if \(!photo \|\| sendingDraft\.current \|\| !photosOn\.current\) return;\s*sendingDraft\.current = true;/);
+  assert.ok(send.indexOf("sendingDraft.current = true") < send.indexOf("await"), "set before the first wait");
+});
+
+test("a photo whose token cannot be read says 'Tap to try again', it does not keep loading", () => {
+  const image = readFileSync(new URL("../components/chat/ChatPhotoImage.tsx", import.meta.url), "utf8");
+  assert.match(image, /const next = await getAccessToken\(\)\.catch\(\(\) => null\);/);
 });
 
 // --- Sending ---------------------------------------------------------------------

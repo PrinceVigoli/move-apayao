@@ -79,6 +79,8 @@ import {
   DRIVER_QUICK_REPLIES,
   PHOTOS_WAITING_TEXT,
   PHOTO_INVALID_TEXT,
+  PHOTO_NOT_SAVED_TEXT,
+  PHOTO_NOT_YET_TEXT,
   PHOTO_TOO_LARGE_TEXT,
   bubbleAccessibilityLabel,
   failureText,
@@ -395,31 +397,36 @@ export default function DriverTripChatScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, ownerId, tripId]);
 
+  const sendingDraft = useRef(false);
   const sendDraft = async () => {
     const photo = draftRef.current;
-    if (!photo || preparing || !photosOn.current) return;
+    if (!photo || sendingDraft.current || !photosOn.current) return;
+    sendingDraft.current = true;
     setPreparing(true);
     setPhotoProblem(null);
     const problem = await (async (): Promise<string | null> => {
       const small = await shrinkPhoto(photo.uri);
       if (small === "too_large") return PHOTO_TOO_LARGE_TEXT;
       if (small === "unreadable") return PHOTO_INVALID_TEXT;
+      if (small === "not_saved") return PHOTO_NOT_SAVED_TEXT;
       try {
         // Cancelled, or moving again: nothing is sent (the preview says why).
-        if (draftRef.current !== photo || !photosOn.current) return null;
-        const result = await enqueueChatPhoto(tripId, small.uri);
+        const wanted = () => draftRef.current === photo && photosOn.current;
+        const result = await enqueueChatPhoto(tripId, small.uri, wanted);
         if (result.ok) {
           void Haptics.selectionAsync();
           if (draftRef.current === photo) showDraft(null);
           return null;
         }
-        if (result.reason === "storage") return "Couldn't save the photo. Free some space and try again.";
+        if (result.reason === "not_wanted") return null;
+        if (result.reason === "storage") return PHOTO_NOT_SAVED_TEXT;
         if (result.reason === "signed_out") return "Your account is still loading. Try again in a moment.";
         return PHOTOS_WAITING_TEXT;
       } finally {
         dropTemporary(small.uri);
       }
     })();
+    sendingDraft.current = false;
     if (!mounted.current) return;
     setPreparing(false);
     if (draftRef.current === photo) setPhotoProblem(problem);
@@ -1022,7 +1029,7 @@ export default function DriverTripChatScreen() {
           uri={draft.uri}
           source={draft.source}
           locked={!photoButtons.enabled}
-          problem={photoButtons.enabled ? photoProblem : (photoButtons.hint ?? composer.notice)}
+          problem={photoButtons.enabled ? photoProblem : (photoButtons.hint ?? composer.notice ?? PHOTO_NOT_YET_TEXT)}
           preparing={preparing}
           onSend={() => void sendDraft()}
           onAgain={() => void choosePhoto(draft.source)}

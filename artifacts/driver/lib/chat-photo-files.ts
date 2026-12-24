@@ -1,9 +1,10 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as FileSystem from "expo-file-system/legacy";
 import type { TripChatMessage } from "@workspace/api-client-react";
 import { API_BASE_URL } from "@/lib/api-config";
 import { appHeaders } from "@/lib/app-variant";
 import { jwtSubject } from "@/lib/chat-core";
-import { uploadPhoto } from "@/lib/chat-photo-core";
+import { clearTemporaryPhotos, uploadPhoto } from "@/lib/chat-photo-core";
 import { forceRefreshAccessToken, getAccessToken } from "@/lib/session";
 
 /**
@@ -54,6 +55,20 @@ export function sweepPhotoFiles(keep: readonly string[]): void {
   })().catch(() => undefined); // no folder yet
 }
 
+/** Set while the camera or gallery is open (lib/chat-photo.ts), also when Android closes the app under it. */
+export const PHOTO_PICK_KEY = "moveapayao.chatPhotoPick";
+export const forgetPhotoPick = (): Promise<void> => AsyncStorage.removeItem(PHOTO_PICK_KEY).catch(() => undefined);
+
+/** At start and at sign-out: photos the camera, gallery or shrinking left in the app's cache. */
+export function removeTemporaryPhotos(): Promise<void> {
+  return clearTemporaryPhotos({
+    cache: FileSystem.cacheDirectory,
+    waiting: async () => (await AsyncStorage.getItem(PHOTO_PICK_KEY)) !== null,
+    list: (dir) => FileSystem.readDirectoryAsync(dir),
+    remove: deletePhotoFile,
+  }).catch(() => undefined);
+}
+
 /**
  * Uploads one photo as `ownerId`. Rejects with `{ status, data }`, as
  * classifyChatError reads it. Expo's upload is used, not the generated
@@ -62,7 +77,7 @@ export function sweepPhotoFiles(keep: readonly string[]): void {
 export async function sendPhoto(
   tripId: number,
   photo: { clientMessageId: string; fileUri: string },
-  ownerId: string | null,
+  ownerId: string,
 ): Promise<TripChatMessage> {
   const file = await FileSystem.getInfoAsync(photo.fileUri);
   if (!file.exists) throw { status: 400, data: { code: "PHOTO_INVALID" } };
@@ -76,7 +91,7 @@ export async function sendPhoto(
       const result = await forceRefreshAccessToken();
       return result.kind === "token" ? result.token : null;
     },
-    ownsToken: (token) => ownerId !== null && jwtSubject(token) === ownerId,
+    ownsToken: (token) => jwtSubject(token) === ownerId,
     upload: async (token) => {
       task = FileSystem.createUploadTask(url, photo.fileUri, {
         httpMethod: "POST",
