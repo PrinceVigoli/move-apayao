@@ -41,6 +41,7 @@ router.get("/passenger/pending-rating", requireAuth, requireRole("passenger"), a
       completedAt: tripsTable.completedAt,
       pickupAddress: tripsTable.pickupAddress,
       dropoffAddress: tripsTable.dropoffAddress,
+      fareAmount: tripsTable.fareAmount,
       driverId: tripsTable.driverId,
       driverName: usersTable.fullName,
       fleetPlate: fleetVehiclesTable.plateNumber,
@@ -100,6 +101,7 @@ router.get("/passenger/pending-rating", requireAuth, requireRole("passenger"), a
     driverId: row.driverId,
     driverName: row.driverName,
     vehiclePlate: row.fleetPlate ?? row.profilePlate,
+    fareAmount: row.fareAmount,
     rated: false,
   }));
   const reservations: PendingReservationCandidate[] = reservationRows.map((row) => {

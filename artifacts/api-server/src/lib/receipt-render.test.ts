@@ -29,6 +29,7 @@ const tripReceipt = (over: Partial<Parameters<typeof buildTripReceipt>[0]> = {})
     dropoffLat: 18.24,
     dropoffLon: 121.41,
     distanceKm: 3,
+    pickupLegKm: null,
     passengerCount: 2,
     fareAmount: 74,
     policy: LEGACY_DEFAULT_FARE_POLICY,
@@ -58,6 +59,16 @@ test("a fare with every line (extra passengers, top-up, other) fits one page", a
     tripReceipt({ distanceKm: 0.2, passengerCount: 3, fareAmount: 100, policy: { ...LEGACY_DEFAULT_FARE_POLICY, minimumFare: 50 } }),
   );
   assert.equal(pages(file), 1);
+});
+
+test("the driver-to-pickup line fits one page: with every other line, and with long addresses", async () => {
+  const policy = { ...LEGACY_DEFAULT_FARE_POLICY, minimumFare: 80 };
+  const every = tripReceipt({ distanceKm: 0.2, pickupLegKm: 0.3, passengerCount: 3, fareAmount: 100, policy });
+  assert.equal(every.fare.lines.length, 6);
+  assert.equal(pages(await pdf(every)), 1);
+  const long = "Purok 7, Barangay Some Very Long Name ".repeat(20);
+  const explained = { distanceKm: 0.2, pickupLegKm: 0.3, passengerCount: 3, fareAmount: 80, policy };
+  assert.equal(pages(await pdf(tripReceipt({ ...explained, pickupAddress: long, dropoffAddress: long }))), 1);
 });
 
 test("a reservation receipt is a one-page PDF", async () => {

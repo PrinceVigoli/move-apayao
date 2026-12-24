@@ -12,6 +12,8 @@ export type PendingTripCandidate = {
   driverId: string | null;
   driverName: string | null;
   vehiclePlate: string | null;
+  /** What the passenger paid. */
+  fareAmount: number | null;
   rated: boolean;
 };
 
@@ -31,6 +33,8 @@ export type PendingRatingItem = {
   title: string;
   driverName: string | null;
   vehiclePlate: string | null;
+  /** The fare paid, for on-demand trips only: e-jeep reservations store none. */
+  fareAmount: number | null;
 };
 
 type Ranked = { at: number; kindOrder: number; item: PendingRatingItem };
@@ -57,6 +61,7 @@ export function pickPendingRating(
         title: trip.title,
         driverName: trip.driverName,
         vehiclePlate: trip.vehiclePlate,
+        fareAmount: trip.fareAmount,
       },
     });
   }
@@ -75,6 +80,7 @@ export function pickPendingRating(
         title: reservation.title,
         driverName: reservation.driverName,
         vehiclePlate: reservation.vehiclePlate,
+        fareAmount: null,
       },
     });
   }

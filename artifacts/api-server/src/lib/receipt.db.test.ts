@@ -62,6 +62,22 @@ test("trip receipt loader: owner and completed only, blank addresses after delet
       assert.ok(!JSON.stringify(ok.receipt).includes("+639170000099"));
     }
 
+    // A ride priced with the driver's road to the pickup: 40 + (1.5 + 2) x 8 + 10 = 78.
+    const legged = await trip("completed", "Rizal St, Luna");
+    await db.execute(sql`
+      update trips set distance_km = 2, pickup_leg_km = 1.5, pickup_leg_source = 'osrm', fare_amount = 78 where id = ${legged}`);
+    const withLeg = await loadTripReceipt(legged, passenger);
+    assert.ok(withLeg.ok);
+    if (withLeg.ok) {
+      assert.equal(withLeg.receipt.pickupKm, 1.5);
+      assert.deepEqual(withLeg.receipt.fare.lines, [
+        { label: "Base fare", amount: 40 },
+        { label: "Driver to pickup", amount: 12 },
+        { label: "Trip distance", amount: 16 },
+        { label: "Extra passengers", amount: 10 },
+      ]);
+    }
+
     // Addresses blanked by account deletion: still a receipt, with the rounded point.
     const coarse = await loadTripReceipt(blank, passenger);
     assert.ok(coarse.ok);

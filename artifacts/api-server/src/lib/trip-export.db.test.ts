@@ -95,6 +95,14 @@ test("trip export loader: trike rows and totals, no passenger data, scope, e-jee
     assert.equal(trike.totals.km, 4.7);
     assert.equal(trike.totals.passengers, 3);
 
+    // --- a fare that covers the driver's road to the pickup: 40 + (1.5 + 2) x 8 + 10 = 78, nothing in Other
+    await db.execute(sql`
+      update trips set distance_km = 2, pickup_leg_km = 1.5, pickup_leg_source = 'osrm', fare_amount = 78 where id = ${done!.id}`);
+    const legged = (await loadTripExport(trikeDriver, range, generatedAt)).rows.find((r) => r.source === "App trip")!;
+    assert.equal(legged.fare, 78);
+    assert.equal(legged.distance, 28);
+    assert.equal(legged.other, 0);
+
     // --- nothing identifying the passenger is anywhere in the document
     const text = JSON.stringify(trike);
     for (const secret of [passenger, passenger.slice(0, 8), `Maria Santos ${run}`, "+639170000001", typedPickup, typedDropoff]) {

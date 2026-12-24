@@ -18,6 +18,7 @@ const TRIP = buildTripReceipt({
   dropoffLat: 18.24,
   dropoffLon: 121.41,
   distanceKm: 3,
+  pickupLegKm: null,
   passengerCount: 1,
   fareAmount: 64,
   policy: LEGACY_DEFAULT_FARE_POLICY,

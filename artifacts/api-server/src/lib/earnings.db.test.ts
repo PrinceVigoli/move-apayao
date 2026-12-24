@@ -74,16 +74,18 @@ async function setup() {
     passengers: number;
     travelledKm?: number | null;
     travelledSource?: string | null;
+    pickupLegKm?: number | null;
   }) => {
     const completed = t.status === "completed";
     const { rows: [row] } = await db.execute<{ id: number }>(sql`
       insert into trips (passenger_id, driver_id, pickup_lat, pickup_lon, pickup_address, dropoff_lat, dropoff_lon,
                          dropoff_address, passenger_count, status, fare_amount, fare_policy_id, distance_km,
-                         travelled_km, travelled_km_source, vehicle_class, completed_at, cancelled_at,
+                         travelled_km, travelled_km_source, pickup_leg_km, pickup_leg_source, vehicle_class, completed_at, cancelled_at,
                          cancelled_by_role, cancel_stage)
       values (${t.passengerId}, ${t.driverId}, 18.0, 121.0, 'Luna Public Market', 18.01, 121.01, 'Apayao State College',
               ${t.passengers}, ${t.status}, ${t.fare}, ${t.policyId}, ${t.distanceKm},
-              ${t.travelledKm ?? null}, ${t.travelledSource ?? null}, 'ctrike',
+              ${t.travelledKm ?? null}, ${t.travelledSource ?? null}, ${t.pickupLegKm ?? null},
+              ${t.pickupLegKm == null ? null : "osrm"}, 'ctrike',
               ${completed ? t.at : null}, ${completed ? null : t.at},
               ${completed ? null : "passenger"}, ${completed ? null : "arrived"})
       returning id`);
@@ -186,6 +188,7 @@ test("a trike driver's earnings: totals, breakdown, walk-ups, measured km; cance
         fare: 244.5,
         base: 120,
         distance: 69.64,
+        pickupDistance: 0,
         extraPassengers: 20,
         rounding: -0.64,
         minimumTopUp: 0,
@@ -210,7 +213,7 @@ test("a trike driver's earnings: totals, breakdown, walk-ups, measured km; cance
         ],
       );
       const a = e.trips.find((r: any) => r.id === trips.a && r.source === "app");
-      assert.deepEqual(a.breakdown, { base: 40, distance: 39.24, extraPassengers: 0, rounding: -0.24, minimumTopUp: 0, unexplained: 0, total: 79 });
+      assert.deepEqual(a.breakdown, { base: 40, distance: 39.24, pickupDistance: 0, extraPassengers: 0, rounding: -0.24, minimumTopUp: 0, unexplained: 0, total: 79 });
       assert.equal(a.routeKm, 3.27);
       assert.equal(a.km, 3.5);
       assert.equal(a.pickupLabel, "Luna Public Market");
@@ -219,7 +222,7 @@ test("a trike driver's earnings: totals, breakdown, walk-ups, measured km; cance
       assert.equal(b.breakdown.extraPassengers, 20);
       // A null-policy trip is broken down with the legacy default: no "Other".
       const c = e.trips.find((r: any) => r.id === trips.c && r.source === "app");
-      assert.deepEqual(c.breakdown, { base: 40, distance: 18.4, extraPassengers: 0, rounding: -0.4, minimumTopUp: 0, unexplained: 0, total: 58 });
+      assert.deepEqual(c.breakdown, { base: 40, distance: 18.4, pickupDistance: 0, extraPassengers: 0, rounding: -0.4, minimumTopUp: 0, unexplained: 0, total: 58 });
       const w = e.trips.find((r: any) => r.source === "walk_up");
       assert.equal(w.breakdown, null);
       assert.equal(w.fareLabel, "Walk-up fare (entered by you)");
@@ -247,6 +250,43 @@ test("a trike driver's earnings: totals, breakdown, walk-ups, measured km; cance
       assert.equal((await call(`/drivers/me/earnings?period=custom&from=2026-06-01&to=2026-10-11`, driver.token)).status, 400);
       assert.equal((await call(`/drivers/me/earnings?period=year`, driver.token)).status, 400);
       assert.equal((await call(`/drivers/me/earnings?${WEEK}&limit=201`, driver.token)).status, 400);
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("a trip priced with the driver's road to the pickup: earnings show it, nothing in Other, and the rating item has the fare", { skip }, async () => {
+  const t = await setup();
+  try {
+    const driver = await t.createDriver("Luna");
+    const passenger = await t.createUser("passenger");
+    const base = { driverId: driver.id, passengerId: passenger.id, policyId: null, status: "completed" as const, passengers: 1 };
+    // 40 + (1.5 + 2) x 8 = 68
+    const withLeg = await t.createTrip({ ...base, at: "2026-10-05T02:00:00Z", fare: 68, distanceKm: 2, pickupLegKm: 1.5 });
+    const before = await t.createTrip({ ...base, at: "2026-10-06T02:00:00Z", fare: 64, distanceKm: 3 });
+    await withApi(async (call) => {
+      const { json: e, status, text } = await call(`/drivers/me/earnings?${WEEK}`, driver.token, "trike-driver");
+      assert.equal(status, 200, text);
+      const row = (id: number) => e.trips.find((r: any) => r.id === id);
+      assert.equal(row(withLeg).pickupKm, 1.5);
+      assert.equal(row(withLeg).routeKm, 2);
+      assert.equal(row(withLeg).breakdown.distance, 28);
+      assert.equal(row(withLeg).breakdown.pickupDistance, 12);
+      assert.equal(row(withLeg).breakdown.unexplained, 0);
+      assert.equal(row(before).pickupKm, null);
+      assert.equal(row(before).breakdown.distance, 24);
+      assert.equal(row(before).breakdown.pickupDistance, 0);
+      assert.equal(e.totals.pickupDistance, 12);
+      assert.equal(e.totals.distance, 52);
+      assert.equal(e.totals.unexplained, 0);
+
+      // The rating prompt shows what was paid.
+      const recent = await t.createTrip({ ...base, at: new Date(Date.now() - 3_600_000).toISOString(), fare: 68, distanceKm: 2, pickupLegKm: 1.5 });
+      const rating = await call("/passenger/pending-rating", passenger.token);
+      assert.equal(rating.status, 200, rating.text);
+      assert.equal(rating.json.item.id, recent);
+      assert.equal(rating.json.item.fareAmount, 68);
     });
   } finally {
     await t.cleanup();

@@ -12,7 +12,7 @@
  * are only produced at the edge. Fares are cash collected by the driver:
  * there is no commission, fee, payout or wallet here (Part 18).
  */
-import { extraPassengerSeats, rawFare, type FarePolicyParts } from "./fare";
+import { chargedKm, extraPassengerSeats, rawFare, type FarePolicyParts } from "./fare";
 import { manilaDate, manilaDayRange, manilaMonthRange, manilaWeekRange, parseManilaRange, type ManilaRange } from "./manila-time";
 
 export interface SourceDay {
@@ -84,22 +84,30 @@ export interface BreakdownTrip {
   fareAmount: number | null;
   /** trips.distance_km: the route km the fare was quoted on (C8), not km driven. */
   distanceKm: number | null;
+  /** trips.pickup_leg_km: the driver's road to the pickup that the fare also covers; null before release 2. */
+  pickupLegKm: number | null;
   passengerCount: number;
 }
 
 /**
  * Where a trip's fare came from. The parts always add up to `total`
  * (`trips.fare_amount`):
- * - base, distance (route km x per-km fare), extraPassengers;
+ * - base, distance (charged km x per-km fare: the driver's road to the pickup
+ *   plus the trip), extraPassengers;
  * - rounding: `estimateFare` rounds to whole pesos, shown as its own line
  *   (Part 22 C7 ruling; the app hides it when 0);
  * - minimumTopUp: `max(0, minimum - round(raw))`;
  * - unexplained: whatever the trip's own policy can't explain (the fare was
  *   set by hand, or the trip has no policy). Never rescaled into the parts.
+ *
+ * `pickupDistance` is not one more part: it is how much of `distance` is the
+ * driver's road to the pickup. Old apps add up a fixed list of lines, so
+ * `distance` keeps covering both roads.
  */
 export interface FareBreakdown {
   base: number;
   distance: number;
+  pickupDistance: number;
   extraPassengers: number;
   rounding: number;
   minimumTopUp: number;
@@ -111,18 +119,19 @@ export interface FareBreakdown {
 export function fareBreakdownCentavos(trip: BreakdownTrip, policy: FarePolicyParts | null): FareBreakdown {
   const total = toCentavos(trip.fareAmount ?? 0);
   if (!policy) {
-    return { base: 0, distance: 0, extraPassengers: 0, rounding: 0, minimumTopUp: 0, unexplained: total, total };
+    return { base: 0, distance: 0, pickupDistance: 0, extraPassengers: 0, rounding: 0, minimumTopUp: 0, unexplained: total, total };
   }
-  const km = trip.distanceKm ?? 0;
+  const km = chargedKm(trip);
   const base = toCentavos(policy.baseFare);
   const distance = toCentavos(km * policy.perKmFare);
+  const pickupDistance = toCentavos((trip.pickupLegKm ?? 0) * policy.perKmFare);
   const extraPassengers = toCentavos(extraPassengerSeats(trip.passengerCount) * policy.extraPassengerFare);
   // The same expression estimateFare rounds, so the lines mirror it exactly.
   const roundedCentavos = Math.round(rawFare(km, trip.passengerCount, policy)) * 100;
   const rounding = roundedCentavos - (base + distance + extraPassengers);
   const minimumTopUp = Math.max(0, toCentavos(policy.minimumFare) - roundedCentavos);
   const explained = roundedCentavos + minimumTopUp;
-  return { base, distance, extraPassengers, rounding, minimumTopUp, unexplained: total - explained, total };
+  return { base, distance, pickupDistance, extraPassengers, rounding, minimumTopUp, unexplained: total - explained, total };
 }
 
 /**
@@ -140,6 +149,7 @@ function breakdownToPesos(c: FareBreakdown): FareBreakdown {
   return {
     base: toPesos(c.base),
     distance: toPesos(c.distance),
+    pickupDistance: toPesos(c.pickupDistance),
     extraPassengers: toPesos(c.extraPassengers),
     rounding: toPesos(c.rounding),
     minimumTopUp: toPesos(c.minimumTopUp),
@@ -220,6 +230,7 @@ export interface AppTripRow {
   pickupAddress: string | null;
   dropoffAddress: string | null;
   distanceKm: number | null;
+  pickupLegKm: number | null;
   travelledKm: number | null;
   travelledKmSource: string | null;
   passengerCount: number;
@@ -245,6 +256,8 @@ export interface EarningsTrip {
   dropoffLabel: string | null;
   /** Route km the fare was quoted on (app trips only; C8 "Route distance"). */
   routeKm: number | null;
+  /** Road km from the driver to the pickup that the fare covers; null when it has none. */
+  pickupKm: number | null;
   /** Measured km driven, or null when unmeasured. */
   km: number | null;
   kmMeasured: boolean;
@@ -263,6 +276,8 @@ export interface EarningsTotals {
   /** Breakdown lines, summed over app trips. With walkUpFare they add up to `fare`. */
   base: number;
   distance: number;
+  /** How much of `distance` is the drivers' road to the pickup; already inside it. */
+  pickupDistance: number;
   extraPassengers: number;
   rounding: number;
   minimumTopUp: number;
@@ -304,7 +319,7 @@ interface Line {
   parts: FareBreakdown | null;
 }
 
-const BREAKDOWN_KEYS = ["base", "distance", "extraPassengers", "rounding", "minimumTopUp", "unexplained"] as const;
+const BREAKDOWN_KEYS = ["base", "distance", "pickupDistance", "extraPassengers", "rounding", "minimumTopUp", "unexplained"] as const;
 
 export function buildEarnings(input: {
   range: ManilaRange;
@@ -317,7 +332,7 @@ export function buildEarnings(input: {
   const lines: Line[] = [];
   for (const t of input.appTrips) {
     const parts = fareBreakdownCentavos(
-      { fareAmount: t.fareAmount, distanceKm: t.distanceKm, passengerCount: t.passengerCount },
+      { fareAmount: t.fareAmount, distanceKm: t.distanceKm, pickupLegKm: t.pickupLegKm, passengerCount: t.passengerCount },
       t.policy,
     );
     const km = measuredKm(t.travelledKm, t.travelledKmSource);
@@ -335,6 +350,7 @@ export function buildEarnings(input: {
         pickupLabel: t.pickupAddress,
         dropoffLabel: t.dropoffAddress,
         routeKm: t.distanceKm,
+        pickupKm: t.pickupLegKm,
         km: metres == null ? null : toKm(metres),
         kmMeasured: metres != null,
         passengers: t.passengerCount,
@@ -361,6 +377,7 @@ export function buildEarnings(input: {
         pickupLabel: null,
         dropoffLabel: null,
         routeKm: null,
+        pickupKm: null,
         km: metres == null ? null : toKm(metres),
         kmMeasured: metres != null,
         passengers: w.passengerCount,
@@ -373,7 +390,7 @@ export function buildEarnings(input: {
   // Newest first; ties by source then id, so pages are stable.
   lines.sort((a, b) => b.at - a.at || a.row.source.localeCompare(b.row.source) || b.row.id - a.row.id);
 
-  const sums = { base: 0, distance: 0, extraPassengers: 0, rounding: 0, minimumTopUp: 0, unexplained: 0 };
+  const sums = { base: 0, distance: 0, pickupDistance: 0, extraPassengers: 0, rounding: 0, minimumTopUp: 0, unexplained: 0 };
   let fareC = 0;
   let walkUpC = 0;
   let walkUps = 0;
@@ -410,6 +427,7 @@ export function buildEarnings(input: {
       fare: toPesos(fareC),
       base: toPesos(sums.base),
       distance: toPesos(sums.distance),
+      pickupDistance: toPesos(sums.pickupDistance),
       extraPassengers: toPesos(sums.extraPassengers),
       rounding: toPesos(sums.rounding),
       minimumTopUp: toPesos(sums.minimumTopUp),

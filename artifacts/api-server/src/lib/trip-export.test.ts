@@ -79,6 +79,7 @@ function trip(over: Partial<TrikeExportTrip> = {}): TrikeExportTrip {
     dropoffLat: 18.2456789,
     dropoffLon: 121.4123456,
     distanceKm: 3,
+    pickupLegKm: null,
     travelledKm: 3.2,
     travelledKmSource: "osrm_match",
     passengerCount: 2,
@@ -120,6 +121,21 @@ test("a trike row has the fare parts, km, passengers and the driver's rating", (
   assert.equal(row.passengers, 2);
   assert.equal(row.rating, 5);
   assert.equal(row.at.toISOString(), "2027-03-01T02:00:00.000Z");
+});
+
+test("a trike row with a driver-to-pickup leg: distance covers both roads and Other stays 0", () => {
+  // 40 + (1.5 + 2) x 8 = 68
+  const doc = buildTrikeExport({
+    driver,
+    range,
+    trips: [trip({ distanceKm: 2, pickupLegKm: 1.5, passengerCount: 1, fareAmount: 68 })],
+    walkUps: [],
+    generatedAt: now,
+  });
+  const row = doc.rows[0]!;
+  assert.equal(row.distance, 28);
+  assert.equal(row.other, 0);
+  assert.equal(row.fare, row.base! + row.distance! + row.extraPassengers! + row.minimumTopUp! + row.other!);
 });
 
 test("trike rows carry no passenger name, phone, id or typed address", () => {

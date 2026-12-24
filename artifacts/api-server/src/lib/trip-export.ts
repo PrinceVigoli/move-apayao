@@ -110,6 +110,8 @@ export interface TrikeExportTrip {
   dropoffLat: number;
   dropoffLon: number;
   distanceKm: number | null;
+  /** The driver's road to the pickup that the fare also covers; null before release 2. */
+  pickupLegKm: number | null;
   travelledKm: number | null;
   travelledKmSource: string | null;
   passengerCount: number;
@@ -144,7 +146,7 @@ export interface TrikeExportRow {
   km: number | null;
   passengers: number;
   fare: number;
-  /** The fare parts; null for a walk-up (no breakdown). */
+  /** The fare parts; null for a walk-up (no breakdown). `distance` covers the road to the pickup and the trip. */
   base: number | null;
   distance: number | null;
   extraPassengers: number | null;
@@ -188,7 +190,7 @@ export function buildTrikeExport(input: {
   const built: Built<TrikeExportRow>[] = [];
   for (const t of input.trips) {
     const parts = fareBreakdownCentavos(
-      { fareAmount: t.fareAmount, distanceKm: t.distanceKm, passengerCount: t.passengerCount },
+      { fareAmount: t.fareAmount, distanceKm: t.distanceKm, pickupLegKm: t.pickupLegKm, passengerCount: t.passengerCount },
       t.policy,
     );
     const km = measuredKm(t.travelledKm, t.travelledKmSource);

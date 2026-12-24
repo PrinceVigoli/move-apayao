@@ -48,6 +48,7 @@ export async function loadTripReceipt(tripId: number, userId: string): Promise<R
       dropoffLat: tripsTable.dropoffLat,
       dropoffLon: tripsTable.dropoffLon,
       distanceKm: tripsTable.distanceKm,
+      pickupLegKm: tripsTable.pickupLegKm,
       passengerCount: tripsTable.passengerCount,
       fareAmount: tripsTable.fareAmount,
       vehicleClass: tripsTable.vehicleClass,
@@ -94,6 +95,7 @@ export async function loadTripReceipt(tripId: number, userId: string): Promise<R
       dropoffLat: row.dropoffLat,
       dropoffLon: row.dropoffLon,
       distanceKm: row.distanceKm,
+      pickupLegKm: row.pickupLegKm,
       passengerCount: row.passengerCount,
       fareAmount: row.fareAmount,
       // Task 46 I1 ruling: a null fare_policy_id means the in-code default priced it.

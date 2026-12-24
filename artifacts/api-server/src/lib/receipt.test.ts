@@ -31,6 +31,7 @@ const trip = (over: Partial<TripReceiptSource> = {}): TripReceiptSource => ({
   dropoffLat: 18.2456789,
   dropoffLon: 121.4123456,
   distanceKm: 3,
+  pickupLegKm: null,
   passengerCount: 1,
   fareAmount: 64,
   policy: LEGACY_DEFAULT_FARE_POLICY,
@@ -119,6 +120,48 @@ test("fare lines: peso rounding is folded into Distance so the lines still add u
     { label: "Distance", amount: 26 },
   ]);
   assert.equal(r.fare.total, 66);
+});
+
+test("fare lines: the driver's road to the pickup has its own line, and nothing is in Other", () => {
+  // 1.5 + 2.0 km = 28 pesos, 40 + 28 = 68.
+  const r = buildTripReceipt(trip({ distanceKm: 2, pickupLegKm: 1.5, fareAmount: 68 }));
+  assert.deepEqual(r.fare.lines, [
+    { label: "Base fare", amount: 40 },
+    { label: "Driver to pickup", amount: 12 },
+    { label: "Trip distance", amount: 16 },
+  ]);
+  assert.equal(r.fare.total, 68);
+  assert.equal(r.pickupKm, 1.5);
+  assert.equal(r.distanceKm, 2, "the trip km stay the trip only");
+});
+
+test("fare lines: with a pickup leg, rounding goes to the trip line and the lines still add up", () => {
+  // 0.7 + 3 km = 29.6 -> 69.6 -> 70.
+  const r = buildTripReceipt(trip({ distanceKm: 3, pickupLegKm: 0.7, fareAmount: 70 }));
+  assert.deepEqual(r.fare.lines, [
+    { label: "Base fare", amount: 40 },
+    { label: "Driver to pickup", amount: 5.6 },
+    { label: "Trip distance", amount: 24.4 },
+  ]);
+});
+
+test("fare lines: a very short trip never shows an amount below zero", () => {
+  // 0.55 + 0.01 km = 4.48 -> 44: rounding takes more than the trip's own 0.08.
+  const r = buildTripReceipt(trip({ distanceKm: 0.01, pickupLegKm: 0.55, fareAmount: 44 }));
+  assert.deepEqual(r.fare.lines, [
+    { label: "Base fare", amount: 40 },
+    { label: "Driver to pickup", amount: 4 },
+  ]);
+});
+
+test("pickup km: rounded to 2 decimals, null on a trip from before release 2, whose lines are unchanged", () => {
+  assert.equal(buildTripReceipt(trip({ pickupLegKm: 1.456 })).pickupKm, 1.46);
+  const old = buildTripReceipt(trip());
+  assert.equal(old.pickupKm, null);
+  assert.deepEqual(old.fare.lines, [
+    { label: "Base fare", amount: 40 },
+    { label: "Distance", amount: 24 },
+  ]);
 });
 
 test("fare lines: minimum top-up", () => {

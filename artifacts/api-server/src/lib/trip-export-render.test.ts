@@ -20,6 +20,7 @@ function trip(id: number, over: Partial<TrikeExportTrip> = {}): TrikeExportTrip 
     dropoffLat: 18.2456789,
     dropoffLon: 121.4123456,
     distanceKm: 3,
+    pickupLegKm: null,
     travelledKm: 3.2,
     travelledKmSource: "gps",
     passengerCount: 2,
