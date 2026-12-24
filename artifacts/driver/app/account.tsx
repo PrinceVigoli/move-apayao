@@ -82,8 +82,9 @@ export default function AccountScreen() {
         onSuccess: async () => {
           Alert.alert("Password changed", "Sign in again using your new password.");
           // The server already revoked the session: no SOS prompt (an unsent
-          // SOS is kept for the sign-in screen, lib/session.ts).
-          await signOut({ sosConfirmed: true });
+          // SOS is kept for the sign-in screen, lib/session.ts). E-jeep taps
+          // wait for the driver to sign in with the new password.
+          await signOut({ sosConfirmed: true, taps: "keep" });
         },
         onError: (error: unknown) =>
           Alert.alert("Could not change password", serverMessage(error, "Please try again.")),
@@ -107,7 +108,7 @@ export default function AccountScreen() {
               {
                 onSuccess: async () => {
                   // Deactivated: the session is gone server-side, no SOS prompt.
-                  await signOut({ sosConfirmed: true });
+                  await signOut({ sosConfirmed: true, taps: "delete" });
                 },
                 onError: (error: unknown) =>
                   Alert.alert("Could not deactivate", serverMessage(error, "Please try again.")),

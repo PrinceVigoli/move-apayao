@@ -20,6 +20,7 @@ import { NAV_VOICE_ENGINE_AVAILABLE, useNavVoiceSettings } from "@/lib/nav-voice
 import { ratingText } from "@/lib/home-pill";
 import { MUNICIPALITY_NOT_SET } from "@/lib/municipality";
 import { shiftWords } from "@/lib/shift-words";
+import { confirmSignOutWithTaps } from "@/lib/run-taps-sign-out";
 import { confirmSignOutWithSos } from "@/lib/sos-sign-out";
 import { WorkSummaryCard } from "@/components/WorkSummaryCard";
 import { WellnessProfileRow } from "@/components/WellnessProfileRow";
@@ -53,8 +54,10 @@ export default function ProfileScreen() {
         onPress: async () => {
           // An SOS on this phone: ask before going offline (review I4).
           if (!(await confirmSignOutWithSos())) return;
+          // E-jeep taps that were not sent yet: also before the duty ends.
+          if (!(await confirmSignOutWithTaps())) return;
           if (isOnline) await goOffline();
-          await signOut({ sosConfirmed: true });
+          await signOut({ sosConfirmed: true, taps: "delete" });
         },
       },
     ]);

@@ -3,6 +3,7 @@ import NetInfo from "@react-native-community/netinfo";
 import { onlineManager } from "@tanstack/react-query";
 import { isOfflineState, setDeviceOffline } from "@/lib/offline-errors";
 import { flushLocationQueue } from "@/lib/location-queue";
+import { wakeRunTaps } from "@/lib/run-taps";
 import { getAccessToken, hasSession } from "@/lib/session";
 
 let offline = false;
@@ -17,9 +18,11 @@ function apply(next: boolean) {
   listeners.forEach((l) => l());
   // Signal is back: retry the token refresh that may have failed offline (at
   // a cold start the app stays signed in without one), then upload the
-  // location points the phone queued while offline. Both share one flight,
-  // so repeated reconnect events are harmless.
+  // location points the phone queued while offline. The e-jeep taps read the
+  // session themselves, with a time limit. All of them have one sender, so
+  // repeated reconnect events are harmless.
   if (wasOffline && !next && hasSession()) {
+    wakeRunTaps();
     void getAccessToken()
       .catch(() => null)
       .then(() => flushLocationQueue());

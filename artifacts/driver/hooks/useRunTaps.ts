@@ -1,0 +1,39 @@
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import type { FixedLoopManifestResponse, FixedLoopReservation } from "@workspace/api-client-react";
+import { runTapsState, subscribeRunTaps } from "@/lib/run-taps";
+import { shownRun, waitingFor } from "@/lib/run-taps-engine";
+import { nextChangeMs, undoOffer, type LostTaps, type RunProjection, type RunTap } from "@/lib/run-taps-core";
+
+export interface RunTapsView {
+  /** The trip with the driver's own taps in it; null until the trip is known. */
+  run: RunProjection<FixedLoopReservation> | null;
+  /** The newest tap that can still be taken back, and how many like it. */
+  undo: { tap: RunTap; count: number } | null;
+  /** Taps of this trip that have been waiting for the signal. */
+  waiting: number;
+  /** Taps of any trip that could not be saved. */
+  lost: readonly LostTaps[];
+}
+
+/** What an e-jeep trip looks like now. The taps themselves: lib/run-taps.ts. */
+export function useRunTaps(trip: FixedLoopManifestResponse | undefined): RunTapsView {
+  const state = useSyncExternalStore(subscribeRunTaps, runTapsState, runTapsState);
+  const run = useMemo(() => (trip ? shownRun(state, trip.run.id, trip) : null), [state, trip]);
+
+  // Undo ends and the waiting line starts by the clock, without a new tap.
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    const ms = nextChangeMs(state.taps, Date.now());
+    if (ms === null) return;
+    const timer = setTimeout(() => redraw((n) => n + 1), ms);
+    return () => clearTimeout(timer);
+  });
+
+  const now = Date.now();
+  return {
+    run,
+    undo: trip ? undoOffer(state.taps, trip.run.id, now, state.sent) : null,
+    waiting: trip ? waitingFor(state, trip.run.id, trip, now) : 0,
+    lost: state.lost,
+  };
+}

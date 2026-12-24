@@ -25,6 +25,8 @@ import {
   type AuthUser,
   type SignUpDetails,
 } from "@/lib/session";
+import { clearRunTaps, setRunTapsOwner, startRunTaps } from "@/lib/run-taps";
+import { confirmSignOutWithTaps } from "@/lib/run-taps-sign-out";
 import { confirmSignOutWithSos } from "@/lib/sos-sign-out";
 
 /**
@@ -57,8 +59,13 @@ interface AuthContextValue {
    * Deliberate sign-out. With an SOS on this phone it asks first (Task 44
    * review I4) and does nothing if the driver stays; `sosConfirmed` when the
    * caller already asked (confirmSignOutWithSos).
+   *
+   * `taps`: the e-jeep driver's taps that were not sent yet. "ask" (default)
+   * sends them, and asks when some are left. "delete": the caller already
+   * asked. "keep": the session ended without the driver's choice, so they wait
+   * for the same driver.
    */
-  signOut: (opts?: { sosConfirmed?: boolean }) => Promise<void>;
+  signOut: (opts?: { sosConfirmed?: boolean; taps?: "ask" | "delete" | "keep" }) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -124,6 +131,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [queryClient],
   );
 
+  // The e-jeep tap list is sent from here, whatever screen is open. A lost
+  // session only stops it: the taps stay for the same driver.
+  useEffect(() => startRunTaps(queryClient), [queryClient]);
+  useEffect(() => {
+    setRunTapsOwner(authed ? (user?.id ?? null) : null);
+  }, [authed, user?.id]);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
@@ -160,7 +174,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       sendPasswordReset: requestPasswordReset,
       async signOut(opts) {
         if (!opts?.sosConfirmed && !(await confirmSignOutWithSos())) return;
+        if ((opts?.taps ?? "ask") === "ask" && !(await confirmSignOutWithTaps())) return;
         await apiSignOut();
+        if (opts?.taps !== "keep") clearRunTaps();
         // Explicit sign-out: unsent chat messages go too (rule 18).
         clearChatOutbox();
         resetChatSession();
