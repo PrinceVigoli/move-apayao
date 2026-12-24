@@ -66,7 +66,8 @@ function serverMessage(error: unknown): string | undefined {
   } | null;
   const fromResponse = e?.response?.data?.error ?? e?.data?.error;
   if (typeof fromResponse === "string" && fromResponse) return fromResponse;
-  if (typeof e?.message === "string" && e.message) return e.message;
+  // "HTTP 502 …" is for a developer, not for a passenger.
+  if (typeof e?.message === "string" && e.message && !/^HTTP \d{3}\b/.test(e.message)) return e.message;
   return undefined;
 }
 

@@ -1,8 +1,9 @@
 import React from "react";
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
+import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { AppText } from "@/components/ui/AppText";
+import { TapOnce } from "@/components/ui/TapOnce";
 import { MIN_TARGET, radius, spacing } from "@/constants/theme";
 
 type FeatherName = React.ComponentProps<typeof Feather>["name"];
@@ -35,7 +36,7 @@ export interface InlineNoticeProps {
 }
 
 /**
- * Tinted banner (icon + text) for form errors, pilot notices, GPS warnings,
+ * Tinted banner (icon + text) for form errors, GPS warnings,
  * "booking closed" messages and sharing status. Colour is never the only
  * cue: each tone has its own icon, and every text/background pairing clears
  * 4.5:1.
@@ -74,7 +75,7 @@ export function InlineNotice({
           children
         )}
         {action && (
-          <Pressable
+          <TapOnce
             onPress={action.onPress}
             accessibilityRole="button"
             accessibilityLabel={action.accessibilityLabel}
@@ -87,7 +88,7 @@ export function InlineNotice({
             >
               {action.label}
             </AppText>
-          </Pressable>
+          </TapOnce>
         )}
       </View>
     </View>

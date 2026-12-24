@@ -1546,6 +1546,7 @@ function BookRideScreen({
                       <View style={styles.seatStepper}>
                         <IconButton
                           icon="minus"
+                          repeats
                           accessibilityLabel="Fewer passengers"
                           onPress={() => setPassengerCount((c) => Math.max(1, c - 1))}
                           disabled={passengerCount <= 1}
@@ -1562,6 +1563,7 @@ function BookRideScreen({
                         </AppText>
                         <IconButton
                           icon="plus"
+                          repeats
                           accessibilityLabel="More passengers"
                           onPress={() =>
                             setPassengerCount((c) => Math.min(15, c + 1))

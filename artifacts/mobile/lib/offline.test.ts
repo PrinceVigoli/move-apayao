@@ -183,6 +183,16 @@ describe("offlineAwareErrorMessage", () => {
     assert.equal(offlineAwareErrorMessage(new Error("Boom")), "Boom");
   });
 
+  it("never shows a bare HTTP code", () => {
+    assert.equal(offlineAwareErrorMessage(new Error("HTTP 502 Bad Gateway: <html>"), "Try later"), "Try later");
+    const refused = Object.assign(new Error("HTTP 401 : Current password is incorrect"), {
+      data: { error: "Current password is incorrect" },
+      // The client keeps the raw answer here: it has no `data`.
+      response: { status: 401 },
+    });
+    assert.equal(offlineAwareErrorMessage(refused), "Current password is incorrect");
+  });
+
   it("falls back when there is nothing to say", () => {
     assert.equal(offlineAwareErrorMessage(null, "Try later"), "Try later");
     assert.equal(offlineAwareErrorMessage(undefined), "Please try again.");

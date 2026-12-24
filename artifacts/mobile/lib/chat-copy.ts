@@ -115,7 +115,9 @@ export function rateLimitedAnnouncement(seconds: number): string {
 export const SEND_AGAIN_TEXT = "You can send messages again.";
 export const CHAR_LIMIT_REACHED_TEXT = "Character limit reached.";
 export const CHAR_LIMIT_OVER_TEXT = "Your message is over the character limit.";
-export const charactersLeftText = (n: number): string => `${n} characters left`;
+const characters = (n: number): string => `${n} ${n === 1 ? "character" : "characters"}`;
+export const charactersLeftText = (n: number): string => `${characters(n)} left`;
+export const charactersOverText = (n: number): string => `${characters(n)} over the limit`;
 
 /** Text a failed message shows under its bubble. */
 export function failureText(failure: string | null, detail: string | null): string {

@@ -3,11 +3,11 @@ import {
   View,
   Text,
   StyleSheet,
-  Pressable,
   ActivityIndicator,
   Animated,
 } from "react-native";
 import { useColors } from "@/hooks/useColors";
+import { TapOnce } from "@/components/ui/TapOnce";
 import * as Haptics from "expo-haptics";
 import { radius, shadow } from "@/constants/theme";
 
@@ -127,7 +127,7 @@ export function Button({
 
   return (
     <Animated.View style={[{ transform: [{ scale }] }, style]}>
-      <Pressable
+      <TapOnce
         onPress={handlePress}
         onPressIn={() => !inactive && animate(0.97)}
         onPressOut={() => animate(1)}
@@ -169,7 +169,7 @@ export function Button({
             </Text>
           </View>
         )}
-      </Pressable>
+      </TapOnce>
     </Animated.View>
   );
 }

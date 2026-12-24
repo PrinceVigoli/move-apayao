@@ -30,6 +30,24 @@ test("the answers follow the new rules", () => {
   assert.match(answer("ctrike-driver"), /There is no code to give/);
 });
 
+test("the answers use the names that are on the buttons", () => {
+  const answer = (id: string) => items.find((item) => item.id === id)!;
+  const both = (name: string, id: string, ...files: string[]) => {
+    assert.ok((answer(id).q + answer(id).a).includes(name), `${id}: ${name}`);
+    assert.ok(files.some((file) => read(file).includes(name)), `on a screen: ${name}`);
+  };
+  both("Pick me up here", "ejeep-stop", "./home-popup.ts");
+  both("See the e-jeep timetable", "ejeep-reserve", "./home-view.ts");
+  both("I'm waiting here", "etrike-wait", "../components/EtrikeWaitPanel.tsx");
+  both("Where to?", "ctrike-book", "./home-view.ts");
+  both("Go here by c-trike", "ctrike-book", "./home-popup.ts");
+  both("Book a ride", "ctrike-book", "./fare-view.ts");
+  both("Report a ride issue", "account-report", "../app/(tabs)/profile.tsx");
+  both("Send feedback", "account-report", "../app/(tabs)/profile.tsx");
+  both("Privacy & security", "account-delete", "../app/(tabs)/profile.tsx");
+  both("Delete account and personal data", "account-delete", "../app/account.tsx");
+});
+
 test("search ignores hyphens, case, accents and apostrophes", () => {
   const hop = found("e-jeep stop");
   assert.ok(hop.includes("ejeep-stop"));

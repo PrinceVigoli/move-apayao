@@ -98,7 +98,7 @@ export const type = {
     letterSpacing: 0.6,
     textTransform: "uppercase",
   },
-  /** Big numeric value (departure time, PIN). */
+  /** Big numeric value (departure time). */
   numeral: {
     fontFamily: "Inter_700Bold",
     fontSize: 32,

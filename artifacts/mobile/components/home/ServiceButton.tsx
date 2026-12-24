@@ -1,7 +1,8 @@
 import React from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { AppText } from "@/components/ui/AppText";
+import { TapOnce } from "@/components/ui/TapOnce";
 import { radius, shadow, spacing } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
 import { SERVICE_NAMES } from "@/lib/home-view";
@@ -35,7 +36,7 @@ export function ServiceButton({ service, count, dimmed, selected, stacked, hint,
   const look = LOOK[service];
   const color = dimmed ? colors.mutedForeground : colors.foreground;
   return (
-    <Pressable
+    <TapOnce
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={[SERVICE_NAMES[service], count === "—" ? "" : count].filter(Boolean).join(", ")}
@@ -61,7 +62,7 @@ export function ServiceButton({ service, count, dimmed, selected, stacked, hint,
           {count}
         </AppText>
       )}
-    </Pressable>
+    </TapOnce>
   );
 }
 

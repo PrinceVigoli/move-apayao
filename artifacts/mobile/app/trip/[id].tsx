@@ -5,7 +5,6 @@ import {
   ScrollView,
   Alert,
   Modal,
-  Pressable,
   TextInput,
   Linking,
   Platform,
@@ -28,6 +27,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { StarRating } from "@/components/ui/StarRating";
 import { ErrorState } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
+import { TapOnce } from "@/components/ui/TapOnce";
 import { GUTTER, radius, spacing } from "@/constants/theme";
 import { RouteMap } from "@/components/RouteMap";
 import { Feather } from "@expo/vector-icons";
@@ -505,7 +505,7 @@ export default function TripDetailScreen() {
             )}
 
             {showChat && (
-              <Pressable
+              <TapOnce
                 onPress={() => router.push(`/trip/${tripId}/chat`)}
                 accessibilityRole="button"
                 accessibilityLabel={
@@ -535,7 +535,7 @@ export default function TripDetailScreen() {
                   </View>
                 )}
                 <Feather name="chevron-right" size={20} color={colors.mutedForeground} />
-              </Pressable>
+              </TapOnce>
             )}
 
             {driver?.phone && (
@@ -549,7 +549,7 @@ export default function TripDetailScreen() {
             )}
 
             {/* Embedded interactive route map */}
-            <Pressable
+            <TapOnce
               accessibilityRole="button"
               accessibilityLabel={view.canTrack ? "Track on the map" : "Open in Maps"}
               onPress={() => {
@@ -592,7 +592,7 @@ export default function TripDetailScreen() {
                   </AppText>
                 </View>
               </Card>
-            </Pressable>
+            </TapOnce>
 
             <Card style={styles.detailsCard}>
               <View style={styles.locationRow}>

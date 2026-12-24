@@ -1,7 +1,8 @@
 import React from "react";
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
+import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { useColors } from "@/hooks/useColors";
 import { AppText } from "@/components/ui/AppText";
+import { TapOnce } from "@/components/ui/TapOnce";
 import { MIN_TARGET, radius, spacing } from "@/constants/theme";
 
 export interface SectionHeaderProps {
@@ -58,7 +59,7 @@ export function SectionHeader({
         )}
       </View>
       {action && (
-        <Pressable
+        <TapOnce
           onPress={action.onPress}
           accessibilityRole="button"
           accessibilityHint={action.accessibilityHint}
@@ -70,7 +71,7 @@ export function SectionHeader({
           <AppText variant="label" tone="primary">
             {action.label}
           </AppText>
-        </Pressable>
+        </TapOnce>
       )}
     </View>
   );

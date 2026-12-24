@@ -1,5 +1,5 @@
 import React from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useActiveRide } from "@/hooks/useActiveRide";
@@ -7,6 +7,7 @@ import { useColors } from "@/hooks/useColors";
 import { AppText } from "@/components/ui/AppText";
 import { Card } from "@/components/ui/Card";
 import { InlineNotice } from "@/components/ui/InlineNotice";
+import { TapOnce } from "@/components/ui/TapOnce";
 import { MIN_TARGET, radius, spacing } from "@/constants/theme";
 import { moreRidesText, type ActiveRideCard } from "@/lib/active-ride";
 import { vehicleIconName } from "@/lib/vehicle-icon";
@@ -40,7 +41,7 @@ export function ActiveRideCards({ limit }: { limit?: number }) {
         />
       ))}
       {more && (
-        <Pressable
+        <TapOnce
           onPress={() => router.push("/rides" as never)}
           accessibilityRole="button"
           accessibilityLabel={`${more}. Opens My rides`}
@@ -49,7 +50,7 @@ export function ActiveRideCards({ limit }: { limit?: number }) {
           <AppText variant="label" tone="primary">
             {more}
           </AppText>
-        </Pressable>
+        </TapOnce>
       )}
     </View>
   );

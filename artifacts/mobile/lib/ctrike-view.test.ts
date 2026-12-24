@@ -36,6 +36,11 @@ test("ctrikePopupView reads isNewDriver", () => {
   assert.equal(rated.ratingText, "4.8 ★");
   assert.equal(rated.accessibilityLabel, "Juan, rating 4.8, plate ABC 123, Red, 350 m away, from ₱40");
 });
+test("ctrikePopupView never shows 0.0 stars", () => {
+  const unrated = ctrikePopupView({ ...juan, isNewDriver: undefined, rating: 0 }, 40);
+  assert.equal(unrated.ratingText, "New driver");
+  assert.match(unrated.accessibilityLabel, /^Juan, New driver,/);
+});
 test("ctrikePopupView name falls back to the first word of fullName (older server), then C-trike driver", () => {
   assert.equal(ctrikePopupView({ ...juan, firstName: null, fullName: "Juan Dela Cruz" }, 40).firstName, "Juan");
   assert.equal(ctrikePopupView({ ...juan, firstName: undefined, fullName: "  Juan Dela Cruz " }, 40).firstName, "Juan");

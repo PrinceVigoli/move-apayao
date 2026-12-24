@@ -4,7 +4,6 @@ import {
   BackHandler,
   Image,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
@@ -23,6 +22,7 @@ import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { ChoiceChip } from "@/components/ui/ChoiceChip";
 import { InlineNotice } from "@/components/ui/InlineNotice";
+import { TapOnce } from "@/components/ui/TapOnce";
 import { MIN_TARGET, radius, shadow, spacing } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
 import { useLiveMap } from "@/hooks/useLiveMap";
@@ -221,7 +221,7 @@ export default function HomeScreen() {
               </AppText>
             </AppText>
           </View>
-          <Pressable
+          <TapOnce
             accessibilityRole="button"
             accessibilityLabel="Open profile"
             onPress={() => router.push("/profile")}
@@ -236,7 +236,7 @@ export default function HomeScreen() {
             ) : (
               <Feather name="user" size={22} color={colors.accentForeground} />
             )}
-          </Pressable>
+          </TapOnce>
         </View>
 
         <View style={[styles.services, stacked && styles.servicesStacked]}>
@@ -263,7 +263,7 @@ export default function HomeScreen() {
           </InlineNotice>
         )}
         {showLocationPill && (
-          <Pressable
+          <TapOnce
             onPress={askLocation}
             accessibilityRole="button"
             style={({ pressed }) => [styles.pill, { backgroundColor: pressed ? colors.secondary : colors.card }]}
@@ -272,7 +272,7 @@ export default function HomeScreen() {
             <AppText variant="label" tone="primary" style={styles.shrink}>
               Turn on location to see where you are
             </AppText>
-          </Pressable>
+          </TapOnce>
         )}
       </View>
 
@@ -319,7 +319,7 @@ export default function HomeScreen() {
               </View>
 
               {sheet.search && (
-                <Pressable
+                <TapOnce
                   onPress={() => router.push({ pathname: "/ctrike", params: { focus: "dropoff" } } as never)}
                   accessibilityRole="button"
                   accessibilityLabel="Search a place"
@@ -333,7 +333,7 @@ export default function HomeScreen() {
                   <AppText tone="muted" style={styles.shrink}>
                     Search a place or tap the map
                   </AppText>
-                </Pressable>
+                </TapOnce>
               )}
 
               {sheet.choose === "route" && routeChips}

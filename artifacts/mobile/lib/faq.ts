@@ -50,7 +50,7 @@ export const FAQ_GROUPS: FaqGroup[] = [
       {
         id: "ejeep-reserve",
         q: "How do I reserve or cancel a seat?",
-        a: "Tap E-jeep, choose the date, time and where you get on and off, then choose a seat. There are 19 seats and 10 standing places. To cancel, open My rides and your reservation. You can cancel until you are on board.",
+        a: "On Home, tap E-jeep, then “See the e-jeep timetable”. Choose the day, the time and where you get on and off. Then choose your seat, or how many people. There are 19 seats and 10 standing places. To cancel, open My rides, then E-jeep tickets and your ticket. You can cancel until you are on board.",
         keywords: ["book", "booking", "ticket"],
       },
       {
@@ -79,7 +79,7 @@ export const FAQ_GROUPS: FaqGroup[] = [
       },
       {
         id: "etrike-wait",
-        q: "What does “I'm waiting” do?",
+        q: "What does “I'm waiting here” do?",
         a: "It shows the drivers on that route where you are waiting. It is not a booking and does not hold a seat. It ends when an e-trike reaches you, when you cancel, or after 20 minutes.",
         keywords: ["pick me up", "reserve"],
       },
@@ -98,7 +98,7 @@ export const FAQ_GROUPS: FaqGroup[] = [
       {
         id: "ctrike-book",
         q: "How do I book?",
-        a: "Tap “Where to?” on Home and choose where you're going. Check your pickup and the fare, then tap Book a ride. The first available driver takes it.",
+        a: "On Home, search a place under “Where to?”. Or tap a place on the map, then “Go here by c-trike”. Check your pickup and the fare, then tap “Book a ride”. The first available driver takes it.",
         keywords: ["booking", "tricycle", "order"],
       },
       {
@@ -146,7 +146,7 @@ export const FAQ_GROUPS: FaqGroup[] = [
       {
         id: "account-location",
         q: "Who can see my location?",
-        a: "Your c-trike driver sees your pickup point. E-jeep and e-trike drivers see the spot where you asked to be picked up. Your moving location is only shared if you turn it on, or send it in chat. If you share a trip link, the people who have it see the ride until the link ends.",
+        a: "Your c-trike driver sees your pickup point. E-jeep and e-trike drivers see the spot where you asked to be picked up. Your moving location is only shared if you turn it on, or send it in chat. If you report a problem, your location is sent with the report. If you share a trip link, the people who have it see the ride until the link ends.",
         keywords: ["privacy", "GPS", "safety"],
       },
       {
@@ -158,7 +158,7 @@ export const FAQ_GROUPS: FaqGroup[] = [
       {
         id: "account-delete",
         q: "How do I delete my account?",
-        a: "Open Profile, then “Privacy & security”, then “Delete account and personal data”.",
+        a: "Open Profile, then “Privacy & security”, then “Delete account and personal data”. You finish it on our website.",
         keywords: ["remove", "close"],
       },
       {

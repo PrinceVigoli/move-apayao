@@ -1,5 +1,5 @@
 import React from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
@@ -12,6 +12,7 @@ import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
+import { TapOnce } from "@/components/ui/TapOnce";
 import { statusLabel } from "@/lib/status-labels";
 import { cleanAddress } from "@/lib/place-label";
 import { tripClassLabel } from "@/lib/ctrike-view";
@@ -50,7 +51,7 @@ export default function HistoryScreen() {
             const vehicle = tripClassLabel(trip);
             return (
               <Card key={trip.id} style={styles.card}>
-                <Pressable
+                <TapOnce
                   onPress={() => router.push(`/trip/${trip.id}`)}
                   accessibilityRole="button"
                   accessibilityLabel={`Trip to ${dropoff}. ${statusLabel(trip.status)}. ${when}. ${fare}${vehicle ? `. ${vehicle}` : ""}`}
@@ -79,7 +80,7 @@ export default function HistoryScreen() {
                     </View>
                   </View>
                   <Feather name="chevron-right" size={20} color={colors.mutedForeground} />
-                </Pressable>
+                </TapOnce>
                 {trip.status === "completed" && (
                   <View style={[styles.actions, { borderTopColor: colors.border }]}>
                     <Button

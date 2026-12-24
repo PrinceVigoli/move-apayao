@@ -709,6 +709,7 @@ export default function FixedLoopBookingScreen({
                 <View style={styles.people}>
                   <IconButton
                     icon="minus"
+                    repeats
                     accessibilityLabel="Fewer people"
                     variant="tinted"
                     onPress={() => setPeople((n) => Math.max(1, n - 1))}
@@ -719,6 +720,7 @@ export default function FixedLoopBookingScreen({
                   </AppText>
                   <IconButton
                     icon="plus"
+                    repeats
                     accessibilityLabel="More people"
                     variant="tinted"
                     onPress={() => setPeople((n) => Math.min(MAX_PEOPLE, n + 1))}

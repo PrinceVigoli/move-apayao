@@ -3,7 +3,6 @@ import {
   View,
   Text,
   StyleSheet,
-  Pressable,
   Alert,
   Linking,
 } from "react-native";
@@ -15,6 +14,7 @@ import { useColors } from "@/hooks/useColors";
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
 import { ErrorState, LoadingState } from "@/components/ui/StateView";
+import { TapOnce } from "@/components/ui/TapOnce";
 import { RouteMap } from "@/components/RouteMap";
 import { vehicleKind } from "@/lib/vehicle-icon";
 import { useGetTrip, getGetTripQueryKey, type Trip } from "@workspace/api-client-react";
@@ -335,7 +335,7 @@ export default function TrackDriverScreen() {
         )}
         <View style={styles.actions}>
           {driver && ongoing && (
-            <Pressable
+            <TapOnce
               onPress={() =>
                 driver.phone
                   ? Linking.openURL(`tel:${driver.phone}`)
@@ -354,10 +354,10 @@ export default function TrackDriverScreen() {
               <Text style={[styles.actionText, { color: colors.foreground }]}>
                 Call
               </Text>
-            </Pressable>
+            </TapOnce>
           )}
           {showChat && (
-            <Pressable
+            <TapOnce
               onPress={() => router.push(`/trip/${tripId}/chat`)}
               accessibilityRole="button"
               accessibilityLabel={unread > 0 ? `Message driver, ${unread} unread` : "Message driver"}
@@ -379,13 +379,13 @@ export default function TrackDriverScreen() {
                   </Text>
                 </View>
               )}
-            </Pressable>
+            </TapOnce>
           )}
-          <Pressable
+          <TapOnce
             onPress={() =>
-              Alert.alert("Emergency assistance", "Call 911 now or send a trip-linked incident to the operations team.", [
+              Alert.alert("Emergency assistance", "Call 911 now. You can also report this ride to the MOVE Apayao team.", [
                 { text: "Cancel", style: "cancel" },
-                { text: "Report incident", onPress: () => router.push(`/report?tripId=${tripId}` as never) },
+                { text: "Report this ride", onPress: () => router.push(`/report?tripId=${tripId}` as never) },
                 { text: "Call 911", style: "destructive", onPress: () => Linking.openURL("tel:911") },
               ])
             }
@@ -397,10 +397,10 @@ export default function TrackDriverScreen() {
           >
             <Feather name="alert-triangle" size={18} color="#fff" />
             <Text style={styles.emergencyText}>Emergency</Text>
-          </Pressable>
+          </TapOnce>
         </View>
         {status === "completed" && (
-          <Pressable
+          <TapOnce
             accessibilityRole="button"
             onPress={() => router.push(`/trip/${tripId}/receipt` as never)}
             hitSlop={2}
@@ -414,7 +414,7 @@ export default function TrackDriverScreen() {
             <Text style={[styles.actionText, { color: colors.foreground }]}>
               View receipt
             </Text>
-          </Pressable>
+          </TapOnce>
         )}
         <TripShareControl
           tripId={trip.id}

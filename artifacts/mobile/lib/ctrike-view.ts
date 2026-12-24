@@ -60,7 +60,7 @@ export function ctrikePopupView(
 ): CtrikePopupView {
   const firstName =
     firstNameOf(driver.firstName) ?? firstNameOf(driver.fullName) ?? "C-trike driver";
-  const isNew = driver.isNewDriver === true;
+  const isNew = driver.isNewDriver === true || !(driver.rating > 0);
   const rating = driver.rating.toFixed(1);
   const plate = driver.plateNumber?.trim() || null;
   const colourText = driver.vehicleColor?.trim() || null;

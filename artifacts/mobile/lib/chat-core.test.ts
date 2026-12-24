@@ -744,6 +744,7 @@ describe("counterAnnouncement (m3: thresholds only)", () => {
 
   it("speaks when crossing 50 and 20 left", () => {
     assert.equal(counterAnnouncement(51, 50), "50 characters left");
+    assert.equal(counterAnnouncement(21, 1), "1 character left");
     assert.equal(counterAnnouncement(21, 20), "20 characters left");
     assert.equal(counterAnnouncement(60, 15), "15 characters left", "a paste across both thresholds speaks once");
   });

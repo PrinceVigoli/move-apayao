@@ -83,6 +83,8 @@ import {
   SHARE_LOCATION_LABEL,
   arrivalAnnouncement,
   bubbleAccessibilityLabel,
+  charactersLeftText,
+  charactersOverText,
   failureText,
   locationShareDecision,
   messageText,
@@ -929,7 +931,7 @@ export default function TripChatScreen() {
                 placeholderTextColor={colors.mutedForeground}
                 multiline
                 accessibilityLabel="Message to your driver"
-                accessibilityHint={counterVisible ? `${composer.remaining} characters left` : undefined}
+                accessibilityHint={counterVisible ? charactersLeftText(composer.remaining) : undefined}
                 style={[
                   styles.input,
                   { color: colors.foreground, borderColor: colors.borderStrong, backgroundColor: colors.background },
@@ -957,8 +959,8 @@ export default function TripChatScreen() {
                 style={[styles.counter, { color: composer.remaining < 0 ? colors.destructive : colors.mutedForeground }]}
               >
                 {composer.remaining < 0
-                  ? `${-composer.remaining} characters over the limit`
-                  : `${composer.remaining} characters left`}
+                  ? charactersOverText(-composer.remaining)
+                  : charactersLeftText(composer.remaining)}
               </Text>
             )}
           </View>
