@@ -59,7 +59,7 @@ test("only the plus and minus buttons may be tapped fast", () => {
   }
 });
 
-test("nothing that opens a screen is a plain Pressable", () => {
+test("nothing that opens or closes a screen, calls or sends mail is a plain Pressable", () => {
   let screens = 0;
   for (const folder of ["../app", "../components"]) {
     const root = fileURLToPath(new URL(folder, import.meta.url));
@@ -69,7 +69,7 @@ test("nothing that opens a screen is a plain Pressable", () => {
       const source = readFileSync(`${root}/${file}`, "utf8");
       // Each opening tag, up to what is inside it.
       for (const [, tag] of source.matchAll(/<Pressable\b([\s\S]*?)(?=<[A-Z/])/g)) {
-        assert.doesNotMatch(tag!, /router\.(push|navigate)\(/, file);
+        assert.doesNotMatch(tag!, /router\.(push|navigate|back|replace)\(|goBack|tel:|handleReset/, file);
       }
     }
   }

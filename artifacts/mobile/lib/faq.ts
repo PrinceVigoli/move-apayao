@@ -140,7 +140,7 @@ export const FAQ_GROUPS: FaqGroup[] = [
       {
         id: "account-report",
         q: "How do I report a problem?",
-        a: "For something that happened on a ride, open Profile and tap “Report a ride issue”. For a problem with the app, tap “Send feedback”. In an emergency, call 911.",
+        a: "In an emergency, call 911. For an accident, a flooded road or a problem with a vehicle, open Profile and tap “Report a ride issue”. For a lost item, the fare or the driver, tap “Contact support” there. For a problem with the app, tap “Send feedback”.",
         keywords: ["complain", "complaint", "lost item", "help", "safety"],
       },
       {

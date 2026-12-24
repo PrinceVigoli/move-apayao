@@ -65,7 +65,8 @@ function serverMessage(error: unknown): string | undefined {
     message?: unknown;
   } | null;
   const fromResponse = e?.response?.data?.error ?? e?.data?.error;
-  if (typeof fromResponse === "string" && fromResponse) return fromResponse;
+  // Some routes answer a refused form with the checker's own JSON: not for a passenger either.
+  if (typeof fromResponse === "string" && fromResponse && !/^\s*[[{]/.test(fromResponse)) return fromResponse;
   // "HTTP 502 …" is for a developer, not for a passenger.
   if (typeof e?.message === "string" && e.message && !/^HTTP \d{3}\b/.test(e.message)) return e.message;
   return undefined;

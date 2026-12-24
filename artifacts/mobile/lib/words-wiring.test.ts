@@ -23,6 +23,7 @@ test("no word that passengers must not see, anywhere in the app", () => {
     assert.doesNotMatch(text, /You(?:'|’|&apos;)re offline/i, file);
     assert.doesNotMatch(text, /maps? downloaded/i, file);
     assert.doesNotMatch(text, /operations team|fleet issue|danger zone/i, file);
+    assert.doesNotMatch(text, /shares GPS|GPS update|GPS fix\./i, file);
   }
 });
 
@@ -42,10 +43,33 @@ test("the report page: 911 first, plain words, and the truth about what was sent
   assert.match(report, /onError: \(error\) =>[\s\S]{0,120}offlineAwareErrorMessage\(error/);
   assert.match(report, /Your report is still here\./);
   assert.match(report, /Linking\.openURL\("tel:911"\)\.catch\(/);
+  // Nothing chosen beforehand: a quick "Send" must not say "accident".
+  assert.match(report, /setType\] = useState<[^;]*\| null>\(null\)/);
+  assert.match(report, /setSeverity\] = useState<[^;]*\| null>\(null\)/);
+  assert.match(report, /disabled=\{missing !== null\}/);
+  assert.match(report, /reportDescription\(description, !isFallback\)/);
+  assert.match(report, /maxLength=\{REPORT_DETAILS_MAX\}/);
+  // Location turned on in the phone's settings counts when they come back.
+  assert.match(report, /AppState\.addEventListener\("change"/);
+  assert.match(report, /turnOnLocation\(location\)/);
+  // A dead connection says "not sent", it does not spin for ever.
+  assert.match(report, /answerWithin\(createIncident\(data\), ANSWER_TIMEOUT_MS\)/);
+  // For what is not in the list: a lost item, the fare, the driver.
+  assert.match(report, /onPress=\{contactSupport\}/);
+});
+
+test("the keyboard does not cover a box to write in or its button", () => {
+  // Android draws the app behind the keyboard too (edge to edge).
+  for (const path of ["../app/report.tsx", "../app/feedback.tsx"]) {
+    assert.match(read(path), /<KeyboardAvoidingView[^>]*behavior="padding"/, path);
+  }
 });
 
 test("the account page shows the server's own reason", () => {
   const account = read("../app/account.tsx");
   assert.doesNotMatch(account, /response\?\.data/);
   assert.equal(account.match(/offlineAwareErrorMessage\(error\)/g)?.length, 3);
+  const photo = read("../components/ProfilePhotoEditor.tsx");
+  assert.doesNotMatch(photo, /error\.message/);
+  assert.match(photo, /offlineAwareErrorMessage\(error\)/);
 });

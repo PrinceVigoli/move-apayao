@@ -44,6 +44,9 @@ test("the answers use the names that are on the buttons", () => {
   both("Book a ride", "ctrike-book", "./fare-view.ts");
   both("Report a ride issue", "account-report", "../app/(tabs)/profile.tsx");
   both("Send feedback", "account-report", "../app/(tabs)/profile.tsx");
+  // The report page has only an accident, a flooded road and a vehicle: the rest goes to support.
+  both("Contact support", "account-report", "../app/(tabs)/profile.tsx");
+  assert.match(answer("account-report").a, /lost item, the fare or the driver, tap “Contact support”/);
   both("Privacy & security", "account-delete", "../app/(tabs)/profile.tsx");
   both("Delete account and personal data", "account-delete", "../app/account.tsx");
 });

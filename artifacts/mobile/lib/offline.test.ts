@@ -193,6 +193,14 @@ describe("offlineAwareErrorMessage", () => {
     assert.equal(offlineAwareErrorMessage(refused), "Current password is incorrect");
   });
 
+  it("never shows the server's list of what is wrong with the request", () => {
+    // Some routes answer a refused form with the checker's own JSON.
+    const refused = Object.assign(new Error("HTTP 400"), {
+      data: { error: '[\n  {\n    "code": "too_big",\n    "path": ["description"]\n  }\n]' },
+    });
+    assert.equal(offlineAwareErrorMessage(refused, "Try later"), "Try later");
+  });
+
   it("falls back when there is nothing to say", () => {
     assert.equal(offlineAwareErrorMessage(null, "Try later"), "Try later");
     assert.equal(offlineAwareErrorMessage(undefined), "Please try again.");

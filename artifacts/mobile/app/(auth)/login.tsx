@@ -5,7 +5,6 @@ import {
   Platform,
   KeyboardAvoidingView,
   ScrollView,
-  Pressable,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -15,6 +14,7 @@ import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { FormField } from "@/components/ui/FormField";
 import { InlineNotice } from "@/components/ui/InlineNotice";
+import { TapOnce } from "@/components/ui/TapOnce";
 import { MIN_TARGET, radius, spacing } from "@/constants/theme";
 import { BrandHero } from "@/components/BrandHero";
 import { useAuth } from "@/contexts/AuthContext";
@@ -99,7 +99,7 @@ export default function LoginScreen() {
             autoComplete="password"
           />
         </View>
-        <Pressable
+        <TapOnce
           onPress={handleReset}
           accessibilityRole="button"
           style={({ pressed }) => [
@@ -110,7 +110,7 @@ export default function LoginScreen() {
           <AppText variant="label" tone="primary">
             Forgot password?
           </AppText>
-        </Pressable>
+        </TapOnce>
         {error && (
           <InlineNotice tone="error" style={styles.notice}>
             {error}

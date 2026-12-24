@@ -1,9 +1,10 @@
-import React, { useState } from "react";
-import { Alert, KeyboardAvoidingView, Linking, Platform, StyleSheet, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { Alert, AppState, KeyboardAvoidingView, Linking, StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import { useCreateIncident } from "@workspace/api-client-react";
+import { createIncident, useCreateIncident } from "@workspace/api-client-react";
+import { turnOnLocation } from "@/components/TrikeLocationGate";
 import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { ChoiceChip } from "@/components/ui/ChoiceChip";
@@ -15,7 +16,9 @@ import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import { spacing } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
 import { useLocation } from "@/hooks/useLocation";
-import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { contactSupport } from "@/lib/legal";
+import { ANSWER_TIMEOUT_MS, answerWithin, offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { isSerious, REPORT_DETAILS_MAX, reportDescription, reportMissing } from "@/lib/report";
 
 // How the driver behaved belongs to the stars after a trip; this page is for
 // what happened at a place.
@@ -43,17 +46,33 @@ export default function ReportScreen() {
   const router = useRouter();
   const { tripId: tripIdParam } = useLocalSearchParams<{ tripId?: string }>();
   const tripId = tripIdParam ? Number(tripIdParam) : undefined;
-  const { lat, lon, isFallback, loading: finding } = useLocation();
+  const location = useLocation();
+  const { lat, lon, isFallback, loading: finding } = location;
+  const locationRef = useRef(location);
+  locationRef.current = location;
+  useEffect(() => {
+    // Back from the phone's settings, where location may have been turned on.
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "active") void locationRef.current.recheck();
+    });
+    return () => sub.remove();
+  }, []);
+  const askLocation = () => void turnOnLocation(location).catch(() => undefined);
 
-  const [type, setType] = useState<(typeof TYPES)[number]["value"]>("accident");
-  const [severity, setSeverity] = useState<(typeof LEVELS)[number]["value"]>("medium");
+  // Nothing is chosen for them: a quick "Send" must not say "accident".
+  const [type, setType] = useState<(typeof TYPES)[number]["value"] | null>(null);
+  const [severity, setSeverity] = useState<(typeof LEVELS)[number]["value"] | null>(null);
   const [description, setDescription] = useState("");
+  const missing = reportMissing({ type, severity, details: description, located: !isFallback });
 
-  const createIncident = useCreateIncident();
-  const sending = createIncident.isPending;
+  const report = useCreateIncident({
+    mutation: { mutationFn: ({ data }) => answerWithin(createIncident(data), ANSWER_TIMEOUT_MS) },
+  });
+  const sending = report.isPending;
 
   const submit = () => {
-    if (isFallback && (severity === "high" || severity === "critical")) {
+    if (!type || !severity || missing) return;
+    if (isFallback && isSerious(severity)) {
       Alert.alert(
         "We need your location",
         finding
@@ -61,19 +80,20 @@ export default function ReportScreen() {
           : "Turn on location, then send the report again, or call 911 now.",
         [
           { text: "Close", style: "cancel" },
+          ...(finding ? [] : [{ text: "Turn on location", onPress: askLocation }]),
           { text: "Call 911", style: "destructive", onPress: call911 },
         ],
       );
       return;
     }
-    createIncident.mutate(
+    report.mutate(
       {
         data: {
           type,
           severity,
           lat,
           lon,
-          description: description.trim() || undefined,
+          description: reportDescription(description, !isFallback),
           tripId: Number.isFinite(tripId) ? tripId : undefined,
         },
       },
@@ -96,7 +116,7 @@ export default function ReportScreen() {
   return (
     <KeyboardAvoidingView
       style={[styles.page, { backgroundColor: colors.background }]}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      behavior="padding"
     >
       <Screen gap={spacing.lg} scrollViewProps={{ keyboardShouldPersistTaps: "handled" }}>
         <ScreenHeader title="Report a ride issue" onBack={() => router.back()} />
@@ -150,12 +170,17 @@ export default function ReportScreen() {
           onChangeText={setDescription}
           editable={!sending}
           multiline
+          maxLength={REPORT_DETAILS_MAX}
           placeholder="Where was it, and what did you see?"
           style={styles.details}
         />
 
         {isFallback ? (
-          <InlineNotice tone="warning" icon="map-pin">
+          <InlineNotice
+            tone="warning"
+            icon="map-pin"
+            action={finding ? undefined : { label: "Turn on location", onPress: askLocation }}
+          >
             {finding
               ? "Finding your location…"
               : "We don't know where you are. Write the place above, or turn on location."}
@@ -166,12 +191,28 @@ export default function ReportScreen() {
           </InlineNotice>
         )}
 
-        <Button
-          title="Send report"
-          size="lg"
-          onPress={submit}
-          loading={sending}
-          icon={<Feather name="send" size={18} color={colors.primaryForeground} />}
+        <View style={styles.group}>
+          {missing && (
+            <AppText variant="bodySm" tone="muted" accessibilityLiveRegion="polite">
+              {missing}
+            </AppText>
+          )}
+          <Button
+            title="Send report"
+            size="lg"
+            onPress={submit}
+            loading={sending}
+            disabled={missing !== null}
+            icon={<Feather name="send" size={18} color={missing ? colors.mutedForeground : colors.primaryForeground} />}
+          />
+        </View>
+
+        <ListRow
+          appearance="card"
+          icon="mail"
+          title="Something else?"
+          subtitle="A lost item, the fare or the driver: email the MOVE Apayao team."
+          onPress={contactSupport}
         />
       </Screen>
     </KeyboardAvoidingView>

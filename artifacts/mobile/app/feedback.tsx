@@ -44,7 +44,7 @@ export default function FeedbackScreen() {
     });
   };
   return (
-    <KeyboardAvoidingView style={[styles.page, { backgroundColor: colors.background }]} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={[styles.page, { backgroundColor: colors.background }]} behavior="padding">
       <Screen gap={spacing.lg} scrollViewProps={{ keyboardShouldPersistTaps: "handled" }}>
         <ScreenHeader
           title="Send feedback"

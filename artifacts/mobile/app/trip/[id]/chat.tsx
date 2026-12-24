@@ -37,6 +37,7 @@ import type { ChatPhotoRef } from "@/components/ChatPhotoImage";
 import { ChatPhotoPreview } from "@/components/ChatPhotoPreview";
 import { ChatPhotoViewer } from "@/components/ChatPhotoViewer";
 import { IconButton } from "@/components/ui/IconButton";
+import { TapOnce } from "@/components/ui/TapOnce";
 import { useChatPhotoDraft } from "@/hooks/useChatPhotoDraft";
 import { useColors } from "@/hooks/useColors";
 import { MIN_TARGET } from "@/constants/theme";
@@ -782,7 +783,7 @@ export default function TripChatScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={[styles.header, { paddingTop: insets.top + 6, borderBottomColor: colors.border, backgroundColor: colors.card }]}>
-        <Pressable
+        <TapOnce
           onPress={goBack}
           accessibilityRole="button"
           accessibilityLabel="Back to trip"
@@ -790,7 +791,7 @@ export default function TripChatScreen() {
           style={styles.iconButton}
         >
           <Feather name="chevron-left" size={26} color={colors.foreground} />
-        </Pressable>
+        </TapOnce>
         <View style={{ flex: 1 }}>
           <Text style={[styles.title, { color: colors.foreground }]} accessibilityRole="header" numberOfLines={1}>
             {driverName ? `Chat with ${driverName}` : "Chat with your driver"}
@@ -801,14 +802,14 @@ export default function TripChatScreen() {
           </Text>
         </View>
         {!!phone && activeTrip && (
-          <Pressable
+          <TapOnce
             onPress={() => void Linking.openURL(`tel:${phone}`).catch(() => undefined)}
             accessibilityRole="button"
             accessibilityLabel="Call driver"
             style={[styles.iconButton, styles.callButton, { borderColor: colors.borderStrong }]}
           >
             <Feather name="phone" size={18} color={colors.primary} />
-          </Pressable>
+          </TapOnce>
         )}
       </View>
 

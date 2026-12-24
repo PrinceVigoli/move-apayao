@@ -199,8 +199,8 @@ export function FixedLoopVehicleCard({
               : noUpdate
                 ? "Can't update where the e-jeep is right now. You can still see the timetable."
                 : service.vehicleStatus === "off_duty"
-                  ? "The driver is off duty. Live location appears when the driver goes online and shares GPS. You can still reserve a departure."
-                  : "Waiting for a recent GPS update from the driver. You can still reserve a scheduled departure."}
+                  ? "The driver is not online now. You will see the e-jeep here when the driver is. You can still reserve a trip."
+                  : "We don't know where the e-jeep is right now. You can still reserve a trip."}
           </AppText>
         </View>
       )}
