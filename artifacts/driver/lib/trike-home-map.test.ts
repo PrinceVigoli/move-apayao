@@ -8,6 +8,7 @@ import {
   terminalStrip,
   trikeHomeMain,
   trikeHomeNotice,
+  walkUpEnded,
   type QueueCardState,
 } from "./trike-home";
 
@@ -125,13 +126,47 @@ test("wiring: continue, finish walk-up and walk-up are one tap from Home", () =>
   assert.match(trike, /title="View"/);
   // The switch itself stays in reach in the details while other work has the main button.
   assert.match(trike, /main !== "switch" && onlineButton/);
-  assert.match(trike, /offerPath\(incoming\.id\)/);
 });
 
 test("wiring: both phone-settings prompts can be found in the details", () => {
   const details = trike.slice(trike.indexOf("const details = ("), trike.indexOf("return ("));
   assert.match(details, /<AlwaysLocationNotice/);
   assert.match(details, /\{isOnline && <RingOffNotice /);
+});
+
+test("a walk-up that ended, here or elsewhere, is noticed once", () => {
+  assert.equal(walkUpEnded(null, null), false);
+  assert.equal(walkUpEnded(null, 7), false, "just started");
+  assert.equal(walkUpEnded(7, 7), false);
+  assert.equal(walkUpEnded(7, undefined), false, "not known yet");
+  assert.equal(walkUpEnded(7, null), true, "finished, cancelled, or closed by a request whose answer was lost");
+  assert.equal(walkUpEnded(7, 8), true);
+});
+
+test("wiring: an ended walk-up drops its typed fare and loads the earnings again", () => {
+  const hook = read("../hooks/useTrikeTerminal.ts");
+  const effect = hook.slice(hook.indexOf("walkUpEnded(lastWalkUpId.current"), hook.indexOf("[openWalkUpId, queryClient]"));
+  assert.match(effect, /setFareOpen\(false\)/);
+  assert.match(effect, /setFareText\(""\)/);
+  assert.match(effect, /getGetEarningsQueryKey\(\)/);
+  assert.match(effect, /getGetMyEarningsQueryKey\(\)/);
+});
+
+test("wiring: the details say why the switch is blocked, and never load without signal", () => {
+  const details = trike.slice(trike.indexOf("const details = ("), trike.indexOf("return ("));
+  assert.match(details, /offlineBlocked && \([\s\S]*?\{blockedText\}/);
+  assert.match(details, /<TrikeTerminalDetails terminal=\{terminal\} offline=\{noSignal\} \/>/);
+  const views = read("../components/TrikeTerminalPanel.tsx");
+  assert.match(views, /card\.kind === "loading" \? \(\s*offline \? \(/);
+});
+
+test("wiring: a double tap opens one trip screen", () => {
+  const open = trike.slice(trike.indexOf("const openTrip ="), trike.indexOf("const myVehicle"));
+  assert.match(open, /if \(now - tripOpenedAt\.current < 1500\) return;/);
+  assert.match(trike, /openTrip\(incoming\.id\)/);
+  assert.match(trike, /openTrip\(active\.id\)/);
+  assert.equal(trike.split("offerPath(").length - 1, 1, "every way to a trip goes through the guard");
+  assert.doesNotMatch(trike, /router\.push\(`\/trip/);
 });
 
 test("wiring: the queue and walk-up rules moved into the hook unchanged", () => {

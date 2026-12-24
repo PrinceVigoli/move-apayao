@@ -45,7 +45,7 @@ export function WalkUpButton({ terminal }: { terminal: TrikeTerminal }) {
 }
 
 /** In the details sheet: the open walk-up trip, or the nearest terminal with Join / Leave. */
-export function TrikeTerminalDetails({ terminal }: { terminal: TrikeTerminal }) {
+export function TrikeTerminalDetails({ terminal, offline }: { terminal: TrikeTerminal; offline: boolean }) {
   const colors = useColors();
   const { card, walkUp } = terminal;
   if (walkUp) {
@@ -66,7 +66,11 @@ export function TrikeTerminalDetails({ terminal }: { terminal: TrikeTerminal }) 
         <Text accessibilityRole="header" style={[styles.overline, { color: colors.mutedForeground }]}>Nearest terminal</Text>
       </View>
       {card.kind === "loading" ? (
-        <ActivityIndicator color={colors.accent} accessibilityLabel="Loading terminals" style={{ marginVertical: 12 }} />
+        offline ? (
+          <Text style={[styles.body, { color: colors.mutedForeground }]}>No signal. Terminals show when it's back.</Text>
+        ) : (
+          <ActivityIndicator color={colors.accent} accessibilityLabel="Loading terminals" style={{ marginVertical: 12 }} />
+        )
       ) : card.kind === "no_terminal" ? (
         <Text style={[styles.body, { color: colors.mutedForeground }]}>No open terminals right now.</Text>
       ) : card.kind === "queued" ? (

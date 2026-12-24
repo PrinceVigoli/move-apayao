@@ -1,6 +1,6 @@
 import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
 import { getListFixedLoopOperatorRunsQueryKey } from "@workspace/api-client-react";
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -250,6 +250,14 @@ function OnDemandDriveScreen() {
       : { online: isOnline, state: isError && !earningsFetching ? "error" : "loading" },
   );
   const openEarnings = () => router.push("/earnings");
+  // One trip screen per tap (rule 7): a double tap must not push two.
+  const tripOpenedAt = useRef(0);
+  const openTrip = (id: number) => {
+    const now = Date.now();
+    if (now - tripOpenedAt.current < 1500) return;
+    tripOpenedAt.current = now;
+    router.push(offerPath(id) as never);
+  };
 
   const myVehicle = {
     serviceClass: profile?.driverProfile?.serviceClass,
@@ -301,7 +309,13 @@ function OnDemandDriveScreen() {
   const details = (
     <View style={styles.details}>
       {main !== "switch" && onlineButton}
-      <TrikeTerminalDetails terminal={terminal} />
+      {/* The open sheet covers the notice on the map. */}
+      {offlineBlocked && (
+        <Notice tone="info" icon="lock">
+          {blockedText}
+        </Notice>
+      )}
+      <TrikeTerminalDetails terminal={terminal} offline={noSignal} />
       <StatRow>
         <StatTile
           label="Earnings today"
@@ -371,7 +385,7 @@ function OnDemandDriveScreen() {
                 <Button
                   title="View"
                   accessibilityLabel="View the ride request"
-                  onPress={() => router.push(offerPath(incoming.id) as never)}
+                  onPress={() => openTrip(incoming.id)}
                 />
               </View>
             )}
@@ -414,7 +428,7 @@ function OnDemandDriveScreen() {
               size="lg"
               wrap
               icon={<Feather name="navigation" size={18} color={colors.accentForeground} />}
-              onPress={() => router.push(`/trip/${active.id}`)}
+              onPress={() => openTrip(active.id)}
               style={styles.mainButton}
             />
           ) : main === "walk_up" ? (

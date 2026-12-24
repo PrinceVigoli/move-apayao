@@ -181,6 +181,15 @@ export function offlineBlockedMessage(work: { trip: boolean; walkUp: boolean }):
   return "Finish your active trip before going offline.";
 }
 
+/**
+ * Whether the walk-up trip on screen is over: finished or cancelled here, on
+ * another phone, or by a request whose answer was lost. `next` is undefined
+ * while it is not known.
+ */
+export function walkUpEnded(prevId: number | null, nextId: number | null | undefined): boolean {
+  return prevId !== null && nextId !== undefined && nextId !== prevId;
+}
+
 export function formatDistance(meters: number | null): string {
   if (meters === null || !Number.isFinite(meters)) return "Distance unknown";
   if (meters < 1000) return `${Math.round(meters)} m`;

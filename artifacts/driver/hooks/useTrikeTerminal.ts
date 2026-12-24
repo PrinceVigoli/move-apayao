@@ -39,6 +39,7 @@ import {
   queueCardState,
   queueDropNotice,
   roundCoord,
+  walkUpEnded,
   walkUpKeyAfter,
   walkUpRequestKey,
   type WalkUpRequestKey,
@@ -221,6 +222,22 @@ export function useTrikeTerminal({ hasActiveTrip, hasOffer }: TrikeTerminalInput
   const [fareText, setFareText] = useState("");
   const [fareError, setFareError] = useState<string | null>(null);
 
+  // However the walk-up ended, also when the answer to Finish was lost: its
+  // typed fare must not wait in the next one's sheet, and today's earnings
+  // changed (the Trike earnings screen too, final review B minor 7).
+  const openWalkUpId = walkUpData === undefined ? undefined : (walkUp?.id ?? null);
+  const lastWalkUpId = useRef<number | null>(null);
+  useEffect(() => {
+    const ended = walkUpEnded(lastWalkUpId.current, openWalkUpId);
+    if (openWalkUpId !== undefined) lastWalkUpId.current = openWalkUpId;
+    if (!ended) return;
+    setFareOpen(false);
+    setFareText("");
+    setFareError(null);
+    queryClient.invalidateQueries({ queryKey: getGetEarningsQueryKey() });
+    queryClient.invalidateQueries({ queryKey: getGetMyEarningsQueryKey() });
+  }, [openWalkUpId, queryClient]);
+
   const afterClose = async (e: unknown, title: string) => {
     if (isConflict(e) || httpStatus(e) === 404) {
       const fresh = await walkUpQuery.refetch();
@@ -238,11 +255,6 @@ export function useTrikeTerminal({ hasActiveTrip, hasOffer }: TrikeTerminalInput
       try {
         await complete.mutateAsync({ id: trip.id, data: { fare } });
         queryClient.setQueryData<CurrentWalkUpTripResponse>(walkUpKey, { walkUp: null });
-        queryClient.invalidateQueries({ queryKey: getGetEarningsQueryKey() });
-        // Final review B minor 7: the Trike earnings screen too.
-        queryClient.invalidateQueries({ queryKey: getGetMyEarningsQueryKey() });
-        setFareOpen(false);
-        setFareText("");
       } catch (e) {
         await afterClose(e, "Could not finish the walk-up trip");
       }
@@ -273,7 +285,6 @@ export function useTrikeTerminal({ hasActiveTrip, hasOffer }: TrikeTerminalInput
             try {
               await cancel.mutateAsync({ id: trip.id });
               queryClient.setQueryData<CurrentWalkUpTripResponse>(walkUpKey, { walkUp: null });
-              setFareOpen(false);
             } catch (e) {
               await afterClose(e, "Could not cancel the walk-up trip");
             }
