@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { createTripKit, tripTestSkip as skip, type TripKit } from "../lib/trip-test-kit";
+
+/**
+ * Release 2, contract 3.2 and 3.3: the tracking stream tells the passenger
+ * nothing about a driver who was only asked, and sends the first position by
+ * itself once one accepted. Needs TEST_DATABASE_URL and REDIS_URL.
+ */
+const SPOT = { lat: 18.2, lon: 121.5 };
+let kit: TripKit;
+
+before(async () => {
+  if (!skip) kit = await createTripKit(SPOT);
+});
+after(async () => {
+  if (!skip) await kit.close();
+});
+
+type StreamEvent = { event: string; data: any };
+
+/** Opens the stream as `token`'s user and collects its events until `stop`. */
+async function openStream(tripId: number, token: string) {
+  const ticket = await kit.call("POST", `/trips/${tripId}/track/ticket`, token);
+  assert.equal(ticket.status, 200);
+  const controller = new AbortController();
+  const res = await kit.realFetch(`${kit.baseUrl}/trips/${tripId}/track/stream?ticket=${ticket.json.ticket}`, {
+    signal: controller.signal,
+  });
+  assert.equal(res.status, 200);
+  const events: StreamEvent[] = [];
+  const reading = (async () => {
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+      buffer += decoder.decode(chunk, { stream: true });
+      let split: number;
+      while ((split = buffer.indexOf("\n\n")) !== -1) {
+        const block = buffer.slice(0, split);
+        buffer = buffer.slice(split + 2);
+        const event = /^event: (.*)$/m.exec(block)?.[1];
+        if (event) events.push({ event, data: JSON.parse(/^data: (.*)$/m.exec(block)![1]!) });
+      }
+    }
+  })().catch(() => undefined);
+  return {
+    events,
+    of: (name: string) => events.filter((e) => e.event === name).map((e) => e.data),
+    ended: reading,
+    stop: async () => {
+      controller.abort();
+      await reading;
+    },
+  };
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("the passenger gets no position and no `matched` before accept; the first position comes right after it", { skip }, async () => {
+  const driver = await kit.createDriver();
+  const { id, passenger } = await kit.createTrip("matched", driver);
+  const stream = await openStream(id, passenger.token);
+  try {
+    await kit.waitFor(() => stream.of("status")[0], "the first status");
+    // The asked driver moves (phone and vehicle tracker), and at least one 4 s check passes.
+    await kit.redis.publishDriverLocation(driver.id, SPOT.lat, SPOT.lon);
+    await kit.redis.publishVehicleLocation(driver.vehicleId, driver.id, SPOT.lat, SPOT.lon, new Date());
+    await sleep(4_600);
+    await kit.redis.publishDriverLocation(driver.id, SPOT.lat, SPOT.lon);
+    await sleep(200);
+    assert.deepEqual(stream.of("status"), [{ status: "requested" }]);
+    assert.deepEqual(stream.of("location"), []);
+    assert.ok(!JSON.stringify(stream.events).includes(driver.id));
+
+    assert.equal((await kit.call("POST", `/trips/${id}/accept`, driver.token)).status, 200);
+    // Nobody publishes a position now: the server sends the stored one itself.
+    const location = await kit.waitFor(() => stream.of("location")[0], "the first position", 6_000);
+    assert.equal(location.driverId, driver.id);
+    assert.equal(location.vehicleId, driver.vehicleId);
+    assert.equal(location.lat, SPOT.lat);
+    await kit.waitFor(() => stream.of("status").find((s) => s.status === "accepted"), "the accepted status");
+    assert.equal(stream.of("location").length, 1, "sent once, not on every check");
+
+    // Live positions follow from here.
+    await kit.redis.publishDriverLocation(driver.id, SPOT.lat + 0.001, SPOT.lon);
+    await kit.waitFor(() => stream.of("location").find((l) => l.lat === SPOT.lat + 0.001), "a live position");
+  } finally {
+    await stream.stop();
+  }
+});
+
+test("an offer that is declined, or cancelled before accept, leaves nothing about the driver in the stream", { skip }, async () => {
+  const driver = await kit.createDriver();
+  const { id, passenger } = await kit.createTrip("requested", null);
+  const stream = await openStream(id, passenger.token);
+  try {
+    await kit.waitFor(() => stream.of("status")[0], "the first status");
+    await kit.db.execute(kit.sql`update trips set status = 'matched', driver_id = ${driver.id}, vehicle_id = ${driver.vehicleId},
+      matched_at = now(), offer_expires_at = now() + interval '30 seconds' where id = ${id}`);
+    await sleep(4_600);
+    assert.deepEqual(stream.events, [{ event: "status", data: { status: "requested" } }]);
+    await kit.db.execute(kit.sql`update trips set status = 'cancelled', cancelled_by_role = 'passenger', cancel_stage = 'matched',
+      cancelled_at = now() where id = ${id}`);
+    await kit.waitFor(() => stream.of("end")[0], "the end", 6_000);
+    await stream.ended;
+    assert.deepEqual(stream.events, [
+      { event: "status", data: { status: "requested" } },
+      { event: "status", data: { status: "cancelled" } },
+      { event: "end", data: { reason: "cancelled" } },
+    ]);
+  } finally {
+    await stream.stop();
+  }
+});
+
+test("an admin and the asked driver still get the position while the offer is out", { skip }, async () => {
+  const driver = await kit.createDriver();
+  const admin = await kit.createUser("admin");
+  const { id } = await kit.createTrip("matched", driver);
+  for (const viewer of [admin, driver]) {
+    const stream = await openStream(id, viewer.token);
+    try {
+      const location = await kit.waitFor(() => stream.of("location")[0], "the position at open");
+      assert.equal(location.driverId, driver.id);
+      assert.equal(location.vehicleId, driver.vehicleId);
+    } finally {
+      await stream.stop();
+    }
+  }
+});

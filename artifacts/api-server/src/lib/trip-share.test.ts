@@ -287,6 +287,19 @@ test("publicTripView: no driver before one accepted (an offer may still be decli
   assert.equal(publicTripView(trip(), null, POSITION, { passenger: PASSENGER, now: NOW }).driver, null);
 });
 
+test("publicTripView: while an offer is out the page says 'Finding a driver' and holds nothing about the driver (release 2)", () => {
+  const offered = { ...trip({ status: "matched", acceptedAt: null }), driverId: DRIVER.id, vehicleId: "vehicle-1", offerExpiresAt: at(min(11)), pickupLegKm: 1.4, fareAmount: 82 } as ShareTrip;
+  const view = publicTripView(offered, DRIVER, POSITION, { passenger: PASSENGER, now: NOW });
+  assert.equal(view.statusText, "Finding a driver");
+  assert.equal(view.ended, false);
+  assert.equal(view.driver, null);
+  assert.equal(view.vehicle, null);
+  const text = JSON.stringify(view);
+  for (const secret of [DRIVER.id, DRIVER.plate, "Juan", "Cruz", "vehicle-1", "18.25", "121.15", "82", POSITION.capturedAt.toISOString()]) {
+    assert.ok(!text.includes(secret), `leaked ${secret}`);
+  }
+});
+
 test("publicTripView: names, labels and ages degrade safely", () => {
   const one = publicTripView(trip({ vehicleClass: null }), { ...DRIVER, fullName: "  Pedro  ", vehicleClass: "ctrike", plate: null }, null, {
     passenger: { fullName: null },
