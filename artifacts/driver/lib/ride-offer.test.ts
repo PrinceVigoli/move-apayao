@@ -172,6 +172,50 @@ test("offerSecondsLeftSince: the device's own elapsed time, not the phone's date
   assert.equal(offerSecondsLeftSince({ offerExpiresAt: trip.offerExpiresAt, matchedAt: null }, t0, t0), 20);
 });
 
+test("the server's own seconds left: right when the app opens late, whatever the phone's clock says", () => {
+  // First seen 15 s into a 30 s offer (from the ringing push).
+  for (const skew of [0, 60_000, -60_000]) {
+    const clock = new OfferClock();
+    const answered = t0 + 15_000 + skew;
+    const trip = { ...offer(7), offerSecondsLeft: 15 };
+    assert.equal(clock.secondsLeft(trip, answered, answered), 15, `clock ${skew} ms off`);
+    assert.equal(clock.secondsLeft(trip, answered + 10_000, answered), 5);
+    assert.equal(clock.secondsLeft(trip, answered + 15_000, answered), 0);
+  }
+});
+
+test("the seconds left count from when the answer came, not from when a screen shows it", () => {
+  const clock = new OfferClock();
+  const trip = { ...offer(8), offerSecondsLeft: 20 };
+  // The list was read 3 s before the offer screen opened.
+  assert.equal(clock.secondsLeft(trip, t0 + 13_000, t0 + 10_000), 17);
+  assert.equal(liveOffer([trip], t0 + 29_000, clock, t0 + 10_000)?.id, 8);
+  assert.equal(liveOffer([trip], t0 + 30_000, clock, t0 + 10_000), undefined);
+});
+
+test("the earliest end counts: a slow answer never gives an offer more time", () => {
+  const clock = new OfferClock();
+  const trip = offer(9);
+  assert.equal(clock.secondsLeft({ ...trip, offerSecondsLeft: 20 }, t0, t0), 20);
+  // This answer took 4 s on its way.
+  assert.equal(clock.secondsLeft({ ...trip, offerSecondsLeft: 19 }, t0 + 5_000, t0 + 5_000), 15);
+  assert.equal(clock.secondsLeft({ ...trip, offerSecondsLeft: 10 }, t0 + 8_000, t0 + 8_000), 10);
+  // Offered again: a new offer with its own time.
+  const again = { ...trip, matchedAt: new Date(t0 + 60_000).toISOString(), offerSecondsLeft: 30 };
+  assert.equal(clock.secondsLeft(again, t0 + 60_000, t0 + 60_000), 30);
+  // Over on the server: it does not open.
+  const over = { ...offer(10), offerSecondsLeft: 0 };
+  assert.equal(liveOffer([over], t0 + 1_000, new OfferClock(), t0 + 1_000), undefined);
+});
+
+test("a server without the seconds left: counted on the phone, as before", () => {
+  for (const trip of [offer(11, 20_000), { ...offer(11, 20_000), offerSecondsLeft: null }]) {
+    const clock = new OfferClock();
+    assert.equal(clock.secondsLeft(trip, t0 + 2_000, t0 + 2_000), 18);
+    assert.equal(clock.secondsLeft(trip, t0 + 12_000, t0 + 11_000), 8);
+  }
+});
+
 test("a phone clock 60 s fast still opens the offer and does not end it at once", () => {
   const clock = new OfferClock();
   const now = t0 + 60_000 + 2_000;
@@ -245,9 +289,15 @@ test("wiring: a tapped push checks the trip screen in front; the screen claims i
 
 test("wiring: the countdown and the offer screen use the device-measured clock", () => {
   const screen = read("../app/trip/[id].tsx");
-  assert.match(screen, /secondsLeft: trip \? offerClock\.secondsLeft\(trip, Date\.now\(\)\) : 0/);
+  assert.match(screen, /secondsLeft: trip \? offerClock\.secondsLeft\(trip, Date\.now\(\), answeredAt\) : 0/);
   assert.doesNotMatch(screen, /offerSecondsLeft\(trip, Date\.now\(\)\)/);
   const countdown = read("../hooks/useOfferSecondsLeft.ts");
   assert.match(countdown, /offerClock\.secondsLeft\(/);
+  // Every place that counts says when the answer it counts from came.
+  assert.match(screen, /answeredAt = tripQuery\.dataUpdatedAt/);
+  assert.match(screen, /useOfferSecondsLeft\(trip, answeredAt\)/);
+  assert.doesNotMatch(screen, /offerClock\.secondsLeft\(trip, Date\.now\(\)\)/);
+  assert.match(read("../app/(tabs)/index.tsx"), /useOfferSecondsLeft\(incoming, dataUpdatedAt\)/);
+  assert.match(read("../components/RideOfferWatcher.tsx"), /liveOffer\(data\?\.trips, Date\.now\(\), offerClock, dataUpdatedAt\)/);
   assert.doesNotMatch(countdown, /offerSecondsLeft\(/);
 });

@@ -234,7 +234,7 @@ function OnDemandDriveScreen() {
     isFetching: earningsFetching,
     refetch: refetchEarnings,
   } = useGetEarnings({ startDate: today, endDate: today });
-  const { data } = useListTrips(OFFER_TRIPS_PARAMS, {
+  const { data, dataUpdatedAt } = useListTrips(OFFER_TRIPS_PARAMS, {
     query: {
       // This poll is how trip offers ("matched" trips) reach the driver, so
       // it is tagged live and never saved to the device. The tag keeps the
@@ -257,7 +257,7 @@ function OnDemandDriveScreen() {
       ),
     [data],
   );
-  const offerSeconds = useOfferSecondsLeft(incoming);
+  const offerSeconds = useOfferSecondsLeft(incoming, dataUpdatedAt);
   const pickupText = cleanAddress(incoming?.pickupAddress, "Pickup location");
   const dropoffText = cleanAddress(incoming?.dropoffAddress, "Destination");
   const fareText = pesoText(incoming?.fareAmount);

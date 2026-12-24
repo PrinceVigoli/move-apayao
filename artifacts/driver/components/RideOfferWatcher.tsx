@@ -3,7 +3,7 @@ import { usePathname, useRouter } from "expo-router";
 import { getListTripsQueryKey, useListTrips } from "@workspace/api-client-react";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
-import { OFFER_POLL_MS, liveOffer, offerAutoOpen, offerPath, tripScreenShowing } from "@/lib/ride-offer";
+import { OFFER_POLL_MS, liveOffer, offerAutoOpen, offerClock, offerPath, tripScreenShowing } from "@/lib/ride-offer";
 
 /** The trips list query the Home screen reads too (same key: one poll, one cache). */
 export const OFFER_TRIPS_PARAMS = { limit: 10 } as const;
@@ -19,7 +19,7 @@ export function RideOfferWatcher() {
   const { isOnline } = useDriverStatus();
   const router = useRouter();
   const pathname = usePathname();
-  const { data } = useListTrips(OFFER_TRIPS_PARAMS, {
+  const { data, dataUpdatedAt } = useListTrips(OFFER_TRIPS_PARAMS, {
     query: {
       // How offers reach the driver: tagged live, never saved to the device.
       queryKey: offerTripsQueryKey(),
@@ -27,7 +27,7 @@ export function RideOfferWatcher() {
       enabled: isOnline,
     },
   });
-  const offerId = liveOffer(data?.trips, Date.now())?.id;
+  const offerId = liveOffer(data?.trips, Date.now(), offerClock, dataUpdatedAt)?.id;
 
   useEffect(() => {
     const open = offerAutoOpen.take({

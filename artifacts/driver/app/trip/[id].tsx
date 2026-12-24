@@ -164,9 +164,9 @@ export default function DriverTripScreen() {
   const [rateVisible, setRateVisible] = useState(false);
   const [rating, setRating] = useState(0);
   const [ratingTags, setRatingTags] = useState<string[]>([]);
-  // From the server's offerExpiresAt: 30 s today for a terminal offer and for a
-  // nearest offer (the server picks the TTL per offer mode).
-  const offerSeconds = useOfferSecondsLeft(trip);
+  // The server's seconds left count from its answer (lib/ride-offer.ts OfferClock).
+  const answeredAt = tripQuery.dataUpdatedAt;
+  const offerSeconds = useOfferSecondsLeft(trip, answeredAt);
 
   // This trip's screen is the one in front: a tapped "New ride request"
   // notification for it does not stack a second copy (focus, not app state,
@@ -211,7 +211,7 @@ export default function DriverTripScreen() {
       wasOffer,
       status: trip?.status,
       // Read now, not from the ticking state, so a first frame never ends it.
-      secondsLeft: trip ? offerClock.secondsLeft(trip, Date.now()) : 0,
+      secondsLeft: trip ? offerClock.secondsLeft(trip, Date.now(), answeredAt) : 0,
       readErrorStatus,
     });
     // A decline on weak signal can take long: do not wait for it on a dead offer.
@@ -510,7 +510,7 @@ export default function DriverTripScreen() {
     const ended = offerEnded({
       wasOffer: true,
       status: result.status,
-      secondsLeft: trip ? offerClock.secondsLeft(trip, Date.now()) : 0,
+      secondsLeft: trip ? offerClock.secondsLeft(trip, Date.now(), answeredAt) : 0,
       readErrorStatus: typeof readError?.status === "number" ? readError.status : null,
     });
     if (ended) {
@@ -561,7 +561,7 @@ export default function DriverTripScreen() {
         onError: (e: any) => {
           if (offerClosed.current) return;
           // The offer ended while the driver chose a reason: nothing to decline.
-          if (isOfferGoneError(e) || !trip || offerClock.secondsLeft(trip, Date.now()) <= 0) {
+          if (isOfferGoneError(e) || !trip || offerClock.secondsLeft(trip, Date.now(), answeredAt) <= 0) {
             closeEndedOffer();
             return;
           }

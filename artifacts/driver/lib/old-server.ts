@@ -90,6 +90,17 @@ export function offerLegs(trip: Pick<Trip, "distanceKm" | "pickupLegKm" | "picku
   };
 }
 
+/**
+ * Seconds the driver still has to answer an offer, by the server's own clock,
+ * when it answered. Null: an old server, so the phone works it out. (Not in
+ * the generated Trip type yet.)
+ */
+export function serverOfferSeconds(
+  trip: Pick<Trip, "matchedAt"> & { offerSecondsLeft?: number | null },
+): number | null {
+  return typeof trip.offerSecondsLeft === "number" ? trip.offerSecondsLeft : null;
+}
+
 /** The passenger is being asked about a higher fare. An old server never asks. */
 export function fareWaiting(trip: Pick<Trip, "fareConfirm"> | null | undefined): boolean {
   return trip?.fareConfirm?.status === "pending";

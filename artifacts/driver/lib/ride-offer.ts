@@ -9,6 +9,7 @@
  */
 
 import { isOfflineFailure } from "./offline-errors";
+import { serverOfferSeconds } from "./old-server";
 import { LEGACY_OFFER_TTL_MS, offerSecondsLeft } from "./trike-home";
 
 /** How often an online C-trike driver's trips are read for new offers. */
@@ -30,12 +31,15 @@ export function receivesRideOffers(variant: "ejeep" | "trike"): boolean {
   return variant === "trike";
 }
 
-type TripLike = {
+type OfferTimes = {
   id: number;
-  status: string;
   offerExpiresAt?: string | null;
   matchedAt?: string | null;
+  /** Release 2 servers (lib/old-server.ts serverOfferSeconds). */
+  offerSecondsLeft?: number | null;
 };
+
+type TripLike = OfferTimes & { status: string };
 
 /**
  * The longest the app is taken to need to first see an offer after the
@@ -45,6 +49,8 @@ type TripLike = {
 export const OFFER_SEEN_DELAY_MAX_MS = 5_000;
 
 /**
+ * For a server that does not send the seconds left (OfferClock uses those).
+ *
  * Seconds left on an offer, measured on the device rather than read off the
  * phone's date (review 2026-12-23: a phone clock running fast ended every
  * offer at once). The offer's length comes from the server's own two times
@@ -73,28 +79,40 @@ export function offerSecondsLeftSince(
 }
 
 /**
- * When this app session first saw each offer (device time), shared by the
- * watcher, the Home card and the offer screen so they count down together.
- * Keyed by trip id and matchedAt: a trip offered again is a new offer.
+ * When this app session first saw each offer and when it ends (device time),
+ * shared by the watcher, the Home card and the offer screen so they count down
+ * together. Keyed by trip id and matchedAt: a trip offered again is a new offer.
  */
 export class OfferClock {
-  private readonly seen = new Map<string, number>();
+  private readonly offers = new Map<string, { seenAt: number; endsAt: number }>();
 
-  firstSeen(trip: { id: number; matchedAt?: string | null }, now: number): number {
+  private offer(trip: { id: number; matchedAt?: string | null }, now: number) {
     const key = `${trip.id}:${trip.matchedAt ?? ""}`;
-    const known = this.seen.get(key);
-    if (known !== undefined) return known;
+    const known = this.offers.get(key);
+    if (known) return known;
     // Old entries are dropped; an offer lasts well under a minute.
-    for (const [k, at] of this.seen) if (now - at > 10 * 60_000) this.seen.delete(k);
-    this.seen.set(key, now);
-    return now;
+    for (const [k, { seenAt }] of this.offers) if (now - seenAt > 10 * 60_000) this.offers.delete(k);
+    const added = { seenAt: now, endsAt: Infinity };
+    this.offers.set(key, added);
+    return added;
   }
 
-  secondsLeft(
-    trip: { id: number; offerExpiresAt?: string | null; matchedAt?: string | null },
-    now: number,
-  ): number {
-    return offerSecondsLeftSince(trip, now, this.firstSeen(trip, now));
+  firstSeen(trip: { id: number; matchedAt?: string | null }, now: number): number {
+    return this.offer(trip, now).seenAt;
+  }
+
+  /**
+   * `answeredAt`: when the answer with this trip reached the phone (the query's
+   * dataUpdatedAt). The server's seconds left count from then, so an app opened
+   * late from the ringing push shows what is really left. An answer is late by
+   * its way to the phone, so the earliest end wins.
+   */
+  secondsLeft(trip: OfferTimes, now: number, answeredAt: number = now): number {
+    const offer = this.offer(trip, now);
+    const left = serverOfferSeconds(trip);
+    if (left === null) return offerSecondsLeftSince(trip, now, offer.seenAt);
+    offer.endsAt = Math.min(offer.endsAt, answeredAt + left * 1000);
+    return Math.max(0, Math.ceil((offer.endsAt - now) / 1000));
   }
 }
 
@@ -110,8 +128,10 @@ export function liveOffer<T extends TripLike>(
   trips: readonly T[] | undefined,
   now: number,
   clock: OfferClock = offerClock,
+  /** When this list reached the phone. */
+  answeredAt: number = now,
 ): T | undefined {
-  return trips?.find((trip) => trip.status === "matched" && clock.secondsLeft(trip, now) > 0);
+  return trips?.find((trip) => trip.status === "matched" && clock.secondsLeft(trip, now, answeredAt) > 0);
 }
 
 /**
