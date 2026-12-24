@@ -34,7 +34,7 @@ import { StateView } from "@/components/ui/StateView";
 import { StatRow, StatTile } from "@/components/ui/StatTile";
 import { minTarget, radius, space, typography } from "@/constants/theme";
 import { APP_VARIANT } from "@/lib/app-variant";
-import { OfflineMapSetupSheet, useOfflineMapPrompt } from "@/components/OfflineMapSetupSheet";
+import { NotAssignedView } from "@/components/NotAssignedView";
 import {
   TrikeTerminalDetails,
   TrikeTerminalSheets,
@@ -60,7 +60,6 @@ import { offlineBlockedMessage, trikeHomeMain, trikeHomeNotice } from "@/lib/tri
 import { vehicleIconName, vehicleKindLabel } from "@/lib/vehicle-icon";
 
 export default function DriveScreen() {
-  const offlineMap = useOfflineMapPrompt();
   const insets = useSafeAreaInsets();
   // Task 41 (I1): the location settings chip sits just above the floating
   // tab bar, centred, over the scroll content's bottom padding (Home 110,
@@ -76,11 +75,6 @@ export default function DriveScreen() {
           <LocationSettingsChip style={{ alignSelf: "center" }} />
         </View>
       )}
-      <OfflineMapSetupSheet
-        visible={offlineMap.visible}
-        onDone={offlineMap.markDone}
-        onLater={offlineMap.remindLater}
-      />
     </View>
   );
 }
@@ -176,14 +170,13 @@ function EjeepRunsContent() {
   // Always the operator view; the panel needs a service, so an unassigned driver gets a notice.
   if (!service)
     return (
-      <StateView
-        fill
-        kind="empty"
-        icon="calendar"
-        title="No service assigned yet"
-        body="An administrator has not assigned you to an E-jeep service. Tap Refresh or check back soon."
-        leading={<SosButton style={{ alignSelf: "center", marginBottom: space.md }} />}
-        action={{ title: "Refresh", onPress: () => { assignment.refetch(); } }}
+      <NotAssignedView
+        mode="ejeep"
+        onCheck={() => {
+          // The office may have moved this account to an e-trike instead.
+          void profile.refetch();
+          return assignment.refetch();
+        }}
       />
     );
   return <FixedLoopOperatorPanel service={service} />;

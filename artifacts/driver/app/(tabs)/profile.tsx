@@ -15,23 +15,24 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { useRouter } from "expo-router";
 import { openSupportEmail } from "@/lib/legal";
-import { OfflineMapSetupSheet, useOfflineMapPrompt } from "@/components/OfflineMapSetupSheet";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { NAV_VOICE_ENGINE_AVAILABLE, useNavVoiceSettings } from "@/lib/nav-voice";
 import { ratingText } from "@/lib/home-pill";
 import { MUNICIPALITY_NOT_SET } from "@/lib/municipality";
+import { shiftWords } from "@/lib/shift-words";
 import { confirmSignOutWithSos } from "@/lib/sos-sign-out";
 import { WorkSummaryCard } from "@/components/WorkSummaryCard";
 import { WellnessProfileRow } from "@/components/WellnessProfileRow";
 import { vehicleTypeLabel } from "@/lib/vehicle-label";
 import { vehicleIconName } from "@/lib/vehicle-icon";
 
+const WORDS = shiftWords(APP_VARIANT);
+
 export default function ProfileScreen() {
   const colors = useColors();
   const { signOut } = useAuth();
   const router = useRouter();
   const { isOnline, goOffline } = useDriverStatus();
-  const offlineMap = useOfflineMapPrompt({ autoShow: false });
   const navVoice = useNavVoiceSettings();
   // Part 25: "Navigation voice: English / Filipino". Shown once the build has
   // a speech engine (see lib/nav-voice.ts); Filipino only with a device voice.
@@ -87,27 +88,29 @@ export default function ProfileScreen() {
               ]}
             />
             <Text style={[styles.statusText, { color: colors.mutedForeground }]}>
-              {isOnline ? "Online" : "Offline"}
+              {isOnline ? WORDS.on : WORDS.off}
             </Text>
           </View>
         </View>
       </View>
 
-      {/* Rating + trips */}
-      <StatRow style={styles.statsRow}>
-        <StatTile
-          icon="star"
-          label="Rating"
-          value={dp ? ratingText(dp.rating) : "--"}
-          style={styles.statTile}
-        />
-        <StatTile
-          icon="check-circle"
-          label="Trips"
-          value={dp ? String(dp.totalTrips) : "--"}
-          style={styles.statTile}
-        />
-      </StatRow>
+      {/* Both count C-trike rides only: an LGU driver would always see 0. */}
+      {APP_VARIANT === "trike" && (
+        <StatRow style={styles.statsRow}>
+          <StatTile
+            icon="star"
+            label="Rating"
+            value={dp ? ratingText(dp.rating) : "--"}
+            style={styles.statTile}
+          />
+          <StatTile
+            icon="check-circle"
+            label="Trips"
+            value={dp ? String(dp.totalTrips) : "--"}
+            style={styles.statTile}
+          />
+        </StatRow>
+      )}
 
       {/* Part 18: E-Jeep "My work" summary (renders nothing in the Trike build). */}
       <WorkSummaryCard enabled={user?.role === "driver"} />
@@ -184,7 +187,6 @@ export default function ProfileScreen() {
           onPress={() => router.push("/faq" as never)}
           divider
         />
-        <ListRow icon="map" label="Offline map" onPress={offlineMap.open} divider />
         <ListRow
           icon="file-text"
           label="Terms of Service"
@@ -205,12 +207,6 @@ export default function ProfileScreen() {
           accessibilityHint="Opens your email app"
         />
       </Card>
-
-      <OfflineMapSetupSheet
-        visible={offlineMap.visible}
-        onDone={offlineMap.markDone}
-        onLater={offlineMap.remindLater}
-      />
 
       <Button
         title="Sign out"

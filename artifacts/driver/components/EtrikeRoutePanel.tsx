@@ -28,8 +28,6 @@ import {
   ETRIKE_FULL_HINT,
   ETRIKE_FULL_LABEL,
   ETRIKE_LOAD_ERROR_TITLE,
-  ETRIKE_NOT_ASSIGNED_BODY,
-  ETRIKE_NOT_ASSIGNED_TITLE,
   ETRIKE_ROUTE_POLL_MS,
   displayedFull,
   etrikeHomeState,
@@ -50,6 +48,7 @@ import {
   showEtrikeMap,
 } from "@/lib/etrike-route-map";
 import { RouteMap } from "@/components/RouteMap";
+import { NotAssignedView } from "./NotAssignedView";
 import { SosButton } from "./SosButton";
 import { driverGreeting } from "@/lib/greeting";
 import { AlwaysLocationNotice } from "./AlwaysLocationNotice";
@@ -135,6 +134,19 @@ export function EtrikeRoutePanel() {
       : undefined;
   const refetchRoute = () => { void routeQuery.refetch(); };
 
+  if (state === "unassigned") {
+    return (
+      <NotAssignedView
+        mode="etrike"
+        onCheck={() => {
+          // The office may have moved this account to an e-jeep instead.
+          void profile.refetch();
+          return routeQuery.refetch();
+        }}
+      />
+    );
+  }
+
   const header = (
     <View style={styles.header}>
       <View style={styles.headerText}>
@@ -155,11 +167,7 @@ export function EtrikeRoutePanel() {
     ) : null;
 
   let body: React.ReactNode;
-  if (state === "loading") {
-    body = (
-      <StateView fill kind="loading" title="Loading your route…" secondaryAction={goOfflineAction} />
-    );
-  } else if (state === "error") {
+  if (state === "error") {
     body = (
       <StateView
         fill
@@ -170,20 +178,9 @@ export function EtrikeRoutePanel() {
         secondaryAction={goOfflineAction}
       />
     );
-  } else if (state === "unassigned" || !assignment) {
+  } else if (!assignment) {
     body = (
-      <>
-        {staleNotice}
-        <StateView
-          fill
-          kind="empty"
-          icon="map"
-          title={ETRIKE_NOT_ASSIGNED_TITLE}
-          body={ETRIKE_NOT_ASSIGNED_BODY}
-          action={{ title: "Refresh", onPress: refetchRoute }}
-          secondaryAction={goOfflineAction}
-        />
-      </>
+      <StateView fill kind="loading" title="Loading your route…" secondaryAction={goOfflineAction} />
     );
   } else {
     const { route, stops, lastStopId } = assignment;

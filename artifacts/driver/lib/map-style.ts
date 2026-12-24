@@ -28,6 +28,14 @@ export const mapStyle = {
   vehiclePin: { background: c.accent, icon: c.accentForeground, edge: c.accentForeground },
 };
 
+/** The LGU driver's own pin: amber for an e-jeep, blue for an e-trike, as passengers see them. */
+export const lguVehiclePin = {
+  ejeep: "#F2A531",
+  etrike: "#2F8FE0",
+  icon: c.accentForeground,
+  edge: "#FFFFFF",
+} as const;
+
 export interface MapStyleRule {
   featureType?: string;
   elementType: string;

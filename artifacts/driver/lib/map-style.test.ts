@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import palette from "../constants/colors";
 import { contrastRatio } from "./contrast";
-import { LIGHT_MAP_STYLE, MAP_BASE_COLORS, mapStyle } from "./map-style";
+import { LIGHT_MAP_STYLE, MAP_BASE_COLORS, lguVehiclePin, mapStyle } from "./map-style";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 const SCREENS = ["../components/RouteMap.tsx", "../app/trip/[id]/navigate.tsx"];
@@ -53,6 +53,14 @@ test("pickup and drop-off pins: different colours, readable icons", () => {
   // Icons are graphics: 3:1.
   assert.ok(contrastRatio(mapStyle.pickupPin.icon, mapStyle.pickupPin.background) >= 3);
   assert.ok(contrastRatio(mapStyle.dropoffPin.icon, mapStyle.dropoffPin.background) >= 3);
+});
+
+test("LGU vehicle pins: a dark icon that reads on amber and on blue, inside a white edge", () => {
+  assert.notEqual(lguVehiclePin.ejeep, lguVehiclePin.etrike);
+  for (const fill of [lguVehiclePin.ejeep, lguVehiclePin.etrike]) {
+    assert.ok(contrastRatio(lguVehiclePin.icon, fill) >= 4.5, fill);
+  }
+  assert.equal(lguVehiclePin.edge, "#FFFFFF");
 });
 
 test("light style: every ground, road, water and text colour is set, so nothing stays dark", () => {

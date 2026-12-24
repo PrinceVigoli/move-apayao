@@ -11,9 +11,6 @@ export const ETRIKE_STOP_LOOKAHEAD = 2;
 /** The Route tab polls /drivers/me/etrike-route this often (contract §3). */
 export const ETRIKE_ROUTE_POLL_MS = 10_000;
 
-export const ETRIKE_NOT_ASSIGNED_TITLE = "Not assigned to a route yet";
-export const ETRIKE_NOT_ASSIGNED_BODY =
-  "An administrator has not assigned you to an e-trike route. Tap Refresh or check back soon.";
 export const ETRIKE_LOAD_ERROR_TITLE = "Couldn't load your route.";
 export const ETRIKE_START_HINT = "Drive to a stop on your route to start.";
 export const ETRIKE_OFF_DUTY_LINE = "Passengers can't see you on the route map.";
