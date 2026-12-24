@@ -69,7 +69,6 @@ test("nothing is sent before 'Send photo', in the approved words and order", () 
   assert.ok(words.every((i) => i >= 0), String(words));
   assert.deepEqual([...words].sort((a, b) => a - b), words);
   assert.match(preview, /<BottomSheet>/, "a tap beside the sheet does not lose the photo");
-  assert.match(preview, /onRequestClose=\{onCancel\}/);
   // Into the outbox at one place, reached from "Send photo" only.
   assert.equal(draft.match(/enqueueChatPhoto\(/g)?.length, 1);
   const queue = draft.slice(draft.indexOf("const queue = async"), draft.indexOf("const send = async"));
@@ -79,6 +78,18 @@ test("nothing is sent before 'Send photo', in the approved words and order", () 
   assert.equal(chat.match(/draft\.send\(\)/g)?.length, 1);
   assert.match(chat, /<ChatPhotoPreview[\s\S]*?onSend=\{\(\) => void draft\.send\(\)\}/);
   assert.match(preview, /label="Send photo"[^>]*onPress=\{props\.onSend\}/);
+});
+
+test("leaving the chat right after 'Send photo' does not lose the photo", () => {
+  // Android's Back button while it is being made small; "Cancel" still cancels.
+  assert.match(preview, /onRequestClose=\{\(\) => !preparing && onCancel\(\)\}/);
+  assert.match(preview, /label="Cancel"[^>]*onPress=\{onCancel\}/);
+  assert.match(draft, /return \(\) => \{\s*mounted\.current = false;[^}]*if \(!sending\.current\) show\(null\);\s*\};/);
+  assert.match(draft, /enqueueChatPhoto\(tripId, ownerId, small, wanted\)/);
+  // The chat is gone: a photo that could not be queued says so, unless they cancelled or signed out.
+  const send = draft.slice(draft.indexOf("const send = async"));
+  assert.match(send, /const wanted = shown\.current === photo;[\s\S]*show\(null\);\s*if \(wanted && failed\) Alert\.alert\("Photo not sent", failed\);/);
+  assert.match(draft, /case "signed_out":\s*return mounted\.current \? NO_ACCOUNT_TEXT : null;/);
 });
 
 test("two quick taps on Send photo send it once: the second tap is stopped before any redraw", () => {

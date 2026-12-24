@@ -30,7 +30,7 @@ export function ChatPhotoPreview(props: ChatPhotoPreviewProps) {
   const reason = blocked ?? props.problem;
   const off = blocked !== null || preparing;
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onCancel}>
+    <Modal visible transparent animationType="slide" onRequestClose={() => !preparing && onCancel()}>
       <BottomSheet>
         <ScrollView>
           <View style={styles.head}>

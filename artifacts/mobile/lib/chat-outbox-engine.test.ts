@@ -425,6 +425,7 @@ const queuePhoto = (h: Awaited<ReturnType<typeof ready>>, over: Partial<Paramete
     height: 1200,
     store: async (id) => `file:///${id}.jpg`,
     wanted: () => true,
+    ownerId: "A",
     ...over,
   });
 
@@ -590,6 +591,19 @@ test("Cancel while the photo is being saved: nothing is sent and no file stays",
   const late = await queuePhoto(h, { store: async () => (copies++, "x"), wanted: () => false });
   assert.deepEqual(late, { ok: false, reason: "not_wanted" });
   assert.equal(copies, 0, "not even copied");
+});
+
+test("a photo made small for one passenger is never queued for the next one on this phone", async () => {
+  const h = await ready({ online: false });
+  h.engine.clear();
+  h.engine.setOwner("B");
+  let copies = 0;
+  const store = async () => (copies++, "x");
+  assert.deepEqual(await queuePhoto(h, { store }), { ok: false, reason: "signed_out" });
+  h.engine.setOwner(null);
+  assert.deepEqual(await queuePhoto(h, { store, ownerId: null }), { ok: false, reason: "signed_out" });
+  assert.equal(copies, 0, "not even copied");
+  assert.deepEqual(h.engine.getItems(), []);
 });
 
 test("signing out while the photo is being saved: it is not queued, not for the same passenger either", async () => {

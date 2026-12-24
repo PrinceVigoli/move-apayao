@@ -64,7 +64,8 @@ export function useChatPhotoDraft(tripId: number, ownerId: string | null, canSen
     mounted.current = true;
     return () => {
       mounted.current = false;
-      show(null);
+      // After "Send photo" it goes on without the chat, up to its place in the queue.
+      if (!sending.current) show(null);
     };
   }, [show]);
 
@@ -108,7 +109,7 @@ export function useChatPhotoDraft(tripId: number, ownerId: string | null, canSen
     if (small === "unreadable") return PHOTO_INVALID_TEXT;
     if (small === "not_saved") return PHOTO_NO_SPACE_TEXT;
     const wanted = () => shown.current === draft && allowed.current;
-    const result = await enqueueChatPhoto(tripId, small, wanted).finally(() => dropTemporary(small.uri));
+    const result = await enqueueChatPhoto(tripId, ownerId, small, wanted).finally(() => dropTemporary(small.uri));
     if (result.ok) {
       void Haptics.selectionAsync();
       if (shown.current === draft) show(null);
@@ -120,7 +121,7 @@ export function useChatPhotoDraft(tripId: number, ownerId: string | null, canSen
       case "storage":
         return PHOTO_NO_SPACE_TEXT;
       case "signed_out":
-        return NO_ACCOUNT_TEXT;
+        return mounted.current ? NO_ACCOUNT_TEXT : null;
       default:
         return PHOTOS_WAITING_TEXT;
     }
@@ -134,9 +135,14 @@ export function useChatPhotoDraft(tripId: number, ownerId: string | null, canSen
     setProblem(null);
     const failed = await queue(photo).catch(() => PHOTO_NO_SPACE_TEXT);
     sending.current = false;
-    if (!mounted.current) return;
-    setPreparing(false);
-    if (shown.current === photo) setProblem(failed);
+    const wanted = shown.current === photo;
+    if (mounted.current) {
+      setPreparing(false);
+      if (wanted) setProblem(failed);
+      return;
+    }
+    show(null);
+    if (wanted && failed) Alert.alert("Photo not sent", failed);
   };
 
   return { photo, preparing, problem, choose, send, cancel: () => show(null) };

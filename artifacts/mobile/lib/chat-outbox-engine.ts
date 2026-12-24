@@ -337,8 +337,10 @@ export function createOutboxEngine<M extends ChatMessage = ChatMessage>(deps: Ou
       height: number;
       store(clientMessageId: string): Promise<string>;
       wanted(): boolean;
+      /** Whose photo it is: somebody else may have signed in since "Send photo". */
+      ownerId: string | null;
     }): Promise<EnqueuePhotoResult> {
-      if (!owner) return { ok: false, reason: "signed_out" };
+      if (!owner || owner !== input.ownerId) return { ok: false, reason: "signed_out" };
       if (!input.wanted()) return { ok: false, reason: "not_wanted" };
       const by = owner;
       const gen = generation;

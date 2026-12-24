@@ -109,10 +109,11 @@ export function enqueueChatMessage(input: {
  */
 export function enqueueChatPhoto(
   tripId: number,
+  ownerId: string | null,
   { uri, width, height }: SmallPhoto,
   wanted: () => boolean,
 ): Promise<EnqueuePhotoResult> {
-  return engine.enqueuePhoto({ tripId, width, height, store: (id) => storePhotoForOutbox(uri, id), wanted });
+  return engine.enqueuePhoto({ tripId, ownerId, width, height, store: (id) => storePhotoForOutbox(uri, id), wanted });
 }
 
 /** "Tap to retry" on a message that gave up. */
