@@ -61,6 +61,15 @@ describe("shouldPersistQuery", () => {
     }
   });
 
+  it("keeps the saved copy when a later refresh got no answer", () => {
+    const failed = (error: unknown) => ({ queryKey: ["/api/trips"], state: { status: "error", data: { trips: [] }, error } });
+    assert.equal(shouldPersistQuery(failed(new TypeError("Network request failed"))), true);
+    assert.equal(shouldPersistQuery(failed({ status: 502 })), true);
+    assert.equal(shouldPersistQuery(failed({ status: 200, name: "ResponseParseError" })), true, "a Wi-Fi login page");
+    for (const status of [401, 403, 404]) assert.equal(shouldPersistQuery(failed({ status })), false, String(status));
+    assert.equal(shouldPersistQuery({ queryKey: ["/api/map/live"], state: { status: "error", data: {}, error: null } }), false);
+  });
+
   it("does not persist queries that are not successful", () => {
     assert.equal(shouldPersistQuery(q(["/api/trips"], "error")), false);
     assert.equal(shouldPersistQuery(q(["/api/trips"], "pending")), false);
@@ -95,6 +104,15 @@ describe("stripLivePositions", () => {
     stripLivePositions(input);
     assert.deepEqual(input.clientState.queries[0]!.state.data, { service });
     assert.equal(service.location.lat, 18.25);
+  });
+
+  it("saves a kept answer as a good one, without its error", () => {
+    const failed = { ...saved("/api/trips", { trips: [] }), state: { status: "error", error: { message: "x" }, data: { trips: [] } } };
+    const [out] = stripLivePositions(client([failed])).clientState.queries;
+    assert.equal(out!.state.status, "success");
+    assert.equal(out!.state.error, null);
+    assert.deepEqual(out!.state.data, { trips: [] });
+    assert.equal(failed.state.status, "error");
   });
 
   it("copes with no service and with no data", () => {
