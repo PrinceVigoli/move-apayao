@@ -33,6 +33,11 @@ export function EjeepBottomBar({ bar, shownKey, undo, onBoard, onUndo, onHop, on
   const press = useTouchGuard(shownKey);
 
   const { main, hops } = bar;
+  const hop = (kind: "on" | "off") =>
+    press(() => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      onHop(kind);
+    });
   const isDuty = main?.action === "start_duty" || main?.action === "end_duty";
   const ground = { backgroundColor: colors.background };
   const line = hops?.note ?? bar.hint;
@@ -43,21 +48,21 @@ export function EjeepBottomBar({ bar, shownKey, undo, onBoard, onUndo, onHop, on
           <Text style={[styles.hintText, { color: colors.foreground }]}>{line}</Text>
         </View>
       )}
-      <UndoBar undo={undo} onBoard={onBoard} onUndo={onUndo} />
+      <UndoBar shownKey={shownKey} undo={undo} onBoard={onBoard} onUndo={onUndo} />
       {hops && (
         <View style={styles.hops}>
           <HopButton
             title="− 1 got off"
             a11y="1 got off"
             disabled={hops.offDisabled}
-            onPress={press(() => onHop("off"))}
+            onPress={hop("off")}
           />
           <HopButton
             title={hops.onTitle}
             a11y={hops.onDisabled ? "Full" : "1 hopped on"}
             filled
             disabled={hops.onDisabled}
-            onPress={press(() => onHop("on"))}
+            onPress={hop("on")}
           />
         </View>
       )}
@@ -119,10 +124,7 @@ function HopButton({
   const text = disabled ? colors.mutedForeground : filled ? colors.accentForeground : colors.foreground;
   return (
     <Pressable
-      onPress={() => {
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        onPress();
-      }}
+      onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={a11y}

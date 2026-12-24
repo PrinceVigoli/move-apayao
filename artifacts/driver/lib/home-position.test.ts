@@ -6,6 +6,7 @@ import {
   HOME_POSITION_MAX_AGE_MS,
   chooseHomePosition,
   isNewLocation,
+  livePoint,
   newerFix,
   readHomeFix,
   type HomeFix,
@@ -30,6 +31,15 @@ test("the live position wins; else one up to 10 minutes old; else none", () => {
   const none = { point: null, source: "none" };
   assert.deepEqual(chooseHomePosition({ live: null, saved: fix(10 * MIN + 1), now: NOW }), none);
   assert.deepEqual(chooseHomePosition({ live: null, saved: null, now: NOW }), none);
+});
+
+test("livePoint: an old position, or one from before location went off, does not say who is near", () => {
+  const live = chooseHomePosition({ live: { lat: 1, lon: 2 }, saved: null, now: NOW });
+  assert.deepEqual(livePoint(live, false), { latitude: 1, longitude: 2 });
+  // The last one stays on the map, but the vehicle may be far from it by now.
+  assert.equal(livePoint(live, true), null);
+  assert.equal(livePoint(chooseHomePosition({ live: null, saved: fix(9 * MIN), now: NOW }), false), null);
+  assert.equal(livePoint({ point: null, source: "none" }, false), null);
 });
 
 test("a location of unknown age is not called new; one that moved is, on duty or not", () => {

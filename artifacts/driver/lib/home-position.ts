@@ -31,6 +31,14 @@ export function chooseHomePosition(input: { live: Coords | null; saved: HomeFix 
 }
 
 /**
+ * The position that can say who is near and how far they are. The last known
+ * one stays on the map, but the vehicle may have moved on since. The status
+ * context keeps its position when location is switched off.
+ */
+export const livePoint = ({ point, source }: HomePosition, locationOff: boolean): MapPoint | null =>
+  source === "live" && !locationOff ? point : null;
+
+/**
  * Whether `location` was taken just now. Off duty the app keeps the last one
  * without its time, so there it is new only when it changed: a trip or run
  * goes on after "Go offline", and the vehicle still moves.

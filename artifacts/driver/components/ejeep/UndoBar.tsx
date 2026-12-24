@@ -1,11 +1,14 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from "react-native";
 import { minTarget, radius, space, typography } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
+import { useTouchGuard } from "@/hooks/useTouchGuard";
 import { undoText } from "@/lib/ejeep-home";
 import type { RunTap } from "@/lib/run-taps-core";
 
 interface UndoBarProps {
+  /** Changes when what is below it changes: then the bar moves. */
+  shownKey: string;
   /** From useRunTaps; null once the 5 seconds are over or the tap is on its way. */
   undo: { tap: RunTap; count: number } | null;
   /** People on board now, read out with each tap; null: not known. */
@@ -14,8 +17,11 @@ interface UndoBarProps {
 }
 
 /** "1 hopped on · Undo", for 5 seconds after a tap. Only "Undo" itself can be pressed: the hop buttons are right below. */
-export function UndoBar({ undo, onBoard, onUndo }: UndoBarProps) {
+export function UndoBar({ shownKey, undo, onBoard, onUndo }: UndoBarProps) {
   const colors = useColors();
+  // Each Undo takes back one tap and then offers the one before it, in the same place.
+  const [undone, setUndone] = useState(0);
+  const press = useTouchGuard(`${shownKey}|${undone}`);
   const tapId = undo?.tap.tapId;
   useEffect(() => {
     if (!undo) return;
@@ -28,7 +34,10 @@ export function UndoBar({ undo, onBoard, onUndo }: UndoBarProps) {
     <View style={[styles.bar, { backgroundColor: colors.foreground }]}>
       <Text style={[styles.text, { color: colors.background }]}>{undoText(undo)}</Text>
       <Pressable
-        onPress={onUndo}
+        onPress={press(() => {
+          setUndone(undone + 1);
+          onUndo();
+        })}
         accessibilityRole="button"
         accessibilityLabel={`Undo: ${undoText(undo)}`}
         style={({ pressed }) => [styles.undo, { backgroundColor: colors.background }, pressed && styles.pressed]}

@@ -21,7 +21,7 @@ import { useColors } from "@/hooks/useColors";
 import { useTouchGuard } from "@/hooks/useTouchGuard";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { reservationCancelNote } from "@/lib/cancel-reasons";
-import { isOver, tripName, type PassengerAction, type PassengerRow, type sheetPassengers } from "@/lib/ejeep-home";
+import { isOver, placesOf, tripName, type PassengerAction, type PassengerRow, type sheetPassengers } from "@/lib/ejeep-home";
 import type { DataView } from "@/lib/lgu-signal";
 import { NO_SIGNAL_BANNER } from "@/lib/offline-errors";
 import { END_DUTY_BLOCKED, shiftWords } from "@/lib/shift-words";
@@ -98,7 +98,9 @@ export function EjeepSheet({
   const { groups, done } = passengers;
   // Rows move when one is answered: a double tap must not answer for the next passenger.
   const press = useTouchGuard(
-    [...groups.flatMap((group) => group.rows), ...done].map((row) => `${row.booking.id}${row.undo ? "u" : ""}`).join(),
+    [...groups.flatMap((group) => group.rows), ...done]
+      .map((row) => [row.booking.id, row.undo && "undo", ...row.actions].join(" "))
+      .join(),
   );
   const passengerRow = (row: Row) => (
     <PassengerCard
@@ -295,7 +297,7 @@ function PassengerCard({
       {!!cancelNote && <Text style={[styles.body, { color: colors.mutedForeground }]}>{cancelNote}</Text>}
       {(row.actions.length > 0 || row.undo) && (
         <View style={styles.actions}>
-          {row.undo && (
+          {row.undo ? (
             <Button
               title="Undo"
               variant="outline"
@@ -304,6 +306,9 @@ function PassengerCard({
               onPress={press(onUndo)}
               style={styles.action}
             />
+          ) : (
+            // Undo's place, so "Got off" stays under the finger for the next person of this booking.
+            row.actions.includes("off") && placesOf(row.booking) > 1 && <View style={styles.action} />
           )}
           {row.actions.map((action) => (
             <Button

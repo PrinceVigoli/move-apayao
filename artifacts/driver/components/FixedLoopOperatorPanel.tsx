@@ -39,6 +39,8 @@ import { bookedPeople, bookedPlaces } from "@/lib/booked-near";
 import { newWorkBlockedMessage } from "@/lib/driver-gates";
 import { startDuty } from "@/lib/driver-mode";
 import {
+  barKey,
+  cancelTripQuestion,
   ejeepBar,
   ejeepHomeNotice,
   ejeepLguStops,
@@ -65,6 +67,7 @@ import {
   type PassengerAction,
 } from "@/lib/ejeep-home";
 import { driverGreeting } from "@/lib/greeting";
+import { livePoint } from "@/lib/home-position";
 import { runLine } from "@/lib/lgu-map";
 import { setLocationCadence } from "@/lib/location-task";
 import { ejeepLine } from "@/lib/map-routes";
@@ -114,6 +117,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
   const gate = useDriverGate();
   const position = useHomePosition();
   const locationOff = useLocationSettingsNeeded();
+  const me = livePoint(position, gate.locationOff);
   const nowMs = useNow();
 
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -207,7 +211,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
   };
 
   const pins = usePassengerPins(runId, !!run && !isOver(run.status));
-  const places = run ? bookedPlaces({ run, reservations: tickets, me: position.point, pins, rules }) : [];
+  const places = run ? bookedPlaces({ run, reservations: tickets, me, pins, rules }) : [];
   const card = useBookedCard(places);
 
   const [busy, setBusy] = useState<ControlAction | null>(null);
@@ -252,15 +256,14 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
       setBusy(null);
     }
   };
-  const askCancel = () =>
-    Alert.alert(
-      "Cancel this trip?",
-      "Do this only when nobody is on board. Every booking on this trip will be cancelled.",
-      [
-        { text: "Keep the trip", style: "cancel" },
-        { text: "Nobody is on board. Cancel it", style: "destructive", onPress: () => void act("cancel") },
-      ],
-    );
+  const askCancel = () => {
+    if (!run) return;
+    const question = cancelTripQuestion(run, today);
+    Alert.alert(question.title, question.body, [
+      { text: "Keep the trip", style: "cancel" },
+      { text: "Nobody is on board. Cancel it", style: "destructive", onPress: () => void act("cancel") },
+    ]);
+  };
 
   const askEnd = () => {
     const question = endTripQuestion({
@@ -328,7 +331,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
   );
   const way = {
     line: line.find((l) => l.style === "road")?.points ?? null,
-    me: position.point,
+    me,
   };
 
   const state = ejeepTripState({ onDuty: driver.isOnline, status });
@@ -492,7 +495,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
       primary={
         <EjeepBottomBar
           bar={bar}
-          shownKey={`${runId}|${state}`}
+          shownKey={barKey(runId, state, bar)}
           undo={taps.undo}
           onBoard={load?.onBoard ?? null}
           onUndo={undo}
@@ -509,6 +512,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
         card.shown.length > 0 ? (
           <BookedPassengerCard
             shown={card.shown}
+            stops={stops}
             onAnswer={onPassenger}
             onLater={card.later}
             undo={taps.undo}

@@ -6,6 +6,8 @@ import type { FixedLoopReservation, FixedLoopRun, FixedLoopRunLoad } from "@work
 import {
   SAVING_LAST_TRIP,
   acceptsTouch,
+  barKey,
+  cancelTripQuestion,
   ejeepBar,
   ejeepHomeNotice,
   ejeepLguStops,
@@ -259,6 +261,19 @@ test("ejeepBar: too early only says when; the server decides", () => {
   assert.match(off.hint ?? "", /office/);
 });
 
+test("barKey: changes whenever another button comes under the finger, not when only the count changes", () => {
+  const key = (over: Partial<EjeepBarInput> = {}) => barKey(2, over.state ?? "on_route", bar(over));
+  const boarding = { state: "boarding" as const, run: { ...DAY[1], status: "boarding" as const } };
+  // "Start duty" becomes "Start trip" in the same place.
+  assert.notEqual(key({ ...boarding, onDuty: false }), key(boarding));
+  // The small "Start duty" goes away, and "Arrived at" comes down to where it was.
+  assert.notEqual(key({ onDuty: false }), key());
+  assert.notEqual(key({ state: "finished", nextRun: null }), key({ state: "finished" }));
+  assert.notEqual(barKey(3, "on_route", bar()), key());
+  assert.equal(key({ load: load(13) }), key());
+  assert.equal(key({ load: load(29) }), key());
+});
+
 // --- What it says --------------------------------------------------------------------------------
 
 const strips = (over: Partial<Parameters<typeof ejeepStrips>[0]> = {}) =>
@@ -379,6 +394,12 @@ test("nextOnRoute: a passenger on the road before the next stop comes first, wit
   // Past the next stop: that stop is first.
   const ben = booking(2, "Ben", { pickupIndex: 1, pickup: spot(18.215) });
   assert.equal(ahead({ reservations: [ben] }), "2 · Cabatacan");
+});
+
+test("nextOnRoute: without a road nobody can say 'ahead', only how far", () => {
+  const ana = booking(1, "Ana Reyes", { pickupIndex: 0, pickup: spot(18.20108) });
+  assert.equal(ahead({ reservations: [ana], line: null }), "Ana · 120 m away");
+  assert.equal(ahead({ reservations: [ana], line: null, me: point(18.2011) }), "Ana · here");
 });
 
 test("nextOnRoute: while boarding, who gets on here", () => {
@@ -536,6 +557,32 @@ test("sheetPassengers: a row stays in its place with Undo, so nothing moves unde
   assert.equal(plain.groups[0].rows[0].undo, false);
 });
 
+test("sheetPassengers: people of one booking get off one after the other, without waiting for Undo to go", () => {
+  const off = { tapId: "t", runId: 2, at: 0, kind: "off", reservationId: 1 } as RunTap;
+  const row = (over: Partial<FixedLoopReservation>) =>
+    sheet({ reservations: [booking(1, "Ana", over)], justTapped: { tap: off, before: "boarded" } }).groups[0].rows[0];
+  const left = row({ status: "boarded", seats: [7, 8] });
+  assert.deepEqual([left.undo, left.actions, left.seats], [true, ["off"], "2 people · Seats 07, 08"]);
+  // The last one is off.
+  assert.deepEqual([row({ status: "completed" }).undo, row({ status: "completed" }).actions], [true, []]);
+  // "Hopped on" by mistake is taken back with Undo, not with "Got off".
+  const on = { tapId: "t", runId: 2, at: 0, kind: "board", reservationId: 1, name: "Ana", places: 2 } as RunTap;
+  const boarded = sheet({ reservations: [booking(1, "Ana", { status: "boarded", seats: [7, 8] })], justTapped: { tap: on, before: "confirmed" } });
+  assert.deepEqual(boarded.groups[0].rows[0].actions, []);
+});
+
+test("sheetPassengers: stop numbers only when both stops are on the map, else the server's words", () => {
+  const ana = booking(1, "Ana", { pickup: { ...spot(18.21), label: "After Cabatacan", segment: 1 }, dropoffName: "ASC" });
+  const place = (unpinned: number[]) => {
+    const stops = STOPS.map((s, i) => (unpinned.includes(i) ? { ...s, lat: null, lon: null } : s));
+    return sheet({ run: { ...DAY[1], status: "on_route", currentStopIndex: 1, stops }, reservations: [ana] }).groups[0].rows[0].place;
+  };
+  assert.equal(place([]), "Between stops 2 and 3 → ASC");
+  assert.equal(place([0, 3]), "Between stops 2 and 3 → ASC");
+  assert.equal(place([1]), "After Cabatacan → ASC");
+  assert.equal(place([2]), "After Cabatacan → ASC");
+});
+
 test("sheetPassengers: where and how many, in words", () => {
   const row = (over: Partial<FixedLoopReservation>) => sheet({ reservations: [booking(1, "Ana Reyes", over)] }).groups[0].rows[0];
   assert.deepEqual([row({}).name, row({ dropoffName: "ASC" }).place], ["Ana Reyes", "Cabatacan → ASC"]);
@@ -566,6 +613,17 @@ test("endTripQuestion: says who is still on board and which bookings end", () =>
   assert.match(ask(12, 2).body, /^12 people are still on board\..* 2 bookings not marked will be closed\./);
   assert.match(ask(0, 1).body, /1 booking not marked will be closed\./);
   assert.match(endTripQuestion({ load: null, openBookings: 0 }).body, /^End it only when everyone has got off\./);
+});
+
+test("cancelTripQuestion: names the trip, because Details can show another one", () => {
+  const { title, body } = cancelTripQuestion(DAY[1], "2026-12-28");
+  assert.equal(title, "Cancel this trip?");
+  assert.equal(
+    body,
+    "4:00 PM · Pudtol → ASC. Do this only when nobody is on board. Every booking on this trip will be cancelled.",
+  );
+  // Another day's trip has the same times.
+  assert.match(cancelTripQuestion(DAY[1], "2026-12-27").body, /^[^.]*28[^.]*4:00 PM · Pudtol → ASC\. /);
 });
 
 // --- Boarding, start and cancel --------------------------------------------------------------------
@@ -644,8 +702,8 @@ test("wiring: the taps are read where the trip is read, and 'Arrived' goes throu
 test("wiring: a refusal is a notice, never a pop-up", () => {
   const panel = read(PANEL);
   // The pop-ups that are left ask before something is ended for good.
-  const popUps = [...panel.matchAll(/Alert\.alert\(\s*"([^"]+)"/g)].map((m) => m[1]);
-  for (const title of popUps) assert.match(title, /\?$/, title);
+  const popUps = [...panel.matchAll(/Alert\.alert\(\s*([^,]+),/g)].map((m) => m[1]);
+  assert.deepEqual(popUps, ["question.title", "question.title"]);
   assert.doesNotMatch(panel, /Could not update run|Could not start run|Confirm arrival and alighting|Confirm no-show/);
   assert.match(panel, /setRefusal\(/);
 });
@@ -661,6 +719,25 @@ test("wiring: the hop buttons know nothing of GPS, signal or requests under way"
   assert.match(bottom, /const press = useTouchGuard\(shownKey\);/);
   for (const handler of bottom.match(/onPress=\{press\(|onPress=\{\(\) => on/g) ?? []) assert.match(handler, /press\(/);
   assert.match(read("../hooks/useTouchGuard.ts"), /if \(acceptsTouch\(shownAt\.current, performance\.now\(\)\)\) action\(\);/);
+});
+
+test("wiring: Undo takes back one tap for one press, and a swallowed press does not buzz", () => {
+  const undoBar = read("../components/ejeep/UndoBar.tsx");
+  // The tap before it is offered in the same place, and the bar moves when the buttons below it change.
+  assert.match(undoBar, /useTouchGuard\(`\$\{shownKey\}\|\$\{undone\}`\)/);
+  assert.match(undoBar, /onPress=\{press\(\(\) => \{\s*setUndone\(undone \+ 1\);\s*onUndo\(\);/);
+  const bottom = read(BAR);
+  assert.match(bottom, /<UndoBar shownKey=\{shownKey\}/);
+  assert.match(read("../components/ejeep/BookedPassengerCard.tsx"), /<UndoBar shownKey=\{shownKey\}/);
+  assert.match(read(PANEL), /shownKey=\{barKey\(runId, state, bar\)\}/);
+  // The driver feels only what was counted.
+  const button = bottom.slice(bottom.indexOf("function HopButton"), bottom.indexOf("const styles"));
+  assert.doesNotMatch(button, /Haptics/);
+  assert.match(bottom, /press\(\(\) => \{\s*void Haptics\.impactAsync\([^)]*\);\s*onHop\(kind\);/);
+});
+
+test("wiring: the cancel question is about the trip that is cancelled", () => {
+  assert.match(read(PANEL), /const question = cancelTripQuestion\(run, today\);\s*Alert\.alert\(question\.title, question\.body,[\s\S]{0,200}act\("cancel"\)/);
 });
 
 test("wiring: 'End this trip' asks first, is not there on an old server, and one tap says who got off", () => {

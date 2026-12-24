@@ -131,8 +131,8 @@ export function cardTitle(shown: readonly BookedPlace<SheetBooking>[]): string {
 }
 
 /** "Between stops 3 and 4 · Seat 07" */
-export const cardWhere = (booking: SheetBooking): string =>
-  [pickupText(booking), seatNames(booking)].filter(Boolean).join(" · ");
+export const cardWhere = (booking: SheetBooking, stops: FixedLoopRun["stops"]): string =>
+  [pickupText(booking, stops), seatNames(booking)].filter(Boolean).join(" · ");
 
 export interface MapPerson {
   id: string;

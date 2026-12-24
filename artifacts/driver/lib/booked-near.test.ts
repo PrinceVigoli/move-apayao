@@ -210,8 +210,11 @@ test("cardTitle: two or more bookings are one list, counted in people", () => {
 });
 
 test("cardWhere: the place and the seat", () => {
-  assert.equal(cardWhere(booking(7, "Ana", { ...onRoad, seats: [7] })), "Between stops 1 and 2 · Seat 07");
-  assert.equal(cardWhere(booking(7, "Ana", { seats: [7, 8] })), "Cabatacan · Seats 07, 08");
+  assert.equal(cardWhere(booking(7, "Ana", { ...onRoad, seats: [7] }), STOPS), "Between stops 1 and 2 · Seat 07");
+  assert.equal(cardWhere(booking(7, "Ana", { seats: [7, 8] }), STOPS), "Cabatacan · Seats 07, 08");
+  // The numbers are the ones on the map: a stop without a pin has none there.
+  const stops = STOPS.map((s, i) => (i === 1 ? { ...s, lat: null, lon: null } : s));
+  assert.equal(cardWhere(booking(7, "Ana", { ...onRoad, seats: [7] }), stops), "Between A and B · Seat 07");
 });
 
 test("'Not here' is offered only on the road: before that they may still come", () => {
@@ -249,6 +252,14 @@ test("wiring: the card takes the place of the buttons, never of the map or SOS",
   assert.match(ui, /const answer = \([^)]*\) =>\s*press\(/);
   for (const handler of ui.match(/onPress=\{[^}]*/g) ?? []) assert.match(handler, /onPress=\{(press\(onLater|answer\(|onPress$)/, handler);
   assert.doesNotMatch(ui, /<ScrollView|<Modal|Alert\./);
+});
+
+test("wiring: who is near is measured only from a live position", () => {
+  const panel = read("../components/FixedLoopOperatorPanel.tsx");
+  assert.match(panel, /const me = livePoint\(position, gate\.locationOff\);/);
+  assert.match(panel, /bookedPlaces\(\{ run, reservations: tickets, me, pins, rules \}\)/);
+  // The same for "120 m ahead" and for "Arrived" turning lime.
+  assert.match(panel, /const way = \{[^}]*\bme,\s*\}/);
 });
 
 test("wiring: where passengers are is read every 5 seconds and never kept on the phone", () => {

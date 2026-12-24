@@ -1,7 +1,7 @@
 import React from "react";
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
-import type { FixedLoopReservation } from "@workspace/api-client-react";
+import type { FixedLoopReservation, FixedLoopRun } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/Button";
 import { radius, space, typography } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
@@ -14,6 +14,8 @@ import { UndoBar } from "./UndoBar";
 interface BookedPassengerCardProps {
   /** At least one. */
   shown: readonly BookedPlace<FixedLoopReservation>[];
+  /** The trip's. */
+  stops: FixedLoopRun["stops"];
   onAnswer: (booking: FixedLoopReservation, action: PassengerAction) => void;
   onLater: () => void;
   undo: { tap: RunTap; count: number } | null;
@@ -22,10 +24,11 @@ interface BookedPassengerCardProps {
 }
 
 /** "Ana is here": in the place of the home buttons. DriverMapHome scrolls it when it is long. */
-export function BookedPassengerCard({ shown, onAnswer, onLater, undo, onBoard, onUndo }: BookedPassengerCardProps) {
+export function BookedPassengerCard({ shown, stops, onAnswer, onLater, undo, onBoard, onUndo }: BookedPassengerCardProps) {
   const colors = useColors();
   // It comes in the place of other buttons, and its rows move when one is answered.
-  const press = useTouchGuard(shown.map(({ booking }) => booking.id).join());
+  const shownKey = shown.map(({ booking, actions }) => [booking.id, ...actions].join(" ")).join();
+  const press = useTouchGuard(shownKey);
   const answer = (booking: FixedLoopReservation, action: PassengerAction) =>
     press(() => {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -45,7 +48,7 @@ export function BookedPassengerCard({ shown, onAnswer, onLater, undo, onBoard, o
 
   return (
     <View style={styles.column}>
-      <UndoBar undo={undo} onBoard={onBoard} onUndo={onUndo} />
+      <UndoBar shownKey={shownKey} undo={undo} onBoard={onBoard} onUndo={onUndo} />
       <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.accent }]}>
         <View style={styles.head}>
           <Text accessibilityLiveRegion="polite" style={[styles.title, { color: colors.foreground }]}>
@@ -56,7 +59,7 @@ export function BookedPassengerCard({ shown, onAnswer, onLater, undo, onBoard, o
         </View>
         {one ? (
           <>
-            <Text style={[styles.where, { color: colors.foreground }]}>{cardWhere(one.booking)}</Text>
+            <Text style={[styles.where, { color: colors.foreground }]}>{cardWhere(one.booking, stops)}</Text>
             <HoppedOn place={one} onPress={answer(one.booking, "board")} />
             <View style={styles.row}>
               <NotHere place={one} onPress={answer(one.booking, "no_show")} />
@@ -71,7 +74,7 @@ export function BookedPassengerCard({ shown, onAnswer, onLater, undo, onBoard, o
                 {placesOf(place.booking) > 1 ? ` · ${placesOf(place.booking)} people` : ""}
               </Text>
               <Text style={[styles.where, { color: colors.foreground }]}>
-                {cardWhere(place.booking)}
+                {cardWhere(place.booking, stops)}
                 {place.isLive ? " · is here" : ""}
               </Text>
               <View style={styles.row}>

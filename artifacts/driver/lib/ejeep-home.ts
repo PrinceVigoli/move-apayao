@@ -7,6 +7,7 @@
  */
 import {
   directionShort,
+  formatManilaDay,
   formatManilaTime,
   type FixedLoopReservation,
   type FixedLoopRun,
@@ -216,6 +217,10 @@ export function ejeepBar(i: EjeepBarInput): EjeepBar {
   }
 }
 
+/** Changes when another button comes under the finger, for `useTouchGuard`: the duty can change it in the same state. */
+export const barKey = (runId: number | null, state: EjeepTripState, bar: EjeepBar): string =>
+  [runId, state, bar.main?.action, bar.duty].join("|");
+
 /** A button that has just taken another one's place ignores the end of a double tap. */
 const GUARD_MS = 600;
 export const acceptsTouch = (shownAtMs: number, nowMs: number): boolean => nowMs - shownAtMs >= GUARD_MS;
@@ -381,7 +386,9 @@ export function nextOnRoute<B extends Booking>(i: OnTheWay<B>): { text: string; 
     if (first) {
       const name = firstName(nearest.booking.passengerName);
       const way = distanceText(nearest.m);
-      return { text: way === "here" ? `${name} · here` : `${name} · ${way} ahead`, booking: nearest.booking };
+      // Without the road, the straight distance: they may be behind.
+      const far = `${way} ${i.line ? "ahead" : "away"}`;
+      return { text: `${name} · ${way === "here" ? way : far}`, booking: nearest.booking };
     }
   }
 
@@ -462,11 +469,15 @@ export function seatNames(booking: Pick<Booking, "seats" | "standing">): string 
     .join(" · ");
 }
 
-/** The numbers are the ones on the map. */
-export function pickupText(booking: Pick<SheetBooking, "pickup" | "pickupName">): string {
+/** The numbers are the ones on the map. A stop without a map pin has none there: then the server's words. */
+export function pickupText(booking: Pick<SheetBooking, "pickup" | "pickupName">, stops: EjeepRun["stops"]): string {
   const { pickup } = booking;
   if (pickup?.kind !== "spot") return booking.pickupName;
-  return pickup.segment === null ? pickup.label : `Between stops ${pickup.segment + 1} and ${pickup.segment + 2}`;
+  const { segment } = pickup;
+  const onMap = (index: number) => !!stops[index] && stopPoint(stops[index]) !== null;
+  return segment !== null && onMap(segment) && onMap(segment + 1)
+    ? `Between stops ${segment + 1} and ${segment + 2}`
+    : pickup.label;
 }
 
 const dropoffText = ({ dropoff, dropoffName }: SheetBooking): string =>
@@ -530,15 +541,17 @@ export function sheetPassengers<B extends SheetBooking>(i: {
   const { run } = i;
   const tappedId = i.justTapped && "reservationId" in i.justTapped.tap ? i.justTapped.tap.reservationId : undefined;
   const isTapped = (booking: B) => booking.id === tappedId;
+  // People of one booking get off one after the other: the next one need not wait until Undo is gone.
+  const nextOff = (booking: B) => i.justTapped?.tap.kind === "off" && booking.status === "boarded";
   const place = (booking: B) => (isTapped(booking) && i.justTapped?.before) || booking.status;
   const rows = (bookings: B[]): PassengerRow<B>[] =>
     bookings.map((booking) => ({
       booking,
       name: passengerName(booking),
-      place: `${pickupText(booking)} → ${dropoffText(booking)}`,
+      place: `${pickupText(booking, run.stops)} → ${dropoffText(booking)}`,
       seats: seatText(booking),
       state: stateText(booking),
-      actions: isTapped(booking) ? [] : passengerActions(run, booking, i.rules),
+      actions: isTapped(booking) && !nextOff(booking) ? [] : passengerActions(run, booking, i.rules),
       undo: isTapped(booking),
     }));
 
@@ -568,6 +581,18 @@ export function sheetPassengers<B extends SheetBooking>(i: {
   return {
     groups: groups.filter((group) => group.rows.length > 0),
     done: rows(i.reservations.filter((booking) => place(booking) !== "confirmed" && place(booking) !== "boarded")),
+  };
+}
+
+/** "Cancel this trip" is for the trip in Details, which may be another one than on Home. */
+export function cancelTripQuestion(
+  run: Pick<FixedLoopRun, "departureAt" | "direction" | "serviceDate">,
+  today: string,
+): { title: string; body: string } {
+  const day = run.serviceDate === today ? "" : `${formatManilaDay(run.serviceDate)} · `;
+  return {
+    title: "Cancel this trip?",
+    body: `${day}${tripName(run)}. Do this only when nobody is on board. Every booking on this trip will be cancelled.`,
   };
 }
 
