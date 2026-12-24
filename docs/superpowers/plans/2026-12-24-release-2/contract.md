@@ -255,7 +255,7 @@ Cancel: allowed while `confirmed` on a scheduled, boarding or running trip.
 
 ### 4.6 `POST /fixed-loop/runs/{id}/hops` (the run's LGU driver, or admin; 120/min per user)
 `{ tapId 10..100, kind:"on"|"off", reservationId? }` → 200 `{ tapId, kind, replayed, place:{type,number}|null, reservationId:int|null, load }`.
-409 `RUN_NOT_ACTIVE`, `FULL`, `NOBODY_ON_BOARD`. Same `tapId` on the same run = same answer, fresh `load`. GPS is never looked at.
+409 `RUN_NOT_ACTIVE`, `FULL`, `NOBODY_ON_BOARD`; 404 `RUN_NOT_FOUND`. Same `tapId` on the same run = same answer, fresh `load`. GPS is never looked at.
 - On: first free seat to the end, then standing, then the longest free stretch (SL 2.4). A number still held by anyone aboard is never given, even when its rows have run out. The hop's reservation `request_id` is `hop:{runId}:{tapId}`, not `hop:{tapId}` (SL 2.4): (`booked_by_id`,`request_id`) is unique across all runs, `tapId` only within one.
 - Off without `reservationId`: booked riders due (`dropoff_index <= current+1`), then hop-ons (standing first, then highest seat), then the rider with the nearest drop-off.
 
@@ -526,7 +526,7 @@ ST 4, SL 4 (minus every "undo" row), DC 4, DL 4 and PA 4 hold, with these on top
 | `does_not_fit` | "The stops no longer match this road. Check the pins, or make the line again." | Use the saved loop road |
 | missing pins (note) | "No map pin yet: {names}. The line still works." | |
 | far pins (note) | "{name}'s pin is {m} m from the road. Check the pin." | |
-| `SAVED_LOOP_NOT_FOUND` / `SAVED_LOOP_UNCLEAR` | "The saved loop was not found." / "The saved loop does not match the stops. Check the ASC pin." | |
+| `SAVED_LOOP_NOT_FOUND` / `SAVED_LOOP_UNCLEAR` | "The saved loop was not found." / one code, two reasons: "More than one saved loop passes the stops." or "The saved loop does not match the stops. Check the ASC pin." | |
 | 503 | "The road service did not answer. Nothing was changed. Try again in a minute." | |
 
 ---

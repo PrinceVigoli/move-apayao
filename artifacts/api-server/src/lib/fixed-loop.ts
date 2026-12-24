@@ -187,15 +187,18 @@ export function ticketResponse(reservation: Reservation, run: FixedRun, roads: R
   };
 }
 
+/** The code tells the driver app that this server knows the tap: a 404 without one is an old server. */
+const departureNotFound = () => new FixedLoopError(404, "Departure not found.", "RUN_NOT_FOUND");
+
 export async function lockRun(tx: Transaction, id: number) {
   const [run] = await tx.select().from(runs).where(eq(runs.id, id)).for("update");
-  if (!run) throw new FixedLoopError(404, "Departure not found.");
+  if (!run) throw departureNotFound();
   return run;
 }
 
 export async function getRun(id: number, reader: Reader = db) {
   const [run] = await reader.select().from(runs).where(eq(runs.id, id));
-  if (!run) throw new FixedLoopError(404, "Departure not found.");
+  if (!run) throw departureNotFound();
   return run;
 }
 

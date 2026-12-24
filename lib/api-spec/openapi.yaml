@@ -5032,7 +5032,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: No saved loop fits (SAVED_LOOP_NOT_FOUND), or it does not match the stops (SAVED_LOOP_UNCLEAR)
+          description: No saved loop fits (SAVED_LOOP_NOT_FOUND), or more than one saved loop passes the stops or the loop does not match them (SAVED_LOOP_UNCLEAR; `error` says which)
           content:
             application/json:
               schema:
@@ -5253,7 +5253,7 @@ paths:
         '403':
           description: Access denied
         '404':
-          description: Run not found
+          description: Run not found (RUN_NOT_FOUND)
         '409':
           description: The trip is not running (RUN_NOT_ACTIVE), no place is left (FULL), or nobody is on board (NOBODY_ON_BOARD)
           content:

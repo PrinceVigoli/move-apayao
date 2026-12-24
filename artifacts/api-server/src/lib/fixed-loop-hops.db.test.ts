@@ -178,7 +178,9 @@ test("the same tap again: one person, the same answer, also after the trip has e
     for (const bad of [{ tapId: "short" }, { kind: "maybe" }, { reservationId: 3_000_000_000 }, { tapId: undefined }]) {
       assert.equal((await hop(next, "on", bad)).status, 400, JSON.stringify(bad));
     }
-    assert.equal((await on(2_000_000_000)).status, 404);
+    // An old server answers 404 without a code; the app keeps the tap then.
+    const missing = await on(2_000_000_000);
+    assert.deepEqual([missing.status, missing.json.code], [404, "RUN_NOT_FOUND"]);
   });
 });
 

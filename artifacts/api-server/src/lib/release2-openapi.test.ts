@@ -137,6 +137,12 @@ test("LGU: every new field on a shape old servers already send is optional", () 
   optionalFields("EtrikeConflictResponse", ["nearest", "options"]);
 });
 
+test("LGU: a refusal the apps act on is described with its code and its reasons", () => {
+  assert.match(operation("post", "/fixed-loop/runs/{id}/hops"), /'404':\n\s+description: .*RUN_NOT_FOUND/);
+  const savedLoop = operation("post", "/admin/fixed-loop/service/road-line/from-saved-loop");
+  assert.match(savedLoop, /more than one saved loop passes the stops or the loop does not match them \(SAVED_LOOP_UNCLEAR/);
+});
+
 test("LGU: new request fields are optional and the old requests still fit", () => {
   assert.deepEqual(requiredNames(schema("CreateEtrikeWaitBody")).filter((n) => !["lat", "lon"].includes(n)).sort(), ["clientRequestId", "routeId"]);
   assert.deepEqual(requiredNames(schema("ControlFixedLoopRunBody")), ["action"]);
