@@ -9,6 +9,7 @@ import {
   type MapRoutesResponse,
   type PublicServiceMap,
   type Trip,
+  type TripChatMessagesResponse,
 } from "@workspace/api-client-react";
 
 /** An old server has no live map: ask again after this long. */
@@ -28,6 +29,11 @@ export function offerOut(trip: Pick<Trip, "status" | "offerPending">): boolean {
 export function oldServerCodeText(trip: Pick<Trip, "status" | "pickupCode">): string | null {
   if (trip.pickupCode == null || !["accepted", "arrived"].includes(trip.status)) return null;
   return `Code for your driver: ${trip.pickupCode}`;
+}
+
+/** Camera and gallery buttons: only a server that said it takes photos. */
+export function chatPhotosAllowed(chat: Pick<TripChatMessagesResponse, "photosAllowed"> | undefined): boolean {
+  return chat?.photosAllowed === true;
 }
 
 /** `fallback` when the server does not know the address (404); any other failure is thrown. */

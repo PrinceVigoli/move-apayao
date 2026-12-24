@@ -1,13 +1,27 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { askLiveAgain, OLD_SERVER_RETRY_MS, OLD_SERVER_ROUTES, orOldServer, routesFromServiceMap } from "./old-server";
+import {
+  askLiveAgain,
+  chatPhotosAllowed,
+  OLD_SERVER_RETRY_MS,
+  OLD_SERVER_ROUTES,
+  orOldServer,
+  routesFromServiceMap,
+} from "./old-server";
 import { buildRouteLine } from "./route-point";
 
 const NOW = Date.parse("2026-12-24T00:00:00.000Z");
 const failing = (status?: number) => async () => {
   throw Object.assign(new Error("failed"), status === undefined ? {} : { status });
 };
+
+it("chat photos: only for a server that said it takes them", () => {
+  assert.equal(chatPhotosAllowed({ photosAllowed: true }), true);
+  assert.equal(chatPhotosAllowed({ photosAllowed: false }), false);
+  assert.equal(chatPhotosAllowed({}), false);
+  assert.equal(chatPhotosAllowed(undefined), false);
+});
 
 describe("an old server without the map calls", () => {
   it("404 gives the fallback; every other failure stays a failure", async () => {

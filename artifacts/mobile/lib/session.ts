@@ -135,6 +135,16 @@ export async function getAccessToken(): Promise<string | null> {
   return refreshPromise;
 }
 
+/**
+ * A token in place of one the server refused, though this phone thought it was
+ * still good (its clock was set back). A newer one that is already here is used
+ * as it is.
+ */
+export function replaceAccessToken(refused: string): Promise<string | null> {
+  if (accessToken === refused) accessToken = null;
+  return getAccessToken();
+}
+
 /* ------------------------------------------------------------------ */
 /* Auth calls                                                          */
 /* ------------------------------------------------------------------ */

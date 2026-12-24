@@ -46,11 +46,16 @@ export interface MessageContent {
   kind: string;
   body: string | null;
   quickReplyCode: string | null;
+  /** Set when the message is a photo. Its kind and body are only for old apps. */
+  photo?: { width: number; height: number } | null;
 }
 
 /** What a message says, for the bubble, the screen reader and announcements. */
 export function messageText(message: MessageContent): string {
+  if (message.photo) return "Photo";
   switch (message.kind) {
+    case "photo": // one still on this phone
+      return "Photo";
     case "quick_reply":
       return quickReplyLabel(message.quickReplyCode, message.body);
     case "location":
@@ -60,6 +65,11 @@ export function messageText(message: MessageContent): string {
     default:
       return message.body ?? "";
   }
+}
+
+/** What the screen reader says when a message from the other side arrives. */
+export function arrivalAnnouncement(sender: string, message: MessageContent): string {
+  return message.photo ? `${sender} sent a photo` : `${sender} says: ${messageText(message)}`;
 }
 
 /** Why the chat is read-only. `reassigned` comes from the stream when the trip moved to another driver. */
@@ -85,6 +95,15 @@ export const SAVED_TEXT = "Showing your saved chat. Reconnect to send messages."
 export const LOADING_TEXT = "Loading chat…";
 export const OUTBOX_FULL_TEXT = "Waiting for your earlier messages to send…";
 
+export const PHOTOS_WAITING_TEXT = "Wait for your photos to send first.";
+export const PHOTO_LIMIT_TEXT = "You have sent the most photos for this trip.";
+export const PHOTO_INVALID_TEXT = "This photo could not be read. Choose another photo.";
+export const PHOTO_TOO_LARGE_TEXT = "This photo is too big. Choose another photo.";
+export const PHOTO_TYPE_TEXT = "Only photos can be sent.";
+export const PHOTO_NO_SPACE_TEXT = "Your phone is out of space. The photo was not sent.";
+/** A server that is not updated yet has no address for photos. */
+export const PHOTO_NOT_YET_TEXT = "Photos can't be sent yet.";
+
 export function rateLimitedText(seconds: number): string {
   return `You're sending messages quickly. They'll go out in ${seconds} s.`;
 }
@@ -109,6 +128,8 @@ export function failureText(failure: string | null, detail: string | null): stri
       return "Not sent — you're no longer on this trip";
     case "trip_limit":
       return "Not sent — message limit reached";
+    case "photo_limit":
+      return `Not sent — ${PHOTO_LIMIT_TEXT}`;
     case "invalid":
       return detail ? `Not sent — ${detail}` : "Not sent";
     default:
@@ -202,5 +223,11 @@ export function bubbleAccessibilityLabel(input: {
   state: string | null;
 }): string {
   const head = `${input.sender}, ${input.time}: ${input.text}`;
+  return input.state ? `${head}. ${input.state}` : head;
+}
+
+/** The same for a photo: "Photo from Ramon, 4:43 PM". */
+export function photoAccessibilityLabel(input: { sender: string; time: string; state: string | null }): string {
+  const head = `Photo from ${input.sender}, ${input.time}`;
   return input.state ? `${head}. ${input.state}` : head;
 }

@@ -11,6 +11,12 @@ import {
   LOADING_TEXT,
   OFFLINE_TEXT,
   OUTBOX_FULL_TEXT,
+  PHOTOS_WAITING_TEXT,
+  PHOTO_INVALID_TEXT,
+  PHOTO_LIMIT_TEXT,
+  PHOTO_NOT_YET_TEXT,
+  PHOTO_TOO_LARGE_TEXT,
+  PHOTO_TYPE_TEXT,
   SAVED_TEXT,
   TRIP_LIMIT_TEXT,
   CHAR_LIMIT_OVER_TEXT,
@@ -33,6 +39,8 @@ export const OUTBOX_RETRY_MAX_MS = 60_000;
 export const OUTBOX_MAX_AUTO_ATTEMPTS = 8;
 /** Unsent messages per trip; the server allows 20 a minute anyway. */
 export const OUTBOX_MAX_PER_TRIP = 20;
+/** Photos waiting per trip. */
+export const MAX_WAITING_PHOTOS = 3;
 /** A chat lasts the trip plus 30 minutes: anything older is dropped from the device. */
 export const OUTBOX_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** Wait after a 429 that carries no usable `retryAfter`. */
@@ -55,6 +63,8 @@ export interface ChatMessage {
   quickReplyCode: string | null;
   lat: number | null;
   lon: number | null;
+  /** Set when the message is a photo. Look at this before `kind`, which says "text". */
+  photo?: { width: number; height: number } | null;
   clientMessageId: string | null;
   createdAt: string;
 }
@@ -65,6 +75,8 @@ export interface ChatSnapshot<M extends ChatMessage = ChatMessage> {
   myLastReadId: number;
   otherLastReadId: number;
   chatOpen: boolean;
+  /** Missing on a server that takes no photos (lib/old-server.ts). */
+  photosAllowed?: boolean;
   closesAt: string | null;
   closedReason: string | null;
 }
@@ -103,6 +115,7 @@ export function mergeChatSnapshot<M extends ChatMessage>(
     myLastReadId: Math.max(old.myLastReadId, fresh.myLastReadId),
     otherLastReadId: Math.max(old.otherLastReadId, fresh.otherLastReadId),
     chatOpen: closedForGood ? false : fresh.chatOpen,
+    ...(fresh.photosAllowed === undefined ? {} : { photosAllowed: fresh.photosAllowed }),
     closesAt: fresh.closesAt ?? old.closesAt,
     closedReason: closedForGood ? old.closedReason : fresh.closedReason,
   };
@@ -165,9 +178,14 @@ export function readPointerToSend(input: {
 
 // --- Outbox -------------------------------------------------------------------
 
-export type OutboxKind = "text" | "quick_reply" | "location";
+/** "photo" is only for this phone: the server's own kind of a photo is "text". */
+export type OutboxKind = "text" | "quick_reply" | "location" | "photo";
 /** Why a message is not being sent: only `gave_up` can be retried with a tap. */
-export type OutboxFailure = "closed" | "forbidden" | "trip_limit" | "invalid" | "gave_up";
+export type OutboxFailure = "closed" | "forbidden" | "trip_limit" | "photo_limit" | "invalid" | "gave_up";
+/** A slow photo must not hold back "I'm coming out now": each lane has its own turn. */
+export type OutboxLane = "photo" | "message";
+export const OUTBOX_LANES: readonly OutboxLane[] = ["message", "photo"];
+const laneOf = (item: Pick<OutboxItem, "kind">): OutboxLane => (item.kind === "photo" ? "photo" : "message");
 
 export interface OutboxItem {
   clientMessageId: string;
@@ -181,6 +199,10 @@ export interface OutboxItem {
   lon: number | null;
   /** The fix's accuracy when a location was shared (shown locally; the API has no field). */
   accuracyM: number | null;
+  /** The photo's file on this phone; it goes when the item goes. */
+  fileUri: string | null;
+  photoWidth: number | null;
+  photoHeight: number | null;
   createdAtMs: number;
   attempts: number;
   nextAttemptAtMs: number;
@@ -202,6 +224,9 @@ export function newOutboxItem(input: {
   lat?: number | null;
   lon?: number | null;
   accuracyM?: number | null;
+  fileUri?: string | null;
+  photoWidth?: number | null;
+  photoHeight?: number | null;
 }): OutboxItem {
   return {
     clientMessageId: input.clientMessageId.toLowerCase(),
@@ -213,6 +238,9 @@ export function newOutboxItem(input: {
     lat: input.lat ?? null,
     lon: input.lon ?? null,
     accuracyM: input.accuracyM ?? null,
+    fileUri: input.fileUri ?? null,
+    photoWidth: input.photoWidth ?? null,
+    photoHeight: input.photoHeight ?? null,
     createdAtMs: input.nowMs,
     attempts: 0,
     nextAttemptAtMs: input.nowMs,
@@ -231,15 +259,16 @@ export function tripOutbox(items: readonly OutboxItem[], ownerId: string, tripId
   return items.filter((i) => i.ownerId === ownerId && i.tripId === tripId).sort(byCreation);
 }
 
-const pendingCount = (items: readonly OutboxItem[], ownerId: string, tripId: number) =>
-  items.filter((i) => i.ownerId === ownerId && i.tripId === tripId && i.status === "pending").length;
+const waitingPhotos = (pending: readonly OutboxItem[]) => pending.filter((i) => i.kind === "photo").length;
 
 export function enqueue(
   items: readonly OutboxItem[],
   item: OutboxItem,
-): { ok: true; items: OutboxItem[] } | { ok: false; reason: "duplicate" | "full" } {
+): { ok: true; items: OutboxItem[] } | { ok: false; reason: "duplicate" | "full" | "photos_full" } {
   if (items.some((i) => i.clientMessageId === item.clientMessageId)) return { ok: false, reason: "duplicate" };
-  if (pendingCount(items, item.ownerId, item.tripId) >= OUTBOX_MAX_PER_TRIP) return { ok: false, reason: "full" };
+  const pending = tripOutbox(items, item.ownerId, item.tripId).filter((i) => i.status === "pending");
+  if (pending.length >= OUTBOX_MAX_PER_TRIP) return { ok: false, reason: "full" };
+  if (item.kind === "photo" && waitingPhotos(pending) >= MAX_WAITING_PHOTOS) return { ok: false, reason: "photos_full" };
   return { ok: true, items: [...items, item] };
 }
 
@@ -250,19 +279,20 @@ export function retryDelayMs(attempts: number): number {
 }
 
 /**
- * The message to send next, or how long to wait. Each trip sends its oldest
- * pending message first and nothing else of that trip until it is done, so
- * the server ids follow the order the passenger wrote them. Failed messages
- * are skipped. Null when nothing is pending.
+ * The message to send next in a lane, or how long to wait. Each trip sends
+ * its oldest pending message first and nothing else of that trip and lane until
+ * it is done, so the server ids follow the order the passenger wrote them.
+ * Failed messages are skipped. Null when nothing is pending.
  */
 export function nextDue(
   items: readonly OutboxItem[],
   ownerId: string,
   nowMs: number,
+  lane: OutboxLane = "message",
 ): { item: OutboxItem } | { waitMs: number } | null {
   const heads = new Map<number, OutboxItem>();
   for (const i of [...items].sort(byCreation)) {
-    if (i.ownerId !== ownerId || i.status !== "pending" || heads.has(i.tripId)) continue;
+    if (i.ownerId !== ownerId || i.status !== "pending" || laneOf(i) !== lane || heads.has(i.tripId)) continue;
     heads.set(i.tripId, i);
   }
   if (heads.size === 0) return null;
@@ -312,6 +342,10 @@ export function applySendFailure(
   const target = items.find((i) => i.clientMessageId === id);
   if (!target) return [...items];
   const tripId = target.tripId;
+  // A server without the photo address: the chat itself is fine.
+  if (target.kind === "photo" && failure.kind === "not_found") {
+    return applySendFailure(items, id, { kind: "invalid", message: PHOTO_NOT_YET_TEXT }, nowMs);
+  }
   switch (failure.kind) {
     case "closed":
       return closeTripOutbox(items, tripId, "closed", failure.reason);
@@ -322,6 +356,12 @@ export function applySendFailure(
       return items.map((i) =>
         i.tripId === tripId && i.status === "pending"
           ? { ...i, status: "failed" as const, failure: "trip_limit" as const, lastError: null }
+          : i,
+      );
+    case "photo_limit":
+      return items.map((i) =>
+        i.tripId === tripId && i.kind === "photo" && i.status === "pending"
+          ? { ...i, status: "failed" as const, failure: "photo_limit" as const, lastError: null }
           : i,
       );
     case "rate_limited": {
@@ -376,6 +416,18 @@ export function retainOwner(items: readonly OutboxItem[], ownerId: string): Outb
   return items.filter((i) => i.ownerId === ownerId);
 }
 
+/** Unsent photos older than a day go, whatever their state. The same list when there are none. */
+export function dropExpiredPhotos(items: OutboxItem[], nowMs: number): OutboxItem[] {
+  const kept = items.filter((i) => i.kind !== "photo" || nowMs - i.createdAtMs <= OUTBOX_MAX_AGE_MS);
+  return kept.length === items.length ? items : kept;
+}
+
+/** The photo files of items that are gone from the list. */
+export function droppedFiles(before: readonly OutboxItem[], after: readonly OutboxItem[]): string[] {
+  const kept = new Set(after.map((i) => i.fileUri));
+  return before.flatMap((i) => (i.fileUri !== null && !kept.has(i.fileUri) ? [i.fileUri] : []));
+}
+
 /** What is saved on the device: pending and retryable messages under a day old. */
 export function persistableOutbox(items: readonly OutboxItem[], nowMs: number): OutboxItem[] {
   return items.filter(
@@ -387,14 +439,18 @@ export function persistableOutbox(items: readonly OutboxItem[], nowMs: number): 
 
 export const OUTBOX_STORAGE_VERSION = 1;
 
-const KINDS = new Set(["text", "quick_reply", "location"]);
-const FAILURES = new Set(["closed", "forbidden", "trip_limit", "invalid", "gave_up"]);
+const KINDS = new Set(["text", "quick_reply", "location", "photo"]);
+const FAILURES = new Set(["closed", "forbidden", "trip_limit", "photo_limit", "invalid", "gave_up"]);
 const isStr = (v: unknown): v is string => typeof v === "string";
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const isNumOrNull = (v: unknown) => v === null || isNum(v);
 const isStrOrNull = (v: unknown) => v === null || isStr(v);
 
-function isOutboxItem(v: unknown): v is OutboxItem {
+/** Items saved before photos existed have none of the photo fields. */
+type PhotoFields = "fileUri" | "photoWidth" | "photoHeight";
+type StoredItem = Omit<OutboxItem, PhotoFields> & Partial<Record<PhotoFields, unknown>>;
+
+function isOutboxItem(v: unknown): v is StoredItem {
   if (!v || typeof v !== "object") return false;
   const i = v as Record<string, unknown>;
   return (
@@ -403,6 +459,7 @@ function isOutboxItem(v: unknown): v is OutboxItem {
     isNum(i.tripId) &&
     isStr(i.kind) &&
     KINDS.has(i.kind) &&
+    (i.kind !== "photo" || isStr(i.fileUri)) &&
     isStrOrNull(i.body) &&
     isStrOrNull(i.quickReplyCode) &&
     isNumOrNull(i.lat) &&
@@ -423,7 +480,12 @@ export function parseStoredOutbox(raw: unknown): OutboxItem[] {
   if (!raw || typeof raw !== "object") return [];
   const stored = raw as { v?: unknown; items?: unknown };
   if (stored.v !== OUTBOX_STORAGE_VERSION || !Array.isArray(stored.items)) return [];
-  return stored.items.filter(isOutboxItem);
+  return stored.items.filter(isOutboxItem).map((i) => ({
+    ...i,
+    fileUri: isStr(i.fileUri) ? i.fileUri : null,
+    photoWidth: isNum(i.photoWidth) ? i.photoWidth : null,
+    photoHeight: isNum(i.photoHeight) ? i.photoHeight : null,
+  }));
 }
 
 // --- Timeline -----------------------------------------------------------------
@@ -467,12 +529,19 @@ export type ChatFailure =
   | { kind: "closed"; reason: string | null }
   | { kind: "rate_limited"; retryAfterMs: number; fromServer: boolean }
   | { kind: "trip_limit" }
+  | { kind: "photo_limit" }
   | { kind: "forbidden" }
   | { kind: "not_found" }
   | { kind: "invalid"; message: string | null }
   | { kind: "auth" }
   | { kind: "network" }
   | { kind: "server" };
+
+const PHOTO_REFUSALS: Record<string, string> = {
+  PHOTO_INVALID: PHOTO_INVALID_TEXT,
+  PHOTO_TOO_LARGE: PHOTO_TOO_LARGE_TEXT,
+  PHOTO_TYPE_UNSUPPORTED: PHOTO_TYPE_TEXT,
+};
 
 /** Classifies a failed chat request (the generated client's ApiError carries status and data). */
 export function classifyChatError(error: unknown): ChatFailure {
@@ -492,6 +561,7 @@ export function classifyChatError(error: unknown): ChatFailure {
   }
   if (status === 429) {
     if (code === "CHAT_TRIP_LIMIT") return { kind: "trip_limit" };
+    if (code === "CHAT_PHOTO_LIMIT") return { kind: "photo_limit" };
     const after = data.retryAfter;
     if (typeof after === "number" && Number.isFinite(after) && after > 0) {
       return { kind: "rate_limited", retryAfterMs: Math.ceil(after) * 1000, fromServer: true };
@@ -502,6 +572,9 @@ export function classifyChatError(error: unknown): ChatFailure {
   if (status === 403) return { kind: "forbidden" };
   if (status === 404) return { kind: "not_found" };
   if (status === 408 || status >= 500) return { kind: "server" };
+  // Only a photo can be too big; the proxy in front of the server says it without a code.
+  if (status === 413) return { kind: "invalid", message: PHOTO_TOO_LARGE_TEXT };
+  if (code !== null && Object.hasOwn(PHOTO_REFUSALS, code)) return { kind: "invalid", message: PHOTO_REFUSALS[code]! };
   return { kind: "invalid", message };
 }
 
@@ -527,6 +600,9 @@ export interface ComposerState {
   canSend: boolean;
   canQuickReply: boolean;
   canShareLocation: boolean;
+  canSendPhoto: boolean;
+  /** Why no photo can be sent now, when `notice` does not say it. */
+  photoNotice: string | null;
   notice: string | null;
   /** Seconds until rate-limited messages go out (0 when not rate limited). */
   rateLimitedSeconds: number;
@@ -544,6 +620,8 @@ export function composerState(input: ComposerInput): ComposerState {
     canSend: false,
     canQuickReply: false,
     canShareLocation: false,
+    canSendPhoto: false,
+    photoNotice: null,
     notice,
     rateLimitedSeconds: 0,
     remaining,
@@ -569,6 +647,11 @@ export function composerState(input: ComposerInput): ComposerState {
   );
   const rateLimitedSeconds =
     !input.offline && limitedUntil > input.nowMs ? Math.ceil((limitedUntil - input.nowMs) / 1000) : 0;
+  const photoNotice = input.tripItems.some((i) => i.failure === "photo_limit")
+    ? PHOTO_LIMIT_TEXT
+    : waitingPhotos(pending) >= MAX_WAITING_PHOTOS
+      ? PHOTOS_WAITING_TEXT
+      : null;
   const notice = input.offline ? OFFLINE_TEXT : rateLimitedSeconds > 0 ? rateLimitedText(rateLimitedSeconds) : null;
   return {
     mode: "open",
@@ -576,6 +659,8 @@ export function composerState(input: ComposerInput): ComposerState {
     canSend: textOk,
     canQuickReply: true,
     canShareLocation: true,
+    canSendPhoto: photoNotice === null,
+    photoNotice,
     notice,
     rateLimitedSeconds,
     remaining,
