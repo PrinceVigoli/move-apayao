@@ -77,7 +77,7 @@ function RideCard({ card, saved, onPress }: { card: ActiveRideCard; saved: boole
         <AppText variant="caption" tone="muted">
           {heading}
         </AppText>
-        <AppText variant="bodyStrong" numberOfLines={2}>
+        <AppText variant="bodyStrong" numberOfLines={card.heading === "Late" ? undefined : 2}>
           {card.title}
         </AppText>
         <AppText variant="bodySm" tone="muted" numberOfLines={2}>

@@ -106,6 +106,8 @@ export function sharingWindow(ticket: Ticket, nowMs: number): SharingWindow {
 
 export interface TrackInput {
   ticket: Ticket;
+  /** `ticket` is an answer of now. An old one can miss that the trip started. */
+  ticketKnown: boolean;
   service: FixedLoopService | null | undefined;
   /** Whether `service` tells how it is now. */
   answer: "known" | "loading" | "offline" | "failed";
@@ -192,12 +194,14 @@ function whereText(ticket: Ticket, run: FixedLoopRun, service: FixedLoopService,
 }
 
 /** The words and the e-jeep on a ticket's map. */
-export function ticketTrack({ ticket, service, answer, line, nowMs }: TrackInput): TrackView {
+export function ticketTrack({ ticket, ticketKnown, service, answer, line, nowMs }: TrackInput): TrackView {
   const ended = ticketEndText(ticket);
   if (ended) return { title: ended, detail: null, vehicle: null };
   const run = answer === "known" && service?.activeRun?.id === ticket.run.id ? service.activeRun : null;
   if (!service || !run) {
-    if (ticket.run.status === "scheduled") return plannedView(ticket, answer, nowMs);
+    if (ticket.run.status === "scheduled") {
+      return plannedView(ticket, answer === "known" && !ticketKnown ? "loading" : answer, nowMs);
+    }
     if (answer !== "known") return { ...NO_ANSWER[answer], vehicle: null };
     return { title: "The e-jeep is not on this trip now.", detail: null, vehicle: null };
   }

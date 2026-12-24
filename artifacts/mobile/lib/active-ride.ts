@@ -101,10 +101,11 @@ function departureText(departureAt: string, nowMs: number): string {
   return `${date === manilaDatePlus(today, 1) ? "Tomorrow" : formatManilaDay(date)}, ${time}`;
 }
 
-/** Still ahead or running. The old server sends every ticket, so filter here too. */
+/** Still ahead or running. The old server sends every ticket, also of earlier days, so filter here too. */
 function isOpenTicket(ticket: FixedLoopReservation, saved: boolean, nowMs: number): boolean {
   if (ticket.status !== "confirmed" && ticket.status !== "boarded") return false;
   if (ticket.run.status === "completed" || ticket.run.status === "cancelled") return false;
+  if (ticket.run.serviceDate < getManilaDate(new Date(nowMs))) return false;
   return !saved || Date.parse(ticket.run.arrivalAt) + SAVED_TICKET_GRACE_MS > nowMs;
 }
 

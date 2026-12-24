@@ -107,7 +107,7 @@ const LINE: RouteLine = {
 };
 
 const track = (over: Partial<TrackInput> = {}) =>
-  ticketTrack({ ticket: ticket(), service: service(null), answer: "known", line: null, nowMs: NOW, ...over });
+  ticketTrack({ ticket: ticket(), ticketKnown: true, service: service(null), answer: "known", line: null, nowMs: NOW, ...over });
 /** The words while this passenger's own trip is the one on the road. */
 const onRoad = (at: number, over: Partial<FixedLoopReservation> = {}, more: Partial<TrackInput> = {}) =>
   track({ ticket: ticket({ run: running(at), ...over }), service: service(running(at)), ...more });
@@ -160,6 +160,21 @@ describe("the e-jeep on the ticket's map", () => {
     assert.equal(words("offline").detail, "No signal.");
     assert.equal(words("failed").detail, "Can't update where the e-jeep is right now.");
     assert.equal(words("loading").detail, "Looking for your e-jeep…");
+  });
+
+  it("an old ticket with a new answer about the e-jeeps: it may have left, so nothing is claimed", () => {
+    const at = (min: number, answer: TrackInput["answer"] = "known") =>
+      track({ ticket: ticket({ run: run({ departureAt: minutes(min) }) }), ticketKnown: false, answer });
+    assert.deepEqual([at(-25).title, at(-25).detail], ["Your e-jeep was planned for 4:35 PM.", "Looking for your e-jeep…"]);
+    assert.deepEqual([at(-10).title, at(-10).detail], ["Your e-jeep was planned for 4:50 PM.", "It will show here when the trip starts."]);
+    assert.equal(at(-25, "offline").detail, "No signal.");
+    assert.equal(at(-25, "failed").detail, "Can't update where the e-jeep is right now.");
+    // The e-jeep that is on this trip still shows.
+    assert.equal(track({ ticketKnown: false, service: service(run({ status: "on_route", currentStopIndex: 1 })) }).vehicle?.kind, "ejeep");
+    assert.match(
+      read("../app/reservation/[id]/track.tsx"),
+      /ticketKnown: positionKnown\(\{ offline, isError: query\.isError, dataUpdatedAt: query\.dataUpdatedAt \}, nowMs\),/,
+    );
   });
 
   it("on the road from the first stop means it left there", () => {

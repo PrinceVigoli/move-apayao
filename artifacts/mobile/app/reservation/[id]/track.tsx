@@ -109,6 +109,7 @@ export default function TrackEjeepScreen() {
   const known = positionKnown({ offline, isError: fleet.isError, dataUpdatedAt: fleet.dataUpdatedAt }, nowMs);
   const view = ticketTrack({
     ticket,
+    ticketKnown: positionKnown({ offline, isError: query.isError, dataUpdatedAt: query.dataUpdatedAt }, nowMs),
     service: fleet.data?.service,
     answer: offline ? "offline" : known ? "known" : fleet.isError || fleet.failureCount > 0 ? "failed" : "loading",
     line: road,

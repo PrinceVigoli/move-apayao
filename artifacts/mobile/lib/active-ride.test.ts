@@ -155,6 +155,19 @@ describe("ticket words", () => {
     }
   });
 
+  it("a trip of an earlier day is over, though an old server still sends its ticket", () => {
+    const of = (serviceDate: string, over: Partial<FixedLoopReservation> = {}) =>
+      ticket(9, { run: run({ serviceDate, departureAt: `${serviceDate}T00:30:00.000Z`, arrivalAt: `${serviceDate}T01:30:00.000Z` }), ...over });
+    for (const ticketsKnown of [true, false]) {
+      assert.deepEqual(cards({ ticketsKnown, reservations: [of("2026-12-23"), of("2026-12-23", { status: "boarded" })] }), []);
+      assert.equal(cards({ ticketsKnown, reservations: [of("2026-12-24"), of("2026-12-25")] }).length, 2);
+    }
+    // The day in Manila: at 00:30 there it is still the day before in UTC.
+    const atNight = Date.parse("2026-12-23T16:30:00.000Z");
+    assert.equal(cards({ nowMs: atNight, reservations: [of("2026-12-24")] }).length, 1);
+    assert.deepEqual(cards({ nowMs: atNight, reservations: [of("2026-12-23")] }), []);
+  });
+
   it("a trip that did not leave comes after the other open tickets", () => {
     const reservations = [
       ticket(1, { run: run({ departureAt: inMin(-40) }) }),
@@ -270,6 +283,10 @@ describe("wiring", () => {
   it("saved data is labelled, and the card opens the ride", () => {
     assert.match(card, /"Saved · no signal"/);
     assert.match(card, /router\.push\(card\.href as never\)/);
+  });
+
+  it("large text: the words that an e-jeep did not leave are never cut off", () => {
+    assert.match(card, /<AppText variant="bodyStrong" numberOfLines=\{card\.heading === "Late" \? undefined : 2\}>\s*\{card\.title\}/);
   });
 
   it("My rides shows every active ride", () => {
