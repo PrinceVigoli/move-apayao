@@ -22,6 +22,10 @@
  * municipality, so `/reports` is in MUNICIPAL_PATHS (Part 14 puts "Reports"
  * in the municipal admin's nav). The page is the same; it shows the scope.
  *
+ * Office phone (owner, 2026-12-24): `GET /admin/office-phones` gives a
+ * municipal admin the provincial number and their own town's, and `PUT` lets
+ * them change only their own, so `/office-phone` is in MUNICIPAL_PATHS.
+ *
  * SOS (Part 17, Task 45): `/sos` and `/sos/<id>` are open to every role that
  * can see SOS (admin, superadmin, municipal admin), never to a developer.
  */
@@ -69,6 +73,7 @@ export const PROVINCIAL_PATHS = [
   "/terminals",
   "/fare-policy",
   "/users",
+  "/office-phone",
   "/audit-logs",
 ] as const
 
@@ -125,9 +130,10 @@ export interface NavOptions {
  * Incidents (owner ruling 2026-12-17, "Yes, own town"): `GET /incidents` and
  * `GET /incidents/:id` give them only SOS in their own town (past alerts);
  * the page opens filtered to SOS with no type filter and no resolve control
- * (`incidentsViewFor` in lib/incidents-view.ts). A path added here also needs its `Route` in App.tsx's municipal `Switch`.
+ * (`incidentsViewFor` in lib/incidents-view.ts). Office phone (owner,
+ * 2026-12-24): the number their own town's drivers call. A path added here also needs its `Route` in App.tsx's municipal `Switch`.
  */
-export const MUNICIPAL_PATHS = ["/drivers", "/shift-checks", "/fleet", "/incidents", "/sos", "/reports"] as const
+export const MUNICIPAL_PATHS = ["/drivers", "/shift-checks", "/fleet", "/incidents", "/sos", "/reports", "/office-phone"] as const
 
 /** Strip the query, hash and trailing slash so "/drivers/" and "/drivers?x" match "/drivers". */
 export function normalisePath(path: string): string {

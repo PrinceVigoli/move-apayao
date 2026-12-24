@@ -24,7 +24,7 @@ test("groupNav keeps only the role's paths and drops empty groups", () => {
   const municipal = groupNav(navPathsFor("municipal_admin"))
   assert.deepEqual(
     municipal.map((group) => group.id),
-    ["live", "drivers", "reports"],
+    ["live", "drivers", "reports", "admin"],
   )
   assert.deepEqual(
     municipal.flatMap((group) => group.items.map((item) => item.href)).sort(),
@@ -107,6 +107,13 @@ test("E-trike routes sits right after the /loops row in the network group", () =
   const hrefs = network.items.map((item) => item.href)
   assert.equal(hrefs[hrefs.indexOf("/loops") + 1], "/etrike-routes")
   assert.equal(navLabelFor("/etrike-routes"), "E-trike routes")
+})
+
+test("Office phone is in Administration, the only row there for a municipal admin", () => {
+  const admin = (role: string) => groupNav(navPathsFor(role)).find((group) => group.id === "admin")!.items.map((item) => item.label)
+  assert.deepEqual(admin("admin"), ["Users", "Office phone", "Audit logs"])
+  assert.deepEqual(admin("municipal_admin"), ["Office phone"])
+  assert.equal(navLabelFor("/office-phone"), "Office phone")
 })
 
 test("the on-demand pages are labelled c-trike", () => {

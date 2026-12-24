@@ -15,6 +15,7 @@ import {
   MapPinned,
   MessageSquare,
   Network,
+  Phone,
   Radio,
   Route,
   ScrollText,
@@ -52,6 +53,7 @@ export const NAV_ICONS: Record<string, React.ElementType> = {
   "/feedback": MessageSquare,
   "/account-deletion": UserX,
   "/users": Users,
+  "/office-phone": Phone,
   "/audit-logs": ScrollText,
   "/gis-intelligence": Network,
 }
