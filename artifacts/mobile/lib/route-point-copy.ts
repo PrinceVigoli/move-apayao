@@ -167,7 +167,8 @@ export function pickerView(input: PickerInput): PickerView {
   const { points, refused } = offeredPoints(input, place);
   if (refused) return { ...view, text: REFUSED[refused] };
 
-  let point = points[0]!;
+  // Where an e-jeep's road passes twice, the server takes the first time.
+  let point = service === "ejeep" ? points.reduce((a, b) => (b.alongM < a.alongM ? b : a)) : points[0]!;
   if (service === "etrike") {
     const picked = pickRoutePoint(points);
     // Passes between the same two stops go the same way.

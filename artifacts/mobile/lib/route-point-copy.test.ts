@@ -62,6 +62,16 @@ describe("getting on", () => {
     assert.equal(pickerView(input({ service: "etrike", place: gps(2900, 30) })).button, "Pick me up here");
   });
 
+  it("an e-jeep that drives a side road in and out: the first time counts, as on the server", () => {
+    const spur = road([[0, 0], [2000, 0], [2000, 1000], [1992, 1000], [1992, 0], [5000, 0]], [0, 1000, 3000, 7000]);
+    // Nearer to the way back (3500 m) than to the way in (2500 m).
+    const view = pickerView(input({ line: spur, place: tap(1990, 500) }));
+    near(view.point!.alongM, 2500);
+    assert.equal(view.choice?.detail, "On the route, between stops 2 and 3");
+    // Getting off after 3000 m: only the way back is left.
+    near(pickerView(input({ purpose: "off", minAlongM: 3000, line: spur, place: tap(2000, 500) })).point!.alongM, 3500, 10);
+  });
+
   it("numbers stops only between two stops with pins", () => {
     const detail = (unpinned: number[]) =>
       pickerView(input({ line: road([[0, 0], [6000, 0]], MEASURES, { unpinned }), place: gps(2900, 30) })).choice?.detail;
@@ -262,6 +272,17 @@ describe("the picker screen", () => {
   it("sends the point on the line, once", () => {
     assert.match(source, /onPoint\(view\.point\)/);
     assert.match(source, /if \(!view\.point \|\| sent\.current\) return;/);
+  });
+
+  it("the second tap of a double tap does nothing on the map that just opened", () => {
+    assert.match(source, /const early = \(\) => performance\.now\(\) - openedAt\.current < TAP_GUARD_MS;/);
+    assert.match(source, /const send = \(\) => \{\s*if \(early\(\)\) return;/);
+    assert.match(source, /onPress=\{\(\) => !early\(\) && onTellDriver\(\)\}/);
+    assert.match(source, /onPress=\{\(\) => !early\(\) && onChooseStop\(\)\}/);
+  });
+
+  it("no pin for getting on at a stop whose place is a guess", () => {
+    assert.match(source, /purpose === "off" && showGetOn && minAlongM !== undefined/);
   });
 
   it("the phone's back button closes it, and nothing hides under the navigation bar", () => {

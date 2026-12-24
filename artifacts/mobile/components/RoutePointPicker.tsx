@@ -36,6 +36,8 @@ export interface RoutePointPickerProps {
   vehicles: MapVehiclePin[];
   /** Getting off: where they get on. */
   minAlongM?: number;
+  /** False: they get on at a stop without a map pin, so `minAlongM` is not its place. */
+  showGetOn?: boolean;
   /** By stop, in driving order: tells the two directions of an e-trike apart. */
   directionLabels?: readonly (string | null)[];
   stopNames?: readonly string[];
@@ -49,6 +51,8 @@ export interface RoutePointPickerProps {
 
 /** A tap this close to the dot needs no mark of its own. */
 const MARK_FROM_M = 15;
+/** This soon it is the second tap of a double tap, meant for the screen before. */
+export const TAP_GUARD_MS = 400;
 /** Shows about 2 km around the dot, so the stops beside it are in view. */
 const NEAR_ZOOM = 15;
 
@@ -73,6 +77,7 @@ function Picker({
   initialPoint,
   vehicles,
   minAlongM,
+  showGetOn = true,
   directionLabels,
   stopNames,
   notice,
@@ -108,6 +113,8 @@ function Picker({
   );
   const [way, setWay] = useState<number | null>(null);
   const sent = useRef(false);
+  const openedAt = useRef(performance.now());
+  const early = () => performance.now() - openedAt.current < TAP_GUARD_MS;
   const moveTo = ({ latitude, longitude }: LatLng) => {
     sent.current = false;
     setWay(null);
@@ -141,7 +148,7 @@ function Picker({
   if (beside) lines.push({ id: "walk", coords: [latLng(place), latLng(point)], kind: "walk" });
 
   const pins: MapPointPin[] = [];
-  if (purpose === "off" && minAlongM !== undefined) {
+  if (purpose === "off" && showGetOn && minAlongM !== undefined) {
     pins.push({ id: "board", ...latLng(pointAlong(line, minAlongM)), title: "You get on here" });
   }
   if (point) {
@@ -175,6 +182,7 @@ function Picker({
   );
 
   const send = () => {
+    if (early()) return;
     if (!view.point || sent.current) return;
     sent.current = true;
     onPoint(view.point);
@@ -269,11 +277,11 @@ function Picker({
                 icon="message-circle"
                 title="I'll tell the driver"
                 subtitle="Your place is kept until the last stop."
-                onPress={onTellDriver}
+                onPress={() => !early() && onTellDriver()}
                 divider
               />
             )}
-            <ListRow icon="list" title="Choose a stop instead" onPress={onChooseStop} />
+            <ListRow icon="list" title="Choose a stop instead" onPress={() => !early() && onChooseStop()} />
           </View>
         </ScrollView>
         {view.button && (
