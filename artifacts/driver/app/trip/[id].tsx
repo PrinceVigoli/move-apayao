@@ -33,15 +33,12 @@ import {
   useGetTrip,
   useAcceptTrip,
   useDeclineTrip,
-  useCompleteTrip,
   useArriveTrip,
   useStartTrip,
   useRateTrip,
   useCancelTrip,
   getGetTripQueryKey,
   getListTripsQueryKey,
-  getGetEarningsQueryKey,
-  getGetMyEarningsQueryKey,
   getGetMyTerminalQueueQueryKey,
   getGetProfileQueryKey,
   useGetProfile,
@@ -73,6 +70,8 @@ import {
   tripMainAction,
   tripSecondAction,
 } from "@/lib/trip-stage";
+import { FinishTripSheet } from "@/components/FinishTripSheet";
+import { useFinishTrip } from "@/hooks/useFinishTrip";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
 import { uuidV4 } from "@/lib/trike-home";
@@ -153,7 +152,6 @@ export default function DriverTripScreen() {
   // Accepted or declined: the screen no longer treats the trip as an open offer.
   const offerAnswered = useRef(false);
   const declineTrip = useDeclineTrip();
-  const completeTrip = useCompleteTrip();
   const arriveTrip = useArriveTrip();
   const startTrip = useStartTrip();
   const rateTrip = useRateTrip();
@@ -346,7 +344,7 @@ export default function DriverTripScreen() {
   };
 
   // A trip completed from the navigation screen's drop-off nudge comes back
-  // here: ask for the passenger rating as the Complete button below does.
+  // here: ask for the passenger rating as the Finish button below does.
   const prevSessionStatus = useRef<string | undefined>(undefined);
   const ratePrompted = useRef(false);
   useEffect(() => {
@@ -607,42 +605,14 @@ export default function DriverTripScreen() {
     ]);
   };
 
-  const onComplete = () => {
-    Alert.alert(
-      "Complete trip?",
-      "Confirm the passenger has been dropped off.",
-      [
-        { text: "Not yet", style: "cancel" },
-        {
-          text: "Complete",
-          onPress: () => {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            completeTrip.mutate(
-              { id: tripId },
-              {
-                onSuccess: () => {
-                  invalidate();
-                  // Final review B minor 7: both earnings views count this trip.
-                  queryClient.invalidateQueries({ queryKey: getGetEarningsQueryKey() });
-                  queryClient.invalidateQueries({ queryKey: getGetMyEarningsQueryKey() });
-                  ratePrompted.current = true;
-                  Alert.alert(
-                    "Trip completed",
-                    "The expected cash fare was recorded. Follow the pilot cash-handling procedure.",
-                  );
-                  setRateVisible(true);
-                },
-                onError: (e: any) => {
-                  const msg = offlineAwareErrorMessage(e, "Could not complete the trip.");
-                  Alert.alert("Could not complete", msg);
-                },
-              },
-            );
-          },
-        },
-      ],
-    );
-  };
+  const finish = useFinishTrip(tripId, {
+    trip: sessionTrip,
+    readAgain: readTripAgain,
+    onFinished: () => {
+      ratePrompted.current = true;
+      setRateVisible(true);
+    },
+  });
 
   const submitPassengerRating = () => {
     if (rating < 1) return Alert.alert("Select a rating", "Choose 1 to 5 stars.");
@@ -765,7 +735,7 @@ export default function DriverTripScreen() {
           <Button {...shared} title="Passenger on board · Start trip" onPress={onStart} loading={starting} />
         );
       case "complete":
-        return <Button {...shared} title="Complete trip" onPress={onComplete} loading={completeTrip.isPending} />;
+        return <Button {...shared} title="Finish trip" onPress={finish.open} loading={finish.busy} />;
       case "no_show":
         return (
           <View style={{ gap: 6 }}>
@@ -1087,6 +1057,7 @@ export default function DriverTripScreen() {
           )}
         </View>
       )}
+      <FinishTripSheet {...finish.sheet} />
       <PickupCodeSheet
         visible={codeAsked && isArrived}
         busy={starting}

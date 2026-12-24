@@ -26,12 +26,13 @@ import {
   useGetProfile,
   getMyNavigationRoute,
   useArriveTrip,
-  useCompleteTrip,
   useGetTrip,
   type NavigationRoute,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import palette from "@/constants/colors";
+import { FinishTripSheet } from "@/components/FinishTripSheet";
+import { useFinishTrip } from "@/hooks/useFinishTrip";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/Button";
@@ -41,7 +42,7 @@ import { MapRoadLine } from "@/components/RouteMap";
 import { SosButton } from "@/components/SosButton";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { useIsOffline } from "@/lib/network";
-import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { isDeviceOffline, offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { cancelledTripNotice } from "@/lib/cancel-reasons";
 import { fareConfirmPollMs } from "@/lib/offer-view";
 import { fareWaiting } from "@/lib/old-server";
@@ -591,7 +592,6 @@ export default function NavigateScreen() {
 
   // ── Trip actions from the nudge (single-flight, rule 7) ───────────────────
   const arriveTrip = useArriveTrip();
-  const completeTrip = useCompleteTrip();
   const actionInFlight = useRef(false);
   const invalidateTrip = () => {
     queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
@@ -615,37 +615,16 @@ export default function NavigateScreen() {
       },
     );
   };
-  const onCompleteTrip = () => {
-    if (status !== "in_progress" || actionInFlight.current || completeTrip.isPending) return;
-    Alert.alert("Complete trip?", "Confirm the passenger has been dropped off.", [
-      { text: "Not yet", style: "cancel" },
-      {
-        text: "Complete",
-        onPress: () => {
-          if (actionInFlight.current) return;
-          actionInFlight.current = true;
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
-          completeTrip.mutate(
-            { id: tripId },
-            {
-              onSuccess: () => {
-                invalidateTrip();
-                // The trip screen shows the completion and the rating.
-                exitScreen();
-              },
-              onError: (e: unknown) => {
-                invalidateTrip();
-                Alert.alert("Could not complete", offlineAwareErrorMessage(e, "Could not complete the trip."));
-              },
-              onSettled: () => {
-                actionInFlight.current = false;
-              },
-            },
-          );
-        },
-      },
-    ]);
-  };
+  const finish = useFinishTrip(tripId, {
+    trip: sessionTrip,
+    readAgain: async () => {
+      if (isDeviceOffline()) return undefined;
+      const fresh = await tripQuery.refetch();
+      return fresh.isSuccess ? fresh.data.trip.status : undefined;
+    },
+    // The trip screen asks for the rating.
+    onFinished: exitScreen,
+  });
 
   // ── Map camera: heading-up, following the driver ──────────────────────────
   const mapRef = useRef<MapView | null>(null);
@@ -926,12 +905,12 @@ export default function NavigateScreen() {
               />
             ) : (
               <Button
-                title="Complete trip"
+                title="Finish trip"
                 size="lg"
-                onPress={onCompleteTrip}
-                loading={completeTrip.isPending}
+                onPress={finish.open}
+                loading={finish.busy}
                 disabled={status !== "in_progress"}
-                accessibilityHint="Asks you to confirm the passenger has been dropped off"
+                accessibilityHint="Shows how much cash to collect"
               />
             )}
           </View>
@@ -1010,6 +989,7 @@ export default function NavigateScreen() {
         </Pressable>
       </View>
 
+      <FinishTripSheet {...finish.sheet} />
       <Modal visible={tipVisible} transparent animationType="fade" onRequestClose={dismissTip}>
         <View style={styles.modalOverlay}>
           <View accessibilityViewIsModal style={[styles.tipSheet, { backgroundColor: colors.card }]}>

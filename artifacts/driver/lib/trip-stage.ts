@@ -128,3 +128,13 @@ export function startFailure(
     message: refusal.kind === "refetch" ? TRIP_CHANGED_MESSAGE : offlineAwareErrorMessage(error, "Try again."),
   };
 }
+
+export function collectCashText(fareAmount: number | null | undefined): string {
+  return fareAmount == null ? "Collect the cash fare" : `Collect ${pesoText(fareAmount)} cash`;
+}
+
+/** Why Finish did not work, in the sheet. Null when the trip as read again is over: its screen tells. */
+export function finishFailure(error: unknown, status: TripStatus | undefined): string | null {
+  if (status !== undefined && status !== "in_progress") return null;
+  return offlineAwareErrorMessage(error, "Could not finish the trip. Try again.");
+}
