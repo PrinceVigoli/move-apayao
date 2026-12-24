@@ -162,11 +162,10 @@ export function snapAhead(path: RoadPath, point: LinePoint, afterM: number): Spo
 
 // ── Stops along a line ──────────────────────────────────────────────────────
 
-/** Metres along the line for each stop, and how far off the pins are together; null when the line is not their road. */
-function layStops(path: RoadPath, stops: readonly FixedLoopStop[]): { measuresM: number[]; offM: number } | null {
+/** Metres along the line for each stop; null when the line is not their road. */
+function layStops(path: RoadPath, stops: readonly FixedLoopStop[]): number[] | null {
   const known: (number | null)[] = [];
   let afterM = 0;
-  let offM = 0;
   for (const stop of stops) {
     const pin = pinOf(stop);
     if (!pin) {
@@ -177,7 +176,6 @@ function layStops(path: RoadPath, stops: readonly FixedLoopStop[]): { measuresM:
     if (!spot) return null;
     known.push(spot.measureM);
     afterM = spot.measureM;
-    offM += spot.distanceM;
   }
   known[0] ??= 0;
   known[known.length - 1] ??= path.lengthM;
@@ -190,18 +188,18 @@ function layStops(path: RoadPath, stops: readonly FixedLoopStop[]): { measuresM:
     }
     measuresM.push(measureM);
   });
-  return { measuresM, offM };
+  return measuresM;
 }
 
 /** The line with these stops laid along it; null when it is not their road (a pin over 500 m away or out of order). */
 export function lineForStops(line: BuiltLine | null, stops: readonly FixedLoopStop[]): StopLine | null {
   const path = line && decodeLine(line.polyline);
-  const laid = path && layStops(path, stops);
-  if (!laid) return null;
+  const measuresM = path && layStops(path, stops);
+  if (!measuresM) return null;
   return {
     polyline: line.polyline,
     lengthM: round1(path.lengthM),
-    stopMeasuresM: laid.measuresM.map(round1),
+    stopMeasuresM: measuresM.map(round1),
     stopPinned: stops.map((stop) => pinOf(stop) !== null),
   };
 }
@@ -253,7 +251,7 @@ function splitOneWay(
   outboundStops: readonly FixedLoopStop[],
   returnStops: readonly FixedLoopStop[],
   asc: LinePoint,
-): (SplitLoop & { offM: number }) | null {
+): SplitLoop | null {
   const start = pinOf(outboundStops[0]);
   const startM = start ? nearestOn(loop, start).measureM : 0;
   // From the first stop's pin round to it again; without a pin, the loop as it was saved.
@@ -262,19 +260,17 @@ function splitOneWay(
     if (Math.min(measureM, path.lengthM - measureM) < MIN_DIRECTION_M) continue;
     const outbound = builtLine(cut(path, 0, measureM))!;
     const back = builtLine(cut(path, measureM, path.lengthM))!;
-    const out = layStops(decodeLine(outbound.polyline)!, outboundStops);
-    const home = layStops(decodeLine(back.polyline)!, returnStops);
-    if (out && home) return { outbound, return: back, offM: out.offM + home.offM };
+    if (lineForStops(outbound, outboundStops) && lineForStops(back, returnStops)) return { outbound, return: back };
   }
   return null;
 }
 
 /**
  * Cuts the saved loop at ASC, where the way out ends and the way back begins.
- * It is turned round when the stops only come in order that way, or when both
- * ways do but the pins lie clearly closer to the road the other way round (the
- * two roads can both pass within 500 m of a stop). Null = the loop does not
- * match the stops. The same loop and stops always give the same two lines.
+ * A loop is saved in the order it is driven, so it is turned round only when
+ * the stops do not come in order as it was saved; how near the pins are to each
+ * road says nothing about the direction. Null = the loop does not match the
+ * stops. The same loop and stops always give the same two lines.
  */
 export function splitSavedLoop(
   polyline: string,
@@ -284,10 +280,8 @@ export function splitSavedLoop(
   const loop = decodeLine(polyline);
   const asc = pinOf(returnStops[0]);
   if (!loop || !asc || outboundStops.at(-1)?.key !== returnStops[0]?.key) return null;
-  const saved = splitOneWay(loop, outboundStops, returnStops, asc);
-  const turned = splitOneWay(roadPath([...loop.points].reverse())!, outboundStops, returnStops, asc);
-  const best = saved && !(turned && turned.offM + SAME_PASS_M < saved.offM) ? saved : turned;
-  return best && { outbound: best.outbound, return: best.return };
+  return splitOneWay(loop, outboundStops, returnStops, asc)
+    ?? splitOneWay(roadPath([...loop.points].reverse())!, outboundStops, returnStops, asc);
 }
 
 // ── What the admin sees ─────────────────────────────────────────────────────

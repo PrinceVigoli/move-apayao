@@ -192,14 +192,14 @@ test("splitSavedLoop: a loop saved the other way round is turned", () => {
   isAt(ends(halves.outbound.polyline)[0], at(0, 0));
 });
 
-test("splitSavedLoop: turned as well when the wrong road also passes within 500 m of the Capitol", () => {
-  // The way back runs 400 m south of the Capitol, so both ways round are in order.
-  const road = [...loop.road.slice(0, 5), at(7400, 4830), at(8000, 3000), ...loop.road.slice(6)];
+test("splitSavedLoop: the saved order stands when the stops come in order that way, also when a pin is nearer to the way back", () => {
+  // The Capitol lies between its two roads: 114 m from the way out, 20 m from the way back.
+  const road = [...loop.road.slice(0, 5), at(7400, 5060), at(8000, 3000), ...loop.road.slice(6)];
   const { outboundStops, returnStops } = loop.stops();
-  const right = splitSavedLoop(polylineOf(road), outboundStops, returnStops)!;
-  const turned = splitSavedLoop(polylineOf([...road].reverse()), outboundStops, returnStops)!;
-  near(right.outbound.lengthM, 2000 + northM, 5);
-  near(turned.outbound.lengthM, right.outbound.lengthM, 5);
+  const stops = outboundStops.map((s) => (s.key === "capitol" ? { ...s, ...at(7400, 5080) } : s));
+  const halves = splitSavedLoop(polylineOf(road), stops, returnStops)!;
+  near(halves.outbound.lengthM, 2000 + northM, 5, "out by Payanan Road");
+  isAt(ends(halves.return.polyline)[1], at(0, 0));
 });
 
 test("splitSavedLoop: a loop that starts elsewhere is started at the first stop's pin", () => {
