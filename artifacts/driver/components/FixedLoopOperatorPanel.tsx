@@ -52,7 +52,7 @@ import { font, minTarget, radius, space, typography, withAlpha } from "@/constan
 import { APP_DISPLAY_NAME, APP_VARIANT } from "@/lib/app-variant";
 import { END_DUTY_BLOCKED, shiftWords } from "@/lib/shift-words";
 import { statusLabel } from "@/lib/status-label";
-import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { NO_SIGNAL_BANNER, offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { reservationCancelNote } from "@/lib/cancel-reasons";
 import { FixedLoopPlacePicker } from "./FixedLoopPlacePicker";
 import { PassengerPickupMap } from "./PassengerPickupMap";
@@ -103,6 +103,7 @@ export default function FixedLoopOperatorPanel({
       refetchInterval: useFixedLoopPoll(5_000),
     },
   });
+  const manifestView = useDataView(manifest);
   const run = manifest.data?.run;
   const active = !!run && ["boarding", "on_route"].includes(run.status);
   // Send the e-jeep position every 5 s while any run is boarding or on the road.
@@ -400,18 +401,33 @@ export default function FixedLoopOperatorPanel({
           This service has not been enabled by the operator.
         </Notice>
       )}
-      {runId && manifest.isError && (
+      {runId && manifestView === "no_signal" && (
+        <Card padding={0}>
+          <StateView
+            kind="offline"
+            title="No signal"
+            body="This trip will load when it's back."
+            style={styles.cardState}
+          />
+        </Card>
+      )}
+      {runId && manifestView === "saved" && !manifest.isError && (
+        <Notice tone="warning" icon="wifi-off">
+          {NO_SIGNAL_BANNER}
+        </Notice>
+      )}
+      {runId && manifest.isError && manifestView !== "no_signal" && (
         <Card padding={0}>
           <StateView
             kind="error"
             title="Couldn't load this run."
-            body="Check your signal and try again."
+            body={manifestView === "saved" ? "Check your signal and try again." : "Please try again."}
             action={{ title: "Try again", onPress: () => manifest.refetch() }}
             style={styles.cardState}
           />
         </Card>
       )}
-      {runId && manifest.isLoading && (
+      {runId && manifestView === "loading" && (
         <View accessible accessibilityLabel="Loading this run">
           <SkeletonList rows={1} rowHeight={220} />
         </View>

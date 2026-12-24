@@ -129,6 +129,14 @@ test("wiring: the e-jeep's day list without signal, and Start duty before the pr
   // "No runs" only for the server's own answer.
   assert.match(panel, /departuresView === "fresh" \? \(\s*<Card padding=\{0\}>\s*<StateView\s*kind="empty"[\s\S]{0,80}No runs scheduled/);
   assert.equal(panel.split("No runs scheduled").length - 1, 1);
+  // The chosen trip too: without signal, and never opened before, it was a blank space.
+  assert.match(panel, /const manifestView = useDataView\(manifest\);/);
+  assert.match(panel, /runId && manifestView === "no_signal" && \([\s\S]{0,160}title="No signal"\s*body="This trip will load when it's back\."/);
+  assert.match(panel, /runId && manifestView === "loading" && \(/);
+  // Bookings from the phone do not look like the bookings of now.
+  assert.match(panel, /runId && manifestView === "saved" && !manifest\.isError && \([\s\S]{0,120}\{NO_SIGNAL_BANNER\}/);
+  assert.match(panel, /runId && manifest\.isError && manifestView !== "no_signal" && \(/);
+  assert.match(panel, /body=\{manifestView === "saved" \? "Check your signal and try again\." : "Please try again\."\}/);
   assert.match(panel, /\(!driver\.isOnline && start\.disabled\)/);
   assert.match(panel, /\{start\.note\}/);
 });
