@@ -8,6 +8,7 @@ import { requireDriverApp } from "../lib/app-variant";
 import { DRIVER_FEEDBACK_TAGS } from "./trips";
 import { z } from "zod";
 import { allocate, availablePlaces, canCancel, ensureRuns, FixedLoopError, getRun, loadService, lockRun, published, releaseReservation, requireOperator, reservationsForRun, roadLinesOf, runResponse, serviceResponse, ticketResponse, type RoadLines } from "../lib/fixed-loop";
+import { arriveAtNextStop, checkIn, finishRun } from "../lib/fixed-loop-boarding";
 import { bookPickup, CreatePickupBody } from "../lib/fixed-loop-pickups";
 import { manilaDate } from "../lib/manila-time";
 import { isIsoDate } from "../lib/iso-date";
@@ -263,28 +264,21 @@ router.post("/fixed-loop/reservations/:id/check-in", requireAuth, requireRole("d
   const result = await db.transaction(async tx => {
     const current = await lockRun(tx, run.id);
     const [reservation] = await tx.select().from(reservations).where(eq(reservations.id, original.id));
-    if (!reservation || reservation.status !== "confirmed" || !["boarding", "on_route"].includes(current.status)) throw new FixedLoopError(409, "This reservation is not awaiting boarding on an active run.");
-    if (body.data.action === "board") {
-      if (reservation.pickupIndex !== current.currentStopIndex) throw new FixedLoopError(409, "Board this reservation at its selected pickup stop.");
-      await tx.update(reservations).set({ status: "boarded" }).where(eq(reservations.id, reservation.id));
-    } else {
-      if (current.status !== "on_route" || reservation.pickupIndex > current.currentStopIndex) throw new FixedLoopError(409, "A no-show can only be confirmed after departure at the pickup stop.");
-      await releaseReservation(tx, reservation.id, "no_show");
-    }
-    await tx.insert(auditLogsTable).values({ actorUserId: req.user.id, action: body.data.action === "board" ? "fixed_loop.boarded" : "fixed_loop.no_show", metadata: { reservationId: reservation.id, runId: current.id } });
-    const allocations = await tx.select().from(places).where(eq(places.reservationId, reservation.id));
-    return ticketResponse({ ...reservation, status: body.data.action === "board" ? "boarded" : "no_show" }, current, roads, allocations);
+    const { reservation: saved, changed } = await checkIn(tx, current, reservation!, body.data.action, req.user.id);
+    const allocations = await tx.select().from(places).where(eq(places.reservationId, saved.id));
+    return { ticket: ticketResponse(saved, current, roads, allocations), changed };
   });
-  void publishFixedLoopChange(run.serviceId, run.id);
-  res.json({ reservation: result });
+  if (result.changed) void publishFixedLoopChange(run.serviceId, run.id);
+  res.json({ reservation: result.ticket });
 }));
 
 router.post("/fixed-loop/runs/:id/control", requireAuth, requireRole("driver", "admin"), requireDriverApp("ejeep-driver"), safe(async (req, res) => {
   const run = await getRun(idParam(req.params.id));
   await requireOperator(req.user, run);
-  const body = z.object({ action: z.enum(["boarding", "start", "next_stop", "cancel"]), expectedStopIndex: z.number().int().min(0).optional(), confirmAlighted: z.boolean().optional() }).safeParse(req.body);
+  const body = z.object({ action: z.enum(["boarding", "start", "next_stop", "cancel", "finish"]), expectedStopIndex: z.number().int().min(0).optional(), confirmAlighted: z.boolean().optional(), keepBoarded: z.boolean().optional() }).safeParse(req.body);
   if (!body.success) throw new FixedLoopError(400, "Invalid run action.");
   const cancelledPassengers: string[] = [];
+  let ended = false;
   const updated = await db.transaction(async tx => {
     // Serialize lifecycle changes across this one vehicle before locking its run.
     const [service] = await tx.select().from(services).where(eq(services.id, run.serviceId)).for("update");
@@ -301,6 +295,11 @@ router.post("/fixed-loop/runs/:id/control", requireAuth, requireRole("driver", "
       if (["boarding", "on_route"].includes(current.status)) await tx.update(loopVehiclesTable).set({ status: "idle", updatedAt: new Date() }).where(eq(loopVehiclesTable.id, current.vehicleId));
       await tx.insert(auditLogsTable).values({ actorUserId: req.user.id, action: "fixed_loop.run_cancelled", metadata: { runId: current.id } });
       return cancelled!;
+    }
+    if (action === "finish") {
+      const finished = await finishRun(tx, current, req.user.id, body.data.confirmAlighted === true);
+      ended = current.status !== "completed";
+      return finished;
     }
     if (!service?.enabled || ["cancelled", "completed"].includes(current.status)) throw new FixedLoopError(409, "This run is unavailable.");
     if (action === "boarding" || action === "start") {
@@ -319,20 +318,12 @@ router.post("/fixed-loop/runs/:id/control", requireAuth, requireRole("driver", "
       return saved!;
     }
     if (current.status !== "on_route" || body.data.expectedStopIndex !== current.currentStopIndex) throw new FixedLoopError(409, "The current stop changed. Refresh the manifest before advancing.");
-    const waiting = await tx.select().from(reservations).where(and(eq(reservations.runId, current.id), eq(reservations.status, "confirmed")));
-    if (waiting.some(r=>r.pickupIndex <= current.currentStopIndex)) throw new FixedLoopError(409, "Confirm boarding or no-show for passengers at this stop before advancing.");
-    const next = current.currentStopIndex + 1;
-    if (next >= current.stops.length) throw new FixedLoopError(409, "The last stop has already been reached.");
-    const boarded = await tx.select().from(reservations).where(and(eq(reservations.runId, current.id), eq(reservations.status, "boarded")));
-    for (const reservation of boarded.filter(r=>r.dropoffIndex <= next)) await releaseReservation(tx, reservation.id, "completed");
-    const completed = next === current.stops.length - 1;
-    const [saved] = await tx.update(runs).set({ currentStopIndex: next, ...(completed ? { status: "completed", endedAt: new Date() } : {}) }).where(eq(runs.id, current.id)).returning();
-    if (completed) await tx.update(loopVehiclesTable).set({ status: "idle", updatedAt: new Date() }).where(eq(loopVehiclesTable.id, current.vehicleId));
-    await tx.insert(auditLogsTable).values({ actorUserId: req.user.id, action: completed ? "fixed_loop.completed" : "fixed_loop.stop_confirmed", metadata: { runId: current.id, stopIndex: next } });
-    return saved!;
+    const moved = await arriveAtNextStop(tx, current, req.user.id, body.data.keepBoarded === true);
+    ended = moved.status === "completed";
+    return moved;
   });
   void publishFixedLoopChange(run.serviceId, run.id);
-  if (updated.status === "completed") void recordRunDistance(updated.id);
+  if (ended) void recordRunDistance(updated.id);
   for (const userId of new Set(cancelledPassengers)) {
     void sendPushToUser(userId, { title: "E-jeep departure cancelled", body: `${run.unitLabel}: your scheduled departure was cancelled. Open your reservation for details.`, data: { type: "fixed_loop_cancelled", runId: run.id } }).catch(error => req.log.warn({ error }, "Fixed-loop cancellation notification failed"));
   }

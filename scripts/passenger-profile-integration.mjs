@@ -261,7 +261,8 @@ try {
     "update fixed_loop_runs set current_stop_index=2 where id=$1",
     [run.id],
   );
-  assert.deepEqual((await request(map, 200, operator)).passengers, []);
+  // The e-jeep may stop anywhere: a passed stop does not take the pin away.
+  assert.equal((await request(map, 200, operator)).passengers.length, 1);
   await sql.query(
     "update fixed_loop_runs set current_stop_index=0 where id=$1",
     [run.id],
@@ -270,7 +271,7 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 1100));
   assert.deepEqual((await request(map, 200, operator)).passengers, []);
   check(
-    "stale points, boarding, passed pickups and Redis expiry remove live passenger pins",
+    "stale points, boarding and Redis expiry remove live passenger pins; a passed stop does not",
   );
   await request("/auth/profile", 200, a, { avatarUrl: "" }, "PATCH");
   assert.equal((await request("/auth/profile", 200, a)).user.avatarUrl, null);

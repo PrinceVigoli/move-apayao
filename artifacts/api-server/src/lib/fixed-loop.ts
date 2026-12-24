@@ -243,7 +243,7 @@ export async function allocate(tx: Transaction, run: FixedRun, actorId: string, 
   return saveReservation(tx, run, service, { passengerId: source === "app" ? actorId : null, bookedById: actorId, requestId: body.requestId, pickupIndex: body.pickupIndex, dropoffIndex: body.dropoffIndex, source }, body);
 }
 
-export async function releaseReservation(tx: Transaction, id: number, status: "cancelled" | "completed" | "no_show") {
+export async function releaseReservation(tx: Transaction, id: number, status: "cancelled" | "completed" | "no_show", noShowSource: "driver" | "run_end" | null = null) {
   // Part 20: a completed ride's receipt keeps the run's driver name as it is now.
   let snapshot: { driverNameSnapshot?: string | null } = {};
   if (status === "completed") {
@@ -253,7 +253,7 @@ export async function releaseReservation(tx: Transaction, id: number, status: "c
       .where(eq(reservations.id, id));
     snapshot = { driverNameSnapshot: receiptSnapshotFields(driver?.name, null).driverNameSnapshot };
   }
-  await tx.update(reservations).set({ status, ...snapshot }).where(eq(reservations.id, id));
+  await tx.update(reservations).set({ status, noShowSource, ...snapshot }).where(eq(reservations.id, id));
   await tx.update(places).set({ releasedAt: new Date() }).where(and(eq(places.reservationId, id), isNull(places.releasedAt)));
 }
 

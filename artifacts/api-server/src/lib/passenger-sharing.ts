@@ -13,11 +13,14 @@ export function recentPassengerPoint(capturedAt: string, now = Date.now()) {
   return Number.isFinite(age) && age >= -5_000 && age <= 45_000;
 }
 
+/**
+ * Until the driver says the passenger is on board or not there. A passed stop
+ * does not end it: the e-jeep may stop anywhere, and the driver still needs the pin.
+ */
 export function canSharePickupLocation(
-  reservation: { status: string; pickupIndex: number; source: string },
+  reservation: { status: string; source: string },
   run: {
     status: string;
-    currentStopIndex: number;
     departureAt: Date;
     arrivalAt: Date;
   },
@@ -27,7 +30,6 @@ export function canSharePickupLocation(
     reservation.status === "confirmed" &&
     reservation.source === "app" &&
     ["scheduled", "boarding", "on_route"].includes(run.status) &&
-    reservation.pickupIndex >= run.currentStopIndex &&
     now >= run.departureAt.getTime() - 60 * 60_000 &&
     now <= run.arrivalAt.getTime() + 60 * 60_000
   );
