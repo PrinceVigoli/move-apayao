@@ -189,6 +189,10 @@ function RootLayoutNav() {
         options={{ headerShown: false, presentation: "card" }}
       />
       <Stack.Screen
+        name="faq"
+        options={{ headerShown: false, presentation: "card" }}
+      />
+      <Stack.Screen
         name="reservations"
         options={{ headerShown: false, presentation: "card" }}
       />

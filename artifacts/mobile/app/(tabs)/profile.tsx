@@ -18,7 +18,7 @@ import { Feather } from "@expo/vector-icons";
 import { useGetProfile } from "@workspace/api-client-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { confirmSignOut } from "@/lib/confirm-sign-out";
-import { openSupportEmail } from "@/lib/legal";
+import { contactSupport } from "@/lib/legal";
 import { useIsOffline } from "@/lib/network";
 
 export default function ProfileScreen() {
@@ -90,6 +90,36 @@ export default function ProfileScreen() {
         </Card>
       )}
 
+      <SectionHeader title="Help & safety" size="label" style={styles.section} />
+      <Card style={styles.listCard}>
+        <ListRow
+          icon="help-circle"
+          title="Common questions (FAQ)"
+          subtitle="How to ride, fares, booking, account"
+          onPress={() => router.push("/faq" as never)}
+          divider
+        />
+        <ListRow
+          icon="mail"
+          title="Contact support"
+          subtitle="Email the MOVE Apayao team"
+          onPress={contactSupport}
+          divider
+        />
+        <ListRow
+          icon="alert-triangle"
+          title="Report a ride issue"
+          onPress={() => router.push("/report" as never)}
+          divider
+        />
+        <ListRow
+          icon="message-square"
+          title="Send feedback"
+          subtitle="App bugs and suggestions"
+          onPress={() => router.push("/feedback" as never)}
+        />
+      </Card>
+
       <SectionHeader title="Account" size="label" style={styles.section} />
       <Card style={styles.listCard}>
         <ListRow
@@ -119,29 +149,6 @@ export default function ProfileScreen() {
           icon="lock"
           title="Privacy Notice"
           onPress={() => router.push({ pathname: "/legal/[doc]", params: { doc: "privacy" } })}
-        />
-      </Card>
-
-      <SectionHeader title="Help & safety" size="label" style={styles.section} />
-      <Card style={styles.listCard}>
-        <ListRow
-          icon="message-square"
-          title="Send feedback"
-          subtitle="App bugs and suggestions"
-          onPress={() => router.push("/feedback" as never)}
-          divider
-        />
-        <ListRow
-          icon="help-circle"
-          title="Help & support"
-          subtitle="Email the MOVE Apayao team"
-          onPress={() => openSupportEmail()}
-          divider
-        />
-        <ListRow
-          icon="alert-triangle"
-          title="Report a ride issue"
-          onPress={() => router.push("/report" as never)}
         />
       </Card>
 
