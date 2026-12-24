@@ -12,6 +12,10 @@ import {
   type MyEtrikeRouteResponse,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
+import { useDataView } from "@/hooks/useDataView";
+import { useMapRoutes } from "@/hooks/useMapRoutes";
+import { forgetEtrikeRoute, keepEtrikeRoute, useSavedEtrikeRoute } from "@/hooks/useSavedEtrikeRoute";
+import { useAuth } from "@/contexts/AuthContext";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -20,7 +24,9 @@ import { StateView } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { font, radius, space, typography, withAlpha } from "@/constants/theme";
 import { APP_DISPLAY_NAME, APP_VARIANT } from "@/lib/app-variant";
+import { startDuty } from "@/lib/driver-mode";
 import { formatPeso } from "@/lib/earnings-view";
+import { etrikeRoad } from "@/lib/map-routes";
 import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
 import { shiftWords } from "@/lib/shift-words";
 import {
@@ -36,6 +42,7 @@ import {
   etrikeStopRows,
   profileRefetchOnTransition,
   routeFetchSignal,
+  shownEtrikeRoute,
   type RouteFetchSignal,
 } from "@/lib/etrike-route-view";
 import {
@@ -78,8 +85,20 @@ export function EtrikeRoutePanel() {
   const routeQuery = useGetMyEtrikeRoute({
     query: { queryKey: routeKey, refetchInterval: ETRIKE_ROUTE_POLL_MS },
   });
-  const state = etrikeHomeState(routeQuery);
   const assignment = routeQuery.data?.assignment ?? null;
+
+  // Without signal the route comes from the phone, and nobody knows who waits.
+  const userId = useAuth().user?.id;
+  const savedRoute = useSavedEtrikeRoute(userId);
+  const view = useDataView(routeQuery);
+  const live = view === "fresh" && !routeQuery.isError;
+  const state = etrikeHomeState({
+    data: routeQuery.data,
+    view,
+    saved: savedRoute === undefined ? undefined : savedRoute !== null,
+  });
+  const shown = shownEtrikeRoute({ assignment, live, saved: savedRoute });
+  const start = startDuty({ profileLoaded: !!profile.data, profileView: useDataView(profile) });
 
   // A class change or unassignment (403/404, or 200 { assignment: null })
   // refetches the profile once, so the mode or the wrong-app gate follows.
@@ -91,6 +110,19 @@ export function EtrikeRoutePanel() {
     }
     if (signal !== null) lastSignalRef.current = signal;
   }, [signal, queryClient]);
+
+  // Keep the route for a start without signal, with its road line.
+  const roads = useMapRoutes(
+    assignment ? { id: assignment.route.id, stopsVersion: assignment.stopsVersion, stops: assignment.stops } : null,
+  );
+  const road = assignment
+    ? etrikeRoad(roads, { id: assignment.route.id, stopsVersion: assignment.stopsVersion, stops: assignment.stops })
+    : undefined;
+  const polyline = road === undefined ? undefined : (road?.polyline ?? null);
+  useEffect(() => {
+    if (signal === "unassigned" || signal === "denied") forgetEtrikeRoute();
+    else if (signal === "assigned" && assignment && userId) keepEtrikeRoute(userId, assignment, polyline);
+  }, [signal, assignment, polyline, userId]);
 
   const setFull = useSetMyEtrikeFull();
   const [pendingFull, setPendingFull] = useState<boolean | null>(null);
@@ -160,7 +192,7 @@ export function EtrikeRoutePanel() {
   );
   const driverError = driver.error ? <Notice tone="error">{driver.error}</Notice> : null;
   const staleNotice =
-    routeQuery.data && routeQuery.isError ? (
+    !live && view !== "loading" ? (
       <Notice tone="warning" icon="wifi-off">
         Showing the last saved route. Check your signal.
       </Notice>
@@ -178,12 +210,22 @@ export function EtrikeRoutePanel() {
         secondaryAction={goOfflineAction}
       />
     );
-  } else if (!assignment) {
+  } else if (state === "no_signal") {
+    body = (
+      <StateView
+        fill
+        kind="offline"
+        title="No signal"
+        body="Your route will show when it's back."
+        secondaryAction={goOfflineAction}
+      />
+    );
+  } else if (!shown) {
     body = (
       <StateView fill kind="loading" title="Loading your route…" secondaryAction={goOfflineAction} />
     );
   } else {
-    const { route, stops, lastStopId } = assignment;
+    const { route, stops, lastStopId } = shown;
     const lastStopName = stops.find((s) => s.id === lastStopId)?.name ?? null;
     const rows = etrikeStopRows(stops, lastStopId);
     const mapMarkers = etrikeMapMarkers(stops, lastStopId);
@@ -236,7 +278,11 @@ export function EtrikeRoutePanel() {
               void (control === "go_offline" ? driver.goOffline() : driver.goOnline());
             }}
             loading={busy}
+            disabled={control === "go_online" && start.disabled}
           />
+          {control === "go_online" && start.note && (
+            <Text style={[styles.hint, { color: colors.foreground }]}>{start.note}</Text>
+          )}
         </Card>
         {driverError}
         <AlwaysLocationNotice />
@@ -249,7 +295,7 @@ export function EtrikeRoutePanel() {
           <Text style={[styles.routeMeta, { color: colors.mutedForeground }]}>
             {`Fare ${formatPeso(route.fare)}`} · {stops.length} {stops.length === 1 ? "stop" : "stops"}
           </Text>
-          {driver.isOnline && (
+          {driver.isOnline && shown.full !== null && (
             <>
               <Pressable
                 onPress={toggleFull}
@@ -320,7 +366,7 @@ export function EtrikeRoutePanel() {
               accessibilityLabel={[
                 row.name,
                 row.directionLabel,
-                row.waitingText,
+                row.waitingLabel,
                 row.isNext ? "Next stop" : null,
                 row.isLast ? "Last stop" : null,
               ]

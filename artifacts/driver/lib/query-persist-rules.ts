@@ -30,6 +30,10 @@ const ALLOWED_PATHS: RegExp[] = [
   /^\/api\/fixed-loop\/operator\/runs$/, // e-jeep run list
   /^\/api\/fixed-loop\/runs\/\d+\/manifest$/, // e-jeep run manifests
   /^\/api\/drivers\/charging-stations$/, // charging stations
+  // Road lines and stops: the same for everyone, no people and no positions.
+  // /api/map/live is not here: it says where vehicles are now.
+  /^\/api\/map\/routes$/,
+  /^\/api\/public\/service-map$/, // the same from an older server
 ];
 
 /**
@@ -57,7 +61,8 @@ const DENIED_PATHS: RegExp[] = [
   // later carve-out or allowlist entry would match.
   /\/wellness(\/|$)/,
   // e-trike hop-on data: live only, contract §3. The driver's own
-  // /api/drivers/me/etrike-* paths are already covered by the /drivers/me rule.
+  // /api/drivers/me/etrike-* paths are already covered by the /drivers/me rule;
+  // lib/etrike-saved-route.ts keeps the route itself, without counts.
   /^\/api\/etrike(\/|$)/,
 ];
 

@@ -35,9 +35,11 @@ import {
   type FixedLoopReservation,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
+import { useDataView } from "@/hooks/useDataView";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { useDriverGate } from "@/contexts/DriverGateContext";
 import { newWorkBlockedMessage } from "@/lib/driver-gates";
+import { startDuty } from "@/lib/driver-mode";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -75,6 +77,8 @@ export default function FixedLoopOperatorPanel({
   const profile = useGetProfile();
   // D5: a plain "Hello" until the profile has loaded, never "Hello, Driver".
   const greeting = driverGreeting(profile.data?.user.fullName).text;
+  // Saved runs can be on screen before this session's profile is.
+  const start = startDuty({ profileLoaded: !!profile.data, profileView: useDataView(profile) });
   const gate = useDriverGate();
   const [date, setDate] = useState(getManilaDate),
     [runId, setRunId] = useState<number | null>(null);
@@ -91,6 +95,7 @@ export default function FixedLoopOperatorPanel({
       },
     },
   );
+  const departuresView = useDataView(departures);
   const manifest = useGetFixedLoopManifest(runId ?? 0, {
     query: {
       queryKey: getGetFixedLoopManifestQueryKey(runId ?? 0),
@@ -374,8 +379,13 @@ export default function FixedLoopOperatorPanel({
             driver.isOnline ? driver.goOffline() : driver.goOnline()
           }
           loading={driver.toggling || driver.restoring}
-          disabled={pending || (driver.isOnline && active)}
+          disabled={pending || (driver.isOnline && active) || (!driver.isOnline && start.disabled)}
         />
+        {!driver.isOnline && start.note && (
+          <Notice tone="warning" icon="wifi-off" announce={false}>
+            {start.note}
+          </Notice>
+        )}
         {driver.isOnline && active && (
           // Says why "End duty" is disabled (same rule as Trike Home).
           <Notice tone="info" icon="lock" announce={false}>
@@ -516,27 +526,13 @@ export default function FixedLoopOperatorPanel({
             ))}
           </ChoiceGroup>
         </ScrollView>
-        {departures.isLoading ? (
-          <View accessible accessibilityLabel="Loading runs">
-            <SkeletonList rows={1} rowHeight={110} />
-          </View>
-        ) : departures.isError ? (
-          <Card padding={0}>
-            <StateView
-              kind="error"
-              title="Couldn't load runs."
-              body="Check your signal and try again."
-              action={{ title: "Try again", onPress: () => departures.refetch() }}
-              style={styles.cardState}
-            />
-          </Card>
-        ) : (
+        {departures.data && departures.data.runs.length > 0 ? (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={{ gap: 10, paddingBottom: space.xs }}
           >
-            {departures.data?.runs.map((item) => {
+            {departures.data.runs.map((item) => {
               const selected = item.id === runId;
               const route = item.direction === "to_asc" ? "Pudtol → ASC" : "ASC → Pudtol";
               return (
@@ -570,20 +566,40 @@ export default function FixedLoopOperatorPanel({
               );
             })}
           </ScrollView>
+        ) : departuresView === "loading" ? (
+          <View accessible accessibilityLabel="Loading runs">
+            <SkeletonList rows={1} rowHeight={110} />
+          </View>
+        ) : departuresView === "error" ? (
+          <Card padding={0}>
+            <StateView
+              kind="error"
+              title="Couldn't load runs."
+              body="Please try again."
+              action={{ title: "Try again", onPress: () => departures.refetch() }}
+              style={styles.cardState}
+            />
+          </Card>
+        ) : departuresView === "fresh" ? (
+          <Card padding={0}>
+            <StateView
+              kind="empty"
+              icon="calendar"
+              title="No runs scheduled for this date."
+              body="Pick another day above."
+              style={styles.cardState}
+            />
+          </Card>
+        ) : (
+          <Card padding={0}>
+            <StateView
+              kind="offline"
+              title="No signal"
+              body="Trips for this day will load when it's back."
+              style={styles.cardState}
+            />
+          </Card>
         )}
-        {!departures.isLoading &&
-          !departures.isError &&
-          !departures.data?.runs.length && (
-            <Card padding={0}>
-              <StateView
-                kind="empty"
-                icon="calendar"
-                title="No runs scheduled for this date."
-                body="Pick another day above."
-                style={styles.cardState}
-              />
-            </Card>
-          )}
       </View>
       {run && (
         <>

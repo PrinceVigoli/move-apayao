@@ -11,6 +11,7 @@ import { clearPersistedCache } from "@/lib/query-persist";
 import { clearNavigationOnSignOut } from "@/lib/navigation-resume";
 import { clearChatOutbox } from "@/lib/chat-outbox";
 import { resetChatSession } from "@/hooks/useTripChat";
+import { forgetEtrikeRoute } from "@/hooks/useSavedEtrikeRoute";
 import {
   getAccessToken,
   getSessionIdentity,
@@ -166,6 +167,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Clear both the in-memory cache and the copy saved on the device.
         queryClient.clear();
         await clearPersistedCache().catch(() => undefined);
+        // Explicit sign-out: the e-trike route kept for a start without signal.
+        // An ended session keeps it: it only shows to the same driver.
+        await forgetEtrikeRoute();
         // Explicit sign-out only: the navigation resume marker goes too.
         await clearNavigationOnSignOut().catch(() => undefined);
         setUser(null);

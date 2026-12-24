@@ -1,7 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { appForServiceClass, driverModeFor, homeTabTitle, lguHomeView, websiteDownloadUrl, workVariantFor } from "./driver-mode";
+import {
+  appForServiceClass,
+  driverModeFor,
+  ejeepHomeState,
+  homeTabTitle,
+  lguHomeView,
+  startDuty,
+  websiteDownloadUrl,
+  workVariantFor,
+} from "./driver-mode";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 
@@ -47,7 +56,7 @@ test("the wrong-app screen links to the website download section, not the Play S
 });
 
 test("lguHomeView: the LGU home picks a mode only from a loaded profile (never guess e-jeep)", () => {
-  const base = { profileLoaded: false, serviceClass: undefined, profileFailed: false, profilePaused: false, savedEjeepService: false };
+  const base = { profileLoaded: false, serviceClass: undefined, profileFailed: false, profilePaused: false, profileFailedByNetwork: false, savedEjeepService: false, savedEtrikeRoute: false };
   // Loaded profile: the account's class decides.
   assert.equal(lguHomeView({ ...base, profileLoaded: true, serviceClass: "etrike" }), "etrike");
   assert.equal(lguHomeView({ ...base, profileLoaded: true, serviceClass: "ejeep" }), "ejeep");
@@ -68,6 +77,62 @@ test("lguHomeView: the LGU home picks a mode only from a loaded profile (never g
   assert.equal(lguHomeView({ ...base, profileFailed: true, savedEjeepService: true }), "error");
 });
 
+test("lguHomeView: no signal shows what is saved on the phone, the e-trike route first", () => {
+  const base = { profileLoaded: false, serviceClass: undefined, profileFailed: false, profilePaused: false, profileFailedByNetwork: false, savedEjeepService: false, savedEtrikeRoute: false };
+  for (const noSignal of [{ profilePaused: true }, { profileFailed: true, profileFailedByNetwork: true }]) {
+    assert.equal(lguHomeView({ ...base, ...noSignal, savedEtrikeRoute: true }), "etrike");
+    assert.equal(lguHomeView({ ...base, ...noSignal, savedEjeepService: true }), "ejeep");
+    // A loaded e-jeep profile deletes the saved route, so if it is there it is current.
+    assert.equal(lguHomeView({ ...base, ...noSignal, savedEtrikeRoute: true, savedEjeepService: true }), "etrike");
+    assert.equal(lguHomeView({ ...base, ...noSignal }), "waiting");
+    // Still reading the phone: not "no signal" yet, and not the e-jeep of an e-trike driver.
+    assert.equal(lguHomeView({ ...base, ...noSignal, savedEtrikeRoute: undefined, savedEjeepService: true }), "loading");
+  }
+  // The server refused the profile: an error, whatever is saved.
+  assert.equal(lguHomeView({ ...base, profileFailed: true, savedEtrikeRoute: true }), "error");
+  // A loaded profile always wins.
+  assert.equal(lguHomeView({ ...base, profileLoaded: true, serviceClass: "ejeep", savedEtrikeRoute: true }), "ejeep");
+  assert.equal(lguHomeView({ ...base, savedEtrikeRoute: true }), "loading");
+});
+
+test("startDuty: waits for this session's profile, and says why", () => {
+  assert.deepEqual(startDuty({ profileLoaded: true, profileView: "saved" }), { disabled: false, note: null });
+  assert.deepEqual(startDuty({ profileLoaded: false, profileView: "loading" }), { disabled: true, note: null });
+  assert.deepEqual(startDuty({ profileLoaded: false, profileView: "no_signal" }), {
+    disabled: true,
+    note: "No signal. You can start duty when it's back.",
+  });
+});
+
+test("ejeepHomeState: a paused run list is neither loading nor 'no e-jeep yet'", () => {
+  const service = { id: 1 };
+  const q = { service: undefined as unknown, refused: false, failed: false, view: "loading" as const, profileView: "fresh" as const };
+  assert.equal(ejeepHomeState(q), "loading");
+  assert.equal(ejeepHomeState({ ...q, view: "no_signal" }), "no_signal");
+  assert.equal(ejeepHomeState({ ...q, profileView: "no_signal" }), "no_signal");
+  // Saved runs show with or without signal, also after one failed request.
+  assert.equal(ejeepHomeState({ ...q, service, view: "saved", profileView: "no_signal" }), "ready");
+  assert.equal(ejeepHomeState({ ...q, service, view: "fresh", failed: true }), "ready");
+  // "No e-jeep yet" only when the server says so now.
+  assert.equal(ejeepHomeState({ ...q, service: null, view: "fresh" }), "not_assigned");
+  assert.equal(ejeepHomeState({ ...q, service: null, view: "saved" }), "no_signal");
+  assert.equal(ejeepHomeState({ ...q, service: null, view: "fresh", failed: true }), "error");
+  assert.equal(ejeepHomeState({ ...q, view: "error", failed: true }), "error");
+  assert.equal(ejeepHomeState({ ...q, profileView: "error" }), "error");
+  // Not this driver's runs any more: the saved ones go too.
+  assert.equal(ejeepHomeState({ ...q, service, view: "fresh", failed: true, refused: true }), "error");
+});
+
+test("wiring: the e-jeep's day list without signal, and Start duty before the profile", () => {
+  const panel = read("../components/FixedLoopOperatorPanel.tsx").replace(/\r\n/g, "\n");
+  assert.match(panel, /title="No signal"\s*body="Trips for this day will load when it's back\."/);
+  // "No runs" only for the server's own answer.
+  assert.match(panel, /departuresView === "fresh" \? \(\s*<Card padding=\{0\}>\s*<StateView\s*kind="empty"[\s\S]{0,80}No runs scheduled/);
+  assert.equal(panel.split("No runs scheduled").length - 1, 1);
+  assert.match(panel, /\(!driver\.isOnline && start\.disabled\)/);
+  assert.match(panel, /\{start\.note\}/);
+});
+
 test("wiring: the LGU home decides from lguHomeView, with no e-jeep guess and SOS in the waiting view", () => {
   const home = read("../app/(tabs)/index.tsx");
   assert.doesNotMatch(home, /\?\? "ejeep"/);
@@ -79,6 +144,10 @@ test("wiring: the LGU home decides from lguHomeView, with no e-jeep guess and SO
   // The saved run list is only read from the device here, never fetched.
   assert.match(home, /const savedRuns = useListFixedLoopOperatorRuns\([^;]*enabled: false/);
   const waiting = home.slice(home.indexOf('view === "waiting"'));
-  assert.match(waiting.slice(0, 900), /title="Waiting for signal…"[\s\S]*leading=\{<SosButton/);
+  assert.match(waiting.slice(0, 900), /title="No signal"[\s\S]*when it's back\.[\s\S]*leading=\{<SosButton/);
+  assert.match(waiting.slice(0, 1200), /title: WORDS\.end/);
+  // A profile that failed without signal is asked for again by itself.
+  assert.match(home, /refetchInterval: \(query\) => noAnswerRetryMs\(query\.state\)/);
+  assert.match(home, /savedEtrikeRoute: savedRoute === undefined \? undefined : savedRoute !== null/);
   assert.match(home, /view === "etrike" \? <EtrikeRoutePanel \/> : <EjeepRunsContent \/>/);
 });

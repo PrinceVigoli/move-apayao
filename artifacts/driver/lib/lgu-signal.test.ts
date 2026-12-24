@@ -1,7 +1,7 @@
 /** What an LGU screen may show about data it asked for (release 2, D17). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dataView, type DataQuery } from "./lgu-signal";
+import { dataView, heldView, noAnswerRetryMs, type DataQuery } from "./lgu-signal";
 
 const networkError = new TypeError("Network request failed");
 const httpError = (status: number) => Object.assign(new Error("x"), { status, data: null });
@@ -43,6 +43,22 @@ test("the server said no: an error without data, the loaded data with it", () =>
   assert.equal(dataView(q({ isError: true, error: httpError(500) }), false), "error");
   assert.equal(dataView(q({ isError: true, error: httpError(403) }), false), "error");
   assert.equal(dataView(q({ data: {}, isError: true, error: httpError(500) }), false), "fresh");
+});
+
+test("trying again without signal does not flash 'loading' every time", () => {
+  assert.equal(heldView("no_signal", "loading"), "no_signal");
+  assert.equal(heldView("no_signal", "fresh"), "fresh");
+  assert.equal(heldView("no_signal", "error"), "error");
+  assert.equal(heldView(null, "loading"), "loading");
+  assert.equal(heldView("error", "loading"), "loading", "a tap on Try again is seen");
+});
+
+test("a request that got no answer is tried again by itself; a refusal is not", () => {
+  const failed = { data: undefined, status: "error", error: networkError };
+  assert.equal(noAnswerRetryMs(failed), 15_000);
+  assert.equal(noAnswerRetryMs({ ...failed, error: httpError(500) }), false);
+  assert.equal(noAnswerRetryMs({ ...failed, data: {} }), false);
+  assert.equal(noAnswerRetryMs({ data: undefined, status: "pending", error: null }), false);
 });
 
 test("fresh and loading", () => {

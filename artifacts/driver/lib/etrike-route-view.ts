@@ -1,10 +1,11 @@
 /**
  * View model for the e-trike Route tab (LGU Driver app, e-trike mode).
  *
- * Pure logic with no imports, so it runs under node:test. The route types are
+ * Pure logic, so it runs under node:test. The route types are
  * structural: the generated `EtrikeStop` / `DriverEtrikeRoute` satisfy them
  * without this module loading the API client.
  */
+import type { DataView } from "./lgu-signal";
 
 /** Stops after the last one reached that the server clears waits at (contract §2). */
 export const ETRIKE_STOP_LOOKAHEAD = 2;
@@ -24,7 +25,8 @@ export interface EtrikeStopLike {
   name: string;
   sequence: number;
   directionLabel: string;
-  waitingCount: number;
+  /** null: not known now, because there is no signal. */
+  waitingCount: number | null;
 }
 
 export interface EtrikeStopRow {
@@ -32,11 +34,13 @@ export interface EtrikeStopRow {
   name: string;
   directionLabel: string;
   waitingText: string;
+  /** The same for a screen reader. */
+  waitingLabel: string;
   isNext: boolean;
   isLast: boolean;
 }
 
-export type EtrikeHomeState = "loading" | "error" | "unassigned" | "assigned";
+export type EtrikeHomeState = "loading" | "error" | "no_signal" | "unassigned" | "assigned";
 
 /** A copy of the stops in ascending `sequence` (ruling C4); the input is not changed. */
 export function sortStops<T extends { sequence: number }>(stops: readonly T[]): T[] {
@@ -66,8 +70,8 @@ export function nextStopIds(
   return ids;
 }
 
-export function waitingText(count: number): string {
-  return `${Math.max(0, Math.trunc(count))} waiting`;
+export function waitingText(count: number | null): string {
+  return count === null ? "– waiting" : `${Math.max(0, Math.trunc(count))} waiting`;
 }
 
 export function etrikeStopRows(
@@ -80,21 +84,57 @@ export function etrikeStopRows(
     name: s.name,
     directionLabel: s.directionLabel,
     waitingText: waitingText(s.waitingCount),
+    waitingLabel: s.waitingCount === null ? "How many are waiting is not known" : waitingText(s.waitingCount),
     isNext: next.includes(s.id),
     isLast: s.id === lastStopId,
   }));
 }
 
 /**
- * A saved answer is kept through a failed poll; a failed fetch with nothing
- * saved is "error", never "unassigned".
+ * This session's route stays through a failed poll, and without signal the
+ * saved one shows. "unassigned" only when the server says so now; a failed
+ * fetch never means it. `saved`: a route is kept on the phone (undefined:
+ * still being read).
  */
 export function etrikeHomeState(q: {
   data: { assignment: unknown | null } | undefined;
-  isError: boolean;
+  view: DataView;
+  saved: boolean | undefined;
 }): EtrikeHomeState {
-  if (q.data) return q.data.assignment ? "assigned" : "unassigned";
-  return q.isError ? "error" : "loading";
+  if (q.data?.assignment) return "assigned";
+  if (q.view === "fresh") return "unassigned";
+  if (q.view === "error") return "error";
+  if (q.saved) return "assigned";
+  return q.view === "loading" || q.saved === undefined ? "loading" : "no_signal";
+}
+
+/**
+ * The route on screen: this session's, else the saved one. Unless the answer
+ * is `live`, nobody knows how many are waiting now, so the counts are null.
+ */
+export function shownEtrikeRoute<R, S extends object>(input: {
+  assignment: { route: R; stops: readonly (S & { waitingCount: number })[]; lastStopId: number | null; full: boolean } | null;
+  live: boolean;
+  saved: { route: R; stops: readonly S[] } | null | undefined;
+}): {
+  route: R;
+  stops: (S & { waitingCount: number | null })[];
+  lastStopId: number | null;
+  /** null: not known, so there is no switch to show. */
+  full: boolean | null;
+} | null {
+  const { assignment, live, saved } = input;
+  if (assignment) {
+    const { route, stops, lastStopId, full } = assignment;
+    return { route, stops: live ? [...stops] : stops.map((s) => ({ ...s, waitingCount: null })), lastStopId, full };
+  }
+  if (!saved) return null;
+  return {
+    route: saved.route,
+    stops: saved.stops.map((s) => ({ ...s, waitingCount: null })),
+    lastStopId: null,
+    full: null,
+  };
 }
 
 /** End duty is reachable in every state; start duty only with a route. */

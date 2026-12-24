@@ -29,6 +29,8 @@ describe("shouldPersistQuery", () => {
       ["/api/fixed-loop/operator/runs", { date: "2026-12-15" }],
       ["/api/fixed-loop/runs/4/manifest"],
       ["/api/drivers/charging-stations", { lat: 1 }],
+      ["/api/map/routes"], // road lines and stops: no people, no positions
+      ["/api/public/service-map"],
     ]) {
       assert.equal(shouldPersistQuery(q(key)), true, JSON.stringify(key));
     }
@@ -42,6 +44,11 @@ describe("shouldPersistQuery", () => {
       ["/api/drivers/location"],
       ["/api/fixed-loop/runs/4/availability"],
       ["/api/fixed-loop/runs/4/passenger-locations"],
+      // Who waits where is live only; the route is kept by itself, without counts.
+      ["/api/drivers/me/etrike-route"],
+      ["/api/drivers/me/etrike-route", LIVE_QUERY_TAG],
+      ["/api/map/live"],
+      ["/api/map/routes/7"],
       ["/api/wallet"],
       ["/api/admin/drivers/applications"],
       ["/api/admin/charging-stations"],

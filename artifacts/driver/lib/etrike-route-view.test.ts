@@ -37,19 +37,57 @@ test("etrikeStopRows: waiting count on every stop, next and last marked", () => 
 
 test("etrikeHomeState: a failed fetch is never 'not assigned'; a saved answer is kept", () => {
   const A = { route: {}, stops: [] };
-  assert.equal(v.etrikeHomeState({ data: undefined, isError: false }), "loading");
-  assert.equal(v.etrikeHomeState({ data: undefined, isError: true }), "error");
-  assert.equal(v.etrikeHomeState({ data: { assignment: null }, isError: false }), "unassigned");
-  assert.equal(v.etrikeHomeState({ data: { assignment: A }, isError: true }), "assigned");
+  const none = { data: undefined, saved: false };
+  assert.equal(v.etrikeHomeState({ ...none, view: "loading" }), "loading");
+  assert.equal(v.etrikeHomeState({ ...none, view: "error" }), "error");
+  assert.equal(v.etrikeHomeState({ data: { assignment: null }, view: "fresh", saved: false }), "unassigned");
+  // The last poll failed (the server's error, or no signal): the route stays.
+  assert.equal(v.etrikeHomeState({ data: { assignment: A }, view: "fresh", saved: false }), "assigned");
+  assert.equal(v.etrikeHomeState({ data: { assignment: A }, view: "saved", saved: false }), "assigned");
+});
+
+test("etrikeHomeState: no signal is not loading, and not 'no route yet'", () => {
+  const none = { data: undefined, saved: false };
+  assert.equal(v.etrikeHomeState({ ...none, view: "no_signal" }), "no_signal");
+  assert.equal(v.etrikeHomeState({ ...none, view: "no_signal", saved: true }), "assigned", "the saved route");
+  assert.equal(v.etrikeHomeState({ ...none, view: "loading", saved: true }), "assigned");
+  assert.equal(v.etrikeHomeState({ ...none, view: "no_signal", saved: undefined }), "loading", "still reading the phone");
+  // "Not assigned" was true before the signal went: it may have changed.
+  assert.equal(v.etrikeHomeState({ data: { assignment: null }, view: "saved", saved: false }), "no_signal");
+  // The server refused: the saved route is not this driver's any more.
+  assert.equal(v.etrikeHomeState({ ...none, view: "error", saved: true }), "error");
+});
+
+test("shownEtrikeRoute: without a live answer the counts are unknown, never old numbers", () => {
+  const route = { id: 7, name: "Route 1", fare: 15 };
+  const assignment = { route, stops: LOOP, lastStopId: 3, full: true };
+  assert.deepEqual(v.shownEtrikeRoute({ assignment, live: true, saved: null }), { ...assignment });
+  const old = v.shownEtrikeRoute({ assignment, live: false, saved: null })!;
+  assert.deepEqual(old.stops.map((s) => s.waitingCount), [null, null, null, null]);
+  assert.deepEqual([old.lastStopId, old.full], [3, true]);
+  const { waitingCount: _count, ...saved1 } = LOOP[0];
+  const saved = v.shownEtrikeRoute({ assignment: null, live: false, saved: { route, stops: [saved1] } })!;
+  assert.deepEqual(saved, { route, stops: [{ ...saved1, waitingCount: null }], lastStopId: null, full: null });
+  assert.equal(v.shownEtrikeRoute({ assignment: null, live: false, saved: null }), null);
+  assert.equal(v.shownEtrikeRoute({ assignment: null, live: false, saved: undefined }), null);
+});
+
+test("an unknown count is a dash, said in words to a screen reader", () => {
+  assert.equal(v.waitingText(null), "– waiting");
+  const [row] = v.etrikeStopRows([{ ...LOOP[2], waitingCount: null }], null);
+  assert.equal(row.waitingText, "– waiting");
+  assert.equal(row.waitingLabel, "How many are waiting is not known");
+  assert.equal(v.etrikeStopRows(LOOP, null)[2].waitingLabel, "2 waiting");
 });
 
 test("etrikeOnlineControl: go online only when assigned; go offline is always reachable", () => {
-  for (const state of ["loading", "error", "unassigned", "assigned"] as const) {
+  for (const state of ["loading", "error", "no_signal", "unassigned", "assigned"] as const) {
     assert.equal(v.etrikeOnlineControl({ state, isOnline: true }), "go_offline", state);
   }
   assert.equal(v.etrikeOnlineControl({ state: "assigned", isOnline: false }), "go_online");
   assert.equal(v.etrikeOnlineControl({ state: "unassigned", isOnline: false }), "none");
   assert.equal(v.etrikeOnlineControl({ state: "error", isOnline: false }), "none");
+  assert.equal(v.etrikeOnlineControl({ state: "no_signal", isOnline: false }), "none");
 });
 
 test("displayedFull: the value being sent wins until the PUT settles", () => {
@@ -123,5 +161,10 @@ test("wiring: the Route panel polls, goes online via DriverStatusContext, and ha
   assert.match(panel, /profileRefetchOnTransition\(lastSignalRef\.current, signal\)/);
   assert.match(panel, /invalidateQueries\(\{ queryKey: getGetProfileQueryKey\(\) \}\)/);
   assert.match(panel, /Fare \$\{formatPeso\(/);                       // contract §5: fares with 2 decimals
+  // No signal: the saved route with dashes, "No signal" with nothing saved, and no Start before the profile.
+  assert.match(panel, /const live = view === "fresh" && !routeQuery\.isError;/);
+  assert.match(panel, /title="No signal"\s*body="Your route will show when it's back\."/);
+  assert.match(panel, /disabled=\{control === "go_online" && start\.disabled\}/);
+  assert.match(panel, /\{start\.note\}/);
   assert.doesNotMatch(panel, /useListTrips|useListFixedLoopOperatorRuns|TrikeTerminalPanel|useGetEarnings|useGetMyWellness/);
 });

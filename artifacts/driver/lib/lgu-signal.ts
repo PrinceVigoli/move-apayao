@@ -30,3 +30,18 @@ export function dataView(q: DataQuery, deviceOffline: boolean): DataView {
   if (noSignal) return "no_signal";
   return q.isError ? "error" : "loading";
 }
+
+/** Without signal, each new try starts as "loading". It is still "no signal" until something is known. */
+export function heldView(last: DataView | null, next: DataView): DataView {
+  return last === "no_signal" && next === "loading" ? "no_signal" : next;
+}
+
+/**
+ * How soon to ask again after a request that got no answer. React Query asks
+ * again by itself only when the phone reports that its signal is back, and
+ * with a weak signal it may never have reported it gone.
+ */
+export function noAnswerRetryMs(state: { data: unknown; status: string; error: unknown }): number | false {
+  const failed = state.status === "error" && failedByNetwork({ isError: true, error: state.error });
+  return state.data == null && failed ? 15_000 : false;
+}

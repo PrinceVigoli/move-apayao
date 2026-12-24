@@ -1,6 +1,6 @@
 import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
 import { getListFixedLoopOperatorRunsQueryKey } from "@workspace/api-client-react";
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -19,6 +19,7 @@ import { RouteMap } from "@/components/RouteMap";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { useDriverGate } from "@/contexts/DriverGateContext";
 import {
+  getGetProfileQueryKey,
   useGetEarnings,
   useGetProfile,
   useListTrips,
@@ -26,7 +27,13 @@ import {
 import { getManilaDate, useListFixedLoopOperatorRuns } from "@workspace/api-client-react";
 import FixedLoopOperatorPanel from "@/components/FixedLoopOperatorPanel";
 import { EtrikeRoutePanel } from "@/components/EtrikeRoutePanel";
-import { lguHomeView } from "@/lib/driver-mode";
+import { useAuth } from "@/contexts/AuthContext";
+import { useDataView } from "@/hooks/useDataView";
+import { forgetEtrikeRoute, useSavedEtrikeRoute } from "@/hooks/useSavedEtrikeRoute";
+import { ejeepHomeState, lguHomeView } from "@/lib/driver-mode";
+import { shouldRefetchProfileAfter } from "@/lib/etrike-route-view";
+import { noAnswerRetryMs } from "@/lib/lgu-signal";
+import { shiftWords } from "@/lib/shift-words";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Notice } from "@/components/ui/Notice";
@@ -58,6 +65,8 @@ import { driverGreeting } from "@/lib/greeting";
 import { AlwaysLocationNotice } from "@/components/AlwaysLocationNotice";
 import { offlineBlockedMessage, trikeHomeMain, trikeHomeNotice } from "@/lib/trike-home";
 import { vehicleIconName, vehicleKindLabel } from "@/lib/vehicle-icon";
+
+const WORDS = shiftWords(APP_VARIANT);
 
 export default function DriveScreen() {
   const insets = useSafeAreaInsets();
@@ -95,8 +104,8 @@ function AssignmentErrorView({ onRetry }: { onRetry: () => void }) {
     <StateView
       fill
       kind="error"
-      title="Couldn't load your service assignment."
-      body="Check your signal and try again."
+      title="Couldn't load your work for today."
+      body="Please try again."
       leading={<SosButton style={{ alignSelf: "center" }} />}
       action={{ title: "Try again", onPress: onRetry }}
     />
@@ -105,8 +114,17 @@ function AssignmentErrorView({ onRetry }: { onRetry: () => void }) {
 
 /** MOVE LGU Driver: e-jeep runs or the e-trike route, from the account's service class. */
 function LguDriveContent() {
-  const profile = useGetProfile();
+  const profile = useGetProfile({
+    query: { queryKey: getGetProfileQueryKey(), refetchInterval: (query) => noAnswerRetryMs(query.state) },
+  });
+  const profileView = useDataView(profile);
   const driver = useDriverStatus();
+  // The e-trike route kept on this phone, for a start without signal.
+  const savedRoute = useSavedEtrikeRoute(useAuth().user?.id);
+  const notEtrike = !!profile.data && profile.data.driverProfile?.serviceClass !== "etrike";
+  useEffect(() => {
+    if (notEtrike) forgetEtrikeRoute();
+  }, [notEtrike]);
   // Today's e-jeep run list as saved on the device, read only (never fetched
   // here): it keeps an e-jeep driver's saved runs on an offline cold start.
   const savedRuns = useListFixedLoopOperatorRuns({ date: getManilaDate() }, { query: { queryKey: getListFixedLoopOperatorRunsQueryKey({ date: getManilaDate() }), enabled: false } });
@@ -117,7 +135,9 @@ function LguDriveContent() {
     serviceClass: profile.data?.driverProfile?.serviceClass,
     profileFailed: profile.isError,
     profilePaused: profile.fetchStatus === "paused",
+    profileFailedByNetwork: profileView === "no_signal",
     savedEjeepService: !!savedRuns.data?.service,
+    savedEtrikeRoute: savedRoute === undefined ? undefined : savedRoute !== null,
   });
   if (view === "error")
     return <AssignmentErrorView onRetry={() => { profile.refetch(); }} />;
@@ -126,17 +146,17 @@ function LguDriveContent() {
       <StateView
         fill
         kind="offline"
-        title="Waiting for signal…"
-        body="Your route or runs will show when the signal is back."
+        title="No signal"
+        body="Your route or trips will show when it's back."
         leading={<SosButton style={{ alignSelf: "center", marginBottom: space.md }} />}
         secondaryAction={
           driver.isOnline
-            ? { title: "Go offline", onPress: () => { void driver.goOffline(); }, loading: driver.toggling || driver.restoring }
+            ? { title: WORDS.end, onPress: () => { void driver.goOffline(); }, loading: driver.toggling || driver.restoring }
             : undefined
         }
       />
     );
-  // The mode is not known yet, so this is not "Loading your runs…".
+  // The mode is not known yet, so this is not "Loading your trips…".
   if (view === "loading")
     return (
       <StateView
@@ -151,24 +171,46 @@ function LguDriveContent() {
 
 function EjeepRunsContent() {
   const profile = useGetProfile();
+  const driver = useDriverStatus();
   // Only e-jeep mode ever calls the operator endpoints.
   const assignment = useListFixedLoopOperatorRuns({ date: getManilaDate() }, { query: { queryKey: getListFixedLoopOperatorRunsQueryKey({ date: getManilaDate() }), enabled: profile.data?.user.role === "driver", refetchInterval: useFixedLoopPoll(15_000) } });
   // Task 44: the SOS button stays reachable in every Runs state (Part 17),
   // first in each state view.
-  if (profile.isLoading || assignment.isLoading)
+  const service = assignment.data?.service;
+  const state = ejeepHomeState({
+    service,
+    view: useDataView(assignment),
+    profileView: useDataView(profile),
+    failed: assignment.isError,
+    refused: assignment.isError && shouldRefetchProfileAfter(assignment.error),
+  });
+  const endDuty = driver.isOnline
+    ? { title: WORDS.end, onPress: () => { void driver.goOffline(); }, loading: driver.toggling || driver.restoring }
+    : undefined;
+  if (state === "loading")
     return (
       <StateView
         fill
         kind="loading"
-        title="Loading your runs…"
+        title="Loading your trips…"
         leading={<SosButton style={{ alignSelf: "center" }} />}
+        secondaryAction={endDuty}
       />
     );
-  if (profile.isError || assignment.isError)
+  if (state === "no_signal")
+    return (
+      <StateView
+        fill
+        kind="offline"
+        title="No signal"
+        body="Your trips will show when it's back."
+        leading={<SosButton style={{ alignSelf: "center", marginBottom: space.md }} />}
+        secondaryAction={endDuty}
+      />
+    );
+  if (state === "error")
     return <AssignmentErrorView onRetry={() => { profile.refetch(); assignment.refetch(); }} />;
-  const service = assignment.data?.service;
-  // Always the operator view; the panel needs a service, so an unassigned driver gets a notice.
-  if (!service)
+  if (state === "not_assigned" || !service)
     return (
       <NotAssignedView
         mode="ejeep"

@@ -83,13 +83,13 @@ export function etrikeMapMarkers(
       coordinate: toPoint(s),
       title: s.name,
       description: `${s.directionLabel} · ${row.waitingText}`,
-      waitingCount: Math.max(0, Math.trunc(s.waitingCount)),
+      waitingCount: Math.max(0, Math.trunc(s.waitingCount ?? 0)),
       isNext: row.isNext,
       isLast: row.isLast,
       accessibilityLabel: [
         s.name,
         s.directionLabel,
-        row.waitingText,
+        row.waitingLabel,
         row.isNext ? "Next stop" : null,
         row.isLast ? "Last stop" : null,
       ]
