@@ -1,5 +1,5 @@
 import type { MapLine, MapRoutesResponse, PublicServiceMap } from "@workspace/api-client-react";
-import { roadsFromServiceMap, type OlderMapRoads } from "./old-server";
+import { isMissingEndpoint, roadsFromServiceMap, type OlderMapRoads } from "./old-server";
 
 /**
  * The road lines the LGU map draws. They come from GET /map/routes; a server
@@ -64,6 +64,19 @@ export function etrikeRoad(roads: MapRoads, route: EtrikeRouteStops): EtrikeRoad
   const older = roads.older?.etrikeRoutes.find((r) => r.id === route.id);
   if (!older || !samePlaces(route, older.stops)) return undefined;
   return older.polyline ? { polyline: older.polyline, line: null } : null;
+}
+
+/** Roads rarely change. */
+export const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+
+export interface RoadsState {
+  status: string;
+  error: unknown;
+}
+
+/** After a failure sooner: the driver may lose the signal for the rest of the shift. */
+export function roadsRefetchMs({ status, error }: RoadsState): number {
+  return status === "error" && !isMissingEndpoint(error) ? 60_000 : SIX_HOURS_MS;
 }
 
 /** Lines are loaded, but not for this route with these stops: ask again. */

@@ -5,15 +5,21 @@ import {
   useGetMapRoutes,
   useGetPublicServiceMap,
 } from "@workspace/api-client-react";
-import { mapRoads, roadsOutOfDate, type EtrikeRouteStops, type MapRoads } from "@/lib/map-routes";
+import {
+  SIX_HOURS_MS,
+  mapRoads,
+  roadsOutOfDate,
+  roadsRefetchMs,
+  type EtrikeRouteStops,
+  type MapRoads,
+  type RoadsState,
+} from "@/lib/map-routes";
 import { isMissingEndpoint } from "@/lib/old-server";
 
-const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
-
-/** Roads rarely change: at start, when the signal is back, and every 6 hours. */
+/** At start, when the signal is back, every 6 hours, and soon after a failure. */
 const LOADING = {
   staleTime: SIX_HOURS_MS,
-  refetchInterval: SIX_HOURS_MS,
+  refetchInterval: (query: { state: RoadsState }) => roadsRefetchMs(query.state),
   refetchOnMount: "always",
   refetchOnReconnect: "always",
 } as const;

@@ -38,6 +38,7 @@ import {
   displayedFull,
   etrikeHomeState,
   etrikeOnlineControl,
+  etrikeStaleNotice,
   etrikeStatusLine,
   etrikeStopRows,
   profileRefetchOnTransition,
@@ -191,12 +192,7 @@ export function EtrikeRoutePanel() {
     </View>
   );
   const driverError = driver.error ? <Notice tone="error">{driver.error}</Notice> : null;
-  const staleNotice =
-    !live && view !== "loading" ? (
-      <Notice tone="warning" icon="wifi-off">
-        Showing the last saved route. Check your signal.
-      </Notice>
-    ) : null;
+  const stale = etrikeStaleNotice({ view, failed: routeQuery.isError });
 
   let body: React.ReactNode;
   if (state === "error") {
@@ -205,7 +201,7 @@ export function EtrikeRoutePanel() {
         fill
         kind="error"
         title={ETRIKE_LOAD_ERROR_TITLE}
-        body="Check your signal and try again."
+        body="Please try again."
         action={{ title: "Try again", onPress: refetchRoute }}
         secondaryAction={goOfflineAction}
       />
@@ -286,7 +282,11 @@ export function EtrikeRoutePanel() {
         </Card>
         {driverError}
         <AlwaysLocationNotice />
-        {staleNotice}
+        {stale && (
+          <Notice tone="warning" icon={stale.icon}>
+            {stale.text}
+          </Notice>
+        )}
 
         <Card style={styles.cardGap}>
           <Text accessibilityRole="header" style={[styles.routeName, { color: colors.foreground }]}>

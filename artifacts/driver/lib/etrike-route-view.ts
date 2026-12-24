@@ -6,6 +6,7 @@
  * without this module loading the API client.
  */
 import type { DataView } from "./lgu-signal";
+import { NO_SIGNAL_BANNER } from "./offline-errors";
 
 /** Stops after the last one reached that the server clears waits at (contract §2). */
 export const ETRIKE_STOP_LOOKAHEAD = 2;
@@ -135,6 +136,19 @@ export function shownEtrikeRoute<R, S extends object>(input: {
     lastStopId: null,
     full: null,
   };
+}
+
+/** Over a route that is not the server's answer of now; null: nothing to say. */
+export function etrikeStaleNotice(input: {
+  view: DataView;
+  /** The last request failed. */
+  failed: boolean;
+}): { icon: "wifi-off" | "alert-circle"; text: string } | null {
+  const { view, failed } = input;
+  if (view === "loading" || (view === "fresh" && !failed)) return null;
+  return view === "saved" || view === "no_signal"
+    ? { icon: "wifi-off", text: NO_SIGNAL_BANNER }
+    : { icon: "alert-circle", text: "Couldn't refresh. Showing saved information." };
 }
 
 /** End duty is reachable in every state; start duty only with a route. */

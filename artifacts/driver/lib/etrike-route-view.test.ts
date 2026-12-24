@@ -137,6 +137,17 @@ test("profileRefetchOnTransition: once on moving into denied or unassigned, neve
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 
+test("an old route on screen says why: no signal, or a server that could not answer", () => {
+  assert.equal(v.etrikeStaleNotice({ view: "fresh", failed: false }), null);
+  assert.equal(v.etrikeStaleNotice({ view: "loading", failed: false }), null);
+  for (const view of ["saved", "no_signal"] as const) {
+    assert.deepEqual(v.etrikeStaleNotice({ view, failed: false }), { icon: "wifi-off", text: "No signal. Showing saved information." });
+  }
+  // The server answered with an error: the signal is not the problem.
+  const failed = v.etrikeStaleNotice({ view: "fresh", failed: true });
+  assert.deepEqual(failed, { icon: "alert-circle", text: "Couldn't refresh. Showing saved information." });
+});
+
 test("wiring: one screen component per mode, no conditional hooks", () => {
   const home = read("../app/(tabs)/index.tsx");
   assert.match(home, /if \(APP_VARIANT === "trike"\) return <OnDemandDriveScreen \/>;/);
@@ -164,6 +175,8 @@ test("wiring: the Route panel polls, goes online via DriverStatusContext, and ha
   // No signal: the saved route with dashes, "No signal" with nothing saved, and no Start before the profile.
   assert.match(panel, /const live = view === "fresh" && !routeQuery\.isError;/);
   assert.match(panel, /title="No signal"\s*body="Your route will show when it's back\."/);
+  assert.match(panel, /etrikeStaleNotice\(\{ view, failed: routeQuery\.isError \}\)/);
+  assert.match(panel, /title=\{ETRIKE_LOAD_ERROR_TITLE\}\s*body="Please try again\."/, "the server refused, so not the signal");
   assert.match(panel, /disabled=\{control === "go_online" && start\.disabled\}/);
   assert.match(panel, /\{start\.note\}/);
   assert.doesNotMatch(panel, /useListTrips|useListFixedLoopOperatorRuns|TrikeTerminalPanel|useGetEarnings|useGetMyWellness/);

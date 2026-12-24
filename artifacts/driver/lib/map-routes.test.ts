@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { MapRoutesResponse, PublicServiceMap } from "@workspace/api-client-react";
-import { etrikeRoad, mapRoads, roadsOutOfDate } from "./map-routes";
+import { etrikeRoad, mapRoads, roadsOutOfDate, roadsRefetchMs } from "./map-routes";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const stops = [
@@ -64,10 +64,21 @@ test("changed stops ask for the lines again; lines not loaded yet do not", () =>
   assert.equal(roadsOutOfDate(roads, null), false);
 });
 
+test("asked again every 6 hours, but soon after a failure", () => {
+  const sixHours = 6 * 60 * 60 * 1000;
+  const httpError = (status: number) => Object.assign(new Error("x"), { status });
+  assert.equal(roadsRefetchMs({ status: "success", error: null }), sixHours);
+  assert.equal(roadsRefetchMs({ status: "pending", error: null }), sixHours);
+  // Without this a failed start left the driver without the road for the whole shift.
+  assert.equal(roadsRefetchMs({ status: "error", error: new TypeError("Network request failed") }), 60_000);
+  assert.equal(roadsRefetchMs({ status: "error", error: httpError(503) }), 60_000);
+  assert.equal(roadsRefetchMs({ status: "error", error: httpError(404) }), sixHours, "an old server has no such address");
+});
+
 test("wiring: at start, on signal back and every 6 hours; the service map only on an old server", () => {
   const hook = read("../hooks/useMapRoutes.ts");
-  assert.match(hook, /const SIX_HOURS_MS = 6 \* 60 \* 60 \* 1000;/);
-  assert.match(hook, /refetchInterval: SIX_HOURS_MS/);
+  assert.match(hook, /staleTime: SIX_HOURS_MS/);
+  assert.match(hook, /refetchInterval: \(query: \{ state: RoadsState \}\) => roadsRefetchMs\(query\.state\)/);
   assert.match(hook, /refetchOnMount: "always"/);
   assert.match(hook, /refetchOnReconnect: "always"/);
   assert.match(hook, /!isMissingEndpoint\(error\) && count < 3/);
