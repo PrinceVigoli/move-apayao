@@ -254,17 +254,19 @@ export function homeStops(
   if (!routes) return [];
   if (filter === "all" || filter === "ejeep") {
     const small = filter === "all";
+    // An old server gives the stops of both directions as one list.
+    const mixed = routes.version === OLD_SERVER_ROUTES;
     const seen = new Set<string>();
     return (routes.ejeep?.directions ?? [])
-      .filter((d) => small || d.direction === direction)
-      .flatMap((d) => d.stops.map((stop, i) => ({ ...stop, number: i + 1 })))
+      .filter((d) => small || mixed || d.direction === direction)
+      .flatMap((d) => d.stops.map((stop, i) => ({ ...stop, number: small || mixed ? null : i + 1 })))
       .flatMap((stop): MapStopPin[] => {
         if (stop.lat === null || stop.lon === null || seen.has(stop.key)) return [];
         seen.add(stop.key);
         return [
           {
             id: stop.key,
-            number: small ? null : stop.number,
+            number: stop.number,
             small,
             line: "ejeep",
             name: stop.name,

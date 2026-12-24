@@ -29,7 +29,7 @@ import {
   toggleFilter,
   type HomeView,
 } from "./live-map";
-import { OLD_SERVER_ROUTES } from "./old-server";
+import { OLD_SERVER_ROUTES, routesFromServiceMap } from "./old-server";
 
 // 08:00 in Manila on 24 December 2026.
 const NOW = Date.parse("2026-12-24T00:00:00.000Z");
@@ -233,6 +233,16 @@ describe("filter", () => {
     assert.deepEqual(homeLines(routes(), view({ filter: "ejeep" })).map((l) => l.id), ["ejeep-to_pudtol", "ejeep-to_asc"]);
     // A stop without a pin cannot be drawn; the others keep their own number.
     assert.deepEqual(homeStops(routes(), view({ filter: "ejeep" })).map((s) => [s.name, s.number]), [["payanan", 2], ["asc", 3]]);
+  });
+
+  it("an old server mixes both directions in one list: all its stops, without a wrong number", () => {
+    const old = routesFromServiceMap({
+      ejeep: { name: "Loop", stops: [{ name: "Market", lat: 18.2, lon: 121.3 }, { name: "ASC", lat: 18.3, lon: 121.4 }] },
+      etrikeRoutes: [],
+    });
+    for (const direction of ["to_asc", "to_pudtol"] as const) {
+      assert.deepEqual(homeStops(old, view({ filter: "ejeep", direction })).map((s) => [s.name, s.number]), [["Market", null], ["ASC", null]]);
+    }
   });
 
   it("no confirmed e-jeep road: no line, still the stops with a pin", () => {

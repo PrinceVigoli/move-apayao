@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { FixedLoopRun, FixedLoopService, MapRoutesResponse } from "@workspace/api-client-react";
 import {
+  alongOf,
   bookingPath,
   bookingProblem,
   ejeepPin,
@@ -12,11 +13,13 @@ import {
   nextDeparture,
   pickupBody,
   placeText,
+  positionKnown,
   reviewText,
   runLine,
   spotWays,
   startsHere,
   stopChoices,
+  stopsNote,
   type OffPlace,
   type OnPlace,
 } from "./ejeep-booking";
@@ -120,6 +123,11 @@ const LINE = runLine(routes(), run())!;
 const spot = (east: number, north = 0): Extract<OnPlace, { kind: "spot" }> => ({ kind: "spot", point: snapToRoute(LINE, at(east, north))[0]! });
 const stop = (index: number): Extract<OnPlace, { kind: "stop" }> => ({ kind: "stop", index, key: OUT[index]!.key });
 const TELL: OffPlace = { kind: "tell_driver" };
+/** The line when these stops have no map pin: their metres are only an even guess. */
+const guessed = (...unpinned: number[]): typeof LINE => ({
+  ...LINE,
+  stops: LINE.stops.map((s, i) => ({ ...s, pinned: !unpinned.includes(i) })),
+});
 
 describe("how the screen is opened", () => {
   it("reads the tapped e-jeep or the tapped place from Home", () => {
@@ -191,10 +199,26 @@ describe("which trip", () => {
     assert.equal(chosen({ runs: [running({ hasRoadLine: false }), run()] }), 40);
   });
 
+  it("a side road driven in and out: the e-jeep passed on the way in, but still comes back", () => {
+    const spur = routes();
+    const direction = spur.ejeep!.directions[0]!;
+    direction.line = { ...mapLine([[0, 0], [2000, 0], [2000, 1000], [1992, 1000], [1992, 0], [3000, 0]]), lengthM: 5016, stopMeasuresM: [0, 1000, 3000, 5016] };
+    const start = { runId: null, spot: at(2001, 500) };
+    const atSchool = running({ currentStopIndex: 2 });
+    assert.equal(chosen({ start, routes: spur, runs: [atSchool, run()] }), 39);
+  });
+
+  it("an e-jeep that is still boarding has passed nothing, wherever it is parked", () => {
+    const boarding = running({ status: "boarding", currentStopIndex: 0 });
+    assert.equal(chosen({ runs: [boarding, run()], service: service(boarding, at(1900, 5)) }), 39);
+  });
+
   it("no trip left today: looks at the next day, and says so at the end", () => {
     assert.equal(chosen({ runs: [] }), "next_day");
     assert.equal(chosen({ runs: [run({ bookingOpen: false, pickupOpen: false })] }), "next_day");
-    assert.deepEqual(find({ way: "to_asc", runs: [], lastDay: true }), { kind: "none", message: "No trips to book in this direction now." });
+    // The timetable then opens on the direction that was looked at, also when nobody had to ask.
+    assert.deepEqual(find({ way: "to_asc", runs: [], lastDay: true }), { kind: "none", message: "No trips to book in this direction now.", direction: "to_asc" });
+    assert.deepEqual(find({ routes: routes(500, { to_asc: null }), runs: [], lastDay: true }), { kind: "none", message: "No trips to book in this direction now.", direction: "to_pudtol" });
     assert.equal(chosen({ runs: undefined }), "wait");
   });
 
@@ -216,9 +240,9 @@ describe("which trip", () => {
     assert.deepEqual(spotWays(routes(0), at(3000, 0)).map((w) => w.direction), ["to_pudtol"]);
   });
 
-  it("no lines, or none could be loaded: the stops", () => {
+  it("no lines: the stops; none could be loaded: does not say the road is not ready", () => {
     const words = "Pick-up along the road is not ready yet. Choose a stop.";
-    assert.deepEqual(find({ routes: null }), { kind: "none", message: words });
+    assert.deepEqual(find({ routes: null }), { kind: "none", message: "The road could not be shown. Choose a stop." });
     assert.deepEqual(find({ routes: routes(500, { to_asc: null, to_pudtol: null }) }), { kind: "none", message: words });
     assert.equal(find({ routes: undefined }).kind, "wait");
   });
@@ -251,6 +275,44 @@ describe("choosing a stop", () => {
     assert.deepEqual(reasons(run(), LINE, "off", spot(1500)), ["Before you get on", "Before you get on", null, null]);
     // Less than 50 m after the spot.
     assert.deepEqual(reasons(run(), LINE, "off", spot(1960)), ["Before you get on", "Before you get on", "Too close to where you get on", null]);
+  });
+
+  it("a stop without a pin is only a guess: it refuses nothing that the server takes", () => {
+    // Stop 1 is somewhere before stop 2's pin, so it can still be after the spot.
+    assert.deepEqual(reasons(run(), guessed(1), "off", spot(1500)), ["Before you get on", null, null, null]);
+    assert.deepEqual(reasons(run(), guessed(1), "off", spot(2500)), ["Before you get on", "Before you get on", "Before you get on", null]);
+    assert.deepEqual(reasons(run(), guessed(1, 2, 3), "off", spot(1960)).slice(1), [null, null, null]);
+    // Getting on there: from the last pin before it, not from the guess.
+    assert.equal(alongOf(guessed(2), stop(2)), 1000);
+    assert.equal(alongOf(LINE, stop(2)), 2000);
+    assert.equal(alongOf(guessed(0, 1), stop(1)), 0);
+    assert.ok(keepPlaces(run(), guessed(2), stop(2), spot(1500)).off);
+    assert.equal(keepPlaces(run(), LINE, stop(2), spot(1500)).off, null);
+  });
+
+  it("nobody gets off at a stop that the running e-jeep already left", () => {
+    // Without a pin the stop could be after the spot, but it was reached.
+    assert.deepEqual(reasons(running(), guessed(1), "off", spot(1500)), ["The e-jeep already passed", "The e-jeep already passed", null, null]);
+    assert.deepEqual(reasons(running(), LINE, "off", stop(2)), ["Before you get on", "Before you get on", "You get on here", null]);
+  });
+
+  it("the trip left while the passenger was choosing: a stop it passed is dropped", () => {
+    assert.deepEqual(keepPlaces(run(), LINE, stop(0), stop(3)).on, stop(0));
+    const left = running({ currentStopIndex: 0 });
+    assert.deepEqual(keepPlaces(left, LINE, stop(0), stop(3)), { on: null, off: stop(3), changed: false });
+    assert.deepEqual(keepPlaces(left, LINE, stop(1), stop(3)).on, stop(1));
+    // Only the server knows if a spot was passed.
+    assert.ok(keepPlaces(running({ currentStopIndex: 2 }), LINE, spot(1500), stop(3)).on);
+  });
+
+  it("why there are only stops", () => {
+    const loaded = { loading: false };
+    assert.equal(stopsNote(run({ hasRoadLine: false }), loaded), "Pick-up along the road is not ready yet. Choose a stop.");
+    assert.equal(stopsNote(run({ hasRoadLine: false }), { loading: true }), "Pick-up along the road is not ready yet. Choose a stop.");
+    // The server has a road, the phone does not: say that, not "not ready".
+    assert.equal(stopsNote(run(), { loading: true }), null);
+    assert.equal(stopsNote(run(), loaded), "The road could not be shown. Choose a stop.");
+    assert.equal(stopsNote(run({ status: "completed", bookingOpen: false, pickupOpen: false }), loaded), "This trip is closed. Choose another.");
   });
 
   it("a choice that no longer fits is dropped", () => {
@@ -307,6 +369,9 @@ describe("booking", () => {
   it("the review names both places, the people and the cash", () => {
     assert.equal(placeText(run(), LINE, spot(1500)), "between Payanan Road and Luna NHS");
     assert.equal(placeText(run(), LINE, stop(3)), "ASC");
+    // A stop got its pin meanwhile, so the same spot now lies in another stretch.
+    const moved = { ...LINE, stops: LINE.stops.map((s, i) => (i === 1 ? { ...s, alongM: 1700 } : s)) };
+    assert.equal(placeText(run(), moved, spot(1500)), "between Pudtol Market and Payanan Road");
     const text = reviewText({ run: run(), line: LINE, on: spot(1500), off: TELL, people: 2, seats: [], standing: [] });
     assert.deepEqual(text.split("\n"), [
       "Going to Luna · Thu, Dec 24 · 5:30 PM",
@@ -378,6 +443,17 @@ describe("the server says no", () => {
   });
 });
 
+it("the e-jeep's place is known only from a new answer", () => {
+  const answer = { offline: false, isError: false, dataUpdatedAt: NOW - 60_000 };
+  // With the live stream the app asks once a minute.
+  assert.equal(positionKnown(answer, NOW), true);
+  assert.equal(positionKnown({ ...answer, dataUpdatedAt: NOW + 5_000 }, NOW), true);
+  // A dead connection gives no error for a long time.
+  assert.equal(positionKnown({ ...answer, dataUpdatedAt: NOW - 95_000 }, NOW), false);
+  assert.equal(positionKnown({ ...answer, offline: true }, NOW), false);
+  assert.equal(positionKnown({ ...answer, isError: true }, NOW), false);
+});
+
 it("the e-jeep on the map", () => {
   assert.equal(ejeepPin(service(running())), null);
   const pin = ejeepPin(service(running(), at(0, 0)))!;
@@ -414,8 +490,49 @@ describe("the e-jeep screens", () => {
   });
 
   it("never draws the e-jeep where it was before the signal went", () => {
-    assert.match(screen, /noPosition = offline \|\| fleet\.isError/);
+    assert.match(screen, /noPosition = !positionKnown\(\{ offline, isError: fleet\.isError, dataUpdatedAt: fleet\.dataUpdatedAt \}, nowMs\)/);
     assert.match(screen, /noPosition \? \{ \.\.\.latest, location: null \}/);
+    // The clock moves on by itself, so an old answer is noticed.
+    assert.match(screen, /setInterval\(\(\) => setNowMs\(Date\.now\(\)\), 30_000\)/);
+  });
+
+  it("without a new answer the card does not blame the driver or show an old state", () => {
+    assert.match(screen, /<FixedLoopVehicleCard [^>]*noUpdate=\{noPosition\}/);
+    assert.match(card, /label=\{noUpdate \? "No update" : /);
+    assert.match(card, /noUpdate\s*\? "Can't update where the e-jeep is right now\./);
+  });
+
+  it("no answer yet is never shown as 'no service' or 'no departures'", () => {
+    assert.match(screen, /!service \? \(\s*fleet\.isError \|\| !fleet\.data \? \(\s*<ErrorState/);
+    assert.match(screen, /departures\.isError \|\| !runs \? \(\s*<ErrorState/);
+  });
+
+  it("a double tap does not answer the next question too", () => {
+    const ask = screen.match(/const ask = [\s\S]*?\n  \};/)?.[0] ?? "";
+    assert.match(ask, /askedAt\.current = performance\.now\(\);/);
+    assert.match(screen, /if \(!asking \|\| !run \|\| performance\.now\(\) - askedAt\.current < TAP_GUARD_MS\) return;/);
+    // "Choose a stop instead" opens a list of stops under the same finger.
+    const stops = screen.match(/onChooseStop=\{\(\) => \{[\s\S]*?\n        \}\}/)?.[0] ?? "";
+    assert.match(stops, /askedAt\.current = performance\.now\(\);\s*setAsking\(/);
+  });
+
+  it("a new day drops the old trip with its places and its open question", () => {
+    assert.match(screen, /if \(date < today\) \{\s*setDate\(today\);\s*leaveTrip\(\);\s*\}/);
+  });
+
+  it("'Use the 10:30 AM trip' keeps the places, also a stop that the first e-jeep passed", () => {
+    const next = screen.match(/case "next_trip":[\s\S]*?case "choose_trip":/)?.[0] ?? "";
+    assert.match(next, /setOn\(on\);\s*setOff\(off\);\s*setNotice\(null\);\s*return setPicked\(later\);/);
+  });
+
+  it("where they get on is drawn only when it is really known", () => {
+    // The trip can have fewer stops than a moment ago.
+    assert.match(screen, /showGetOn=\{on\?\.kind !== "stop" \|\| line!\.stops\[on\.index\]\?\.pinned === true\}/);
+    assert.equal(alongOf({ ...LINE, stops: LINE.stops.slice(0, 2) }, stop(3)), 1000);
+  });
+
+  it("the number of seats that was chosen stays the number of people", () => {
+    assert.match(screen, /if \(placeCount > 0\) setPeople\(Math\.min\(MAX_PEOPLE, placeCount\)\);/);
   });
 
   it("the card's map is the shared map with the loop in the e-jeep's colour and a recenter button", () => {

@@ -24,7 +24,7 @@ import {
   useListFixedLoopRuns,
   type FixedLoopRun,
 } from "@workspace/api-client-react";
-import { RoutePointPicker } from "@/components/RoutePointPicker";
+import { RoutePointPicker, TAP_GUARD_MS } from "@/components/RoutePointPicker";
 import { AppText } from "@/components/ui/AppText";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Button } from "@/components/ui/Button";
@@ -50,14 +50,17 @@ import {
   findTrip,
   keepPlaces,
   nextDeparture,
+  PASSED_COPY,
   pickupBody,
   placeText,
+  positionKnown,
   reviewText,
   ROUTE_CHANGED_COPY,
   runLine,
   runOpen,
   startsHere,
   stopChoices,
+  stopsNote,
   type EjeepStart,
   type NextStep,
   type OffPlace,
@@ -114,7 +117,8 @@ export default function FixedLoopBookingScreen({
     router = useRouter(),
     client = useQueryClient();
   const scroll = useRef<ScrollView>(null);
-  const [today, setToday] = useState(getManilaDate);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const today = getManilaDate(new Date(nowMs));
   const [date, setDate] = useState(() => (start ? getManilaDate() : firstDay()));
   const [direction, setDirection] = useState<EjeepDirection>("to_asc");
   /** The trip as it was when it was chosen; `run` below is the newest copy. */
@@ -125,6 +129,7 @@ export default function FixedLoopBookingScreen({
   const [seats, setSeats] = useState<number[]>([]),
     [standing, setStanding] = useState<number[]>([]);
   const [asking, setAsking] = useState<Asking | null>(null);
+  const askedAt = useRef(0);
   const [notice, setNotice] = useState<string | null>(null);
   /** Set until the trip for "Pick me up here" is found. */
   const [finding, setFinding] = useState(start);
@@ -148,7 +153,7 @@ export default function FixedLoopBookingScreen({
     },
   });
   const offline = useIsOffline();
-  const noPosition = offline || fleet.isError;
+  const noPosition = !positionKnown({ offline, isError: fleet.isError, dataUpdatedAt: fleet.dataUpdatedAt }, nowMs);
   const service = useMemo(() => {
     const latest = fleet.data?.service ?? null;
     // Without a new answer the last position is old: the e-jeep has moved on.
@@ -191,13 +196,13 @@ export default function FixedLoopBookingScreen({
   const next = candidates.find((item) => item.bookingOpen);
 
   useEffect(() => {
-    const timer = setInterval(() => setToday(getManilaDate()), 60_000);
+    const timer = setInterval(() => setNowMs(Date.now()), 30_000);
     return () => clearInterval(timer);
   }, []);
   useEffect(() => {
     if (date < today) {
       setDate(today);
-      setPicked(null);
+      leaveTrip();
     }
   }, [today, date]);
   useEffect(() => {
@@ -219,8 +224,10 @@ export default function FixedLoopBookingScreen({
     if (kept.on !== on) setOn(kept.on);
     if (kept.off !== off) setOff(kept.off);
     if (kept.changed) setNotice(ROUTE_CHANGED_COPY);
+    else if (kept.on !== on) setNotice(PASSED_COPY);
   }, [run, line, on, off]);
 
+  const placeCount = seats.length + standing.length;
   const clearSeats = () => {
     setSeats([]);
     setStanding([]);
@@ -250,6 +257,7 @@ export default function FixedLoopBookingScreen({
     const initial =
       place?.kind === "spot" ? { latitude: place.point.lat, longitude: place.point.lon } : here ? undefined : null;
     setNotice(null);
+    askedAt.current = performance.now();
     setAsking((last) => ({
       purpose,
       how: run && !pickupsOpen(run) ? "stops" : "map",
@@ -270,7 +278,10 @@ export default function FixedLoopBookingScreen({
     else setAsking(null);
   };
   const answer = (place: OffPlace) => {
-    if (!asking || !run) return;
+    // The second tap of a double tap was not meant for this question.
+    if (!asking || !run || performance.now() - askedAt.current < TAP_GUARD_MS) return;
+    // Without a seat to choose, the same number of people still wants to ride.
+    if (placeCount > 0) setPeople(Math.min(MAX_PEOPLE, placeCount));
     clearSeats();
     if (asking.purpose === "off" || place.kind === "tell_driver") {
       setOff(place);
@@ -305,7 +316,7 @@ export default function FixedLoopBookingScreen({
       setFinding(null);
       setDate(firstDay());
       setNotice(found.message);
-      if (way) setDirection(way);
+      if (found.direction) setDirection(found.direction);
     }
     if (found.kind === "run") {
       const { spot } = finding;
@@ -342,6 +353,10 @@ export default function FixedLoopBookingScreen({
       case "next_trip":
         if (!later) return leaveTrip();
         clearSeats();
+        // As they were when the booking was sent: this e-jeep has not passed them.
+        setOn(on);
+        setOff(off);
+        setNotice(null);
         return setPicked(later);
       case "choose_trip":
         return leaveTrip();
@@ -357,7 +372,7 @@ export default function FixedLoopBookingScreen({
 
   const book = async () => {
     if (sendingRef.current) return;
-    if (!run || !on || !off || !path || (path === "seats" && seats.length + standing.length === 0)) return;
+    if (!run || !on || !off || !path || (path === "seats" && placeCount === 0)) return;
     // The stops the passenger was shown: if an admin changed them since, the
     // server refuses (409) instead of booking the same numbers on other stops.
     const body =
@@ -435,18 +450,21 @@ export default function FixedLoopBookingScreen({
         vehicles={[service?.activeRun?.id === run.id ? ejeepPin(service) : null].filter((pin) => pin !== null)}
         initialPoint={asking.initial}
         minAlongM={asking.purpose === "off" && on ? alongOf(line!, on) : undefined}
+        showGetOn={on?.kind !== "stop" || line!.stops[on.index]?.pinned === true}
         notice={asking.notice}
         onPoint={(point) => answer({ kind: "spot", point })}
-        onChooseStop={() => setAsking({ ...asking, how: "stops", notice: null })}
+        onChooseStop={() => {
+          askedAt.current = performance.now();
+          setAsking({ ...asking, how: "stops", notice: null });
+        }}
         onTellDriver={asking.purpose === "off" ? () => answer({ kind: "tell_driver" }) : undefined}
         onClose={closeAsking}
       />
     );
   }
 
-  const placeCount = seats.length + standing.length;
   // Asked on the map, but there is no road to show (or not yet).
-  const stopsNotice = asking?.how === "map" ? (mapRoutes.isPending ? null : NO_ROAD_LINE_COPY) : asking?.notice;
+  const stopsNotice = asking?.how === "map" && run ? stopsNote(run, { loading: mapRoutes.isFetching }) : asking?.notice;
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <ScrollView
@@ -466,7 +484,7 @@ export default function FixedLoopBookingScreen({
         {fleet.isLoading ? (
           <LoadingState label="Finding the E-jeep…" />
         ) : !service ? (
-          fleet.isError ? (
+          fleet.isError || !fleet.data ? (
             <ErrorState
               icon="jeepney"
               title="Could not find the E-jeep"
@@ -516,7 +534,7 @@ export default function FixedLoopBookingScreen({
             {!!notice && <InlineNotice tone="info">{notice}</InlineNotice>}
             {/* The live card keeps its map here: Home no longer shows it, and
                 this is where a passenger checks where the e-jeep is. */}
-            <FixedLoopVehicleCard service={service} routes={mapRoutes.data} />
+            <FixedLoopVehicleCard service={service} routes={mapRoutes.data} noUpdate={noPosition} />
             <View style={styles.step}>
               <SectionHeader step={1} title="Where are you heading?" />
               <View accessibilityRole="radiogroup" style={styles.stack}>
@@ -560,7 +578,7 @@ export default function FixedLoopBookingScreen({
               </View>
               {departures.isLoading ? (
                 <LoadingState inline label="Loading departures…" />
-              ) : departures.isError ? (
+              ) : departures.isError || !runs ? (
                 <ErrorState
                   title="Could not load departures"
                   message="Check your connection and try again."

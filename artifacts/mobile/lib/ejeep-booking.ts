@@ -89,11 +89,23 @@ export function spotWays(routes: MapRoutesResponse, spot: LatLon): SpotWay[] {
   return (near.length > 0 ? near : ways).map(({ way }) => way);
 }
 
+/** With the live stream the app asks only once a minute; an older answer says nothing about now. */
+const ANSWER_FRESH_MS = 90_000;
+
+/** Whether the e-jeep's place in the last answer may still be shown. */
+export function positionKnown(
+  answer: { offline: boolean; isError: boolean; dataUpdatedAt: number },
+  nowMs: number,
+): boolean {
+  return !answer.offline && !answer.isError && nowMs - answer.dataUpdatedAt < ANSWER_FRESH_MS;
+}
+
 /** The server calls a position newer than this fresh. */
 const FRESH_MS = 60_000;
 
 /** The e-jeep has not passed the spot yet, by the server's rule. */
 function stillAhead(line: RouteLine, spot: RoutePoint, run: FixedLoopRun, service: FixedLoopService, nowMs: number): boolean {
+  if (run.status !== "on_route") return true;
   const { location } = service;
   if (location && service.activeRun?.id === run.id && Math.abs(nowMs - Date.parse(location.updatedAt)) < FRESH_MS) {
     const vehicle = snapToRoute(line, location)[0]!;
@@ -113,8 +125,7 @@ function tripForSpot(
   const going = [...(service.activeRun ? [service.activeRun] : []), ...runs].filter((run) => run.direction === direction);
   const moving = going.find((run) => {
     const line = onTheRoad(run) ? runLine(routes, run) : null;
-    const point = line && offeredPoints({ line, purpose: "on" }, spot).points[0];
-    return !!line && !!point && stillAhead(line, point, run, service, nowMs);
+    return !!line && offeredPoints({ line, purpose: "on" }, spot).points.some((point) => stillAhead(line, point, run, service, nowMs));
   });
   return moving ?? going.filter((run) => run.status === "scheduled" && runOpen(run)).sort(byDeparture)[0] ?? null;
 }
@@ -125,11 +136,21 @@ export type FoundTrip =
   | { kind: "next_day" }
   | { kind: "ask"; ways: SpotWay[] }
   | { kind: "run"; run: FixedLoopRun }
-  /** The timetable, and why. */
-  | { kind: "none"; message: string };
+  /** The timetable, and why. `direction`: where trips were looked for. */
+  | { kind: "none"; message: string; direction?: EjeepDirection };
 
 export const CLOSED_COPY = "This trip is closed. Choose another.";
 export const ROUTE_CHANGED_COPY = "The route changed. Check your spot again.";
+export const PASSED_COPY = "The e-jeep has already passed there. Choose a spot ahead, or the next trip.";
+/** There may be a road, but this phone did not get it, or it is not for this trip's stops. */
+const ROAD_MISSING_COPY = "The road could not be shown. Choose a stop.";
+
+/** Why somebody who wanted the map gets the stops; null while the road is loading. */
+export function stopsNote(run: FixedLoopRun, road: { loading: boolean }): string | null {
+  if (!runOpen(run)) return CLOSED_COPY;
+  if (run.hasRoadLine !== true) return NO_ROAD_LINE_COPY;
+  return road.loading ? null : ROAD_MISSING_COPY;
+}
 
 /** The trip for "Pick me up here". */
 export function findTrip(input: {
@@ -153,14 +174,15 @@ export function findTrip(input: {
     if (!runs) return { kind: "wait" };
     return lastDay ? { kind: "none", message: CLOSED_COPY } : { kind: "next_day" };
   }
-  const ways = routes ? spotWays(routes, start.spot) : [];
-  if (!routes || ways.length === 0) return { kind: "none", message: NO_ROAD_LINE_COPY };
+  if (!routes) return { kind: "none", message: ROAD_MISSING_COPY };
+  const ways = spotWays(routes, start.spot);
+  if (ways.length === 0) return { kind: "none", message: NO_ROAD_LINE_COPY };
   const direction = input.way ?? (ways.length === 1 ? ways[0]!.direction : null);
   if (!direction) return { kind: "ask", ways };
   if (!runs) return { kind: "wait" };
   const run = tripForSpot(direction, start.spot, { routes, service, runs, nowMs });
   if (run) return { kind: "run", run };
-  return lastDay ? { kind: "none", message: "No trips to book in this direction now." } : { kind: "next_day" };
+  return lastDay ? { kind: "none", message: "No trips to book in this direction now.", direction } : { kind: "next_day" };
 }
 
 export function nextDeparture(runs: readonly FixedLoopRun[], after: FixedLoopRun): FixedLoopRun | null {
@@ -180,10 +202,23 @@ export function startsHere(run: FixedLoopRun, nowMs: number): boolean {
   return Date.parse(run.departureAt) - nowMs <= 60 * 60_000;
 }
 
-/** Metres along the line where they get on, for the "after it" rule. */
+/**
+ * Metres along the line that getting off must come after. The place of a stop
+ * without a pin is a guess, so there the last pin before it counts, as on the
+ * server: a guess never refuses anything.
+ */
 export function alongOf(line: RouteLine, place: OnPlace): number {
-  return place.kind === "spot" ? place.point.alongM : line.stops[place.index]!.alongM;
+  if (place.kind === "spot") return place.point.alongM;
+  return line.stops.slice(0, place.index + 1).filter((stop) => stop.pinned).at(-1)?.alongM ?? 0;
 }
+
+/** The farthest a stop can be: without a pin it is somewhere before the next one. */
+function farthestOf(line: RouteLine, index: number): number {
+  return line.stops.slice(index).find((stop) => stop.pinned)?.alongM ?? line.lengthM;
+}
+
+const passedStop = (run: FixedLoopRun, index: number): boolean =>
+  run.status === "on_route" && index <= run.currentStopIndex;
 
 /** The trip's stops, each with why it cannot be chosen, or null. */
 export function stopChoices(
@@ -193,13 +228,12 @@ export function stopChoices(
   on: OnPlace | null,
 ): { index: number; name: string; reason: string | null }[] {
   const reason = (index: number): string | null => {
-    if (purpose === "on") {
-      if (index === run.stops.length - 1) return "The last stop";
-      return run.status === "on_route" && index <= run.currentStopIndex ? "The e-jeep already passed" : null;
-    }
-    if (!on) return index === 0 ? "The first stop" : null;
-    if (on.kind === "stop") return index < on.index ? "Before you get on" : index === on.index ? "You get on here" : null;
-    const ahead = line ? line.stops[index]!.alongM - on.point.alongM : index - on.point.afterStop;
+    const passed = passedStop(run, index) ? "The e-jeep already passed" : null;
+    if (purpose === "on") return index === run.stops.length - 1 ? "The last stop" : passed;
+    if (on?.kind === "stop" && index <= on.index) return index < on.index ? "Before you get on" : "You get on here";
+    if (index <= run.currentStopIndex) return passed ?? (on ? "Before you get on" : "The first stop");
+    if (on?.kind !== "spot") return null;
+    const ahead = line ? farthestOf(line, index) - on.point.alongM : index - on.point.afterStop;
     if (ahead <= 0) return "Before you get on";
     return line && ahead < MIN_RIDE_M ? "Too close to where you get on" : null;
   };
@@ -207,8 +241,9 @@ export function stopChoices(
 }
 
 /**
- * Drops what no longer fits: getting off before getting on, or a place that
- * is not there any more (`changed`) since an admin edited the stops or the road.
+ * Drops what no longer fits: getting off before getting on, a stop to get on
+ * that the e-jeep left meanwhile, or a place that is not there any more
+ * (`changed`) since an admin edited the stops or the road.
  */
 export function keepPlaces(
   run: FixedLoopRun,
@@ -222,8 +257,9 @@ export function keepPlaces(
     // The same metres along the road must still be the same place.
     return line !== null && pointAlong(line, place.point.alongM, place.point).distanceM < MIN_RIDE_M;
   };
-  const kept = { on: there(on) ? on : null, off: there(off) ? off : null };
-  const changed = kept.on !== on || kept.off !== off;
+  const left = on?.kind === "stop" && passedStop(run, on.index);
+  const kept = { on: there(on) && !left ? on : null, off: there(off) ? off : null };
+  const changed = !there(on) || !there(off);
   if (kept.on && kept.off && kept.off.kind !== "tell_driver") {
     const fits =
       kept.off.kind === "stop"
@@ -257,7 +293,10 @@ export function pickupBody(
 
 export function placeText(run: FixedLoopRun, line: RouteLine | null, place: OnPlace): string {
   if (place.kind === "stop") return run.stops[place.index]?.name ?? "";
-  return line ? spotLabel(line, run.stops.map((stop) => stop.name), place.point.afterStop) : "on the route";
+  if (!line) return "on the route";
+  // The stops may have got other places along the road since the spot was chosen.
+  const { afterStop } = pointAlong(line, place.point.alongM);
+  return spotLabel(line, run.stops.map((stop) => stop.name), afterStop);
 }
 
 export const CASH_COPY = "Pay the operator in cash on the e-jeep.";
@@ -344,7 +383,7 @@ export function bookingProblem(
       return startOver;
     case "ALREADY_PASSED":
       return say(
-        "The e-jeep has already passed there. Choose a spot ahead, or the next trip.",
+        PASSED_COPY,
         { label: "Choose a spot ahead", step: "pick_again" },
         ...(useNext.length > 0 ? useNext : [chooseTrip]),
       );

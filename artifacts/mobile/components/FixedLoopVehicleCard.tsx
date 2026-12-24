@@ -37,6 +37,7 @@ const statusTones: Record<string, StatusTone> = {
 export function FixedLoopVehicleCard({
   service,
   routes,
+  noUpdate = false,
   map = true,
   nextRun,
   onReserve,
@@ -47,6 +48,8 @@ export function FixedLoopVehicleCard({
   service: FixedLoopService;
   /** The road and stops to draw under the e-jeep. */
   routes?: MapRoutesResponse;
+  /** The phone has no new answer: what the e-jeep does now is not known. */
+  noUpdate?: boolean;
   map?: boolean;
   nextRun?: FixedLoopRun;
   onReserve?: () => void;
@@ -82,11 +85,9 @@ export function FixedLoopVehicleCard({
           </View>
           <View style={styles.headText}>
             <StatusPill
-              status={service.vehicleStatus}
-              label={
-                statusLabels[service.vehicleStatus] || service.vehicleStatus
-              }
-              tone={statusTones[service.vehicleStatus]}
+              status={noUpdate ? "no_update" : service.vehicleStatus}
+              label={noUpdate ? "No update" : statusLabels[service.vehicleStatus] || service.vehicleStatus}
+              tone={noUpdate ? "neutral" : statusTones[service.vehicleStatus]}
             />
             <AppText variant="headline" accessibilityRole="header">
               {displayRun
@@ -195,9 +196,11 @@ export function FixedLoopVehicleCard({
               ? live.connected
                 ? "Live E-jeep location"
                 : "E-jeep location · updating…"
-              : service.vehicleStatus === "off_duty"
-                ? "The driver is off duty. Live location appears when the driver goes online and shares GPS. You can still reserve a departure."
-                : "Waiting for a recent GPS update from the driver. You can still reserve a scheduled departure."}
+              : noUpdate
+                ? "Can't update where the e-jeep is right now. You can still see the timetable."
+                : service.vehicleStatus === "off_duty"
+                  ? "The driver is off duty. Live location appears when the driver goes online and shares GPS. You can still reserve a departure."
+                  : "Waiting for a recent GPS update from the driver. You can still reserve a scheduled departure."}
           </AppText>
         </View>
       )}
