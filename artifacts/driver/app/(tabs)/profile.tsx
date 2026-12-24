@@ -178,6 +178,12 @@ export default function ProfileScreen() {
 
       <SectionTitle title="Legal & support" />
       <Card padding={space.sm} style={styles.card}>
+        <ListRow
+          icon="message-square"
+          label="Common questions"
+          onPress={() => router.push("/faq" as never)}
+          divider
+        />
         <ListRow icon="map" label="Offline map" onPress={offlineMap.open} divider />
         <ListRow
           icon="file-text"
