@@ -665,6 +665,24 @@ paths:
             type: string
             enum: [any, etrike, ctrike]
             default: any
+        - name: tripKm
+          in: query
+          required: false
+          description: >-
+            Road km of the passenger's own trip (`tripKm` of the fare estimate).
+            With it, each driver gets a `fareEstimate`.
+          schema:
+            type: number
+            minimum: 0
+            maximum: 200
+        - name: passengerCount
+          in: query
+          required: false
+          description: Seats for `fareEstimate`; 1 when omitted.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 15
       responses:
         "200":
           description: Nearby drivers
@@ -2287,6 +2305,11 @@ paths:
       operationId: createTrip
       tags: [trips]
       summary: Request a trip (passenger only)
+      description: |
+        The fare covers driver → pickup → destination. The estimate stored
+        with the booking is `shownFareAmount` when it is at least the
+        trip-only fare, otherwise the server's own. The fare is fixed when a
+        driver accepts. Bookings no longer get a pickup PIN.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -2336,6 +2359,10 @@ paths:
       operationId: previewTripFare
       tags: [trips]
       summary: Preview road distance, route geometry, and fare (passenger only)
+      description: |
+        `fareAmount` covers the nearest online c-trike's road to the pickup
+        plus the trip. `pickupLegKm: null` means no c-trike is online; the
+        fare is then for the trip only.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -2736,6 +2763,8 @@ paths:
         driver sees only the messages of their own assignment; a driver the
         trip was rematched away from gets 403. Admins use
         `GET /admin/trips/{id}/chat`.
+        `photosAllowed: true` means this server takes chat photos; without it
+        an app shows no camera or gallery button.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -2849,6 +2878,140 @@ paths:
                 $ref: "#/components/schemas/TripChatError"
         "429":
           description: Too many messages (`CHAT_RATE_LIMITED` with `retryAfter`, or `CHAT_TRIP_LIMIT`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+
+  /trips/{id}/messages/photo:
+    post:
+      operationId: sendTripMessagePhoto
+      tags: [trip-chat]
+      summary: Send a chat photo (JPEG)
+      description: |
+        Open and closed at the same times as text, and idempotent by
+        `clientMessageId` in the same way. The body is the raw JPEG: at most
+        1 MB received, 600 KB after cleaning, longest side 2048 pixels. The
+        server removes location and other metadata, so the phone saves the
+        picture upright first. The message is `kind: text` with `photo` set
+        and a body old apps can show. At most 20 photos per sender per trip;
+        photos also count toward the text limits.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: clientMessageId
+          in: query
+          required: true
+          description: Made when the user acts; kept by the outbox until the send succeeds.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: Replay of an earlier send with the same clientMessageId
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatMessageResponse"
+        "201":
+          description: Photo sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatMessageResponse"
+        "400":
+          description: The file is not a readable photo (`PHOTO_INVALID`), or a bad id or clientMessageId
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+        "403":
+          description: Not the passenger or the currently assigned driver; admins are read-only
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The chat is read-only (`CHAT_CLOSED` with `reason`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+        "413":
+          description: Too big (`PHOTO_TOO_LARGE`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+        "415":
+          description: Not a JPEG (`PHOTO_TYPE_UNSUPPORTED`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+        "429":
+          description: |
+            Too many photos for this trip (`CHAT_PHOTO_LIMIT`), or too many
+            messages (`CHAT_RATE_LIMITED` with `retryAfter`, or
+            `CHAT_TRIP_LIMIT`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+
+  /trips/{id}/messages/{messageId}/photo:
+    get:
+      operationId: getTripMessagePhoto
+      tags: [trip-chat]
+      summary: The picture of a photo message (passenger or the assigned driver)
+      description: |
+        Same visibility as the message. `private, no-store`: an app never
+        saves it on the phone.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: messageId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: The picture
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not the passenger or the currently assigned driver
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+        "404":
+          description: No such photo, or it was removed (`PHOTO_NOT_FOUND`)
           content:
             application/json:
               schema:
@@ -3019,6 +3182,47 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /admin/trips/{id}/messages/{messageId}/photo:
+    get:
+      operationId: getAdminTripMessagePhoto
+      tags: [trip-chat]
+      summary: The picture of a photo message for province admins (audited)
+      description: |
+        Every call writes an audit row `trip_chat.photo_viewed` before the
+        picture is sent, so load it only when an admin asks for it.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: messageId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: The picture
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not a province admin
+        "404":
+          description: No such photo, or it was removed (`PHOTO_NOT_FOUND`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripChatError"
+
   /trips/{id}/accept:
     post:
       operationId: acceptTrip
@@ -3026,7 +3230,10 @@ paths:
       summary: Driver accepts a trip
       description: >-
         The driver must be on shift. No pre-shift check is needed (owner
-        decision 2026-12-23).
+        decision 2026-12-23). The fare the driver was offered becomes fixed.
+        When it is more than ₱10 above the passenger's estimate and their app
+        can answer, the trip comes back with `fareConfirm.status: pending`
+        for 30 seconds.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -3084,6 +3291,7 @@ paths:
       operationId: arriveTrip
       tags: [trips]
       summary: Driver confirms arrival at pickup
+      description: Allowed while the fare question is still open.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -3102,7 +3310,62 @@ paths:
     post:
       operationId: startTrip
       tags: [trips]
-      summary: Verify passenger pickup PIN and start the ride
+      summary: Start the ride (the driver has the passenger on board)
+      description: |
+        No PIN since release 2: the body is optional and its content is
+        ignored. Starting a trip this driver already started returns 200 with
+        `idempotentReplay`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartTripBody"
+      responses:
+        "200":
+          description: Trip started, or it was already in progress with this driver
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripResponse"
+        "400":
+          description: Bad trip id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: |
+            The passenger is still being asked about the new fare
+            (`FARE_CONFIRM_PENDING` with `remainingSeconds`), the driver has
+            not marked arrival (`NOT_ARRIVED`), or the trip changed
+            (`TRIP_CHANGED`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripActionError"
+        "429":
+          description: Too many tries in a minute; carries no `code`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /trips/{id}/fare-confirm:
+    post:
+      operationId: confirmTripFare
+      tags: [trips]
+      summary: Passenger keeps the ride at the new fare, or cancels for free
+      description: |
+        Answers `fareConfirm` while it is pending (30 seconds). No answer
+        means kept. A cancel here has no charge and counts against nobody. A
+        repeat of the same answer returns 200 with `idempotentReplay`.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -3114,14 +3377,33 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/StartTripBody"
+              $ref: "#/components/schemas/ConfirmTripFareBody"
       responses:
         "200":
-          description: Trip started
+          description: The answer that holds
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TripResponse"
+                $ref: "#/components/schemas/ConfirmTripFareResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          description: Not the trip's passenger
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: |
+            A cancel after the ride was kept or the time ran out
+            (`FARE_CONFIRM_CLOSED`), or the passenger was never asked or the
+            trip changed (`TRIP_CHANGED`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripActionError"
 
   /trips/{id}/complete:
     post:
@@ -3158,6 +3440,8 @@ paths:
         needs details of 5–300 characters. A same-actor replay returns 200
         with `idempotentReplay`. Requests without `clientRequestId` (builds
         from before Part 23) may still send the old single reason list.
+        A passenger who cancels while the fare question is open pays nothing,
+        and it counts against nobody.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -8393,7 +8677,25 @@ components:
           nullable: true
         distanceKm:
           type: number
+        fareEstimate:
+          nullable: true
+          description: The fare if this driver takes the ride. Null when `tripKm` was not sent.
+          allOf:
+            - $ref: "#/components/schemas/NearbyFareEstimate"
       required: [userId, vehicleType, isAvailable, rating, isNewDriver, distanceKm]
+
+    NearbyFareEstimate:
+      type: object
+      properties:
+        fareAmount:
+          type: number
+          description: Pesos, for the driver's road to the pickup plus the trip.
+        pickupLegKm:
+          type: number
+        approximate:
+          type: boolean
+          description: The pickup leg is a guess from the straight line; say "about".
+      required: [fareAmount, pickupLegKm, approximate]
 
     NearbyDriversResponse:
       type: object
@@ -8497,7 +8799,8 @@ components:
         pickupCode:
           type: string
           nullable: true
-          description: Passenger-only pickup verification PIN.
+          deprecated: true
+          description: Always null since release 2 (no pickup PIN). An older server still sends the passenger a 4-digit code.
         driverRating:
           type: integer
           nullable: true
@@ -8513,15 +8816,45 @@ components:
         status:
           type: string
           enum: [requested, matched, accepted, arrived, in_progress, completing, completed, cancelled]
+          description: While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.
+        offerPending:
+          type: boolean
+          description: For the passenger, a driver has been offered this ride and has not answered yet.
         fareAmount:
           type: number
           nullable: true
+          description: The fixed fare once a driver accepted; the offer's fare for the offered driver; the estimate before that.
+        estimatedFareAmount:
+          type: number
+          nullable: true
+          description: The fare shown when the passenger booked. Null on trips booked before release 2.
+        estimatedPickupLegKm:
+          type: number
+          nullable: true
+          description: The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only.
+        fareConfirm:
+          nullable: true
+          description: The question about a higher fare; null when it was never asked.
+          allOf:
+            - $ref: "#/components/schemas/TripFareConfirm"
         farePolicyId:
           type: integer
           nullable: true
         distanceKm:
           type: number
           nullable: true
+          description: Road km from pickup to destination (the trip leg only).
+        pickupLegKm:
+          type: number
+          nullable: true
+          description: Road km from the driver to the pickup, part of the fare. Null when there is no driver yet, or the trip was booked before release 2.
+        pickupLegSource:
+          type: string
+          enum: [osrm, straight_line]
+          nullable: true
+        pickupLegApproximate:
+          type: boolean
+          description: The pickup leg is a guess from the straight line; say "about".
         routeDurationSeconds:
           type: integer
           nullable: true
@@ -8538,6 +8871,7 @@ components:
         cancelReasonCode:
           type: string
           nullable: true
+          description: A code from the cancel reason lists, or `fare_change_declined` (set by the server only) when the passenger did not take the new fare.
         cancelDetails:
           type: string
           nullable: true
@@ -8591,6 +8925,58 @@ components:
           type: string
           format: date-time
       required: [id, passengerId, pickupLat, pickupLon, dropoffLat, dropoffLon, status, createdAt]
+
+    TripFareConfirm:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [pending, kept, declined]
+        estimateFareAmount:
+          type: number
+        newFareAmount:
+          type: number
+        expiresAt:
+          type: string
+          format: date-time
+        secondsLeft:
+          type: integer
+          minimum: 0
+          description: Seconds left by the server's clock; 0 when no longer pending. Count down from this, not from the phone's date.
+      required: [status, estimateFareAmount, newFareAmount, expiresAt, secondsLeft]
+
+    ConfirmTripFareBody:
+      type: object
+      properties:
+        decision:
+          type: string
+          enum: [keep, cancel]
+      required: [decision]
+
+    ConfirmTripFareResponse:
+      type: object
+      properties:
+        trip:
+          $ref: "#/components/schemas/Trip"
+        result:
+          type: string
+          enum: [kept, cancelled]
+        idempotentReplay:
+          type: boolean
+      required: [trip, result]
+
+    TripActionError:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          description: FARE_CONFIRM_PENDING, NOT_ARRIVED, TRIP_CHANGED or FARE_CONFIRM_CLOSED.
+        remainingSeconds:
+          type: integer
+          description: With FARE_CONFIRM_PENDING, seconds until the passenger's time runs out.
+      required: [error, code]
 
     TripResponse:
       type: object
@@ -8707,6 +9093,20 @@ components:
               enum: [gps, pin_adjusted, terminal]
               nullable: true
               description: gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal. Optional.
+            shownFareAmount:
+              type: number
+              minimum: 0
+              maximum: 10000
+              description: The fare on the screen when the passenger tapped Book. Optional.
+            shownPickupLegKm:
+              type: number
+              nullable: true
+              minimum: 0
+              maximum: 200
+              description: The pickup leg inside `shownFareAmount`; null when the screen showed a fare for the trip only. Optional.
+            canConfirmFare:
+              type: boolean
+              description: This app can answer the fare question (`fareConfirm`). Without it the passenger is never asked. Optional.
           required: [clientRequestId]
 
     CreateIotVehicleBody:
@@ -8954,8 +9354,8 @@ components:
       properties:
         pickupCode:
           type: string
-          pattern: '^\\d{4}$'
-      required: [pickupCode]
+          deprecated: true
+          description: Ignored since release 2. Only an older server checks it.
 
     PassengerCancelReason:
       type: string
@@ -9186,6 +9586,10 @@ components:
         vehiclePlate:
           type: string
           nullable: true
+        fareAmount:
+          type: number
+          nullable: true
+          description: The fare paid, for c-trike trips only.
       required: [kind, id, completedAt, title, driverName, vehiclePlate]
 
     PendingRatingResponse:
@@ -9330,6 +9734,20 @@ components:
           $ref: "#/components/schemas/DrivingRoute"
         fareAmount:
           type: number
+          description: Pesos, for the pickup leg (when known) plus the trip.
+        tripKm:
+          type: number
+          description: Road km from pickup to destination.
+        pickupLegKm:
+          type: number
+          nullable: true
+          description: Road km from the nearest online c-trike to the pickup; null when none is online.
+        pickupLegApproximate:
+          type: boolean
+          description: The pickup leg is a guess from the straight line; say "about".
+        tripOnlyFareAmount:
+          type: number
+          description: Pesos for the trip without the pickup leg.
       required: [route, fareAmount]
 
     LoopStop:
@@ -10048,7 +10466,7 @@ components:
       properties:
         label:
           type: string
-          enum: [Base fare, Distance, Extra passengers, Minimum fare top-up, Other]
+          enum: [Base fare, Distance, Driver to pickup, Trip distance, Extra passengers, Minimum fare top-up, Other]
         amount:
           type: number
       required: [label, amount]
@@ -10093,6 +10511,10 @@ components:
           type: number
           nullable: true
           description: Measured trip distance; null when it was not recorded (show a dash).
+        pickupKm:
+          type: number
+          nullable: true
+          description: Road km from the driver to the pickup that the fare covers; null on trips without one.
         passengers:
           type: integer
         driver:
@@ -10981,6 +11403,11 @@ components:
         lon:
           type: number
           nullable: true
+        photo:
+          nullable: true
+          description: Set when the message is a photo. Check this before `kind`; the picture is at `/trips/{id}/messages/{messageId}/photo`.
+          allOf:
+            - $ref: "#/components/schemas/TripChatPhoto"
         clientMessageId:
           type: string
           nullable: true
@@ -10989,6 +11416,15 @@ components:
           type: string
           format: date-time
       required: [id, tripId, driverId, senderRole, mine, kind, body, quickReplyCode, lat, lon, clientMessageId, createdAt]
+
+    TripChatPhoto:
+      type: object
+      properties:
+        width:
+          type: integer
+        height:
+          type: integer
+      required: [width, height]
 
     TripChatMessagesResponse:
       type: object
@@ -11004,6 +11440,9 @@ components:
           description: The other participant's read cursor ("Seen").
         chatOpen:
           type: boolean
+        photosAllowed:
+          type: boolean
+          description: True when this server takes chat photos.
         closesAt:
           type: string
           format: date-time
@@ -11141,6 +11580,11 @@ components:
         lon:
           type: number
           nullable: true
+        photo:
+          nullable: true
+          description: Set when the message is a photo. The picture itself is only at the audited admin photo endpoint.
+          allOf:
+            - $ref: "#/components/schemas/TripChatPhoto"
         createdAt:
           type: string
           format: date-time
@@ -11726,7 +12170,10 @@ components:
         minimum, 10 per extra passenger) and is broken down with it.
       properties:
         base: { type: number }
-        distance: { type: number, description: Route km x per-km fare. }
+        distance: { type: number, description: Charged km (pickup leg plus trip) x per-km fare. }
+        pickupDistance:
+          type: number
+          description: The part of `distance` for the driver's road to the pickup. Already inside `distance`; do not add it.
         extraPassengers: { type: number }
         rounding: { type: number }
         minimumTopUp: { type: number }
@@ -11746,6 +12193,10 @@ components:
           type: number
           nullable: true
           description: Route km the fare was quoted on ("Route distance"); null for walk-ups.
+        pickupKm:
+          type: number
+          nullable: true
+          description: Road km from the driver to the pickup that the fare covers; null when it has none.
         km:
           type: number
           nullable: true
@@ -11774,6 +12225,9 @@ components:
         fare: { type: number, description: All cash collected, in pesos. }
         base: { type: number }
         distance: { type: number }
+        pickupDistance:
+          type: number
+          description: The part of `distance` for the driver's road to the pickup. Already inside `distance`; do not add it.
         extraPassengers: { type: number }
         rounding: { type: number }
         minimumTopUp: { type: number }
