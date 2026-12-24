@@ -3,12 +3,13 @@ import { and, asc, desc, eq, gte, inArray } from "drizzle-orm";
 import { auditLogsTable, db, fixedLoopPlacesTable as places, fixedLoopReservationRatingsTable as reservationRatings, fixedLoopReservationsTable as reservations, fixedLoopRunsTable as runs, fixedLoopServicesTable as services, loopVehiclesTable } from "@workspace/db";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
 import { parseIdParam, parsePagination } from "../lib/http";
-import { sensitiveActionLimiter } from "../lib/rate-limit";
+import { hopTapLimiter, sensitiveActionLimiter } from "../lib/rate-limit";
 import { requireDriverApp } from "../lib/app-variant";
 import { DRIVER_FEEDBACK_TAGS } from "./trips";
 import { z } from "zod";
 import { allocate, availablePlaces, canCancel, ensureRuns, FixedLoopError, getRun, loadService, lockRun, published, releaseReservation, requireOperator, reservationsForRun, roadLinesOf, runResponse, serviceResponse, ticketResponse, type RoadLines } from "../lib/fixed-loop";
 import { arriveAtNextStop, checkIn, finishRun } from "../lib/fixed-loop-boarding";
+import { HopBody, recordHop, runLoad } from "../lib/fixed-loop-hops";
 import { bookPickup, CreatePickupBody } from "../lib/fixed-loop-pickups";
 import { manilaDate } from "../lib/manila-time";
 import { isIsoDate } from "../lib/iso-date";
@@ -234,11 +235,27 @@ router.post("/admin/fixed-loop/service/road-line/confirm", requireAuth, requireR
 }));
 
 router.get("/fixed-loop/runs/:id/manifest", requireAuth, requireRole("driver", "admin"), requireDriverApp("ejeep-driver"), safe(async (req, res) => {
+  const { id, serviceId, vehicleId } = await getRun(idParam(req.params.id));
+  await requireOperator(req.user, { vehicleId });
+  res.setHeader("Cache-Control", "no-store");
+  const roads = await roadLinesOf(serviceId);
+  const driverView = req.query.view === "driver";
+  // One moment for all three: the driver's phone adds its waiting taps to this count.
+  res.json(await db.transaction(async tx => {
+    const run = await getRun(id, tx);
+    return { run: runResponse(run, roads), reservations: await reservationsForRun(tx, run, roads, driverView), load: await runLoad(tx, run) };
+  }, { isolationLevel: "repeatable read", accessMode: "read only" }));
+}));
+
+// Release 2: one person hopped on or got off, anywhere on the trip.
+router.post("/fixed-loop/runs/:id/hops", requireAuth, requireRole("driver", "admin"), requireDriverApp("ejeep-driver"), hopTapLimiter, safe(async (req, res) => {
   const run = await getRun(idParam(req.params.id));
   await requireOperator(req.user, run);
-  res.setHeader("Cache-Control", "no-store");
-  const roads = await roadLinesOf(run.serviceId);
-  res.json({ run: runResponse(run, roads), reservations: await reservationsForRun(run, roads) });
+  const body = HopBody.safeParse(req.body);
+  if (!body.success) throw new FixedLoopError(400, "Send the tap as { tapId, kind: \"on\" or \"off\" }.");
+  const answer = await recordHop(run.id, req.user.id, body.data);
+  if (!answer.replayed) void publishFixedLoopChange(run.serviceId, run.id);
+  res.json(answer);
 }));
 
 router.post("/fixed-loop/runs/:id/walk-ins", requireAuth, requireRole("driver", "admin"), requireDriverApp("ejeep-driver"), sensitiveActionLimiter, safe(async (req, res) => {

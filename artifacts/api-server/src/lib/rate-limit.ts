@@ -128,6 +128,13 @@ export const NAV_RATE_LIMITED_BODY = {
 } as const;
 export const navigationRouteLimiter = makeLimiter("navigation-route", 60_000, 30, true, NAV_RATE_LIMITED_BODY);
 
+// Release 2: "+ 1 hopped on" and "− 1 got off", 120 a minute per driver. Its
+// own counter: a whole e-jeep gets on at one stop, and a phone that was without
+// signal sends its saved taps one after the other.
+export const hopTapLimiter = makeLimiter("hop-tap", 60_000, 120, true, {
+  error: "Too many taps at once. Try again in a minute.",
+});
+
 // Release 2: chat photo uploads, 20 a minute per user, checked before any
 // byte of the photo is read. The body is the chat's own rate answer, so the
 // app waits and tries again.

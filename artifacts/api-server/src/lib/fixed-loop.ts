@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, isNull, lt } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lt, ne, or } from "drizzle-orm";
 import { db, auditLogsTable, driverProfilesTable, fixedLoopPlacesTable as places, fixedLoopReservationsTable as reservations, fixedLoopRunsTable as runs, fixedLoopServicesTable as services, loopVehiclesTable, usersTable } from "@workspace/db";
 import { BOOKING_DAYS, dailyDepartures, FIXED_LOOP_KEY, SEATED_CAPACITY, STANDING_CAPACITY, validBookingDate } from "./fixed-loop-schedule";
 import { getBestDriverLocations } from "./vehicles";
@@ -150,19 +150,25 @@ function routePlace(run: FixedRun, reservation: Reservation, side: Side) {
   };
 }
 
+/** The place numbers in some place rows, seats and standing. */
+export function placeNumbers(allocations: Allocation[]) {
+  const numbers = (type: string) => [...new Set(allocations.filter(p => p.placeType === type).map(p => p.placeNumber))].sort((a,b) => a-b);
+  return { seats: numbers("seated"), standing: numbers("standing") };
+}
+
 /** The passenger can still take the booking back: until they are on board, also on a running trip. */
 export const canCancel = (reservation: Reservation, run: FixedRun) => reservation.status === "confirmed" && (run.status === "scheduled" || isRunActive(run));
 
 export function ticketResponse(reservation: Reservation, run: FixedRun, roads: RoadLines, allocations: Allocation[], passengerName?: string | null) {
   const pickup = routePlace(run, reservation, "pickup");
   const dropoff = routePlace(run, reservation, "dropoff");
+  // While a group is on board: the places of those who have not got off yet.
+  const { seats, standing } = placeNumbers(reservation.status === "boarded" ? allocations.filter(p => p.releasedAt === null) : allocations);
   return {
     id: reservation.id, reference: `PL-${String(reservation.id).padStart(6, "0")}`, run: runResponse(run, roads),
     pickupIndex: reservation.pickupIndex, dropoffIndex: reservation.dropoffIndex,
     // Installed apps show these two as they are.
-    pickupName: pickup.label, dropoffName: dropoff.label, pickup, dropoff,
-    seats: [...new Set(allocations.filter(p => p.placeType === "seated").map(p => p.placeNumber))].sort((a,b) => a-b),
-    standing: [...new Set(allocations.filter(p => p.placeType === "standing").map(p => p.placeNumber))].sort((a,b) => a-b),
+    pickupName: pickup.label, dropoffName: dropoff.label, pickup, dropoff, seats, standing,
     status: reservation.status, source: reservation.source, createdAt: reservation.createdAt.toISOString(),
     // Part 23: the passenger's optional cancel reason (code only; details stay with the office).
     cancelReasonCode: reservation.cancelReasonCode ?? null,
@@ -177,13 +183,13 @@ export async function lockRun(tx: Transaction, id: number) {
   return run;
 }
 
-export async function getRun(id: number) {
-  const [run] = await db.select().from(runs).where(eq(runs.id, id));
+export async function getRun(id: number, reader: Reader = db) {
+  const [run] = await reader.select().from(runs).where(eq(runs.id, id));
   if (!run) throw new FixedLoopError(404, "Departure not found.");
   return run;
 }
 
-export async function requireOperator(user: { id: string; role: string }, run: FixedRun) {
+export async function requireOperator(user: { id: string; role: string }, run: Pick<FixedRun, "vehicleId">) {
   if (user.role === "admin" || user.role === "superadmin") return;
   const [assignment] = await db.select({ driverId: loopVehiclesTable.driverId, approval: driverProfilesTable.approvalStatus }).from(loopVehiclesTable)
     .innerJoin(driverProfilesTable, eq(loopVehiclesTable.driverId, driverProfilesTable.userId)).where(eq(loopVehiclesTable.id, run.vehicleId));
@@ -235,12 +241,12 @@ export async function allocate(tx: Transaction, run: FixedRun, actorId: string, 
   if (existing) {
     if (existing.runId !== run.id || existing.source !== source || existing.pickupIndex !== body.pickupIndex || existing.dropoffIndex !== body.dropoffIndex) throw new FixedLoopError(409, "This request was already used for a different reservation.");
     const allocations = await tx.select().from(places).where(eq(places.reservationId, existing.id));
-    const ticket = ticketResponse(existing, run, service, allocations);
+    const booked = placeNumbers(allocations);
     const normalized = (values: number[]) => [...values].sort((a,b)=>a-b).join(",");
-    if (normalized(ticket.seats) !== normalized(body.seats) || normalized(ticket.standing) !== normalized(body.standing)) {
+    if (normalized(booked.seats) !== normalized(body.seats) || normalized(booked.standing) !== normalized(body.standing)) {
       throw new FixedLoopError(409, "This request was already used for a different reservation.");
     }
-    return ticket;
+    return ticketResponse(existing, run, service, allocations);
   }
   if (problem) throw new FixedLoopError(409, problem);
   if (source === "app" && !validBookingDate(run.serviceDate)) throw new FixedLoopError(409, "This departure is outside the booking window.");
@@ -268,9 +274,12 @@ export async function releaseReservation(tx: Transaction, id: number, status: "c
   await tx.update(places).set({ releasedAt: new Date() }).where(and(eq(places.reservationId, id), isNull(places.releasedAt)));
 }
 
-export async function reservationsForRun(run: FixedRun, roads: RoadLines) {
-  const rows = await db.select({ reservation: reservations, name: usersTable.fullName }).from(reservations)
-    .leftJoin(usersTable, eq(reservations.passengerId, usersTable.id)).where(eq(reservations.runId, run.id)).orderBy(asc(reservations.pickupIndex), asc(reservations.createdAt));
-  const allocations = rows.length ? await db.select().from(places).where(inArray(places.reservationId, rows.map(r=>r.reservation.id))) : [];
+/** Everyone of a trip. `driverView` leaves out the walk-ins who got off: a day of taps would make the list long, and nobody can do anything with them. */
+export async function reservationsForRun(reader: Reader, run: FixedRun, roads: RoadLines, driverView: boolean) {
+  const rows = await reader.select({ reservation: reservations, name: usersTable.fullName }).from(reservations)
+    .leftJoin(usersTable, eq(reservations.passengerId, usersTable.id))
+    .where(and(eq(reservations.runId, run.id), driverView ? or(ne(reservations.source, "walk_in"), ne(reservations.status, "completed")) : undefined))
+    .orderBy(asc(reservations.pickupIndex), asc(reservations.createdAt));
+  const allocations = rows.length ? await reader.select().from(places).where(inArray(places.reservationId, rows.map(r=>r.reservation.id))) : [];
   return rows.map(row => ticketResponse(row.reservation, run, roads, allocations.filter(p=>p.reservationId===row.reservation.id), row.reservation.source === "walk_in" ? "Walk-in" : row.name));
 }

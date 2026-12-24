@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, fixedLoopPlacesTable as places, fixedLoopReservationsTable as reservations, loopVehiclesTable } from "@workspace/db";
 import {
-  activeReservationId, ALREADY_BOOKED, availablePlaces, FixedLoopError, getRun, lockRun, pickupOpen, placesAboard, samePlace, saveReservation, serviceForRun, stopsChanged,
+  activeReservationId, ALREADY_BOOKED, availablePlaces, FixedLoopError, getRun, lockRun, pickupOpen, placeNumbers, placesAboard, samePlace, saveReservation, serviceForRun, stopsChanged,
   ticketResponse,
   type FixedRun, type Reservation,
 } from "./fixed-loop";
@@ -171,11 +171,11 @@ export async function bookPickup(passengerId: string, body: CreatePickupInput) {
     const [existing] = await tx.select().from(reservations).where(and(eq(reservations.bookedById, passengerId), eq(reservations.requestId, body.requestId)));
     if (existing) {
       const held = await tx.select().from(places).where(eq(places.reservationId, existing.id));
-      const ticket = ticketResponse(existing, run, service, held);
-      if (!sameRequest(existing, ticket.seats.length + ticket.standing.length, body)) {
+      const { seats, standing } = placeNumbers(held);
+      if (!sameRequest(existing, seats.length + standing.length, body)) {
         throw new FixedLoopError(409, "This request was already used for a different reservation.");
       }
-      return { reservation: ticket, serviceId: run.serviceId, replayed: true };
+      return { reservation: ticketResponse(existing, run, service, held), serviceId: run.serviceId, replayed: true };
     }
     if (problem || !pickupOpen(run)) throw refusal("PICKUP_CLOSED", "This trip is closed. Choose another.");
     if (await activeReservationId(tx, run.id, passengerId)) throw refusal(ALREADY_BOOKED, "You already have a place on this trip.");
