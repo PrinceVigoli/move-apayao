@@ -270,7 +270,7 @@ describe("the picker screen", () => {
   });
 
   it("sends the point on the line, once", () => {
-    assert.match(source, /onPoint\(view\.point\)/);
+    assert.match(source, /onPoint\(view\.point, isFallback \? null : \{ lat, lon \}\)/);
     assert.match(source, /if \(!view\.point \|\| sent\.current\) return;/);
   });
 
