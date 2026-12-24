@@ -37,7 +37,16 @@ import {
 } from "@/lib/ejeep-ticket";
 import { updatedText } from "@/lib/live-map";
 import { useIsOffline } from "@/lib/network";
-import { ANSWER_TIMEOUT_MS, answerWithin, offlineAwareErrorMessage } from "@/lib/offline-errors";
+import {
+  ANSWER_TIMEOUT_MS,
+  answerWithin,
+  gotNoReply,
+  isDeviceDisconnected,
+  mayHaveWorked,
+  NO_ANSWER_CANCEL,
+  NO_ANSWER_TITLE,
+  offlineAwareErrorMessage,
+} from "@/lib/offline-errors";
 import { ticketCancellable } from "@/lib/old-server";
 import { Button } from "@/components/ui/Button";
 import { AppText } from "@/components/ui/AppText";
@@ -96,6 +105,8 @@ export default function ReservationScreen() {
   const [details, setDetails] = useState("");
   // Rule 7: one cancel in flight.
   const inFlight = useRef(false);
+  // When a cancel last had no answer: only a newer answer about it tells how it is.
+  const unansweredAt = useRef(0);
   const openCancel = () => {
     setReason(null);
     setDetails("");
@@ -113,6 +124,7 @@ export default function ReservationScreen() {
     const data = reason
       ? { reason, ...(reason === "other" && trimmed ? { details: trimmed } : {}) }
       : {};
+    const wasDisconnected = isDeviceDisconnected();
     cancel.mutate(
       { id, data },
       {
@@ -135,6 +147,12 @@ export default function ReservationScreen() {
           ) {
             setCancelOpen(false);
             client.invalidateQueries({ queryKey: getListMyFixedLoopReservationsQueryKey() });
+            return;
+          }
+          if (mayHaveWorked(error, wasDisconnected)) unansweredAt.current = Date.now();
+          const answeredAt = client.getQueryState(getGetFixedLoopReservationQueryKey(id))?.dataUpdatedAt ?? 0;
+          if (gotNoReply(error) && unansweredAt.current > answeredAt) {
+            Alert.alert(NO_ANSWER_TITLE, NO_ANSWER_CANCEL);
             return;
           }
           Alert.alert(

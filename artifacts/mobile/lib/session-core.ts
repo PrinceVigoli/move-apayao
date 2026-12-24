@@ -106,14 +106,15 @@ export async function refreshSession<S extends SessionTokens>(deps: {
 /**
  * The token for an API call. Signed in but no token means the refresh got no
  * answer. That must fail like a lost connection, so screens say "No signal":
- * a call without a token would come back as a 401.
+ * a call without a token would come back as a 401. `notSent`: the call itself
+ * never left the phone (see mayHaveWorked).
  */
 export async function tokenForRequest(
   getToken: () => Promise<string | null>,
   hasSession: () => boolean,
 ): Promise<string | null> {
   const token = await getToken();
-  if (!token && hasSession()) throw new TypeError("Network request failed");
+  if (!token && hasSession()) throw Object.assign(new TypeError("Network request failed"), { notSent: true });
   return token;
 }
 

@@ -21,13 +21,24 @@ export function isOfflineState(state: {
 }
 
 let deviceOffline = false;
+let deviceDisconnected = false;
 
-export function setDeviceOffline(offline: boolean): void {
+/** `disconnected`: no network at all. Offline is also a network without internet. */
+export function setDeviceOffline(offline: boolean, disconnected = offline): void {
   deviceOffline = offline;
+  deviceDisconnected = disconnected;
 }
 
 export function isDeviceOffline(): boolean {
   return deviceOffline;
+}
+
+/**
+ * No network at all: a request cannot leave the phone. When the signal just
+ * came back or is weak, Android reports no internet, but requests do leave.
+ */
+export function isDeviceDisconnected(): boolean {
+  return deviceDisconnected;
 }
 
 /** True when the error is a failed request rather than a server answer. */
@@ -45,6 +56,33 @@ function isNetworkFailure(error: unknown): boolean {
 export function isOfflineFailure(error: unknown): boolean {
   return deviceOffline || isNetworkFailure(error);
 }
+
+/** The proxy answered, not the server: it went away, for example in a restart. */
+function isServerGone(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  return status === 502 || status === 504;
+}
+
+/** The server did not say yes or no. */
+export function gotNoReply(error: unknown): boolean {
+  return isOfflineFailure(error) || isServerGone(error);
+}
+
+/**
+ * The request may have reached the server and no answer came: it may have
+ * worked. `wasDisconnected` is isDeviceDisconnected() from just before it was
+ * sent. `notSent` comes from tokenForRequest.
+ */
+export function mayHaveWorked(error: unknown, wasDisconnected: boolean): boolean {
+  if (isServerGone(error)) return true;
+  return !wasDisconnected && isNetworkFailure(error) && !(error as { notSent?: boolean }).notSent;
+}
+
+export const NO_ANSWER_TITLE = "No answer yet";
+export const NO_ANSWER_BOOK =
+  "The signal may be weak. If your ride is booked, it will show on this screen. If not, tap Book again.";
+export const NO_ANSWER_CANCEL =
+  "The signal may be weak. If it is cancelled, this screen will show it. If not, try again.";
 
 /** The longest a passenger waits for one answer; React Native has no limit of its own. */
 export const ANSWER_TIMEOUT_MS = 20_000;

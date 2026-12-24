@@ -39,7 +39,21 @@ test("a cancel without an answer does not say 'Could not cancel' over a ride tha
     trip,
     /failure\.kind === "unknown" &&\s*queryClient\.getQueryData<TripResponse>\(getGetTripQueryKey\(tripId\)\)\?\.trip\.status === "cancelled"\s*\) \{\s*cancelKey\.current = null;\s*setCancelVisible\(false\);\s*refreshTrip\(\);\s*return;/,
   );
+  // Without an answer nobody knows yet: the screen behind it will show it.
+  // Also when a second try finds no signal, until the server says how it is.
+  const lost = (client: string, key: string) => new RegExp(
+    `if \\(mayHaveWorked\\(error, wasDisconnected\\)\\) unansweredAt\\.current = Date\\.now\\(\\);\\s*` +
+    `const answeredAt = ${client}\\.getQueryState\\(${key}\\)\\?\\.dataUpdatedAt \\?\\? 0;\\s*` +
+    "if \\(gotNoReply\\(error\\) && unansweredAt\\.current > answeredAt\\) \\{\\s*Alert\\.alert\\(NO_ANSWER_TITLE, NO_ANSWER_CANCEL\\);\\s*return;\\s*\\}",
+  );
+  assert.match(trip, lost("queryClient", "getGetTripQueryKey\\(tripId\\)"));
   const ticket = part("../app/reservation/[id].tsx", "cancel.mutate(");
+  assert.match(ticket, lost("client", "getGetFixedLoopReservationQueryKey\\(id\\)"));
+  for (const [path, from] of [["../app/trip/[id].tsx", "cancelTrip.mutate("], ["../app/reservation/[id].tsx", "cancel.mutate("]] as const) {
+    const text = read(path);
+    const asked = text.lastIndexOf("const wasDisconnected = isDeviceDisconnected();", text.indexOf(from));
+    assert.ok(asked > 0, `${path}: read before it is sent`);
+  }
   assert.match(
     ticket,
     /status === undefined &&\s*client\.getQueryData<typeof query\.data>\(getGetFixedLoopReservationQueryKey\(id\)\)\?\.reservation\.status === "cancelled"\s*\) \{\s*setCancelOpen\(false\);\s*client\.invalidateQueries\(\{ queryKey: getListMyFixedLoopReservationsQueryKey\(\) \}\);\s*return;/,

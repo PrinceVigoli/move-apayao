@@ -44,7 +44,16 @@ import {
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
-import { ANSWER_TIMEOUT_MS, answerWithin, offlineAwareErrorMessage } from "@/lib/offline-errors";
+import {
+  ANSWER_TIMEOUT_MS,
+  answerWithin,
+  gotNoReply,
+  isDeviceDisconnected,
+  mayHaveWorked,
+  NO_ANSWER_CANCEL,
+  NO_ANSWER_TITLE,
+  offlineAwareErrorMessage,
+} from "@/lib/offline-errors";
 import { useRatingOnceOver } from "@/hooks/usePendingRating";
 import { useSessionData } from "@/hooks/useSessionData";
 import {
@@ -123,6 +132,8 @@ export default function TripDetailScreen() {
   const cancelKey = useRef<string | null>(null);
   // Rule 7: one cancel in flight.
   const cancelInFlight = useRef(false);
+  // When a cancel last had no answer: only a newer answer about it tells how it is.
+  const unansweredAt = useRef(0);
 
   // In front and the app open. Under the tracking or chat screen this one rests:
   // they ask for the trip themselves.
@@ -194,6 +205,7 @@ export default function TripDetailScreen() {
     cancelInFlight.current = true;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
     const key = (cancelKey.current ??= uuidV4());
+    const wasDisconnected = isDeviceDisconnected();
     cancelTrip.mutate(
       { id: tripId, data: passengerCancelBody(cancelReason, cancelDetails, key) },
       {
@@ -239,6 +251,12 @@ export default function TripDetailScreen() {
             cancelKey.current = null;
             setCancelVisible(false);
             refreshTrip();
+            return;
+          }
+          if (mayHaveWorked(error, wasDisconnected)) unansweredAt.current = Date.now();
+          const answeredAt = queryClient.getQueryState(getGetTripQueryKey(tripId))?.dataUpdatedAt ?? 0;
+          if (gotNoReply(error) && unansweredAt.current > answeredAt) {
+            Alert.alert(NO_ANSWER_TITLE, NO_ANSWER_CANCEL);
             return;
           }
           Alert.alert("Could not cancel", offlineAwareErrorMessage(error));

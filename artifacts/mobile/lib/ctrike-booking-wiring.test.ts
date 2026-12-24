@@ -322,7 +322,11 @@ test("a new search for the position is not called done because the one before it
 test("a booking without an answer that was made all the same is not left in the fields", () => {
   const screen = booking();
   const send = block(screen, /const sendBooking = [\s\S]*?\n  \};/, "sendBooking");
-  assert.match(send, /if \(isOfflineFailure\(error\)\) unansweredRef\.current\.set\(clientRequestId, routeKey\);/);
+  assert.match(send, /if \(mayHaveWorked\(error, wasDisconnected\)\) unansweredRef\.current\.set\(clientRequestId, routeKey\);/);
+  // "No booking was created": the server looked for this same request first.
+  assert.match(send, /if \(\(error as \{ status\?: unknown \} \| null\)\?\.status === 503\) unansweredRef\.current\.delete\(clientRequestId\);/);
+  // An answer settles it: a later "No signal" is not about this booking.
+  assert.match(send, /onSuccess: \(res\) => \{\s*unansweredRef\.current\.clear\(\);/);
   // The list the ride card asks for says so; no request of its own.
   assert.match(screen, /useListTrips\(\s*\{ limit: 5 \},\s*\{ query: \{ queryKey: getListTripsQueryKey\(\{ limit: 5 \}\), enabled: false \} \},?\s*\)/);
   const late = block(screen, /const booked = tripList[\s\S]*?\}, \[tripList, createTrip\.isPending\]\);/, "the late answer");
@@ -331,17 +335,23 @@ test("a booking without an answer that was made all the same is not left in the 
 });
 
 test("a booking without an answer is never called failed: the ride may be booked", () => {
-  const send = block(booking(), /const sendBooking = [\s\S]*?\n  \};/, "sendBooking");
-  const noAnswer = send.match(/\n {10}if \(isOfflineFailure\(error\)\) \{[\s\S]*?\n {10}\}/)?.[0] ?? "";
-  // The ride card may have shown the ride already. The list as it is now, not
-  // the one from when Book was tapped.
-  assert.match(noAnswer, /queryClient\s*\.getQueryData<typeof tripList>\(getListTripsQueryKey\(\{ limit: 5 \}\)\)/);
-  assert.match(noAnswer, /trip\.clientRequestId === clientRequestId && trip\.status !== "cancelled"/);
-  // It shows on this screen, or they opened it from there.
-  assert.match(noAnswer, /if \(!made\) Alert\.alert\("No answer yet",/);
-  assert.match(noAnswer, /return;\s*\}$/);
-  assert.doesNotMatch(noAnswer, /failed/i);
-  assert.ok(send.indexOf(noAnswer) < send.indexOf('"Booking failed"'), "before the message that it failed");
+  const screen = booking();
+  const tell = block(screen, /const tellNoAnswer = [\s\S]*?\n  \};/, "tellNoAnswer");
+  // It shows on this screen, or they opened it from there: no message then.
+  // The list as it is now, not the one from when Book was tapped.
+  assert.match(tell, /queryClient\s*\.getQueryData<typeof tripList>\(getListTripsQueryKey\(\{ limit: 5 \}\)\)/);
+  assert.match(tell, /unansweredRef\.current\.has\(trip\.clientRequestId \?\? ""\) && trip\.status !== "cancelled"/);
+  assert.match(tell, /if \(!made\) Alert\.alert\(NO_ANSWER_TITLE, NO_ANSWER_BOOK\);/);
+
+  // Only a request that may have left the phone: read before it is sent.
+  const send = block(screen, /const sendBooking = [\s\S]*?\n  \};/, "sendBooking");
+  assert.ok(send.indexOf("const wasDisconnected = isDeviceDisconnected();") > 0);
+  assert.ok(send.indexOf("const wasDisconnected = isDeviceDisconnected();") < send.indexOf("createTrip.mutate("));
+  // Also when an earlier Book had no answer and this one had no signal, or the
+  // fare check before it had none.
+  const noAnswerYet = /if \(gotNoReply\(error\) && unansweredRef\.current\.size > 0\) \{\s*tellNoAnswer\(\);\s*return;\s*\}\s*Alert\.alert\(\s*"Booking failed"/;
+  assert.match(send, noAnswerYet);
+  assert.match(block(screen, /const submitBooking = [\s\S]*?\n  \};/, "submitBooking"), noAnswerYet);
 });
 
 test("a booking without an answer that is cancelled already keeps the places for a new one", () => {

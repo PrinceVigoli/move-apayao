@@ -16,7 +16,7 @@ import {
 import { bookingErrorCode } from "./booking-errors";
 import type { EjeepDirection } from "./live-map";
 import type { MapVehiclePin } from "./map-pins";
-import { isOfflineFailure, OFFLINE_ACTION_MESSAGE, offlineAwareErrorMessage } from "./offline-errors";
+import { isOfflineFailure, NO_ANSWER_TITLE, OFFLINE_ACTION_MESSAGE, offlineAwareErrorMessage } from "./offline-errors";
 import { pickupsOpen } from "./old-server";
 import {
   buildRouteLine,
@@ -347,6 +347,7 @@ export type NextStep =
   | "tickets";
 
 export interface BookingProblem {
+  title: string;
   message: string;
   buttons: { label: string; step: NextStep }[];
   /** The dot the server moved, to check on the map. */
@@ -364,14 +365,24 @@ function farSpot(on: OnPlace, off: OffPlace, nearest: LatLon & { distanceM: numb
   return miss(off) < miss(on) ? "off" : "on";
 }
 
-/** What to say, and where to go, when a booking did not work. */
+/** What to say, and where to go, when a booking did not work. `unanswered`: a try for this same place had no answer, so it may be booked. */
 export function bookingProblem(
   error: unknown,
-  context: { next: FixedLoopRun | null; on: OnPlace; off: OffPlace },
+  context: { next: FixedLoopRun | null; on: OnPlace; off: OffPlace; unanswered: boolean },
 ): BookingProblem {
-  const { next, on, off } = context;
-  const say = (message: string, ...buttons: BookingProblem["buttons"]): BookingProblem => ({ message, buttons, dot: null });
-  if (isOfflineFailure(error)) return say(OFFLINE_ACTION_MESSAGE);
+  const { next, on, off, unanswered } = context;
+  const say = (message: string, ...buttons: BookingProblem["buttons"]): BookingProblem => ({
+    title: "Could not confirm your place",
+    message,
+    buttons,
+    dot: null,
+  });
+  const myReservations = { label: "My reservations", step: "tickets" } as const;
+  if (isOfflineFailure(error)) {
+    if (!unanswered) return say(OFFLINE_ACTION_MESSAGE);
+    const words = "The signal may be weak. If your place is booked, it is in My reservations. If not, try again.";
+    return { ...say(words, myReservations), title: NO_ANSWER_TITLE };
+  }
 
   const nextTime = next && formatManilaTime(next.departureAt);
   const useNext = nextTime ? [{ label: `Use the ${nextTime} trip`, step: "next_trip" as const }] : [];
@@ -411,7 +422,7 @@ export function bookingProblem(
   if ((error as { status?: unknown } | null)?.status === 429) return say("Too many tries. Wait a minute, then try again.");
   return say(
     offlineAwareErrorMessage(error, "Check your connection and your reservations before trying again."),
-    { label: "My reservations", step: "tickets" },
+    myReservations,
   );
 }
 

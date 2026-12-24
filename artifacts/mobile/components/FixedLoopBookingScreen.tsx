@@ -71,7 +71,7 @@ import { DIRECTIONS } from "@/lib/home-view";
 import { homeStops, type EjeepDirection } from "@/lib/live-map";
 import type { LatLng } from "@/lib/map-focus";
 import { useIsOffline } from "@/lib/network";
-import { ANSWER_TIMEOUT_MS, answerWithin } from "@/lib/offline-errors";
+import { ANSWER_TIMEOUT_MS, answerWithin, isDeviceDisconnected, mayHaveWorked } from "@/lib/offline-errors";
 import { pickupsOpen } from "@/lib/old-server";
 import { NO_ROAD_LINE_COPY, type PickerPurpose } from "@/lib/route-point-copy";
 import { FixedLoopPlacePicker } from "./FixedLoopPlacePicker";
@@ -135,7 +135,7 @@ export default function FixedLoopBookingScreen({
   /** Set until the trip for "Pick me up here" is found. */
   const [finding, setFinding] = useState(start);
   const [way, setWay] = useState<EjeepDirection | null>(null);
-  const request = useRef<{ fingerprint: string; key: string } | null>(null);
+  const request = useRef<{ fingerprint: string; key: string; unanswered?: boolean } | null>(null);
   const sendingRef = useRef(false);
   const [sending, setSending] = useState(false);
   const mounted = useRef(true);
@@ -406,6 +406,7 @@ export default function FixedLoopBookingScreen({
     setSending(true);
     const refreshTickets = () =>
       client.invalidateQueries({ queryKey: getListMyFixedLoopReservationsQueryKey() });
+    const wasDisconnected = isDeviceDisconnected();
     try {
       let { reservation } = await send(request.current.key);
       if (!ticketStillOpen(reservation.status)) {
@@ -422,13 +423,16 @@ export default function FixedLoopBookingScreen({
       if (start) router.replace(ticket);
       else router.push(ticket);
     } catch (error) {
+      if (request.current && mayHaveWorked(error, wasDisconnected)) request.current.unanswered = true;
+      // The server first looks for this same request: it booked nothing.
+      if (request.current && (error as { status?: unknown } | null)?.status === 409) request.current.unanswered = false;
       void refreshTickets();
       if (!mounted.current) return;
       if (body) void availability.refetch();
       void departures.refetch();
       const road = mapRoutes.refetch();
       const later = nextDeparture(runs ?? [], run);
-      const problem = bookingProblem(error, { next: later, on, off });
+      const problem = bookingProblem(error, { next: later, on, off, unanswered: request.current?.unanswered === true });
       if (problem.buttons.some(({ step }) => step === "start_over")) {
         setOn(null);
         setOff(null);
@@ -440,7 +444,7 @@ export default function FixedLoopBookingScreen({
         ask(purpose, { how: "map", initial: { latitude: point.lat, longitude: point.lon }, notice: problem.message });
         return;
       }
-      Alert.alert("Could not confirm your place", problem.message, [
+      Alert.alert(problem.title, problem.message, [
         { text: problem.buttons.length > 0 ? "Close" : "OK", style: "cancel" },
         ...problem.buttons.map(({ label, step }) => ({ text: label, onPress: () => goOn(step, run, later) })),
       ]);
