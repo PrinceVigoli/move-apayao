@@ -192,6 +192,55 @@ test("a phone clock that was put back does not stop the asking", async () => {
   assert.equal(p.store.getPhone(), CONNER);
 });
 
+test("another town means another number: it is asked at once, not after the hour", async () => {
+  const p = phone();
+  await p.ask({ body: { phone: LUNA } });
+  // The profile is read after the sign-in: nothing changed.
+  await p.store.townIs(null);
+  assert.equal(p.calls.length, 1);
+  const chosen = p.store.townIs("Conner");
+  await p.settle();
+  assert.equal(p.calls.length, 2, "the driver picked a town");
+  assert.equal(p.store.getPhone(), LUNA, "the button stays while it is asked");
+  p.calls[1].answer({ phone: CONNER });
+  await chosen;
+  assert.equal(p.store.getPhone(), CONNER);
+  await p.store.townIs("Conner");
+  await p.asksNothing("the same town, and just asked");
+});
+
+test("an answer from before the town changed does not count", async () => {
+  const p = phone();
+  await p.store.townIs(null);
+  const old = p.store.refresh();
+  await p.settle();
+  const chosen = p.store.townIs("Conner");
+  await p.settle();
+  assert.equal(p.calls.length, 2, "the old request does not hold up the new one");
+  p.calls[0].answer({ phone: LUNA });
+  await old;
+  assert.equal(p.store.getPhone(), null);
+  p.calls[1].answer({ phone: CONNER });
+  await chosen;
+  assert.equal(p.store.getPhone(), CONNER);
+});
+
+test("a town that changed without signal is asked at the next opening, also after the app was closed", async () => {
+  const p = phone(await savedPhone());
+  await p.store.townIs("Luna");
+  const changed = p.store.townIs("Conner");
+  await p.settle();
+  p.calls[0].fail(noSignal());
+  await changed;
+  await p.settle();
+  assert.equal(p.store.getPhone(), LUNA);
+  const reopened = phone(p.disk());
+  await reopened.ask({ body: { phone: CONNER } });
+  assert.equal(reopened.store.getPhone(), CONNER);
+  await p.ask({ body: { phone: CONNER } });
+  assert.equal(p.store.getPhone(), CONNER);
+});
+
 test("opening the app and signal coming back at the same moment ask once", async () => {
   const p = phone();
   const both = [p.store.refresh(), p.store.refresh()];
@@ -328,6 +377,9 @@ test("wiring: read at app start; asked after sign-in, when the app is opened and
   const auth = read("../contexts/AuthContext.tsx");
   assert.match(auth, /useEffect\(\(\) => startOfficePhone\(\), \[\]\);/);
   assert.match(auth, /if \(authed\) refreshOfficePhone\(\);\n\s*\}, \[authed, user\?\.id\]\);/);
+  // The town in this session's profile: picked in the town gate, or changed by the office.
+  const gates = read("../contexts/DriverGateContext.tsx");
+  assert.match(gates, /const town = profileData\?\.driverProfile\?\.municipality;\n\s*useEffect\(\(\) => \{\n\s*if \(town !== undefined\) setOfficePhoneTown\(town\);\n\s*\}, \[town\]\);/);
   // Both driver apps.
   assert.doesNotMatch(lib, /APP_VARIANT/);
 });

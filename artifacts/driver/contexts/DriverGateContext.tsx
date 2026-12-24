@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useMemo } from "react";
+import React, { createContext, useContext, useEffect, useMemo } from "react";
 import {
   getGetCurrentWalkUpTripQueryKey,
   getGetProfileQueryKey,
@@ -32,6 +32,7 @@ import {
 } from "@/lib/location-gate";
 import { needsAgeConfirmation, needsReconsent } from "@/lib/legal";
 import { needsMunicipalityChoice } from "@/lib/municipality";
+import { setOfficePhoneTown } from "@/lib/office-phone";
 import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
 import { isWrongAppError } from "@/lib/wrong-app";
 
@@ -168,6 +169,12 @@ export function DriverGateProvider({ children }: { children: React.ReactNode }) 
   // Part 14 / Task 36: re-checked from this session's profile on every app
   // start and sign-in; gone for good once the server has a town.
   const municipality = isAuthenticated && needsMunicipalityChoice(profileData);
+  // The office number is the one of the driver's town, picked in the gate or
+  // changed by the office.
+  const town = profileData?.driverProfile?.municipality;
+  useEffect(() => {
+    if (town !== undefined) setOfficePhoneTown(town);
+  }, [town]);
   // What this account does in this build, from this session's profile (null
   // until it is known; the profile is never read from disk).
   const mode = driverModeFor(APP_VARIANT, profileData?.driverProfile?.serviceClass);

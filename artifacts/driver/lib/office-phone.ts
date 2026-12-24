@@ -28,6 +28,9 @@ export function useOfficePhone(): string | null {
 
 export const refreshOfficePhone = (): void => void store.refresh();
 
+/** The town in this session's profile (DriverGateContext). Another town may have another number. */
+export const setOfficePhoneTown = (town: string | null): void => void store.townIs(town);
+
 /** Asks when the app is opened and when signal is back; the result stops it. */
 export function startOfficePhone(): () => void {
   const stopOnline = onlineManager.subscribe((online) => {

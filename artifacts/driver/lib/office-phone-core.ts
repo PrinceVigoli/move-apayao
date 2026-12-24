@@ -53,8 +53,10 @@ export interface OfficePhoneStoreDeps {
 
 export function createOfficePhoneStore({ storage, signedIn, ask, now, limitMs = ASK_LIMIT_MS }: OfficePhoneStoreDeps) {
   let saved: SavedOfficePhone | null = null;
-  /** Goes up at each sign-out: what was started before it no longer counts. */
+  /** Goes up at each sign-out and change of town: what was started before it no longer counts. */
   let session = 0;
+  /** The driver's town; undefined until a profile was read. */
+  let town: string | null | undefined;
   let loading: Promise<void> | null = null;
   /** For whom the server is being asked now. */
   let asking: string | null = null;
@@ -92,6 +94,47 @@ export function createOfficePhoneStore({ storage, signedIn, ask, now, limitMs = 
       if (found && session === started) show(found);
     })());
 
+  /**
+   * Asks the server for the signed-in driver's number: at most once an hour
+   * while there is one. Only an answer of null clears it. An older server
+   * (404), any other failure and an answer that is not from MOVE keep it.
+   */
+  async function refresh(): Promise<void> {
+    await load();
+    const owner = await whoIsSignedIn();
+    if (!owner) return;
+    if (saved && saved.owner !== owner) void clear();
+    const age = saved ? now() - saved.askedAt : ASK_AGAIN_MS;
+    // Below zero: the phone's clock was put back.
+    if (age >= 0 && age < ASK_AGAIN_MS) return;
+    const started = session;
+    const ticket = `${started}:${owner}`;
+    if (asking === ticket) return;
+    asking = ticket;
+    const request = new AbortController();
+    let answer: unknown;
+    let failed: unknown = null;
+    try {
+      answer = await withinTime(ask(request.signal), limitMs);
+    } catch (error) {
+      failed = error ?? new Error("No answer");
+      request.abort();
+    } finally {
+      if (asking === ticket) asking = null;
+    }
+    // Signed out, somebody else signed in or another town, before the answer came.
+    if ((await whoIsSignedIn()) !== owner || session !== started) return;
+    if (failed) {
+      const status = (failed as { status?: unknown }).status;
+      // The server was reached, so the hour starts. (200: a Wi-Fi sign-in page.)
+      if (saved && typeof status === "number" && status >= 400) saved = { ...saved, askedAt: now() };
+      return;
+    }
+    const phone = (answer as { phone?: unknown } | null | undefined)?.phone;
+    if (phone === null) void clear();
+    else if (isNumber(phone)) keep({ v: 1, owner, phone, askedAt: now() });
+  }
+
   return {
     getPhone: (): string | null => saved?.phone ?? null,
     subscribe(listener: () => void): () => void {
@@ -99,45 +142,19 @@ export function createOfficePhoneStore({ storage, signedIn, ask, now, limitMs = 
       return () => listeners.delete(listener);
     },
     load,
+    refresh,
     /**
-     * Asks the server for the signed-in driver's number: at most once an hour
-     * while there is one. Only an answer of null clears it. An older server
-     * (404), any other failure and an answer that is not from MOVE keep it.
+     * The town in the driver's profile. Another town has another number, so a
+     * change does not wait for the hour; without signal the next opening asks.
      */
-    async refresh(): Promise<void> {
+    async townIs(next: string | null): Promise<void> {
+      const before = town;
+      town = next;
+      if (before === undefined || before === next) return;
       await load();
-      const owner = await whoIsSignedIn();
-      if (!owner) return;
-      if (saved && saved.owner !== owner) void clear();
-      const age = saved ? now() - saved.askedAt : ASK_AGAIN_MS;
-      // Below zero: the phone's clock was put back.
-      if (age >= 0 && age < ASK_AGAIN_MS) return;
-      const started = session;
-      const ticket = `${started}:${owner}`;
-      if (asking === ticket) return;
-      asking = ticket;
-      const request = new AbortController();
-      let answer: unknown;
-      let failed: unknown = null;
-      try {
-        answer = await withinTime(ask(request.signal), limitMs);
-      } catch (error) {
-        failed = error ?? new Error("No answer");
-        request.abort();
-      } finally {
-        if (asking === ticket) asking = null;
-      }
-      // Signed out, or somebody else signed in, before the answer came.
-      if ((await whoIsSignedIn()) !== owner || session !== started) return;
-      if (failed) {
-        const status = (failed as { status?: unknown }).status;
-        // The server was reached, so the hour starts. (200: a Wi-Fi sign-in page.)
-        if (saved && typeof status === "number" && status >= 400) saved = { ...saved, askedAt: now() };
-        return;
-      }
-      const phone = (answer as { phone?: unknown } | null | undefined)?.phone;
-      if (phone === null) void clear();
-      else if (isNumber(phone)) keep({ v: 1, owner, phone, askedAt: now() });
+      session += 1;
+      if (saved) keep({ ...saved, askedAt: 0 });
+      await refresh();
     },
     /** The driver signed out. */
     forget(): Promise<void> {
