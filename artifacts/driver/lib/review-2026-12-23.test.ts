@@ -31,7 +31,7 @@ test("D6: the 'Allow all the time' prompt names the choice and has Open settings
   assert.match(trike.body, /ride requests stop when the app is closed/);
   assert.match(trike.body, /Tap Open settings, then Location, then "Allow all the time"\./);
   assert.equal(trike.action, "Open settings");
-  assert.match(alwaysLocationPrompt("etrike", "android").body, /passengers on your route/);
+  assert.match(alwaysLocationPrompt("etrike", "android").body, /passengers stop seeing your e-trike/);
   assert.doesNotMatch(alwaysLocationPrompt("etrike", "android").body, /ride|trip/i);
   assert.match(alwaysLocationPrompt("ejeep", "android").body, /e-jeep/);
   assert.equal(alwaysLocationPrompt("trike", "ios").title, 'Set location to "Always"');

@@ -125,7 +125,7 @@ test("location is the last gate: earlier gates win, and it clears when location 
 
 test("e-trike location copy says route, never trip or ride", () => {
   assert.equal(locationDeferredWorkCopy("etrike"), LOCATION_DEFERRED_UNKNOWN);
-  assert.equal(locationGateBody("etrike"), "MOVE needs your location to show your e-trike to passengers on your route and keep you safe. Turn on location to continue.");
+  assert.equal(locationGateBody("etrike"), "MOVE needs your location to show your e-trike to signed-in passengers and keep you safe. Turn on location to continue.");
   assert.equal(locationGateBody("trike"), LOCATION_GATE_BODY);
   assert.equal(locationGateBody("ejeep"), LOCATION_GATE_BODY);
   // D6 (2026-12-23): the "Always" tip became a prompt with Open settings.

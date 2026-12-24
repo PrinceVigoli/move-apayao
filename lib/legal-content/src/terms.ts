@@ -32,7 +32,7 @@ export const terms: LegalDocument = {
           type: "ul",
           items: [
             "**E-jeep seat reservations** on scheduled runs along a fixed loop.",
-            "**E-trike hop-on rides** along routes set by the LGU: wait at a stop or on the road and ride the next e-trike.",
+            "**E-trike hop-on rides** along routes set by the LGU: wait at a stop or beside the road on the route, and ride the next e-trike that has room.",
             "**C-trike rides**, point-to-point, requested in the app and matched with an approved available driver.",
           ],
         },
@@ -63,11 +63,11 @@ export const terms: LegalDocument = {
     },
     {
       id: "bookings",
-      title: "Trike rides",
+      title: "C-trike rides",
       blocks: [
         {
           type: "p",
-          text: "Confirm the pickup point, destination, passenger count, and estimated fare before requesting a ride. The fare is set when a driver accepts and includes the driver’s way to you. If it is more than ₱10 above the estimate, the app asks you first; without an answer in 30 seconds the ride is kept at the new fare. Be ready at a safe pickup location and treat the driver, vehicle, and other riders respectfully. Repeated no-shows, unsafe conduct, fraud, or misuse may lead to restrictions or account suspension after appropriate review.",
+          text: "Confirm the pickup point, destination, passenger count, and estimated fare before requesting a ride. The fare is set when a driver accepts and includes the driver’s way to you. If it is more than ₱10 above the estimate, the app then asks whether you keep the ride or cancel for free. If you do not answer within 30 seconds, also when you have no signal, the ride is kept at the new fare. Older versions of the app do not ask, so keep your app up to date. Be ready at a safe pickup location and treat the driver, vehicle, and other riders respectfully. Repeated no-shows, unsafe conduct, fraud, or misuse may lead to restrictions or account suspension after appropriate review.",
         },
       ],
     },
@@ -80,7 +80,7 @@ export const terms: LegalDocument = {
           items: [
             "A reservation holds a numbered seat or a standing place on one departure.",
             "Show your ticket in the app when you board.",
-            "A reservation is recorded as a no-show when the driver marks that you were not there, or when the trip ends and you did not board.",
+            "A reservation is recorded as a no-show when the driver marks that you were not there, or when the trip ends and the driver has not marked you on board. Make sure that the driver marks you when you get on.",
             "If you cannot make it, cancel in the app so the place can go to someone else.",
             "Walk-ins are accepted only when there is space on the run.",
             "Repeated no-shows may lead to limits on booking, after review.",
@@ -118,7 +118,7 @@ export const terms: LegalDocument = {
       blocks: [
         {
           type: "p",
-          text: "E-jeep drivers use **MOVE LGU Driver**, and trike drivers use **MOVE C-trike Driver**. Each driver must use the app that matches their approved vehicle class. An account cannot be used in the other driver app.",
+          text: "E-jeep and e-trike drivers use **MOVE LGU Driver**, and c-trike drivers use **MOVE C-trike Driver**. Each driver must use the app that matches their approved vehicle class. An account cannot be used in the other driver app.",
         },
       ],
     },

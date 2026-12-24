@@ -6,14 +6,14 @@ const VARIANTS = {
     scheme: "moveapayaodriver",
     id: "com.moveapayao.driver",
     locationText:
-      "MOVE LGU Driver uses your location while you are online to show your vehicle to passengers on your route and to keep you safe.",
+      "MOVE LGU Driver uses your location while you are online to show your vehicle to signed-in passengers and to keep you safe.",
   },
   trike: {
     name: "MOVE C-trike Driver",
     scheme: "moveapayaotrike",
     id: "com.moveapayao.trike",
     locationText:
-      "MOVE C-trike Driver uses your location to broadcast your position to nearby passengers and match you with ride requests.",
+      "MOVE C-trike Driver uses your location to show your position to signed-in passengers and match you with ride requests.",
   },
 };
 

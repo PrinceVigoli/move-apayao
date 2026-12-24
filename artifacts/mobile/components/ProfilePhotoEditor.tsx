@@ -115,8 +115,8 @@ export function ProfilePhotoEditor({
         </View>
       )}
       <AppText variant="bodySm" tone="muted" center>
-        Your assigned driver can see your photo when you share your pickup
-        location.
+        A c-trike driver gets your photo with your ride. An e-jeep driver sees
+        it only while you share your location.
       </AppText>
       <Button
         title={avatarUrl ? "Change photo" : "Upload profile photo"}

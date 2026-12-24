@@ -19,7 +19,7 @@ export const LOCATION_GATE_BODY =
   "MOVE needs your location to show you to passengers, record your trips and keep you safe. Turn on location to continue.";
 /** Gate body for the e-trike: it works a route, not trips (spec §5.4). */
 export const LOCATION_GATE_BODY_ETRIKE =
-  "MOVE needs your location to show your e-trike to passengers on your route and keep you safe. Turn on location to continue.";
+  "MOVE needs your location to show your e-trike to signed-in passengers and keep you safe. Turn on location to continue.";
 export function locationGateBody(variant: WorkVariant): string {
   return variant === "etrike" ? LOCATION_GATE_BODY_ETRIKE : LOCATION_GATE_BODY;
 }
@@ -39,7 +39,7 @@ export function alwaysLocationPrompt(
     variant === "trike"
       ? "Without it, ride requests stop when the app is closed or the screen is off."
       : variant === "etrike"
-        ? "Without it, passengers on your route stop seeing you when the app is closed or the screen is off."
+        ? "Without it, passengers stop seeing your e-trike when the app is closed or the screen is off."
         : "Without it, passengers stop seeing your e-jeep when the app is closed or the screen is off.";
   return {
     title: `Set location to "${choice}"`,

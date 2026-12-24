@@ -22,13 +22,20 @@ export function consentComplete(choices: ConsentChoices, showAge: boolean): bool
 
 export const CONSENT_INCOMPLETE_MESSAGE = "Please tick every box to continue.";
 
-const SUMMARY = [
-  "We collect your name, contact details, licence and vehicle details, and your location while you are online.",
-  // The passenger map shows a c-trike driver by name and photo, an LGU driver only by vehicle.
+// The passenger map shows a c-trike driver by name and photo, an LGU driver only by vehicle.
+const SUMMARY =
   APP_VARIANT === "trike"
-    ? "While you are online, passengers see your first name, photo, rating, vehicle, plate and live location. During a ride your passenger also sees your full name and phone number. The LGU and DOST project team see trip and location records for operations, safety and reports."
-    : "While you are online, passengers see your vehicle and its live location. E-jeep receipts show your first name and last initial. The LGU and DOST project team see trip and location records for operations, safety and reports.",
-];
+    ? [
+        "We collect your name, contact details, licence and vehicle details, your location while you are online, and your chat messages and photos.",
+        "While you are online, passengers see your first name, photo, rating, vehicle, plate and live location. During a ride your passenger also sees your full name, phone number and number of trips. After the ride they no longer see your phone number and location.",
+        "Your passenger can send a link to family or friends. Anyone with the link sees your first name and last initial, your plate and, until the ride ends, your live location.",
+        "The LGU and DOST project team see trip and location records, and provincial administrators can read chats, for operations, safety and reports.",
+      ]
+    : [
+        "We collect your name, contact details, licence and vehicle details, and your location while you are online.",
+        "While you are online, passengers see your vehicle and its live location. For an e-trike they also see the plate and the route. E-jeep receipts show your first name and last initial.",
+        "The LGU and DOST project team see trip and location records for operations, safety and reports.",
+      ];
 
 /**
  * Data-use summary plus separate, required consent boxes (Data Privacy Act,
@@ -86,8 +93,8 @@ export function ConsentBlock({
         <Text style={link} onPress={() => openDocument("privacy")}>
           Privacy Notice
         </Text>{" "}
-        and I consent to MOVE Apayao processing my personal data, including my location during
-        bookings and trips, to provide rides, safety and service reports.
+        and I consent to MOVE Apayao processing my personal data, including my location while
+        I am online and during trips, to provide rides, safety and service reports.
       </ConsentCheck>
       {showAge && (
         <ConsentCheck

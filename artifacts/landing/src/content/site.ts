@@ -207,7 +207,7 @@ export const howItWorks: Record<
   ctrike: {
     tab: "C-trike",
     steps: [
-      { title: "See c-trikes near you", body: "Open C-trike to see private tricycles within 10 km. Tap one to see the driver, plate and starting fare." },
+      { title: "See c-trikes near you", body: "Open C-trike to see the private tricycles that are online and free. Tap one to see the driver, plate and starting fare." },
       { title: "Book your ride", body: "Set pickup and drop-off and check the fare estimate before you book." },
       { title: "Get matched", body: "A driver in the terminal queue, or the nearest free c-trike, gets the request." },
       { title: "Ride and pay in cash", body: "Follow your driver on the trip screen and pay in cash at drop-off." },
@@ -370,7 +370,7 @@ export const faqGroups: { title: string; items: { q: string; a: string }[] }[] =
   items:[
    {q:"What is an LGU e-trike?",a:"An electric tricycle the LGU runs along fixed routes with marked stops. There is no timetable and no booking: you hop on along the route."},
    {q:"How do I know when one is coming?",a:"Open E-trike, pick the route and your stop. The app shows the live e-trikes and about how many minutes until the next one reaches your stop."},
-   {q:"What does I'm waiting do?",a:"It tells the drivers on that route that someone is waiting at your stop. It ends when an e-trike reaches the stop, when you cancel, or after 20 minutes."},
+   {q:"What does I'm waiting do?",a:"It tells the drivers on that route that someone is waiting at your stop or at your point on the road. It ends when an e-trike with room reaches you, when you cancel, when you book a c-trike, or after 20 minutes."},
    {q:"How do I pay?",a:"Pay the route's flat fare on board. Student, senior and PWD discounts apply on board."},
   ],
  },
@@ -390,7 +390,7 @@ export const faqGroups: { title: string; items: { q: string; a: string }[] }[] =
    {q:"Is there an iPhone app?",a:"No. The pilot apps are for Android only."},
    {q:"Do I need mobile data?",a:"An internet connection is needed to book, confirm or cancel, and to see current availability or GPS. A disconnected screen cannot confirm a new place or trip."},
    {q:"How do I report an app problem?",a:"Open Profile and select Send feedback for app bugs and suggestions. Use the separate ride/safety reporting option for incidents."},
-   {q:"How do I delete my account?",a:"Open Account & security and select Request account deletion, or visit moveapayao.com/delete-account. The page explains verification, processing and retained records."},
+   {q:"How do I delete my account?",a:"In the passenger app, open Profile, then Privacy & security. In a driver app, open Profile, then Account & security. Select Request account deletion, or visit moveapayao.com/delete-account. The page explains verification, processing and retained records."},
   ],
  },
 ];

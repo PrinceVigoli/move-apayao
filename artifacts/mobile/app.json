@@ -57,8 +57,8 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "MOVE Apayao uses your location to show nearby e-trikes and set your pickup point.",
-          "locationWhenInUsePermission": "MOVE Apayao uses your location to show nearby e-trikes and set your pickup point."
+          "locationAlwaysAndWhenInUsePermission": "MOVE Apayao uses your location to show rides near you, set your pickup point and, if you choose, show your e-jeep driver where you are.",
+          "locationWhenInUsePermission": "MOVE Apayao uses your location to show rides near you, set your pickup point and, if you choose, show your e-jeep driver where you are."
         }
       ]
     ],

@@ -83,7 +83,8 @@ test("the box people agree to says what the app does (release 2)", () => {
   const box = read("../components/ConsentBlock.tsx");
   for (const line of [
     "We collect your name, contact details, profile photo, bookings, chat messages and photos, and your location while you book or ride.",
-    "Your driver sees your name and pickup point. A c-trike driver also sees your photo, phone number and chat. The LGU and DOST project team see trip records for operations and safety.",
+    "The driver of your e-jeep or c-trike sees your name and where you get on and off. A c-trike driver also gets your photo, phone number and chat. An e-jeep driver sees your photo and live location only while you share your location. E-trike drivers see where people wait, not who.",
+    "The LGU and DOST project team see trip records, and provincial administrators can read chats, for operations and safety.",
     "You can ask us to delete your data. Open Profile, then Privacy & security.",
   ]) {
     assert.ok(box.includes(`"${line}"`), line);
