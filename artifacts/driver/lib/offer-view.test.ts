@@ -91,6 +91,28 @@ test("wiring: the panel shows the server's numbers and works nothing out", () =>
   assert.match(footer, /title="Accept ride"/);
 });
 
+test("wiring: a decline still being sent when the offer ends does not hold the driver on a dead offer", () => {
+  const screen = read("../app/trip/[id].tsx");
+  const effect = screen.slice(screen.indexOf("const ended = offerEnded("), screen.indexOf("[wasOffer, trip?.status"));
+  // The driver said no, so it closes without the "has ended" message.
+  assert.match(effect, /closeEndedOffer\(\{ quiet: declineInFlight\.current \}\)/);
+  assert.doesNotMatch(screen, /acceptInFlight\.current \|\| declineInFlight\.current \|\| offerAnswered/);
+  // A late answer to that decline must not leave Home as well.
+  const decline = screen.slice(screen.indexOf("const onDecline ="), screen.indexOf("const onArrive ="));
+  assert.match(decline, /if \(offerClosed\.current\) return;/);
+});
+
+test("wiring: the phone stops buzzing at the tap, for Accept as for Decline", () => {
+  const screen = read("../app/trip/[id].tsx");
+  for (const [from, to] of [
+    ["const onAccept =", "acceptTrip.mutate("],
+    ["const onDecline =", "declineTrip.mutate("],
+  ]) {
+    const start = screen.indexOf(from);
+    assert.match(screen.slice(start, screen.indexOf(to, start)), /Vibration\.cancel\(\)/, from);
+  }
+});
+
 test("wiring: the trip screen uses the panel for an offer, and never says Est. fare", () => {
   const screen = read("../app/trip/[id].tsx");
   assert.match(screen, /isMatched \? \(/);

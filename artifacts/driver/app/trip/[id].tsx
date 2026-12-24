@@ -167,12 +167,13 @@ export default function DriverTripScreen() {
     if (offerFresh) setWasOffer(true);
   }, [offerFresh]);
   const offerClosed = useRef(false);
-  const closeEndedOffer = () => {
+  /** `quiet`: the driver already said no, so there is nothing to tell. */
+  const closeEndedOffer = ({ quiet = false } = {}) => {
     if (offerClosed.current) return;
     offerClosed.current = true;
     Vibration.cancel();
     invalidate();
-    Alert.alert(OFFER_ENDED_TITLE, OFFER_ENDED_MESSAGE);
+    if (!quiet) Alert.alert(OFFER_ENDED_TITLE, OFFER_ENDED_MESSAGE);
     router.dismissTo("/");
   };
   const readErrorStatus =
@@ -180,9 +181,9 @@ export default function DriverTripScreen() {
       ? ((tripQuery.error as { status: number }).status)
       : null;
   useEffect(() => {
-    // An answer in flight or done is not an ended offer, even while the
+    // An accept in flight or an answered offer has not ended, even while the
     // trip read before it still says "matched".
-    if (acceptInFlight.current || declineInFlight.current || offerAnswered.current) return;
+    if (acceptInFlight.current || offerAnswered.current) return;
     const ended = offerEnded({
       wasOffer,
       status: trip?.status,
@@ -190,7 +191,8 @@ export default function DriverTripScreen() {
       secondsLeft: trip ? offerClock.secondsLeft(trip, Date.now()) : 0,
       readErrorStatus,
     });
-    if (ended) closeEndedOffer();
+    // A decline on weak signal can take long: do not wait for it on a dead offer.
+    if (ended) closeEndedOffer({ quiet: declineInFlight.current });
     // closeEndedOffer is one-shot through its ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wasOffer, trip?.status, trip?.offerExpiresAt, offerSeconds, readErrorStatus]);
@@ -433,13 +435,14 @@ export default function DriverTripScreen() {
       return;
     }
     acceptInFlight.current = true;
+    // Answered: stop buzzing now, not when the server confirms.
+    Vibration.cancel();
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     acceptTrip.mutate(
       { id: tripId },
       {
         onSuccess: () => {
           offerAnswered.current = true;
-          Vibration.cancel();
           invalidate();
         },
         onError: (e: any) => {
@@ -472,9 +475,12 @@ export default function DriverTripScreen() {
         onSuccess: () => {
           offerAnswered.current = true;
           invalidate();
+          // The offer ended first and the screen is already closing.
+          if (offerClosed.current) return;
           router.back();
         },
         onError: (e: any) => {
+          if (offerClosed.current) return;
           // The offer ended while the driver chose a reason: nothing to decline.
           if (isOfferGoneError(e) || !trip || offerClock.secondsLeft(trip, Date.now()) <= 0) {
             closeEndedOffer();
