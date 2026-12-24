@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import { shouldPersistQuery } from "./query-persist-rules";
 import {
@@ -74,6 +75,15 @@ describe("isOfflineState", () => {
 
 describe("offlineAwareErrorMessage", () => {
   afterEach(() => setDeviceOffline(false));
+
+  it("says No signal, never offline: that word is for drivers and vehicles", () => {
+    assert.equal(OFFLINE_ACTION_MESSAGE, "No signal. Try again when it's back.");
+    const banner = readFileSync(new URL("../components/OfflineBanner.tsx", import.meta.url), "utf8");
+    assert.match(banner, /"No signal\. Showing saved information\."/);
+    for (const file of ["../components/OfflineBanner.tsx", "../app/trip/[id]/chat.tsx", "./receipt-view.ts", "./chat-copy.ts"]) {
+      assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), "utf8"), /You're offline/, file);
+    }
+  });
 
   it("returns the offline text while the device is offline", () => {
     setDeviceOffline(true);

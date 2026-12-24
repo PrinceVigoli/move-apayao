@@ -13,9 +13,9 @@ import type { ReservationReceipt, TripReceipt } from "@workspace/api-client-reac
 export const RECEIPT_BLANK = "—";
 
 export const RECEIPT_PDF_OFFLINE_MESSAGE =
-  "You're offline. Connect to share the PDF receipt.";
+  "No signal. You can share the PDF receipt when it's back.";
 export const RECEIPT_EMAIL_OFFLINE_MESSAGE =
-  "You're offline. Connect to email the receipt.";
+  "No signal. You can email the receipt when it's back.";
 export const RECEIPT_SHARE_UNAVAILABLE_MESSAGE =
   "This phone can't open the share sheet, so the PDF could not be opened.";
 export const RECEIPT_RATE_LIMIT_MESSAGE =

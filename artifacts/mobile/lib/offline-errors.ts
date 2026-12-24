@@ -5,7 +5,7 @@
  */
 
 export const OFFLINE_ACTION_MESSAGE =
-  "You're offline. Try again when you have signal.";
+  "No signal. Try again when it's back.";
 
 /**
  * Offline when NetInfo says there is no connection or no internet. A null

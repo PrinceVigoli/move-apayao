@@ -17,12 +17,15 @@ import { radius, spacing } from "@/constants/theme";
 import { Feather } from "@expo/vector-icons";
 import { useGetProfile } from "@workspace/api-client-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { confirmSignOut } from "@/lib/confirm-sign-out";
 import { openSupportEmail } from "@/lib/legal";
+import { useIsOffline } from "@/lib/network";
 
 export default function ProfileScreen() {
   const colors = useColors();
   const router = useRouter();
   const { signOut } = useAuth();
+  const offline = useIsOffline();
 
   const {
     data: profileData,
@@ -38,7 +41,7 @@ export default function ProfileScreen() {
     <Screen tabBar gap={spacing.md} refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
       <ScreenHeader title="Profile" />
 
-      {isError && !profileData ? (
+      {isError && !profileData && !offline ? (
         <ErrorState
           title="Could not load your profile"
           message="Check your connection and try again."
@@ -62,17 +65,19 @@ export default function ProfileScreen() {
                   />
                 ) : (
                   <AppText variant="title" tone="onPrimary">
-                    {profileData?.user?.fullName?.[0]?.toUpperCase() || "U"}
+                    {profileData?.user?.fullName?.[0]?.toUpperCase() || "P"}
                   </AppText>
                 )}
               </View>
               <View style={styles.profileInfo}>
                 <AppText variant="headline">
-                  {profileData?.user?.fullName || "User"}
+                  {profileData?.user?.fullName || "Passenger"}
                 </AppText>
-                <AppText variant="bodySm" tone="muted">
-                  {profileData?.user?.email || "No email provided"}
-                </AppText>
+                {profileData && (
+                  <AppText variant="bodySm" tone="muted">
+                    {profileData.user?.email || "No email provided"}
+                  </AppText>
+                )}
                 <View style={{ marginTop: spacing.xs, alignSelf: "flex-start" }}>
                   <StatusPill
                     status={profileData?.user?.role || "passenger"}
@@ -145,7 +150,7 @@ export default function ProfileScreen() {
         variant="destructiveOutline"
         style={{ marginTop: spacing.md }}
         icon={<Feather name="log-out" size={20} color={colors.destructive} />}
-        onPress={() => signOut()}
+        onPress={() => confirmSignOut(signOut)}
       />
     </Screen>
   );

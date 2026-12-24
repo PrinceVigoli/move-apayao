@@ -19,6 +19,7 @@ import { SectionHeader } from "@/components/ui/SectionHeader";
 import { radius, spacing } from "@/constants/theme";
 import { BrandHero } from "@/components/BrandHero";
 import { useAuth } from "@/contexts/AuthContext";
+import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal";
 import {
   CONSENT_INCOMPLETE_MESSAGE,
@@ -64,8 +65,8 @@ export default function SignupScreen() {
         privacyVersion: PRIVACY_VERSION,
         ageConfirmed: true,
       });
-    } catch (err: any) {
-      setError(err?.message ?? "Could not create your account.");
+    } catch (err) {
+      setError(offlineAwareErrorMessage(err, "Could not create your account."));
     } finally {
       inFlight.current = false;
       setLoading(false);

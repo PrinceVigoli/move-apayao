@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { View, ActivityIndicator, Text } from "react-native";
 import { QueryClient } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import { SafeAreaInsetsContext, SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AdaptiveAppFrame } from "@/components/AdaptiveAppFrame";
 import { StatusBar } from "expo-status-bar";
@@ -40,6 +40,7 @@ import {
   useOfflineBannerStatus,
 } from "@/components/OfflineBanner";
 import { startNetworkMonitoring } from "@/lib/network";
+import { confirmSignOut } from "@/lib/confirm-sign-out";
 import {
   CACHE_BUSTER,
   CACHE_MAX_AGE_MS,
@@ -127,6 +128,12 @@ function RootLayoutNav() {
   const bannerStatus = useOfflineBannerStatus();
   const showBanner =
     isAuthenticated && !inAuthGroup && bannerStatus !== "hidden";
+  // Every screen and map reads its top inset from here, so the bar never
+  // covers a title or a back button.
+  const [measuredBanner, setMeasuredBanner] = useState(0);
+  const bannerHeight = showBanner ? measuredBanner : 0;
+  const insets = useSafeAreaInsets();
+  const screenInsets = useMemo(() => ({ ...insets, top: insets.top + bannerHeight }), [insets, bannerHeight]);
 
   if (isLoading) {
     return (
@@ -160,6 +167,7 @@ function RootLayoutNav() {
   return (
     <FixedLoopLiveProvider enabled={isAuthenticated}>
     <View style={{ flex: 1 }}>
+    <SafeAreaInsetsContext.Provider value={screenInsets}>
     <Stack screenOptions={{ headerBackTitle: "Back", headerShown: false }}>
       <Stack.Screen name="(auth)" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -213,12 +221,13 @@ function RootLayoutNav() {
         options={{ headerShown: false, presentation: "card" }}
       />
     </Stack>
-    {/* Overlay below the status bar; it never changes any screen's layout. */}
-    {showBanner && <OfflineBanner status={bannerStatus} />}
+    </SafeAreaInsetsContext.Provider>
+    {/* Overlay below the status bar; the screens start under it. */}
+    {showBanner && <OfflineBanner status={bannerStatus} onHeight={setMeasuredBanner} />}
     {decision.gate === "reconsent" && decision.deferred && (
       <DeferredReconsentBanner
         rideActive={reconsent.activeRide === true}
-        belowOfflineBanner={showBanner}
+        offlineBannerHeight={bannerHeight}
       />
     )}
     </View>
@@ -231,7 +240,7 @@ function RootLayoutNav() {
         showAge={reconsent.showAge}
         consent={consent}
         onConsentChange={setConsent}
-        onSignOut={() => void signOut()}
+        onSignOut={() => confirmSignOut(signOut)}
       />
     )}
     {decision.gate === "rating" && <RequiredRatingPrompt />}

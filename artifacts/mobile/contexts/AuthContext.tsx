@@ -9,6 +9,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { setAuthTokenGetter } from "@workspace/api-client-react";
 import { clearPersistedCache } from "@/lib/query-persist";
 import { clearChatOutbox } from "@/lib/chat-outbox";
+import { startSession } from "@/lib/session-core";
 import {
   getAccessToken,
   loadStoredSession,
@@ -61,20 +62,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const stored = await loadStoredSession();
+      // A saved session stays signed in without signal. Only the server's
+      // 401 ends it: now, or later through onSessionChange.
+      const signedIn = await startSession({ load: loadStoredSession, refresh: getAccessToken, hasSession });
       if (cancelled) return;
-      if (stored) {
-        // Validate by actually obtaining a token; an expired or revoked
-        // refresh token resolves to null and we treat that as signed out.
-        const token = await getAccessToken();
-        if (!cancelled) setAuthed(!!token);
+      if (signedIn) {
+        setAuthed(true);
       } else {
         // Final review C minor 5: a cold start with no session never fires
         // onSessionChange, so drop a cache a previous user left behind.
         queryClient.clear();
         void clearPersistedCache().catch(() => undefined);
       }
-      if (!cancelled) setIsLoading(false);
+      setIsLoading(false);
     })();
     return () => {
       cancelled = true;

@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { API_BASE_URL } from "@/lib/api-config";
+import { requestPasswordReset as askForReset, requestRefresh, type SessionTokens } from "@/lib/session-core";
 
 /**
  * Session storage and token refresh for the app.
@@ -37,10 +38,7 @@ export interface AuthUser {
   isActive: boolean;
 }
 
-interface SessionPayload {
-  accessToken: string;
-  refreshToken: string;
-  expiresIn: number;
+interface SessionPayload extends SessionTokens {
   user?: AuthUser;
 }
 
@@ -103,30 +101,24 @@ export function hasSession(): boolean {
 
 async function doRefresh(): Promise<string | null> {
   if (!refreshToken) return null;
+  const result = await requestRefresh<SessionPayload>(fetch, base(), refreshToken);
   try {
-    const resp = await fetch(`${base()}/api/auth/refresh`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken }),
-    });
-    if (!resp.ok) {
-      // 401 means the refresh token is dead — sign out rather than retrying.
-      if (resp.status === 401) await clearSession();
-      return null;
-    }
-    const data = (await resp.json()) as SessionPayload;
-    await persistSession(data);
-    return data.accessToken;
+    // A rejected refresh token is dead: sign out rather than retrying. Any
+    // other failure keeps the stored session, so nobody is signed out just
+    // because they walked into a dead zone.
+    if (result.kind === "rejected") await clearSession();
+    if (result.kind !== "refreshed") return null;
+    await persistSession(result.session);
+    return result.session.accessToken;
   } catch {
-    // Network failure: keep the stored session so the user isn't signed out
-    // just because they walked into a dead zone.
     return null;
   }
 }
 
 /**
  * Returns a usable access token, refreshing first if it is expired or close
- * to it. Returns null when the user needs to sign in again.
+ * to it. Returns null when there is no token right now: no signal, or the
+ * user needs to sign in again. hasSession() tells the two apart.
  */
 export async function getAccessToken(): Promise<string | null> {
   if (accessToken && Date.now() < expiresAt - EXPIRY_SKEW_MS) {
@@ -228,9 +220,5 @@ export async function signOut(): Promise<void> {
 }
 
 export async function requestPasswordReset(email: string): Promise<string> {
-  const data = await authPost<{ message: string }>(
-    "/api/auth/forgot-password",
-    { email },
-  );
-  return data.message;
+  return askForReset(fetch, base(), email);
 }

@@ -37,10 +37,16 @@ export function useOfflineBannerStatus(): OfflineBannerStatus {
 
 /**
  * Slim bar overlaid at the top of signed-in screens, below the status bar
- * (offset by the real top inset). It floats over content and does not change
- * any screen's layout.
+ * (offset by the real top inset). It reports its real height, so the caller
+ * can start the screens and maps below it; it is taller with large text.
  */
-export function OfflineBanner({ status }: { status: OfflineBannerStatus }) {
+export function OfflineBanner({
+  status,
+  onHeight,
+}: {
+  status: OfflineBannerStatus;
+  onHeight?: (height: number) => void;
+}) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   if (status === "hidden") return null;
@@ -58,6 +64,7 @@ export function OfflineBanner({ status }: { status: OfflineBannerStatus }) {
         pointerEvents="none"
         accessibilityRole="alert"
         accessibilityLiveRegion="polite"
+        onLayout={(e) => onHeight?.(e.nativeEvent.layout.height)}
         style={[styles.bar, { backgroundColor: background }]}
       >
         <Feather
@@ -68,7 +75,7 @@ export function OfflineBanner({ status }: { status: OfflineBannerStatus }) {
           accessibilityElementsHidden
         />
         <Text style={[styles.text, { color: foreground }]}>
-          {isOffline ? "You're offline. Showing saved information." : "Back online"}
+          {isOffline ? "No signal. Showing saved information." : "Back online"}
         </Text>
       </View>
     </View>

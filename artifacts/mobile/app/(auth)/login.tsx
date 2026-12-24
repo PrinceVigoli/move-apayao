@@ -18,6 +18,7 @@ import { InlineNotice } from "@/components/ui/InlineNotice";
 import { MIN_TARGET, radius, spacing } from "@/constants/theme";
 import { BrandHero } from "@/components/BrandHero";
 import { useAuth } from "@/contexts/AuthContext";
+import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 
 export default function LoginScreen() {
   const insets = useSafeAreaInsets();
@@ -38,8 +39,8 @@ export default function LoginScreen() {
     setLoading(true);
     try {
       await signInWithPassword(identifier.trim(), password);
-    } catch (err: any) {
-      setError(err?.message ?? "Could not sign in. Please try again.");
+    } catch (err) {
+      setError(offlineAwareErrorMessage(err, "Could not sign in. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -49,10 +50,11 @@ export default function LoginScreen() {
     if (!identifier.includes("@"))
       return setError("Enter your email above to reset your password.");
     setError(null);
+    setInfo(null);
     try {
       setInfo(await sendPasswordReset(identifier.trim()));
-    } catch (err: any) {
-      setError(err?.message ?? "Could not request a reset link.");
+    } catch (err) {
+      setError(offlineAwareErrorMessage(err, "Could not request a reset link."));
     }
   };
 

@@ -6,16 +6,17 @@ import { useColors } from "@/hooks/useColors";
 /**
  * Non-blocking notice while re-consent waits for an active ride to end
  * (resolvePassengerGate deferral). It floats over the top of the screen,
- * below the offline banner when that shows, and never takes touches, so live
+ * below the no-signal bar when that shows, and never takes touches, so live
  * tracking stays usable.
  */
 export function DeferredReconsentBanner({
   rideActive,
-  belowOfflineBanner,
+  offlineBannerHeight,
 }: {
   /** True: a ride is active. False: not known yet, so the copy stays neutral. */
   rideActive: boolean;
-  belowOfflineBanner: boolean;
+  /** The no-signal bar's height, 0 while it is hidden. */
+  offlineBannerHeight: number;
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -23,7 +24,7 @@ export function DeferredReconsentBanner({
     ? "We've updated our terms and privacy notice. You can review them after your ride."
     : "We've updated our terms and privacy notice. Please review them when you're free.";
   return (
-    <View pointerEvents="none" style={[styles.overlay, { top: insets.top + (belowOfflineBanner ? 30 : 0) }]}>
+    <View pointerEvents="none" style={[styles.overlay, { top: insets.top + offlineBannerHeight }]}>
       <View
         accessibilityRole="alert"
         accessibilityLiveRegion="polite"

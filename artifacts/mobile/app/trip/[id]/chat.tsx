@@ -683,7 +683,7 @@ export default function TripChatScreen() {
       <View style={styles.empty}>
         <Feather name="wifi-off" size={28} color={colors.mutedForeground} />
         <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-          You're offline. The chat will load when you reconnect.
+          No signal. The chat will load when it's back.
         </Text>
       </View>
     ) : chatQuery.isError ? (

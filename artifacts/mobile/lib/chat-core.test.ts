@@ -516,7 +516,7 @@ describe("composerState", () => {
   it("offline after a fetch this session: still sends (queued), with a notice", () => {
     const s = composerState({ ...base, offline: true });
     assert.equal(s.canSend, true);
-    assert.match(s.notice ?? "", /offline/i);
+    assert.equal(s.notice, "No signal. Messages will send when you have signal.");
   });
 
   it("closed: read-only with the reason", () => {

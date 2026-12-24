@@ -186,9 +186,9 @@ describe("pdf address and file name", () => {
 
 describe("receiptErrorMessage", () => {
   it("uses the exact offline wording for the PDF", () => {
-    assert.equal(receiptErrorMessage("pdf", { offline: true }), "You're offline. Connect to share the PDF receipt.");
-    assert.equal(RECEIPT_PDF_OFFLINE_MESSAGE, "You're offline. Connect to share the PDF receipt.");
-    assert.match(receiptErrorMessage("email", { offline: true }), /offline/i);
+    assert.equal(receiptErrorMessage("pdf", { offline: true }), "No signal. You can share the PDF receipt when it's back.");
+    assert.equal(RECEIPT_PDF_OFFLINE_MESSAGE, "No signal. You can share the PDF receipt when it's back.");
+    assert.equal(receiptErrorMessage("email", { offline: true }), "No signal. You can email the receipt when it's back.");
   });
 
   it("maps the server's answers", () => {
