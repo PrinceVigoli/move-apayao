@@ -17,6 +17,8 @@ const SPOT = { lat: 18.2, lon: 121.1 };
 
 async function setup() {
   process.env.DATABASE_URL = TEST_DATABASE_URL;
+  // Names this file's own connections, so a lock check can leave out the test files running next to it.
+  process.env.PGAPPNAME = `dispatch-test-${process.pid}`;
   process.env.JWT_SECRET ??= "test-secret-that-is-at-least-32-characters-long";
   const { sql } = await import("drizzle-orm");
   const { db } = await import("@workspace/db");
@@ -318,10 +320,12 @@ test("walk-up: a replayed complete waits for the GPS distance the winner is stil
     });
     await isLocked;
 
+    // Only this file's connections: other test files use the same table and wait behind the holder too.
     const lockWaiters = async () => {
       const { rows } = await t.db.execute<{ n: number }>(t.sql`
-        select count(*)::int as n from pg_locks
-        where relation = 'driver_location_points'::regclass and not granted`);
+        select count(*)::int as n from pg_locks l join pg_stat_activity a using (pid)
+        where l.relation = 'driver_location_points'::regclass and not l.granted
+          and a.application_name = ${process.env.PGAPPNAME!}`);
       return rows[0]!.n;
     };
     const until = async (check: () => Promise<boolean>, what: string) => {
