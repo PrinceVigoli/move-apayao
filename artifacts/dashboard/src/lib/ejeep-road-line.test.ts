@@ -121,14 +121,20 @@ test("notes: missing pins and far pins", () => {
 
 test("refusals are told by status and code", async (t) => {
   // The real client's error for that answer.
-  const text = async (action: RoadLineAction, status: number, code?: string) => {
-    t.mock.method(globalThis, "fetch", async () => Response.json({ error: "x", ...(code ? { code } : {}) }, { status }))
+  const text = async (action: RoadLineAction, status: number, code?: string, sentence: string | null = "x") => {
+    t.mock.method(globalThis, "fetch", async () => Response.json({ ...(sentence === null ? {} : { error: sentence }), ...(code ? { code } : {}) }, { status }))
     const error = await runRoadLineAction(action, "outbound", NEEDS_CHECK).then(() => null, (e: unknown) => e)
     assert.ok(error)
     return roadLineErrorText(error)
   }
   assert.equal(await text("saved_loop", 409, "SAVED_LOOP_NOT_FOUND"), "The saved loop was not found.")
-  assert.equal(await text("saved_loop", 409, "SAVED_LOOP_UNCLEAR"), "The saved loop does not match the stops. Check the ASC pin.")
+  // One code for two reasons: only the server's sentence tells them apart.
+  const twoLoops = "More than one saved loop passes the stops."
+  const askPin = "The saved loop does not match the stops. Check the ASC pin."
+  assert.equal(await text("saved_loop", 409, "SAVED_LOOP_UNCLEAR", twoLoops), twoLoops)
+  assert.equal(await text("saved_loop", 409, "SAVED_LOOP_UNCLEAR", askPin), askPin)
+  assert.equal(await text("saved_loop", 409, "SAVED_LOOP_UNCLEAR", null), askPin)
+  assert.equal(await text("saved_loop", 409, "SAVED_LOOP_UNCLEAR", " "), askPin)
   assert.equal(
     await text("build", 503, "ROAD_SERVICE_UNAVAILABLE"),
     "The road service did not answer. Nothing was changed. Try again in a minute.",

@@ -171,13 +171,16 @@ export function roadLineFailureText(failure: RoadLineFailure | null, service: Ad
 
 /** Why an action did not work, told by status and code. */
 export function roadLineErrorText(error: unknown): string {
-  const { status, data } = (error ?? {}) as { status?: number; data?: { code?: unknown } | null }
+  const { status, data } = (error ?? {}) as { status?: number; data?: { code?: unknown; error?: unknown } | null }
   if (status === 409) {
     switch (data?.code) {
       case "SAVED_LOOP_NOT_FOUND":
         return "The saved loop was not found."
       case "SAVED_LOOP_UNCLEAR":
-        return "The saved loop does not match the stops. Check the ASC pin."
+        // One code for two reasons (two loops fit, or the loop does not match): the server's sentence tells which.
+        return typeof data?.error === "string" && data.error.trim()
+          ? data.error
+          : "The saved loop does not match the stops. Check the ASC pin."
       case "STOPS_NEED_PINS":
         return "Every stop in a direction needs a map pin first."
       case "LINE_CHANGED":
