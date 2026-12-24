@@ -74,6 +74,8 @@ test("trips: every new response field is optional, so an old server still fits",
 
 test("trips: every new request field is optional", () => {
   optionalFields("CreateTripBody", ["shownFareAmount", "shownPickupLegKm", "canConfirmFare"]);
+  optionalFields("LogoutBody", ["pushToken"]);
+  assert.match(operation("post", "/auth/logout"), /schemas\/LogoutBody"/);
   const nearby = operation("get", "/drivers/nearby");
   for (const name of ["tripKm", "passengerCount"]) {
     const at = nearby.indexOf(`- name: ${name}\n`);

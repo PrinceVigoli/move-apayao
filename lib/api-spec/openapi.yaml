@@ -210,12 +210,16 @@ paths:
       operationId: logout
       tags: [auth]
       summary: Revoke a refresh token
+      description: >
+        Takes a driver off duty, unless they are using another session (this may
+        be sent long after the sign-out). Always answers 204, also for a token
+        that is unknown or was signed out before.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/RefreshBody"
+              $ref: "#/components/schemas/LogoutBody"
       responses:
         "204":
           description: Signed out
@@ -7442,6 +7446,16 @@ components:
       properties:
         refreshToken:
           type: string
+      required: [refreshToken]
+
+    LogoutBody:
+      type: object
+      properties:
+        refreshToken:
+          type: string
+        pushToken:
+          type: string
+          description: This phone's push token. It is removed from the account that owns the refresh token, never from another one.
       required: [refreshToken]
 
     ForgotPasswordBody:

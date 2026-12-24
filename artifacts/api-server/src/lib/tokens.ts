@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
-import { and, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { db, refreshTokensTable } from "@workspace/db";
 import { logger } from "./logger";
 
@@ -347,6 +347,53 @@ export async function rotateRefreshToken(
   });
 
   return { accessToken, refreshToken: result.newRaw, expiresIn: ACCESS_TOKEN_TTL_SECONDS };
+}
+
+export interface TokenOwner {
+  userId: string;
+  /** When the app was given this token. */
+  createdAt: Date;
+}
+
+/**
+ * Whose token this is, also when it was signed out before; null for an unknown
+ * one. Waits for a refresh of it that is under way, so that revokeRefreshToken
+ * finds the new token too.
+ */
+export async function findTokenOwner(rawToken: string): Promise<TokenOwner | null> {
+  const [row] = await db
+    .select({ userId: refreshTokensTable.userId, createdAt: refreshTokensTable.createdAt })
+    .from(refreshTokensTable)
+    .where(eq(refreshTokensTable.tokenHash, hashToken(rawToken)))
+    .for("update");
+  return row ?? null;
+}
+
+/** An app in use gets a new token at least this often (the access token's life, and a minute for a slow network). */
+const SESSION_IN_USE_MS = (ACCESS_TOKEN_TTL_SECONDS + 60) * 1000;
+
+/**
+ * Whether the user has another session after this one was signed out: they
+ * signed in again later, or they are using a second phone now. A token that is
+ * merely not revoked says little: an app that was removed from an old phone
+ * leaves one behind for 30 days.
+ */
+export async function hasOtherSessionInUse(signedOut: TokenOwner): Promise<boolean> {
+  const now = Date.now();
+  const since = new Date(Math.min(signedOut.createdAt.getTime(), now - SESSION_IN_USE_MS));
+  const [other] = await db
+    .select({ id: refreshTokensTable.id })
+    .from(refreshTokensTable)
+    .where(
+      and(
+        eq(refreshTokensTable.userId, signedOut.userId),
+        isNull(refreshTokensTable.revokedAt),
+        gt(refreshTokensTable.expiresAt, new Date(now)),
+        gt(refreshTokensTable.createdAt, since),
+      ),
+    )
+    .limit(1);
+  return other !== undefined;
 }
 
 /** Rotations followed from a signed-out token; a real chain is far shorter. */
