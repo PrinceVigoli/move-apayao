@@ -3,9 +3,9 @@
  * stops as numbered pins with their waiting counts, the line joining them in
  * loop order, and the region that fits them (plus the driver when known).
  *
- * Pure (no React Native import) so it runs under node:test. The driver
- * cannot read the route's road polyline (GET /etrike/routes/:id is
- * passenger-only), so the line is straight segments between the stops.
+ * Pure (no React Native import) so it runs under node:test. The full-screen
+ * map (components/LguRouteMap.tsx) uses `etrikeLguStops`, with the road line
+ * from lib/lgu-map.ts.
  */
 import {
   type EtrikeHomeState,
@@ -13,6 +13,7 @@ import {
   sortStops,
   type EtrikeStopLike,
 } from "./etrike-route-view";
+import { stopPoint, type LguMapStop } from "./lgu-map";
 import { regionFor, type MapPoint, type MapRegion } from "./map-region";
 import { vehicleIconName } from "./vehicle-icon";
 
@@ -98,6 +99,25 @@ export function etrikeMapMarkers(
     });
   });
   return markers;
+}
+
+/** The same stops for the full-screen map. A stop without a pin keeps its number but is not drawn. */
+export function etrikeLguStops(stops: readonly EtrikeMapStopLike[], lastStopId: number | null): LguMapStop[] {
+  const rows = new Map(etrikeStopRows(stops, lastStopId).map((r) => [r.id, r]));
+  return sortStops(stops).flatMap((s, i) => {
+    const coordinate = stopPoint(s);
+    if (!coordinate) return [];
+    const row = rows.get(s.id);
+    return {
+      key: String(s.id),
+      ordinal: i + 1,
+      coordinate,
+      title: s.name,
+      // A loop: the stops before the last one come round again, so none is "passed".
+      state: row?.isLast ? "lastReached" : row?.isNext ? "next" : "later",
+      badge: s.waitingCount === null ? null : Math.max(0, Math.trunc(s.waitingCount)),
+    };
+  });
 }
 
 /**

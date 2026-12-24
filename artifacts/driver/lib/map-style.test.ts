@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import palette from "../constants/colors";
 import { contrastRatio } from "./contrast";
-import { LIGHT_MAP_STYLE, MAP_BASE_COLORS, lguVehiclePin, mapStyle } from "./map-style";
+import { LIGHT_MAP_STYLE, MAP_BASE_COLORS, lguRoute, lguStopPin, lguVehiclePin, mapStyle } from "./map-style";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 const SCREENS = ["../components/RouteMap.tsx", "../app/trip/[id]/navigate.tsx"];
@@ -53,6 +53,31 @@ test("pickup and drop-off pins: different colours, readable icons", () => {
   // Icons are graphics: 3:1.
   assert.ok(contrastRatio(mapStyle.pickupPin.icon, mapStyle.pickupPin.background) >= 3);
   assert.ok(contrastRatio(mapStyle.dropoffPin.icon, mapStyle.dropoffPin.background) >= 3);
+});
+
+test("LGU road line: 6 px in the vehicle's colour on a 9 px dark edge; joins are thin dashes", () => {
+  assert.deepEqual([lguRoute.ejeep, lguRoute.etrike, lguRoute.edgeColor], ["#F2A531", "#A6F04D", "#0A1723"]);
+  assert.deepEqual([lguRoute.width, lguRoute.edgeWidth, lguRoute.joined.width], [6, 9, 3]);
+  assert.equal(lguRoute.joined.dashPattern.length, 2);
+  for (const line of [lguRoute.ejeep, lguRoute.etrike]) assert.ok(contrastRatio(line, lguRoute.edgeColor) >= 3);
+  for (const base of Object.values(MAP_BASE_COLORS)) {
+    assert.ok(contrastRatio(lguRoute.edgeColor, base) >= 3, base);
+    assert.ok(contrastRatio(lguRoute.joined.color, base) >= 3, base);
+  }
+});
+
+test("LGU stop pins: the number reads in every state, and the pin shows on the light map", () => {
+  const { badge, ...states } = lguStopPin;
+  assert.deepEqual(Object.keys(states).sort(), ["lastReached", "later", "next", "passed"]);
+  for (const [state, pin] of [...Object.entries(states), ["badge", badge] as const]) {
+    assert.ok(contrastRatio(pin.text, pin.background) >= 4.5, state);
+    // The fill or its edge: one of them stands out from every ground colour.
+    for (const base of Object.values(MAP_BASE_COLORS)) {
+      const best = Math.max(contrastRatio(pin.background, base), contrastRatio(pin.edge, base));
+      assert.ok(best >= 3, `${state} on ${base}`);
+    }
+  }
+  assert.equal(badge.background, "#F2A531");
 });
 
 test("LGU vehicle pins: a dark icon that reads on amber and on blue, inside a white edge", () => {

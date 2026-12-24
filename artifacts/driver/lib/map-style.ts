@@ -36,6 +36,29 @@ export const lguVehiclePin = {
   edge: "#FFFFFF",
 } as const;
 
+/**
+ * The LGU route line. Lime and amber alone are too faint on a light map
+ * (1.15:1 and 1.71:1), so both sit on a dark edge.
+ */
+export const lguRoute = {
+  ejeep: lguVehiclePin.ejeep,
+  etrike: c.mapRoute,
+  width: 6,
+  edgeColor: c.accentForeground,
+  edgeWidth: 9,
+  /** Stops joined straight, when the road is not known. */
+  joined: { color: c.accentForeground, width: 3, dashPattern: [14, 10] },
+};
+
+/** The numbered stops, and the count of people at one. */
+export const lguStopPin = {
+  passed: { background: "#66707A", text: "#FFFFFF", edge: "#FFFFFF" },
+  lastReached: { background: "#FFFFFF", text: "#1D5C3A", edge: "#1D5C3A" },
+  next: { background: c.accent, text: c.accentForeground, edge: c.accentForeground },
+  later: { background: "#1D5C3A", text: "#FFFFFF", edge: "#FFFFFF" },
+  badge: { background: lguVehiclePin.ejeep, text: c.accentForeground, edge: c.accentForeground },
+};
+
 export interface MapStyleRule {
   featureType?: string;
   elementType: string;

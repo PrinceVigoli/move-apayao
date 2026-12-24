@@ -1,0 +1,224 @@
+/** The LGU driver's map: road lines, dashed joins and distances (release 2, D20). */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { decodeRoutePolyline, type PublicServiceMap } from "@workspace/api-client-react";
+import * as m from "./lgu-map";
+import { etrikeLguStops } from "./etrike-route-map";
+import { etrikeRoad, mapRoads } from "./map-routes";
+
+const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+/** Metres east and north of a place in Luna. */
+const at = (east: number, north = 0) => ({
+  latitude: 18.3 + north / 111_194.93,
+  longitude: 121.3 + east / (111_194.93 * Math.cos((18.3 * Math.PI) / 180)),
+});
+const stop = (lat: number | null, lon: number | null) => ({ lat, lon });
+const near = (actual: number, expected: number, by = 2) =>
+  assert.ok(Math.abs(actual - expected) <= by, `${actual} is not about ${expected}`);
+
+const ROAD = "_p~iF~ps|U_ulLnnqC_mqNvxq`@";
+const A = stop(18.1, 121.1);
+const B = stop(18.2, 121.2);
+const C = stop(18.3, 121.3);
+const D = stop(18.4, 121.4);
+const E = stop(18.5, 121.5);
+const p = (s: { lat: number | null; lon: number | null }) => ({ latitude: s.lat!, longitude: s.lon! });
+
+test("a stop without a pin breaks the dashes; it is never bridged", () => {
+  assert.deepEqual(m.joinedSegments([A, B, C]), [[p(A), p(B), p(C)]]);
+  assert.deepEqual(m.joinedSegments([A, B, stop(null, null), D, E]), [[p(A), p(B)], [p(D), p(E)]]);
+  assert.deepEqual(m.joinedSegments([A, stop(null, null), C, stop(18.4, null)]), [], "no two neighbours with a pin");
+  assert.deepEqual(m.joinedSegments([A, {}, C, D]), [[p(C), p(D)]]);
+  assert.deepEqual(m.joinedSegments([A, stop(95, 121), stop(Number.NaN, 121)]), []);
+  assert.deepEqual(m.joinedSegments([A]), []);
+  assert.deepEqual(m.joinedSegments([]), []);
+});
+
+test("an e-trike loop also joins its last stop to its first", () => {
+  assert.deepEqual(m.joinedSegments([A, B, C], { loop: true }), [[p(A), p(B), p(C), p(A)]]);
+  assert.deepEqual(m.joinedSegments([A, B, stop(null, null)], { loop: true }), [[p(A), p(B)]]);
+  assert.deepEqual(m.joinedSegments([A, B], { loop: true }), [[p(A), p(B)]], "not drawn twice");
+});
+
+test("the real road stays whole when stops have no pin", () => {
+  const stops = [A, stop(null, null), stop(null, null), D];
+  assert.deepEqual(m.runLine({ polyline: ROAD, stops }), [{ points: decodeRoutePolyline(ROAD), style: "road" }]);
+  assert.deepEqual(m.runLine({ polyline: ROAD, stops: [] }).map((l) => l.style), ["road"]);
+});
+
+test("no road, or a broken one: dashes, never a solid line", () => {
+  const stops = [A, B, stop(null, null), D, E];
+  // None, one point only, or not a place on Earth.
+  for (const polyline of [null, "", "_p~iF~ps|U", "_ibE_ibE~~~~~~"]) {
+    assert.deepEqual(
+      m.runLine({ polyline, stops }),
+      [
+        { points: [p(A), p(B)], style: "joined" },
+        { points: [p(D), p(E)], style: "joined" },
+      ],
+      String(polyline),
+    );
+  }
+});
+
+test("old server: its e-trike line is a road, no line is dashes round the loop", () => {
+  const stops = [
+    { id: 1, name: "Market", sequence: 1, lat: 18.1, lon: 121.1, isEnd: true, directionLabel: "", waitingCount: 0 },
+    { id: 2, name: "Gym", sequence: 2, lat: 18.2, lon: 121.2, isEnd: false, directionLabel: "", waitingCount: 0 },
+    { id: 3, name: "School", sequence: 3, lat: 18.3, lon: 121.3, isEnd: true, directionLabel: "", waitingCount: 0 },
+  ];
+  const styles = (polyline: string | null) => {
+    const older = { ejeep: null, etrikeRoutes: [{ id: 7, name: "Route 1", polyline, stops }] } as unknown as PublicServiceMap;
+    const road = etrikeRoad(mapRoads({ missing: true, older }), { id: 7, stops });
+    return m.runLine({ polyline: road?.polyline ?? null, stops, loop: true });
+  };
+  assert.deepEqual(styles(ROAD).map((l) => l.style), ["road"]);
+  assert.deepEqual(styles(null).map((l) => [l.style, l.points.length]), [["joined", 4]]);
+});
+
+test("alongLine: how far along the line, and how far from it", () => {
+  const line = [at(0), at(1000), at(1000, 500)];
+  const middle = m.alongLine(line, at(400, 30))!;
+  near(middle.alongM, 400);
+  near(middle.offM, 30);
+  const corner = m.alongLine(line, at(1040, 200))!;
+  near(corner.alongM, 1200);
+  near(corner.offM, 40);
+  near(m.alongLine(line, at(-50))!.alongM, 0);
+  near(m.alongLine(line, at(-50))!.offM, 50);
+  assert.equal(m.alongLine([at(0)], at(0)), null);
+  assert.equal(m.alongLine([], at(0)), null);
+  // The same point twice in a row is not a division by zero.
+  near(m.alongLine([at(0), at(0), at(100)], at(60))!.alongM, 60);
+});
+
+test("metersAhead: along the road, and 'passed' behind the e-jeep", () => {
+  const line = [at(0), at(1000), at(1000, 500)];
+  const round = m.metersAhead(line, at(800), at(1000, 300));
+  near(round.m, 500);
+  assert.equal(round.passed, false);
+  const behind = m.metersAhead(line, at(800), at(600));
+  near(behind.m, 200);
+  assert.equal(behind.passed, true);
+  // A phone's position jumps a few metres: beside the e-jeep is not passed.
+  assert.equal(m.metersAhead(line, at(810), at(800)).passed, false);
+  assert.equal(m.distanceText(m.metersAhead(line, at(810), at(800)).m), "here");
+});
+
+test("metersAhead: without a line, or away from it, the straight distance and never 'passed'", () => {
+  const line = [at(0), at(1000)];
+  for (const [l, me, metres] of [
+    [null, at(0), 300],
+    [[], at(0), 300],
+    [line, at(600, 400), 500], // 400 m from the road, past the target
+  ] as const) {
+    const found = m.metersAhead(l && [...l], me, at(300));
+    near(found.m, metres);
+    assert.equal(found.passed, false);
+  }
+  // Never nearer than the straight distance: 80 m beside the road is not "here".
+  near(m.metersAhead(line, at(300, 80), at(300)).m, 80);
+});
+
+test("metersAhead: on a road driven both ways, nobody is 'passed' by mistake", () => {
+  // Out 1000 m and back on the same road.
+  const line = [at(0), at(1000), at(0)];
+  const homeward = m.metersAhead(line, at(300), at(100));
+  near(homeward.m, 200);
+  assert.equal(homeward.passed, false);
+  near(m.metersAhead(line, at(300), at(500)).m, 200);
+  // The same with the line in short pieces, as the server sends it.
+  const out = Array.from({ length: 51 }, (_, i) => at(i * 20));
+  const fine = [...out, ...out.slice(0, -1).reverse()];
+  near(m.metersAhead(fine, at(300), at(100)).m, 200);
+  assert.equal(m.metersAhead(fine, at(300), at(100)).passed, false);
+  // One way, 80 m beside the road: still passed.
+  assert.equal(m.metersAhead(out, at(300, 80), at(240, 80)).passed, true);
+});
+
+test("distanceText: plain and round", () => {
+  assert.equal(m.distanceText(24), "here");
+  assert.equal(m.distanceText(30), "30 m");
+  assert.equal(m.distanceText(118), "120 m");
+  assert.equal(m.distanceText(994), "990 m");
+  assert.equal(m.distanceText(997), "1.0 km");
+  assert.equal(m.distanceText(1240), "1.2 km");
+});
+
+test("mapFocus: follows from the start, a pan stops it, no position shows the route", () => {
+  assert.equal(m.mapFocus("follow", true), "me");
+  assert.equal(m.mapFocus("follow", false), "route");
+  assert.equal(m.mapFocus("route", true), "route");
+  assert.equal(m.mapFocus("moved", true), null, "the driver's own view stays");
+  assert.equal(m.mapFocus("moved", false), null);
+});
+
+test("stopLabel: what a screen reader says", () => {
+  const s = { key: "2", ordinal: 2, coordinate: p(A), title: "Market", state: "next", badge: 3 } as const;
+  assert.equal(m.stopLabel(s, "etrike"), "Stop 2, Market, next stop, 3 waiting");
+  assert.equal(m.stopLabel({ ...s, state: "passed", badge: 0 }, "ejeep"), "Stop 2, Market, passed");
+  assert.equal(m.stopLabel({ ...s, state: "later" }, "ejeep"), "Stop 2, Market, 3 booked");
+  assert.equal(m.stopLabel({ ...s, state: "lastReached", badge: null }, "etrike"), "Stop 2, Market, last reached");
+});
+
+test("etrikeLguStops: the stop list's order, state and counts; an unknown count is no badge", () => {
+  const s = (id: number, sequence: number, waitingCount: number | null, lat = 18.3) => ({
+    id, name: `Stop ${id}`, sequence, lat, lon: 121.3, isEnd: false, directionLabel: "", waitingCount,
+  });
+  const stops = etrikeLguStops([s(3, 3, null), s(1, 1, 0), s(4, 4, 2, Number.NaN), s(2, 2, 5)], 1);
+  assert.deepEqual(
+    stops.map((k) => [k.key, k.ordinal, k.title, k.state, k.badge]),
+    [
+      ["1", 1, "Stop 1", "lastReached", 0],
+      ["2", 2, "Stop 2", "next", 5],
+      ["3", 3, "Stop 3", stops[2].state, null],
+    ],
+    "a stop without a usable place keeps its number but has no pin",
+  );
+  assert.deepEqual(stops[0].coordinate, { latitude: 18.3, longitude: 121.3 });
+});
+
+test("LguRouteMap: a light map, also on a phone in dark mode", () => {
+  const map = read("../components/LguRouteMap.tsx");
+  assert.match(map, /mapType="standard"/);
+  assert.match(map, /userInterfaceStyle="light"/);
+  assert.match(map, /customMapStyle=\{LIGHT_MAP_STYLE\}/);
+  assert.match(map, /mapPadding=\{padding\}/);
+  assert.doesNotMatch(map, /satellite|hybrid|downloaded/i);
+});
+
+test("LguRouteMap: dashes for a join, a dark edge under the road, and its source named", () => {
+  const map = read("../components/LguRouteMap.tsx");
+  const joined = map.slice(map.indexOf('style === "joined"'), map.indexOf("edgeWidth"));
+  assert.match(joined, /lineDashPattern=\{lguRoute\.joined\.dashPattern\}/);
+  assert.ok(map.indexOf("strokeWidth={lguRoute.edgeWidth}") > 0);
+  assert.match(map, /line\.some\(\(l\) => l\.style === "road"\)/);
+  assert.match(map, /\{MAP_ATTRIBUTION\}/);
+  assert.equal(m.MAP_ATTRIBUTION, "© OpenStreetMap contributors");
+});
+
+test("LguRouteMap: pins are drawn once, and again only when what they show changed", () => {
+  const map = read("../components/LguRouteMap.tsx");
+  assert.match(map, /key=\{`\$\{stop\.key\}\|\$\{stop\.ordinal\}\|\$\{stop\.state\}\|\$\{stop\.badge\}`\}/);
+  assert.equal(map.match(/<Marker\b/g)!.length, map.match(/tracksViewChanges=\{/g)!.length, "every marker says so");
+  // The photo: live until it has loaded, then frozen; the same request as before.
+  assert.match(map, /tracksViewChanges=\{!!avatar\.data\?\.avatarUrl && !loaded\}/);
+  assert.match(map, /queryKey: \["passenger-avatar", person\.reservationId, person\.avatarVersion\]/);
+  assert.match(map, /setLoaded\(false\);\s*\}, \[person\.avatarVersion\]\)/);
+  assert.match(map, /<LguVehiclePin mode=\{kind\} \/>/);
+});
+
+test("LguRouteMap: a pan stops following; two large buttons, follow and whole route", () => {
+  const map = read("../components/LguRouteMap.tsx");
+  assert.match(map, /onPanDrag=\{view === "moved" \? undefined : \(\) => setView\("moved"\)\}/);
+  assert.match(map, /accessibilityLabel="Show the whole route"/);
+  assert.match(map, /Follow your \$\{kind === "ejeep" \? "e-jeep" : "e-trike"\} on the map/);
+  assert.match(map, /width: minTarget,\s*height: minTarget,/);
+  assert.match(read("../constants/theme.ts"), /minTarget = 48/);
+});
+
+test("LguRouteMap: never asks for the location and sends nothing", () => {
+  const map = read("../components/LguRouteMap.tsx");
+  assert.doesNotMatch(map, /expo-location|requestForegroundPermissions|showsUserLocation|useDriverStatus/);
+});
