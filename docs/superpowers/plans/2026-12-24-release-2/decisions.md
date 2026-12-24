@@ -78,3 +78,6 @@ readable vehicle marker (dark icon on lime), driver map normal style instead of 
 
 ## Out of scope
 Pushing, deploying, publishing, legal text approval (draft notes only), iOS.
+
+## PACKAGES (owner, 2026-12-24)
+Approved for artifacts/driver: expo-image-picker (~17.0.11) and expo-image-manipulator (~14.0.8), the same versions as artifacts/mobile. No other new package is approved (expo-audio is NOT approved; ask first).
