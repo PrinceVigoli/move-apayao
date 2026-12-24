@@ -397,7 +397,31 @@ describe("the server says no", () => {
     Object.assign(new Error("x"), { status, data: { error: "The server's words.", code, ...more } });
   const next = run({ departureAt: "2026-12-24T00:30:00.000Z" }); // 8:30 AM
   const problem = (error: unknown, over: Partial<Parameters<typeof bookingProblem>[1]> = {}) =>
-    bookingProblem(error, { next, on: spot(1500), off: TELL, ...over });
+    bookingProblem(error, { next, on: spot(1500), off: TELL, unanswered: false, ...over });
+
+  it("without an answer the place may be booked; without signal it is not", () => {
+    const lost = new TypeError("Network request failed");
+    assert.deepEqual(problem(lost, { unanswered: true }), {
+      title: "No answer yet",
+      message: "The signal may be weak. If your place is booked, it is in My reservations. If not, try again.",
+      buttons: [{ label: "My reservations", step: "tickets" }],
+      dot: null,
+    });
+    assert.deepEqual(problem(lost), {
+      title: "Could not confirm your place", message: "No signal. Try again when it's back.", buttons: [], dot: null,
+    });
+    // An answer is an answer, also after a try without one.
+    assert.equal(problem(refusal("FULL"), { unanswered: true }).title, "Could not confirm your place");
+
+    const screen = readFileSync(new URL("../components/FixedLoopBookingScreen.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+    const book = screen.slice(screen.indexOf("const book = async () => {"), screen.indexOf("if (run && asking && onMap)"));
+    // Read before it is sent; a later try without signal does not undo it.
+    assert.ok(book.indexOf("const wasOffline = isDeviceOffline();") > 0);
+    assert.ok(book.indexOf("const wasOffline = isDeviceOffline();") < book.indexOf("await send(request.current.key)"));
+    assert.match(book, /if \(request\.current && mayHaveWorked\(error, wasOffline\)\) request\.current\.unanswered = true;/);
+    assert.match(book, /bookingProblem\(error, \{ next: later, on, off, unanswered: request\.current\?\.unanswered === true \}\)/);
+    assert.match(book, /Alert\.alert\(problem\.title, problem\.message, \[/);
+  });
 
   it("each code has its words and a way on", () => {
     const rows: [string, string, string[]][] = [

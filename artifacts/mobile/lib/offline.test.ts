@@ -7,6 +7,7 @@ import {
   OFFLINE_ACTION_MESSAGE,
   answerWithin,
   isOfflineFailure,
+  mayHaveWorked,
   isOfflineState,
   offlineAwareErrorMessage,
   setDeviceOffline,
@@ -149,6 +150,17 @@ describe("isOfflineState", () => {
 
 describe("offlineAwareErrorMessage", () => {
   afterEach(() => setDeviceOffline(false));
+
+  it("a request that left the phone and got no answer may have worked; one without signal never left", () => {
+    const lost = new TypeError("Network request failed");
+    assert.equal(mayHaveWorked(lost, false), true);
+    assert.equal(mayHaveWorked(lost, true), false);
+    // The signal went while it waited.
+    setDeviceOffline(true);
+    assert.equal(mayHaveWorked(lost, false), true);
+    // The server did answer.
+    assert.equal(mayHaveWorked(Object.assign(new Error("HTTP 409"), { status: 409 }), false), false);
+  });
 
   it("says No signal, never offline: that word is for drivers and vehicles", () => {
     assert.equal(OFFLINE_ACTION_MESSAGE, "No signal. Try again when it's back.");

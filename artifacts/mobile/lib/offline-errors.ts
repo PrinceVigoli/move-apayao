@@ -46,6 +46,21 @@ export function isOfflineFailure(error: unknown): boolean {
   return deviceOffline || isNetworkFailure(error);
 }
 
+/**
+ * A request may have left the phone and no answer came: it may have worked.
+ * `wasOffline` is isDeviceOffline() from just before it was sent: without
+ * signal it never leaves.
+ */
+export function mayHaveWorked(error: unknown, wasOffline: boolean): boolean {
+  return !wasOffline && isNetworkFailure(error);
+}
+
+export const NO_ANSWER_TITLE = "No answer yet";
+export const NO_ANSWER_BOOK =
+  "The signal may be weak. If your ride is booked, it will show on this screen. If not, tap Book again.";
+export const NO_ANSWER_CANCEL =
+  "The signal may be weak. If it is cancelled, this screen will show it. If not, try again.";
+
 /** The longest a passenger waits for one answer; React Native has no limit of its own. */
 export const ANSWER_TIMEOUT_MS = 20_000;
 

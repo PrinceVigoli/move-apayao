@@ -75,7 +75,15 @@ import {
 } from "@/lib/fare-view";
 import { GONE_AFTER } from "@/lib/home-popup";
 import { sheetMaxHeight } from "@/lib/home-view";
-import { ANSWER_TIMEOUT_MS, answerWithin, isOfflineFailure } from "@/lib/offline-errors";
+import {
+  ANSWER_TIMEOUT_MS,
+  answerWithin,
+  isDeviceOffline,
+  isOfflineFailure,
+  mayHaveWorked,
+  NO_ANSWER_BOOK,
+  NO_ANSWER_TITLE,
+} from "@/lib/offline-errors";
 import { bookedAddress, cleanAddress, LOCATING, placeLabel, searchNote } from "@/lib/place-label";
 import { parseBookingStart, parseRebookParams } from "@/lib/rebook";
 import { within } from "@/lib/session-core";
@@ -954,6 +962,10 @@ function BookRideScreen({
         }
       } catch (error: unknown) {
         if (check !== bookCheckRef.current) return;
+        if (isOfflineFailure(error) && unansweredRef.current.size > 0) {
+          tellNoAnswer();
+          return;
+        }
         Alert.alert(
           "Booking failed",
           farePreviewErrorMessage(error) ?? PRICING_UNAVAILABLE_MESSAGE,
@@ -966,6 +978,14 @@ function BookRideScreen({
     sendBooking(pickupAt, dropoffAt, shown);
   };
 
+  /** A Book had no answer: that ride may be booked, or show here already. */
+  const tellNoAnswer = () => {
+    const made = queryClient
+      .getQueryData<typeof tripList>(getListTripsQueryKey({ limit: 5 }))
+      ?.trips.some((trip) => unansweredRef.current.has(trip.clientRequestId ?? "") && trip.status !== "cancelled");
+    if (!made) Alert.alert(NO_ANSWER_TITLE, NO_ANSWER_BOOK);
+  };
+
   const sendBooking = (
     pickupAt: LatLng,
     dropoffAt: LatLng,
@@ -976,6 +996,7 @@ function BookRideScreen({
 
     const clientRequestId = (bookingRequestIdRef.current ??=
       `booking-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+    const wasOffline = isDeviceOffline();
     createTrip.mutate(
       {
         data: {
@@ -1006,6 +1027,7 @@ function BookRideScreen({
       },
       {
         onSuccess: (res) => {
+          unansweredRef.current.clear();
           queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
           setUnmatched(res.trip.status === "requested" && !res.trip.driverId);
           dropPoint("dropoff", "");
@@ -1017,7 +1039,7 @@ function BookRideScreen({
         onError: (error: unknown) => {
           // Without an answer the ride may be booked all the same: it then
           // shows on this screen.
-          if (isOfflineFailure(error)) unansweredRef.current.set(clientRequestId, routeKey);
+          if (mayHaveWorked(error, wasOffline)) unansweredRef.current.set(clientRequestId, routeKey);
           queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
           const activeTripId = activeTripIdOf(error);
           if (activeTripId !== null) {
@@ -1026,13 +1048,8 @@ function BookRideScreen({
             ]);
             return;
           }
-          if (isOfflineFailure(error)) {
-            // The ride may be booked all the same, or show here already. Book
-            // sends the same request id, so it cannot make a second one.
-            const made = queryClient
-              .getQueryData<typeof tripList>(getListTripsQueryKey({ limit: 5 }))
-              ?.trips.find((trip) => trip.clientRequestId === clientRequestId && trip.status !== "cancelled");
-            if (!made) Alert.alert("No answer yet", "The signal may be weak. If your ride is booked, it will show on this screen. If not, tap Book again.");
+          if (isOfflineFailure(error) && unansweredRef.current.size > 0) {
+            tellNoAnswer();
             return;
           }
           Alert.alert("Booking failed", bookErrorMessage(error));

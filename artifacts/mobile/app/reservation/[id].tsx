@@ -37,7 +37,15 @@ import {
 } from "@/lib/ejeep-ticket";
 import { updatedText } from "@/lib/live-map";
 import { useIsOffline } from "@/lib/network";
-import { ANSWER_TIMEOUT_MS, answerWithin, offlineAwareErrorMessage } from "@/lib/offline-errors";
+import {
+  ANSWER_TIMEOUT_MS,
+  answerWithin,
+  isDeviceOffline,
+  mayHaveWorked,
+  NO_ANSWER_CANCEL,
+  NO_ANSWER_TITLE,
+  offlineAwareErrorMessage,
+} from "@/lib/offline-errors";
 import { ticketCancellable } from "@/lib/old-server";
 import { Button } from "@/components/ui/Button";
 import { AppText } from "@/components/ui/AppText";
@@ -113,6 +121,7 @@ export default function ReservationScreen() {
     const data = reason
       ? { reason, ...(reason === "other" && trimmed ? { details: trimmed } : {}) }
       : {};
+    const wasOffline = isDeviceOffline();
     cancel.mutate(
       { id, data },
       {
@@ -135,6 +144,10 @@ export default function ReservationScreen() {
           ) {
             setCancelOpen(false);
             client.invalidateQueries({ queryKey: getListMyFixedLoopReservationsQueryKey() });
+            return;
+          }
+          if (mayHaveWorked(error, wasOffline)) {
+            Alert.alert(NO_ANSWER_TITLE, NO_ANSWER_CANCEL);
             return;
           }
           Alert.alert(
