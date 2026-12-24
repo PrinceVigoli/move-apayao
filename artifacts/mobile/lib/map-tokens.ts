@@ -63,6 +63,7 @@ export const STOP_PINS: Record<
 };
 export const STOP_SIZE = 30;
 export const STOP_SIZE_SELECTED = 38;
+export const STOP_SIZE_SMALL = 14;
 
 export type MapPointId = "pickup" | "dropoff" | "me" | "board" | "alight" | "snap";
 

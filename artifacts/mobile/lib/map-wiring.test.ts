@@ -83,3 +83,8 @@ test("screens tell the map what their bars and sheets cover", () => {
   assert.match(booking, /insets=\{\{ top: topBarsBottom, bottom: sheetHeight \}\}/);
   assert.match(booking, /setTopBarsBottom\(layout\.y \+ layout\.height\)/);
 });
+
+test("a small stop is a dot without a number", () => {
+  const map = read("components/map/AppMap.tsx");
+  assert.match(map, /pin\.small \? STOP_SIZE_SMALL/);
+});

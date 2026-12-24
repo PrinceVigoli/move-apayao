@@ -10,15 +10,16 @@ export type MapInsets = { top: number; right: number; bottom: number; left: numb
 export type MapSize = { width: number; height: number };
 export type MapRegion = LatLng & { latitudeDelta: number; longitudeDelta: number };
 
+/** `polite`: passed over when the person already moved the map. */
 export type MapFocus =
   /**
    * Shows all the points. Runs once per key. A higher `detail` under the same
    * key means there is more to show now (the road arrived): that frames again,
    * unless the person moved the map. A lower one never moves the map.
    */
-  | { key: string; type: "fit"; points: LatLng[]; maxZoom?: number; detail?: number }
+  | { key: string; type: "fit"; points: LatLng[]; maxZoom?: number; detail?: number; polite?: boolean }
   /** Runs once per key; with `once` never again, even after another focus. */
-  | { key: string; type: "center"; point: LatLng; delta?: number; once?: boolean }
+  | { key: string; type: "center"; point: LatLng; delta?: number; once?: boolean; polite?: boolean }
   /** Moves along with the point until the person pans. */
   | { key: string; type: "follow"; point: LatLng };
 
@@ -52,18 +53,12 @@ export function planFocus(
   const next = { ...memory, key: focus.key, point, insets: insetsKey };
   if (focus.key !== memory.key) {
     const once = focus.type === "center" && focus.once;
-    if (once && memory.doneOnce.includes(focus.key)) {
-      return { run: false, memory: { ...next, touched: true } };
+    const done = once && memory.doneOnce.includes(focus.key);
+    const doneOnce = once && !done ? [...memory.doneOnce, focus.key] : memory.doneOnce;
+    if (done || (focus.type !== "follow" && focus.polite && memory.touched)) {
+      return { run: false, memory: { ...next, touched: true, doneOnce } };
     }
-    return {
-      run: true,
-      memory: {
-        ...next,
-        detail,
-        touched: false,
-        doneOnce: once ? [...memory.doneOnce, focus.key] : memory.doneOnce,
-      },
-    };
+    return { run: true, memory: { ...next, detail, touched: false, doneOnce } };
   }
   const changed = insetsKey !== memory.insets || point !== memory.point || detail > memory.detail;
   const run = changed && !memory.touched;

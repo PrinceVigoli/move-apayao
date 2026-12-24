@@ -27,7 +27,7 @@ const REASON: Record<BlockedGate, string> = {
 };
 
 /** Opens the settings page that fixes `gate` (Part 16 ruling: no intent launcher). */
-async function openLocationSettings(gate: BlockedGate): Promise<void> {
+export async function openLocationSettings(gate: BlockedGate): Promise<void> {
   if (locationSettingsTarget(gate, Platform.OS) === "location_source_settings") {
     try {
       await Linking.sendIntent("android.settings.LOCATION_SOURCE_SETTINGS");

@@ -71,6 +71,15 @@ test("a once focus never comes back, even after another focus", () => {
   assert.deepEqual(replay([[me, none], [fit, none], [me, none]]), [true, true, false]);
 });
 
+test("a polite focus gives way to the person's own panning", () => {
+  const me: MapFocus = { key: "me", type: "center", point: A, once: true, polite: true };
+  const all: MapFocus = { ...fit, key: "all", polite: true };
+  assert.deepEqual(replay([[all, none], [me, none]]), [true, true]);
+  assert.deepEqual(replay([[all, none], "pan", [me, none], [me, sheet]]), [true, false, false]);
+  // Passed over is done: it does not come back later.
+  assert.deepEqual(replay([[all, none], "pan", [me, none], [fit, none], [me, none]]), [true, false, true, false]);
+});
+
 test("boundsCorners", () => {
   assert.equal(boundsCorners([]), null);
   assert.deepEqual(boundsCorners([B, A, { latitude: 18.25, longitude: 121.35 }]), [A, B]);

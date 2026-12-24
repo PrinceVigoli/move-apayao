@@ -34,6 +34,7 @@ import {
   STOP_PINS,
   STOP_SIZE,
   STOP_SIZE_SELECTED,
+  STOP_SIZE_SMALL,
   TERMINAL_PIN,
   VEHICLE_PINS,
   type MapLineKind,
@@ -354,11 +355,11 @@ export function AppMap({
 
         {stops.map((pin) => {
           const look = STOP_PINS[pin.line];
-          const disc = pin.selected ? STOP_SIZE_SELECTED : STOP_SIZE;
+          const disc = pin.selected ? STOP_SIZE_SELECTED : pin.small ? STOP_SIZE_SMALL : STOP_SIZE;
           return (
             <PinMarker
               key={`stop-${pin.id}`}
-              look={`${pin.selected}|${pin.badge}|${stopNumberText(pin)}|${pin.line}`}
+              look={`${pin.selected}|${pin.small}|${pin.badge}|${stopNumberText(pin)}|${pin.line}`}
               coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
               title={pin.name}
               zIndex={pin.selected ? 11 : 10}
@@ -371,6 +372,7 @@ export function AppMap({
                 style={[
                   styles.disc,
                   discSize(disc),
+                  pin.small && styles.thinRing,
                   {
                     borderColor: pin.selected ? look.fill : look.ring,
                     backgroundColor: pin.selected ? look.ring : look.fill,
