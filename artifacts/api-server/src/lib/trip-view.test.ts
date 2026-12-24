@@ -214,3 +214,16 @@ test("passengerAssignment: no driver or vehicle until one accepts", () => {
   assert.deepEqual(passengerAssignment(trip({ status: "cancelled" })), { status: "cancelled", driverId: null, vehicleId: null });
   assert.deepEqual(passengerAssignment(trip({ status: "accepted", acceptedAt: NOW })), { status: "accepted", driverId: "driver-1", vehicleId: "vehicle-1" });
 });
+
+test("passengerAssignment: a ride that is over gives nobody to follow, only its status", () => {
+  for (const status of TRIP_STATUSES) {
+    const during = ["accepted", "arrived", "in_progress"].includes(status);
+    assert.deepEqual(
+      passengerAssignment(trip({ status, acceptedAt: at(-600) })),
+      { status: status === "matched" ? "requested" : status, driverId: during ? "driver-1" : null, vehicleId: during ? "vehicle-1" : null },
+      status,
+    );
+  }
+  // The answers about the finished ride still name the driver (receipt, history, rating).
+  assert.equal(tripView(trip({ status: "completed", acceptedAt: at(-600) }), "passenger", NOW).driverId, "driver-1");
+});

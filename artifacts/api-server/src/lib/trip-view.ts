@@ -1,5 +1,6 @@
 import type { Trip } from "@workspace/db";
 import { cancelFieldsForViewer } from "./cancel-reasons";
+import { POSITION_VISIBLE } from "./trip-status";
 
 /**
  * The one place that shapes a trip row for a viewer (release 2). Every answer
@@ -25,14 +26,18 @@ export function offerHidden(trip: Pick<Trip, "status" | "acceptedAt">): boolean 
   return trip.status === "matched" || (trip.status === "cancelled" && trip.acceptedAt === null);
 }
 
-/** Who the passenger may follow, and the status they are told (the tracking stream). */
+/**
+ * Who the passenger may follow, and the status they are told (the tracking
+ * stream): the driver of a ride that is going on, and nobody once it is over.
+ */
 export function passengerAssignment(trip: Pick<Trip, "status" | "acceptedAt" | "driverId" | "vehicleId">): {
   status: string;
   driverId: string | null;
   vehicleId: string | null;
 } {
-  if (!offerHidden(trip)) return { status: trip.status, driverId: trip.driverId, vehicleId: trip.vehicleId };
-  return { status: trip.status === "matched" ? "requested" : trip.status, driverId: null, vehicleId: null };
+  const status = trip.status === "matched" ? "requested" : trip.status;
+  if (!(POSITION_VISIBLE as readonly string[]).includes(trip.status)) return { status, driverId: null, vehicleId: null };
+  return { status, driverId: trip.driverId, vehicleId: trip.vehicleId };
 }
 
 /** The passenger can still answer the fare question: the driver waits. */

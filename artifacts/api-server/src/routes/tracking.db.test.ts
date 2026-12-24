@@ -115,6 +115,50 @@ test("an offer that is declined, or cancelled before accept, leaves nothing abou
   }
 });
 
+test("after the ride the passenger can't follow the driver: status and end, no position, no driver", { skip }, async () => {
+  const driver = await kit.createDriver();
+  // The driver's last stored place may be their home by now.
+  const over = {
+    completed: kit.sql`status = 'completed', completed_at = now() - interval '1 day'`,
+    cancelled: kit.sql`status = 'cancelled', cancelled_by_role = 'passenger', cancel_stage = 'accepted', cancelled_at = now() - interval '1 day'`,
+  };
+  for (const [status, change] of Object.entries(over)) {
+    const { id, passenger } = await kit.createTrip("in_progress", driver);
+    await kit.db.execute(kit.sql`update trips set ${change} where id = ${id}`);
+    const stream = await openStream(id, passenger.token);
+    try {
+      await kit.waitFor(() => stream.events[0], `the first event of a ${status} ride`);
+      await sleep(300);
+      await kit.redis.publishDriverLocation(driver.id, SPOT.lat, SPOT.lon);
+      await kit.redis.publishVehicleLocation(driver.vehicleId, driver.id, SPOT.lat, SPOT.lon, new Date());
+      await kit.waitFor(() => stream.of("end")[0], `the end of a ${status} ride`, 6_000);
+      await stream.ended;
+      assert.deepEqual(stream.events, [
+        { event: "status", data: { status } },
+        { event: "end", data: { reason: status } },
+      ]);
+    } finally {
+      await stream.stop();
+    }
+  }
+});
+
+test("a ride that ends while the passenger watches says so and stops", { skip }, async () => {
+  const driver = await kit.createDriver();
+  const { id, passenger } = await kit.createTrip("in_progress", driver);
+  const stream = await openStream(id, passenger.token);
+  try {
+    await kit.waitFor(() => stream.of("location")[0], "the position during the ride");
+    await kit.db.execute(kit.sql`update trips set status = 'completed', completed_at = now() where id = ${id}`);
+    await kit.waitFor(() => stream.of("end")[0], "the end", 6_000);
+    await stream.ended;
+    assert.deepEqual(stream.events.map((e) => e.event), ["location", "status", "end"]);
+    assert.deepEqual(stream.of("status"), [{ status: "completed" }]);
+  } finally {
+    await stream.stop();
+  }
+});
+
 test("an admin and the asked driver still get the position while the offer is out", { skip }, async () => {
   const driver = await kit.createDriver();
   const admin = await kit.createUser("admin");

@@ -150,6 +150,7 @@ router.post("/trips/:id/track/ticket", requireAuth, async (req, res): Promise<vo
  *
  * While an offer is out the passenger's stream says `requested` and holds no
  * position: they never follow a driver who was only asked (lib/trip-view.ts).
+ * Once the ride is over they get its status and the end, and no position.
  */
 router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
   const tripId = parseIdParam(req.params.id);
@@ -233,9 +234,9 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
     res.write(`data: ${JSON.stringify(data)}\n\n`);
   };
 
-  // If there's no driver yet (trip still 'requested'), tell the client and
-  // keep the connection open — they'll get a status event once matched, and
-  // can re-open to pick up the driver channel.
+  // If there's nobody to follow yet (trip still 'requested'), tell the client
+  // and keep the connection open — they'll get a status event once matched, and
+  // can re-open to pick up the driver channel. A finished ride ends below.
   if (!currentDriverId) {
     send("status", { status: opened.status });
   } else {
