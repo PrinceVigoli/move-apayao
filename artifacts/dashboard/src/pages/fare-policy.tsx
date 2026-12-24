@@ -42,7 +42,7 @@ const initial: FormState = {
 
 const FARE_FIELDS: { key: FareKey; label: string; help: string }[] = [
   { key: "baseFare", label: "Base fare", help: "Starting amount added to every point-to-point ride." },
-  { key: "perKmFare", label: "Per kilometre", help: "Uses the Google road-route distance stored with the quote." },
+  { key: "perKmFare", label: "Per kilometre", help: "Charged for the driver's road to the pickup plus the trip." },
   { key: "minimumFare", label: "Minimum fare", help: "The final quote will never be lower than this amount." },
   { key: "extraPassengerFare", label: "Extra passenger fee", help: "Applied once for each passenger after the first." },
 ];
@@ -279,7 +279,7 @@ export default function FarePolicyPage() {
               <caption className="sr-only">Sample point-to-point quotes</caption>
               <thead className="bg-surface-sunken text-xs text-muted-foreground">
                 <tr>
-                  <th scope="col" className="px-5 py-2 text-left font-medium md:px-6">Trip</th>
+                  <th scope="col" className="px-5 py-2 text-left font-medium md:px-6">Km charged</th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">Active</th>
                   <th scope="col" className="px-5 py-2 text-right font-medium md:px-6">{hasChanges ? "New" : "Preview"}</th>
                 </tr>
@@ -309,6 +309,9 @@ export default function FarePolicyPage() {
                 })}
               </tbody>
             </table>
+            <p className="border-t px-5 py-3 text-xs text-muted-foreground md:px-6">
+              Km charged = driver to pickup + trip.
+            </p>
           </SectionCard>
           <div role="note" className="flex gap-3 rounded-xl border border-info/25 bg-info/10 p-4 text-sm text-foreground">
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-info" aria-hidden="true" />

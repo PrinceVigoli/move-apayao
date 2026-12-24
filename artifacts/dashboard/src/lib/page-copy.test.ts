@@ -32,3 +32,11 @@ test("the on-demand pages are c-trike only and analytics names the e-trike km da
   assert.match(card, /etrikeCutoverNotes\(/)
   assert.match(card, /etrikeGpsKmFrom/)
 })
+
+test("the fare page says that the driver's road to the pickup is charged too", () => {
+  const page = read("../pages/fare-policy.tsx")
+  assert.doesNotMatch(page, /Google road-route distance/)
+  assert.match(page, /help: "Charged for the driver's road to the pickup plus the trip\."/)
+  assert.match(page, />Km charged<\/th>/)
+  assert.match(page, /Km charged = driver to pickup \+ trip\./)
+})
