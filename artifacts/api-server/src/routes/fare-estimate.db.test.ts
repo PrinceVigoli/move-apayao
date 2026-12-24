@@ -245,3 +245,15 @@ test("nearby: an impossible tripKm or passengerCount is a 400", { skip }, async 
     assert.equal((await near(query)).status, 400, query);
   }
 });
+
+test("one passenger gets 30 estimates a minute, and does not use up somebody else's", { skip }, async () => {
+  // Every new pair of places is a paid call to Google.
+  const [busy, other] = [await kit.createUser("passenger"), await kit.createUser("passenger")];
+  const { clientRequestId: _unused, ...body } = kit.bookingBody();
+  const ask = (token: string) => kit.call("POST", "/trips/fare-estimate", token, body);
+  for (let n = 1; n <= 30; n++) assert.equal((await ask(busy.token)).status, 200, `estimate ${n}`);
+  const refused = await ask(busy.token);
+  assert.equal(refused.status, 429);
+  assert.deepEqual(refused.json, { error: "Too many fare checks. Try again in a minute.", code: "FARE_RATE_LIMITED" });
+  assert.equal((await ask(other.token)).status, 200);
+});

@@ -54,7 +54,7 @@ import { sendPushToUser } from "../lib/push";
 import { z } from "zod";
 import { parseIdParam, parsePagination } from "../lib/http";
 import { computeDrivingRoute } from "../lib/google-routes";
-import { sensitiveActionLimiter } from "../lib/rate-limit";
+import { fareEstimateLimiter, sensitiveActionLimiter } from "../lib/rate-limit";
 import { getActiveFarePolicy } from "./fare-policy";
 // C7: the single fare function, shared with the earnings breakdown.
 import { FARE_ASK_OVER_PESOS, bookingEstimate, chargedKm, estimateFare, type FarePolicyParts } from "../lib/fare";
@@ -192,6 +192,7 @@ router.post(
   "/trips/fare-estimate",
   requireAuth,
   requireRole("passenger"),
+  fareEstimateLimiter,
   async (req, res): Promise<void> => {
     const parsed = TripRouteBodySchema.safeParse(req.body);
     if (!parsed.success) {

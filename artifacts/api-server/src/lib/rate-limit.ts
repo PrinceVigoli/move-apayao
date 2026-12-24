@@ -135,6 +135,14 @@ export const hopTapLimiter = makeLimiter("hop-tap", 60_000, 120, true, {
   error: "Too many taps at once. Try again in a minute.",
 });
 
+// Release 2: fare estimates, 30 a minute per passenger. Every new pair of
+// places is a paid route from Google. Its own counter: the map's polls count
+// in readIntensiveLimiter.
+export const fareEstimateLimiter = makeLimiter("fare-estimate", 60_000, 30, true, {
+  error: "Too many fare checks. Try again in a minute.",
+  code: "FARE_RATE_LIMITED",
+});
+
 // Release 2: chat photo uploads, 20 a minute per user, checked before any
 // byte of the photo is read. The body is the chat's own rate answer, so the
 // app waits and tries again.
