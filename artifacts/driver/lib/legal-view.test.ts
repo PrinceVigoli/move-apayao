@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { legalDocuments, terms, privacy } from "@workspace/legal-content";
 import {
   buildLegalViewByKey,
@@ -69,6 +70,14 @@ test("sections that ask for contact get it, others do not", () => {
   }
   const privacyContacts = buildLegalViewByKey("privacy").sections.filter((s) => s.contact);
   assert.ok(privacyContacts.length > 0);
+});
+
+test("Help & support on a phone without an email app shows the address", () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  const legal = read("./legal.ts");
+  assert.match(legal, /const SUPPORT = legalContact\("support"\);/);
+  assert.match(legal, /openSupportEmail\(\)\.catch\(\(\) => Alert\.alert\(`Email us at \$\{SUPPORT\.email\}`\)\)/);
+  assert.match(read("../app/(tabs)/profile.tsx"), /label="Help & support"\s*onPress=\{contactSupport\}/);
 });
 
 test("legalContact falls back to the support address", () => {

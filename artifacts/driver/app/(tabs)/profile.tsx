@@ -14,7 +14,7 @@ import { useGetProfile } from "@workspace/api-client-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { useRouter } from "expo-router";
-import { openSupportEmail } from "@/lib/legal";
+import { contactSupport } from "@/lib/legal";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { NAV_VOICE_ENGINE_AVAILABLE, useNavVoiceSettings } from "@/lib/nav-voice";
 import { ratingText } from "@/lib/home-pill";
@@ -211,7 +211,7 @@ export default function ProfileScreen() {
         <ListRow
           icon="help-circle"
           label="Help & support"
-          onPress={() => openSupportEmail()}
+          onPress={contactSupport}
           external
           accessibilityHint="Opens your email app"
         />
