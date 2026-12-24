@@ -20,6 +20,7 @@ import {
   startsHere,
   stopChoices,
   stopsNote,
+  ticketStillOpen,
   tripRoad,
   type OffPlace,
   type OnPlace,
@@ -459,6 +460,11 @@ it("the e-jeep's place is known only from a new answer", () => {
   assert.equal(positionKnown({ ...answer, isError: true }, NOW), false);
 });
 
+it("a ticket that can still be ridden with is open", () => {
+  for (const status of ["confirmed", "boarded"] as const) assert.equal(ticketStillOpen(status), true, status);
+  for (const status of ["cancelled", "no_show", "completed"] as const) assert.equal(ticketStillOpen(status), false, status);
+});
+
 it("the e-jeep on the map", () => {
   assert.equal(ejeepPin(service(running())), null);
   const pin = ejeepPin(service(running(), at(0, 0)))!;
@@ -494,6 +500,28 @@ describe("the e-jeep screens", () => {
     assert.match(screen, /request\.current\?\.fingerprint !== fingerprint/);
   });
 
+  it("booking again after a cancel makes a new booking, it does not open the cancelled ticket", () => {
+    const book = screen.match(/const book = async [\s\S]*?\n  \};/)?.[0] ?? "";
+    assert.match(
+      book,
+      /if \(!ticketStillOpen\(reservation\.status\)\) \{[^}]*request\.current = \{ fingerprint, key: bookingRequestId\(\) \};\s*\(\{ reservation \} = await send\(request\.current\.key\)\);\s*\}/,
+    );
+    assert.ok(book.indexOf("ticketStillOpen(") < book.indexOf("request.current = null;"), "checked before the id is dropped");
+  });
+
+  it("'See my ticket' shows that it is busy, and a second tap opens nothing twice", () => {
+    const open = screen.match(/const openTicketFor = async [\s\S]*?\n  \};/)?.[0] ?? "";
+    assert.match(open, /if \(sendingRef\.current\) return;\s*sendingRef\.current = true;\s*setSending\(true\);[\s\S]*answerWithin\(listMyFixedLoopReservations/);
+    assert.match(open, /sendingRef\.current = false;\s*if \(!mounted\.current\) return;\s*setSending\(false\);/);
+    assert.match(screen, /loading=\{sending\}/);
+  });
+
+  it("the stop list and back to the map keeps the dot that was tapped", () => {
+    assert.match(screen, /onChooseStop=\{\(dot\) => \{[\s\S]*?setAsking\(\{ \.\.\.asking, how: "stops", notice: null, initial: dot \?\? asking\.initial \}\);/);
+    const picker = read("../components/RoutePointPicker.tsx");
+    assert.match(picker, /onChooseStop\(tapped && \{ latitude: tapped\.lat, longitude: tapped\.lon \}\)/);
+  });
+
   it("never draws the e-jeep where it was before the signal went", () => {
     assert.match(screen, /noPosition = !positionKnown\(\{ offline, isError: fleet\.isError, dataUpdatedAt: fleet\.dataUpdatedAt \}, nowMs\)/);
     assert.match(screen, /noPosition \? \{ \.\.\.latest, location: null \}/);
@@ -517,7 +545,7 @@ describe("the e-jeep screens", () => {
     assert.match(ask, /askedAt\.current = performance\.now\(\);/);
     assert.match(screen, /if \(!asking \|\| !run \|\| performance\.now\(\) - askedAt\.current < TAP_GUARD_MS\) return;/);
     // "Choose a stop instead" opens a list of stops under the same finger.
-    const stops = screen.match(/onChooseStop=\{\(\) => \{[\s\S]*?\n        \}\}/)?.[0] ?? "";
+    const stops = screen.match(/onChooseStop=\{\(dot\) => \{[\s\S]*?\n        \}\}/)?.[0] ?? "";
     assert.match(stops, /askedAt\.current = performance\.now\(\);\s*setAsking\(/);
   });
 

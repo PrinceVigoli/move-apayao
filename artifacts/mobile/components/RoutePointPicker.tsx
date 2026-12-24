@@ -45,7 +45,8 @@ export interface RoutePointPickerProps {
   notice?: string | null;
   /** `here`: where the phone is, when that is known. */
   onPoint(p: RoutePoint, here: LatLon | null): void;
-  onChooseStop(): void;
+  /** `dot`: the place they tapped on the map before, if any. */
+  onChooseStop(dot: LatLng | null): void;
   onTellDriver?(): void;
   onClose(): void;
 }
@@ -65,7 +66,7 @@ export function RoutePointPicker(props: RoutePointPickerProps) {
   const openStops = useRef(onChooseStop);
   openStops.current = onChooseStop;
   useEffect(() => {
-    if (!line) openStops.current();
+    if (!line) openStops.current(null);
   }, [line]);
   return line ? <Picker {...props} line={line} /> : null;
 }
@@ -182,6 +183,9 @@ function Picker({
     }, []),
   );
 
+  const chooseStop = () => {
+    if (!early()) onChooseStop(tapped && { latitude: tapped.lat, longitude: tapped.lon });
+  };
   const send = () => {
     if (early()) return;
     if (!view.point || sent.current) return;
@@ -282,7 +286,7 @@ function Picker({
                 divider
               />
             )}
-            <ListRow icon="list" title="Choose a stop instead" onPress={() => !early() && onChooseStop()} />
+            <ListRow icon="list" title="Choose a stop instead" onPress={chooseStop} />
           </View>
         </ScrollView>
         {view.button && (

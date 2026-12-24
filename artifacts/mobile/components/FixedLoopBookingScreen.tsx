@@ -61,6 +61,7 @@ import {
   startsHere,
   stopChoices,
   stopsNote,
+  ticketStillOpen,
   type EjeepStart,
   type NextStep,
   type OffPlace,
@@ -329,12 +330,16 @@ export default function FixedLoopBookingScreen({
   }, [finding, found?.kind, date]);
 
   const openTicketFor = async (runId: number) => {
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    setSending(true);
     const mine = await answerWithin(listMyFixedLoopReservations({ active: true }), ANSWER_TIMEOUT_MS).catch(() => null);
     // An old server ignores `active`.
-    const ticket = mine?.reservations.find(
-      (item) => item.run.id === runId && ["confirmed", "boarded"].includes(item.status),
-    );
-    if (mounted.current) router.push((ticket ? `/reservation/${ticket.id}` : "/reservations") as never);
+    const ticket = mine?.reservations.find((item) => item.run.id === runId && ticketStillOpen(item.status));
+    sendingRef.current = false;
+    if (!mounted.current) return;
+    setSending(false);
+    router.push((ticket ? `/reservation/${ticket.id}` : "/reservations") as never);
   };
   const goOn = (step: NextStep, trip: FixedLoopRun, later: FixedLoopRun | null) => {
     switch (step) {
@@ -390,18 +395,24 @@ export default function FixedLoopBookingScreen({
     const fingerprint = JSON.stringify(body ?? pickupBody(run, on, off, people, ""));
     // The same choice keeps its id, so a retry after a lost answer books once.
     if (request.current?.fingerprint !== fingerprint) request.current = { fingerprint, key: bookingRequestId() };
-    const requestId = request.current.key;
-    sendingRef.current = true;
-    setSending(true);
-    const refreshTickets = () =>
-      client.invalidateQueries({ queryKey: getListMyFixedLoopReservationsQueryKey() });
-    try {
-      const { reservation } = await answerWithin(
+    const send = (requestId: string) =>
+      answerWithin(
         body
           ? createFixedLoopReservation({ ...body, requestId })
           : createFixedLoopPickup(pickupBody(run, on, off, people, requestId)),
         ANSWER_TIMEOUT_MS,
       );
+    sendingRef.current = true;
+    setSending(true);
+    const refreshTickets = () =>
+      client.invalidateQueries({ queryKey: getListMyFixedLoopReservationsQueryKey() });
+    try {
+      let { reservation } = await send(request.current.key);
+      if (!ticketStillOpen(reservation.status)) {
+        // The id belongs to a ticket that was cancelled since: this is a new booking.
+        request.current = { fingerprint, key: bookingRequestId() };
+        ({ reservation } = await send(request.current.key));
+      }
       request.current = null;
       void refreshTickets();
       if (!mounted.current) return;
@@ -453,9 +464,10 @@ export default function FixedLoopBookingScreen({
         showGetOn={on?.kind !== "stop" || line!.stops[on.index]?.pinned === true}
         notice={asking.notice}
         onPoint={(point) => answer({ kind: "spot", point })}
-        onChooseStop={() => {
+        onChooseStop={(dot) => {
+          // Back to the map finds the dot where it was.
           askedAt.current = performance.now();
-          setAsking({ ...asking, how: "stops", notice: null });
+          setAsking({ ...asking, how: "stops", notice: null, initial: dot ?? asking.initial });
         }}
         onTellDriver={asking.purpose === "off" ? () => answer({ kind: "tell_driver" }) : undefined}
         onClose={closeAsking}

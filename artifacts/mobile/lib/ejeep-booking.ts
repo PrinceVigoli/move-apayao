@@ -8,6 +8,7 @@ import {
   formatManilaDay,
   formatManilaTime,
   type CreateFixedLoopPickupBody,
+  type FixedLoopReservation,
   type FixedLoopRun,
   type FixedLoopService,
   type MapRoutesResponse,
@@ -327,6 +328,11 @@ export function reviewText(input: {
     ...(seats.length + standing.length === 0 ? [`People: ${input.people}`] : []),
     CASH_COPY,
   ].join("\n");
+}
+
+/** They still have the place, or are on board. */
+export function ticketStillOpen(status: FixedLoopReservation["status"]): boolean {
+  return status === "confirmed" || status === "boarded";
 }
 
 /** What a button after a refusal does. */

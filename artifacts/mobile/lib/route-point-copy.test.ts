@@ -278,7 +278,9 @@ describe("the picker screen", () => {
     assert.match(source, /const early = \(\) => performance\.now\(\) - openedAt\.current < TAP_GUARD_MS;/);
     assert.match(source, /const send = \(\) => \{\s*if \(early\(\)\) return;/);
     assert.match(source, /onPress=\{\(\) => !early\(\) && onTellDriver\(\)\}/);
-    assert.match(source, /onPress=\{\(\) => !early\(\) && onChooseStop\(\)\}/);
+    assert.match(source, /if \(!early\(\)\) onChooseStop\(/);
+    assert.match(source, /title="Choose a stop instead" onPress=\{chooseStop\}/);
+    assert.equal(source.match(/\bonChooseStop\(/g)?.length, 2, "in the props and in chooseStop only");
   });
 
   it("no pin for getting on at a stop whose place is a guess", () => {
