@@ -356,17 +356,22 @@ export interface TokenOwner {
 }
 
 /**
- * Whose token this is, also when it was signed out before; null for an unknown
- * one. Waits for a refresh of it that is under way, so that revokeRefreshToken
- * finds the new token too.
+ * Signs out this token's session (revokeRefreshToken) and says whose it is,
+ * also when it was signed out before; null for an unknown token. The lock is
+ * kept until it is revoked: a refresh that came before is waited for, and one
+ * that comes behind finds the token signed out.
  */
-export async function findTokenOwner(rawToken: string): Promise<TokenOwner | null> {
-  const [row] = await db
-    .select({ userId: refreshTokensTable.userId, createdAt: refreshTokensTable.createdAt })
-    .from(refreshTokensTable)
-    .where(eq(refreshTokensTable.tokenHash, hashToken(rawToken)))
-    .for("update");
-  return row ?? null;
+export async function signOutToken(rawToken: string): Promise<TokenOwner | null> {
+  return db.transaction(async (trx) => {
+    const [row] = await trx
+      .select({ userId: refreshTokensTable.userId, createdAt: refreshTokensTable.createdAt })
+      .from(refreshTokensTable)
+      .where(eq(refreshTokensTable.tokenHash, hashToken(rawToken)))
+      .for("update");
+    if (!row) return null;
+    await revokeRefreshToken(rawToken, trx);
+    return row;
+  });
 }
 
 /** An app in use gets a new token at least this often (the access token's life, and a minute for a slow network). */
@@ -406,8 +411,8 @@ export const LOGOUT_FAMILY_MAX_HOPS = 1000;
  * (final review D-I1). Other sessions of the user (other devices) are kept.
  * Returns the user id when anything was revoked, else null.
  */
-export async function revokeRefreshToken(rawToken: string): Promise<string | null> {
-  const { rows } = await db.execute<{ user_id: string }>(sql`
+export async function revokeRefreshToken(rawToken: string, on: Pick<typeof db, "execute"> = db): Promise<string | null> {
+  const { rows } = await on.execute<{ user_id: string }>(sql`
     with recursive family as (
       select id, user_id, replaced_by, 0 as hops
         from refresh_tokens

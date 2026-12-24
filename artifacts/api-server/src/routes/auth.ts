@@ -21,8 +21,7 @@ import { defaultCapacityForVehicleType } from "../lib/vehicle-capacity";
 import {
   issueSession,
   rotateRefreshToken,
-  revokeRefreshToken,
-  findTokenOwner,
+  signOutToken,
   hasOtherSessionInUse,
   revokeAllUserSessions,
   RefreshTokenError,
@@ -479,9 +478,8 @@ router.post("/auth/logout", async (req, res): Promise<void> => {
   const cookieToken = req.cookies?.[DASHBOARD_REFRESH_COOKIE] as string | undefined;
   const rawToken = cookieToken ?? (parsed.success ? parsed.data.refreshToken : undefined);
   if (rawToken) {
-    const owner = await findTokenOwner(rawToken);
+    const owner = await signOutToken(rawToken);
     if (owner) {
-      await revokeRefreshToken(rawToken);
       const pushToken = parsed.success ? parsed.data.pushToken : undefined;
       if (pushToken) {
         await db

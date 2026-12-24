@@ -133,3 +133,34 @@ test("the session's own renewed token is not another session, also when it is re
   assert.equal(await liveSessions(second), 0);
   assert.equal(await onDuty(second), false);
 });
+
+test("a renewal that comes just behind the sign-out does not start the session again", { skip }, async () => {
+  const driver = await kit.createDriver();
+  const token = await signIn(driver, 14);
+  // Both wait for the token's row, the sign-out first.
+  const waiting = (n: number) =>
+    kit.waitFor(async () => {
+      const [row] = await kit.rows<{ n: number }>(kit.sql`
+        select count(*)::int as n from pg_stat_activity
+         where wait_event_type = 'Lock' and datname = current_database() and query ilike '%refresh_tokens%' and pid <> pg_backend_pid()`);
+      return row!.n >= n ? true : undefined;
+    }, `${n} waiting`);
+  let signingOut: Promise<void> | undefined;
+  let renewing: Promise<unknown> | undefined;
+  await kit.db.transaction(async (trx) => {
+    await trx.execute(kit.sql`select id from refresh_tokens where token_hash = ${tokens.hashToken(token)} for update`);
+    signingOut = signOut(token);
+    await waiting(1);
+    renewing = tokens
+      .rotateRefreshToken(token, async (id) => {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return { id, email: "driver@example.test", role: "driver", isActive: true };
+      })
+      .catch((err: unknown) => err);
+    await waiting(2);
+  });
+  await signingOut;
+  assert.ok((await renewing) instanceof tokens.RefreshTokenError, "signed out");
+  assert.equal(await liveSessions(driver), 0);
+  assert.equal(await onDuty(driver), false);
+});
