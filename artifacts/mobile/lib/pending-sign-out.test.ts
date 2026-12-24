@@ -166,14 +166,27 @@ describe("sign-out wiring", () => {
     assert.match(src, /SecureStore\.deleteItemAsync\(SIGN_OUTS_KEY\)/);
   });
 
-  it("it is sent when the app starts and when the signal is back", () => {
+  it("it is sent when the app starts, when the signal is back and when the app is opened again", () => {
     const auth = read("../contexts/AuthContext.tsx");
-    assert.match(auth, /void finishSignOuts\(\);\s*return onlineManager\.subscribe\(\(online\) => \{\s*if \(online\) void finishSignOuts\(\);\s*\}\);/);
+    assert.match(auth, /void finishSignOuts\(\);\s*const stopOnline = onlineManager\.subscribe\(\(online\) => \{\s*if \(online\) void finishSignOuts\(\);\s*\}\);/);
+    // On a weak signal the phone was never offline, so no signal "comes back".
+    assert.match(auth, /AppState\.addEventListener\("change", \(state\) => \{\s*if \(state === "active"\) void finishSignOuts\(\);\s*\}\);/);
+    assert.match(auth, /stopOnline\(\);\s*appState\.remove\(\);/);
   });
 
   it("a new sign-in is registered for notifications after the old sign-out, not before", () => {
     const push = read("../hooks/usePushNotifications.ts");
     const wait = push.indexOf("await finishSignOuts();");
     assert.ok(wait > 0 && wait < push.indexOf("await registerNotificationDevice("));
+  });
+
+  it("an old sign-out sent while the same passenger is being registered does not take the phone off", () => {
+    const push = read("../hooks/usePushNotifications.ts");
+    const noted = push.indexOf("await AsyncStorage.setItem(PUSH_TOKEN_KEY, token);");
+    assert.ok(noted > push.indexOf("await finishSignOuts();"));
+    assert.ok(noted < push.indexOf("await registerNotificationDevice("), "the token is noted as in use before it is registered");
+    // Not registered: then the old account's notices must still stop here. After
+    // a sign-out the note is no longer this one's to remove.
+    assert.match(push, /catch \{\s*if \(active && !previous\) await AsyncStorage\.removeItem\(PUSH_TOKEN_KEY\);\s*\}/);
   });
 });

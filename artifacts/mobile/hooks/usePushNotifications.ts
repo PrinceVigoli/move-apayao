@@ -76,8 +76,13 @@ export function usePushNotifications(enabled: boolean) {
       // An unfinished sign-out of the same account would take this phone off again.
       await finishSignOuts();
       if (!active) return;
-      await registerNotificationDevice({ token, platform: Platform.OS as "ios" | "android", app: "passenger" });
+      // Noted first, so that one sent while this is on its way does not either.
       await AsyncStorage.setItem(PUSH_TOKEN_KEY, token);
+      try {
+        await registerNotificationDevice({ token, platform: Platform.OS as "ios" | "android", app: "passenger" });
+      } catch {
+        if (active && !previous) await AsyncStorage.removeItem(PUSH_TOKEN_KEY);
+      }
     })().catch(() => undefined);
 
     const open = (response: Notifications.NotificationResponse) => {

@@ -5,6 +5,7 @@ import React, {
   useMemo,
   useState,
 } from "react";
+import { AppState } from "react-native";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { setAuthTokenGetter } from "@workspace/api-client-react";
 import { clearPersistedCache } from "@/lib/query-persist";
@@ -98,12 +99,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   // A sign-out made without signal: the server hears of it now, or when the
-  // signal is back.
+  // signal is back. On a weak signal the phone was never offline: then when
+  // the app is opened again.
   useEffect(() => {
     void finishSignOuts();
-    return onlineManager.subscribe((online) => {
+    const stopOnline = onlineManager.subscribe((online) => {
       if (online) void finishSignOuts();
     });
+    const appState = AppState.addEventListener("change", (state) => {
+      if (state === "active") void finishSignOuts();
+    });
+    return () => {
+      stopOnline();
+      appState.remove();
+    };
   }, []);
 
   const value = useMemo<AuthContextValue>(
