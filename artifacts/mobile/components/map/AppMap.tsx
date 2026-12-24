@@ -1,0 +1,469 @@
+import React, { useEffect, useRef, useState } from "react";
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import MapView, { Circle, Marker, Polyline, PROVIDER_GOOGLE, type MapMarkerProps } from "react-native-maps";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
+import { useFonts } from "expo-font";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useColors } from "@/hooks/useColors";
+import {
+  cameraMove,
+  NO_FOCUS,
+  planFocus,
+  usableInsets,
+  type LatLng,
+  type MapFocus,
+  type MapInsets,
+  type MapRegion,
+  type MapSize,
+} from "@/lib/map-focus";
+import type { MapStopPin, MapVehiclePin } from "@/lib/map-pins";
+import { LIGHT_MAP_STYLE, MAP_GROUNDS } from "@/lib/map-style";
+import {
+  ASSIGNED_PIN,
+  MAP_LINES,
+  pinAnchorY,
+  PIN_BADGE,
+  POINT_PINS,
+  STOP_PINS,
+  STOP_SIZE,
+  STOP_SIZE_SELECTED,
+  VEHICLE_PINS,
+  type MapLineKind,
+  type MapPointId,
+} from "@/lib/map-tokens";
+import { vehicleIconName } from "@/lib/vehicle-icon";
+
+export type { LatLng, MapFocus, MapInsets } from "@/lib/map-focus";
+
+export type MapLineSpec = {
+  id: string;
+  coords: LatLng[];
+  kind: MapLineKind;
+  dimmed?: boolean;
+};
+
+export type MapPointPin = LatLng & {
+  id: MapPointId;
+  title?: string;
+  draggable?: boolean;
+  accessibilityLabel?: string;
+};
+
+export interface AppMapProps {
+  /** What covers the map: the top bar and the bottom sheet, as measured. */
+  insets: MapInsets;
+  /** The first frame, before any focus. Read once. */
+  initialRegion: MapRegion;
+  focus?: MapFocus | null;
+  lines?: MapLineSpec[];
+  stops?: MapStopPin[];
+  vehicles?: MapVehiclePin[];
+  /** The one vehicle this passenger waits for or rides in. */
+  assignedVehicle?: MapVehiclePin | null;
+  points?: MapPointPin[];
+  userLocation?: LatLng | null;
+  userAccuracyM?: number | null;
+  /** A tap on the map, or on a named place (then with its name). */
+  onPressMap?: (point: LatLng, poiName?: string) => void;
+  onPressVehicle?: (id: string) => void;
+  onPressStop?: (id: string) => void;
+  onPointDragEnd?: (id: "pickup" | "dropoff", point: LatLng) => void;
+  /** Shows the recenter button; called after the map moved. */
+  onRecenter?: () => void;
+  recenterLabel?: string;
+  /** The map runs under the phone's clock: puts a light strip behind it. */
+  underStatusBar?: boolean;
+  interactive?: boolean;
+  accessibilityLabel: string;
+  style?: StyleProp<ViewStyle>;
+}
+
+/** Our own lines come from OpenStreetMap roads, which must be credited. */
+const MAP_CREDIT = "© OpenStreetMap contributors";
+const MAP_LOAD_LIMIT_MS = 8_000;
+/** Android copies a pin's view into a picture; after this it is kept. */
+const PIN_DRAW_MS = 500;
+const MOVE_MS = 500;
+
+/**
+ * The only map in the app. Always light, framed inside the part that the top
+ * bar and the sheet leave visible, and readable in the sun.
+ */
+export function AppMap({
+  insets,
+  initialRegion,
+  focus,
+  lines = [],
+  stops = [],
+  vehicles = [],
+  assignedVehicle,
+  points = [],
+  userLocation,
+  userAccuracyM,
+  onPressMap,
+  onPressVehicle,
+  onPressStop,
+  onPointDragEnd,
+  onRecenter,
+  recenterLabel = "Center on my location",
+  underStatusBar = false,
+  interactive = true,
+  accessibilityLabel,
+  style,
+}: AppMapProps) {
+  const colors = useColors();
+  const safeArea = useSafeAreaInsets();
+  const mapRef = useRef<MapView | null>(null);
+  const focusMemory = useRef(NO_FOCUS);
+  const [ready, setReady] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const [size, setSize] = useState<MapSize | null>(null);
+  // A pin is drawn once, so it must be drawn again when its icon font arrives.
+  const [iconsReady] = useFonts({ ...Feather.font, ...MaterialCommunityIcons.font });
+
+  const padding = size ? usableInsets(insets, size) : insets;
+
+  const moveTo = (target: MapFocus) => {
+    if (!mapRef.current || !size) return;
+    const move = cameraMove(target, size, usableInsets(insets, size));
+    if (move?.type === "region") mapRef.current.animateToRegion(move.region, MOVE_MS);
+    if (move?.type === "fit") {
+      const { edge } = move;
+      mapRef.current.fitToCoordinates(move.corners, {
+        edgePadding: { top: edge, right: edge, bottom: edge, left: edge },
+        animated: true,
+      });
+    }
+  };
+
+  // Runs after every render: planFocus decides, so nothing can be missed and
+  // nothing moves twice.
+  useEffect(() => {
+    if (!ready || !size) return;
+    const plan = planFocus(focusMemory.current, focus, insets);
+    focusMemory.current = plan.memory;
+    if (plan.run && focus) moveTo(focus);
+  });
+
+  useEffect(() => {
+    if (ready) return;
+    const timer = setTimeout(() => setSlow(true), MAP_LOAD_LIMIT_MS);
+    return () => clearTimeout(timer);
+  }, [ready]);
+
+  const markTouched = () => {
+    focusMemory.current = { ...focusMemory.current, touched: true };
+  };
+
+  const recenter = () => {
+    if (focus?.type === "follow") {
+      focusMemory.current = { ...focusMemory.current, touched: false };
+      moveTo(focus);
+    } else if (userLocation) {
+      markTouched();
+      moveTo({ key: "me", type: "center", point: userLocation });
+    }
+    onRecenter?.();
+  };
+
+  const drawnLines = lines.filter((line) => line.coords.length >= 2);
+  const showCredit = drawnLines.some((line) => line.kind === "ejeep" || line.kind === "etrike");
+  const showAccuracy =
+    !!userLocation &&
+    typeof userAccuracyM === "number" &&
+    Number.isFinite(userAccuracyM) &&
+    userAccuracyM > 0;
+
+  const vehiclePin = (pin: MapVehiclePin, assigned: boolean) => {
+    const look = assigned ? ASSIGNED_PIN : VEHICLE_PINS[pin.kind];
+    return (
+      <PinMarker
+        key={assigned ? "assigned" : `vehicle-${pin.id}`}
+        look={`${pin.kind}|${iconsReady}`}
+        coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
+        title={pin.label}
+        zIndex={assigned ? 30 : 20}
+        anchor={{ x: 0.5, y: 0.5 }}
+        accessibilityLabel={pin.accessibilityLabel}
+        onPress={onPressVehicle ? () => onPressVehicle(pin.id) : undefined}
+      >
+        <View style={[styles.disc, discSize(look.size), { backgroundColor: look.fill }]}>
+          <MaterialCommunityIcons
+            name={vehicleIconName({ serviceClass: pin.kind })}
+            size={Math.round(look.size * 0.56)}
+            color={look.icon}
+          />
+        </View>
+      </PinMarker>
+    );
+  };
+
+  return (
+    <View
+      style={[styles.wrap, { backgroundColor: MAP_GROUNDS.base }, style]}
+      onLayout={(e) => {
+        const { width, height } = e.nativeEvent.layout;
+        if (width > 0 && height > 0) setSize({ width, height });
+      }}
+    >
+      <MapView
+        ref={mapRef}
+        provider={PROVIDER_GOOGLE}
+        style={StyleSheet.absoluteFill}
+        customMapStyle={LIGHT_MAP_STYLE}
+        userInterfaceStyle="light"
+        loadingBackgroundColor={MAP_GROUNDS.base}
+        initialRegion={initialRegion}
+        mapPadding={padding}
+        accessibilityLabel={accessibilityLabel}
+        onMapReady={() => setReady(true)}
+        onPanDrag={interactive ? markTouched : undefined}
+        onRegionChangeStart={(e) => {
+          if (e.nativeEvent.isGesture) markTouched();
+        }}
+        onPress={
+          onPressMap
+            ? (e) => {
+                if (e.nativeEvent.action !== "marker-press") onPressMap(e.nativeEvent.coordinate);
+              }
+            : undefined
+        }
+        // On Android a tap on a named place is a different event from a tap
+        // on the map; without this one those taps would do nothing.
+        onPoiClick={
+          onPressMap
+            ? (e) => onPressMap(e.nativeEvent.coordinate, e.nativeEvent.name?.replace(/\n/g, ", "))
+            : undefined
+        }
+        scrollEnabled={interactive}
+        zoomEnabled={interactive}
+        rotateEnabled={interactive}
+        pitchEnabled={interactive}
+        showsUserLocation={!!userLocation}
+        showsMyLocationButton={false}
+        toolbarEnabled={false}
+      >
+        {drawnLines.flatMap((line) => {
+          const look = MAP_LINES[line.kind];
+          const opacity = line.dimmed ? "66" : "";
+          return [
+            look.edge && (
+              <Polyline
+                key={`${line.id}-edge`}
+                coordinates={line.coords}
+                strokeColor={look.edge + opacity}
+                strokeWidth={look.edgeWidth}
+                zIndex={1}
+              />
+            ),
+            <Polyline
+              key={line.id}
+              coordinates={line.coords}
+              strokeColor={look.fill + opacity}
+              strokeWidth={look.width}
+              lineCap="round"
+              lineDashPattern={look.dotted ? [1, 16] : undefined}
+              zIndex={2}
+            />,
+          ];
+        })}
+
+        {showAccuracy && (
+          <Circle
+            center={userLocation!}
+            radius={userAccuracyM!}
+            strokeWidth={1}
+            strokeColor="rgba(29, 79, 140, 0.55)"
+            fillColor="rgba(29, 79, 140, 0.12)"
+            zIndex={0}
+          />
+        )}
+
+        {stops.map((pin) => {
+          const look = STOP_PINS.etrike;
+          const disc = pin.selected ? STOP_SIZE_SELECTED : STOP_SIZE;
+          return (
+            <PinMarker
+              key={`stop-${pin.id}`}
+              look={`${pin.selected}|${pin.badge}`}
+              coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
+              title={pin.name}
+              zIndex={pin.selected ? 11 : 10}
+              anchor={{ x: 0.5, y: pinAnchorY(disc, pin.badge !== "") }}
+              accessibilityLabel={pin.accessibilityLabel}
+              onPress={onPressStop ? () => onPressStop(String(pin.id)) : undefined}
+            >
+              <PinBadge text={pin.badge} />
+              <View
+                style={[
+                  styles.disc,
+                  discSize(disc),
+                  {
+                    borderColor: look.ring,
+                    backgroundColor: pin.selected ? look.ring : look.fill,
+                  },
+                ]}
+              />
+            </PinMarker>
+          );
+        })}
+
+        {vehicles.map((pin) => vehiclePin(pin, false))}
+        {assignedVehicle && vehiclePin(assignedVehicle, true)}
+
+        {points.map((pin) => {
+          const look = POINT_PINS[pin.id];
+          const id = pin.id;
+          const draggable =
+            pin.draggable && onPointDragEnd !== undefined && (id === "pickup" || id === "dropoff");
+          return (
+            <PinMarker
+              key={`point-${id}`}
+              look={`${draggable}|${iconsReady}`}
+              coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
+              title={pin.title}
+              zIndex={id === "pickup" ? 41 : 40}
+              anchor={{ x: 0.5, y: 0.5 }}
+              draggable={draggable}
+              accessibilityLabel={pin.accessibilityLabel ?? pin.title}
+              onDragEnd={
+                draggable ? (e) => onPointDragEnd(id, e.nativeEvent.coordinate) : undefined
+              }
+            >
+              {/* A bigger clear area around a pin that can be dragged. */}
+              <View style={draggable ? styles.dragArea : undefined}>
+                <View
+                  style={[
+                    styles.disc,
+                    discSize(look.size),
+                    look.square && styles.square,
+                    { backgroundColor: look.fill },
+                  ]}
+                >
+                  {look.iconName && (
+                    <Feather name={look.iconName} size={16} color={look.icon} />
+                  )}
+                </View>
+              </View>
+            </PinMarker>
+          );
+        })}
+      </MapView>
+
+      {slow && !ready && (
+        <View style={[StyleSheet.absoluteFill, styles.failed]} pointerEvents="none">
+          <Text style={[styles.failedText, { color: colors.foreground }]}>The map did not load.</Text>
+        </View>
+      )}
+
+      {underStatusBar && (
+        <View pointerEvents="none" style={[styles.statusStrip, { height: safeArea.top }]} />
+      )}
+
+      {showCredit && (
+        <Text
+          pointerEvents="none"
+          style={[
+            styles.credit,
+            { color: colors.foreground, left: padding.left + 8, bottom: padding.bottom + 26 },
+          ]}
+        >
+          {MAP_CREDIT}
+        </Text>
+      )}
+
+      {onRecenter && (
+        <Pressable
+          onPress={recenter}
+          style={[
+            styles.recenter,
+            { backgroundColor: colors.card, right: padding.right + 16, bottom: padding.bottom + 16 },
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel={recenterLabel}
+        >
+          <Feather name="crosshair" size={22} color={colors.primary} />
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+/**
+ * A marker with our own picture. Android redraws such a picture on every
+ * frame while `tracksViewChanges` is on, so it goes off shortly after the
+ * look last changed.
+ */
+function PinMarker({ look, ...marker }: MapMarkerProps & { look: string }) {
+  const [drawnLook, setDrawnLook] = useState<string | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setDrawnLook(look), PIN_DRAW_MS);
+    return () => clearTimeout(timer);
+  }, [look]);
+  return <Marker {...marker} tracksViewChanges={drawnLook !== look} />;
+}
+
+function PinBadge({ text }: { text: string }) {
+  if (text === "") return null;
+  return (
+    <View style={styles.badge}>
+      <Text style={styles.badgeText} allowFontScaling={false} numberOfLines={1}>
+        {text}
+      </Text>
+    </View>
+  );
+}
+
+const discSize = (size: number): ViewStyle => ({ width: size, height: size, borderRadius: size / 2 });
+
+const styles = StyleSheet.create({
+  wrap: { overflow: "hidden" },
+  disc: {
+    alignSelf: "center",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 3,
+    borderColor: "#FFFFFF",
+  },
+  square: { borderRadius: 8 },
+  dragArea: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
+  // The height is fixed: pinAnchorY counts on it.
+  badge: {
+    height: PIN_BADGE.height,
+    marginBottom: PIN_BADGE.gap,
+    paddingHorizontal: 8,
+    borderRadius: PIN_BADGE.height / 2,
+    borderWidth: 1,
+    borderColor: PIN_BADGE.border,
+    backgroundColor: PIN_BADGE.fill,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badgeText: { color: PIN_BADGE.text, fontFamily: "Inter_600SemiBold", fontSize: 12, lineHeight: 16 },
+  failed: { alignItems: "center", justifyContent: "center", padding: 24 },
+  failedText: { fontFamily: "Inter_600SemiBold", fontSize: 16, textAlign: "center" },
+  statusStrip: { position: "absolute", top: 0, left: 0, right: 0, backgroundColor: "rgba(255,255,255,0.6)" },
+  credit: {
+    position: "absolute",
+    fontFamily: "Inter_500Medium",
+    fontSize: 12,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    overflow: "hidden",
+    backgroundColor: "rgba(255,255,255,0.8)",
+  },
+  recenter: {
+    position: "absolute",
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 4,
+    shadowColor: "#000",
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+  },
+});

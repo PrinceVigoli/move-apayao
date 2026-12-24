@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  boundsCorners,
+  cameraMove,
+  NO_FOCUS,
+  planFocus,
+  usableInsets,
+  type FocusMemory,
+  type MapFocus,
+} from "./map-focus";
+import { STREET_ZOOM_DELTA } from "./pickup-precision";
+
+const A = { latitude: 18.2, longitude: 121.3 };
+const B = { latitude: 18.3, longitude: 121.4 };
+const none = { top: 0, right: 0, bottom: 0, left: 0 };
+const sheet = { ...none, bottom: 300 };
+const fit: MapFocus = { key: "trip", type: "fit", points: [A, B] };
+const size = { width: 360, height: 700 };
+
+function replay(steps: ([MapFocus | null, typeof none] | "pan")[]): boolean[] {
+  let memory: FocusMemory = NO_FOCUS;
+  const runs: boolean[] = [];
+  for (const step of steps) {
+    if (step === "pan") {
+      memory = { ...memory, touched: true };
+      continue;
+    }
+    const plan = planFocus(memory, step[0], step[1]);
+    memory = plan.memory;
+    runs.push(plan.run);
+  }
+  return runs;
+}
+
+test("a focus runs once per key", () => {
+  assert.deepEqual(replay([[fit, none], [fit, none], [{ ...fit, key: "other" }, none], [fit, none]]), [true, false, true, true]);
+  assert.deepEqual(replay([[null, none]]), [false]);
+  assert.deepEqual(replay([[fit, none], [null, none], [fit, none]]), [true, false, true]);
+});
+
+test("a sheet that grows frames again, but never after the person moved the map", () => {
+  assert.deepEqual(replay([[fit, none], [fit, sheet], [fit, sheet]]), [true, true, false]);
+  assert.deepEqual(replay([[fit, none], "pan", [fit, sheet]]), [true, false]);
+  // A new place to show is always shown.
+  assert.deepEqual(replay([[fit, none], "pan", [{ ...fit, key: "next" }, sheet]]), [true, true]);
+});
+
+test("follow moves with the vehicle until a pan", () => {
+  const at = (point: typeof A): MapFocus => ({ key: "follow", type: "follow", point });
+  assert.deepEqual(replay([[at(A), none], [at(A), none], [at(B), none], "pan", [at(A), none]]), [true, false, true, false]);
+  // A centre focus does not chase its point.
+  const center = (point: typeof A): MapFocus => ({ key: "me", type: "center", point });
+  assert.deepEqual(replay([[center(A), none], [center(B), none]]), [true, false]);
+});
+
+test("a once focus never comes back, even after another focus", () => {
+  const me: MapFocus = { key: "me", type: "center", point: A, once: true };
+  assert.deepEqual(replay([[me, none], [fit, none], [me, none]]), [true, true, false]);
+});
+
+test("boundsCorners", () => {
+  assert.equal(boundsCorners([]), null);
+  assert.deepEqual(boundsCorners([B, A, { latitude: 18.25, longitude: 121.35 }]), [A, B]);
+});
+
+test("cameraMove fits the route and keeps one point at street level", () => {
+  assert.deepEqual(cameraMove(fit, size, none), { type: "fit", corners: [A, B], edge: 32 });
+  const street = { ...A, latitudeDelta: STREET_ZOOM_DELTA, longitudeDelta: STREET_ZOOM_DELTA };
+  assert.deepEqual(cameraMove({ ...fit, points: [A] }, size, none), { type: "region", region: street });
+  assert.deepEqual(cameraMove({ key: "c", type: "center", point: A }, size, none), { type: "region", region: street });
+  assert.deepEqual(cameraMove({ key: "c", type: "center", point: A, delta: 0.02 }, size, none), {
+    type: "region",
+    region: { ...A, latitudeDelta: 0.02, longitudeDelta: 0.02 },
+  });
+  assert.equal(cameraMove({ ...fit, points: [] }, size, none), null);
+});
+
+test("two points a few metres apart do not zoom in past street level", () => {
+  const near = { latitude: A.latitude + 0.0001, longitude: A.longitude };
+  const move = cameraMove({ ...fit, points: [A, near] }, size, none);
+  assert.equal(move?.type, "region");
+  assert.ok(move?.type === "region" && move.region.latitudeDelta === STREET_ZOOM_DELTA);
+  // maxZoom 14 shows about 0.03 degrees on a 360 dp wide map.
+  const capped = cameraMove({ ...fit, points: [A, { ...A, longitude: A.longitude + 0.01 }], maxZoom: 14 }, size, none);
+  assert.ok(capped?.type === "region" && Math.abs(capped.region.longitudeDelta - 0.0309) < 0.001);
+});
+
+test("a sheet that covers nearly everything never leaves the map without room", () => {
+  // Google throws when the padding is bigger than the map.
+  assert.deepEqual(usableInsets(sheet, size), sheet);
+  const huge = usableInsets({ top: 200, right: 0, bottom: 680, left: 0 }, size);
+  assert.ok(size.height - huge.top - huge.bottom >= 96);
+  assert.ok(huge.top >= 0 && huge.bottom >= 0);
+  const small = { width: 300, height: 110 };
+  const move = cameraMove(fit, small, none);
+  assert.ok(move?.type === "fit" && small.height - 2 * move.edge >= 48);
+  const tight = usableInsets({ ...none, bottom: 90 }, small);
+  const tightMove = cameraMove(fit, small, tight);
+  assert.ok(tightMove?.type === "fit" && tightMove.edge >= 0 && tight.bottom + 2 * tightMove.edge < small.height);
+});
