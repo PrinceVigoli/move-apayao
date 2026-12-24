@@ -6,7 +6,6 @@ import { StateView } from "@/components/ui/StateView";
 import { StatRow, StatTile } from "@/components/ui/StatTile";
 import { font, space, typography } from "@/constants/theme";
 import { WRONG_APP_BODY, WRONG_APP_TITLE } from "@/lib/wrong-app";
-import { OFFLINE_ACTION_MESSAGE } from "@/lib/offline-errors";
 import {
   type EarningsErrorKind,
   type MoneyLine,
@@ -88,8 +87,8 @@ export function LoadProblem({
   let title = "Couldn't load this period.";
   let body: string | null = "Please try again.";
   if (kind === "offline" || kind === "offline_waiting") {
-    title = "You're offline.";
-    body = kind === "offline" ? OFFLINE_ACTION_MESSAGE : "This will load when you have signal.";
+    title = "No signal";
+    body = kind === "offline" ? "Try again when it's back." : "This will load when it's back.";
   } else if (kind === "wrong_app") {
     title = WRONG_APP_TITLE;
     body = WRONG_APP_BODY;

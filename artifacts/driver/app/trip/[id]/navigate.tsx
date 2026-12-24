@@ -705,7 +705,7 @@ export default function NavigateScreen() {
     bannerText = "Waiting for GPS…";
   } else if (offline) {
     bannerIcon = "wifi-off";
-    bannerText = "You're offline. The route loads when you reconnect.";
+    bannerText = "No signal. The route loads when it's back.";
   } else if (routeStatus === "rate_limited") {
     bannerIcon = "clock";
     bannerText = "Getting the route — retrying shortly…";

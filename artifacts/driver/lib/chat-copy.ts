@@ -83,7 +83,7 @@ export function closedReasonText(reason: string | null): string {
 export const MOVING_LOCK_TEXT = "Pull over to type — quick replies still work";
 export const FORBIDDEN_TEXT = "You're no longer the driver on this trip, so this chat is read-only.";
 export const TRIP_LIMIT_TEXT = "You've reached the message limit for this trip. Please call your passenger instead.";
-export const OFFLINE_TEXT = "You're offline. Messages will send when you're back online.";
+export const OFFLINE_TEXT = "No signal. Messages will send when it's back.";
 export const SAVED_TEXT = "Showing your saved chat. Reconnect to send messages.";
 export const LOADING_TEXT = "Loading chat…";
 export const OUTBOX_FULL_TEXT = "Waiting for your earlier messages to send…";

@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isDeniedPersistPath, shouldPersistQuery, LIVE_QUERY_TAG } from "./query-persist-rules";
+import { OFFLINE_TEXT } from "./chat-copy";
 import {
+  NO_SIGNAL_BANNER,
   OFFLINE_ACTION_MESSAGE,
+  SIGNAL_BACK_BANNER,
   isOfflineState,
   offlineAwareErrorMessage,
   setDeviceOffline,
@@ -218,5 +224,38 @@ describe("offlineAwareErrorMessage", () => {
   it("falls back when there is nothing to say", () => {
     assert.equal(offlineAwareErrorMessage(null, "Try later"), "Try later");
     assert.equal(offlineAwareErrorMessage(undefined), "Please try again.");
+  });
+});
+
+describe("the phone has no signal; only a driver is offline (release 2)", () => {
+  it("uses the agreed words", () => {
+    assert.equal(OFFLINE_ACTION_MESSAGE, "No signal. Try again when it's back.");
+    assert.equal(NO_SIGNAL_BANNER, "No signal. Showing saved information.");
+    assert.equal(SIGNAL_BACK_BANNER, "Signal is back");
+    assert.equal(OFFLINE_TEXT, "No signal. Messages will send when it's back.");
+  });
+
+  it("no screen says \"You're offline\" about the phone", () => {
+    const root = fileURLToPath(new URL("..", import.meta.url));
+    // These four mean the driver's shift.
+    const shift = [
+      "app/trip/[id].tsx",
+      "components/EtrikeRoutePanel.tsx",
+      "components/FixedLoopOperatorPanel.tsx",
+      "lib/etrike-route-view.ts",
+    ];
+    const found: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(join(root, dir))) {
+        const p = `${dir}/${name}`;
+        if (statSync(join(root, p)).isDirectory()) walk(p);
+        else if (/\.tsx?$/.test(name) && !/\.test\.ts$/.test(name)) {
+          // Text on a screen, not a comment.
+          if (/["'`>](You're offline|Back online)/.test(readFileSync(join(root, p), "utf8"))) found.push(p);
+        }
+      }
+    };
+    for (const d of ["app", "components", "contexts", "hooks", "lib"]) walk(d);
+    assert.deepEqual(found.sort(), shift);
   });
 });

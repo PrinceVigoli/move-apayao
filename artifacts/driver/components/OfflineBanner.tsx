@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { useIsOffline } from "@/lib/network";
+import { NO_SIGNAL_BANNER, SIGNAL_BACK_BANNER } from "@/lib/offline-errors";
 import { typography } from "@/constants/theme";
 
 export type OfflineBannerStatus = "offline" | "back-online" | "hidden";
@@ -61,7 +62,7 @@ export function OfflineBanner({ status }: { status: OfflineBannerStatus }) {
         style={[styles.bar, { backgroundColor: background }]}
       >
         <Text style={[styles.text, { color: foreground }]}>
-          {isOffline ? "You're offline. Showing saved information." : "Back online"}
+          {isOffline ? NO_SIGNAL_BANNER : SIGNAL_BACK_BANNER}
         </Text>
       </View>
     </View>

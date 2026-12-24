@@ -42,6 +42,8 @@ import { OfflineMapSetupSheet, useOfflineMapPrompt } from "@/components/OfflineM
 import { TrikeTerminalPanel } from "@/components/TrikeTerminalPanel";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
 import { OFFER_TRIPS_PARAMS, offerTripsQueryKey } from "@/components/RideOfferWatcher";
+import { cleanAddress } from "@/lib/clean-address";
+import { pesoText } from "@/lib/earnings-view";
 import { OFFER_POLL_MS } from "@/lib/ride-offer";
 import { driverGreeting } from "@/lib/greeting";
 import { AlwaysLocationNotice } from "@/components/AlwaysLocationNotice";
@@ -255,8 +257,8 @@ function OnDemandDriveScreen() {
     : isOnline
       ? "Receiving ride requests"
       : "Start receiving ride requests";
-  const pickupText = incoming?.pickupAddress || "Pickup location";
-  const dropoffText = incoming?.dropoffAddress || "Destination";
+  const pickupText = cleanAddress(incoming?.pickupAddress, "Pickup location");
+  const dropoffText = cleanAddress(incoming?.dropoffAddress, "Destination");
   const fareText = `₱${incoming?.fareAmount?.toFixed(0) ?? "--"}`;
 
   return (
@@ -313,15 +315,16 @@ function OnDemandDriveScreen() {
         <StatRow style={styles.section}>
           <StatTile
             label="Earnings today"
-            value={`₱${(todayRow?.totalEarnings ?? 0).toFixed(0)}`}
+            // Unknown until loaded: never a false ₱0.
+            value={pesoText(earnings ? (todayRow?.totalEarnings ?? 0) : null)}
             actionLabel="View breakdown"
             link
             onPress={() => router.push("/earnings")}
           />
           <StatTile
             label="Trips completed"
-            value={`${todayRow?.tripCount ?? 0}`}
-            unit="trips"
+            value={earnings ? `${todayRow?.tripCount ?? 0}` : "--"}
+            unit={todayRow?.tripCount === 1 ? "trip" : "trips"}
             actionLabel="View earnings"
             link
             onPress={() => router.push("/earnings")}

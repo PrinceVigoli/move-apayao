@@ -631,8 +631,8 @@ export default function DriverTripChatScreen() {
       ) : offline ? (
         <StateView
           kind="offline"
-          title="You're offline."
-          body="The chat will load when you reconnect."
+          title="No signal"
+          body="The chat will load when it's back."
         />
       ) : chatQuery.isError ? (
         <StateView

@@ -549,7 +549,7 @@ describe("composerState", () => {
   it("offline after a fetch this session: still sends (queued), with a notice", () => {
     const s = composerState({ ...base, offline: true });
     assert.equal(s.canSend, true);
-    assert.match(s.notice ?? "", /offline/i);
+    assert.match(s.notice ?? "", /^No signal\./);
   });
 
   it("closed: read-only with the reason", () => {
@@ -622,8 +622,8 @@ describe("noticeAnnouncement (m3: no per-second chatter)", () => {
   });
 
   it("when it ends because the device went offline, speaks the offline notice instead", () => {
-    const offline = { notice: "You're offline.", rateLimitedSeconds: 0 };
-    assert.equal(noticeAnnouncement(limited(5), offline), "You're offline.");
+    const offline = { notice: "No signal.", rateLimitedSeconds: 0 };
+    assert.equal(noticeAnnouncement(limited(5), offline), "No signal.");
   });
 
   it("speaks other notices once when they appear or change, and never their removal", () => {

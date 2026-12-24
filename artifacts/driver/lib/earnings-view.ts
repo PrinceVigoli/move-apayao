@@ -186,6 +186,15 @@ export function formatPeso(pesos: number): string {
   return `${c < 0 ? "−" : ""}₱${plainAmount(c)}`;
 }
 
+/**
+ * A fare or total on a tile, button or pill: "₱67", or "₱67.50" when it is not
+ * whole; "--" when it is not known (never ₱0).
+ */
+export function pesoText(pesos: number | null | undefined): string {
+  if (pesos == null) return "--";
+  return formatPeso(pesos).replace(/\.00$/, "");
+}
+
 /** Screen-reader text for an amount: "246.50 pesos", "minus 0.40 pesos". */
 export function pesoA11yLabel(pesos: number): string {
   const c = toCentavos(pesos);

@@ -306,12 +306,12 @@ describe("wellnessErrorView", () => {
 
   it("offline", () => {
     const err = Object.assign(new TypeError("Network request failed"));
-    assert.match(wellnessErrorView(err, "withdraw").message, /offline/);
+    assert.match(wellnessErrorView(err, "withdraw").message, /No signal/);
     setDeviceOffline(true);
     try {
       const abort = new Error("aborted");
       abort.name = "AbortError";
-      assert.match(wellnessErrorView(abort, "withdraw").message, /offline/);
+      assert.match(wellnessErrorView(abort, "withdraw").message, /No signal/);
     } finally {
       setDeviceOffline(false);
     }
@@ -465,7 +465,7 @@ describe("Delete-only path: wellness data left from e-jeep driving", () => {
     assert.equal(v.message, "Something went wrong. Please try again.");
     setDeviceOffline(true);
     try {
-      assert.match(wellnessErrorView(new TypeError("Network request failed"), "delete").message, /offline/);
+      assert.match(wellnessErrorView(new TypeError("Network request failed"), "delete").message, /No signal/);
     } finally {
       setDeviceOffline(false);
     }

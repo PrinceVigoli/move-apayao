@@ -9,7 +9,8 @@ import { PageTitle, TabScreen } from "@/components/ui/TabScreen";
 import { SkeletonList, StateView } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { radius, space, typography } from "@/constants/theme";
-import { tripListDay } from "@/lib/earnings-view";
+import { cleanAddress } from "@/lib/clean-address";
+import { pesoText, tripListDay } from "@/lib/earnings-view";
 import { statusLabel } from "@/lib/status-label";
 
 export default function DriverTripsScreen() {
@@ -33,9 +34,9 @@ export default function DriverTripsScreen() {
         <View style={styles.list}>
           {trips.map((trip) => {
             const done = trip.status === "completed";
-            const destination = trip.dropoffAddress || "Trip destination";
+            const destination = cleanAddress(trip.dropoffAddress, "Trip destination");
             const day = tripListDay(trip.createdAt);
-            const fare = `₱${trip.fareAmount?.toFixed(0) ?? "--"}`;
+            const fare = pesoText(trip.fareAmount);
             return (
               <Pressable
                 key={trip.id}

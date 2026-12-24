@@ -50,6 +50,7 @@ import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { useDriverGate } from "@/contexts/DriverGateContext";
 import { newWorkBlockedMessage } from "@/lib/driver-gates";
 import * as Haptics from "expo-haptics";
+import { cleanAddress } from "@/lib/clean-address";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
@@ -748,7 +749,7 @@ export default function DriverTripScreen() {
                 Pickup
               </Text>
               <Text style={[styles.locValue, { color: colors.foreground }]}>
-                {trip.pickupAddress || "Pickup point"}
+                {cleanAddress(trip.pickupAddress, "Pickup point")}
               </Text>
             </View>
             {!IN_APP_NAVIGATION && (
@@ -776,7 +777,7 @@ export default function DriverTripScreen() {
                 Drop-off
               </Text>
               <Text style={[styles.locValue, { color: colors.foreground }]}>
-                {trip.dropoffAddress || "Destination"}
+                {cleanAddress(trip.dropoffAddress, "Destination")}
               </Text>
             </View>
             {!IN_APP_NAVIGATION && (

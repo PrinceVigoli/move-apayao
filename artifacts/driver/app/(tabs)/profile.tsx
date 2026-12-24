@@ -18,6 +18,7 @@ import { openSupportEmail } from "@/lib/legal";
 import { OfflineMapSetupSheet, useOfflineMapPrompt } from "@/components/OfflineMapSetupSheet";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { NAV_VOICE_ENGINE_AVAILABLE, useNavVoiceSettings } from "@/lib/nav-voice";
+import { ratingText } from "@/lib/home-pill";
 import { MUNICIPALITY_NOT_SET } from "@/lib/municipality";
 import { confirmSignOutWithSos } from "@/lib/sos-sign-out";
 import { WorkSummaryCard } from "@/components/WorkSummaryCard";
@@ -97,13 +98,13 @@ export default function ProfileScreen() {
         <StatTile
           icon="star"
           label="Rating"
-          value={dp?.rating != null ? dp.rating.toFixed(1) : "—"}
+          value={dp ? ratingText(dp.rating) : "—"}
           style={styles.statTile}
         />
         <StatTile
           icon="check-circle"
           label="Trips"
-          value={String(dp?.totalTrips ?? 0)}
+          value={dp ? String(dp.totalTrips) : "—"}
           style={styles.statTile}
         />
       </StatRow>
