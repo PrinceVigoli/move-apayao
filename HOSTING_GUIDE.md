@@ -115,11 +115,56 @@ never been restored is not yet a verified backup.
 ```bash
 git pull --ff-only
 docker compose --env-file deploy/.env.production -f compose.production.yml build
+docker compose --env-file deploy/.env.production -f compose.production.yml stop api
 docker compose --env-file deploy/.env.production -f compose.production.yml --profile tools run --rm migrate
 docker compose --env-file deploy/.env.production -f compose.production.yml up -d
 docker compose --env-file deploy/.env.production -f compose.production.yml ps
 ```
 
+Back up first (section 9). The apps cannot reach the server between `stop api`
+and `up -d`, so do it at a quiet time and run the commands one after the other.
+The API is stopped because a ride offer made during the migration can end in a
+deadlock with it. If `migrate` says `deadlock detected`, nothing was changed:
+run the same `migrate` command again before `up -d`.
+
 After the permanent HTTPS API passes staging tests, set `EXPO_PUBLIC_API_URL`
 in both EAS projects and rebuild passenger and driver Android apps. Production
 build guards intentionally reject localhost and ngrok URLs.
+
+### Go back from release 2 to the version before it
+
+Release 2 is the version with migration `0032_release2`. Leave the database as it
+is: the migration only adds to it, and the old version does not use the new
+tables and columns. Two things must be put right for the rides that are open at
+that moment. Keep this order.
+
+1. Build the old version while the new one still runs:
+
+   ```bash
+   git checkout OLD_COMMIT
+   docker compose --env-file deploy/.env.production -f compose.production.yml build
+   ```
+
+2. Stop the new API and give the open rides a pickup code. Release 2 has no
+   pickup codes, but the old version does not start a ride without one. The
+   passenger's app then shows 0000. Without this step the rides that were booked
+   on release 2 and have not started can only be cancelled.
+
+   ```bash
+   docker compose --env-file deploy/.env.production -f compose.production.yml stop api
+   docker compose --env-file deploy/.env.production -f compose.production.yml exec -T db \
+     psql -U move_apayao -d move_apayao -c "UPDATE trips SET pickup_code = '0000' WHERE pickup_code IS NULL AND status IN ('requested','matched','accepted','arrived');"
+   ```
+
+3. Start the old version, and right after that take the drivers' fares off the
+   rides that nobody has accepted yet. Otherwise the next driver gets the fare
+   that was worked out for the road of the driver before.
+
+   ```bash
+   docker compose --env-file deploy/.env.production -f compose.production.yml up -d
+   docker compose --env-file deploy/.env.production -f compose.production.yml exec -T db \
+     psql -U move_apayao -d move_apayao -c "UPDATE trips SET fare_amount = coalesce(estimated_fare_amount, fare_amount), pickup_leg_km = NULL, pickup_leg_source = NULL WHERE status IN ('requested','matched');"
+   ```
+
+To go to release 2 again later, run `git checkout main` and then the normal
+update steps. `migrate` then has nothing to do.
