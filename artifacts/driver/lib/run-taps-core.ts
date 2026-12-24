@@ -480,11 +480,16 @@ export function withAnswer<M extends ManifestLike<FixedLoopReservation>>(m: M, t
   const { reservations, load, currentStopIndex, status } = projectRun(m, [tap]);
   const counted = m.load === undefined ? {} : { load };
   if ("run" in answer) return { ...m, ...counted, reservations, run: answer.run };
+  // Only the list has the passenger's name; the answer to a check-in does not.
+  const answered = (listed: FixedLoopReservation): FixedLoopReservation => {
+    const passengerName = answer.ticket.passengerName ?? listed.passengerName;
+    return passengerName == null ? answer.ticket : { ...answer.ticket, passengerName };
+  };
   return {
     ...m,
     ...counted,
     run: { ...m.run, currentStopIndex, status },
-    reservations: reservations.map((ticket) => (ticket.id === answer.ticket.id ? answer.ticket : ticket)),
+    reservations: reservations.map((ticket) => (ticket.id === answer.ticket.id ? answered(ticket) : ticket)),
   };
 }
 

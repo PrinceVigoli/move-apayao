@@ -408,6 +408,18 @@ test("the answer goes into the saved trip, so the number does not jump when the 
   }
 });
 
+test("the answer to a check-in has no name in it: the passenger keeps the one in the list", () => {
+  const maria = { ...ticket(1), passengerName: "Maria" } as Ticket;
+  const m = updated(trip([maria, ticket(2)]));
+  const nameIn = (reply: object, tap: t.RunTap) =>
+    (t.withAnswer(m, tap, { ticket: reply } as t.TapAnswer).reservations[0] as { passengerName?: string | null }).passengerName;
+  assert.equal(nameIn(ticket(1, { status: "boarded" }), board(1)), "Maria");
+  assert.equal(nameIn(ticket(1, { status: "no_show" }), noShow(1)), "Maria");
+  assert.equal(nameIn({ ...ticket(1, { status: "boarded" }), passengerName: null }, board(1)), "Maria");
+  // A server that does send it is believed.
+  assert.equal(nameIn({ ...ticket(1, { status: "boarded" }), passengerName: "Maria Cruz" }, board(1)), "Maria Cruz");
+});
+
 test("got off by name, and the list already has it: one place of the booking, not two", () => {
   const before = updated(trip([ticket(1, { status: "boarded", seats: [1, 2] }), ticket(2)]));
   const tap = off({ reservationId: 1 });
