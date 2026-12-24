@@ -145,7 +145,7 @@ async function createEjeep(options: { pinned?: readonly StopKey[]; confirmed?: b
   };
   return {
     db, sql, rows, loop, at: loop.at, stops, serviceId, driver, createUser, passenger: () => createUser("passenger"), passengers,
-    trip, vehicleAt, call, book, reservation, reservationsOf, held, run, published, cleanup,
+    trip, vehicleAt, base, call, book, reservation, reservationsOf, held, run, published, cleanup,
   };
 }
 

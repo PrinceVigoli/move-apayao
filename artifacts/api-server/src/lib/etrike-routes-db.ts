@@ -76,7 +76,7 @@ async function audit(trx: Transaction, actorId: string, action: string, metadata
 // ---- Reads ----
 
 /** Active stops of the given routes, each in sequence order. */
-async function loadStopsByRoute(reader: Reader, routeIds: number[]): Promise<Map<number, EtrikeStopRow[]>> {
+export async function loadStopsByRoute(reader: Reader, routeIds: number[]): Promise<Map<number, EtrikeStopRow[]>> {
   const byRoute = new Map<number, EtrikeStopRow[]>();
   if (routeIds.length === 0) return byRoute;
   const rows = await reader
