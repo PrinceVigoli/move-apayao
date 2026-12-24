@@ -389,22 +389,18 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
       }
       const current = shown(row);
 
+      let firstDriver = false;
       if (
         current.driverId !== currentDriverId ||
         current.vehicleId !== currentVehicleId
       ) {
-        const firstDriver = currentDriverId === null && current.driverId !== null;
+        firstDriver = currentDriverId === null && current.driverId !== null;
         currentDriverId = current.driverId;
         currentVehicleId = current.vehicleId;
         lastIotAtMs = 0;
         lastLat = null;
         lastLon = null;
         await switchRedisSources(currentDriverId, currentVehicleId);
-        // A driver just accepted: the passenger's map must not stay empty until
-        // the driver next moves. (Without Redis the check below sends it.)
-        if (isPassenger && firstDriver && redisSub) {
-          await sendStoredLocation().catch((err) => logger.warn({ err }, "SSE first location failed"));
-        }
         if (closed) return;
       }
 
@@ -434,6 +430,10 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
         } catch (err) {
           logger.warn({ err }, "SSE location DB poll failed");
         }
+      } else if (isPassenger && firstDriver) {
+        // A driver just accepted: the passenger's map must not stay empty until
+        // the driver next moves. After the status, so no app drops it.
+        await sendStoredLocation().catch((err) => logger.warn({ err }, "SSE first location failed"));
       }
     } catch (err) {
       logger.warn({ err }, "SSE DB poll failed");

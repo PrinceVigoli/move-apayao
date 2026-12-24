@@ -80,6 +80,8 @@ test("the passenger gets no position and no `matched` before accept; the first p
     assert.equal(location.lat, SPOT.lat);
     await kit.waitFor(() => stream.of("status").find((s) => s.status === "accepted"), "the accepted status");
     assert.equal(stream.of("location").length, 1, "sent once, not on every check");
+    // An app that still thinks "requested" may drop a position, and this one is sent only once.
+    assert.deepEqual(stream.events.map((e) => e.event), ["status", "status", "location"], "`accepted` goes out before the position");
 
     // Live positions follow from here.
     await kit.redis.publishDriverLocation(driver.id, SPOT.lat + 0.001, SPOT.lon);
