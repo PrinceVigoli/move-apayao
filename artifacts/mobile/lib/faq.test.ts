@@ -37,6 +37,9 @@ test("the answers use the names that are on the buttons", () => {
     assert.ok(files.some((file) => read(file).includes(name)), `on a screen: ${name}`);
   };
   both("Pick me up here", "ejeep-stop", "./home-popup.ts");
+  // Which of the three shows depends on whether the e-jeep is running and has a road line.
+  both("Reserve a seat", "ejeep-reserve", "./home-popup.ts");
+  both("Choose a stop", "ejeep-reserve", "./home-popup.ts");
   both("See the e-jeep timetable", "ejeep-reserve", "./home-view.ts");
   // The sheet on Home has no fare: it is one tap further.
   both("See the stops", "etrike-routes", "./home-view.ts");

@@ -50,7 +50,7 @@ export const FAQ_GROUPS: FaqGroup[] = [
       {
         id: "ejeep-reserve",
         q: "How do I reserve or cancel a seat?",
-        a: "On Home, tap E-jeep, then “See the e-jeep timetable”. Choose the day, the time and where you get on and off. Then choose your seat, or how many people. There are 19 seats and 10 standing places. To cancel, open My rides, then E-jeep tickets and your ticket. You can cancel until you are on board.",
+        a: "On Home, tap E-jeep, then “Reserve a seat”, “Choose a stop” or “See the e-jeep timetable”, whichever you see. Choose the day, the time and where you get on and off. Then choose your seat, or how many people. There are 19 seats and 10 standing places. To cancel, open My rides, then E-jeep tickets and your ticket. You can cancel until you are on board.",
         keywords: ["book", "booking", "ticket"],
       },
       {
