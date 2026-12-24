@@ -2,6 +2,7 @@ import {
   bigint,
   bigserial,
   check,
+  customType,
   date,
   doublePrecision,
   index,
@@ -16,6 +17,14 @@ import {
 import { sql } from "drizzle-orm";
 import { usersTable } from "./users";
 import { tripsTable } from "./trips";
+
+/** Postgres `bytea`, read and written as a Buffer. */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+
+/** Longest side of a stored chat photo, in pixels. */
+export const CHAT_PHOTO_MAX_SIDE = 2048;
+/** Largest stored chat photo, after cleaning. */
+export const CHAT_PHOTO_MAX_BYTES = 614_400;
 
 /**
  * Part 26: one-to-one chat between a trike trip's passenger and its currently
@@ -56,6 +65,10 @@ export const tripMessagesTable = pgTable(
     quickReplyCode: text("quick_reply_code"),
     lat: doublePrecision("lat"),
     lon: doublePrecision("lon"),
+    // Release 2: set when the message is a photo. The kind stays 'text' with a
+    // body that old apps can show; the picture is in trip_message_photos.
+    photoWidth: integer("photo_width"),
+    photoHeight: integer("photo_height"),
     clientMessageId: uuid("client_message_id").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     /** Sender's account deleted while the trip had an open incident: blank later. */
@@ -77,6 +90,10 @@ export const tripMessagesTable = pgTable(
       "trip_messages_erase_pending_check",
       sql`${table.erasePendingAt} is null or ${table.kind} <> 'deleted'`,
     ),
+    photoSizeCheck: check(
+      "trip_messages_photo_size_check",
+      sql`(${table.photoWidth} is null and ${table.photoHeight} is null) or (${table.photoWidth} is not null and ${table.photoHeight} is not null and ${table.photoWidth} between 1 and ${sql.raw(String(CHAT_PHOTO_MAX_SIDE))} and ${table.photoHeight} between 1 and ${sql.raw(String(CHAT_PHOTO_MAX_SIDE))})`,
+    ),
     senderRoleCheck: check("trip_messages_sender_role_check", sql`${table.senderRole} in ('passenger', 'driver')`),
     kindCheck: check(
       "trip_messages_kind_check",
@@ -97,6 +114,29 @@ export const tripMessagesTable = pgTable(
     deletedCheck: check(
       "trip_messages_deleted_check",
       sql`${table.kind} <> 'deleted' or (${table.body} is null and ${table.quickReplyCode} is null and ${table.lat} is null and ${table.lon} is null)`,
+    ),
+  }),
+);
+
+/**
+ * The picture of a photo message, apart from it so that reading a chat never
+ * loads the bytes. Goes with its message (account deletion, 90-day retention).
+ */
+export const tripMessagePhotosTable = pgTable(
+  "trip_message_photos",
+  {
+    messageId: bigint("message_id", { mode: "number" })
+      .primaryKey()
+      .references(() => tripMessagesTable.id, { onDelete: "cascade" }),
+    mimeType: text("mime_type").notNull(),
+    bytes: bytea("bytes").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    mimeTypeCheck: check("trip_message_photos_mime_type_check", sql`${table.mimeType} = 'image/jpeg'`),
+    bytesCheck: check(
+      "trip_message_photos_bytes_check",
+      sql`octet_length(${table.bytes}) between 1 and ${sql.raw(String(CHAT_PHOTO_MAX_BYTES))}`,
     ),
   }),
 );
@@ -136,4 +176,5 @@ export const sweeperRunsTable = pgTable("sweeper_runs", {
 });
 
 export type TripMessage = typeof tripMessagesTable.$inferSelect;
+export type TripMessagePhoto = typeof tripMessagePhotosTable.$inferSelect;
 export type TripChatRead = typeof tripChatReadsTable.$inferSelect;

@@ -173,7 +173,7 @@ test("a save switches only future scheduled departures with no reservations and 
     const { fixedLoopServicesTable, fixedLoopRunsTable } = await import("@workspace/db");
     const { and, eq } = await import("drizzle-orm");
     const date = addDays(manilaDate(), 3);
-    const stale = { id: t.ids.service, key: t.key, name: "x", vehicleId: t.ids.vehicle, unitLabel: "EJ-1", outboundStops: OUTBOUND, returnStops: RETURN, enabled: true } satisfies typeof fixedLoopServicesTable.$inferSelect;
+    const stale = { id: t.ids.service, key: t.key, name: "x", vehicleId: t.ids.vehicle, unitLabel: "EJ-1", outboundStops: OUTBOUND, returnStops: RETURN, outboundLine: null, returnLine: null, enabled: true } satisfies typeof fixedLoopServicesTable.$inferSelect;
     await ensureRuns(stale, date);
     const created = await t.db.select().from(fixedLoopRunsTable).where(and(eq(fixedLoopRunsTable.serviceId, t.ids.service), eq(fixedLoopRunsTable.serviceDate, date)));
     assert.equal(created.length, 16);

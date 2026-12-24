@@ -3,12 +3,14 @@ import {
   serial,
   text,
   uuid,
+  boolean,
   doublePrecision,
   timestamp,
   integer,
   index,
   uniqueIndex,
   check,
+  foreignKey,
   jsonb,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
@@ -17,7 +19,7 @@ import { z } from "zod/v4";
 import { usersTable } from "./users";
 import { farePoliciesTable } from "./fare-policies";
 import { fleetVehiclesTable } from "./vehicles";
-import { trikeTerminalsTable } from "./trike-terminals";
+import { trikeTerminalQueueTable, trikeTerminalsTable } from "./trike-terminals";
 
 export const tripsTable = pgTable(
   "trips",
@@ -62,6 +64,21 @@ export const tripsTable = pgTable(
     routeDurationSeconds: integer("route_duration_seconds"),
     routePolyline: text("route_polyline"),
     distanceSource: text("distance_source"),
+    // Release 2: the fare covers driver -> pickup -> destination.
+    // distance_km stays the trip leg only. The pickup leg belongs to the driver
+    // now offered or assigned; null = none yet, or booked before release 2.
+    pickupLegKm: doublePrecision("pickup_leg_km"),
+    pickupLegSource: text("pickup_leg_source"),
+    // What the booking screen showed, and the pickup leg inside that figure
+    // (null leg = the screen showed a fare for the trip only).
+    estimatedFareAmount: doublePrecision("estimated_fare_amount"),
+    estimatedPickupLegKm: doublePrecision("estimated_pickup_leg_km"),
+    // The "keep this ride at the new fare?" question. Supported = the booking
+    // app can answer it. A stored 'pending' whose expiry has passed means kept;
+    // nothing rewrites the row.
+    fareConfirmSupported: boolean("fare_confirm_supported").notNull().default(false),
+    fareConfirmStatus: text("fare_confirm_status"),
+    fareConfirmExpiresAt: timestamp("fare_confirm_expires_at", { withTimezone: true }),
     // What the passenger asked for (any, ctrike, etrike). Never changes
     // after insert. vehicleClass is the class of the driver currently
     // assigned (set whenever a driver is assigned).
@@ -92,6 +109,7 @@ export const tripsTable = pgTable(
     // driver is never marked down for a passenger-side cancel.
     cancelledByRole: text("cancelled_by_role"),
     cancelStage: text("cancel_stage"),
+    // Old pickup PIN. Release 2 no longer writes, checks or shows it.
     pickupCode: text("pickup_code"),
     matchedAt: timestamp("matched_at", { withTimezone: true }),
     offerExpiresAt: timestamp("offer_expires_at", { withTimezone: true }),
@@ -161,6 +179,30 @@ export const tripsTable = pgTable(
     distanceNonnegativeCheck: check(
       "trips_distance_nonnegative_check",
       sql`${table.distanceKm} is null or ${table.distanceKm} >= 0`,
+    ),
+    pickupLegNonnegativeCheck: check(
+      "trips_pickup_leg_nonnegative_check",
+      sql`${table.pickupLegKm} is null or ${table.pickupLegKm} >= 0`,
+    ),
+    pickupLegSourceCheck: check(
+      "trips_pickup_leg_source_check",
+      sql`${table.pickupLegSource} is null or ${table.pickupLegSource} in ('osrm', 'straight_line')`,
+    ),
+    estimatedFareNonnegativeCheck: check(
+      "trips_estimated_fare_nonnegative_check",
+      sql`${table.estimatedFareAmount} is null or ${table.estimatedFareAmount} >= 0`,
+    ),
+    estimatedPickupLegNonnegativeCheck: check(
+      "trips_estimated_pickup_leg_nonnegative_check",
+      sql`${table.estimatedPickupLegKm} is null or ${table.estimatedPickupLegKm} >= 0`,
+    ),
+    fareConfirmStatusCheck: check(
+      "trips_fare_confirm_status_check",
+      sql`${table.fareConfirmStatus} is null or ${table.fareConfirmStatus} in ('pending', 'kept', 'declined')`,
+    ),
+    fareConfirmTogetherCheck: check(
+      "trips_fare_confirm_together_check",
+      sql`(${table.fareConfirmStatus} is null) = (${table.fareConfirmExpiresAt} is null)`,
     ),
     requestedClassCheck: check(
       "trips_requested_class_check",
@@ -281,6 +323,13 @@ export const tripOfferAttemptsTable = pgTable(
     offeredAt: timestamp("offered_at", { withTimezone: true }).notNull().defaultNow(),
     outcome: text("outcome"),
     respondedAt: timestamp("responded_at", { withTimezone: true }),
+    // Release 2: what this driver was offered. Null on older attempts.
+    pickupLegKm: doublePrecision("pickup_leg_km"),
+    pickupLegSource: text("pickup_leg_source"),
+    fareAmount: doublePrecision("fare_amount"),
+    // The queue entry the accept closed, so a declined fare can give the place
+    // back. Queue rows stay deletable: the link is simply cleared.
+    closedQueueEntryId: integer("closed_queue_entry_id"),
   },
   (table) => ({
     tripDriverUniqueIdx: uniqueIndex("trip_offer_attempts_trip_driver_unique_idx").on(
@@ -288,6 +337,12 @@ export const tripOfferAttemptsTable = pgTable(
       table.driverId,
     ),
     driverIdx: index("trip_offer_attempts_driver_idx").on(table.driverId),
+    // Named by hand: the generated name is over Postgres's 63 characters.
+    closedQueueEntryFk: foreignKey({
+      columns: [table.closedQueueEntryId],
+      foreignColumns: [trikeTerminalQueueTable.id],
+      name: "trip_offer_attempts_closed_queue_entry_fk",
+    }).onDelete("set null"),
     modeCheck: check(
       "trip_offer_attempts_mode_check",
       sql`${table.mode} in ('terminal', 'nearest')`,
@@ -314,6 +369,13 @@ export const insertTripSchema = createInsertSchema(tripsTable).omit({
   routeDurationSeconds: true,
   routePolyline: true,
   distanceSource: true,
+  pickupLegKm: true,
+  pickupLegSource: true,
+  estimatedFareAmount: true,
+  estimatedPickupLegKm: true,
+  fareConfirmSupported: true,
+  fareConfirmStatus: true,
+  fareConfirmExpiresAt: true,
   vehicleClass: true,
   travelledKm: true,
   travelledKmSource: true,

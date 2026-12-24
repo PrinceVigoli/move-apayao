@@ -5,6 +5,22 @@ import { loopVehiclesTable } from "./loops";
 
 export type FixedLoopStop = { key: string; name: string; lat?: number | null; lon?: number | null };
 
+/**
+ * The road one direction of the service takes. Passengers may pick a spot on it
+ * only once an admin has confirmed it (`confirmedAt`). Where each stop lies along
+ * the line is worked out from the stop list, never stored.
+ */
+export type FixedLoopRoadLine = {
+  /** Google encoding, precision 5. */
+  polyline: string;
+  lengthM: number;
+  source: "saved_loop" | "osrm";
+  /** loop_routes.id the line was copied from; null for an OSRM line. */
+  sourceRouteId: number | null;
+  builtAt: string;
+  confirmedAt: string | null;
+};
+
 export const fixedLoopServicesTable = pgTable("fixed_loop_services", {
   id: serial("id").primaryKey(),
   key: text("key").notNull().unique(),
@@ -13,6 +29,8 @@ export const fixedLoopServicesTable = pgTable("fixed_loop_services", {
   unitLabel: text("unit_label").notNull(),
   outboundStops: jsonb("outbound_stops").$type<FixedLoopStop[]>().notNull(),
   returnStops: jsonb("return_stops").$type<FixedLoopStop[]>().notNull(),
+  outboundLine: jsonb("outbound_line").$type<FixedLoopRoadLine>(),
+  returnLine: jsonb("return_line").$type<FixedLoopRoadLine>(),
   enabled: boolean("enabled").notNull().default(false),
 }, table => [
   check("fixed_loop_outbound_stops_check", sql`jsonb_typeof(${table.outboundStops}) = 'array' and jsonb_array_length(${table.outboundStops}) >= 2`),
@@ -71,6 +89,22 @@ export const fixedLoopReservationsTable = pgTable("fixed_loop_reservations", {
   // receipt does not change if the run's driver or their name changes later.
   // Null before this existed (the receipt then reads the run's current driver).
   driverNameSnapshot: text("driver_name_snapshot"),
+  // Release 2: getting on or off between stops. A spot keeps the point on the
+  // road line, never the passenger's own position. The indexes above still say
+  // which segments the place is held for.
+  pickupKind: text("pickup_kind").notNull().default("stop"),
+  dropoffKind: text("dropoff_kind").notNull().default("stop"),
+  pickupLat: doublePrecision("pickup_lat"),
+  pickupLon: doublePrecision("pickup_lon"),
+  dropoffLat: doublePrecision("dropoff_lat"),
+  dropoffLon: doublePrecision("dropoff_lon"),
+  /** Metres along the run's road line. */
+  pickupMeasureM: doublePrecision("pickup_measure_m"),
+  boardedAt: timestamp("boarded_at", { withTimezone: true }),
+  /** The run's stop when they got on; may differ from pickupIndex. */
+  boardedStopIndex: integer("boarded_stop_index"),
+  /** Who marked the no-show: the driver, or the end of the run. */
+  noShowSource: text("no_show_source"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, table => [
   uniqueIndex("fixed_loop_reservation_run_id_idx").on(table.id, table.runId),
@@ -83,6 +117,32 @@ export const fixedLoopReservationsTable = pgTable("fixed_loop_reservations", {
   check("fixed_loop_reservation_source_check", sql`(${table.source} = 'app' and ${table.passengerId} is not null) or (${table.source} = 'walk_in' and ${table.passengerId} is null)`),
   check("fixed_loop_reservation_status_check", sql`${table.status} in ('confirmed', 'boarded', 'completed', 'cancelled', 'no_show')`),
   check("fixed_loop_reservation_cancel_reason_check", sql`${table.cancelReasonCode} is null or ${table.cancelReasonCode} in ('changed_mind', 'schedule_changed', 'found_other_ride', 'other')`),
+  check("fixed_loop_reservation_pickup_kind_check", sql`${table.pickupKind} in ('stop', 'spot')`),
+  check("fixed_loop_reservation_dropoff_kind_check", sql`${table.dropoffKind} in ('stop', 'spot', 'tell_driver')`),
+  check("fixed_loop_reservation_pickup_spot_check", sql`(${table.pickupLat} is not null) = (${table.pickupKind} = 'spot') and (${table.pickupLon} is not null) = (${table.pickupKind} = 'spot')`),
+  check("fixed_loop_reservation_dropoff_spot_check", sql`(${table.dropoffLat} is not null) = (${table.dropoffKind} = 'spot') and (${table.dropoffLon} is not null) = (${table.dropoffKind} = 'spot')`),
+  check("fixed_loop_reservation_no_show_source_check", sql`${table.noShowSource} is null or ${table.noShowSource} in ('driver', 'run_end')`),
+]);
+
+/**
+ * One row per driver tap of "1 hopped on" / "1 got off". The unique
+ * (run_id, tap_id) makes a tap sent twice over a weak signal count once.
+ */
+export const fixedLoopTapsTable = pgTable("fixed_loop_taps", {
+  id: serial("id").primaryKey(),
+  runId: integer("run_id").notNull().references(() => fixedLoopRunsTable.id),
+  tapId: text("tap_id").notNull(),
+  kind: text("kind").notNull(),
+  actorId: uuid("actor_id").notNull().references(() => usersTable.id),
+  // The rider and place the tap gave or freed: a record of the answer, not a link.
+  reservationId: integer("reservation_id"),
+  placeType: text("place_type"),
+  placeNumber: integer("place_number"),
+  stopIndex: integer("stop_index").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, table => [
+  uniqueIndex("fixed_loop_taps_run_tap_idx").on(table.runId, table.tapId),
+  check("fixed_loop_tap_kind_check", sql`${table.kind} in ('on', 'off')`),
 ]);
 
 export const fixedLoopPlacesTable = pgTable("fixed_loop_places", {
