@@ -4,6 +4,7 @@ import MapView, {
   Marker,
   Polyline,
   PROVIDER_GOOGLE,
+  type EdgePadding,
   type Region,
 } from "react-native-maps";
 import { useColors } from "@/hooks/useColors";
@@ -12,6 +13,7 @@ import { decodeRoutePolyline } from "@workspace/api-client-react";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { vehicleIconName, type VehicleIconName } from "@/lib/vehicle-icon";
 import { regionFor, regionKey } from "@/lib/map-region";
+import { LIGHT_MAP_STYLE, MAP_BASE_COLORS, mapStyle } from "@/lib/map-style";
 
 type LatLng = { latitude: number; longitude: number };
 
@@ -62,6 +64,18 @@ interface RouteMapProps {
    * map pauses following; the recenter button resumes it.
    */
   followDriver?: boolean;
+  /**
+   * A dotted line between two points: a direction, not a road (the route did
+   * not load). Its ends join the frame.
+   */
+  straightLine?: [LatLng, LatLng];
+  /**
+   * How much of the map's edges other views cover. The frame and the followed
+   * vehicle stay in the part that is still visible.
+   */
+  mapPadding?: EdgePadding;
+  /** Fill the parent (full-screen Home map). */
+  fill?: boolean;
   /** Distance of the recenter button from the map's top (safe area). */
   recenterTop?: number;
   style?: any;
@@ -81,6 +95,41 @@ interface RouteMapProps {
   fitRegion?: Region;
   /** Spoken name of the map as a whole. */
   accessibilityLabel?: string;
+}
+
+/** A road route: bright on a dark edge, so it reads on the light map. */
+export function MapRoadLine({ coordinates }: { coordinates: LatLng[] }) {
+  if (coordinates.length < 2) return null;
+  return (
+    <>
+      <Polyline
+        coordinates={coordinates}
+        strokeColor={mapStyle.route.edgeColor}
+        strokeWidth={mapStyle.route.edgeWidth}
+        zIndex={1}
+      />
+      <Polyline
+        coordinates={coordinates}
+        strokeColor={mapStyle.route.color}
+        strokeWidth={mapStyle.route.width}
+        zIndex={2}
+      />
+    </>
+  );
+}
+
+/** Straight to a place, in dots: never mistaken for a road. */
+export function MapStraightLine({ points }: { points: [LatLng, LatLng] }) {
+  return (
+    <Polyline
+      coordinates={points}
+      strokeColor={mapStyle.straightLine.color}
+      strokeWidth={mapStyle.straightLine.width}
+      lineCap={mapStyle.straightLine.lineCap}
+      lineDashPattern={mapStyle.straightLine.dashPattern}
+      zIndex={1}
+    />
+  );
 }
 
 /** Street-level zoom (Part 24): about zoom 17-18. */
@@ -116,6 +165,9 @@ export function RouteMap({
   nearbyDrivers,
   userLocation,
   followDriver = false,
+  straightLine,
+  mapPadding,
+  fill = false,
   recenterTop = 16,
   style,
   interactive = true,
@@ -141,6 +193,7 @@ export function RouteMap({
       longitude: d.longitude,
     })),
     ...(stops ?? []).map((s) => s.coordinate),
+    ...(straightLine ?? []),
   ];
 
   const initialRegion =
@@ -157,7 +210,11 @@ export function RouteMap({
   // newer position). Android can drop `initialRegion` when the map is laid
   // out late, which left an embedded map showing forest far from anything.
   const frame = followDriver && driver ? null : initialRegion;
-  const frameKey = frame ? regionKey(frame) : null;
+  // New padding counts as a move: the frame must fit in what is still visible.
+  const paddingKey = mapPadding
+    ? [mapPadding.top, mapPadding.right, mapPadding.bottom, mapPadding.left].map(Math.round).join(",")
+    : "";
+  const frameKey = frame ? `${regionKey(frame)}|${paddingKey}` : null;
   const framedOnce = useRef(false);
   useEffect(() => {
     if (!mapReady || !mapRef.current || !frame) return;
@@ -198,11 +255,21 @@ export function RouteMap({
         : [];
 
   return (
-    <View style={[styles.wrap, { backgroundColor: colors.muted }, style]}>
+    <View
+      style={[
+        styles.wrap,
+        { backgroundColor: MAP_BASE_COLORS.base },
+        fill && StyleSheet.absoluteFill,
+        style,
+      ]}
+    >
       <MapView
         ref={mapRef}
         provider={PROVIDER_GOOGLE}
-        mapType="hybrid"
+        mapType="standard"
+        userInterfaceStyle="light"
+        customMapStyle={LIGHT_MAP_STYLE}
+        mapPadding={mapPadding}
         style={StyleSheet.absoluteFill}
         initialRegion={initialRegion}
         onMapReady={() => setMapReady(true)}
@@ -218,13 +285,8 @@ export function RouteMap({
         toolbarEnabled={false}
         accessibilityLabel={accessibilityLabel}
       >
-        {stopLine && stopLine.length >= 2 && (
-          <Polyline
-            coordinates={stopLine}
-            strokeColor={colors.mapRoute}
-            strokeWidth={4}
-          />
-        )}
+        {stopLine && <MapRoadLine coordinates={stopLine} />}
+        {straightLine && <MapStraightLine points={straightLine} />}
 
         {(stops ?? []).map((stop) => (
           <Marker
@@ -270,13 +332,7 @@ export function RouteMap({
           </Marker>
         ))}
 
-        {pickup && dropoff && (
-          <Polyline
-            coordinates={routeCoordinates}
-            strokeColor={colors.primary}
-            strokeWidth={4}
-          />
-        )}
+        <MapRoadLine coordinates={routeCoordinates} />
 
         {pickup && (
           <Marker
@@ -284,11 +340,11 @@ export function RouteMap({
             title="Pickup"
             anchor={{ x: 0.5, y: 0.5 }}
           >
-            <View style={[styles.pin, { backgroundColor: colors.success }]}>
+            <View style={[styles.pin, { backgroundColor: mapStyle.pickupPin.background }]}>
               <Feather
                 name="navigation"
                 size={14}
-                color={colors.successForeground}
+                color={mapStyle.pickupPin.icon}
               />
             </View>
           </Marker>
@@ -300,8 +356,8 @@ export function RouteMap({
             title="Dropoff"
             anchor={{ x: 0.5, y: 0.5 }}
           >
-            <View style={[styles.pin, { backgroundColor: colors.primary }]}>
-              <Feather name="map-pin" size={14} color="#fff" />
+            <View style={[styles.pin, { backgroundColor: mapStyle.dropoffPin.background }]}>
+              <Feather name="map-pin" size={14} color={mapStyle.dropoffPin.icon} />
             </View>
           </Marker>
         )}
@@ -315,9 +371,19 @@ export function RouteMap({
           >
             <View style={styles.driverPin}>
               <View
-                style={[styles.driverInner, { backgroundColor: colors.accent }]}
+                style={[
+                  styles.driverInner,
+                  {
+                    backgroundColor: mapStyle.vehiclePin.background,
+                    borderColor: mapStyle.vehiclePin.edge,
+                  },
+                ]}
               >
-                <MaterialCommunityIcons name={driverIcon} size={14} color="#fff" />
+                <MaterialCommunityIcons
+                  name={driverIcon}
+                  size={20}
+                  color={mapStyle.vehiclePin.icon}
+                />
               </View>
             </View>
           </Marker>
@@ -411,13 +477,12 @@ const styles = StyleSheet.create({
   },
   driverPin: { alignItems: "center", justifyContent: "center" },
   driverInner: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 3,
-    borderColor: "#fff",
     ...Platform.select({
       android: { elevation: 6 },
       default: {

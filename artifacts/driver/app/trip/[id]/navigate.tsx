@@ -15,7 +15,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useKeepAwake } from "expo-keep-awake";
 import * as Location from "expo-location";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from "react-native-maps";
+import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { useQueryClient } from "@tanstack/react-query";
@@ -36,6 +36,7 @@ import { useSessionData } from "@/hooks/useSessionData";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/Button";
 import { LocationSettingsChip } from "@/components/LocationSettingsChip";
+import { MapRoadLine } from "@/components/RouteMap";
 import { SosButton } from "@/components/SosButton";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { useIsOffline } from "@/lib/network";
@@ -43,6 +44,7 @@ import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { cancelledTripNotice } from "@/lib/cancel-reasons";
 import { openExternalNavigation } from "@/lib/external-maps";
 import { setNavigationNotice } from "@/lib/location-task";
+import { LIGHT_MAP_STYLE, mapStyle } from "@/lib/map-style";
 import {
   forgetActiveNavigation,
   markNavigationUsed,
@@ -729,12 +731,16 @@ export default function NavigateScreen() {
     else router.replace(`/trip/${tripId}` as never);
   };
 
+  const destPin = desiredLeg === "to_dropoff" ? mapStyle.dropoffPin : mapStyle.pickupPin;
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <MapView
         ref={mapRef}
         provider={PROVIDER_GOOGLE}
-        mapType="hybrid"
+        mapType="standard"
+        userInterfaceStyle="light"
+        customMapStyle={LIGHT_MAP_STYLE}
         style={StyleSheet.absoluteFill}
         initialRegion={{
           latitude: fix?.lat ?? sessionTrip?.pickupLat ?? 18.3121,
@@ -749,17 +755,15 @@ export default function NavigateScreen() {
         toolbarEnabled={false}
         pitchEnabled={false}
       >
-        {routeLine.length > 1 && (
-          <Polyline coordinates={routeLine} strokeColor={colors.mapRoute} strokeWidth={6} />
-        )}
+        <MapRoadLine coordinates={routeLine} />
         {destination && (
           <Marker
             coordinate={{ latitude: destination.lat, longitude: destination.lon }}
             title={desiredLeg === "to_dropoff" ? "Drop-off" : "Pickup"}
             anchor={{ x: 0.5, y: 0.5 }}
           >
-            <View style={[styles.destPin, { backgroundColor: desiredLeg === "to_dropoff" ? colors.primary : colors.success }]}>
-              <Feather name={desiredLeg === "to_dropoff" ? "map-pin" : "user"} size={16} color="#fff" />
+            <View style={[styles.destPin, { backgroundColor: destPin.background }]}>
+              <Feather name={desiredLeg === "to_dropoff" ? "map-pin" : "user"} size={16} color={destPin.icon} />
             </View>
           </Marker>
         )}
@@ -771,8 +775,13 @@ export default function NavigateScreen() {
             rotation={headingRef.current}
             title="You"
           >
-            <View style={[styles.driverPin, { backgroundColor: colors.accent }]}>
-              <Feather name="navigation-2" size={18} color={colors.accentForeground} />
+            <View
+              style={[
+                styles.driverPin,
+                { backgroundColor: mapStyle.vehiclePin.background, borderColor: mapStyle.vehiclePin.edge },
+              ]}
+            >
+              <Feather name="navigation-2" size={18} color={mapStyle.vehiclePin.icon} />
             </View>
           </Marker>
         )}
@@ -1087,7 +1096,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 3,
-    borderColor: "#fff",
   },
   modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 24 },
   tipSheet: { borderRadius: 22, padding: 22, gap: 14, alignItems: "flex-start" },
