@@ -23,6 +23,7 @@ import {
   MIN_RIDE_M,
   ON_ROUTE_M,
   pointAlong,
+  pointFromParams,
   snapToRoute,
   walkText,
   type LatLon,
@@ -42,14 +43,10 @@ type Params = Record<string, string | string[] | undefined>;
 
 export function ejeepStart(params: Params): EjeepStart | null {
   if (params.pickup !== "1") return null;
-  const number = (key: string) => {
-    const text = params[key];
-    return typeof text === "string" && text.trim() !== "" ? Number(text) : NaN;
-  };
-  const runId = number("runId");
+  const runId = typeof params.runId === "string" ? Number(params.runId) : NaN;
   if (Number.isInteger(runId) && runId > 0) return { runId, spot: null };
-  const [lat, lon] = [number("lat"), number("lon")];
-  return Number.isFinite(lat) && Number.isFinite(lon) ? { runId: null, spot: { lat, lon } } : null;
+  const spot = pointFromParams(params);
+  return spot && { runId: null, spot };
 }
 
 export const runOpen = (run: FixedLoopRun): boolean => run.bookingOpen || pickupsOpen(run);

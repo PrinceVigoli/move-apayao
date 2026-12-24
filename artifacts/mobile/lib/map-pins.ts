@@ -63,11 +63,13 @@ export function vehicleBadge(pin: Pick<MapVehiclePin, "full">): string {
 }
 
 export function etrikeStopPins(
-  stops: readonly EtrikeStop[],
+  /** `waitingCount` null: not known how many wait now. */
+  stops: readonly (Omit<EtrikeStop, "waitingCount"> & { waitingCount: number | null })[],
   selectedStopId: number | null,
 ): MapStopPin[] {
   return stops.map((s, index) => {
-    const waiting = s.waitingCount > 0 ? `${s.waitingCount} waiting` : "";
+    const waiting = s.waitingCount ? `${s.waitingCount} waiting` : "";
+    const spoken = s.waitingCount === 0 ? "nobody waiting" : waiting;
     return {
       id: s.id,
       number: index + 1,
@@ -77,7 +79,7 @@ export function etrikeStopPins(
       longitude: s.lon,
       badge: waiting,
       selected: s.id === selectedStopId,
-      accessibilityLabel: `${s.name}, ${s.directionLabel}, ${waiting || "nobody waiting"}`,
+      accessibilityLabel: [s.name, s.directionLabel, spoken].filter(Boolean).join(", "),
     };
   });
 }

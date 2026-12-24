@@ -13,6 +13,13 @@ import { VEHICLE_PINS } from "./map-tokens";
 
 const stop = (o: Partial<EtrikeStop>): EtrikeStop => ({ id: 1, name: "Plaza", sequence: 1, lat: 18.1, lon: 121.1, isEnd: false, directionLabel: "towards Luna", waitingCount: 0, ...o });
 
+test("etrikeStopPins: says nothing about people waiting when it is not known", () => {
+  const [pin] = etrikeStopPins([{ ...stop({ id: 1, name: "School" }), waitingCount: null }], null);
+  assert.equal(pin!.badge, "");
+  assert.match(pin!.accessibilityLabel, /^School/);
+  assert.doesNotMatch(pin!.accessibilityLabel, /waiting/);
+});
+
 test("etrikeStopPins", () => {
   const pins = etrikeStopPins([stop({ id: 1, waitingCount: 3 }), stop({ id: 2, name: "School" })], 2);
   assert.deepEqual(pins.map((p) => [p.id, p.badge, p.selected, p.latitude, p.longitude]),

@@ -11,6 +11,14 @@ import { decodeRoutePolyline, type MapLine } from "@workspace/api-client-react";
 
 export type LatLon = { lat: number; lon: number };
 
+/** The `lat` and `lon` of a screen's address, when both are numbers. */
+export function pointFromParams(params: Record<string, string | string[] | undefined>): LatLon | null {
+  const [lat, lon] = [params.lat, params.lon].map((text) =>
+    typeof text === "string" && text.trim() !== "" ? Number(text) : NaN,
+  ) as [number, number];
+  return Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
+}
+
 export type RouteLineStop = {
   id: string;
   alongM: number;
