@@ -105,7 +105,7 @@ test("wiring: a decline still being sent when the offer ends does not hold the d
 test("wiring: the phone stops buzzing at the tap, for Accept as for Decline", () => {
   const screen = read("../app/trip/[id].tsx");
   for (const [from, to] of [
-    ["const onAccept =", "acceptTrip.mutate("],
+    ["const onAccept =", "sendAccept()"],
     ["const onDecline =", "declineTrip.mutate("],
   ]) {
     const start = screen.indexOf(from);

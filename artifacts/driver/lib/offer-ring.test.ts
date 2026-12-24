@@ -326,7 +326,7 @@ test("wiring: the ring follows the buzzing, and both stop at the tap and when th
   assert.match(effect, /return \(\) => void stopOfferRing\(tripId\);/);
   for (const [from, to] of [
     ["const closeEndedOffer =", "router.dismissTo("],
-    ["const onAccept =", "acceptTrip.mutate("],
+    ["const onAccept =", "sendAccept()"],
     ["const onDecline =", "declineTrip.mutate("],
   ]) {
     const start = screen.indexOf(from);
@@ -342,6 +342,8 @@ test("wiring: the push hook makes the channel for the trike build and uses the t
   assert.match(hook, /shouldShowBanner: show\.banner/);
   assert.match(hook, /shouldShowList: show\.list/);
   assert.match(hook, /shouldPlaySound: show\.sound/);
+  // A phone that refuses the channel still gets its offers.
+  assert.match(hook, /await ensureRingChannel\(\)\.catch\(/);
   // Before the permission question: the channel must exist when a push comes.
   assert.ok(hook.indexOf("await ensureRingChannel()") > 0);
   assert.ok(hook.indexOf("await ensureRingChannel()") < hook.indexOf("requestPermissionsAsync()"));

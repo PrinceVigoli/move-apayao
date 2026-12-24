@@ -147,6 +147,7 @@ export default function DriverTripScreen() {
   const offerFresh = sessionTrip?.status === "matched";
 
   const acceptTrip = useAcceptTrip();
+  const [accepting, setAccepting] = useState(false);
   const acceptInFlight = useRef(false);
   const declineInFlight = useRef(false);
   // Accepted or declined: the screen no longer treats the trip as an open offer.
@@ -200,6 +201,9 @@ export default function DriverTripScreen() {
       ? ((tripQuery.error as { status: number }).status)
       : null;
   useEffect(() => {
+    // The ride is taken, also when the answer to Accept was lost: a cancel from
+    // here on is not an ended offer.
+    if (["accepted", "arrived", "in_progress"].includes(trip?.status ?? "")) offerAnswered.current = true;
     // An accept in flight or an answered offer has not ended, even while the
     // trip read before it still says "matched".
     if (acceptInFlight.current || offerAnswered.current) return;
@@ -275,16 +279,18 @@ export default function DriverTripScreen() {
   // D1: the phone rings and buzzes while a fresh offer is on screen, and stops
   // when the screen closes or is covered, the app goes to the background, or the
   // offer ends.
+  // Answered, and the server has not confirmed it yet: coming back to the
+  // screen does not buzz or ring again.
+  const answered = () => offerAnswered.current || acceptInFlight.current || declineInFlight.current;
   const buzzing = offerFresh && trip?.status === "matched" && offerSeconds > 0 && screenVisible;
   useEffect(() => {
-    if (!buzzing) return;
+    if (!buzzing || answered()) return;
     Vibration.vibrate([...OFFER_VIBRATION_PATTERN], true);
     return () => Vibration.cancel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [buzzing]);
   useEffect(() => {
-    // Answered, and the server has not confirmed it yet: coming back to the
-    // screen does not ring again.
-    if (!buzzing || !trip || acceptInFlight.current || declineInFlight.current) return;
+    if (!buzzing || !trip || answered()) return;
     void startOfferRing(trip);
     return () => void stopOfferRing(tripId);
     // The offer rings once; a new read of the same trip changes nothing.
@@ -468,7 +474,56 @@ export default function DriverTripScreen() {
     sendCancel(cancelReason, cancelDetails);
   };
 
+  // An answer that comes after the driver left this screen moves nothing.
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+    };
+  }, []);
+
+  const sendAccept = async () => {
+    const result = await sendTripStep({
+      send: () => acceptTrip.mutateAsync({ id: tripId }),
+      known: knownStatus,
+      readAgain: readTripAgain,
+      wanted: "accepted",
+    });
+    acceptInFlight.current = false;
+    if (result.done) {
+      // The button stays busy until the trip reads as accepted.
+      offerAnswered.current = true;
+      invalidate();
+      return;
+    }
+    if (left.current) return;
+    setAccepting(false);
+    const e = result.error;
+    // D10: a late tap gets the plain "ended" message and goes Home.
+    if (isOfferGoneError(e)) {
+      closeEndedOffer();
+      return;
+    }
+    // It ended while the answer was awaited.
+    const readError = queryClient.getQueryState(getGetTripQueryKey(tripId))?.error as { status?: unknown } | null;
+    const ended = offerEnded({
+      wasOffer: true,
+      status: result.status,
+      secondsLeft: trip ? offerClock.secondsLeft(trip, Date.now()) : 0,
+      readErrorStatus: typeof readError?.status === "number" ? readError.status : null,
+    });
+    if (ended) {
+      closeEndedOffer();
+      return;
+    }
+    invalidate();
+    Alert.alert("Could not accept", offlineAwareErrorMessage(e, "Trip no longer available."));
+  };
+
   const onAccept = () => {
+    // Taken already: a second tap would be told that the offer is gone.
+    if (offerAnswered.current) return;
     if (!offerFresh || acceptInFlight.current || declineInFlight.current) return;
     // Task 36: a deferred gate (re-consent, municipality, location) blocks
     // new work, accepting an offer included.
@@ -482,33 +537,12 @@ export default function DriverTripScreen() {
     Vibration.cancel();
     void stopOfferRing(tripId);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    acceptTrip.mutate(
-      { id: tripId },
-      {
-        onSuccess: () => {
-          offerAnswered.current = true;
-          invalidate();
-        },
-        onError: (e: any) => {
-          // D10: a late tap gets the plain "ended" message and goes Home.
-          if (isOfferGoneError(e)) {
-            closeEndedOffer();
-            return;
-          }
-          invalidate();
-          Alert.alert(
-            "Could not accept",
-            offlineAwareErrorMessage(e, "Trip no longer available."),
-          );
-        },
-        onSettled: () => {
-          acceptInFlight.current = false;
-        },
-      },
-    );
+    setAccepting(true);
+    void sendAccept();
   };
 
   const onDecline = (reason: DeclineTripBodyReason) => {
+    if (offerAnswered.current) return;
     if (declineInFlight.current || acceptInFlight.current) return;
     declineInFlight.current = true;
     // Answered: silence now, not when the server confirms.
@@ -551,6 +585,9 @@ export default function DriverTripScreen() {
     );
   };
 
+  const knownTrip = () => queryClient.getQueryData<typeof data>(getGetTripQueryKey(tripId))?.trip;
+  const knownStatus = () => knownTrip()?.status;
+
   /** The trip's status now, for an answer that got lost. Offline it cannot be read. */
   const readTripAgain = async () => {
     if (isDeviceOffline()) return undefined;
@@ -566,11 +603,13 @@ export default function DriverTripScreen() {
     try {
       const result = await sendTripStep({
         send: () => startTrip.mutateAsync({ id: tripId, data: startBody(code) }),
+        known: knownStatus,
         readAgain: readTripAgain,
         wanted: "in_progress",
         reread: (e) => rereadAfterStart(e, sentCode),
       });
       invalidate();
+      if (left.current) return;
       if (result.done) {
         setCodeAsked(false);
         // Part 25 / review I3: the drop-off leg follows on its own when the
@@ -579,7 +618,11 @@ export default function DriverTripScreen() {
         if (IN_APP_NAVIGATION && wasNavigationUsed(tripId)) openNavigation();
         return;
       }
-      const failure = startFailure(result.error, { sentCode, status: result.status });
+      const failure = startFailure(result.error, {
+        sentCode,
+        status: result.status,
+        waitingShown: fareWaiting(knownTrip()),
+      });
       if (failure.kind === "code") {
         setCodeRefusal(
           failure.message ? { refusal: startRefusal(result.error, sentCode), error: failure.message } : null,
@@ -806,7 +849,7 @@ export default function DriverTripScreen() {
             trip={trip}
             secondsLeft={offerSeconds}
             canAccept={offerFresh}
-            accepting={acceptTrip.isPending}
+            accepting={accepting}
             declining={declineTrip.isPending}
             onAccept={onAccept}
             onDecline={onDecline}
@@ -976,7 +1019,7 @@ export default function DriverTripScreen() {
                       ]}
                     >
                       {trip.passengerCount ?? 1} passenger
-                      {trip.passengerCount === 1 ? "" : "s"} · Trip #{trip.id}
+                      {(trip.passengerCount ?? 1) === 1 ? "" : "s"} · Trip #{trip.id}
                     </Text>
                   </View>
                   {!!data?.passenger?.phone &&

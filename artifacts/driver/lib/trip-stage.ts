@@ -69,31 +69,61 @@ export const FARE_DECLINED_TITLE = "Ride cancelled";
 export const FARE_DECLINED_MESSAGE =
   "The passenger did not OK the new fare. This does not count against you.";
 
-export function fareDeclined(trip: Pick<Trip, "status" | "cancelReasonCode"> | undefined): boolean {
-  return trip?.status === "cancelled" && trip.cancelReasonCode === "fare_change_declined";
+/** By the question's own answer too: the server may keep a passenger's reason from the driver. */
+export function fareDeclined(
+  trip: Pick<Trip, "status" | "cancelReasonCode" | "fareConfirm"> | undefined,
+): boolean {
+  if (trip?.status !== "cancelled") return false;
+  return trip.cancelReasonCode === "fare_change_declined" || trip.fareConfirm?.status === "declined";
 }
 
-// --- Start and Finish --------------------------------------------------------------
+// --- Accept, Start and Finish --------------------------------------------------------
+
+/** The phone itself waits for an answer without end on a weak signal. */
+const STEP_LIMITS = { sendMs: 12_000, readMs: 6_000 };
+const NO_ANSWER_MESSAGE = "No answer yet. Check your signal and try again.";
+
+async function withinTime<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error(NO_ANSWER_MESSAGE);
+      error.name = "TimeoutError";
+      reject(error);
+    }, ms);
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
- * Sends a Start or Finish. If it fails, the trip is read again: the answer may
- * have been lost after the server did it, and then it counts as done.
+ * Sends an Accept, Start or Finish. If it fails or gets no answer in time, the
+ * trip is read again: the server may have done it, and then it counts as done.
  */
 export async function sendTripStep(input: {
   send: () => Promise<unknown>;
+  /** The status the screen has: its own poll may have seen the step done meanwhile. */
+  known?: () => TripStatus | undefined;
   /** The trip's status now, or undefined when it cannot be read. */
   readAgain: () => Promise<TripStatus | undefined>;
   wanted: TripStatus;
   /** False for an answer that leaves no doubt. */
   reread?: (error: unknown) => boolean;
+  limits?: { sendMs: number; readMs: number };
 }): Promise<{ done: true } | { done: false; error: unknown; status: TripStatus | undefined }> {
+  const limits = input.limits ?? STEP_LIMITS;
   try {
-    await input.send();
+    await withinTime(input.send(), limits.sendMs);
     return { done: true };
   } catch (error) {
+    const seen = () => input.known?.() === input.wanted;
+    if (seen()) return { done: true };
     const again = input.reread?.(error) ?? true;
-    const status = again ? await input.readAgain() : undefined;
-    return status === input.wanted ? { done: true } : { done: false, error, status };
+    const status = again ? await withinTime(input.readAgain(), limits.readMs).catch(() => undefined) : undefined;
+    return status === input.wanted || seen() ? { done: true } : { done: false, error, status };
   }
 }
 
@@ -114,15 +144,16 @@ const TRIP_CHANGED_MESSAGE = "This trip already changed. Refresh and try again."
 
 export function startFailure(
   error: unknown,
-  /** `status`: the trip read again after the failure. */
-  { sentCode, status }: { sentCode: boolean; status: TripStatus | undefined },
+  /** `status`: the trip read again after the failure. `waitingShown`: it shows the wait for the fare OK. */
+  { sentCode, status, waitingShown = false }: { sentCode: boolean; status: TripStatus | undefined; waitingShown?: boolean },
 ): StartFailure {
   const refusal = startRefusal(error, sentCode);
   if (refusal.kind === "ask_code") return { kind: "code" };
   if (refusal.kind === "wrong_code" || refusal.kind === "locked") return { kind: "code", message: refusal.message };
   if (refusal.kind === "busy") return { kind: "alert", message: refusal.message };
   const code = (error as { data?: { code?: unknown } | null } | null)?.data?.code;
-  if (code === "FARE_CONFIRM_PENDING" || status === "cancelled" || status === "completed") return { kind: "quiet" };
+  if (status === "cancelled" || status === "completed") return { kind: "quiet" };
+  if (code === "FARE_CONFIRM_PENDING" && waitingShown) return { kind: "quiet" };
   return {
     kind: "alert",
     message: refusal.kind === "refetch" ? TRIP_CHANGED_MESSAGE : offlineAwareErrorMessage(error, "Try again."),

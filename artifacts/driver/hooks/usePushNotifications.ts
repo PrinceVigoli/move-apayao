@@ -75,7 +75,7 @@ export function usePushNotifications(enabled: boolean) {
         });
       }
       if (receivesRideOffers(APP_VARIANT)) {
-        await ensureRingChannel();
+        await ensureRingChannel().catch(() => undefined);
         void clearOldRings();
       }
       const current = await Notifications.getPermissionsAsync();

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import type { TripStatus } from "@workspace/api-client-react";
 import { navigationPhase } from "./navigation";
+import { offlineAwareErrorMessage } from "./offline-errors";
 import { startBody } from "./old-server";
 import {
   FARE_DECLINED_MESSAGE,
@@ -76,6 +77,17 @@ test("a declined fare is told as the passenger's choice, never as the driver's f
   assert.equal(fareDeclined({ status: "cancelled", cancelReasonCode: "changed_mind" }), false);
   assert.equal(fareDeclined({ status: "accepted", cancelReasonCode: "fare_change_declined" }), false);
   assert.equal(fareDeclined(undefined), false);
+  // The server may keep the passenger's reason from the driver: the question's own answer tells too.
+  const answer = (status: "pending" | "kept" | "declined") => ({
+    status,
+    estimateFareAmount: 67,
+    newFareAmount: 82,
+    expiresAt: "2026-12-24T00:00:30.000Z",
+    secondsLeft: 0,
+  });
+  assert.equal(fareDeclined({ status: "cancelled", cancelReasonCode: null, fareConfirm: answer("declined") }), true);
+  assert.equal(fareDeclined({ status: "cancelled", cancelReasonCode: null, fareConfirm: answer("kept") }), false);
+  assert.equal(fareDeclined({ status: "cancelled", cancelReasonCode: null, fareConfirm: null }), false);
   assert.equal(FARE_DECLINED_TITLE, "Ride cancelled");
   assert.equal(FARE_DECLINED_MESSAGE, "The passenger did not OK the new fare. This does not count against you.");
 });
@@ -97,10 +109,15 @@ test("Start refused: what the driver sees", () => {
     "code",
   );
   // The new one: the waiting card or the trip itself says it, so no alert.
-  assert.deepEqual(
-    startFailure(apiError(409, { error: "x", code: "FARE_CONFIRM_PENDING" }), { sentCode: false, status: "arrived" }),
-    { kind: "quiet" },
-  );
+  const waiting = apiError(409, { error: "Waiting for the passenger. Try again in a few seconds.", code: "FARE_CONFIRM_PENDING" });
+  assert.deepEqual(startFailure(waiting, { sentCode: false, status: "arrived", waitingShown: true }), { kind: "quiet" });
+  // No waiting card (the trip could not be read, or the time just ended): the tap must not go unanswered.
+  for (const status of ["arrived", undefined] as const) {
+    assert.deepEqual(startFailure(waiting, { sentCode: false, status, waitingShown: false }), {
+      kind: "alert",
+      message: "Waiting for the passenger. Try again in a few seconds.",
+    });
+  }
   for (const status of ["cancelled", "completed"] as const) {
     assert.deepEqual(startFailure(apiError(409, { code: "TRIP_CHANGED" }), { sentCode: false, status }), { kind: "quiet" });
   }
@@ -154,6 +171,88 @@ test("a lost answer: the trip is read again, and the wanted status counts as don
     r: { done: false, error: lost, status: undefined },
     reads: 0,
   });
+});
+
+test("no answer at all: the step ends by itself, so the driver is never held on a spinner", async () => {
+  const never = () => new Promise<never>(() => {});
+  const limits = { sendMs: 5, readMs: 5 };
+  const stuck = await sendTripStep({ send: never, readAgain: never, wanted: "completed", limits });
+  assert.ok(!stuck.done);
+  assert.equal(stuck.status, undefined);
+  assert.equal(offlineAwareErrorMessage(stuck.error), "No answer yet. Check your signal and try again.");
+  assert.equal(startFailure(stuck.error, { sentCode: false, status: undefined }).kind, "alert");
+  // The server did it, only its answer is missing.
+  assert.deepEqual(
+    await sendTripStep({ send: never, readAgain: async () => "completed", wanted: "completed", limits }),
+    { done: true },
+  );
+  // A read that hangs does not hide why the step was refused.
+  const far = apiError(409, { error: "Move closer." });
+  assert.deepEqual(
+    await sendTripStep({ send: () => Promise.reject(far), readAgain: never, wanted: "completed", limits }),
+    { done: false, error: far, status: undefined },
+  );
+});
+
+test("the screen's own poll saw it done while the answer was awaited: done, whatever the answer", async () => {
+  let known: TripStatus = "arrived";
+  let reads = 0;
+  const step = (send: () => Promise<unknown>, reread?: (e: unknown) => boolean) =>
+    sendTripStep({
+      send,
+      known: () => known,
+      readAgain: async () => {
+        reads += 1;
+        return undefined;
+      },
+      wanted: "in_progress",
+      reread,
+    });
+  const refused = apiError(400);
+  assert.deepEqual(await step(() => Promise.reject(refused)), { done: false, error: refused, status: undefined });
+  known = "in_progress";
+  reads = 0;
+  assert.deepEqual(await step(() => Promise.reject(refused), () => false), { done: true });
+  assert.equal(reads, 0);
+  // Seen while the read itself failed.
+  known = "arrived";
+  const late = await sendTripStep({
+    send: () => Promise.reject(refused),
+    known: () => known,
+    readAgain: async () => {
+      known = "in_progress";
+      return undefined;
+    },
+    wanted: "in_progress",
+  });
+  assert.deepEqual(late, { done: true });
+});
+
+test("wiring: an answer that comes after the driver left the screen moves nothing", () => {
+  const screen = read("../app/trip/[id].tsx");
+  for (const [from, to, moves] of [
+    ["const sendAccept =", "const onAccept =", "closeEndedOffer()"],
+    ["const sendStart =", "const onStart =", "openNavigation()"],
+  ] as const) {
+    const part = screen.slice(screen.indexOf(from), screen.indexOf(to));
+    const left = part.indexOf("if (left.current) return;");
+    assert.ok(left > 0 && left < part.indexOf(moves), from);
+    assert.match(part, /known: knownStatus/, from);
+  }
+});
+
+test("wiring: Accept with a lost answer is read again, and a second tap cannot end a taken ride", () => {
+  const screen = read("../app/trip/[id].tsx");
+  const accept = screen.slice(screen.indexOf("const sendAccept ="), screen.indexOf("const onDecline ="));
+  assert.match(accept, /sendTripStep\(\{/);
+  assert.match(accept, /wanted: "accepted"/);
+  assert.match(accept, /if \(offerAnswered\.current\) return;/);
+  assert.match(screen, /accepting=\{accepting\}/);
+  // Taken, also when only a later read said so: a cancel after that is not "Ride request ended".
+  const ended = screen.slice(screen.indexOf("const readErrorStatus ="), screen.indexOf("const ended = offerEnded("));
+  assert.match(ended, /"accepted", "arrived", "in_progress"[\s\S]*offerAnswered\.current = true/);
+  // Answered: coming back to the screen neither buzzes nor rings again.
+  assert.equal(screen.match(/if \(!buzzing \|\| .*answered\(\)\) return;/g)?.length, 2);
 });
 
 test("source: no PIN and no pickup code on any screen; only the old-server files know it", () => {
