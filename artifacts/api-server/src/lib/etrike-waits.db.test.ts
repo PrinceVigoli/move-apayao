@@ -215,10 +215,10 @@ test("an expired-but-unswept wait never blocks or counts", { skip }, async () =>
     const { routeId, s1 } = await t.createRouteWithStops();
     const p = await t.createUser("passenger");
     const first = await t.createEtrikeWait(p.id, { routeId, stopId: s1, clientRequestId: "wait-0001" });
-    assert.equal((await t.waitingCountsByStop([routeId])).get(s1), 1);
+    assert.deepEqual((await t.waitingCountsByStop([routeId])).get(s1), { all: 1, atSpots: 0 });
     await t.backdate(p.id);
 
-    assert.equal((await t.waitingCountsByStop([routeId])).get(s1) ?? 0, 0);
+    assert.equal((await t.waitingCountsByStop([routeId])).get(s1), undefined);
     assert.equal((await t.etrikeWaitStats(routeId, "2033-08-01")).stops.find((s) => s.stopId === s1)!.waitingNow, 0);
     const second = await t.createEtrikeWait(p.id, { routeId, stopId: s1, clientRequestId: "wait-0003" });
     assert.equal(second.created, true);

@@ -231,7 +231,7 @@ test("route detail: stops with labels and counts, no vehicles, my wait", { skip 
       assert.deepEqual(empty.json.stops.map((s: any) => s.name), ["Market", "School", "Plaza"]);
       assert.deepEqual(empty.json.stops[0], {
         id: route.stops[0]!.id, name: "Market", sequence: 1, lat: 18.3, lon: 121.37, isEnd: false,
-        directionLabel: "towards Plaza", waitingCount: 0,
+        directionLabel: "towards Plaza", waitingCount: 0, spotWaitingCount: 0,
       });
 
       const stopId = route.stops[1]!.id;
@@ -269,6 +269,7 @@ test("route detail shows a live e-trike by plate, never its driver", { skip }, a
       assert.equal(r.json.liveVehicleCount, 1);
       assert.deepEqual(r.json.vehicles, [{
         id: assigned.assignments[0]!.vehicleId, plateNumber: "ET-7", lat: 18.3, lon: 121.37, lastStopId: null, full: false, etas: [],
+        etaToMySpotSeconds: null,
       }]);
       const listed = await api("GET", "/etrike/routes", passenger.token);
       assert.deepEqual(listed.json.routes.find((x: any) => x.id === route.id), summaryOf(route, 1));
@@ -365,7 +366,7 @@ test("driver route: header and class rules", { skip }, async () => {
       assert.equal(r.status, 200);
       assert.equal(r.headers.get("cache-control"), "no-store");
       assert.deepEqual({ ...r.json.assignment, stops: r.json.assignment.stops.length }, {
-        route: summaryOf(route), stops: 3, lastStopId: null, full: false, online: false,
+        route: summaryOf(route), stops: 3, lastStopId: null, full: false, online: false, stopsVersion: 1, spotWaits: [],
       });
       assert.deepEqual(r.json.assignment.stops.map((s: any) => s.directionLabel), ["towards Plaza", "towards Plaza", "towards Plaza"]);
       // No header (an older build) is not refused.

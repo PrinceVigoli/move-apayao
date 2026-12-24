@@ -7,7 +7,7 @@ import {
   type FixedRun, type Reservation,
 } from "./fixed-loop";
 import { stopKeysMismatch } from "./fixed-loop-stops";
-import { decodeLine, HOP_RADIUS_M, lineForRun, nearestOn, passesOf, segmentAt, type LinePoint, type RoadPath, type StopLine } from "./road-line";
+import { decodeLine, HOP_RADIUS_M, lineForRun, NO_ROAD_LINE, passesOf, segmentAt, tooFarFromRoute, type LinePoint, type PointRefusal, type RoadPath, type StopLine } from "./road-line";
 import { haversineMeters } from "./trail-distance";
 import { getBestDriverLocations } from "./vehicles";
 
@@ -47,6 +47,7 @@ export type Journey = Pick<Reservation,
   "pickupIndex" | "dropoffIndex" | "pickupKind" | "dropoffKind" | "pickupLat" | "pickupLon" | "dropoffLat" | "dropoffLon" | "pickupMeasureM">;
 
 const refusal = (code: string, message: string, extra?: Record<string, unknown>) => new FixedLoopError(409, message, code, extra);
+const cannotChoose = ({ code, message, extra }: PointRefusal) => refusal(code, message, extra);
 const wrongWay = () => refusal("WRONG_WAY", "This trip goes the other way.");
 const alreadyPassed = () => refusal("ALREADY_PASSED", "The e-jeep has already passed there. Choose a spot ahead, or the next trip.");
 
@@ -54,8 +55,7 @@ const alreadyPassed = () => refusal("ALREADY_PASSED", "The e-jeep has already pa
 function spotsAt(path: RoadPath, point: LinePoint) {
   const passes = passesOf(path, point);
   if (passes.length > 0) return passes;
-  const { lat, lon, distanceM } = nearestOn(path, point);
-  throw refusal("TOO_FAR_FROM_ROUTE", "We moved the dot onto the route. Check it.", { nearest: { lat, lon, distanceM: Math.round(distanceM * 10) / 10 } });
+  throw cannotChoose(tooFarFromRoute(path, point));
 }
 
 /** The last stop with a pin, from stop `index` back; metres along the line, 0 when there is none. */
@@ -91,9 +91,7 @@ export function planJourney(
   if (choices.some(({ index }) => index > last)) throw new FixedLoopError(400, "Choose pickup and drop-off stops in this run's travel order.");
 
   const path = line && decodeLine(line.polyline);
-  if (!path && (pickup.kind === "spot" || dropoff.kind === "spot")) {
-    throw refusal("NO_ROAD_LINE", "Pick-up along the road is not ready yet. Choose a stop.");
-  }
+  if (!path && (pickup.kind === "spot" || dropoff.kind === "spot")) throw cannotChoose(NO_ROAD_LINE);
   const getOn = path && pickup.kind === "spot" ? spotsAt(path, pickup) : [];
   const getOff = path && dropoff.kind === "spot" ? spotsAt(path, dropoff) : [];
 

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  advanceProgress, CreateEtrikeRouteBody, directionLabels, dutySessionAction, etaSecondsTo, fallbackLeg,
-  ReplaceEtrikeStopsBody, UpdateEtrikeRouteBody, vehicleEtas,
+  advanceProgress, CreateEtrikeRouteBody, CreateEtrikeWaitBody, directionLabels, directionOptions, dutySessionAction, etaSecondsTo, etaToSpot, fallbackLeg,
+  loopLine, ReplaceEtrikeStopsBody, spotLabel, spotsOnLoop, UpdateEtrikeRouteBody, vehicleEtas,
 } from "./etrike";
+import { builtLine } from "./road-line";
 
 // Out-and-back route with twins 32 m apart: legs A→B 120, B→C 120, C→D 180, D→C' 180, C'→B' 120, B'→A 120 (840 s loop).
 const N = (p: { lat: number; lon: number }, m: number) => ({ lat: p.lat + m / 111_195, lon: p.lon });
@@ -24,7 +25,12 @@ test("fallback leg is straight line x1.3 at 20 km/h", () => {
 test("a fresh start reaches the nearest stop within 60 m and serves only an unambiguous one", () => {
   assert.deepEqual(advanceProgress(null, R, S, N(S[0], 59), 0), { progress: at(1, 0), reachedStopId: 1, serve: true });
   assert.equal(advanceProgress(null, R, S, N(S[0], -61), 0).reachedStopId, null);
-  assert.deepEqual(advanceProgress(null, R, S, S[1], 0), { progress: at(2, 0), reachedStopId: 2, serve: false });
+  assert.deepEqual(advanceProgress(null, R, S, S[1], 0), { progress: { ...at(2, 0), unsure: true }, reachedStopId: 2, serve: false });
+});
+test("which way an e-trike goes stays unsure until its next stop", () => {
+  const unsure = { ...at(2, 0), unsure: true as const };
+  assert.deepEqual(advanceProgress(unsure, R, S, N(S[1], 200), 30_000).progress, unsure);
+  assert.deepEqual(advanceProgress(unsure, R, S, S[2], 60_000), { progress: at(3, 60_000), reachedStopId: 3, serve: true });
 });
 test("look-ahead reaches only the next two stops", () => {
   assert.equal(advanceProgress(at(1, 0), R, S, S[2], 60_000).reachedStopId, 3);   // B skipped, C is A+2
@@ -104,4 +110,74 @@ test("stops within 60 m of the stop before, or of stop 1 at the end, are refused
   assert.equal(parse([a, b, c, near(a, "A return", 44)]), false);              // last stop 44 m from stop 1
   assert.equal(parse([a, b, c, near(b, "B return", 30), near(a, "A far", 500)]), true); // out-and-back twin, not adjacent
   assert.equal(CreateEtrikeRouteBody.safeParse({ name: "R", fare: 15, stops: [a, near(a, "A2", 44)] }).success, false);
+});
+
+// The road of S: north along 121.0 from A to D and back the same way. One stretch is 1112 m.
+const road = (points: [number, number][]) => builtLine(points.map(([lat, lon]) => ({ lat, lon })))!.polyline;
+const ROAD = road([[18.0, 121.0], [18.03, 121.0], [18.0, 121.0]]);
+const LINE = loopLine(ROAD, S)!;
+const between = { lat: 18.015, lon: 121.0002 }; // 21 m east of the road, halfway between B and C
+const nextIds = (point: { lat: number; lon: number }, line = LINE, stops = S) => spotsOnLoop(line, stops, point).map((s) => s.nextStopId);
+
+test("the loop's road: every stop along it, and stop 1 once more at its end", () => {
+  assert.deepEqual(LINE.stopMeasuresM.map((m) => Math.round(m)), [0, 1112, 2224, 3336, 4448, 5560, 6672]);
+  assert.equal(loopLine(null, S), null);
+  assert.equal(loopLine("", S), null);
+  assert.equal(loopLine(ROAD, S.map((s) => ({ ...s, lon: 121.01 }))), null); // the stops moved 1 km away
+  assert.equal(loopLine(ROAD, []), null);
+});
+test("a spot belongs to the stop that comes next, once for each way", () => {
+  const [out, back] = spotsOnLoop(LINE, S, between);
+  assert.deepEqual([out.nextStopId, back.nextStopId], [3, 6]);                // C on the way out, B' on the way back
+  assert.deepEqual([out.lat.toFixed(5), out.lon.toFixed(5)], ["18.01500", "121.00000"]); // on the road, not where they tapped
+  assert.deepEqual([Math.round(out.measureM), Math.round(back.measureM)], [1668, 5004]);
+  assert.deepEqual(nextIds({ lat: 18.005, lon: 121 }), [2, 1]);               // back from B' it goes round to A
+  assert.deepEqual(nextIds({ lat: 18.0299, lon: 121 }), [4]);                 // at the turn it is one place
+  assert.deepEqual(nextIds({ lat: 18.015, lon: 121.0009 }), [3, 6]);          // 95 m
+  assert.deepEqual(nextIds({ lat: 18.015, lon: 121.00096 }), []);             // 101 m
+});
+test("a round loop has one way; after the last stop comes stop 1, also where the line runs on past it", () => {
+  const T = [stop(11, "Market", 18.3, 121.37, false, 60), stop(12, "School", 18.305, 121.37, false, 60), stop(13, "Plaza", 18.305, 121.376, true, 60)];
+  const start: [number, number] = [18.3, 121.37], school: [number, number] = [18.305, 121.37], plaza: [number, number] = [18.305, 121.376];
+  const line = loopLine(road([start, school, plaza, start]), T)!;
+  assert.deepEqual(nextIds({ lat: 18.3025, lon: 121.37 }, line, T), [12]);
+  assert.deepEqual(nextIds({ lat: 18.3025, lon: 121.373 }, line, T), [11]);
+  // The line begins 220 m before the Market and ends there again.
+  const early = loopLine(road([[18.298, 121.37], school, plaza, [18.3, 121.3701], [18.298, 121.37]]), T)!;
+  assert.deepEqual(nextIds({ lat: 18.2985, lon: 121.37 }, early, T), [11, 12]);
+});
+test("the ways are told apart by where they go, else by the next stop", () => {
+  assert.deepEqual(directionOptions(S, [3, 6]), [{ nextStopId: 3, directionLabel: "towards D" }, { nextStopId: 6, directionLabel: "towards A" }]);
+  // Between B and C both ways when no end is marked: the last stop is on both.
+  assert.deepEqual(directionOptions(S.map((s) => ({ ...s, isEnd: false })), [3, 6]).map((o) => o.directionLabel), ["towards C", "towards B'"]);
+});
+test("a spot is named after the stops around it", () => {
+  assert.equal(spotLabel(S, 3), "Between B and C");
+  assert.equal(spotLabel(S, 1), "Between B' and A");
+  assert.equal(spotLabel(S, 99), "On the route"); // the stop was taken off the route
+});
+test("ETA to a spot: the next stop's, without the part of the leg after the spot", () => {
+  const spot = spotsOnLoop(LINE, S, between)[0];
+  const eta = (last: number, sinceS: number, vehicle: { lat: number; lon: number }, more = {}) =>
+    etaToSpot(LINE, S, { ...at(last, 0), ...more }, R, spot, vehicle, sinceS * 1000);
+  assert.equal(eta(1, 0, S[0]), 180);                       // A to C is 240, half of B to C is 60
+  assert.equal(eta(1, 30, N(S[0], 200)), 150);
+  assert.equal(eta(2, 50, N(S[1], 300)), 60);               // never less than a minute
+  assert.equal(eta(5, 0, S[4]), 420);                       // on the way back: over A
+  assert.equal(eta(2, 60, N(S[1], 600)), 60);               // 44 m past the spot: it is there
+  assert.equal(eta(2, 70, N(S[1], 700)), 830);              // past them: once more round
+  assert.equal(eta(1, 0, S[0], { lastStopId: null }), null); // starting soon
+  assert.equal(eta(1, 601, S[0]), null);
+  assert.equal(etaToSpot(LINE, S, at(1, 0), R, { ...spot, nextStopId: 99 }, S[0], 0), null);
+});
+test("a wait is at a stop or at a spot, never both or neither", () => {
+  const base = { routeId: 1, clientRequestId: "12345678" };
+  const spot = { lat: 18, lon: 121 };
+  const ok = (body: object) => CreateEtrikeWaitBody.safeParse(body).success;
+  assert.deepEqual(CreateEtrikeWaitBody.parse({ ...base, stopId: 2 }), { ...base, stopId: 2 });
+  assert.deepEqual(CreateEtrikeWaitBody.parse({ ...base, spot: { ...spot, nextStopId: 3 } }), { ...base, spot: { ...spot, nextStopId: 3 } });
+  assert.ok(ok({ ...base, spot }));
+  for (const bad of [{}, { stopId: 2, spot }, { spot: { lat: 91, lon: 121 } }, { spot: { lat: 18 } }, { spot: { lat: "18", lon: 121 } }, { spot: { ...spot, nextStopId: 0 } }, { stopId: "2" }]) {
+    assert.ok(!ok({ ...base, ...bad }), JSON.stringify(bad));
+  }
 });

@@ -190,10 +190,10 @@ export interface DrivingLegs {
   encodedPolyline: string | null;
   distanceKm: number;
   durationSeconds: number;
-  source: "google_routes" | "haversine_fallback";
+  source: "google_routes" | "osrm" | "haversine_fallback";
 }
 
-function summariseLegs(legs: DrivingLegs["legs"], encodedPolyline: string | null,
+export function summariseLegs(legs: DrivingLegs["legs"], encodedPolyline: string | null,
   source: DrivingLegs["source"]): DrivingLegs {
   const meters = legs.reduce((sum, l) => sum + l.meters, 0);
   return {

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, gte, inArray, lt, lte, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import {
   db,
   ETRIKE_SERVICE,
@@ -10,9 +10,16 @@ import {
   type EtrikeWaitEndReason,
 } from "@workspace/db";
 import type { Transaction } from "./driver-lock";
-import { ETRIKE_RECENT_END_MS, ETRIKE_WAIT_TTL_MS, type EtrikeWaitStats, type EtrikeWaitStatus, type EtrikeWaitView } from "./etrike";
+import {
+  directionOptions, ETRIKE_RECENT_END_MS, ETRIKE_STOP_RADIUS_M, ETRIKE_WAIT_TTL_MS, loopLine, spotLabel, spotsOnLoop,
+  type CreateEtrikeWaitInput, type DriverSpotWait, type EtrikeSpot, type EtrikeStopPoint, type EtrikeWaitStats, type EtrikeWaitStatus, type EtrikeWaitView,
+} from "./etrike";
+// etrike-routes-db imports this file too; both sides use the other only inside functions.
+import { loadRouteStops } from "./etrike-routes-db";
 import { manilaDayRange } from "./manila-time";
 import { isUniqueViolation } from "./pg-errors";
+import { decodeLine, NO_ROAD_LINE, tooFarFromRoute, type LinePoint, type PointRefusal } from "./road-line";
+import { haversineMeters } from "./trail-distance";
 import { PASSENGER_ACTIVE } from "./trip-status";
 
 /**
@@ -20,6 +27,10 @@ import { PASSENGER_ACTIVE } from "./trip-status";
  * while `status = 'waiting' and expires_at > now()`: a wait past its 20
  * minutes that the sweeper has not expired yet never blocks a new wait and
  * never counts as waiting. Rows are kept for reports.
+ *
+ * Release 2: a wait can be at a spot, a point on the road between stops. It is
+ * stored under the next stop, which the e-trike reaches after the passenger, so
+ * expiry, reports and installed driver apps need to know nothing about it.
  */
 
 /** A refusal with its HTTP status, optional contract code and extra body fields (shared by the e-trike modules). */
@@ -32,8 +43,11 @@ export class EtrikeError extends Error {
 
 type Reader = typeof db | Transaction;
 
-/** The contract `EtrikeWait` of a row. */
-export function toEtrikeWait(row: EtrikeWait): EtrikeWaitView {
+/** The contract `EtrikeWait` of a row. A spot is named after the stops around it as they are now. */
+async function toEtrikeWait(reader: Reader, row: EtrikeWait): Promise<EtrikeWaitView> {
+  const spot = row.spotLat === null || row.spotLon === null
+    ? null
+    : { lat: row.spotLat, lon: row.spotLon, label: spotLabel(await loadRouteStops(reader, row.routeId), row.stopId) };
   return {
     id: row.id,
     routeId: row.routeId,
@@ -43,6 +57,7 @@ export function toEtrikeWait(row: EtrikeWait): EtrikeWaitView {
     expiresAt: row.expiresAt.toISOString(),
     endedAt: row.endedAt ? row.endedAt.toISOString() : null,
     endedReason: row.endedReason,
+    spot,
   };
 }
 
@@ -79,32 +94,43 @@ async function liveWait(reader: Reader, passengerId: string): Promise<EtrikeWait
   return row;
 }
 
-const alreadyWaiting = (wait: EtrikeWait) =>
-  new EtrikeError(409, "You are already waiting for an e-trike.", "ALREADY_WAITING", { wait: toEtrikeWait(wait) });
-
 /** The passenger's live wait answers a create: its own request replays it, any other is refused. */
-function replayOrRefuse(live: EtrikeWait, clientRequestId: string): { created: false; wait: EtrikeWaitView } {
-  if (live.clientRequestId === clientRequestId) return { created: false, wait: toEtrikeWait(live) };
-  throw alreadyWaiting(live);
+async function replayOrRefuse(reader: Reader, live: EtrikeWait, clientRequestId: string): Promise<{ created: false; wait: EtrikeWaitView }> {
+  const wait = await toEtrikeWait(reader, live);
+  if (live.clientRequestId === clientRequestId) return { created: false, wait };
+  throw new EtrikeError(409, "You are already waiting for an e-trike.", "ALREADY_WAITING", { wait });
+}
+
+/** The spot on the route's road for a point on the map, or the refusal. A road driven both ways needs `nextStopId`. */
+function chooseSpot(polyline: string | null, stops: EtrikeStopPoint[], point: LinePoint, nextStopId: number | undefined): EtrikeSpot {
+  const refuse = ({ code, message, extra }: PointRefusal) => new EtrikeError(409, message, code, extra);
+  const line = loopLine(polyline, stops);
+  if (!line) throw refuse(NO_ROAD_LINE);
+  const spots = spotsOnLoop(line, stops, point);
+  if (spots.length === 0) throw refuse(tooFarFromRoute(decodeLine(line.polyline)!, point));
+  const chosen = spots.length === 1 ? spots[0] : spots.find((spot) => spot.nextStopId === nextStopId);
+  if (chosen) return chosen;
+  const options = directionOptions(stops, spots.map((spot) => spot.nextStopId));
+  throw refuse({ code: "DIRECTION_NEEDED", message: "Which way are you going?", extra: { options } });
 }
 
 /**
- * Starts a wait at a stop of an active e-trike route. The same
- * `clientRequestId` replays its wait (`created: false`) whatever its status.
+ * Starts a wait at a stop of an active e-trike route, or at a spot on its road.
+ * The same `clientRequestId` replays its wait (`created: false`) whatever its status.
  * Refused during an active c-trike trip (409 ACTIVE_TRIP) or while another
  * wait is live (409 ALREADY_WAITING with that wait). A race on the one-wait
  * index is re-read outside the transaction and answered the same way.
  */
 export async function createEtrikeWait(
   passengerId: string,
-  input: { routeId: number; stopId: number; clientRequestId: string },
+  input: CreateEtrikeWaitInput,
 ): Promise<{ created: boolean; wait: EtrikeWaitView }> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await db.transaction(async (trx) => {
         await expire(trx, passengerId);
         const same = await byRequest(trx, passengerId, input.clientRequestId);
-        if (same) return { created: false, wait: toEtrikeWait(same) };
+        if (same) return { created: false, wait: await toEtrikeWait(trx, same) };
 
         const [trip] = await trx
           .select({ id: tripsTable.id })
@@ -117,10 +143,10 @@ export async function createEtrikeWait(
         // Each statement reads its own snapshot (READ COMMITTED): the same request may have
         // committed after the clientRequestId check above, and is then replayed, not refused.
         const live = await liveWait(trx, passengerId);
-        if (live) return replayOrRefuse(live, input.clientRequestId);
+        if (live) return await replayOrRefuse(trx, live, input.clientRequestId);
 
         const [route] = await trx
-          .select({ id: loopRoutesTable.id })
+          .select({ polyline: loopRoutesTable.routePolyline })
           .from(loopRoutesTable)
           .where(and(
             eq(loopRoutesTable.id, input.routeId),
@@ -129,37 +155,35 @@ export async function createEtrikeWait(
           ))
           .for("share");
         if (!route) throw new EtrikeError(404, "Route not found");
-        const [stop] = await trx
-          .select({ id: loopStopsTable.id })
-          .from(loopStopsTable)
-          .where(and(
-            eq(loopStopsTable.id, input.stopId),
-            eq(loopStopsTable.routeId, input.routeId),
-            eq(loopStopsTable.isActive, true),
-          ))
-          .for("share");
-        if (!stop) throw new EtrikeError(404, "Stop not found", "STOP_NOT_FOUND");
+        // Stops change only under the route's row lock, so the list stays as it is until this wait is saved.
+        const stops = await loadRouteStops(trx, input.routeId);
+        const spot = input.spot && chooseSpot(route.polyline, stops, input.spot, input.spot.nextStopId);
+        const stopId = spot ? spot.nextStopId : input.stopId;
+        if (!stops.some((stop) => stop.id === stopId)) throw new EtrikeError(404, "Stop not found", "STOP_NOT_FOUND");
 
         const [row] = await trx
           .insert(waits)
           .values({
             routeId: input.routeId,
-            stopId: input.stopId,
+            stopId: stopId!,
+            spotLat: spot?.lat,
+            spotLon: spot?.lon,
+            spotMeasureM: spot?.measureM,
             passengerId,
             clientRequestId: input.clientRequestId,
             status: "waiting",
             expiresAt: sql`now() + make_interval(secs => ${ETRIKE_WAIT_TTL_MS / 1000})`,
           })
           .returning();
-        return { created: true, wait: toEtrikeWait(row!) };
+        return { created: true, wait: await toEtrikeWait(trx, row!) };
       });
     } catch (err) {
       if (!isUniqueViolation(err)) throw err;
       // Another request committed first: the same request replays it, any other is a second wait.
       const same = await byRequest(db, passengerId, input.clientRequestId);
-      if (same) return { created: false, wait: toEtrikeWait(same) };
+      if (same) return { created: false, wait: await toEtrikeWait(db, same) };
       const live = await liveWait(db, passengerId);
-      if (live) return replayOrRefuse(live, input.clientRequestId);
+      if (live) return await replayOrRefuse(db, live, input.clientRequestId);
       // The winner ended in between: try once more from the start.
       if (attempt > 0) throw err;
     }
@@ -175,17 +199,17 @@ export async function cancelEtrikeWait(passengerId: string, waitId: number): Pro
     .set({ status: "cancelled", endedReason: "passenger_cancelled", endedAt: sql`now()` })
     .where(and(owned, isLive()))
     .returning();
-  if (cancelled) return toEtrikeWait(cancelled);
+  if (cancelled) return toEtrikeWait(db, cancelled);
   const [row] = await db.select().from(waits).where(owned);
   if (!row) throw new EtrikeError(404, "Wait not found");
-  return toEtrikeWait(row);
+  return toEtrikeWait(db, row);
 }
 
 /** The passenger's live wait, else their newest wait ended in the last 2 minutes, else null. */
 export async function currentEtrikeWait(passengerId: string): Promise<EtrikeWaitView | null> {
   await expire(db, passengerId);
   const live = await liveWait(db, passengerId);
-  if (live) return toEtrikeWait(live);
+  if (live) return toEtrikeWait(db, live);
   const [recent] = await db
     .select()
     .from(waits)
@@ -195,17 +219,47 @@ export async function currentEtrikeWait(passengerId: string): Promise<EtrikeWait
     ))
     .orderBy(desc(waits.endedAt), desc(waits.id))
     .limit(1);
-  return recent ? toEtrikeWait(recent) : null;
+  return recent ? toEtrikeWait(db, recent) : null;
 }
 
-/** A driver reached the stop: every live wait there is served by them. Returns how many. */
-export async function serveWaitsAtStop(stopId: number, driverId: string): Promise<number> {
+async function serve(which: SQL | undefined, driverId: string): Promise<number> {
   const served = await db
     .update(waits)
     .set({ status: "served", endedReason: "served", endedAt: sql`now()`, servedByDriverId: driverId })
-    .where(and(eq(waits.stopId, stopId), isLive()))
+    .where(and(which, isLive()))
     .returning({ id: waits.id });
   return served.length;
+}
+
+/**
+ * A driver reached the stop: every live wait there is served by them. Returns
+ * how many. A spot before the stop counts only when its passenger waited before
+ * `onTheWaySince`, when the driver was still at an earlier stop: someone who
+ * began to wait later may have seen this e-trike drive away.
+ */
+export function serveWaitsAtStop(stopId: number, driverId: string, onTheWaySince: Date | null = null): Promise<number> {
+  const passed = or(isNull(waits.spotLat), onTheWaySince ? lt(waits.createdAt, onTheWaySince) : undefined);
+  return serve(and(eq(waits.stopId, stopId), passed), driverId);
+}
+
+/** A driver on the way to one of these stops is here: the live waits at a spot before it within 60 m are served. Returns how many. */
+export async function serveSpotsNear(nextStopIds: number[], at: LinePoint, driverId: string): Promise<number> {
+  const spots = await db
+    .select({ id: waits.id, lat: waits.spotLat, lon: waits.spotLon })
+    .from(waits)
+    .where(and(inArray(waits.stopId, nextStopIds), isNotNull(waits.spotLat), isLive()));
+  const near = spots.filter(({ lat, lon }) => haversineMeters(at, { lat: lat!, lon: lon! }) <= ETRIKE_STOP_RADIUS_M);
+  return near.length === 0 ? 0 : serve(inArray(waits.id, near.map(({ id }) => id)), driverId);
+}
+
+/** The live waits at spots on a route, for its drivers: where, never who. */
+export async function liveSpotWaits(routeId: number, stops: EtrikeStopPoint[]): Promise<DriverSpotWait[]> {
+  const spots = await db
+    .select({ id: waits.id, lat: waits.spotLat, lon: waits.spotLon, nextStopId: waits.stopId })
+    .from(waits)
+    .where(and(eq(waits.routeId, routeId), isNotNull(waits.spotLat), isLive()))
+    .orderBy(asc(waits.id));
+  return spots.map((spot) => ({ ...spot, lat: spot.lat!, lon: spot.lon!, label: spotLabel(stops, spot.nextStopId) }));
 }
 
 /**
@@ -234,15 +288,18 @@ export async function endWaits(
   return ended.length;
 }
 
+/** Everyone who waits for a stop, and how many of them at a spot before it. */
+export type WaitingCount = { all: number; atSpots: number };
+
 /** Live waits per stop on the given routes (stops without any are absent). */
-export async function waitingCountsByStop(routeIds: number[]): Promise<Map<number, number>> {
+export async function waitingCountsByStop(routeIds: number[]): Promise<Map<number, WaitingCount>> {
   if (routeIds.length === 0) return new Map();
   const rows = await db
-    .select({ stopId: waits.stopId, count: sql<number>`count(*)::int` })
+    .select({ stopId: waits.stopId, all: sql<number>`count(*)::int`, atSpots: sql<number>`count(${waits.spotLat})::int` })
     .from(waits)
     .where(and(inArray(waits.routeId, routeIds), isLive()))
     .groupBy(waits.stopId);
-  return new Map(rows.map((r) => [r.stopId, r.count]));
+  return new Map(rows.map(({ stopId, ...count }) => [stopId, count]));
 }
 
 /**

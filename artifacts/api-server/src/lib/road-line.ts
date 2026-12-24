@@ -54,9 +54,13 @@ export interface StopLine {
 }
 
 export type BuiltLine = Pick<FixedLoopRoadLine, "polyline" | "lengthM">;
+/** The length is measured from the points again, so it may be missing. */
+type StoredLine = Pick<BuiltLine, "polyline"> & Partial<BuiltLine>;
+/** A stop as far as the line cares: its map pin, if it has one. */
+type StopPin = Pick<FixedLoopStop, "lat" | "lon">;
 
 const round1 = (metres: number) => Math.round(metres * 10) / 10;
-const pinOf = (stop: FixedLoopStop | undefined): LinePoint | null =>
+const pinOf = (stop: StopPin | undefined): LinePoint | null =>
   stop?.lat == null || stop.lon == null ? null : { lat: stop.lat, lon: stop.lon };
 
 /** Every stop's pin in order; null when one is missing. */
@@ -169,6 +173,21 @@ export function passesOf(path: RoadPath, point: LinePoint): Spot[] {
   return stretchesNear(path, point, Math.min(HOP_RADIUS_M, nearestOn(path, point).distanceM + SAME_PASS_M));
 }
 
+/** Why a point on the map cannot be chosen; the e-jeep and the e-trike send it as their 409. */
+export interface PointRefusal {
+  code: string;
+  message: string;
+  extra?: Record<string, unknown>;
+}
+
+export const NO_ROAD_LINE: PointRefusal = { code: "NO_ROAD_LINE", message: "Pick-up along the road is not ready yet. Choose a stop." };
+
+/** For a point that is not on the route: the nearest one that is. */
+export function tooFarFromRoute(path: RoadPath, point: LinePoint): PointRefusal {
+  const { lat, lon, distanceM } = nearestOn(path, point);
+  return { code: "TOO_FAR_FROM_ROUTE", message: "We moved the dot onto the route. Check it.", extra: { nearest: { lat, lon, distanceM: round1(distanceM) } } };
+}
+
 /** The stretch of road at `measureM`: `i` runs from stop i to stop i + 1. */
 export function segmentAt(stopMeasuresM: readonly number[], measureM: number): number {
   const after = stopMeasuresM.findIndex((stopM) => stopM > round1(measureM));
@@ -178,7 +197,7 @@ export function segmentAt(stopMeasuresM: readonly number[], measureM: number): n
 // ── Stops along a line ──────────────────────────────────────────────────────
 
 /** Metres along the line for each stop; null when the line is not their road. */
-function layStops(path: RoadPath, stops: readonly FixedLoopStop[]): number[] | null {
+function layStops(path: RoadPath, stops: readonly StopPin[]): number[] | null {
   const known: (number | null)[] = [];
   let afterM = 0;
   for (const stop of stops) {
@@ -207,7 +226,7 @@ function layStops(path: RoadPath, stops: readonly FixedLoopStop[]): number[] | n
 }
 
 /** The line with these stops laid along it; null when it is not their road (a pin over 500 m away or out of order). */
-export function lineForStops(line: BuiltLine | null, stops: readonly FixedLoopStop[]): StopLine | null {
+export function lineForStops(line: StoredLine | null, stops: readonly StopPin[]): StopLine | null {
   const path = line && decodeLine(line.polyline);
   const measuresM = path && layStops(path, stops);
   if (!measuresM) return null;
@@ -223,21 +242,25 @@ export function lineForStops(line: BuiltLine | null, stops: readonly FixedLoopSt
 const laid = new Map<string, StopLine | null>();
 const LAID_MAX = 50;
 
+/** `lineForStops`, worked out once for each line and its stops. */
+export function savedLineForStops(line: StoredLine, stops: readonly StopPin[]): StopLine | null {
+  const key = JSON.stringify([line.polyline, stops.map(pinOf)]);
+  let found = laid.get(key);
+  if (found === undefined) {
+    found = lineForStops(line, stops);
+    if (laid.size >= LAID_MAX) laid.clear();
+    laid.set(key, found);
+  }
+  return found;
+}
+
 /** The road a departure takes, with the departure's own stops; null until an admin has confirmed that direction. */
 export function lineForRun(
   service: { outboundLine: FixedLoopRoadLine | null; returnLine: FixedLoopRoadLine | null },
   run: { direction: string; stops: FixedLoopStop[] },
 ): StopLine | null {
   const line = run.direction === "to_asc" ? service.outboundLine : service.returnLine;
-  if (!line?.confirmedAt) return null;
-  const key = JSON.stringify([line.polyline, run.stops.map(pinOf)]);
-  let found = laid.get(key);
-  if (found === undefined) {
-    found = lineForStops(line, run.stops);
-    if (laid.size >= LAID_MAX) laid.clear();
-    laid.set(key, found);
-  }
-  return found;
+  return line?.confirmedAt ? savedLineForStops(line, run.stops) : null;
 }
 
 // ── The saved loop ──────────────────────────────────────────────────────────

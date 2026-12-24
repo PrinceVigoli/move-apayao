@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import test, { after, before } from "node:test";
 import type { EtrikeError } from "./etrike-waits-db";
 
@@ -174,6 +176,45 @@ test("create stores the stops in order with legs on every stop, last to first in
     assert.deepEqual(await t.adminEtrikeRoute(r.id), r);
   } finally {
     await t.cleanup();
+  }
+});
+
+test("with Google down the line comes from our own road service, else there is none", { skip }, async () => {
+  const { encodePolyline } = await import("./road-match");
+  const { decodeLine } = await import("./road-line");
+  const asked: string[] = [];
+  let answer: object = {};
+  const osrm = createServer((req, res) => {
+    asked.push(new URL(req.url!, "http://osrm").pathname.split("/").at(-1)!);
+    res.writeHead("routes" in answer ? 200 : 400, { "content-type": "application/json" });
+    res.end(JSON.stringify(answer));
+  });
+  await new Promise<void>((resolve) => osrm.listen(0, "127.0.0.1", resolve));
+  const savedUrl = process.env.OSRM_URL;
+  process.env.OSRM_URL = `http://127.0.0.1:${(osrm.address() as AddressInfo).port}`;
+  const t = await setup();
+  try {
+    const admin = await t.createUser("admin");
+    const stored = async (id: number) => (await t.sql`select distance_source, distance_km, route_duration_seconds, route_polyline from loop_routes where id = ${id}`)[0]!;
+    const legsOf = (id: number) => t.sql`select leg_seconds_to_next as s, leg_meters_to_next as m from loop_stops where route_id = ${id} and is_active order by sequence`;
+    answer = { code: "NoRoute" };
+    const r = t.track(await t.createEtrikeRoute(admin.id, { name: `O ${t.run}`, fare: 15, stops: three }));
+    assert.deepEqual([r.polyline, (await stored(r.id)).distance_source], [null, "haversine_fallback"]);
+    // Every stop in order and back to the first.
+    assert.deepEqual(asked, ["121.370000,18.300000;121.370000,18.305000;121.376000,18.305000;121.370000,18.300000"]);
+
+    const road: [number, number][] = [[18.3, 121.37], [18.302, 121.3705], [18.305, 121.37], [18.305, 121.376], [18.3, 121.37]];
+    answer = { code: "Ok", routes: [{ geometry: encodePolyline(road, 6), legs: [{ distance: 600.4, duration: 70.6 }, { distance: 700, duration: 80 }, { distance: 900, duration: 110 }] }] };
+    const saved = await t.replaceEtrikeStops(admin.id, r.id, { expectedVersion: 1, stops: three.map((s, i) => ({ ...s, id: r.stops[i]!.id })) });
+    assert.deepEqual(decodeLine(saved.polyline!)!.points.map((p) => [p.lat, p.lon]), road);
+    assert.deepEqual(await stored(r.id), { distance_source: "osrm", distance_km: 2.2, route_duration_seconds: 261, route_polyline: saved.polyline });
+    assert.deepEqual(await legsOf(r.id), [{ s: 71, m: 600 }, { s: 80, m: 700 }, { s: 110, m: 900 }]);
+  } finally {
+    if (savedUrl === undefined) delete process.env.OSRM_URL;
+    else process.env.OSRM_URL = savedUrl;
+    await t.cleanup();
+    osrm.closeAllConnections();
+    await new Promise((resolve) => osrm.close(resolve));
   }
 });
 

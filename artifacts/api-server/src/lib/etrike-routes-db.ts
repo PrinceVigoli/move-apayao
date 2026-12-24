@@ -26,10 +26,12 @@ import {
 import { syncDutySession } from "./etrike-duty-db";
 // etrike-live imports loadLiveEtrikeDrivers from here; both sides use the other only inside functions.
 import { clearEtrikeLiveState } from "./etrike-live";
-import { EtrikeError, endWaits, waitingCountsByStop } from "./etrike-waits-db";
+import { EtrikeError, endWaits, waitingCountsByStop, type WaitingCount } from "./etrike-waits-db";
 import { ETRIKE_LIVE_FRESH_MS } from "./freshness";
-import { computeDrivingLegs, type DrivingLegs } from "./google-routes";
+import { computeDrivingLegs, summariseLegs, type DrivingLegs } from "./google-routes";
+import { fetchOsrmLine } from "./osrm-line";
 import { isUniqueViolation } from "./pg-errors";
+import { builtLine } from "./road-line";
 import { getBestDriverLocations } from "./vehicles";
 
 /**
@@ -106,7 +108,7 @@ export async function loadRouteStops(reader: Reader, routeId: number): Promise<E
 }
 
 /** The contract `EtrikeStop`s of a route's active stops, with live waits per stop. */
-export function toEtrikeStops(stops: EtrikeStopRow[], waiting: Map<number, number>): EtrikeStop[] {
+export function toEtrikeStops(stops: EtrikeStopRow[], waiting: Map<number, WaitingCount>): EtrikeStop[] {
   const labels = directionLabels(stops);
   return stops.map((s) => ({
     id: s.id,
@@ -116,7 +118,8 @@ export function toEtrikeStops(stops: EtrikeStopRow[], waiting: Map<number, numbe
     lon: s.lon,
     isEnd: s.isEnd,
     directionLabel: labels.get(s.id)!,
-    waitingCount: waiting.get(s.id) ?? 0,
+    waitingCount: waiting.get(s.id)?.all ?? 0,
+    spotWaitingCount: waiting.get(s.id)?.atSpots ?? 0,
   }));
 }
 
@@ -242,9 +245,18 @@ export async function listAdminEtrikeRoutes(): Promise<AdminEtrikeRoute[]> {
 
 // ---- Route and stop edits ----
 
-/** Road legs round the loop: stop i's leg goes to stop i+1, the last stop's back to the first. */
-function legsFor(stops: { lat: number; lon: number }[]): Promise<DrivingLegs> {
-  return computeDrivingLegs([...stops, stops[0]!].map(({ lat, lon }) => ({ lat, lon })));
+/**
+ * Road legs round the loop: stop i's leg goes to stop i+1, the last stop's back
+ * to the first. From Google, else from our own road service. With neither, the
+ * legs are straight-line guesses and there is no line.
+ */
+async function legsFor(stops: { lat: number; lon: number }[]): Promise<DrivingLegs> {
+  const loop = [...stops, stops[0]!].map(({ lat, lon }) => ({ lat, lon }));
+  const legs = await computeDrivingLegs(loop);
+  if (legs.source !== "haversine_fallback") return legs;
+  const road = await fetchOsrmLine(loop);
+  const line = road && builtLine(road.points);
+  return line ? summariseLegs(road.legs, line.polyline, "osrm") : legs;
 }
 
 const routeGeometry = (legs: DrivingLegs) => ({

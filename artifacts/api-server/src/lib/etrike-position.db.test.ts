@@ -340,7 +340,7 @@ test("live vehicles expose loop_vehicles.id and plate, ETAs only after a first s
     const stops = await t.loadRouteStops();
     const route = { id: t.routeId, stopsVersion: 1 };
     const [fresh] = await t.loadLiveEtrikeVehicles(route, stops);
-    assert.deepEqual(fresh, { id: d.vehicleId, plateNumber: "ET-1", lat: A.lat, lon: A.lon, lastStopId: null, full: false, etas: [] });
+    assert.deepEqual(fresh, { id: d.vehicleId, plateNumber: "ET-1", lat: A.lat, lon: A.lon, lastStopId: null, full: false, etas: [], etaToMySpotSeconds: null });
 
     await t.noteEtrikePosition(d.id, A, new Date());
     await t.getEtrikeLiveStore().setFull(d.id, true);
