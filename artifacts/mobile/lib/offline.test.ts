@@ -6,12 +6,16 @@ import { shouldPersistQuery, stripLivePositions } from "./query-persist-rules";
 import {
   OFFLINE_ACTION_MESSAGE,
   answerWithin,
+  gotNoReply,
+  isDeviceDisconnected,
+  isDeviceOffline,
   isOfflineFailure,
   mayHaveWorked,
   isOfflineState,
   offlineAwareErrorMessage,
   setDeviceOffline,
 } from "./offline-errors";
+import { tokenForRequest } from "./session-core";
 
 const q = (key: unknown[], status = "success") => ({
   queryKey: key,
@@ -151,15 +155,51 @@ describe("isOfflineState", () => {
 describe("offlineAwareErrorMessage", () => {
   afterEach(() => setDeviceOffline(false));
 
-  it("a request that left the phone and got no answer may have worked; one without signal never left", () => {
-    const lost = new TypeError("Network request failed");
+  const lost = new TypeError("Network request failed");
+  const answer = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status });
+
+  it("a request that left the phone and got no answer may have worked; one without a connection never left", () => {
     assert.equal(mayHaveWorked(lost, false), true);
     assert.equal(mayHaveWorked(lost, true), false);
     // The signal went while it waited.
-    setDeviceOffline(true);
+    setDeviceOffline(true, true);
     assert.equal(mayHaveWorked(lost, false), true);
-    // The server did answer.
-    assert.equal(mayHaveWorked(Object.assign(new Error("HTTP 409"), { status: 409 }), false), false);
+    // The server did answer. 503 is its own word for "nothing was booked".
+    for (const status of [400, 409, 429, 500, 503]) assert.equal(mayHaveWorked(answer(status), false), false, String(status));
+    // The server went away behind the proxy, for example in a restart.
+    for (const status of [502, 504]) {
+      assert.equal(mayHaveWorked(answer(status), false), true, String(status));
+      assert.equal(mayHaveWorked(answer(status), true), true, String(status));
+    }
+  });
+
+  it("connected, but Android has not seen the internet yet: a request does leave the phone", () => {
+    const state = { isConnected: true, isInternetReachable: false };
+    setDeviceOffline(isOfflineState(state), state.isConnected === false);
+    assert.equal(isDeviceOffline(), true);
+    assert.equal(isDeviceDisconnected(), false);
+    assert.equal(mayHaveWorked(lost, isDeviceDisconnected()), true);
+    setDeviceOffline(true, true);
+    assert.equal(isDeviceDisconnected(), true);
+    setDeviceOffline(false);
+    assert.equal(isDeviceDisconnected(), false);
+    const network = readFileSync(new URL("./network.ts", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+    assert.match(network, /setDeviceOffline\(next, state\.isConnected === false\);\s*if \(next === offline\) return next;/);
+    assert.equal(network.split("apply(state)").length, 3, "from the listener and from the first look");
+  });
+
+  it("a request that waited for a new sign-in token in vain was not sent", async () => {
+    const error = await tokenForRequest(async () => null, () => true).catch((e: unknown) => e);
+    assert.equal(mayHaveWorked(error, false), false);
+    assert.equal(isOfflineFailure(error), true);
+    assert.equal(offlineAwareErrorMessage(error), OFFLINE_ACTION_MESSAGE);
+  });
+
+  it("no reply: no signal, a lost answer or a server that went away; a refusal is a reply", () => {
+    for (const error of [lost, answer(502), answer(504)]) assert.equal(gotNoReply(error), true);
+    for (const error of [answer(409), answer(503), new Error("boom"), null]) assert.equal(gotNoReply(error), false);
+    setDeviceOffline(true, true);
+    assert.equal(gotNoReply(new Error("boom")), true);
   });
 
   it("says No signal, never offline: that word is for drivers and vehicles", () => {

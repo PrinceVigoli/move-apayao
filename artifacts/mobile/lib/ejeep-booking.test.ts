@@ -416,9 +416,11 @@ describe("the server says no", () => {
     const screen = readFileSync(new URL("../components/FixedLoopBookingScreen.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
     const book = screen.slice(screen.indexOf("const book = async () => {"), screen.indexOf("if (run && asking && onMap)"));
     // Read before it is sent; a later try without signal does not undo it.
-    assert.ok(book.indexOf("const wasOffline = isDeviceOffline();") > 0);
-    assert.ok(book.indexOf("const wasOffline = isDeviceOffline();") < book.indexOf("await send(request.current.key)"));
-    assert.match(book, /if \(request\.current && mayHaveWorked\(error, wasOffline\)\) request\.current\.unanswered = true;/);
+    assert.ok(book.indexOf("const wasDisconnected = isDeviceDisconnected();") > 0);
+    assert.ok(book.indexOf("const wasDisconnected = isDeviceDisconnected();") < book.indexOf("await send(request.current.key)"));
+    assert.match(book, /if \(request\.current && mayHaveWorked\(error, wasDisconnected\)\) request\.current\.unanswered = true;/);
+    // A refusal says that this same request booked nothing.
+    assert.match(book, /if \(request\.current && \(error as \{ status\?: unknown \} \| null\)\?\.status === 409\) request\.current\.unanswered = false;/);
     assert.match(book, /bookingProblem\(error, \{ next: later, on, off, unanswered: request\.current\?\.unanswered === true \}\)/);
     assert.match(book, /Alert\.alert\(problem\.title, problem\.message, \[/);
   });

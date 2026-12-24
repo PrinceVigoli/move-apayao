@@ -71,7 +71,7 @@ import { DIRECTIONS } from "@/lib/home-view";
 import { homeStops, type EjeepDirection } from "@/lib/live-map";
 import type { LatLng } from "@/lib/map-focus";
 import { useIsOffline } from "@/lib/network";
-import { ANSWER_TIMEOUT_MS, answerWithin, isDeviceOffline, mayHaveWorked } from "@/lib/offline-errors";
+import { ANSWER_TIMEOUT_MS, answerWithin, isDeviceDisconnected, mayHaveWorked } from "@/lib/offline-errors";
 import { pickupsOpen } from "@/lib/old-server";
 import { NO_ROAD_LINE_COPY, type PickerPurpose } from "@/lib/route-point-copy";
 import { FixedLoopPlacePicker } from "./FixedLoopPlacePicker";
@@ -406,7 +406,7 @@ export default function FixedLoopBookingScreen({
     setSending(true);
     const refreshTickets = () =>
       client.invalidateQueries({ queryKey: getListMyFixedLoopReservationsQueryKey() });
-    const wasOffline = isDeviceOffline();
+    const wasDisconnected = isDeviceDisconnected();
     try {
       let { reservation } = await send(request.current.key);
       if (!ticketStillOpen(reservation.status)) {
@@ -423,7 +423,9 @@ export default function FixedLoopBookingScreen({
       if (start) router.replace(ticket);
       else router.push(ticket);
     } catch (error) {
-      if (request.current && mayHaveWorked(error, wasOffline)) request.current.unanswered = true;
+      if (request.current && mayHaveWorked(error, wasDisconnected)) request.current.unanswered = true;
+      // The server first looks for this same request: it booked nothing.
+      if (request.current && (error as { status?: unknown } | null)?.status === 409) request.current.unanswered = false;
       void refreshTickets();
       if (!mounted.current) return;
       if (body) void availability.refetch();

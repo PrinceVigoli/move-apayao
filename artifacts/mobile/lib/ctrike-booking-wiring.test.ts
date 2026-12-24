@@ -322,7 +322,9 @@ test("a new search for the position is not called done because the one before it
 test("a booking without an answer that was made all the same is not left in the fields", () => {
   const screen = booking();
   const send = block(screen, /const sendBooking = [\s\S]*?\n  \};/, "sendBooking");
-  assert.match(send, /if \(mayHaveWorked\(error, wasOffline\)\) unansweredRef\.current\.set\(clientRequestId, routeKey\);/);
+  assert.match(send, /if \(mayHaveWorked\(error, wasDisconnected\)\) unansweredRef\.current\.set\(clientRequestId, routeKey\);/);
+  // "No booking was created": the server looked for this same request first.
+  assert.match(send, /if \(\(error as \{ status\?: unknown \} \| null\)\?\.status === 503\) unansweredRef\.current\.delete\(clientRequestId\);/);
   // An answer settles it: a later "No signal" is not about this booking.
   assert.match(send, /onSuccess: \(res\) => \{\s*unansweredRef\.current\.clear\(\);/);
   // The list the ride card asks for says so; no request of its own.
@@ -343,11 +345,11 @@ test("a booking without an answer is never called failed: the ride may be booked
 
   // Only a request that may have left the phone: read before it is sent.
   const send = block(screen, /const sendBooking = [\s\S]*?\n  \};/, "sendBooking");
-  assert.ok(send.indexOf("const wasOffline = isDeviceOffline();") > 0);
-  assert.ok(send.indexOf("const wasOffline = isDeviceOffline();") < send.indexOf("createTrip.mutate("));
+  assert.ok(send.indexOf("const wasDisconnected = isDeviceDisconnected();") > 0);
+  assert.ok(send.indexOf("const wasDisconnected = isDeviceDisconnected();") < send.indexOf("createTrip.mutate("));
   // Also when an earlier Book had no answer and this one had no signal, or the
   // fare check before it had none.
-  const noAnswerYet = /if \(isOfflineFailure\(error\) && unansweredRef\.current\.size > 0\) \{\s*tellNoAnswer\(\);\s*return;\s*\}\s*Alert\.alert\(\s*"Booking failed"/;
+  const noAnswerYet = /if \(gotNoReply\(error\) && unansweredRef\.current\.size > 0\) \{\s*tellNoAnswer\(\);\s*return;\s*\}\s*Alert\.alert\(\s*"Booking failed"/;
   assert.match(send, noAnswerYet);
   assert.match(block(screen, /const submitBooking = [\s\S]*?\n  \};/, "submitBooking"), noAnswerYet);
 });

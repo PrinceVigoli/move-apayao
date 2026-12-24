@@ -78,8 +78,8 @@ import { sheetMaxHeight } from "@/lib/home-view";
 import {
   ANSWER_TIMEOUT_MS,
   answerWithin,
-  isDeviceOffline,
-  isOfflineFailure,
+  gotNoReply,
+  isDeviceDisconnected,
   mayHaveWorked,
   NO_ANSWER_BOOK,
   NO_ANSWER_TITLE,
@@ -962,7 +962,7 @@ function BookRideScreen({
         }
       } catch (error: unknown) {
         if (check !== bookCheckRef.current) return;
-        if (isOfflineFailure(error) && unansweredRef.current.size > 0) {
+        if (gotNoReply(error) && unansweredRef.current.size > 0) {
           tellNoAnswer();
           return;
         }
@@ -996,7 +996,7 @@ function BookRideScreen({
 
     const clientRequestId = (bookingRequestIdRef.current ??=
       `booking-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
-    const wasOffline = isDeviceOffline();
+    const wasDisconnected = isDeviceDisconnected();
     createTrip.mutate(
       {
         data: {
@@ -1039,7 +1039,9 @@ function BookRideScreen({
         onError: (error: unknown) => {
           // Without an answer the ride may be booked all the same: it then
           // shows on this screen.
-          if (mayHaveWorked(error, wasOffline)) unansweredRef.current.set(clientRequestId, routeKey);
+          if (mayHaveWorked(error, wasDisconnected)) unansweredRef.current.set(clientRequestId, routeKey);
+          // The server first looks for this same request: it made no ride.
+          if ((error as { status?: unknown } | null)?.status === 503) unansweredRef.current.delete(clientRequestId);
           queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
           const activeTripId = activeTripIdOf(error);
           if (activeTripId !== null) {
@@ -1048,7 +1050,7 @@ function BookRideScreen({
             ]);
             return;
           }
-          if (isOfflineFailure(error) && unansweredRef.current.size > 0) {
+          if (gotNoReply(error) && unansweredRef.current.size > 0) {
             tellNoAnswer();
             return;
           }

@@ -47,7 +47,8 @@ import * as Haptics from "expo-haptics";
 import {
   ANSWER_TIMEOUT_MS,
   answerWithin,
-  isDeviceOffline,
+  gotNoReply,
+  isDeviceDisconnected,
   mayHaveWorked,
   NO_ANSWER_CANCEL,
   NO_ANSWER_TITLE,
@@ -131,6 +132,8 @@ export default function TripDetailScreen() {
   const cancelKey = useRef<string | null>(null);
   // Rule 7: one cancel in flight.
   const cancelInFlight = useRef(false);
+  // When a cancel last had no answer: only a newer answer about it tells how it is.
+  const unansweredAt = useRef(0);
 
   // In front and the app open. Under the tracking or chat screen this one rests:
   // they ask for the trip themselves.
@@ -202,7 +205,7 @@ export default function TripDetailScreen() {
     cancelInFlight.current = true;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
     const key = (cancelKey.current ??= uuidV4());
-    const wasOffline = isDeviceOffline();
+    const wasDisconnected = isDeviceDisconnected();
     cancelTrip.mutate(
       { id: tripId, data: passengerCancelBody(cancelReason, cancelDetails, key) },
       {
@@ -250,7 +253,9 @@ export default function TripDetailScreen() {
             refreshTrip();
             return;
           }
-          if (mayHaveWorked(error, wasOffline)) {
+          if (mayHaveWorked(error, wasDisconnected)) unansweredAt.current = Date.now();
+          const answeredAt = queryClient.getQueryState(getGetTripQueryKey(tripId))?.dataUpdatedAt ?? 0;
+          if (gotNoReply(error) && unansweredAt.current > answeredAt) {
             Alert.alert(NO_ANSWER_TITLE, NO_ANSWER_CANCEL);
             return;
           }
