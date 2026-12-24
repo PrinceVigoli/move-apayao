@@ -6,6 +6,7 @@ import * as Notifications from "expo-notifications";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  getGetPendingRatingQueryKey,
   getGetTripQueryKey,
   getListTripMessagesQueryKey,
   getListTripsQueryKey,
@@ -118,7 +119,8 @@ export function usePushNotifications(enabled: boolean) {
 
     // A chat push in the foreground: refresh that chat (the trip screen's badge).
     // A trip status push in the foreground (e.g. no c-trike found): refresh
-    // that trip, so an open trip screen shows it at once.
+    // that trip, so an open trip screen shows it at once. A ride that is over
+    // asks for its rating.
     const received = Notifications.addNotificationReceivedListener((notification) => {
       const data = notification.request.content.data;
       const tripId = chatPushTripId(data);
@@ -130,6 +132,7 @@ export function usePushNotifications(enabled: boolean) {
       if (statusTripId !== null) {
         void queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(statusTripId) });
         void queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
+        void queryClient.invalidateQueries({ queryKey: getGetPendingRatingQueryKey() });
       }
     });
     return () => {

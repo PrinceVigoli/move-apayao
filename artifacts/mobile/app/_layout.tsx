@@ -103,8 +103,8 @@ function RootLayoutNav() {
   const colors = useColors();
   const segments = useSegments();
   const inAuthGroup = segments[0] === "(auth)";
-  const reconsent = useReconsent();
   const { item: pendingRating } = usePendingRating();
+  const reconsent = useReconsent(pendingRating !== null);
   const fareQuestion = useFareQuestion(isAuthenticated && !inAuthGroup);
   // Every gate is full screen; the order is decided in one place (B9).
   const decision =
@@ -114,6 +114,7 @@ function RootLayoutNav() {
           needsReconsent: reconsent.needed,
           hasPendingRating: pendingRating !== null,
           activeRide: reconsent.activeRide,
+          openRide: reconsent.openRide,
         })
       : { gate: null, deferred: false };
   // Ticks live here, not in the gate, so a remount keeps them. Cleared on
@@ -245,7 +246,7 @@ function RootLayoutNav() {
     </View>
     {/* Each gate mounts only when resolvePassengerGate picks it without
         deferral, so the re-consent screen always comes before the required
-        rating prompt and never covers a ride in progress. The offline banner
+        rating prompt and neither covers a ride in progress. The offline banner
         is not a gate; it renders above the Stack. */}
     {decision.gate === "fare_confirm" && fareQuestion.question && (
       <FareConfirmPrompt
@@ -264,7 +265,7 @@ function RootLayoutNav() {
         onSignOut={() => confirmSignOut(signOut)}
       />
     )}
-    {decision.gate === "rating" && <RequiredRatingPrompt />}
+    {decision.gate === "rating" && !decision.deferred && <RequiredRatingPrompt />}
     </FixedLoopLiveProvider>
   );
 }
