@@ -969,7 +969,8 @@ router.post(
  * accepted or arrived (an offer is declined instead), admins any live
  * status. The reason must belong to the caller's set for the trip's stage
  * (lib/cancel-reasons.ts). A same-actor replay returns 200; a cancel that
- * lost a race with accept, arrive, start or dispatch returns 409.
+ * lost a race with accept, arrive, start or dispatch returns 409. Before an
+ * accept, a passenger's cancel is tried again when only the offer changed.
  *
  * `clientRequestId` marks a current build: without it (builds from before
  * Part 23) the old single reason list is still accepted at any passenger

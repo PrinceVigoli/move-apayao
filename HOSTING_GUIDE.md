@@ -148,6 +148,13 @@ Release 2 is the version with the migrations `0032_release2` and
 old version does not use the new tables and columns. Two things must be put right
 for the rides that are open at that moment. Keep this order.
 
+First copy this guide. Step 1 also puts back the old guide, and that one does not
+have these steps. From step 1 on, read the copy, `~/release2-guide.md`:
+
+```bash
+cp HOSTING_GUIDE.md ~/release2-guide.md
+```
+
 1. Build the old version while the new one still runs. `OLD_COMMIT` is the version
    you wrote down before the update:
 

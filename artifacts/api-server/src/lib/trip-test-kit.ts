@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { SQL } from "drizzle-orm";
+import { callerAddress } from "./ejeep-test-kit";
 
 /**
  * Shared set-up for the release 2 c-trike trip DB tests (not a test file). It
@@ -10,7 +11,8 @@ import type { SQL } from "drizzle-orm";
  * The dispatch geo index in Redis is shared by every test file running at the
  * same time, so each file passes a `spot` more than 10 km (the match radius)
  * from the others'. Google is never called: `seedRoute` puts the road route in
- * the shared cache, and any Google or Expo request is answered here.
+ * the shared cache, and any Google or Expo request is answered here. Each file
+ * calls from its own address (`callerAddress`): the API-wide limit counts by it.
  */
 export const tripTestSkip = !process.env.TEST_DATABASE_URL
   ? "TEST_DATABASE_URL is not set"
@@ -55,6 +57,7 @@ export async function createTripKit(spot: LatLon) {
     return realFetch(input, init);
   }) as typeof fetch;
 
+  app.set("trust proxy", 1);
   const server: Server = app.listen(0);
   const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
 
@@ -124,7 +127,7 @@ export async function createTripKit(spot: LatLon) {
   const call = async (method: string, path: string, token: string, body?: unknown, headers: Record<string, string> = {}) => {
     const res = await realFetch(`${baseUrl}${path}`, {
       method,
-      headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
+      headers: { ...callerAddress, authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();

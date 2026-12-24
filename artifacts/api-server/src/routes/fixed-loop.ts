@@ -7,7 +7,7 @@ import { hopTapLimiter, sensitiveActionLimiter } from "../lib/rate-limit";
 import { requireDriverApp } from "../lib/app-variant";
 import { DRIVER_FEEDBACK_TAGS } from "./trips";
 import { z } from "zod";
-import { allocate, availablePlaces, canCancel, ensureRuns, FixedLoopError, getRun, loadService, lockRun, published, releaseReservation, requireOperator, reservationsForRun, roadLinesOf, runResponse, serviceResponse, ticketResponse, type RoadLines } from "../lib/fixed-loop";
+import { allocate, availablePlaces, canCancel, ensureRuns, FixedLoopError, getRun, loadService, lockRun, published, releaseReservation, requireOperator, requireRecentRun, reservationsForRun, roadLinesOf, runResponse, serviceResponse, ticketResponse, type RoadLines } from "../lib/fixed-loop";
 import { arriveAtNextStop, checkIn, finishRun } from "../lib/fixed-loop-boarding";
 import { HopBody, recordHop, runLoad } from "../lib/fixed-loop-hops";
 import { bookPickup, CreatePickupBody } from "../lib/fixed-loop-pickups";
@@ -108,7 +108,10 @@ router.get("/fixed-loop/reservations/:id", requireAuth, safe(async (req, res) =>
   const [reservation] = await db.select().from(reservations).where(eq(reservations.id, idParam(req.params.id)));
   if (!reservation) throw new FixedLoopError(404, "Reservation not found.");
   const run = await getRun(reservation.runId);
-  if (reservation.passengerId !== req.user.id) await requireOperator(req.user, run);
+  if (reservation.passengerId !== req.user.id) {
+    await requireOperator(req.user, run);
+    requireRecentRun(req.user, run);
+  }
   const allocations = await db.select().from(places).where(eq(places.reservationId, reservation.id));
   res.json({ reservation: ticketResponse(reservation, run, await roadLinesOf(run.serviceId), allocations) });
 }));
@@ -235,8 +238,10 @@ router.post("/admin/fixed-loop/service/road-line/confirm", requireAuth, requireR
 }));
 
 router.get("/fixed-loop/runs/:id/manifest", requireAuth, requireRole("driver", "admin"), requireDriverApp("ejeep-driver"), safe(async (req, res) => {
-  const { id, serviceId, vehicleId } = await getRun(idParam(req.params.id));
-  await requireOperator(req.user, { vehicleId });
+  const found = await getRun(idParam(req.params.id));
+  const { id, serviceId } = found;
+  await requireOperator(req.user, found);
+  requireRecentRun(req.user, found);
   res.setHeader("Cache-Control", "no-store");
   const roads = await roadLinesOf(serviceId);
   const driverView = req.query.view === "driver";

@@ -214,6 +214,93 @@ test("cancel racing accept: exactly one wins, the losing cancel gets 409 (rule 1
   }
 });
 
+type Call = Parameters<Parameters<typeof withApi>[0]>[0];
+type Offer = { status: string; driver: string | null };
+
+/**
+ * The passenger (or `by`) cancels while a first driver has the offer. The
+ * cancel has read the trip and waits for that driver's lock; then the trip
+ * changes to `offers[0]`, and so on, each time the cancel waits again.
+ */
+async function cancelWhileOffersChange(t: Awaited<ReturnType<typeof setup>>, call: Call, offers: Offer[], by?: { token: string }) {
+  const { withDriverLock } = await import("./driver-lock");
+  const first = (await t.createDriver()).id;
+  const { id, passenger } = await t.trip("matched", first);
+  const holders = [first, ...offers.slice(0, -1).map((offer) => offer.driver!)];
+  let answer: Awaited<ReturnType<Call>> | undefined;
+  let cancel: Promise<unknown> | undefined;
+  const cancelWaitsFor = async (driverId: string) => {
+    while (!answer) {
+      const { rows } = await t.db.execute(t.sql`select 1 from pg_locks where locktype = 'advisory' and not granted
+        and objid::bigint = hashtext(${`driver:${driverId}`})::bigint & 4294967295`);
+      if (rows.length > 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
+  // The last driver's lock is taken first, so all are held before the cancel starts.
+  const change = (n: number): Promise<void> =>
+    t.db.transaction(async (trx) => {
+      await withDriverLock(trx, holders[n]!);
+      if (n > 0) await change(n - 1);
+      else {
+        cancel = call("POST", `/trips/${id}/cancel`, (by ?? passenger).token, {
+          reason: by ? "admin_other" : "changed_mind", details: "Asked by phone", clientRequestId: cid(),
+        }).then((a) => (answer = a));
+      }
+      await cancelWaitsFor(holders[n]!);
+      await trx.execute(t.sql`update trips set status = ${offers[n]!.status}, driver_id = ${offers[n]!.driver} where id = ${id}`);
+    });
+  await change(offers.length - 1);
+  await cancel;
+  return { answer: answer!, trip: await t.tripRow(id) };
+}
+
+test("a passenger's cancel goes through when only the offer changed meanwhile", { skip }, async () => {
+  const t = await setup();
+  try {
+    await withApi(async (call) => {
+      const next = (await t.createDriver()).id;
+      const last = (await t.createDriver()).id;
+      const cases: [string, Offer[]][] = [
+        ["the offer ran out", [{ status: "requested", driver: null }]],
+        ["the next driver was asked", [{ status: "matched", driver: next }]],
+        ["it changed twice", [{ status: "matched", driver: last }, { status: "requested", driver: null }]],
+      ];
+      for (const [what, offers] of cases) {
+        const { answer, trip } = await cancelWhileOffersChange(t, call, offers);
+        assert.equal(answer.status, 200, `${what}: ${JSON.stringify(answer.json)}`);
+        assert.deepEqual(trip, {
+          status: "cancelled", cancelled_by_role: "passenger", cancel_stage: offers.at(-1)!.status, cancel_reason_code: "changed_mind",
+        }, what);
+      }
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("a cancel is not tried again after an accept, nor a third time, nor for the office", { skip }, async () => {
+  const t = await setup();
+  try {
+    await withApi(async (call) => {
+      const drivers: string[] = [];
+      while (drivers.length < 5) drivers.push((await t.createDriver()).id);
+      const cases: [string, Offer[], { token: string }?][] = [
+        ["the next driver accepted", [{ status: "matched", driver: drivers[0]! }, { status: "accepted", driver: drivers[0]! }]],
+        ["a third change", drivers.slice(1, 4).map((driver) => ({ status: "matched", driver }))],
+        ["the office", [{ status: "matched", driver: drivers[4]! }], await t.createUser("admin")],
+      ];
+      for (const [what, offers, by] of cases) {
+        const { answer, trip } = await cancelWhileOffersChange(t, call, offers, by);
+        assert.deepEqual([answer.status, answer.json.code], [409, "TRIP_CHANGED"], what);
+        assert.equal(trip.status, offers.at(-1)!.status, `${what}: the ride goes on`);
+      }
+    });
+  } finally {
+    await t.cleanup();
+  }
+});
+
 test("vehicle_problem ends the driver's shift; unsafe_passenger files a high safety_report", { skip }, async () => {
   const t = await setup();
   try {

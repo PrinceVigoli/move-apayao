@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
+import { callerAddress } from "../lib/ejeep-test-kit";
 
 /**
  * Office phone numbers over HTTP, against a real Postgres with migration
@@ -55,12 +56,13 @@ async function setup() {
     return user;
   };
 
+  app.set("trust proxy", 1);
   const server = app.listen(0);
   const { port } = server.address() as AddressInfo;
   const call = async (method: string, path: string, user: Account | null, body?: unknown): Promise<Answer> => {
     const res = await fetch(`http://127.0.0.1:${port}/api${path}`, {
       method,
-      headers: { "content-type": "application/json", ...(user && { authorization: `Bearer ${user.token}` }) },
+      headers: { ...callerAddress, "content-type": "application/json", ...(user && { authorization: `Bearer ${user.token}` }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();
