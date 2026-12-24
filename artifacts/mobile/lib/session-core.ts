@@ -18,27 +18,103 @@ export type RefreshResult<S extends SessionTokens> =
   /** No signal, or no usable answer: keep the saved session. */
   | { kind: "unavailable" };
 
+/** A Wi-Fi login page also answers 200, so check what came back. */
+export function isSession(data: unknown): data is SessionTokens {
+  const s = data as Partial<SessionTokens> | null | undefined;
+  return !!s && typeof s === "object" && !!s.accessToken && !!s.refreshToken;
+}
+
+/** `work`, or `late` when it takes longer than `ms`. */
+export async function within<T, L>(work: Promise<T>, ms: number, late: L): Promise<T | L> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const wait = new Promise<L>((resolve) => {
+    timer = setTimeout(() => resolve(late), ms);
+  });
+  try {
+    return await Promise.race([work, wait]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The longest a refresh may take. React Native has no limit of its own, and
+ * every request waits for the refresh, so a dead connection would block the
+ * whole app. The server accepts the same token again for 60 s when its answer
+ * was lost; after that it ends the session, so do not wait near that long.
+ */
+export const REFRESH_TIMEOUT_MS = 15_000;
+
 /** Trades the saved refresh token for a new session. Never throws. */
 export async function requestRefresh<S extends SessionTokens>(
   fetchFn: typeof fetch,
   baseUrl: string,
   refreshToken: string,
+  timeoutMs = REFRESH_TIMEOUT_MS,
 ): Promise<RefreshResult<S>> {
+  const abort = new AbortController();
+  const ask = async (): Promise<RefreshResult<S>> => {
+    try {
+      const resp = await fetchFn(`${baseUrl}/api/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken }),
+        signal: abort.signal,
+      });
+      if (resp.status === 401) return { kind: "rejected" };
+      if (!resp.ok) return { kind: "unavailable" };
+      const data: unknown = await resp.json();
+      return isSession(data) ? { kind: "refreshed", session: data as S } : { kind: "unavailable" };
+    } catch {
+      return { kind: "unavailable" };
+    }
+  };
+  const result = await within(ask(), timeoutMs, null);
+  if (result) return result;
+  abort.abort();
+  return { kind: "unavailable" };
+}
+
+/**
+ * Refreshes the stored session and returns the new access token, or null when
+ * there is none. Only a 401 clears the session: any other failure keeps it, so
+ * nobody is signed out because they walked into a dead zone.
+ */
+export async function refreshSession<S extends SessionTokens>(deps: {
+  fetchFn: typeof fetch;
+  baseUrl: string;
+  currentToken: () => string | null;
+  save: (session: S) => Promise<void>;
+  clear: () => Promise<void>;
+}): Promise<string | null> {
+  const asked = deps.currentToken();
+  if (!asked) return null;
+  const result = await requestRefresh<S>(deps.fetchFn, deps.baseUrl, asked);
+  // Signed out, or signed in again, while the answer was on its way: it
+  // belongs to a session this phone no longer has.
+  if (deps.currentToken() !== asked) return null;
   try {
-    const resp = await fetchFn(`${baseUrl}/api/auth/refresh`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken }),
-    });
-    if (resp.status === 401) return { kind: "rejected" };
-    if (!resp.ok) return { kind: "unavailable" };
-    // A Wi-Fi login page also answers 200, so check what came back.
-    const data = (await resp.json()) as S | null;
-    if (!data?.accessToken || !data.refreshToken) return { kind: "unavailable" };
-    return { kind: "refreshed", session: data };
+    if (result.kind === "rejected") await deps.clear();
+    if (result.kind !== "refreshed") return null;
+    await deps.save(result.session);
+    return result.session.accessToken;
   } catch {
-    return { kind: "unavailable" };
+    return null;
   }
+}
+
+/**
+ * The token for an API call. Signed in but no token means the refresh got no
+ * answer. That must fail like a lost connection, so screens say "No signal":
+ * a call without a token would come back as a 401.
+ */
+export async function tokenForRequest(
+  getToken: () => Promise<string | null>,
+  hasSession: () => boolean,
+): Promise<string | null> {
+  const token = await getToken();
+  if (!token && hasSession()) throw new TypeError("Network request failed");
+  return token;
 }
 
 /** The longest the app waits for a token before it opens with saved data. */
@@ -55,13 +131,9 @@ export async function startSession(deps: {
   hasSession: () => boolean;
   waitMs?: number;
 }): Promise<boolean> {
-  if (!(await deps.load())) return false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const wait = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, deps.waitMs ?? START_WAIT_MS);
-  });
-  await Promise.race([deps.refresh().catch(() => undefined), wait]);
-  clearTimeout(timer);
+  // A phone that cannot read its storage must still open.
+  if (!(await deps.load().catch(() => deps.hasSession()))) return false;
+  await within(deps.refresh().catch(() => undefined), deps.waitMs ?? START_WAIT_MS, undefined);
   return deps.hasSession();
 }
 

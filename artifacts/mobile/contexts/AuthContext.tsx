@@ -9,7 +9,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { setAuthTokenGetter } from "@workspace/api-client-react";
 import { clearPersistedCache } from "@/lib/query-persist";
 import { clearChatOutbox } from "@/lib/chat-outbox";
-import { startSession } from "@/lib/session-core";
+import { startSession, tokenForRequest } from "@/lib/session-core";
 import {
   getAccessToken,
   loadStoredSession,
@@ -55,7 +55,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Bridge the generated API client to our token store. Called once; the
   // getter refreshes on demand, so hooks never deal with expiry themselves.
   useEffect(() => {
-    setAuthTokenGetter(() => getAccessToken());
+    setAuthTokenGetter(() => tokenForRequest(getAccessToken, hasSession));
     return () => setAuthTokenGetter(null);
   }, []);
 

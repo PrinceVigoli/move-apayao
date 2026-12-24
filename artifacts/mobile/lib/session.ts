@@ -2,7 +2,14 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { API_BASE_URL } from "@/lib/api-config";
-import { requestPasswordReset as askForReset, requestRefresh, type SessionTokens } from "@/lib/session-core";
+import {
+  isSession,
+  refreshSession,
+  requestPasswordReset as askForReset,
+  START_WAIT_MS,
+  within,
+  type SessionTokens,
+} from "@/lib/session-core";
 
 /**
  * Session storage and token refresh for the app.
@@ -99,20 +106,14 @@ export function hasSession(): boolean {
   return !!refreshToken;
 }
 
-async function doRefresh(): Promise<string | null> {
-  if (!refreshToken) return null;
-  const result = await requestRefresh<SessionPayload>(fetch, base(), refreshToken);
-  try {
-    // A rejected refresh token is dead: sign out rather than retrying. Any
-    // other failure keeps the stored session, so nobody is signed out just
-    // because they walked into a dead zone.
-    if (result.kind === "rejected") await clearSession();
-    if (result.kind !== "refreshed") return null;
-    await persistSession(result.session);
-    return result.session.accessToken;
-  } catch {
-    return null;
-  }
+function doRefresh(): Promise<string | null> {
+  return refreshSession<SessionPayload>({
+    fetchFn: fetch,
+    baseUrl: base(),
+    currentToken: () => refreshToken,
+    save: persistSession,
+    clear: clearSession,
+  });
 }
 
 /**
@@ -164,6 +165,7 @@ export async function signIn(
       password,
     },
   );
+  if (!isSession(data)) throw new Error("Could not sign in. Please try again.");
   await persistSession(data);
   return data.user;
 }
@@ -192,20 +194,27 @@ export async function signUp(details: SignUpDetails): Promise<AuthUser> {
     "/api/auth/register",
     details,
   );
+  if (!isSession(data)) throw new Error("Could not create your account. Please try again.");
   await persistSession(data);
   return data.user;
 }
 
 export async function signOut(): Promise<void> {
+  // Without signal the phone still signs out after a few seconds. A refresh
+  // that answers later is ignored (refreshSession).
+  const authToken = await within(getAccessToken(), START_WAIT_MS, null);
   const token = refreshToken;
-  const authToken = await getAccessToken();
   const pushToken = await AsyncStorage.getItem(PUSH_TOKEN_KEY);
   if (authToken && pushToken) {
-    await fetch(`${base()}/api/notifications/device`, {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
-      body: JSON.stringify({ token: pushToken }),
-    }).catch(() => undefined);
+    await within(
+      fetch(`${base()}/api/notifications/device`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ token: pushToken }),
+      }).catch(() => undefined),
+      START_WAIT_MS,
+      undefined,
+    );
   }
   await AsyncStorage.removeItem(PUSH_TOKEN_KEY);
   await clearSession();
