@@ -267,3 +267,8 @@ describe("persisted cache", () => {
     assert.equal(shouldPersistQuery(q("/api/fixed-loop/reservations/7/receipt/x")), false);
   });
 });
+
+it("a plus code in a saved address does not show on the receipt", () => {
+  const view = tripReceiptView(tripReceipt({ pickupLabel: "8F5G+2X, Public Market" }));
+  assert.equal(view.rows.find((row) => row.label === "From")?.value, "Public Market");
+});

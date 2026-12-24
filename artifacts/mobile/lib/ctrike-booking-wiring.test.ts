@@ -99,3 +99,76 @@ test("P5: the close chevron always leaves the trip screen", () => {
   const push = read("../hooks/usePushNotifications.ts");
   assert.match(push, /if \(isRouteOnScreen\(route, pathnameRef\.current\)\) \{/);
 });
+
+// P10: a typed place never books the point that was there before.
+const block = (source: string, pattern: RegExp, what: string) => {
+  const found = source.match(pattern)?.[0] ?? "";
+  assert.ok(found, what);
+  return found;
+};
+
+test("typing drops the old point and the fare at once", () => {
+  const screen = booking();
+  const type = block(screen, /const runSearch = [\s\S]*?\n  \};/, "runSearch");
+  // The same text (a focus, an echo) changes nothing.
+  assert.match(type, /if \(text === \(field === "pickup" \? pickupLabel : dropoffLabel\)\) return;/);
+  assert.match(type, /dropPoint\(field, text\)/);
+  const drop = block(screen, /const dropPoint = [\s\S]*?\n  \);/, "dropPoint");
+  for (const step of [
+    'setPickupOrigin("cleared")',
+    "setPickupCoord(null)",
+    "setDropoffCoord(null)",
+    "setFarePreview(null)",
+    "bookingRequestIdRef.current = null",
+    "lookups.start(field)",
+  ]) {
+    assert.ok(drop.includes(step), step);
+  }
+  // X does the same with an empty text.
+  assert.match(block(screen, /const clearPoint = [\s\S]*?\n  \};/, "clearPoint"), /dropPoint\(mode, ""\)/);
+  assert.match(screen, /disabled=\{!bothSet /);
+});
+
+test("a late place, name or search answer is dropped", () => {
+  const screen = booking();
+  const pick = block(screen, /const pickPrediction = [\s\S]*?\n  \);/, "pickPrediction");
+  assert.match(pick, /const isLatest = lookups\.start\(field\);[\s\S]*await getPlaceDetails[\s\S]*if \(!isLatest\(\)\) return;[\s\S]*applyPoint/);
+  const apply = block(screen, /const applyPoint = [\s\S]*?\n  \);/, "applyPoint");
+  assert.match(apply, /const isLatest = lookups\.start\(mode\);[\s\S]*await labelForCoord[\s\S]*if \(isLatest\(\)\) setLabel\(label\);/);
+  assert.match(screen, /if \(latest\) setSearchResult\(/);
+  assert.match(screen, /latest = false;\s*clearTimeout\(handle\);/);
+});
+
+test("text without a chosen place says what to do, and the own position is one tap", () => {
+  const screen = booking();
+  assert.match(screen, /Choose a place from the list, or tap the map\./);
+  assert.match(screen, /Use my current location/);
+  const mine = block(screen, /const useMyLocation = [\s\S]*?\n  \};/, "useMyLocation");
+  assert.match(mine, /setPickupOrigin\(null\)/);
+  assert.match(mine, /void refresh\(\)/);
+});
+
+test("Home's destination is filled in once per tap, and 'Where to?' opens the field", () => {
+  const screen = booking();
+  assert.match(screen, /const start = parseBookingStart\(useLocalSearchParams\(\)\);/);
+  assert.match(screen, /if \(!start\?\.destination \|\| appliedStartRef\.current === start\.key\) return;/);
+  assert.match(screen, /dropoffInputRef\.current\?\.focus\(\)/);
+  // The names Home sends are the names read here.
+  const home = read("../lib/home-popup.ts") + read("../app/(tabs)/index.tsx");
+  for (const name of ["destLat", "destLon", "destLabel", "key", "focus"]) {
+    assert.match(home, new RegExp(`\\b${name}: `), name);
+    assert.match(read("../lib/rebook.ts"), new RegExp(`"${name}"`), name);
+  }
+});
+
+test("no plus code and no numbers as an address, new or stored", () => {
+  assert.match(booking(), /placeLabel\(places\[0\] \?\? null\)/);
+  assert.match(booking(), /pickupAddress: bookedAddress\(pickupLabel\)/);
+  for (const path of ["../app/trip/[id].tsx", "../app/trip/[id]/track.tsx", "../app/history.tsx"]) {
+    assert.doesNotMatch(read(path), /trip\.(pickup|dropoff)Address \|\|/, path);
+  }
+});
+
+test("a ride that is on now shows on the booking screen too", () => {
+  assert.match(booking(), /<ActiveRideCards limit=\{1\} \/>/);
+});

@@ -74,6 +74,7 @@ import {
   chatEntryVisible,
   unreadCount,
 } from "@/lib/chat-core";
+import { cleanAddress } from "@/lib/place-label";
 
 function openInMaps(lat: number, lon: number, label: string) {
   const encodedLabel = encodeURIComponent(label);
@@ -515,7 +516,7 @@ export default function TripDetailScreen() {
                   openInMaps(
                     trip.dropoffLat,
                     trip.dropoffLon,
-                    trip.dropoffAddress || "Dropoff",
+                    cleanAddress(trip.dropoffAddress) || "Dropoff",
                   );
                 }
               }}
@@ -560,7 +561,7 @@ export default function TripDetailScreen() {
                     Pickup
                   </AppText>
                   <AppText variant="bodyStrong">
-                    {trip.pickupAddress || "Current Location"}
+                    {cleanAddress(trip.pickupAddress) || "Current Location"}
                   </AppText>
                 </View>
               </View>
@@ -576,7 +577,7 @@ export default function TripDetailScreen() {
                     Drop-off
                   </AppText>
                   <AppText variant="bodyStrong">
-                    {trip.dropoffAddress || "Destination"}
+                    {cleanAddress(trip.dropoffAddress) || "Destination"}
                   </AppText>
                 </View>
               </View>

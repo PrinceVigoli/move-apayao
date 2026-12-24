@@ -20,6 +20,7 @@ import { useGetTrip, getGetTripQueryKey } from "@workspace/api-client-react";
 import { useTripTracking } from "@/hooks/useTripTracking";
 import { TripShareControl } from "@/components/TripShareControl";
 import { nextTripConfirmed, tripStatusConfirmed } from "@/lib/trip-share";
+import { cleanAddress } from "@/lib/place-label";
 
 export default function TrackDriverScreen() {
   const { id } = useLocalSearchParams();
@@ -227,7 +228,7 @@ export default function TrackDriverScreen() {
               style={[styles.routeText, { color: colors.foreground }]}
               numberOfLines={2}
             >
-              {trip.pickupAddress || "Pickup"}
+              {cleanAddress(trip.pickupAddress) || "Pickup"}
             </Text>
           </View>
           <View style={styles.routeRow}>
@@ -238,7 +239,7 @@ export default function TrackDriverScreen() {
               style={[styles.routeText, { color: colors.foreground }]}
               numberOfLines={2}
             >
-              {trip.dropoffAddress || "Drop-off"}
+              {cleanAddress(trip.dropoffAddress) || "Drop-off"}
             </Text>
           </View>
         </View>

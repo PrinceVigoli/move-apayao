@@ -4,11 +4,13 @@
  * address and file name, and the wording of each failure. No React Native
  * imports, so it is unit tested with node:test.
  *
- * The server builds the receipt; nothing here changes what it says. Driver
- * name, plate and times can be blank (an erased driver, a trip with no
- * recorded time), and a blank is shown as a dash.
+ * The server builds the receipt; nothing here changes what it says, except
+ * that map codes are left out of the addresses. Driver name, plate and times
+ * can be blank (an erased driver, a trip with no recorded time), and a blank is
+ * shown as a dash.
  */
 import type { ReservationReceipt, TripReceipt } from "@workspace/api-client-react";
+import { cleanAddress } from "./place-label";
 
 export const RECEIPT_BLANK = "—";
 
@@ -101,8 +103,8 @@ export function tripReceiptView(receipt: TripReceipt): ReceiptView {
     { label: "Passenger", value: orBlank(receipt.passengerName) },
     { label: "Pickup time", value: formatReceiptStamp(receipt.pickupAtManila) },
     { label: "Drop-off time", value: formatReceiptStamp(receipt.dropoffAtManila) },
-    { label: "From", value: orBlank(receipt.pickupLabel) },
-    { label: "To", value: orBlank(receipt.dropoffLabel) },
+    { label: "From", value: orBlank(cleanAddress(receipt.pickupLabel)) },
+    { label: "To", value: orBlank(cleanAddress(receipt.dropoffLabel)) },
     { label: "Distance", value: formatReceiptDistance(receipt.distanceKm) },
     { label: "Passengers", value: String(receipt.passengers) },
     { label: "Driver", value: orBlank(receipt.driver?.name) },

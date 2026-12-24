@@ -100,6 +100,7 @@ describe("trip words", () => {
 
   it("a trip with no saved address still reads well", () => {
     assert.equal(one({ dropoffAddress: null }).detail, "To your destination");
+    assert.equal(one({ dropoffAddress: "8F5G+2X, Luna Public Market" }).detail, "To Luna Public Market", "no plus code");
     assert.equal(one({ dropoffAddress: " ", status: "in_progress" }).title, "On the way to your destination");
   });
 });

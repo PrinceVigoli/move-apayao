@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseRebookParams, rebookParams } from "./rebook";
+import { parseBookingStart, parseRebookParams, rebookParams } from "./rebook";
 
 const trip = {
   id: 7,
@@ -27,7 +27,7 @@ test("Book again carries the same pickup, drop-off and passengers", () => {
   });
   assert.deepEqual(parseRebookParams({ ...params }), {
     key: "7-1000",
-    pickup: { latitude: 18.2851, longitude: 121.3712, label: "69RF+R25, San Luis Amado Boundary Road, Apayao" },
+    pickup: { latitude: 18.2851, longitude: 121.3712, label: "San Luis Amado Boundary Road, Apayao" },
     dropoff: { latitude: 18.2799, longitude: 121.3689, label: "Pudtol Municipal Hall" },
     passengerCount: 2,
   });
@@ -37,11 +37,11 @@ test("each tap has its own key, so the same trip can be booked again twice", () 
   assert.notEqual(rebookParams(trip, 1000).rebook, rebookParams(trip, 2000).rebook);
 });
 
-test("a missing address falls back to the coordinates", () => {
+test("a missing address is a pinned spot, never numbers", () => {
   const params = rebookParams({ ...trip, pickupAddress: null, dropoffAddress: "  " }, 1);
   const parsed = parseRebookParams({ ...params });
-  assert.equal(parsed?.pickup.label, "18.28510, 121.37120");
-  assert.equal(parsed?.dropoff.label, "18.27990, 121.36890");
+  assert.equal(parsed?.pickup.label, "Pinned spot");
+  assert.equal(parsed?.dropoff.label, "Pinned spot");
 });
 
 test("the passenger count stays within the stepper's 1 to 15", () => {
@@ -60,4 +60,37 @@ test("no or bad params fill in nothing", () => {
   assert.equal(parseRebookParams({ ...good, dropoffLat: undefined }), null);
   // expo-router may hand an array for a repeated param: the first wins.
   assert.equal(parseRebookParams({ ...good, rebook: ["k1", "k2"] })?.key, "k1");
+});
+
+test("after a wrong pickup, Book again asks for the pickup", () => {
+  const params = rebookParams({ ...trip, cancelReasonCode: "wrong_pickup" }, 5);
+  const parsed = parseRebookParams({ ...params });
+  assert.equal(parsed?.pickup, null);
+  assert.equal(parsed?.dropoff.label, "Pudtol Municipal Hall");
+  assert.equal(parsed?.passengerCount, 2);
+  assert.ok(parseRebookParams({ ...rebookParams({ ...trip, cancelReasonCode: "changed_mind" }, 5) })?.pickup);
+});
+
+test("'Where to?' on Home opens the destination field", () => {
+  assert.deepEqual(parseBookingStart({ focus: "dropoff" }), { key: "focus", focusDropoff: true, destination: null });
+});
+
+test("'Go here by c-trike' brings the place, once per tap", () => {
+  const params = { destLat: "18.28", destLon: "121.37", destLabel: " Pudtol Market ", key: "171" };
+  assert.deepEqual(parseBookingStart(params), {
+    key: "171",
+    focusDropoff: false,
+    destination: { latitude: 18.28, longitude: 121.37, label: "Pudtol Market" },
+  });
+  // Without a name the booking screen looks it up.
+  assert.equal(parseBookingStart({ ...params, destLabel: undefined })?.destination?.label, null);
+  assert.equal(parseBookingStart({ ...params, key: undefined })?.key, "18.28,121.37");
+});
+
+test("no start, or a bad one, changes nothing", () => {
+  assert.equal(parseBookingStart({}), null);
+  assert.equal(parseBookingStart({ focus: "pickup" }), null);
+  assert.equal(parseBookingStart({ destLat: "18.28" }), null);
+  assert.equal(parseBookingStart({ destLat: "north", destLon: "121.37", key: "1" }), null);
+  assert.equal(parseBookingStart({ ...rebookParams(trip, 1) }), null, "Book again has its own");
 });

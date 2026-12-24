@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { statusLabel } from "@/lib/status-labels";
+import { cleanAddress } from "@/lib/place-label";
 import { radius, spacing } from "@/constants/theme";
 import { useListTrips, getListTripsQueryKey } from "@workspace/api-client-react";
 
@@ -41,7 +42,7 @@ export default function HistoryScreen() {
       ) : data?.trips?.length ? (
         <View style={{ gap: spacing.sm }}>
           {data.trips.map((trip) => {
-            const dropoff = trip.dropoffAddress || "Unknown drop-off";
+            const dropoff = cleanAddress(trip.dropoffAddress) || "Unknown drop-off";
             const when = new Date(trip.createdAt).toLocaleString();
             const fare =
               trip.fareAmount != null

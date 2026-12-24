@@ -16,6 +16,7 @@ import {
 import { tripSearchingTitle } from "./ctrike-view";
 import { minutesLeft } from "./etrike-wait";
 import { isOfflineFailure } from "./offline-errors";
+import { cleanAddress } from "./place-label";
 
 export const ACTIVE_RIDE_POLL_MS = 15_000;
 /** A ticket is "Right now" from this long before departure. */
@@ -44,7 +45,7 @@ export interface ActiveRideInput {
 }
 
 function tripCard(trip: Trip, driverName: string | null | undefined): ActiveRideCard | null {
-  const place = trip.dropoffAddress?.trim() || "your destination";
+  const place = cleanAddress(trip.dropoffAddress) || "your destination";
   const card = (title: string, detail = `To ${place}`): ActiveRideCard => ({
     kind: "trip",
     id: trip.id,

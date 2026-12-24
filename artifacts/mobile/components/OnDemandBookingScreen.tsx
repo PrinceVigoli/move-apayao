@@ -9,8 +9,10 @@ import {
   Keyboard,
   AppState,
   AccessibilityInfo,
+  ScrollView,
+  useWindowDimensions,
 } from "react-native";
-import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { AppText } from "@/components/ui/AppText";
@@ -36,6 +38,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, type LocationState } from "@/hooks/useLocation";
 import { isForegroundAppState } from "@/lib/screen-visibility";
+import { ActiveRideCards } from "@/components/ActiveRideCard";
 import { TrikeLocationGate } from "@/components/TrikeLocationGate";
 import { CtrikeDriverPopup } from "@/components/CtrikeDriverPopup";
 import {
@@ -58,7 +61,9 @@ import {
 import { RouteMap } from "@/components/RouteMap";
 import { ctrikeVehiclePins, type TerminalPin } from "@/lib/map-pins";
 import { vehicleIconName } from "@/lib/vehicle-icon";
-import { parseRebookParams } from "@/lib/rebook";
+import { sheetMaxHeight } from "@/lib/home-view";
+import { bookedAddress, cleanAddress, LOCATING, placeLabel, searchNote } from "@/lib/place-label";
+import { parseBookingStart, parseRebookParams } from "@/lib/rebook";
 import {
   mayApplyTerminalDefault,
   nearestTerminalForPickup,
@@ -68,44 +73,37 @@ import {
 } from "@/lib/terminal-pickup";
 import {
   APPROXIMATE_LOCATION_COPY,
+  createLookups,
   needsPinConfirm,
   pickupAccuracyForRequest,
   pickupSourceFor,
   shouldFollowGpsFix,
   type PickupOrigin,
+  type PointField,
 } from "@/lib/pickup-precision";
 import {
   searchPlaces,
   getPlaceDetails,
   newPlacesSessionToken,
   type PlacePrediction,
+  type PlaceSearchResult,
 } from "@/lib/places";
 import * as Haptics from "expo-haptics";
 
 type LatLng = { latitude: number; longitude: number };
-type SelectMode = "pickup" | "dropoff";
+type SelectMode = PointField;
 
-// Reverse-geocodes a coordinate into a short human-readable label using the
-// free OS geocoder. Only used for taps on UNLABELED map spots — POI taps
-// carry their own name, which is better. Falls back to raw coordinates.
+/** An older position is taken again before it becomes the pickup. */
+const POSITION_MAX_AGE_MS = 30_000;
+/** Android opens no keyboard for a field that is still sliding in. */
+const FOCUS_DELAY_MS = 400;
+/** The back button and the count stay in view while typing. */
+const TOP_BARS_HEIGHT = 68;
+
+/** The name of a tapped spot, from the phone's own free geocoder. */
 async function labelForCoord(coord: LatLng): Promise<string> {
-  try {
-    const results = await Location.reverseGeocodeAsync({
-      latitude: coord.latitude,
-      longitude: coord.longitude,
-    });
-    const r = results?.[0];
-    if (r) {
-      const parts = [r.name, r.street, r.district, r.subregion, r.city].filter(
-        (p) => p && p.trim().length > 0,
-      );
-      const deduped = parts.filter((p, i) => p !== parts[i - 1]);
-      if (deduped.length > 0) return deduped.slice(0, 3).join(", ");
-    }
-  } catch {
-    /* fall through to coordinates */
-  }
-  return `${coord.latitude.toFixed(5)}, ${coord.longitude.toFixed(5)}`;
+  const places = await Location.reverseGeocodeAsync(coord).catch(() => []);
+  return placeLabel(places[0] ?? null);
 }
 
 /**
@@ -228,10 +226,15 @@ function BookRideScreen({
   // refreshed by later polls (the booking is not sent to this driver).
   const [popupDriver, setPopupDriver] = useState<NearbyDriver | null>(null);
 
+  // The field typed in last; stays set when only the keyboard closes.
   const [searchField, setSearchField] = useState<SelectMode | null>(null);
-  const [predictions, setPredictions] = useState<PlacePrediction[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [searchUnavailable, setSearchUnavailable] = useState(false);
+  const [focusedField, setFocusedField] = useState<SelectMode | null>(null);
+  const [searchResult, setSearchResult] = useState<
+    (PlaceSearchResult & { field: SelectMode; text: string }) | null
+  >(null);
+  const dropoffInputRef = useRef<TextInput>(null);
+  // Names and positions that arrive after the field changed again are dropped.
+  const [lookups] = useState(createLookups);
   const sessionTokenRef = useRef<string>(newPlacesSessionToken());
   const bookingRequestIdRef = useRef<string | null>(null);
 
@@ -263,15 +266,19 @@ function BookRideScreen({
   );
   // The pickup point the passenger confirmed despite an approximate fix.
   const [confirmedPinKey, setConfirmedPinKey] = useState<string | null>(null);
-  const gpsLabelSeqRef = useRef(0);
   const gpsPickupKeyRef = useRef("");
+  // The destination came from Home, or the passenger asked for their own
+  // position: the pickup may then still move off an approximate fix.
+  const settlePickupRef = useRef(false);
+  // Fixes up to this moment are too old to become the pickup.
+  const tooOldFixRef = useRef(0);
 
   // Seed the pickup from the device fix, and keep it on the best fix while
   // the GPS settles (up to 10 s) - but only while it is still the device fix:
   // never after the passenger touched the pin, never over the terminal
   // default, never once the booking is committed.
   useEffect(() => {
-    if (isFallback) return;
+    if (isFallback || (fixedAtMs ?? Infinity) <= tooOldFixRef.current) return;
     if (
       !shouldFollowGpsFix({
         origin: pickupOriginRef.current,
@@ -279,7 +286,11 @@ function BookRideScreen({
         committed:
           bookingStartedRef.current ||
           createTrip.isPending ||
-          destinationChosenRef.current,
+          (destinationChosenRef.current &&
+            !(
+              settlePickupRef.current &&
+              needsPinConfirm({ origin: "gps", accuracyM: pickupFixAccuracyM, confirmed: false })
+            )),
       })
     )
       return;
@@ -291,17 +302,15 @@ function BookRideScreen({
     setPickupCoord(coord);
     setPickupOrigin("gps");
     setPickupFixAccuracyM(accuracyM);
-    const seq = ++gpsLabelSeqRef.current;
-    labelForCoord(coord).then((l) => {
-      // A later fix, a pin move or typed text (each bumps the sequence)
-      // wins over this label.
-      if (seq !== gpsLabelSeqRef.current || pickupOriginRef.current !== "gps")
-        return;
-      setPickupLabel(l);
+    const isLatest = lookups.start("pickup");
+    setPickupLabel((label) => label || LOCATING);
+    void labelForCoord(coord).then((label) => {
+      // A later fix, a pin move or typed text wins over this name.
+      if (isLatest()) setPickupLabel(label);
     });
-    // pickupOrigin: a cleared pickup (origin null) is re-seeded at once.
+    // pickupOrigin: "Use my current location" (origin null) seeds at once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lat, lon, accuracyM, isFallback, pickupOrigin]);
+  }, [lat, lon, accuracyM, fixedAtMs, isFallback, pickupOrigin]);
 
   const [defaultedTerminal, setDefaultedTerminal] = useState<{
     terminal: TerminalLike;
@@ -334,7 +343,7 @@ function BookRideScreen({
         committed:
           bookingStartedRef.current ||
           createTrip.isPending ||
-          destinationChosenRef.current,
+          (destinationChosenRef.current && !settlePickupRef.current),
       })
     )
       return;
@@ -350,7 +359,7 @@ function BookRideScreen({
       latitude: match.terminal.lat,
       longitude: match.terminal.lon,
     };
-    gpsLabelSeqRef.current++;
+    lookups.start("pickup");
     setPickupCoord(coord);
     setPickupOrigin("terminal");
     setPickupFixAccuracyM(accuracyM);
@@ -453,33 +462,52 @@ function BookRideScreen({
       // Setting a point moves on from a tapped c-trike: its pop-up would
       // otherwise stay over the sheet with a second Book button.
       setPopupDriver(null);
-      setPredictions([]);
+      setSearchResult(null);
       setSearchField(null);
+      const isLatest = lookups.start(mode);
+      const setLabel = mode === "pickup" ? setPickupLabel : setDropoffLabel;
       if (mode === "pickup") {
         // A drag, tap or search result: the passenger placed the pin.
         pinTouchedRef.current = true;
-        gpsLabelSeqRef.current++;
         setPickupOrigin("manual");
         setPickupCoord(coord);
-        setPickupLabel(presetLabel ?? "Locating…");
       } else {
         destinationChosenRef.current = true;
         setDropoffCoord(coord);
-        setDropoffLabel(presetLabel ?? "Locating…");
-      }
-      if (!presetLabel) {
-        setGeocoding(true);
-        const label = await labelForCoord(coord);
-        if (mode === "pickup") setPickupLabel(label);
-        else setDropoffLabel(label);
-        setGeocoding(false);
       }
       // After a pickup tap, switch back to dropoff (the common next step);
       // after a dropoff tap, STAY on dropoff so repeat taps keep adjusting it
       // instead of being silently ignored.
       setSelectMode("dropoff");
+      const name = cleanAddress(presetLabel);
+      setLabel(name || LOCATING);
+      if (name) return;
+      setGeocoding(true);
+      const label = await labelForCoord(coord);
+      setGeocoding(false);
+      if (isLatest()) setLabel(label);
     },
-    [setPickupOrigin],
+    [lookups, setPickupOrigin],
+  );
+
+  // Empties a point at once: nothing may be booked to a place that is no
+  // longer the one in the field.
+  const dropPoint = useCallback(
+    (field: SelectMode, text: string) => {
+      lookups.start(field);
+      if (field === "pickup") {
+        pinTouchedRef.current = true;
+        setPickupOrigin("cleared");
+        setPickupCoord(null);
+        setPickupLabel(text);
+      } else {
+        setDropoffCoord(null);
+        setDropoffLabel(text);
+      }
+      setFarePreview(null);
+      bookingRequestIdRef.current = null;
+    },
+    [lookups, setPickupOrigin],
   );
 
   // "Book again" from a trip that found no c-trike (lib/rebook): fill in the
@@ -494,28 +522,56 @@ function BookRideScreen({
     pinTouchedRef.current = true;
     terminalDefaultDoneRef.current = true;
     destinationChosenRef.current = true;
-    gpsLabelSeqRef.current++;
+    lookups.start("pickup");
+    lookups.start("dropoff");
     setPopupDriver(null);
-    setPredictions([]);
+    setSearchResult(null);
     setSearchField(null);
-    setPickupOrigin("manual");
-    setPickupCoord({
-      latitude: rebook.pickup.latitude,
-      longitude: rebook.pickup.longitude,
-    });
-    setPickupLabel(rebook.pickup.label);
+    // No pickup: the last one was wrong, so the passenger sets it again.
+    setPickupOrigin(rebook.pickup ? "manual" : "cleared");
+    setPickupCoord(
+      rebook.pickup && {
+        latitude: rebook.pickup.latitude,
+        longitude: rebook.pickup.longitude,
+      },
+    );
+    setPickupLabel(rebook.pickup?.label ?? "");
     setDropoffCoord({
       latitude: rebook.dropoff.latitude,
       longitude: rebook.dropoff.longitude,
     });
     setDropoffLabel(rebook.dropoff.label);
     setPassengerCount(rebook.passengerCount);
-    setSelectMode("dropoff");
+    setSelectMode(rebook.pickup ? "dropoff" : "pickup");
     setSheetCollapsed(false);
     setUnmatched(false);
     // rebook.key changes once per "Book again" tap.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rebook?.key]);
+
+  // "Where to?" and "Go here by c-trike" on Home, once per tap.
+  const start = parseBookingStart(useLocalSearchParams());
+  const appliedStartRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!start?.destination || appliedStartRef.current === start.key) return;
+    appliedStartRef.current = start.key;
+    settlePickupRef.current = true;
+    void applyPoint("dropoff", start.destination, start.destination.label ?? undefined);
+    // start.key changes once per tap on Home.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [start?.key]);
+  const locationGated =
+    locationView === "no_permission" || locationView === "services_off";
+  const focusDropoff = start?.focusDropoff === true && !locationGated && locationView !== "checking";
+  const focusedStartRef = useRef(false);
+  useEffect(() => {
+    if (!focusDropoff || focusedStartRef.current) return;
+    const timer = setTimeout(() => {
+      focusedStartRef.current = true;
+      dropoffInputRef.current?.focus();
+    }, FOCUS_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [focusDropoff]);
 
   // Map taps: POI taps arrive with the place's own name as `label`;
   // blank-map taps get reverse-geocoded.
@@ -526,45 +582,48 @@ function BookRideScreen({
     [selectMode, applyPoint],
   );
 
-  // Debounced text search with availability feedback.
-  const runSearch = useCallback((field: SelectMode, text: string) => {
-    if (field === "pickup") {
-      pinTouchedRef.current = true;
-      gpsLabelSeqRef.current++;
-      setPickupLabel(text);
-    } else setDropoffLabel(text);
+  // Typing another place drops the old point at once.
+  const runSearch = (field: SelectMode, text: string) => {
+    if (text === (field === "pickup" ? pickupLabel : dropoffLabel)) return;
     setSearchField(field);
-    setSearchUnavailable(false);
-    if (text.trim().length < 2) {
-      setPredictions([]);
-      return;
-    }
-    setSearching(true);
-  }, []);
+    dropPoint(field, text);
+  };
 
+  // Searches while the field has text but no point.
+  const searchText = searchField === "pickup" ? pickupLabel : dropoffLabel;
+  const canSearch =
+    searchField !== null &&
+    !(searchField === "pickup" ? pickupCoord : dropoffCoord) &&
+    searchText.trim().length >= 2;
   useEffect(() => {
-    if (!searchField) return;
-    const text = searchField === "pickup" ? pickupLabel : dropoffLabel;
-    if (text.trim().length < 2) {
-      setPredictions([]);
-      setSearching(false);
+    if (!canSearch || !searchField) {
+      setSearchResult(null);
       return;
     }
+    let latest = true;
     const handle = setTimeout(async () => {
-      const result = await searchPlaces(text, sessionTokenRef.current);
-      setPredictions(result.predictions);
-      setSearchUnavailable(result.unavailable);
-      setSearching(false);
+      const result = await searchPlaces(searchText, sessionTokenRef.current);
+      // Typed again since: a newer search is on its way.
+      if (latest) setSearchResult({ ...result, field: searchField, text: searchText });
     }, 350);
-    return () => clearTimeout(handle);
-  }, [pickupLabel, dropoffLabel, searchField]);
+    return () => {
+      latest = false;
+      clearTimeout(handle);
+    };
+  }, [canSearch, searchField, searchText]);
+  const shownSearch = canSearch && searchResult?.field === searchField ? searchResult : null;
+  const searching = canSearch && shownSearch?.text !== searchText;
+  const predictions = shownSearch?.predictions ?? [];
+  const noResultNote = searching ? null : searchNote(shownSearch);
 
   const pickPrediction = useCallback(
     async (field: SelectMode, pred: PlacePrediction) => {
       Haptics.selectionAsync();
-      setPredictions([]);
+      const isLatest = lookups.start(field);
+      setSearchResult(null);
       setSearchField(null);
       Keyboard.dismiss();
+      (field === "pickup" ? setPickupLabel : setDropoffLabel)(pred.primary);
       setGeocoding(true);
       const details = await getPlaceDetails(
         pred.placeId,
@@ -572,6 +631,8 @@ function BookRideScreen({
       );
       sessionTokenRef.current = newPlacesSessionToken();
       setGeocoding(false);
+      // Typed, tapped or cleared since: that wins.
+      if (!isLatest()) return;
       if (!details) {
         Alert.alert(
           "Could not locate that place",
@@ -582,11 +643,33 @@ function BookRideScreen({
       await applyPoint(
         field,
         { latitude: details.lat, longitude: details.lon },
-        details.address || pred.primary,
+        `${pred.primary}, ${details.address ?? ""}`,
       );
     },
-    [applyPoint],
+    [applyPoint, lookups],
   );
+
+  // The passenger's own position as the pickup, also after they typed or
+  // moved the pin. An old position is taken again first.
+  const useMyLocation = () => {
+    Haptics.selectionAsync();
+    Keyboard.dismiss();
+    lookups.start("pickup");
+    pinTouchedRef.current = false;
+    terminalDefaultDoneRef.current = true;
+    settlePickupRef.current = true;
+    gpsPickupKeyRef.current = "";
+    setSearchField(null);
+    setPickupCoord(null);
+    setPickupLabel("");
+    setPickupFixAccuracyM(null);
+    setPickupOrigin(null);
+    setSelectMode("dropoff");
+    if (locLoading) return;
+    if (fixedAtMs !== null && Date.now() - fixedAtMs <= POSITION_MAX_AGE_MS) return;
+    tooOldFixRef.current = fixedAtMs ?? 0;
+    void refresh();
+  };
 
   // Part 24: a pickup on an approximate (> 50 m) fix needs a pin confirm.
   // The confirm belongs to one pin position; moving the pin clears it.
@@ -653,8 +736,8 @@ function BookRideScreen({
     createTrip.mutate(
       {
         data: {
-          pickupAddress: pickupLabel,
-          dropoffAddress: dropoffLabel,
+          pickupAddress: bookedAddress(pickupLabel),
+          dropoffAddress: bookedAddress(dropoffLabel),
           pickupLat: pickupAt.latitude,
           pickupLon: pickupAt.longitude,
           dropoffLat: dropoffAt.latitude,
@@ -757,24 +840,36 @@ function BookRideScreen({
     pickupCoord.longitude === defaultedTerminal.coord.longitude
       ? (terminalData ?? []).find((t) => t.id === defaultedTerminal.terminal.id)
       : undefined;
-  const locationGated =
-    locationView === "no_permission" || locationView === "services_off";
-
   const clearPoint = (mode: SelectMode) => {
     Haptics.selectionAsync();
-    if (mode === "pickup") {
-      pinTouchedRef.current = true;
-      gpsLabelSeqRef.current++;
-      setPickupOrigin(null);
-      setPickupCoord(null);
-      setPickupLabel("");
-    } else {
-      setDropoffCoord(null);
-      setDropoffLabel("");
-    }
+    dropPoint(mode, "");
     setSelectMode(mode);
     setSheetCollapsed(false);
   };
+
+  // While typing, the sheet keeps only the two fields and the results, so
+  // they fit above the keyboard.
+  const { height: windowHeight } = useWindowDimensions();
+  const keyboardHeight = useKeyboardState((state) => (state.isVisible ? state.height : 0));
+  const typingIn = keyboardHeight > 0 ? searchField : null;
+  const maxHeight = typingIn
+    ? sheetMaxHeight(windowHeight, insets.top + TOP_BARS_HEIGHT, keyboardHeight)
+    : sheetMaxHeight(windowHeight, topBarsBottom, 0);
+  // Text without a point: nothing was chosen from the list yet.
+  const chooseNote = (field: SelectMode) => {
+    const text = field === "pickup" ? pickupLabel : dropoffLabel;
+    const point = field === "pickup" ? pickupCoord : dropoffCoord;
+    if (!text.trim() || point || typingIn === field || geocoding) return null;
+    // The search already says that there is nothing to choose.
+    if (searchField === field && noResultNote) return null;
+    return (
+      <AppText variant="bodySm" tone="warning" accessibilityLiveRegion="polite" style={styles.fieldNote}>
+        Choose a place from the list, or tap the map.
+      </AppText>
+    );
+  };
+  // An unfocused field shows the start of a long address, not its end.
+  const selectionOf = (field: SelectMode) => (focusedField === field ? undefined : { start: 0, end: 0 });
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -924,7 +1019,11 @@ function BookRideScreen({
           onLayout={(e) => setSheetHeight(e.nativeEvent.layout.height)}
           style={[
             styles.sheet,
-            { backgroundColor: colors.card, paddingBottom: insets.bottom + spacing.xl },
+            {
+              backgroundColor: colors.card,
+              paddingBottom: typingIn ? spacing.sm : insets.bottom + spacing.xl,
+              maxHeight,
+            },
           ]}
         >
           <Pressable
@@ -960,407 +1059,444 @@ function BookRideScreen({
 
           {!sheetCollapsed && (
             <>
-              <View style={styles.inputWrapper}>
-                <View style={styles.dotLine}>
-                  <View
-                    style={[styles.dot, { backgroundColor: colors.success }]}
-                  />
-                  <View
-                    style={[styles.line, { backgroundColor: colors.border }]}
-                  />
-                  <View
-                    style={[styles.square, { backgroundColor: colors.primary }]}
-                  />
-                </View>
-                <View style={styles.inputs}>
-                  {/* Pickup row */}
-                  <View
-                    style={[
-                      styles.fieldRow,
-                      {
-                        borderColor:
-                          selectMode === "pickup" || searchField === "pickup"
-                            ? colors.primary
-                            : colors.borderStrong,
-                        borderWidth:
-                          selectMode === "pickup" || searchField === "pickup" ? 2 : 1,
-                        backgroundColor: colors.background,
-                      },
-                    ]}
-                  >
-                    <TextInput
-                      style={[styles.fieldInput, { color: colors.foreground }]}
-                      placeholder="Search or tap map for pickup"
-                      accessibilityLabel="Pickup"
-                      placeholderTextColor={colors.mutedForeground}
-                      value={pickupLabel}
-                      onChangeText={(t) => runSearch("pickup", t)}
-                      onFocus={() => {
-                        setSearchField("pickup");
-                        setSelectMode("pickup");
-                      }}
+              <ScrollView
+                style={styles.sheetScroll}
+                keyboardShouldPersistTaps="handled"
+                bounces={false}
+              >
+                {!typingIn && <ActiveRideCards limit={1} />}
+                <View style={styles.inputWrapper}>
+                  <View style={styles.dotLine}>
+                    <View
+                      style={[styles.dot, { backgroundColor: colors.success }]}
                     />
-                    {pickupCoord ? (
-                      <IconButton
-                        icon="x-circle"
-                        accessibilityLabel="Clear pickup"
-                        onPress={() => clearPoint("pickup")}
-                        size={36}
-                        iconSize={18}
-                        color={colors.mutedForeground}
-                      />
-                    ) : (
-                      <Feather
-                        name="crosshair"
-                        size={18}
-                        color={
-                          selectMode === "pickup"
-                            ? colors.successText
-                            : colors.mutedForeground
-                        }
-                      />
-                    )}
-                  </View>
-
-                  {/* Dropoff row */}
-                  <View
-                    style={[
-                      styles.fieldRow,
-                      {
-                        marginTop: 10,
-                        borderColor:
-                          selectMode === "dropoff" || searchField === "dropoff"
-                            ? colors.primary
-                            : colors.borderStrong,
-                        borderWidth:
-                          selectMode === "dropoff" || searchField === "dropoff" ? 2 : 1,
-                        backgroundColor: colors.background,
-                      },
-                    ]}
-                  >
-                    <TextInput
-                      style={[styles.fieldInput, { color: colors.foreground }]}
-                      placeholder="Search or tap map for destination"
-                      accessibilityLabel="Destination"
-                      placeholderTextColor={colors.mutedForeground}
-                      value={dropoffLabel}
-                      onChangeText={(t) => runSearch("dropoff", t)}
-                      onFocus={() => {
-                        setSearchField("dropoff");
-                        setSelectMode("dropoff");
-                      }}
+                    <View
+                      style={[styles.line, { backgroundColor: colors.border }]}
                     />
-                    {geocoding || (searching && searchField === "dropoff") ? (
-                      <ActivityIndicator size="small" color={colors.primary} />
-                    ) : dropoffCoord ? (
-                      <IconButton
-                        icon="x-circle"
-                        accessibilityLabel="Clear destination"
-                        onPress={() => clearPoint("dropoff")}
-                        size={36}
-                        iconSize={18}
-                        color={colors.mutedForeground}
-                      />
-                    ) : (
-                      <Feather
-                        name="map-pin"
-                        size={18}
-                        color={
-                          selectMode === "dropoff"
-                            ? colors.primary
-                            : colors.mutedForeground
-                        }
-                      />
-                    )}
+                    <View
+                      style={[styles.square, { backgroundColor: colors.primary }]}
+                    />
                   </View>
-                </View>
-              </View>
-
-              {defaultedLive && (
-                <AppText
-                  variant="bodySm"
-                  tone="muted"
-                  accessibilityLiveRegion="polite"
-                  style={styles.terminalNote}
-                >
-                  Pickup set to {defaultedLive.name} terminal ·{" "}
-                  {waitingLabel(defaultedLive, "ctrike")}. Move the pin to
-                  change it.
-                </AppText>
-              )}
-
-              {pinConfirmNeeded && pinKey && (
-                <InlineNotice
-                  tone="warning"
-                  icon="alert-circle"
-                  live="polite"
-                  style={styles.approxCard}
-                >
-                  <AppText
-                    variant="label"
-                    style={{ color: colors.tones.warning.fg }}
-                  >
-                    {APPROXIMATE_LOCATION_COPY}
-                  </AppText>
-                  <View style={styles.approxActions}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Adjust the pickup pin on the map"
-                      onPress={() => {
-                        Haptics.selectionAsync();
-                        setSelectMode("pickup");
-                        setSheetCollapsed(true);
-                      }}
+                  <View style={styles.inputs}>
+                    {/* Pickup row */}
+                    <View
                       style={[
-                        styles.approxBtn,
-                        { borderColor: colors.borderStrong, backgroundColor: colors.card },
-                      ]}
-                    >
-                      <AppText variant="label" center>
-                        Adjust pin
-                      </AppText>
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Confirm the pickup pin is at the right spot"
-                      onPress={() => {
-                        Haptics.selectionAsync();
-                        // Confirmed: later GPS fixes no longer move the pin
-                        // (which would also silently clear this confirm).
-                        pinTouchedRef.current = true;
-                        setConfirmedPinKey(pinKey);
-                      }}
-                      style={[
-                        styles.approxBtn,
+                        styles.fieldRow,
                         {
-                          borderColor: colors.primary,
-                          backgroundColor: colors.primary,
+                          borderColor:
+                            selectMode === "pickup" || searchField === "pickup"
+                              ? colors.primary
+                              : colors.borderStrong,
+                          borderWidth:
+                            selectMode === "pickup" || searchField === "pickup" ? 2 : 1,
+                          backgroundColor: colors.background,
                         },
                       ]}
                     >
-                      <AppText variant="label" tone="onPrimary" center>
-                        Pickup spot is correct
-                      </AppText>
-                    </Pressable>
-                  </View>
-                </InlineNotice>
-              )}
-
-              {/* Search results / availability feedback */}
-              {searchField &&
-                (predictions.length > 0 ||
-                  (!searching && searchUnavailable)) && (
-                  <View
-                    style={[
-                      styles.predictions,
-                      {
-                        backgroundColor: colors.background,
-                        borderColor: colors.border,
-                      },
-                    ]}
-                  >
-                    {predictions.map((p) => (
-                      <Pressable
-                        key={p.placeId}
-                        onPress={() => pickPrediction(searchField, p)}
-                        accessibilityRole="button"
-                        accessibilityLabel={[p.primary, p.secondary].filter(Boolean).join(", ")}
-                        style={({ pressed }) => [
-                          styles.predictionRow,
-                          pressed && { backgroundColor: colors.secondary },
-                        ]}
-                      >
-                        <Feather
-                          name="map-pin"
-                          size={15}
+                      <TextInput
+                        style={[styles.fieldInput, { color: colors.foreground }]}
+                        placeholder="Search or tap map for pickup"
+                        accessibilityLabel="Pickup"
+                        placeholderTextColor={colors.mutedForeground}
+                        value={pickupLabel}
+                        selection={selectionOf("pickup")}
+                        onChangeText={(t) => runSearch("pickup", t)}
+                        onFocus={() => {
+                          setFocusedField("pickup");
+                          setSearchField("pickup");
+                          setSelectMode("pickup");
+                        }}
+                        onBlur={() => setFocusedField((f) => (f === "pickup" ? null : f))}
+                      />
+                      {searching && searchField === "pickup" ? (
+                        <ActivityIndicator size="small" color={colors.primary} />
+                      ) : pickupCoord || pickupLabel ? (
+                        <IconButton
+                          icon="x-circle"
+                          accessibilityLabel="Clear pickup"
+                          onPress={() => clearPoint("pickup")}
+                          size={36}
+                          iconSize={18}
                           color={colors.mutedForeground}
-                          style={{ marginRight: 10 }}
                         />
-                        <View style={{ flex: 1 }}>
-                          <AppText variant="bodyStrong" numberOfLines={2}>
-                            {p.primary}
+                      ) : (
+                        <Feather
+                          name="crosshair"
+                          size={18}
+                          color={
+                            selectMode === "pickup"
+                              ? colors.successText
+                              : colors.mutedForeground
+                          }
+                        />
+                      )}
+                    </View>
+
+                    {chooseNote("pickup")}
+                    {pickupOrigin !== null &&
+                      pickupOrigin !== "gps" &&
+                      (selectMode === "pickup" || !pickupCoord) && (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={useMyLocation}
+                          style={({ pressed }) => [styles.myLocation, { opacity: pressed ? 0.7 : 1 }]}
+                        >
+                          <Feather name="crosshair" size={18} color={colors.primaryStrong} />
+                          <AppText variant="label" tone="primary" style={styles.shrink}>
+                            Use my current location
                           </AppText>
-                          {!!p.secondary && (
-                            <AppText variant="caption" tone="muted" numberOfLines={1}>
-                              {p.secondary}
-                            </AppText>
-                          )}
-                        </View>
-                      </Pressable>
-                    ))}
-                    {predictions.length === 0 && searchUnavailable && (
-                      <View style={styles.predictionRow}>
-                        <Feather
-                          name="wifi-off"
-                          size={15}
-                          color={colors.mutedForeground}
-                          style={{ marginRight: 10 }}
-                        />
-                        <AppText variant="bodySm" tone="muted" style={styles.shrink}>
-                          Search is unavailable right now — tap your destination
-                          on the map instead.
-                        </AppText>
-                      </View>
-                    )}
-                  </View>
-                )}
+                        </Pressable>
+                      )}
 
-              {noMatch && (
-                <InlineNotice tone="info" icon="info" style={styles.noMatch}>
-                  No c-trike nearby right now
-                </InlineNotice>
-              )}
-
-              {bothSet && (
-                <Card
-                  tone="outlined"
-                  style={[styles.vehicleCard, { borderColor: colors.primary }]}
-                >
-                  <ListRow
-                    // The same c-trike glyph as the map pins (lib/vehicle-icon).
-                    leading={
-                      <View
-                        style={[
-                          styles.vehicleIconWrap,
-                          { backgroundColor: colors.secondary },
-                        ]}
-                      >
-                        <MaterialCommunityIcons
-                          name={vehicleIconName({ serviceClass: "ctrike" })}
-                          size={22}
-                          color={colors.primaryStrong}
-                        />
-                      </View>
-                    }
-                    title="C-trike"
-                    subtitle="Local ride, first available driver"
-                    trailing={
-                      <View
-                        style={[
-                          styles.selected,
-                          { backgroundColor: colors.primary },
-                        ]}
-                      >
-                        <Feather name="check" size={14} color={colors.primaryForeground} />
-                      </View>
-                    }
-                  />
-                </Card>
-              )}
-
-              <View style={styles.seatRow}>
-                <View style={styles.seatLabelGroup}>
-                  <Feather
-                    name="users"
-                    size={16}
-                    color={colors.mutedForeground}
-                  />
-                  <AppText variant="bodyStrong">
-                    {passengerCount}{" "}
-                    {passengerCount === 1 ? "passenger" : "passengers"}
-                  </AppText>
-                </View>
-                <View style={styles.seatStepper}>
-                  <IconButton
-                    icon="minus"
-                    accessibilityLabel="Fewer passengers"
-                    onPress={() => setPassengerCount((c) => Math.max(1, c - 1))}
-                    disabled={passengerCount <= 1}
-                    variant="tinted"
-                    iconSize={20}
-                  />
-                  <AppText
-                    variant="headline"
-                    center
-                    style={styles.seatCount}
-                    accessibilityLiveRegion="polite"
-                  >
-                    {passengerCount}
-                  </AppText>
-                  <IconButton
-                    icon="plus"
-                    accessibilityLabel="More passengers"
-                    onPress={() =>
-                      setPassengerCount((c) => Math.min(15, c + 1))
-                    }
-                    disabled={passengerCount >= 15}
-                    variant="tinted"
-                    iconSize={20}
-                  />
-                </View>
-              </View>
-
-              {bothSet && (
-                <>
-                  <View style={styles.estimateRow}>
-                    <AppText variant="subtitle">Fare estimate</AppText>
-                    <AppText variant="title" style={styles.estimateValue}>
-                      {farePreviewing
-                        ? "Calculating..."
-                        : estimatedFare != null
-                          ? `₱${estimatedFare}`
-                          : farePreviewError
-                            ? "—"
-                            : ROUTE_UNAVAILABLE}
-                    </AppText>
-                  </View>
-                  {!farePreviewing && estimatedFare == null && farePreviewError && (
-                    <InlineNotice
-                      tone="warning"
-                      icon="alert-circle"
-                      live="polite"
-                      style={styles.fareError}
-                    >
-                      {farePreviewError}
-                    </InlineNotice>
-                  )}
-                  <View
-                    style={[
-                      styles.safetyCard,
-                      { backgroundColor: colors.secondary },
-                    ]}
-                  >
+                    {/* Dropoff row */}
                     <View
                       style={[
-                        styles.safetyIcon,
-                        { backgroundColor: colors.primary },
+                        styles.fieldRow,
+                        {
+                          marginTop: 10,
+                          borderColor:
+                            selectMode === "dropoff" || searchField === "dropoff"
+                              ? colors.primary
+                              : colors.borderStrong,
+                          borderWidth:
+                            selectMode === "dropoff" || searchField === "dropoff" ? 2 : 1,
+                          backgroundColor: colors.background,
+                        },
                       ]}
                     >
-                      <Feather name="shield" size={18} color={colors.primaryForeground} />
+                      <TextInput
+                        ref={dropoffInputRef}
+                        style={[styles.fieldInput, { color: colors.foreground }]}
+                        placeholder="Search or tap map for destination"
+                        accessibilityLabel="Destination"
+                        placeholderTextColor={colors.mutedForeground}
+                        value={dropoffLabel}
+                        selection={selectionOf("dropoff")}
+                        onChangeText={(t) => runSearch("dropoff", t)}
+                        onFocus={() => {
+                          setFocusedField("dropoff");
+                          setSearchField("dropoff");
+                          setSelectMode("dropoff");
+                        }}
+                        onBlur={() => setFocusedField((f) => (f === "dropoff" ? null : f))}
+                      />
+                      {geocoding || (searching && searchField === "dropoff") ? (
+                        <ActivityIndicator size="small" color={colors.primary} />
+                      ) : dropoffCoord || dropoffLabel ? (
+                        <IconButton
+                          icon="x-circle"
+                          accessibilityLabel="Clear destination"
+                          onPress={() => clearPoint("dropoff")}
+                          size={36}
+                          iconSize={18}
+                          color={colors.mutedForeground}
+                        />
+                      ) : (
+                        <Feather
+                          name="map-pin"
+                          size={18}
+                          color={
+                            selectMode === "dropoff"
+                              ? colors.primary
+                              : colors.mutedForeground
+                          }
+                        />
+                      )}
                     </View>
-                    <View style={{ flex: 1 }}>
-                      <AppText variant="label" tone="primary">
-                        Your safety matters
-                      </AppText>
-                      <AppText variant="caption" tone="muted">
-                        Verified drivers · Live trip tracking · Emergency
-                        support
-                      </AppText>
-                    </View>
+                    {chooseNote("dropoff")}
                   </View>
-                </>
-              )}
+                </View>
 
-              <Button
-                title={
-                  estimatedFare != null
-                    ? `Book a ride  ·  ₱${estimatedFare}`
-                    : "Select your route"
-                }
-                onPress={handleBook}
-                loading={createTrip.isPending || farePreviewing}
-                // Final review C minor 6 (Task 42): not while the location
-                // is reloading after the gate clears.
-                disabled={!bothSet || estimatedFare == null || locLoading}
-                icon={
-                  <Feather
-                    name="navigation"
-                    size={18}
-                    color={colors.primaryForeground}
-                  />
-                }
-                style={{ marginTop: 14 }}
-              />
+                {!typingIn && defaultedLive && (
+                  <AppText
+                    variant="bodySm"
+                    tone="muted"
+                    accessibilityLiveRegion="polite"
+                    style={styles.terminalNote}
+                  >
+                    Pickup set to {defaultedLive.name} terminal ·{" "}
+                    {waitingLabel(defaultedLive, "ctrike")}. Move the pin to
+                    change it.
+                  </AppText>
+                )}
+
+                {!typingIn && pinConfirmNeeded && pinKey && (
+                  <InlineNotice
+                    tone="warning"
+                    icon="alert-circle"
+                    live="polite"
+                    style={styles.approxCard}
+                  >
+                    <AppText
+                      variant="label"
+                      style={{ color: colors.tones.warning.fg }}
+                    >
+                      {APPROXIMATE_LOCATION_COPY}
+                    </AppText>
+                    <View style={styles.approxActions}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Adjust the pickup pin on the map"
+                        onPress={() => {
+                          Haptics.selectionAsync();
+                          setSelectMode("pickup");
+                          setSheetCollapsed(true);
+                        }}
+                        style={[
+                          styles.approxBtn,
+                          { borderColor: colors.borderStrong, backgroundColor: colors.card },
+                        ]}
+                      >
+                        <AppText variant="label" center>
+                          Adjust pin
+                        </AppText>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Confirm the pickup pin is at the right spot"
+                        onPress={() => {
+                          Haptics.selectionAsync();
+                          // Confirmed: later GPS fixes no longer move the pin
+                          // (which would also silently clear this confirm).
+                          pinTouchedRef.current = true;
+                          setConfirmedPinKey(pinKey);
+                        }}
+                        style={[
+                          styles.approxBtn,
+                          {
+                            borderColor: colors.primary,
+                            backgroundColor: colors.primary,
+                          },
+                        ]}
+                      >
+                        <AppText variant="label" tone="onPrimary" center>
+                          Pickup spot is correct
+                        </AppText>
+                      </Pressable>
+                    </View>
+                  </InlineNotice>
+                )}
+
+                {/* Search results / availability feedback */}
+                {searchField && (predictions.length > 0 || noResultNote) && (
+                    <View
+                      style={[
+                        styles.predictions,
+                        {
+                          backgroundColor: colors.background,
+                          borderColor: colors.border,
+                        },
+                      ]}
+                    >
+                      {predictions.map((p) => (
+                        <Pressable
+                          key={p.placeId}
+                          onPress={() => pickPrediction(searchField, p)}
+                          accessibilityRole="button"
+                          accessibilityLabel={[p.primary, p.secondary].filter(Boolean).join(", ")}
+                          style={({ pressed }) => [
+                            styles.predictionRow,
+                            pressed && { backgroundColor: colors.secondary },
+                          ]}
+                        >
+                          <Feather
+                            name="map-pin"
+                            size={15}
+                            color={colors.mutedForeground}
+                            style={{ marginRight: 10 }}
+                          />
+                          <View style={{ flex: 1 }}>
+                            <AppText variant="bodyStrong" numberOfLines={2}>
+                              {p.primary}
+                            </AppText>
+                            {!!p.secondary && (
+                              <AppText variant="caption" tone="muted" numberOfLines={1}>
+                                {p.secondary}
+                              </AppText>
+                            )}
+                          </View>
+                        </Pressable>
+                      ))}
+                      {noResultNote && (
+                        <View style={styles.predictionRow}>
+                          <Feather
+                            name="map-pin"
+                            size={15}
+                            color={colors.mutedForeground}
+                            style={{ marginRight: 10 }}
+                          />
+                          <AppText variant="bodySm" tone="muted" accessibilityLiveRegion="polite" style={styles.shrink}>
+                            {noResultNote}
+                          </AppText>
+                        </View>
+                      )}
+                    </View>
+                  )}
+
+                {!typingIn && (
+                  <>
+                    {noMatch && (
+                      <InlineNotice tone="info" icon="info" style={styles.noMatch}>
+                        No c-trike nearby right now
+                      </InlineNotice>
+                    )}
+
+                    {bothSet && (
+                      <Card
+                        tone="outlined"
+                        style={[styles.vehicleCard, { borderColor: colors.primary }]}
+                      >
+                        <ListRow
+                          // The same c-trike glyph as the map pins (lib/vehicle-icon).
+                          leading={
+                            <View
+                              style={[
+                                styles.vehicleIconWrap,
+                                { backgroundColor: colors.secondary },
+                              ]}
+                            >
+                              <MaterialCommunityIcons
+                                name={vehicleIconName({ serviceClass: "ctrike" })}
+                                size={22}
+                                color={colors.primaryStrong}
+                              />
+                            </View>
+                          }
+                          title="C-trike"
+                          subtitle="Local ride, first available driver"
+                          trailing={
+                            <View
+                              style={[
+                                styles.selected,
+                                { backgroundColor: colors.primary },
+                              ]}
+                            >
+                              <Feather name="check" size={14} color={colors.primaryForeground} />
+                            </View>
+                          }
+                        />
+                      </Card>
+                    )}
+
+                    <View style={styles.seatRow}>
+                      <View style={styles.seatLabelGroup}>
+                        <Feather
+                          name="users"
+                          size={16}
+                          color={colors.mutedForeground}
+                        />
+                        <AppText variant="bodyStrong">
+                          {passengerCount}{" "}
+                          {passengerCount === 1 ? "passenger" : "passengers"}
+                        </AppText>
+                      </View>
+                      <View style={styles.seatStepper}>
+                        <IconButton
+                          icon="minus"
+                          accessibilityLabel="Fewer passengers"
+                          onPress={() => setPassengerCount((c) => Math.max(1, c - 1))}
+                          disabled={passengerCount <= 1}
+                          variant="tinted"
+                          iconSize={20}
+                        />
+                        <AppText
+                          variant="headline"
+                          center
+                          style={styles.seatCount}
+                          accessibilityLiveRegion="polite"
+                        >
+                          {passengerCount}
+                        </AppText>
+                        <IconButton
+                          icon="plus"
+                          accessibilityLabel="More passengers"
+                          onPress={() =>
+                            setPassengerCount((c) => Math.min(15, c + 1))
+                          }
+                          disabled={passengerCount >= 15}
+                          variant="tinted"
+                          iconSize={20}
+                        />
+                      </View>
+                    </View>
+
+                    {bothSet && (
+                      <>
+                        <View style={styles.estimateRow}>
+                          <AppText variant="subtitle">Fare estimate</AppText>
+                          <AppText variant="title" style={styles.estimateValue}>
+                            {farePreviewing
+                              ? "Calculating..."
+                              : estimatedFare != null
+                                ? `₱${estimatedFare}`
+                                : farePreviewError
+                                  ? "—"
+                                  : ROUTE_UNAVAILABLE}
+                          </AppText>
+                        </View>
+                        {!farePreviewing && estimatedFare == null && farePreviewError && (
+                          <InlineNotice
+                            tone="warning"
+                            icon="alert-circle"
+                            live="polite"
+                            style={styles.fareError}
+                          >
+                            {farePreviewError}
+                          </InlineNotice>
+                        )}
+                        <View
+                          style={[
+                            styles.safetyCard,
+                            { backgroundColor: colors.secondary },
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.safetyIcon,
+                              { backgroundColor: colors.primary },
+                            ]}
+                          >
+                            <Feather name="shield" size={18} color={colors.primaryForeground} />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <AppText variant="label" tone="primary">
+                              Your safety matters
+                            </AppText>
+                            <AppText variant="caption" tone="muted">
+                              Verified drivers · Live trip tracking · Emergency
+                              support
+                            </AppText>
+                          </View>
+                        </View>
+                      </>
+                    )}
+
+                  </>
+                )}
+              </ScrollView>
+
+              {!typingIn && (
+                <Button
+                  title={
+                    estimatedFare != null
+                      ? `Book a ride  ·  ₱${estimatedFare}`
+                      : "Select your route"
+                  }
+                  onPress={handleBook}
+                  loading={createTrip.isPending || farePreviewing}
+                  // Final review C minor 6 (Task 42): not while the location
+                  // is reloading after the gate clears.
+                  disabled={!bothSet || estimatedFare == null || locLoading}
+                  icon={
+                    <Feather
+                      name="navigation"
+                      size={18}
+                      color={colors.primaryForeground}
+                    />
+                  }
+                  style={{ marginTop: 14 }}
+                />
+              )}
             </>
           )}
         </View>
@@ -1472,6 +1608,9 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: 12,
   },
+  sheetScroll: { flexGrow: 0, flexShrink: 1 },
+  fieldNote: { marginTop: spacing.xxs },
+  myLocation: { minHeight: MIN_TARGET, flexDirection: "row", alignItems: "center", gap: spacing.xs },
   terminalNote: { marginTop: spacing.xs },
   fareError: { marginTop: spacing.xs },
   vehicleIconWrap: {
@@ -1494,7 +1633,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xxs,
   },
-  inputWrapper: { flexDirection: "row", marginTop: 4 },
+  inputWrapper: { flexDirection: "row", marginTop: spacing.xs },
   dotLine: { alignItems: "center", marginRight: 12, marginTop: 18 },
   dot: { width: 12, height: 12, borderRadius: 6 },
   line: { width: 2, flex: 1, marginVertical: 4, minHeight: 22 },

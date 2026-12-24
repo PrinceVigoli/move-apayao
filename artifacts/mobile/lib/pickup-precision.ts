@@ -45,10 +45,11 @@ export const APPROXIMATE_LOCATION_COPY =
  * Where the current pickup point came from:
  * - `gps`: the device's best fix;
  * - `terminal`: the nearest-terminal default (applied from an accurate fix);
- * - `manual`: the passenger dragged the pin, tapped the map or searched.
- * `null` means no pickup is set.
+ * - `manual`: the passenger dragged the pin, tapped the map or searched;
+ * - `cleared`: the passenger emptied it or is typing another place.
+ * `null` means a pickup was never set.
  */
-export type PickupOrigin = "gps" | "terminal" | "manual" | null;
+export type PickupOrigin = "gps" | "terminal" | "manual" | "cleared" | null;
 
 /** The API's `pickupSource` values (openapi CreateTripBody). */
 export type PickupSource = "gps" | "pin_adjusted" | "terminal";
@@ -59,7 +60,7 @@ export type PickupSource = "gps" | "pin_adjusted" | "terminal";
  * reports can tell it apart from a plain device fix.
  */
 export function pickupSourceFor(origin: PickupOrigin): PickupSource | null {
-  if (origin === null) return null;
+  if (origin === null || origin === "cleared") return null;
   if (origin === "manual") return "pin_adjusted";
   return origin === "terminal" ? "terminal" : "gps";
 }
@@ -114,8 +115,8 @@ export function betterFix<T extends Fix>(current: T | null, candidate: T): T {
 /**
  * Whether the pickup should move to a newer, better device fix. Only a
  * pickup that still is the device fix follows it, never once the passenger
- * touched the pin or committed to the booking. An empty pickup is always
- * seeded from the fix, as before Part 24 (it cannot be booked empty).
+ * touched the pin or committed to the booking. A pickup that was never set is
+ * always seeded from the fix; one the passenger cleared stays empty.
  */
 export function shouldFollowGpsFix(input: {
   origin: PickupOrigin;
@@ -125,4 +126,22 @@ export function shouldFollowGpsFix(input: {
   if (input.origin === null) return true;
   if (input.committed) return false;
   return input.origin === "gps" && !input.pinTouched;
+}
+
+export type PointField = "pickup" | "dropoff";
+
+/**
+ * Drops answers that come too late: a place name or position that was asked
+ * for before the passenger typed, tapped or cleared that field again. Every
+ * change of a field calls `start`; an answer counts only while the function
+ * it got back still says true.
+ */
+export function createLookups() {
+  const latest = { pickup: 0, dropoff: 0 };
+  return {
+    start(field: PointField): () => boolean {
+      const mine = ++latest[field];
+      return () => mine === latest[field];
+    },
+  };
 }
