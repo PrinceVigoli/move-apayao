@@ -67,7 +67,7 @@ export const terms: LegalDocument = {
       blocks: [
         {
           type: "p",
-          text: "Confirm the pickup point, destination, passenger count, and estimated fare before requesting a ride. The fare is set when a driver accepts and includes the driver’s way to you. If it is more than ₱10 above the estimate, the app then asks whether you keep the ride or cancel for free. If you do not answer within 30 seconds, also when you have no signal, the ride is kept at the new fare. Older versions of the app do not ask, so keep your app up to date. Be ready at a safe pickup location and treat the driver, vehicle, and other riders respectfully. Repeated no-shows, unsafe conduct, fraud, or misuse may lead to restrictions or account suspension after appropriate review.",
+          text: "Confirm the pickup point, destination, passenger count, and estimated fare before requesting a ride. The fare is set when a driver accepts and includes the driver’s way to you. If it is more than ₱10 above the estimate, the app then asks whether you keep the ride or cancel for free. If you do not answer within 30 seconds, also when you have no signal, the ride is kept at the new fare. Older versions of the app do not ask, and the new fare counts. So keep your app up to date. Be ready at a safe pickup location and treat the driver, vehicle, and other riders respectfully. Repeated no-shows, unsafe conduct, fraud, or misuse may lead to restrictions or account suspension after appropriate review.",
         },
       ],
     },

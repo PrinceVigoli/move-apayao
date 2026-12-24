@@ -75,13 +75,13 @@ test("sections that ask for contact get it, others do not", () => {
 test("the box drivers agree to says who sees them while online, for each app (release 2)", () => {
   const box = readFileSync(new URL("../components/ConsentBlock.tsx", import.meta.url), "utf8");
   const trike = [
-    "We collect your name, contact details, licence and vehicle details, your location while you are online, and your chat messages and photos.",
-    "While you are online, passengers see your first name, photo, rating, vehicle, plate and live location. During a ride your passenger also sees your full name, phone number and number of trips. After the ride they no longer see your phone number and location.",
+    "We collect your name, contact details, licence and vehicle details, your location while you are online, during trips and during an SOS, and your chat messages and photos.",
+    "While you are online, passengers see your first name, photo, rating, vehicle, plate and live location. During a ride your passenger also sees your full name, phone number and number of trips. After the ride they no longer see your phone number. They see your location again only when you are online and free, like every passenger.",
     "Your passenger can send a link to family or friends. Anyone with the link sees your first name and last initial, your plate and, until the ride ends, your live location.",
-    "The LGU and DOST project team see trip and location records, and provincial administrators can read chats, for operations, safety and reports.",
+    "The LGU and DOST project team see trip and location records for operations, safety and reports. Provincial administrators and superadmins can read chats for safety, support and disputes.",
   ];
   const lgu = [
-    "We collect your name, contact details, licence and vehicle details, and your location while you are online.",
+    "We collect your name, contact details, licence and vehicle details, and your location while you are online, during trips and during an SOS.",
     "While you are online, passengers see your vehicle and its live location. For an e-trike they also see the plate and the route. E-jeep receipts show your first name and last initial.",
     "The LGU and DOST project team see trip and location records for operations, safety and reports.",
   ];
@@ -91,7 +91,7 @@ test("the box drivers agree to says who sees them while online, for each app (re
   assert.deepEqual(lines(picked[1]!.replaceAll("\r\n", "\n")), trike);
   assert.deepEqual(lines(picked[2]!.replaceAll("\r\n", "\n")), lgu);
   // The app sends the position the whole time a driver is online, not only on trips.
-  assert.match(box.replace(/\s+/g, " "), /including my location while I am online and during trips, to provide rides/);
+  assert.match(box.replace(/\s+/g, " "), /including my location while I am online, during trips and during an SOS, to provide rides/);
   assert.match(box, /import \{ APP_VARIANT \} from "@\/lib\/app-variant";/);
   assert.doesNotMatch(box, /live location during their trip/);
 });

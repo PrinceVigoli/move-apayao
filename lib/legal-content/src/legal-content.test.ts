@@ -229,7 +229,7 @@ describe("release 2 texts", () => {
   it("privacy says what the e-jeep driver sees, and until when", () => {
     includesAll(sectionText(privacy, "sharing"), [
       "The driver of an e-jeep sees the passenger list of that trip: names, places booked, where people get on and off, who is on board, who was not there, and who cancelled, with the reason if they chose one.",
-      "After the trip, the driver can open the list only on that day and the day after. The reservations are kept, and MOVE Apayao provincial administrators can still open the list.",
+      "After the trip, the driver can open the list only on that day and the day after. The reservations are kept, and MOVE Apayao provincial administrators and superadmins can still open the list.",
     ]);
   });
 
@@ -250,7 +250,7 @@ describe("release 2 texts", () => {
     includesAll(sectionText(privacy, "etrike-waits"), [
       "When you tell us in the app that you are waiting for an e-trike, at a stop or at a point on the map, we keep a record of that wait.",
       "The point is the nearest point on the road, not the exact position of your phone. If you stand beside the road, it can be very close to where you are.",
-      "MOVE Apayao provincial administrators see how many people wait or waited at each stop, not who.",
+      "MOVE Apayao provincial administrators and superadmins see how many people wait or waited at each stop, not who.",
       "see where people are waiting and how many, not who",
       "a wait ends after 20 minutes",
       "The records are kept after that for service planning. They have no fixed end date yet.",
@@ -262,9 +262,10 @@ describe("release 2 texts", () => {
     includesAll(sectionText(privacy, "device-data"), [
       "A chat photo that is not sent yet is kept until it is sent, you delete it or you sign out. After one day it is removed the next time the app runs.",
       "the MOVE office’s phone number",
-      "The MOVE C-trike Driver app may keep the passenger’s name, pickup, destination and chat from recent trips, and the passenger’s phone number and profile photo from a current trip.",
-      "The MOVE LGU Driver app may keep the passenger lists of trips until the day after the trip.",
-      "an SOS that could not be sent stays on the driver’s phone after signing out, with its location, until the same driver signs in again and it is sent",
+      "The passenger app may keep the driver’s name, photo and plate from recent c-trike trips, and the driver’s phone number from a current trip. The MOVE C-trike Driver app may keep the passenger’s name, pickup, destination and chat from recent trips, and the passenger’s phone number and profile photo from a current trip.",
+      "The MOVE LGU Driver app may keep the passenger lists of trips until the day after the trip. After that they are removed the next time the app runs.",
+      "A few things stay after you sign out: settings, such as the voice language; without signal, the key that tells our server that you signed out, until it is sent; and an SOS that could not be sent, with its location, until the same driver signs in again and it is sent.",
+      "If the app signs you out by itself, messages, photos and location points that were not sent yet stay on the phone until somebody signs in again.",
       "The apps tell Android not to put this information in your online backup.",
     ]);
   });

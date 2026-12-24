@@ -207,7 +207,7 @@ export const howItWorks: Record<
   ctrike: {
     tab: "C-trike",
     steps: [
-      { title: "See c-trikes near you", body: "Open C-trike to see the private tricycles that are online and free. Tap one to see the driver, plate and starting fare." },
+      { title: "See c-trikes near you", body: "Open C-trike to see the private tricycles near you that are online and free. Tap one to see the driver, plate and starting fare." },
       { title: "Book your ride", body: "Set pickup and drop-off and check the fare estimate before you book." },
       { title: "Get matched", body: "A driver in the terminal queue, or the nearest free c-trike, gets the request." },
       { title: "Ride and pay in cash", body: "Follow your driver on the trip screen and pay in cash at drop-off." },

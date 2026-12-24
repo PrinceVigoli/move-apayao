@@ -410,6 +410,9 @@ describe("the server says no", () => {
     assert.deepEqual(problem(lost), {
       title: "Could not confirm your place", message: "No signal. Try again when it's back.", buttons: [], dot: null,
     });
+    // The server went away behind the proxy.
+    const gone = Object.assign(new Error("HTTP 502"), { status: 502 });
+    assert.equal(problem(gone, { unanswered: true }).title, "No answer yet");
     // An answer is an answer, also after a try without one.
     assert.equal(problem(refusal("FULL"), { unanswered: true }).title, "Could not confirm your place");
 

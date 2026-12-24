@@ -250,6 +250,7 @@ test("an e-trike that starts among the stops of both ways serves no spot before 
   await withRoute(async (t) => {
     const driver = await t.createDriver();
     const near = await t.waitAt({ spot: { ...up(1150), nextStopId: t.stops.c } });
+    await t.waitingSince(near.id, 5);
     // It may be at B or at B'.
     assert.deepEqual(await t.drive(driver, B), { reachedStopId: t.stops.b, served: 0 });
     assert.deepEqual(await t.drive(driver, up(1140)), { reachedStopId: null, served: 0 });

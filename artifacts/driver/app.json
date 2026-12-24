@@ -61,8 +61,8 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "MOVE Apayao Driver uses your location to show your position to signed-in passengers and match you with ride requests.",
-          "locationWhenInUsePermission": "MOVE Apayao Driver uses your location to show your position to signed-in passengers and match you with ride requests.",
+          "locationAlwaysAndWhenInUsePermission": "MOVE Apayao Driver uses your location to show your position to passengers and match you with ride requests.",
+          "locationWhenInUsePermission": "MOVE Apayao Driver uses your location to show your position to passengers and match you with ride requests.",
           "isAndroidForegroundServiceEnabled": true,
           "isAndroidBackgroundLocationEnabled": true
         }

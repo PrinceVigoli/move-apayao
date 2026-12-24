@@ -4,8 +4,8 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 
 const require = createRequire(import.meta.url);
-const LGU_TEXT = "MOVE LGU Driver uses your location while you are online to show your vehicle to signed-in passengers and to keep you safe.";
-const CTRIKE_TEXT = "MOVE C-trike Driver uses your location to show your position to signed-in passengers and match you with ride requests.";
+const LGU_TEXT = "MOVE LGU Driver uses your location while you are online, during trips and during an SOS, to show your vehicle to signed-in passengers and to keep you safe.";
+const CTRIKE_TEXT = "MOVE C-trike Driver uses your location to show your position to passengers and match you with ride requests.";
 
 function configFor(variant: string) {
   const prev = process.env.APP_VARIANT;

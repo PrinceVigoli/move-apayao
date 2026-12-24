@@ -142,7 +142,7 @@ export default function ReservationScreen() {
           if (status === 409) setCancelOpen(false);
           // It is, and the screen shows it already.
           if (
-            status === undefined &&
+            (status === undefined || gotNoReply(error)) &&
             client.getQueryData<typeof query.data>(getGetFixedLoopReservationQueryKey(id))?.reservation.status === "cancelled"
           ) {
             setCancelOpen(false);

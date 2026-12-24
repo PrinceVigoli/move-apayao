@@ -16,7 +16,7 @@ import {
 import { bookingErrorCode } from "./booking-errors";
 import type { EjeepDirection } from "./live-map";
 import type { MapVehiclePin } from "./map-pins";
-import { isOfflineFailure, NO_ANSWER_TITLE, OFFLINE_ACTION_MESSAGE, offlineAwareErrorMessage } from "./offline-errors";
+import { gotNoReply, NO_ANSWER_TITLE, OFFLINE_ACTION_MESSAGE, offlineAwareErrorMessage } from "./offline-errors";
 import { pickupsOpen } from "./old-server";
 import {
   buildRouteLine,
@@ -378,7 +378,7 @@ export function bookingProblem(
     dot: null,
   });
   const myReservations = { label: "My reservations", step: "tickets" } as const;
-  if (isOfflineFailure(error)) {
+  if (gotNoReply(error)) {
     if (!unanswered) return say(OFFLINE_ACTION_MESSAGE);
     const words = "The signal may be weak. If your place is booked, it is in My reservations. If not, try again.";
     return { ...say(words, myReservations), title: NO_ANSWER_TITLE };

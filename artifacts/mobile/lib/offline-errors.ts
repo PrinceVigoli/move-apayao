@@ -54,6 +54,8 @@ function isNetworkFailure(error: unknown): boolean {
 
 /** True when the device is offline or the request never reached the server. */
 export function isOfflineFailure(error: unknown): boolean {
+  // The server answered: that counts, also while Android sees no internet yet.
+  if (typeof (error as { status?: unknown } | null)?.status === "number") return deviceDisconnected;
   return deviceOffline || isNetworkFailure(error);
 }
 

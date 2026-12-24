@@ -188,6 +188,17 @@ describe("offlineAwareErrorMessage", () => {
     assert.equal(network.split("apply(state)").length, 3, "from the listener and from the first look");
   });
 
+  it("an answer counts, also while Android has not seen the internet yet", () => {
+    setDeviceOffline(true, false);
+    for (const status of [400, 409, 500, 503]) {
+      assert.equal(isOfflineFailure(answer(status)), false, String(status));
+      assert.equal(gotNoReply(answer(status)), false, String(status));
+    }
+    const full = Object.assign(answer(409), { data: { error: "The e-jeep is full." } });
+    assert.equal(offlineAwareErrorMessage(full), "The e-jeep is full.");
+    assert.equal(isOfflineFailure(lost), true);
+  });
+
   it("a request that waited for a new sign-in token in vain was not sent", async () => {
     const error = await tokenForRequest(async () => null, () => true).catch((e: unknown) => e);
     assert.equal(mayHaveWorked(error, false), false);

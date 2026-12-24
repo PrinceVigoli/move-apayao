@@ -56,7 +56,7 @@ test("a cancel without an answer does not say 'Could not cancel' over a ride tha
   }
   assert.match(
     ticket,
-    /status === undefined &&\s*client\.getQueryData<typeof query\.data>\(getGetFixedLoopReservationQueryKey\(id\)\)\?\.reservation\.status === "cancelled"\s*\) \{\s*setCancelOpen\(false\);\s*client\.invalidateQueries\(\{ queryKey: getListMyFixedLoopReservationsQueryKey\(\) \}\);\s*return;/,
+    /\(status === undefined \|\| gotNoReply\(error\)\) &&\s*client\.getQueryData<typeof query\.data>\(getGetFixedLoopReservationQueryKey\(id\)\)\?\.reservation\.status === "cancelled"\s*\) \{\s*setCancelOpen\(false\);\s*client\.invalidateQueries\(\{ queryKey: getListMyFixedLoopReservationsQueryKey\(\) \}\);\s*return;/,
   );
 });
 
