@@ -227,7 +227,15 @@ test("two admins save an empty row at the same moment: both answer, one after th
   await withOffice(async (t) => {
     const province = await t.account("admin");
     const luna = await t.account("municipal_admin", "Luna");
-    const answers = await Promise.all([t.save(province, "Luna", "0917 000 0008"), t.save(luna, "Luna", "0917 000 0009")]);
+    // Both saves start while a third change of Luna is not finished, so they really meet.
+    let saves: Promise<Answer>[] = [];
+    await t.db.transaction(async (tx) => {
+      await tx.execute(t.sql`select pg_advisory_xact_lock(hashtext('office-phone:Luna'))`);
+      saves = [t.save(province, "Luna", "0917 000 0008"), t.save(luna, "Luna", "0917 000 0009")];
+      const first = await Promise.race([...saves, new Promise((resolve) => setTimeout(resolve, 500, "waiting"))]);
+      assert.equal(first, "waiting", "a save waits for the one before it");
+    });
+    const answers = await Promise.all(saves);
     assert.deepEqual(answers.map((a) => a.status), [200, 200]);
     const changes = [...(await t.audits(province)), ...(await t.audits(luna))].map((a) => a.metadata);
     const first = changes.find((c) => c.before === null);
