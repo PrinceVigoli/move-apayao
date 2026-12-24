@@ -1,11 +1,11 @@
 import { db } from "@workspace/db";
-import { advanceProgress, isFresh } from "./etrike";
+import { advanceProgress, ETRIKE_STOP_RADIUS_M, isFresh } from "./etrike";
 import { getEtrikeLiveStore } from "./etrike-live";
 import { loadDriverEtrikeAssignment, loadRouteStops } from "./etrike-routes-db";
 import { serveSpotsNear, serveSpotsPassed, serveWaitsAtStop } from "./etrike-waits-db";
 import { LIVE_POSITION_MAX_AGE_MS } from "./freshness";
 import { logger } from "./logger";
-import { MAX_ACCURACY_M } from "./trail-distance";
+import { haversineMeters, MAX_ACCURACY_M } from "./trail-distance";
 
 const nothing = () => ({ reachedStopId: null, served: 0 });
 
@@ -18,7 +18,8 @@ const nothing = () => ({ reachedStopId: null, served: 0 });
  * active route. A reached stop serves its waits, and so does every spot on the
  * way to the next stop as the driver passes it, also when a weak signal hid the
  * moment itself. Not while the direction is not known yet (ruling R2) or the
- * driver is Full. Never throws: a failure is logged and reaches nothing.
+ * driver is Full; Full turned off at a stop serves the waits there. Never
+ * throws: a failure is logged and reaches nothing.
  */
 export async function noteEtrikePosition(
   driverId: string,
@@ -54,6 +55,11 @@ export async function noteEtrikePosition(
     let served = await serveSpotsNear(reachedStopId === null ? [nextStopId] : [reachedStopId, nextStopId], fix, driverId);
     if (came?.seen && !isLate) {
       served += await serveSpotsPassed(stopAfter(came.lastStopId), stops, came.seen, reachedStopId === null ? fix : null, driverId);
+    }
+    // They arrived Full, people got off, and now there is a place: the first position that is not Full serves this stop.
+    if (reachedStopId === null && came?.wasFull && !came.seen) {
+      const stop = stops.find((s) => s.id === progress.lastStopId)!;
+      if (haversineMeters(fix, stop) <= ETRIKE_STOP_RADIUS_M) served += await serveWaitsAtStop(stop.id, driverId);
     }
     // A driver who was Full on the way may have driven past people: then only the spots above count.
     if (reachedStopId !== null) served += await serveWaitsAtStop(reachedStopId, driverId, came && !came.wasFull ? new Date(came.lastStopAtMs!) : null);

@@ -194,6 +194,31 @@ test("reaching a stop serves its waits; a Full e-trike serves none", { skip }, a
     const w2 = await t.wait(t.p2, t.idC);
     assert.equal((await noteEtrikePosition(d.id, C, new Date())).served, 0);
     assert.equal((await t.waitRow(w2)).status, "waiting");
+    // Two people get off there and the driver turns Full off: the ones who wait get on.
+    await t.getEtrikeLiveStore().setFull(d.id, false);
+    assert.deepEqual(await noteEtrikePosition(d.id, east(C, -20), new Date()), { reachedStopId: null, served: 1 });
+    assert.deepEqual(await t.waitRow(w2), { status: "served", served_by_driver_id: d.id });
+    // Only at that moment: somebody who starts to wait while the e-trike stands there may be too late for it.
+    const w3 = await t.wait(t.p1, t.idC);
+    assert.equal((await noteEtrikePosition(d.id, C, new Date())).served, 0);
+    assert.equal((await t.waitRow(w3)).status, "waiting");
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("Full turned off after the e-trike left the stop: the people there still wait", { skip }, async () => {
+  const t = await setup();
+  try {
+    const { d, noteEtrikePosition } = t;
+    await t.getEtrikeLiveStore().setProgress(d.id, { routeId: t.routeId, stopsVersion: 1, lastStopId: t.idB, lastStopAtMs: Date.now() - 1000 });
+    await t.getEtrikeLiveStore().setFull(d.id, true);
+    const w = await t.wait(t.p1, t.idC);
+    assert.equal((await noteEtrikePosition(d.id, C, new Date())).reachedStopId, t.idC);
+    await t.getEtrikeLiveStore().setFull(d.id, false);
+    assert.deepEqual(await noteEtrikePosition(d.id, east(C, -61), new Date()), { reachedStopId: null, served: 0 });
+    assert.deepEqual(await noteEtrikePosition(d.id, C, new Date()), { reachedStopId: null, served: 0 }, "back at the stop, but nobody knows whether they got on");
+    assert.equal((await t.waitRow(w)).status, "waiting");
   } finally {
     await t.cleanup();
   }
