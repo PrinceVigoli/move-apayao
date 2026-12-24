@@ -65,6 +65,8 @@ tags:
     description: >-
       LGU e-trike hop-on routes: stops, live positions, "I'm waiting" signals,
       driver Full flag, admin route editing and the public service map.
+  - name: map
+    description: Route lines and live vehicles for the apps' own maps (release 2)
 
 paths:
   /healthz:
@@ -4702,6 +4704,14 @@ paths:
         - fixed-loop
       operationId: listMyFixedLoopReservations
       parameters:
+        - name: active
+          in: query
+          description: >
+            true = only confirmed or boarded places on trips that have not
+            ended, soonest first. An older server ignores it, so filter in the
+            app too.
+          schema:
+            type: boolean
         - name: limit
           in: query
           schema:
@@ -4852,6 +4862,7 @@ paths:
       tags:
         - fixed-loop
       operationId: cancelFixedLoopReservation
+      description: Allowed while the place is `confirmed`, also after the trip has left (`canCancel`).
       parameters:
         - name: id
           in: path
@@ -4987,6 +4998,120 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FixedLoopStopsConflictResponse'
+  /admin/fixed-loop/service/road-line/from-saved-loop:
+    post:
+      security:
+        - bearerAuth: []
+      tags:
+        - fixed-loop
+      operationId: buildFixedLoopRoadLineFromSavedLoop
+      summary: Copy the e-jeep road from the saved loop, split at ASC (admin only)
+      description: >
+        No body is needed. Both directions are set and wait for "Yes, this is
+        the road". Running it again with the same loop changes nothing and
+        keeps the confirmation.
+      responses:
+        '200':
+          description: AdminFixedLoopRoadLineResponse
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminFixedLoopRoadLineResponse'
+        '401':
+          description: Sign-in required
+        '403':
+          description: Access denied
+        '404':
+          description: The e-jeep service has not been set up
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: No saved loop fits (SAVED_LOOP_NOT_FOUND), or it does not match the stops (SAVED_LOOP_UNCLEAR)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopActionError'
+  /admin/fixed-loop/service/road-line/rebuild:
+    post:
+      security:
+        - bearerAuth: []
+      tags:
+        - fixed-loop
+      operationId: rebuildFixedLoopRoadLine
+      summary: Make the e-jeep road from the stops with the road service (admin only)
+      description: >
+        No body is needed. Only directions where every stop has a map pin are
+        made. A new line must be confirmed again.
+      responses:
+        '200':
+          description: AdminFixedLoopRoadLineResponse
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminFixedLoopRoadLineResponse'
+        '401':
+          description: Sign-in required
+        '403':
+          description: Access denied
+        '404':
+          description: The e-jeep service has not been set up
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Neither direction has all its map pins (STOPS_NEED_PINS)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopActionError'
+        '503':
+          description: The road service did not answer; nothing was changed (ROAD_SERVICE_UNAVAILABLE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopActionError'
+  /admin/fixed-loop/service/road-line/confirm:
+    post:
+      security:
+        - bearerAuth: []
+      tags:
+        - fixed-loop
+      operationId: confirmFixedLoopRoadLine
+      summary: '"Yes, this is the road" for one direction (admin only)'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmFixedLoopRoadLineBody'
+      responses:
+        '200':
+          description: AdminFixedLoopRoadLineResponse
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminFixedLoopRoadLineResponse'
+        '400':
+          description: Invalid input
+        '401':
+          description: Sign-in required
+        '403':
+          description: Access denied
+        '404':
+          description: The e-jeep service has not been set up
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The line is not the one the admin looked at (LINE_CHANGED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopActionError'
   /fixed-loop/operator/runs:
     get:
       security:
@@ -5022,6 +5147,11 @@ paths:
       tags:
         - fixed-loop
       operationId: getFixedLoopManifest
+      description: >
+        `?view=driver` leaves out completed walk-ins, to keep the answer small
+        on a weak signal; without it everyone is listed. It is not a listed
+        parameter because that would change the generated hook's arguments: the
+        client has `getDriverManifest`.
       parameters:
         - name: id
           in: path
@@ -5079,6 +5209,105 @@ paths:
           description: Access denied
         '409':
           description: Availability or run state changed
+  /fixed-loop/runs/{id}/hops:
+    post:
+      security:
+        - bearerAuth: []
+      tags:
+        - fixed-loop
+      operationId: recordFixedLoopHop
+      summary: One person hopped on or got off (the run's driver, or an admin)
+      description: >
+        One tap, one person, anywhere on a boarding or running trip; the
+        vehicle's position is never looked at. The server picks the place. The
+        same `tapId` on the same run gives the same answer again with a fresh
+        `load`. A tap taken back on the phone is simply never sent.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordFixedLoopHopBody'
+      responses:
+        '200':
+          description: The place given or freed, and how full the e-jeep is
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopHopResponse'
+        '400':
+          description: Invalid input
+        '401':
+          description: Sign-in required
+        '403':
+          description: Access denied
+        '404':
+          description: Run not found
+        '409':
+          description: The trip is not running (RUN_NOT_ACTIVE), no place is left (FULL), or nobody is on board (NOBODY_ON_BOARD)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopActionError'
+        '429':
+          description: More than 120 taps in a minute
+  /fixed-loop/pickups:
+    post:
+      security:
+        - bearerAuth: []
+      tags:
+        - fixed-loop
+      operationId: createFixedLoopPickup
+      summary: Book a place by a point on the road or by a stop (passenger)
+      description: >
+        Open for scheduled trips (7 days ahead) and also for boarding and
+        running ones (`pickupOpen`). The server picks the places. Send the
+        point on the line, never the phone's own position. The same requestId
+        replays the original reservation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFixedLoopPickupBody'
+      responses:
+        '200':
+          description: Replay of an earlier request; the same reservation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopReservationResponse'
+        '201':
+          description: FixedLoopReservationResponse
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopReservationResponse'
+        '400':
+          description: Invalid input
+        '401':
+          description: Sign-in required
+        '403':
+          description: Access denied
+        '404':
+          description: Run not found
+        '409':
+          description: >
+            NO_ROAD_LINE, TOO_FAR_FROM_ROUTE (with `nearest`), ALREADY_PASSED,
+            WRONG_WAY, FULL, STOPS_CHANGED, PICKUP_CLOSED or ALREADY_BOOKED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopActionError'
+        '429':
+          description: Too many tries in a minute
   /fixed-loop/reservations/{id}/check-in:
     post:
       security:
@@ -5086,6 +5315,10 @@ paths:
       tags:
         - fixed-loop
       operationId: checkInFixedLoopReservation
+      description: >
+        `board` works at any stop while the trip is boarding or on route, from
+        `confirmed` or `no_show`. `no_show` works at any stop while on route. A
+        repeat returns 200 with the ticket.
       parameters:
         - name: id
           in: path
@@ -5113,7 +5346,14 @@ paths:
         '403':
           description: Access denied
         '409':
-          description: Availability or run state changed
+          description: >
+            No place left after a no-show (code FULL), the passenger has
+            another place on this trip (code ALREADY_BOOKED), or the run state
+            changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FixedLoopActionError'
   /fixed-loop/runs/{id}/control:
     post:
       security:
@@ -5121,6 +5361,11 @@ paths:
       tags:
         - fixed-loop
       operationId: controlFixedLoopRun
+      description: >
+        `finish` ends the trip from any stop while on route; people on board
+        need `confirmAlighted`. A repeat returns 200. Unanswered bookings never
+        block `next_stop`; at the end of the trip they become `no_show` with
+        `noShowSource: run_end`.
       parameters:
         - name: id
           in: path
@@ -6123,7 +6368,7 @@ paths:
       operationId: listFixedLoopPickupPins
       tags: [fixed-loop]
       summary: Assigned approved driver reads consenting passengers awaiting pickup
-      description: Excludes stale positions, boarded/cancelled reservations and passed pickup stops. Photos are loaded separately to avoid resending images on every GPS poll.
+      description: Excludes stale positions and boarded/cancelled reservations. A pin stays while the booking is confirmed, also after its stop was passed. Photos are loaded separately to avoid resending images on every GPS poll.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -6225,11 +6470,15 @@ paths:
     post:
       operationId: createEtrikeWait
       tags: [etrike]
-      summary: Tell the driver "I'm waiting" at a stop (passenger)
+      summary: Tell the driver "I'm waiting" at a stop or a point on the route (passenger)
       description: |
+        Send `stopId` or `spot`, never both and never neither (400). A spot is
+        stored under the next stop after it, so every driver app counts it.
         201 for a new wait, 200 with the same wait when `clientRequestId` is
-        replayed. 409 `ALREADY_WAITING` (carries the open `wait`) or 409
-        `ACTIVE_TRIP`.
+        replayed. 409 `ALREADY_WAITING` (carries the open `wait`), 409
+        `ACTIVE_TRIP`, and for a spot 409 `NO_ROAD_LINE`,
+        `TOO_FAR_FROM_ROUTE` (with `nearest`) or `DIRECTION_NEEDED` (with
+        `options`: send one as `nextStopId`).
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -6257,7 +6506,9 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: Already waiting (`ALREADY_WAITING`) or on an active trip (`ACTIVE_TRIP`)
+          description: >-
+            `ALREADY_WAITING`, `ACTIVE_TRIP`, `NO_ROAD_LINE`,
+            `TOO_FAR_FROM_ROUTE` or `DIRECTION_NEEDED`
           content:
             application/json:
               schema:
@@ -6593,6 +6844,88 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  # ── Maps in the apps (release 2) ─────────────────────────────────────────────
+
+  /map/routes:
+    get:
+      operationId: getMapRoutes
+      tags: [map]
+      summary: The e-jeep and e-trike routes with their road lines (passenger and driver)
+      description: |
+        The only source of road lines for the apps. Never carries a vehicle,
+        driver, plate or position, so it may be saved on the phone. Answers
+        with an `ETag`; the server handles 304. An e-jeep line is sent only
+        after an admin confirmed it.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Routes and lines
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MapRoutesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not a passenger or driver
+
+  /map/live:
+    get:
+      operationId: getMapLive
+      tags: [map]
+      summary: Vehicles online now, for the passenger's home map
+      description: |
+        Polled every 10 s while the map is in front. Never saved on the
+        phone. `online` always equals the number of vehicles sent. A part the
+        server could not read is named in `unavailable`: show "can't update",
+        not "none now".
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Vehicles online now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MapLiveResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not a passenger
+        "429":
+          description: More than 60 requests in a minute
+
+  /map/live/c-trikes/{driverId}:
+    get:
+      operationId: getMapCtrike
+      tags: [map]
+      summary: One online c-trike with its photo (passenger)
+      description: Asked for only when the passenger taps a c-trike. First name only.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: driverId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The c-trike
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MapCtrikeResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not a passenger
+        "404":
+          description: No longer online
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /public/service-map:
     get:
@@ -10065,6 +10398,13 @@ components:
           type: integer
         bookingOpen:
           type: boolean
+          description: Seat booking by stop, which closes at departure.
+        pickupOpen:
+          type: boolean
+          description: A place can be booked with `/fixed-loop/pickups`, also while the trip is running.
+        hasRoadLine:
+          type: boolean
+          description: A point on the road can be chosen; otherwise only stops.
         distanceKm:
           type: number
           nullable: true
@@ -10189,6 +10529,17 @@ components:
           description: >
             Content version of both stop lists. Send it as expectedVersion when
             saving; a save based on an older version is refused with 409.
+        roadLines:
+          type: object
+          description: The road each direction takes.
+          properties:
+            outbound:
+              $ref: '#/components/schemas/FixedLoopRoadLineView'
+            return:
+              $ref: '#/components/schemas/FixedLoopRoadLineView'
+          required:
+            - outbound
+            - return
       required:
         - id
         - name
@@ -10197,6 +10548,94 @@ components:
         - outboundStops
         - returnStops
         - version
+    FixedLoopRoadLineView:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+            - none
+            - needs_check
+            - confirmed
+            - does_not_fit
+          description: >
+            Passengers can pick a point on the road only when it is confirmed.
+            does_not_fit = the stops no longer match the line.
+        polyline:
+          type: string
+          nullable: true
+          description: Google encoding, precision 5.
+        lengthM:
+          type: number
+          nullable: true
+        source:
+          type: string
+          nullable: true
+          enum:
+            - saved_loop
+            - osrm
+        builtAt:
+          type: string
+          format: date-time
+          nullable: true
+        confirmedAt:
+          type: string
+          format: date-time
+          nullable: true
+        missingStops:
+          type: array
+          description: Names of stops without a map pin. The line still works.
+          items:
+            type: string
+        farStops:
+          type: array
+          description: Stops whose pin is more than 100 m from the road.
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              distanceM:
+                type: number
+            required:
+              - name
+              - distanceM
+        stopsReady:
+          type: boolean
+          description: Every stop has a map pin, so the line can be made from the stops.
+      required:
+        - status
+        - polyline
+        - lengthM
+        - source
+        - builtAt
+        - confirmedAt
+        - missingStops
+        - farStops
+        - stopsReady
+    AdminFixedLoopRoadLineResponse:
+      type: object
+      properties:
+        service:
+          $ref: '#/components/schemas/AdminFixedLoopService'
+      required:
+        - service
+    ConfirmFixedLoopRoadLineBody:
+      type: object
+      properties:
+        direction:
+          type: string
+          enum:
+            - outbound
+            - return
+        builtAt:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The `builtAt` of the line the admin looked at, sent back as it came.
+      required:
+        - direction
+        - builtAt
     AdminFixedLoopServiceResponse:
       type: object
       properties:
@@ -10440,6 +10879,24 @@ components:
         passengerName:
           type: string
           nullable: true
+        pickup:
+          $ref: '#/components/schemas/FixedLoopRoutePlace'
+        dropoff:
+          $ref: '#/components/schemas/FixedLoopRoutePlace'
+        canCancel:
+          type: boolean
+          description: The passenger can still cancel, also on a running trip. Use `run.bookingOpen` when it is missing.
+        boardedAt:
+          type: string
+          format: date-time
+          nullable: true
+        noShowSource:
+          type: string
+          nullable: true
+          enum:
+            - driver
+            - run_end
+          description: run_end = the trip ended before the driver marked them on board.
       required:
         - id
         - reference
@@ -10453,6 +10910,230 @@ components:
         - status
         - source
         - createdAt
+    FixedLoopRoutePlace:
+      type: object
+      description: Where someone gets on or off.
+      properties:
+        kind:
+          type: string
+          enum:
+            - stop
+            - spot
+            - tell_driver
+        lat:
+          type: number
+          nullable: true
+        lon:
+          type: number
+          nullable: true
+        label:
+          type: string
+          description: A stop name, "Between A and B", or "Anywhere (passenger tells the driver)".
+        segment:
+          type: integer
+          nullable: true
+          description: The stretch of road it is on; segment i runs from stop i to stop i+1.
+      required:
+        - kind
+        - lat
+        - lon
+        - label
+        - segment
+    FixedLoopRunLoad:
+      type: object
+      description: How full the e-jeep is. The phone and the server count the same way.
+      properties:
+        onBoard:
+          type: integer
+        seated:
+          type: integer
+        standing:
+          type: integer
+        booked:
+          type: integer
+          description: Places of confirmed bookings not yet on board.
+        capacity:
+          type: integer
+        placesFree:
+          type: integer
+        full:
+          type: boolean
+        carried:
+          type: integer
+          description: Everyone who has been on board this trip.
+      required:
+        - onBoard
+        - seated
+        - standing
+        - booked
+        - capacity
+        - placesFree
+        - full
+        - carried
+    RecordFixedLoopHopBody:
+      type: object
+      properties:
+        tapId:
+          type: string
+          minLength: 10
+          maxLength: 100
+          description: Made once per tap and kept until the server has answered.
+        kind:
+          type: string
+          enum:
+            - 'on'
+            - 'off'
+        reservationId:
+          type: integer
+          minimum: 1
+          description: For `off`, who got off. Omitted = the server picks.
+      required:
+        - tapId
+        - kind
+    FixedLoopHopResponse:
+      type: object
+      properties:
+        tapId:
+          type: string
+        kind:
+          type: string
+          enum:
+            - 'on'
+            - 'off'
+        replayed:
+          type: boolean
+        place:
+          nullable: true
+          type: object
+          properties:
+            type:
+              type: string
+              enum:
+                - seated
+                - standing
+            number:
+              type: integer
+          required:
+            - type
+            - number
+        reservationId:
+          type: integer
+          nullable: true
+        load:
+          $ref: '#/components/schemas/FixedLoopRunLoad'
+      required:
+        - tapId
+        - kind
+        - replayed
+        - place
+        - reservationId
+        - load
+    FixedLoopSpotInput:
+      type: object
+      description: A point on the road line.
+      properties:
+        kind:
+          type: string
+          enum:
+            - spot
+        lat:
+          type: number
+          minimum: -90
+          maximum: 90
+        lon:
+          type: number
+          minimum: -180
+          maximum: 180
+      required:
+        - kind
+        - lat
+        - lon
+    FixedLoopStopChoiceInput:
+      type: object
+      description: One of the trip's stops.
+      properties:
+        kind:
+          type: string
+          enum:
+            - stop
+        index:
+          type: integer
+          minimum: 0
+        key:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The stop's key as the app showed it; refused with STOPS_CHANGED if it no longer matches.
+      required:
+        - kind
+        - index
+    FixedLoopTellDriverInput:
+      type: object
+      description: The passenger will tell the driver where to stop.
+      properties:
+        kind:
+          type: string
+          enum:
+            - tell_driver
+      required:
+        - kind
+    CreateFixedLoopPickupBody:
+      type: object
+      properties:
+        runId:
+          type: integer
+          minimum: 1
+        requestId:
+          type: string
+          minLength: 10
+          maxLength: 100
+        people:
+          type: integer
+          minimum: 1
+          maximum: 10
+          default: 1
+        pickup:
+          oneOf:
+            - $ref: '#/components/schemas/FixedLoopSpotInput'
+            - $ref: '#/components/schemas/FixedLoopStopChoiceInput'
+        dropoff:
+          oneOf:
+            - $ref: '#/components/schemas/FixedLoopSpotInput'
+            - $ref: '#/components/schemas/FixedLoopStopChoiceInput'
+            - $ref: '#/components/schemas/FixedLoopTellDriverInput'
+      required:
+        - runId
+        - requestId
+        - pickup
+        - dropoff
+    FixedLoopActionError:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          description: >
+            The code named in the endpoint's description. Missing on refusals
+            that had no code before release 2.
+        nearest:
+          $ref: '#/components/schemas/NearestRoutePoint'
+      required:
+        - error
+    NearestRoutePoint:
+      type: object
+      description: With TOO_FAR_FROM_ROUTE, the closest point on the line and how far away it is.
+      properties:
+        lat:
+          type: number
+        lon:
+          type: number
+        distanceM:
+          type: number
+      required:
+        - lat
+        - lon
+        - distanceM
     FixedLoopReservationResponse:
       type: object
       properties:
@@ -10766,9 +11447,13 @@ components:
             - start
             - next_stop
             - cancel
+            - finish
         confirmAlighted:
           type: boolean
-          description: Required to cancel a run with onboard passengers; operator confirms they have all alighted.
+          description: Required to cancel or finish a run with onboard passengers; operator confirms they have all alighted.
+        keepBoarded:
+          type: boolean
+          description: With next_stop, booked riders due at the stop stay on board until the driver counts them off. Omitted = they are completed on arrival.
         expectedStopIndex:
           type: integer
           minimum: 0
@@ -10814,6 +11499,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/FixedLoopReservation'
+        load:
+          $ref: '#/components/schemas/FixedLoopRunLoad'
       required:
         - run
         - reservations
@@ -12772,7 +13459,12 @@ components:
         directionLabel:
           type: string
           description: '"towards " plus the name of the next end stop after this one in loop order.'
-        waitingCount: { type: integer }
+        waitingCount:
+          type: integer
+          description: Everyone waiting for this stop, including those at a point before it (`spotWaitingCount`).
+        spotWaitingCount:
+          type: integer
+          description: How many of `waitingCount` wait at a point on the road before this stop.
       required: [id, name, sequence, lat, lon, isEnd, directionLabel, waitingCount]
 
     EtrikeVehicleEta:
@@ -12793,6 +13485,10 @@ components:
         lon: { type: number }
         lastStopId: { type: integer, nullable: true }
         full: { type: boolean }
+        etaToMySpotSeconds:
+          type: integer
+          nullable: true
+          description: Seconds until it reaches the caller's waiting point; null when unknown or not waiting at a point.
         etas:
           type: array
           description: Empty until the vehicle reaches its first stop ("starting soon").
@@ -12817,7 +13513,31 @@ components:
         expiresAt: { type: string, format: date-time }
         endedAt: { type: string, format: date-time, nullable: true }
         endedReason: { type: string, nullable: true }
+        spot:
+          nullable: true
+          description: The point on the road where the passenger waits; null when waiting at the stop. `stopId` is then the next stop after it.
+          allOf:
+            - $ref: "#/components/schemas/EtrikeWaitSpot"
       required: [id, routeId, stopId, status, createdAt, expiresAt, endedAt, endedReason]
+
+    EtrikeWaitSpot:
+      type: object
+      properties:
+        lat: { type: number }
+        lon: { type: number }
+        label: { type: string, description: '"Between A and B".' }
+      required: [lat, lon, label]
+
+    DriverEtrikeSpotWait:
+      type: object
+      description: Someone waiting between stops. Never carries a name or photo.
+      properties:
+        id: { type: integer }
+        lat: { type: number }
+        lon: { type: number }
+        nextStopId: { type: integer }
+        label: { type: string }
+      required: [id, lat, lon, nextStopId, label]
 
     EtrikeRouteDetail:
       allOf:
@@ -12852,6 +13572,14 @@ components:
         lastStopId: { type: integer, nullable: true }
         full: { type: boolean }
         online: { type: boolean }
+        stopsVersion:
+          type: integer
+          description: Matches the route's `stopsVersion` in `/map/routes`, so a saved line is used only with the same stops.
+        spotWaits:
+          type: array
+          description: People waiting at a point on the road, already inside the stops' `waitingCount`.
+          items:
+            $ref: "#/components/schemas/DriverEtrikeSpotWait"
       required: [route, stops, lastStopId, full, online]
 
     AdminEtrikeRoute:
@@ -12932,6 +13660,227 @@ components:
               cancelled: { type: integer }
             required: [stopId, name, waitingNow, waits, served, expired, cancelled]
       required: [routeId, date, stops]
+
+    MapLine:
+      type: object
+      description: A road line. The two lists match the direction's or route's stops, in order.
+      properties:
+        polyline:
+          type: string
+          description: Google encoding, precision 5.
+        lengthM: { type: number }
+        stopMeasuresM:
+          type: array
+          description: Metres along the line for each stop.
+          items: { type: number }
+        stopPinned:
+          type: array
+          description: False = the stop has no map pin and its place on the line is a guess.
+          items: { type: boolean }
+      required: [polyline, lengthM, stopMeasuresM, stopPinned]
+
+    MapEjeepDirection:
+      type: object
+      properties:
+        direction: { type: string, enum: [to_asc, to_pudtol] }
+        stops:
+          type: array
+          items:
+            type: object
+            properties:
+              key: { type: string }
+              name: { type: string }
+              lat: { type: number, nullable: true }
+              lon: { type: number, nullable: true }
+            required: [key, name, lat, lon]
+        line:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/MapLine"
+        noLineReason: { type: string, enum: [not_ready], nullable: true }
+      required: [direction, stops, line, noLineReason]
+
+    MapEjeepRoute:
+      type: object
+      properties:
+        serviceId: { type: integer }
+        name: { type: string }
+        unitLabel: { type: string }
+        directions:
+          type: array
+          items:
+            $ref: "#/components/schemas/MapEjeepDirection"
+      required: [serviceId, name, unitLabel, directions]
+
+    MapEtrikeRoute:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        fare: { type: number }
+        municipality: { type: string, nullable: true }
+        stopsVersion: { type: integer }
+        stops:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              name: { type: string }
+              sequence: { type: integer }
+              lat: { type: number }
+              lon: { type: number }
+              isEnd: { type: boolean }
+              directionLabel: { type: string }
+            required: [id, name, sequence, lat, lon, isEnd, directionLabel]
+        line:
+          nullable: true
+          description: Null when no road is known; a straight-line guess is never sent.
+          allOf:
+            - $ref: "#/components/schemas/MapLine"
+      required: [id, name, fare, municipality, stopsVersion, stops, line]
+
+    MapRoutesResponse:
+      type: object
+      properties:
+        version: { type: string }
+        hopRadiusM:
+          type: integer
+          description: How far from the line a point may be, in metres.
+        attribution:
+          type: string
+          description: Show this wherever one of our own lines is drawn.
+        ejeep:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/MapEjeepRoute"
+        etrikeRoutes:
+          type: array
+          items:
+            $ref: "#/components/schemas/MapEtrikeRoute"
+      required: [version, hopRadiusM, attribution, ejeep, etrikeRoutes]
+
+    MapLiveEjeep:
+      type: object
+      properties:
+        id: { type: integer }
+        unitLabel: { type: string }
+        lat: { type: number }
+        lon: { type: number }
+        capturedAt: { type: string, format: date-time }
+        runId: { type: integer, nullable: true }
+        direction: { type: string, enum: [to_asc, to_pudtol], nullable: true }
+        status: { type: string, enum: [between_trips, boarding, on_route] }
+        nextStopName: { type: string, nullable: true }
+        placesFree: { type: integer, nullable: true }
+        capacity: { type: integer }
+      required: [id, unitLabel, lat, lon, capturedAt, runId, direction, status, nextStopName, placesFree, capacity]
+
+    MapLiveEtrike:
+      type: object
+      properties:
+        id: { type: integer }
+        routeId: { type: integer }
+        routeName: { type: string }
+        plateNumber: { type: string, nullable: true }
+        lat: { type: number }
+        lon: { type: number }
+        capturedAt: { type: string, format: date-time }
+        full: { type: boolean }
+        directionLabel: { type: string, nullable: true }
+      required: [id, routeId, routeName, plateNumber, lat, lon, capturedAt, full, directionLabel]
+
+    MapLiveCtrike:
+      type: object
+      properties:
+        driverId: { type: string, format: uuid }
+        firstName: { type: string, nullable: true }
+        plateNumber: { type: string, nullable: true }
+        vehicleColor: { type: string, nullable: true }
+        rating: { type: number }
+        isNewDriver: { type: boolean }
+        lat: { type: number }
+        lon: { type: number }
+        capturedAt: { type: string, format: date-time }
+      required: [driverId, firstName, plateNumber, vehicleColor, rating, isNewDriver, lat, lon, capturedAt]
+
+    MapNextEjeepDeparture:
+      type: object
+      properties:
+        runId: { type: integer }
+        departureAt: { type: string, format: date-time }
+        direction: { type: string, enum: [to_asc, to_pudtol] }
+        fromStopName: { type: string }
+        toStopName: { type: string }
+      required: [runId, departureAt, direction, fromStopName, toStopName]
+
+    MapLiveResponse:
+      type: object
+      properties:
+        generatedAt: { type: string, format: date-time }
+        staleAfterSeconds: { type: integer }
+        ejeep:
+          type: object
+          properties:
+            online: { type: integer }
+            vehicles:
+              type: array
+              items:
+                $ref: "#/components/schemas/MapLiveEjeep"
+          required: [online, vehicles]
+        etrikes:
+          type: object
+          properties:
+            online: { type: integer }
+            vehicles:
+              type: array
+              items:
+                $ref: "#/components/schemas/MapLiveEtrike"
+          required: [online, vehicles]
+        ctrikes:
+          type: object
+          properties:
+            online: { type: integer }
+            vehicles:
+              type: array
+              items:
+                $ref: "#/components/schemas/MapLiveCtrike"
+          required: [online, vehicles]
+        nextEjeepDeparture:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/MapNextEjeepDeparture"
+        unavailable:
+          type: array
+          description: Parts the server could not read just now.
+          items:
+            type: string
+            enum: [ejeep, etrikes, ctrikes]
+      required: [generatedAt, staleAfterSeconds, ejeep, etrikes, ctrikes, nextEjeepDeparture, unavailable]
+
+    MapCtrike:
+      type: object
+      description: A `MapLiveCtrike` plus the vehicle type and the photo, which is too big for the poll.
+      properties:
+        driverId: { type: string, format: uuid }
+        firstName: { type: string, nullable: true }
+        avatarUrl: { type: string, nullable: true }
+        plateNumber: { type: string, nullable: true }
+        vehicleType: { type: string }
+        vehicleColor: { type: string, nullable: true }
+        rating: { type: number }
+        isNewDriver: { type: boolean }
+        lat: { type: number }
+        lon: { type: number }
+        capturedAt: { type: string, format: date-time }
+      required: [driverId, firstName, avatarUrl, plateNumber, vehicleType, vehicleColor, rating, isNewDriver, lat, lon, capturedAt]
+
+    MapCtrikeResponse:
+      type: object
+      properties:
+        driver:
+          $ref: "#/components/schemas/MapCtrike"
+      required: [driver]
 
     PublicServiceMap:
       type: object
@@ -13031,13 +13980,27 @@ components:
       type: object
       properties:
         routeId: { type: integer, minimum: 1 }
-        stopId: { type: integer, minimum: 1 }
+        stopId:
+          type: integer
+          minimum: 1
+          description: Wait at this stop. Send this or `spot`, not both.
+        spot:
+          type: object
+          description: Wait at this point on the road line, never the phone's own position.
+          properties:
+            lat: { type: number, minimum: -90, maximum: 90 }
+            lon: { type: number, minimum: -180, maximum: 180 }
+            nextStopId:
+              type: integer
+              minimum: 1
+              description: Which way, after a 409 `DIRECTION_NEEDED`.
+          required: [lat, lon]
         clientRequestId:
           type: string
           minLength: 8
           maxLength: 120
           description: Generated once per tap; a replay returns the same wait.
-      required: [routeId, stopId, clientRequestId]
+      required: [routeId, clientRequestId]
 
     AdminCreateEtrikeRouteBody:
       type: object
@@ -13094,7 +14057,8 @@ components:
           type: string
           description: >-
             ALREADY_WAITING, ACTIVE_TRIP, STOPS_VERSION_CONFLICT,
-            ALREADY_ASSIGNED, EJEEP_VEHICLE or NOT_ETRIKE_DRIVER.
+            ALREADY_ASSIGNED, EJEEP_VEHICLE, NOT_ETRIKE_DRIVER, NO_ROAD_LINE,
+            TOO_FAR_FROM_ROUTE or DIRECTION_NEEDED.
         wait:
           $ref: "#/components/schemas/EtrikeWait"
         currentVersion:
@@ -13103,4 +14067,15 @@ components:
         routeId:
           type: integer
           description: With ALREADY_ASSIGNED.
+        nearest:
+          $ref: "#/components/schemas/NearestRoutePoint"
+        options:
+          type: array
+          description: With DIRECTION_NEEDED, the ways the road passes that point.
+          items:
+            type: object
+            properties:
+              nextStopId: { type: integer }
+              directionLabel: { type: string }
+            required: [nextStopId, directionLabel]
       required: [error, code]

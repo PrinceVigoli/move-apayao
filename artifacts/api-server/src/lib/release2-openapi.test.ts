@@ -107,3 +107,74 @@ test("a photo is a text message, not a new kind", () => {
   assert.match(send, /image\/jpeg:/);
   assert.match(send, /- name: clientMessageId\n\s+in: query\n\s+required: true/);
 });
+
+test("LGU and map: the new operations are under their path and method", () => {
+  operations([
+    ["getMapRoutes", "get", "/map/routes"],
+    ["getMapLive", "get", "/map/live"],
+    ["getMapCtrike", "get", "/map/live/c-trikes/{driverId}"],
+    ["createFixedLoopPickup", "post", "/fixed-loop/pickups"],
+    ["recordFixedLoopHop", "post", "/fixed-loop/runs/{id}/hops"],
+    ["buildFixedLoopRoadLineFromSavedLoop", "post", "/admin/fixed-loop/service/road-line/from-saved-loop"],
+    ["rebuildFixedLoopRoadLine", "post", "/admin/fixed-loop/service/road-line/rebuild"],
+    ["confirmFixedLoopRoadLine", "post", "/admin/fixed-loop/service/road-line/confirm"],
+  ]);
+  assert.ok(!spec.includes("/undo:\n"), "undo stays on the phone");
+});
+
+test("LGU: every new field on a shape old servers already send is optional", () => {
+  optionalFields("FixedLoopRun", ["pickupOpen", "hasRoadLine"]);
+  optionalFields("FixedLoopReservation", ["pickup", "dropoff", "canCancel", "boardedAt", "noShowSource"]);
+  optionalFields("FixedLoopManifestResponse", ["load"]);
+  optionalFields("AdminFixedLoopService", ["roadLines"]);
+  optionalFields("EtrikeStop", ["spotWaitingCount"]);
+  optionalFields("EtrikeVehicle", ["etaToMySpotSeconds"]);
+  optionalFields("EtrikeWait", ["spot"]);
+  optionalFields("DriverEtrikeRoute", ["stopsVersion", "spotWaits"]);
+  optionalFields("EtrikeConflictResponse", ["nearest", "options"]);
+});
+
+test("LGU: new request fields are optional and the old requests still fit", () => {
+  assert.deepEqual(requiredNames(schema("CreateEtrikeWaitBody")).filter((n) => !["lat", "lon"].includes(n)).sort(), ["clientRequestId", "routeId"]);
+  assert.deepEqual(requiredNames(schema("ControlFixedLoopRunBody")), ["action"]);
+  assert.match(schema("ControlFixedLoopRunBody"), /- cancel\n\s+- finish\n/);
+  optionalFields("ControlFixedLoopRunBody", ["keepBoarded"]);
+  assert.doesNotMatch(schema("CheckInFixedLoopReservationBody"), /- undo/);
+  assert.ok(operation("get", "/fixed-loop/reservations").includes("- name: active\n"));
+  assert.match(operation("get", "/fixed-loop/runs/{id}/manifest"), /`\?view=driver`/);
+});
+
+test("the live map never names a passenger or a driver in full", () => {
+  for (const name of ["MapLiveResponse", "MapLiveCtrike", "MapLiveEtrike", "MapLiveEjeep", "MapCtrike"]) {
+    assert.doesNotMatch(schema(name), /\b(fullName|phone|passengerId|driverName):/, name);
+  }
+  assert.doesNotMatch(schema("MapLiveCtrike"), /avatarUrl:/, "photos are too big for a 10 second poll");
+  for (const name of ["MapRoutesResponse", "MapLine"]) assert.doesNotMatch(schema(name), /\b(vehicles|plateNumber|driverId):/, name);
+});
+
+/** The client package has no test script of its own; it is loaded by URL because it is outside this package. */
+const clientFile = () => import(new URL("../../../../lib/api-client-react/src/fixed-loop.ts", import.meta.url).href);
+
+test("the driver's manifest call asks for the small view", async (t) => {
+  const { getDriverManifest } = await clientFile();
+  const calls: { url: string; init: RequestInit }[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    return new Response(JSON.stringify({ reservations: [] }), { headers: { "content-type": "application/json" } });
+  });
+  const { signal } = new AbortController();
+  assert.deepEqual(await getDriverManifest(7, { signal }), { reservations: [] });
+  assert.equal(calls[0].url, "/api/fixed-loop/runs/7/manifest?view=driver");
+  assert.equal(calls[0].init.method, "GET");
+  assert.equal(calls[0].init.signal, signal);
+});
+
+test("direction words shared by both apps", async () => {
+  const { directionShort, directionTown, fixedLoopDirection } = await clientFile();
+  assert.equal(directionTown("to_asc"), "Luna");
+  assert.equal(directionTown("to_pudtol"), "Pudtol");
+  assert.equal(directionShort("to_asc"), "Pudtol → ASC");
+  assert.equal(directionShort("to_pudtol"), "ASC → Pudtol");
+  assert.equal(fixedLoopDirection("to_asc"), "Pudtol → ASC · Payanan Road");
+  assert.equal(fixedLoopDirection("to_pudtol"), "ASC → Pudtol · National highway");
+});

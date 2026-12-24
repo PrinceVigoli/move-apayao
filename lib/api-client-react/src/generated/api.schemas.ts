@@ -1424,6 +1424,14 @@ export const NearbyDriverServiceClass = {
   etrike: 'etrike',
 } as const;
 
+export interface NearbyFareEstimate {
+  /** Pesos, for the driver's road to the pickup plus the trip. */
+  fareAmount: number;
+  pickupLegKm: number;
+  /** The pickup leg is a guess from the straight line; say "about". */
+  approximate: boolean;
+}
+
 export interface NearbyDriver {
   userId: string;
   vehicleType: string;
@@ -1445,6 +1453,8 @@ export interface NearbyDriver {
   isNewDriver: boolean;
   avatarUrl?: string | null;
   distanceKm: number;
+  /** The fare if this driver takes the ride. Null when `tripKm` was not sent. */
+  fareEstimate?: NearbyFareEstimate | null;
 }
 
 export interface NearbyDriversResponse {
@@ -1503,6 +1513,9 @@ export const TripPickupSource = {
   terminal: 'terminal',
 } as const;
 
+/**
+ * While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver.
+ */
 export type TripStatus = typeof TripStatus[keyof typeof TripStatus];
 
 
@@ -1515,6 +1528,14 @@ export const TripStatus = {
   completing: 'completing',
   completed: 'completed',
   cancelled: 'cancelled',
+} as const;
+
+export type TripPickupLegSource = typeof TripPickupLegSource[keyof typeof TripPickupLegSource] | null;
+
+
+export const TripPickupLegSource = {
+  osrm: 'osrm',
+  straight_line: 'straight_line',
 } as const;
 
 export type TripDistanceSource = typeof TripDistanceSource[keyof typeof TripDistanceSource] | null;
@@ -1538,6 +1559,27 @@ export const TripCancelStage = {
   arrived: 'arrived',
   in_progress: 'in_progress',
 } as const;
+
+export type TripFareConfirmStatus = typeof TripFareConfirmStatus[keyof typeof TripFareConfirmStatus];
+
+
+export const TripFareConfirmStatus = {
+  pending: 'pending',
+  kept: 'kept',
+  declined: 'declined',
+} as const;
+
+export interface TripFareConfirm {
+  status: TripFareConfirmStatus;
+  estimateFareAmount: number;
+  newFareAmount: number;
+  expiresAt: string;
+  /**
+     * Seconds left by the server's clock; 0 when no longer pending. Count down from this, not from the phone's date.
+     * @minimum 0
+     */
+  secondsLeft: number;
+}
 
 export type CancelledByRole = typeof CancelledByRole[keyof typeof CancelledByRole];
 
@@ -1579,21 +1621,41 @@ export interface Trip {
   /** gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal. */
   pickupSource?: TripPickupSource;
   clientRequestId?: string | null;
-  /** Passenger-only pickup verification PIN. */
+  /**
+     * Always null since release 2 (no pickup PIN). An older server still sends the passenger a 4-digit code.
+     * @deprecated
+     */
   pickupCode?: string | null;
   /** Rating (1-5) the passenger gave the driver for this trip, if any. */
   driverRating?: number | null;
   /** Free-text feedback the passenger left with their rating, if any. */
   driverRatingComment?: string | null;
   driverRatingTags?: string[] | null;
+  /** While an offer is out (`matched`) the passenger gets `requested` with `offerPending` true and no driver. */
   status: TripStatus;
+  /** For the passenger, a driver has been offered this ride and has not answered yet. */
+  offerPending?: boolean;
+  /** The fixed fare once a driver accepted; the offer's fare for the offered driver; the estimate before that. */
   fareAmount?: number | null;
+  /** The fare shown when the passenger booked. Null on trips booked before release 2. */
+  estimatedFareAmount?: number | null;
+  /** The pickup leg inside `estimatedFareAmount`; null when that estimate was for the trip only. */
+  estimatedPickupLegKm?: number | null;
+  /** The question about a higher fare; null when it was never asked. */
+  fareConfirm?: TripFareConfirm | null;
   farePolicyId?: number | null;
+  /** Road km from pickup to destination (the trip leg only). */
   distanceKm?: number | null;
+  /** Road km from the driver to the pickup, part of the fare. Null when there is no driver yet, or the trip was booked before release 2. */
+  pickupLegKm?: number | null;
+  pickupLegSource?: TripPickupLegSource;
+  /** The pickup leg is a guess from the straight line; say "about". */
+  pickupLegApproximate?: boolean;
   routeDurationSeconds?: number | null;
   routePolyline?: string | null;
   distanceSource?: TripDistanceSource;
   cancelReason?: string | null;
+  /** A code from the cancel reason lists, or `fare_change_declined` (set by the server only) when the passenger did not take the new fare. */
   cancelReasonCode?: string | null;
   /** Free text; only the canceller and admins see it. */
   cancelDetails?: string | null;
@@ -1611,6 +1673,40 @@ export interface Trip {
   completedAt?: string | null;
   cancelledAt?: string | null;
   createdAt: string;
+}
+
+export type ConfirmTripFareBodyDecision = typeof ConfirmTripFareBodyDecision[keyof typeof ConfirmTripFareBodyDecision];
+
+
+export const ConfirmTripFareBodyDecision = {
+  keep: 'keep',
+  cancel: 'cancel',
+} as const;
+
+export interface ConfirmTripFareBody {
+  decision: ConfirmTripFareBodyDecision;
+}
+
+export type ConfirmTripFareResponseResult = typeof ConfirmTripFareResponseResult[keyof typeof ConfirmTripFareResponseResult];
+
+
+export const ConfirmTripFareResponseResult = {
+  kept: 'kept',
+  cancelled: 'cancelled',
+} as const;
+
+export interface ConfirmTripFareResponse {
+  trip: Trip;
+  result: ConfirmTripFareResponseResult;
+  idempotentReplay?: boolean;
+}
+
+export interface TripActionError {
+  error: string;
+  /** FARE_CONFIRM_PENDING, NOT_ARRIVED, TRIP_CHANGED or FARE_CONFIRM_CLOSED. */
+  code: string;
+  /** With FARE_CONFIRM_PENDING, seconds until the passenger's time runs out. */
+  remainingSeconds?: number;
 }
 
 /**
@@ -1711,6 +1807,20 @@ export type CreateTripBody = TripRouteBody & ({
   pickupAccuracyM?: number | null;
   /** gps = the device fix; pin_adjusted = the passenger dragged the map pin; terminal = the app defaulted the pickup to the nearest trike terminal. Optional. */
   pickupSource?: CreateTripBodyPickupSource;
+  /**
+     * The fare on the screen when the passenger tapped Book. Optional.
+     * @minimum 0
+     * @maximum 10000
+     */
+  shownFareAmount?: number;
+  /**
+     * The pickup leg inside `shownFareAmount`; null when the screen showed a fare for the trip only. Optional.
+     * @minimum 0
+     * @maximum 200
+     */
+  shownPickupLegKm?: number | null;
+  /** This app can answer the fare question (`fareConfirm`). Without it the passenger is never asked. Optional. */
+  canConfirmFare?: boolean;
 });
 
 export interface CreateIotVehicleBody {
@@ -1987,8 +2097,11 @@ export interface DeclineTripBody {
 }
 
 export interface StartTripBody {
-  /** @pattern ^\\d{4}$ */
-  pickupCode: string;
+  /**
+     * Ignored since release 2. Only an older server checks it.
+     * @deprecated
+     */
+  pickupCode?: string;
 }
 
 /**
@@ -2180,6 +2293,8 @@ export interface PendingRatingItem {
   title: string;
   driverName: string | null;
   vehiclePlate: string | null;
+  /** The fare paid, for c-trike trips only. */
+  fareAmount?: number | null;
 }
 
 export interface PendingRatingResponse {
@@ -2283,7 +2398,16 @@ export interface DrivingRouteResponse {
 
 export interface TripFarePreviewResponse {
   route: DrivingRoute;
+  /** Pesos, for the pickup leg (when known) plus the trip. */
   fareAmount: number;
+  /** Road km from pickup to destination. */
+  tripKm?: number;
+  /** Road km from the nearest online c-trike to the pickup; null when none is online. */
+  pickupLegKm?: number | null;
+  /** The pickup leg is a guess from the straight line; say "about". */
+  pickupLegApproximate?: boolean;
+  /** Pesos for the trip without the pickup leg. */
+  tripOnlyFareAmount?: number;
 }
 
 export interface LoopStop {
@@ -2477,7 +2601,12 @@ export interface FixedLoopRun {
   stops: FixedLoopStop[];
   status: FixedLoopRunStatus;
   currentStopIndex: number;
+  /** Seat booking by stop, which closes at departure. */
   bookingOpen: boolean;
+  /** A place can be booked with `/fixed-loop/pickups`, also while the trip is running. */
+  pickupOpen?: boolean;
+  /** A point on the road can be chosen; otherwise only stops. */
+  hasRoadLine?: boolean;
   distanceKm?: number | null;
   /** How the run's distanceKm was measured: road-matched by OSRM (osrm_match / osrm_partial) or straight lines between GPS points (gps / gps_partial); no_gps when too few points. */
   distanceSource?: FixedLoopRunDistanceSource;
@@ -2518,6 +2647,57 @@ export interface FixedLoopServiceResponse {
   service: FixedLoopService | null;
 }
 
+/**
+ * Passengers can pick a point on the road only when it is confirmed. does_not_fit = the stops no longer match the line.
+ */
+export type FixedLoopRoadLineViewStatus = typeof FixedLoopRoadLineViewStatus[keyof typeof FixedLoopRoadLineViewStatus];
+
+
+export const FixedLoopRoadLineViewStatus = {
+  none: 'none',
+  needs_check: 'needs_check',
+  confirmed: 'confirmed',
+  does_not_fit: 'does_not_fit',
+} as const;
+
+export type FixedLoopRoadLineViewSource = typeof FixedLoopRoadLineViewSource[keyof typeof FixedLoopRoadLineViewSource] | null;
+
+
+export const FixedLoopRoadLineViewSource = {
+  saved_loop: 'saved_loop',
+  osrm: 'osrm',
+} as const;
+
+export type FixedLoopRoadLineViewFarStopsItem = {
+  name: string;
+  distanceM: number;
+};
+
+export interface FixedLoopRoadLineView {
+  /** Passengers can pick a point on the road only when it is confirmed. does_not_fit = the stops no longer match the line. */
+  status: FixedLoopRoadLineViewStatus;
+  /** Google encoding, precision 5. */
+  polyline: string | null;
+  lengthM: number | null;
+  source: FixedLoopRoadLineViewSource;
+  builtAt: string | null;
+  confirmedAt: string | null;
+  /** Names of stops without a map pin. The line still works. */
+  missingStops: string[];
+  /** Stops whose pin is more than 100 m from the road. */
+  farStops: FixedLoopRoadLineViewFarStopsItem[];
+  /** Every stop has a map pin, so the line can be made from the stops. */
+  stopsReady: boolean;
+}
+
+/**
+ * The road each direction takes.
+ */
+export type AdminFixedLoopServiceRoadLines = {
+  outbound: FixedLoopRoadLineView;
+  return: FixedLoopRoadLineView;
+};
+
 export interface AdminFixedLoopService {
   id: number;
   name: string;
@@ -2527,6 +2707,30 @@ export interface AdminFixedLoopService {
   returnStops: FixedLoopStop[];
   /** Content version of both stop lists. Send it as expectedVersion when saving; a save based on an older version is refused with 409. */
   version: string;
+  /** The road each direction takes. */
+  roadLines?: AdminFixedLoopServiceRoadLines;
+}
+
+export interface AdminFixedLoopRoadLineResponse {
+  service: AdminFixedLoopService;
+}
+
+export type ConfirmFixedLoopRoadLineBodyDirection = typeof ConfirmFixedLoopRoadLineBodyDirection[keyof typeof ConfirmFixedLoopRoadLineBodyDirection];
+
+
+export const ConfirmFixedLoopRoadLineBodyDirection = {
+  outbound: 'outbound',
+  return: 'return',
+} as const;
+
+export interface ConfirmFixedLoopRoadLineBody {
+  direction: ConfirmFixedLoopRoadLineBodyDirection;
+  /**
+     * The `builtAt` of the line the admin looked at, sent back as it came.
+     * @minLength 1
+     * @maxLength 64
+     */
+  builtAt: string;
 }
 
 export interface FixedLoopDepartureCounts {
@@ -2670,6 +2874,39 @@ export const FixedLoopReservationSource = {
   walk_in: 'walk_in',
 } as const;
 
+/**
+ * run_end = the trip ended before the driver marked them on board.
+ */
+export type FixedLoopReservationNoShowSource = typeof FixedLoopReservationNoShowSource[keyof typeof FixedLoopReservationNoShowSource] | null;
+
+
+export const FixedLoopReservationNoShowSource = {
+  driver: 'driver',
+  run_end: 'run_end',
+} as const;
+
+export type FixedLoopRoutePlaceKind = typeof FixedLoopRoutePlaceKind[keyof typeof FixedLoopRoutePlaceKind];
+
+
+export const FixedLoopRoutePlaceKind = {
+  stop: 'stop',
+  spot: 'spot',
+  tell_driver: 'tell_driver',
+} as const;
+
+/**
+ * Where someone gets on or off.
+ */
+export interface FixedLoopRoutePlace {
+  kind: FixedLoopRoutePlaceKind;
+  lat: number | null;
+  lon: number | null;
+  /** A stop name, "Between A and B", or "Anywhere (passenger tells the driver)". */
+  label: string;
+  /** The stretch of road it is on; segment i runs from stop i to stop i+1. */
+  segment: number | null;
+}
+
 export interface FixedLoopReservation {
   id: number;
   reference: string;
@@ -2686,6 +2923,175 @@ export interface FixedLoopReservation {
   /** The passenger's optional reason when they cancelled in the app. */
   cancelReasonCode?: ReservationCancelReason | null;
   passengerName?: string | null;
+  pickup?: FixedLoopRoutePlace;
+  dropoff?: FixedLoopRoutePlace;
+  /** The passenger can still cancel, also on a running trip. Use `run.bookingOpen` when it is missing. */
+  canCancel?: boolean;
+  boardedAt?: string | null;
+  /** run_end = the trip ended before the driver marked them on board. */
+  noShowSource?: FixedLoopReservationNoShowSource;
+}
+
+/**
+ * How full the e-jeep is. The phone and the server count the same way.
+ */
+export interface FixedLoopRunLoad {
+  onBoard: number;
+  seated: number;
+  standing: number;
+  /** Places of confirmed bookings not yet on board. */
+  booked: number;
+  capacity: number;
+  placesFree: number;
+  full: boolean;
+  /** Everyone who has been on board this trip. */
+  carried: number;
+}
+
+export type RecordFixedLoopHopBodyKind = typeof RecordFixedLoopHopBodyKind[keyof typeof RecordFixedLoopHopBodyKind];
+
+
+export const RecordFixedLoopHopBodyKind = {
+  on: 'on',
+  off: 'off',
+} as const;
+
+export interface RecordFixedLoopHopBody {
+  /**
+     * Made once per tap and kept until the server has answered.
+     * @minLength 10
+     * @maxLength 100
+     */
+  tapId: string;
+  kind: RecordFixedLoopHopBodyKind;
+  /**
+     * For `off`, who got off. Omitted = the server picks.
+     * @minimum 1
+     */
+  reservationId?: number;
+}
+
+export type FixedLoopHopResponseKind = typeof FixedLoopHopResponseKind[keyof typeof FixedLoopHopResponseKind];
+
+
+export const FixedLoopHopResponseKind = {
+  on: 'on',
+  off: 'off',
+} as const;
+
+export type FixedLoopHopResponsePlaceType = typeof FixedLoopHopResponsePlaceType[keyof typeof FixedLoopHopResponsePlaceType];
+
+
+export const FixedLoopHopResponsePlaceType = {
+  seated: 'seated',
+  standing: 'standing',
+} as const;
+
+export type FixedLoopHopResponsePlace = {
+  type: FixedLoopHopResponsePlaceType;
+  number: number;
+} | null;
+
+export interface FixedLoopHopResponse {
+  tapId: string;
+  kind: FixedLoopHopResponseKind;
+  replayed: boolean;
+  place: FixedLoopHopResponsePlace;
+  reservationId: number | null;
+  load: FixedLoopRunLoad;
+}
+
+export type FixedLoopSpotInputKind = typeof FixedLoopSpotInputKind[keyof typeof FixedLoopSpotInputKind];
+
+
+export const FixedLoopSpotInputKind = {
+  spot: 'spot',
+} as const;
+
+/**
+ * A point on the road line.
+ */
+export interface FixedLoopSpotInput {
+  kind: FixedLoopSpotInputKind;
+  /**
+     * @minimum -90
+     * @maximum 90
+     */
+  lat: number;
+  /**
+     * @minimum -180
+     * @maximum 180
+     */
+  lon: number;
+}
+
+export type FixedLoopStopChoiceInputKind = typeof FixedLoopStopChoiceInputKind[keyof typeof FixedLoopStopChoiceInputKind];
+
+
+export const FixedLoopStopChoiceInputKind = {
+  stop: 'stop',
+} as const;
+
+/**
+ * One of the trip's stops.
+ */
+export interface FixedLoopStopChoiceInput {
+  kind: FixedLoopStopChoiceInputKind;
+  /** @minimum 0 */
+  index: number;
+  /**
+     * The stop's key as the app showed it; refused with STOPS_CHANGED if it no longer matches.
+     * @minLength 1
+     * @maxLength 64
+     */
+  key?: string;
+}
+
+export type FixedLoopTellDriverInputKind = typeof FixedLoopTellDriverInputKind[keyof typeof FixedLoopTellDriverInputKind];
+
+
+export const FixedLoopTellDriverInputKind = {
+  tell_driver: 'tell_driver',
+} as const;
+
+/**
+ * The passenger will tell the driver where to stop.
+ */
+export interface FixedLoopTellDriverInput {
+  kind: FixedLoopTellDriverInputKind;
+}
+
+export interface CreateFixedLoopPickupBody {
+  /** @minimum 1 */
+  runId: number;
+  /**
+     * @minLength 10
+     * @maxLength 100
+     */
+  requestId: string;
+  /**
+     * @minimum 1
+     * @maximum 10
+     */
+  people?: number;
+  pickup: FixedLoopSpotInput | FixedLoopStopChoiceInput;
+  dropoff: FixedLoopSpotInput | FixedLoopStopChoiceInput | FixedLoopTellDriverInput;
+}
+
+/**
+ * With TOO_FAR_FROM_ROUTE, the closest point on the line and how far away it is.
+ */
+export interface NearestRoutePoint {
+  lat: number;
+  lon: number;
+  distanceM: number;
+}
+
+export interface FixedLoopActionError {
+  error: string;
+  /** The code named in the endpoint's description. Missing on refusals that had no code before release 2. */
+  code?: string;
+  nearest?: NearestRoutePoint;
 }
 
 export interface FixedLoopReservationResponse {
@@ -2698,6 +3104,8 @@ export type ReceiptFareLineLabel = typeof ReceiptFareLineLabel[keyof typeof Rece
 export const ReceiptFareLineLabel = {
   Base_fare: 'Base fare',
   Distance: 'Distance',
+  Driver_to_pickup: 'Driver to pickup',
+  Trip_distance: 'Trip distance',
   Extra_passengers: 'Extra passengers',
   'Minimum_fare_top-up': 'Minimum fare top-up',
   Other: 'Other',
@@ -2749,6 +3157,8 @@ export interface TripReceipt {
   dropoffLabel: string | null;
   /** Measured trip distance; null when it was not recorded (show a dash). */
   distanceKm: number | null;
+  /** Road km from the driver to the pickup that the fare covers; null on trips without one. */
+  pickupKm?: number | null;
   passengers: number;
   driver: TripReceiptDriver;
   fare: TripReceiptFare;
@@ -2892,12 +3302,15 @@ export const ControlFixedLoopRunBodyAction = {
   start: 'start',
   next_stop: 'next_stop',
   cancel: 'cancel',
+  finish: 'finish',
 } as const;
 
 export interface ControlFixedLoopRunBody {
   action: ControlFixedLoopRunBodyAction;
-  /** Required to cancel a run with onboard passengers; operator confirms they have all alighted. */
+  /** Required to cancel or finish a run with onboard passengers; operator confirms they have all alighted. */
   confirmAlighted?: boolean;
+  /** With next_stop, booked riders due at the stop stay on board until the driver counts them off. Omitted = they are completed on arrival. */
+  keepBoarded?: boolean;
   /**
      * Required for next_stop to prevent duplicate advances.
      * @minimum 0
@@ -2920,6 +3333,7 @@ export interface FixedLoopOperatorRunsResponse {
 export interface FixedLoopManifestResponse {
   run: FixedLoopRun;
   reservations: FixedLoopReservation[];
+  load?: FixedLoopRunLoad;
 }
 
 export type AppFeedbackCategory = typeof AppFeedbackCategory[keyof typeof AppFeedbackCategory];
@@ -3531,6 +3945,11 @@ export const TripChatMessageSenderRole = {
   driver: 'driver',
 } as const;
 
+export interface TripChatPhoto {
+  width: number;
+  height: number;
+}
+
 export interface TripChatMessage {
   /** Ordering key; also the SSE event id. */
   id: number;
@@ -3544,6 +3963,8 @@ export interface TripChatMessage {
   quickReplyCode: string | null;
   lat: number | null;
   lon: number | null;
+  /** Set when the message is a photo. Check this before `kind`; the picture is at `/trips/{id}/messages/{messageId}/photo`. */
+  photo?: TripChatPhoto | null;
   /** The sender's idempotency key; only on the caller's own messages. */
   clientMessageId: string | null;
   createdAt: string;
@@ -3555,6 +3976,8 @@ export interface TripChatMessagesResponse {
   /** The other participant's read cursor ("Seen"). */
   otherLastReadId: number;
   chatOpen: boolean;
+  /** True when this server takes chat photos. */
+  photosAllowed?: boolean;
   /** For a completed trip, when sending stops (30 minutes after completion). */
   closesAt: string | null;
   closedReason: TripChatClosedReason | null;
@@ -3643,6 +4066,8 @@ export interface AdminTripChatMessage {
   quickReplyCode: string | null;
   lat: number | null;
   lon: number | null;
+  /** Set when the message is a photo. The picture itself is only at the audited admin photo endpoint. */
+  photo?: TripChatPhoto | null;
   createdAt: string;
   /** chat_report incidents filed on this message. */
   reportIncidentIds: number[];
@@ -4032,8 +4457,10 @@ export interface EarningsPeriodRange {
  */
 export interface FareBreakdown {
   base: number;
-  /** Route km x per-km fare. */
+  /** Charged km (pickup leg plus trip) x per-km fare. */
   distance: number;
+  /** The part of `distance` for the driver's road to the pickup. Already inside `distance`; do not add it. */
+  pickupDistance?: number;
   extraPassengers: number;
   rounding: number;
   minimumTopUp: number;
@@ -4058,6 +4485,8 @@ export interface EarningsTrip {
   dropoffLabel: string | null;
   /** Route km the fare was quoted on ("Route distance"); null for walk-ups. */
   routeKm: number | null;
+  /** Road km from the driver to the pickup that the fare covers; null when it has none. */
+  pickupKm?: number | null;
   /** Measured km driven (GPS or road-matched); null when not measured. */
   km: number | null;
   kmMeasured: boolean;
@@ -4081,6 +4510,8 @@ export interface EarningsTotals {
   fare: number;
   base: number;
   distance: number;
+  /** The part of `distance` for the driver's road to the pickup. Already inside `distance`; do not add it. */
+  pickupDistance?: number;
   extraPassengers: number;
   rounding: number;
   minimumTopUp: number;
@@ -4432,7 +4863,10 @@ export interface EtrikeStop {
   isEnd: boolean;
   /** "towards " plus the name of the next end stop after this one in loop order. */
   directionLabel: string;
+  /** Everyone waiting for this stop, including those at a point before it (`spotWaitingCount`). */
   waitingCount: number;
+  /** How many of `waitingCount` wait at a point on the road before this stop. */
+  spotWaitingCount?: number;
 }
 
 export interface EtrikeVehicleEta {
@@ -4448,6 +4882,8 @@ export interface EtrikeVehicle {
   lon: number;
   lastStopId: number | null;
   full: boolean;
+  /** Seconds until it reaches the caller's waiting point; null when unknown or not waiting at a point. */
+  etaToMySpotSeconds?: number | null;
   /** Empty until the vehicle reaches its first stop ("starting soon"). */
   etas: EtrikeVehicleEta[];
 }
@@ -4462,6 +4898,13 @@ export const EtrikeWaitStatus = {
   cancelled: 'cancelled',
 } as const;
 
+export interface EtrikeWaitSpot {
+  lat: number;
+  lon: number;
+  /** "Between A and B". */
+  label: string;
+}
+
 export interface EtrikeWait {
   id: number;
   routeId: number;
@@ -4471,6 +4914,19 @@ export interface EtrikeWait {
   expiresAt: string;
   endedAt: string | null;
   endedReason: string | null;
+  /** The point on the road where the passenger waits; null when waiting at the stop. `stopId` is then the next stop after it. */
+  spot?: EtrikeWaitSpot | null;
+}
+
+/**
+ * Someone waiting between stops. Never carries a name or photo.
+ */
+export interface DriverEtrikeSpotWait {
+  id: number;
+  lat: number;
+  lon: number;
+  nextStopId: number;
+  label: string;
 }
 
 export type EtrikeRouteDetail = EtrikeRouteSummary & ({
@@ -4487,6 +4943,10 @@ export interface DriverEtrikeRoute {
   lastStopId: number | null;
   full: boolean;
   online: boolean;
+  /** Matches the route's `stopsVersion` in `/map/routes`, so a saved line is used only with the same stops. */
+  stopsVersion?: number;
+  /** People waiting at a point on the road, already inside the stops' `waitingCount`. */
+  spotWaits?: DriverEtrikeSpotWait[];
 }
 
 export type AdminEtrikeRouteAssignmentsItem = {
@@ -4559,6 +5019,213 @@ export interface EtrikeWaitStats {
   stops: EtrikeWaitStatsStopsItem[];
 }
 
+/**
+ * A road line. The two lists match the direction's or route's stops, in order.
+ */
+export interface MapLine {
+  /** Google encoding, precision 5. */
+  polyline: string;
+  lengthM: number;
+  /** Metres along the line for each stop. */
+  stopMeasuresM: number[];
+  /** False = the stop has no map pin and its place on the line is a guess. */
+  stopPinned: boolean[];
+}
+
+export type MapEjeepDirectionDirection = typeof MapEjeepDirectionDirection[keyof typeof MapEjeepDirectionDirection];
+
+
+export const MapEjeepDirectionDirection = {
+  to_asc: 'to_asc',
+  to_pudtol: 'to_pudtol',
+} as const;
+
+export type MapEjeepDirectionStopsItem = {
+  key: string;
+  name: string;
+  lat: number | null;
+  lon: number | null;
+};
+
+export type MapEjeepDirectionNoLineReason = typeof MapEjeepDirectionNoLineReason[keyof typeof MapEjeepDirectionNoLineReason] | null;
+
+
+export const MapEjeepDirectionNoLineReason = {
+  not_ready: 'not_ready',
+} as const;
+
+export interface MapEjeepDirection {
+  direction: MapEjeepDirectionDirection;
+  stops: MapEjeepDirectionStopsItem[];
+  line: MapLine | null;
+  noLineReason: MapEjeepDirectionNoLineReason;
+}
+
+export interface MapEjeepRoute {
+  serviceId: number;
+  name: string;
+  unitLabel: string;
+  directions: MapEjeepDirection[];
+}
+
+export type MapEtrikeRouteStopsItem = {
+  id: number;
+  name: string;
+  sequence: number;
+  lat: number;
+  lon: number;
+  isEnd: boolean;
+  directionLabel: string;
+};
+
+export interface MapEtrikeRoute {
+  id: number;
+  name: string;
+  fare: number;
+  municipality: string | null;
+  stopsVersion: number;
+  stops: MapEtrikeRouteStopsItem[];
+  /** Null when no road is known; a straight-line guess is never sent. */
+  line: MapLine | null;
+}
+
+export interface MapRoutesResponse {
+  version: string;
+  /** How far from the line a point may be, in metres. */
+  hopRadiusM: number;
+  /** Show this wherever one of our own lines is drawn. */
+  attribution: string;
+  ejeep: MapEjeepRoute | null;
+  etrikeRoutes: MapEtrikeRoute[];
+}
+
+export type MapLiveEjeepDirection = typeof MapLiveEjeepDirection[keyof typeof MapLiveEjeepDirection] | null;
+
+
+export const MapLiveEjeepDirection = {
+  to_asc: 'to_asc',
+  to_pudtol: 'to_pudtol',
+} as const;
+
+export type MapLiveEjeepStatus = typeof MapLiveEjeepStatus[keyof typeof MapLiveEjeepStatus];
+
+
+export const MapLiveEjeepStatus = {
+  between_trips: 'between_trips',
+  boarding: 'boarding',
+  on_route: 'on_route',
+} as const;
+
+export interface MapLiveEjeep {
+  id: number;
+  unitLabel: string;
+  lat: number;
+  lon: number;
+  capturedAt: string;
+  runId: number | null;
+  direction: MapLiveEjeepDirection;
+  status: MapLiveEjeepStatus;
+  nextStopName: string | null;
+  placesFree: number | null;
+  capacity: number;
+}
+
+export interface MapLiveEtrike {
+  id: number;
+  routeId: number;
+  routeName: string;
+  plateNumber: string | null;
+  lat: number;
+  lon: number;
+  capturedAt: string;
+  full: boolean;
+  directionLabel: string | null;
+}
+
+export interface MapLiveCtrike {
+  driverId: string;
+  firstName: string | null;
+  plateNumber: string | null;
+  vehicleColor: string | null;
+  rating: number;
+  isNewDriver: boolean;
+  lat: number;
+  lon: number;
+  capturedAt: string;
+}
+
+export type MapNextEjeepDepartureDirection = typeof MapNextEjeepDepartureDirection[keyof typeof MapNextEjeepDepartureDirection];
+
+
+export const MapNextEjeepDepartureDirection = {
+  to_asc: 'to_asc',
+  to_pudtol: 'to_pudtol',
+} as const;
+
+export interface MapNextEjeepDeparture {
+  runId: number;
+  departureAt: string;
+  direction: MapNextEjeepDepartureDirection;
+  fromStopName: string;
+  toStopName: string;
+}
+
+export type MapLiveResponseEjeep = {
+  online: number;
+  vehicles: MapLiveEjeep[];
+};
+
+export type MapLiveResponseEtrikes = {
+  online: number;
+  vehicles: MapLiveEtrike[];
+};
+
+export type MapLiveResponseCtrikes = {
+  online: number;
+  vehicles: MapLiveCtrike[];
+};
+
+export type MapLiveResponseUnavailableItem = typeof MapLiveResponseUnavailableItem[keyof typeof MapLiveResponseUnavailableItem];
+
+
+export const MapLiveResponseUnavailableItem = {
+  ejeep: 'ejeep',
+  etrikes: 'etrikes',
+  ctrikes: 'ctrikes',
+} as const;
+
+export interface MapLiveResponse {
+  generatedAt: string;
+  staleAfterSeconds: number;
+  ejeep: MapLiveResponseEjeep;
+  etrikes: MapLiveResponseEtrikes;
+  ctrikes: MapLiveResponseCtrikes;
+  nextEjeepDeparture: MapNextEjeepDeparture | null;
+  /** Parts the server could not read just now. */
+  unavailable: MapLiveResponseUnavailableItem[];
+}
+
+/**
+ * A `MapLiveCtrike` plus the vehicle type and the photo, which is too big for the poll.
+ */
+export interface MapCtrike {
+  driverId: string;
+  firstName: string | null;
+  avatarUrl: string | null;
+  plateNumber: string | null;
+  vehicleType: string;
+  vehicleColor: string | null;
+  rating: number;
+  isNewDriver: boolean;
+  lat: number;
+  lon: number;
+  capturedAt: string;
+}
+
+export interface MapCtrikeResponse {
+  driver: MapCtrike;
+}
+
 export type PublicServiceMapEjeepStopsItem = {
   name: string;
   lat: number | null;
@@ -4616,11 +5283,37 @@ export interface EtrikeFullResponse {
   full: boolean;
 }
 
+/**
+ * Wait at this point on the road line, never the phone's own position.
+ */
+export type CreateEtrikeWaitBodySpot = {
+  /**
+     * @minimum -90
+     * @maximum 90
+     */
+  lat: number;
+  /**
+     * @minimum -180
+     * @maximum 180
+     */
+  lon: number;
+  /**
+     * Which way, after a 409 `DIRECTION_NEEDED`.
+     * @minimum 1
+     */
+  nextStopId?: number;
+};
+
 export interface CreateEtrikeWaitBody {
   /** @minimum 1 */
   routeId: number;
-  /** @minimum 1 */
-  stopId: number;
+  /**
+     * Wait at this stop. Send this or `spot`, not both.
+     * @minimum 1
+     */
+  stopId?: number;
+  /** Wait at this point on the road line, never the phone's own position. */
+  spot?: CreateEtrikeWaitBodySpot;
   /**
      * Generated once per tap; a replay returns the same wait.
      * @minLength 8
@@ -4673,15 +5366,23 @@ export interface AdminAssignEtrikeDriverBody {
   driverId: string;
 }
 
+export type EtrikeConflictResponseOptionsItem = {
+  nextStopId: number;
+  directionLabel: string;
+};
+
 export interface EtrikeConflictResponse {
   error: string;
-  /** ALREADY_WAITING, ACTIVE_TRIP, STOPS_VERSION_CONFLICT, ALREADY_ASSIGNED, EJEEP_VEHICLE or NOT_ETRIKE_DRIVER. */
+  /** ALREADY_WAITING, ACTIVE_TRIP, STOPS_VERSION_CONFLICT, ALREADY_ASSIGNED, EJEEP_VEHICLE, NOT_ETRIKE_DRIVER, NO_ROAD_LINE, TOO_FAR_FROM_ROUTE or DIRECTION_NEEDED. */
   code: string;
   wait?: EtrikeWait;
   /** With STOPS_VERSION_CONFLICT. */
   currentVersion?: number;
   /** With ALREADY_ASSIGNED. */
   routeId?: number;
+  nearest?: NearestRoutePoint;
+  /** With DIRECTION_NEEDED, the ways the road passes that point. */
+  options?: EtrikeConflictResponseOptionsItem[];
 }
 
 /**
@@ -4838,6 +5539,18 @@ radius?: number;
  * Trike class to list. Omitted means any on-demand trike (c-trikes only; e-jeep and e-trike drivers are never listed). `etrike` returns an empty list: e-trikes run fixed LGU routes now.
  */
 vehicleClass?: GetNearbyDriversVehicleClass;
+/**
+ * Road km of the passenger's own trip (`tripKm` of the fare estimate). With it, each driver gets a `fareEstimate`.
+ * @minimum 0
+ * @maximum 200
+ */
+tripKm?: number;
+/**
+ * Seats for `fareEstimate`; 1 when omitted.
+ * @minimum 1
+ * @maximum 15
+ */
+passengerCount?: number;
 };
 
 export type GetNearbyDriversVehicleClass = typeof GetNearbyDriversVehicleClass[keyof typeof GetNearbyDriversVehicleClass];
@@ -5059,6 +5772,13 @@ before?: number;
 limit?: number;
 };
 
+export type SendTripMessagePhotoParams = {
+/**
+ * Made when the user acts; kept by the outbox until the send succeeds.
+ */
+clientMessageId: string;
+};
+
 export type UnregisterNotificationDeviceBody = {
   token: string;
 };
@@ -5105,6 +5825,10 @@ dropoffIndex?: number;
 };
 
 export type ListMyFixedLoopReservationsParams = {
+/**
+ * true = only confirmed or boarded places on trips that have not ended, soonest first. An older server ignores it, so filter in the app too.
+ */
+active?: boolean;
 /**
  * @minimum 1
  * @maximum 50
