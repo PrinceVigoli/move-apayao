@@ -139,6 +139,11 @@ test("only the two riders open a photo, never cached; a text, another trip and a
     assert.equal(res.headers.get("x-content-type-options"), "nosniff");
     assert.equal(res.headers.get("content-disposition"), "inline");
     assert.deepEqual(res.bytes, CLEAN);
+    // The apps ask with HEAD why a picture did not load.
+    const asked = await raw("HEAD", `/trips/${id}/messages/${messageId}/photo`, who.token);
+    assert.equal(asked.status, 200);
+    assert.equal(asked.bytes.length, 0);
+    assert.equal((await raw("HEAD", `/trips/${id}/messages/2000000000/photo`, who.token)).status, 404);
   }
   const stranger = await kit.createUser("passenger");
   const otherDriver = await kit.createDriver();
@@ -268,6 +273,8 @@ test("each staff view writes one audit row; the transcript never carries the pic
   assert.equal(none.status, 404);
   assert.equal(none.json.code, "PHOTO_NOT_FOUND");
   assert.equal((await adminView(2_000_000_000, messageId, admin)).status, 404);
+  const otherRide = await rideWithPhoto();
+  assert.equal((await adminView(otherRide.id, messageId, admin)).status, 404, "a photo of another trip");
   assert.equal((await auditRows()).length, before + 2, "nothing was seen, so nothing is audited");
 });
 

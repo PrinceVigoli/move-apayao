@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
+import { testJpeg } from "./jpeg-test-kit";
 
 /**
  * Part 26 trip chat against a real Postgres with the migrated schema (0014).
@@ -667,6 +668,19 @@ test("the stream replays past Last-Event-ID, delivers live messages, marks prese
       const m3 = (await call("POST", `/trips/${id}/messages`, passenger.token, text("third"))).json.message.id;
       const live = await readEvents(body, (events) => events.some((e) => e.event === "message"));
       assert.deepEqual(live.filter((e) => e.event === "message").map((e) => Number(e.id)), [m3]);
+
+      // Release 2: a photo arrives live as a photo, with the line old apps show.
+      const photo = await fetch(`${base}/trips/${id}/messages/photo?clientMessageId=${randomUUID()}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${passenger.token}`, "content-type": "image/jpeg" },
+        body: new Uint8Array(testJpeg()),
+      });
+      assert.equal(photo.status, 201);
+      const withPhoto = await readEvents(body, (events) => events.some((e) => e.event === "message"));
+      const shown = withPhoto.find((e) => e.event === "message")!.data;
+      assert.deepEqual(shown.photo, { width: 640, height: 480 });
+      assert.equal(shown.kind, "text");
+      assert.equal(shown.body, "Sent a photo. Update the app to see it.");
 
       const cancel = await call("POST", `/trips/${id}/cancel`, passenger.token, {
         reason: "driver_not_moving",
