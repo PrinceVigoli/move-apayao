@@ -116,3 +116,9 @@ test("other Book failures use the server's text, else the fallback", () => {
   assert.equal(bookErrorMessage(hopOn), "E-trikes now run on fixed routes. Update the MOVE Apayao app to see them.");
   assert.equal(bookErrorMessage(new Error("HTTP 500")), "Unable to book a ride right now.");
 });
+
+test("too many fare checks: the passenger is told to wait, not that there is no route", () => {
+  const limited = apiError(429, { error: "Too many fare estimates.", code: "FARE_RATE_LIMITED" });
+  assert.equal(farePreviewErrorMessage(limited), "Too many tries. Wait a minute, then try again.");
+  assert.equal(fareMayWorkLater(limited), true);
+});

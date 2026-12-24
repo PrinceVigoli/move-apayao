@@ -297,6 +297,12 @@ describe("next e-jeep", () => {
     assert.equal(next("2026-12-24T01:30:00.000Z", "to_pudtol"), "Next e-jeep leaves Luna at 9:30 AM.");
     assert.equal(nextDepartureText(live()), "No more e-jeep trips today.");
   });
+  it("a trip whose time has passed but has not left is called late", () => {
+    const text = (minutes: number) => next(new Date(Date.parse(live().generatedAt) + minutes * 60_000).toISOString());
+    assert.match(text(-12), /^Next e-jeep leaves Pudtol late, it was due at \d{1,2}:\d{2} [AP]M\.$/);
+    assert.match(text(0), /^Next e-jeep leaves Pudtol at /);
+    assert.match(text(3), /^Next e-jeep leaves Pudtol at /);
+  });
 });
 
 describe("asking", () => {

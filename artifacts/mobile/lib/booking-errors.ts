@@ -106,6 +106,7 @@ export function farePreviewErrorMessage(error: unknown): string | null {
   const code = bookingErrorCode(error);
   if (code === "TRIP_TOO_SHORT") return tooCloseMessage(error);
   if (code === "OUTSIDE_PILOT_SERVICE_AREA") return outsideAreaMessage(error);
+  if (statusOf(error) === 429) return "Too many tries. Wait a minute, then try again.";
   if (statusOf(error) === 503) return PRICING_UNAVAILABLE_MESSAGE;
   return null;
 }

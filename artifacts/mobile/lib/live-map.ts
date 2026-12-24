@@ -293,12 +293,19 @@ export function homeStops(
   }));
 }
 
-/** "Pudtol at 7:30 AM", "Pudtol tomorrow at 6:30 AM", or null when none is planned. */
+/**
+ * "Pudtol at 7:30 AM", "Pudtol tomorrow at 6:30 AM", or null when none is
+ * planned. A trip that has not left yet can still be booked for 20 minutes
+ * (and longer while boarding), so its time may have passed: then it says so.
+ */
 export function departurePlace(live: MapLiveResponse): string | null {
   const next = live.nextEjeepDeparture;
   if (!next) return null;
   const town = directionTown(next.direction === "to_asc" ? "to_pudtol" : "to_asc");
   const today = getManilaDate(new Date(live.generatedAt));
+  if (Date.parse(next.departureAt) < Date.parse(live.generatedAt)) {
+    return `${town} late, it was due at ${formatManilaTime(next.departureAt)}`;
+  }
   const date = getManilaDate(new Date(next.departureAt));
   const day = date === today ? "" : date === manilaDatePlus(today, 1) ? " tomorrow" : ` on ${formatManilaDay(date)}`;
   return `${town}${day} at ${formatManilaTime(next.departureAt)}`;
