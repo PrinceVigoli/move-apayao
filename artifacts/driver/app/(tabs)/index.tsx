@@ -125,7 +125,7 @@ function LguDriveContent() {
         fill
         kind="offline"
         title="Waiting for signal…"
-        body="Your route or runs will show once your phone is back online."
+        body="Your route or runs will show when the signal is back."
         leading={<SosButton style={{ alignSelf: "center", marginBottom: space.md }} />}
         secondaryAction={
           driver.isOnline
@@ -259,7 +259,7 @@ function OnDemandDriveScreen() {
       : "Start receiving ride requests";
   const pickupText = cleanAddress(incoming?.pickupAddress, "Pickup location");
   const dropoffText = cleanAddress(incoming?.dropoffAddress, "Destination");
-  const fareText = `₱${incoming?.fareAmount?.toFixed(0) ?? "--"}`;
+  const fareText = pesoText(incoming?.fareAmount);
 
   return (
     <View style={[styles.page, { backgroundColor: colors.background }]}>

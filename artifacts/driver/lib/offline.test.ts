@@ -251,7 +251,7 @@ describe("the phone has no signal; only a driver is offline (release 2)", () => 
         if (statSync(join(root, p)).isDirectory()) walk(p);
         else if (/\.tsx?$/.test(name) && !/\.test\.ts$/.test(name)) {
           // Text on a screen, not a comment.
-          if (/["'`>](You're offline|Back online)/.test(readFileSync(join(root, p), "utf8"))) found.push(p);
+          if (/["'`>](You're offline|Back online)|phone is back online/.test(readFileSync(join(root, p), "utf8"))) found.push(p);
         }
       }
     };

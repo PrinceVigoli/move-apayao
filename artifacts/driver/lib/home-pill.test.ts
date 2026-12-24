@@ -52,9 +52,12 @@ test("rating: none yet is not 0.0", () => {
 test("wiring: Profile and Home never show an unknown number as a number", () => {
   const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
   const profile = read("../app/(tabs)/profile.tsx");
-  // Not loaded yet (or no driver profile): a dash, not "No ratings yet" or 0 trips.
-  assert.match(profile, /value=\{dp \? ratingText\(dp\.rating\) : "—"\}/);
-  assert.match(profile, /value=\{dp \? String\(dp\.totalTrips\) : "—"\}/);
+  // Not loaded yet (or no driver profile): "--", not "No ratings yet" or 0 trips.
+  assert.match(profile, /value=\{dp \? ratingText\(dp\.rating\) : "--"\}/);
+  assert.match(profile, /value=\{dp \? String\(dp\.totalTrips\) : "--"\}/);
   const home = read("../app/(tabs)/index.tsx");
   assert.match(home, /pesoText\(earnings \? \(todayRow\?\.totalEarnings \?\? 0\) : null\)/);
+  // The offer's fare is the one the driver will collect: never rounded, never "₱--".
+  assert.match(home, /const fareText = pesoText\(incoming\?\.fareAmount\);/);
+  assert.doesNotMatch(home, /toFixed\(0\)/);
 });

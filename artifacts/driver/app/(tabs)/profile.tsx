@@ -98,13 +98,13 @@ export default function ProfileScreen() {
         <StatTile
           icon="star"
           label="Rating"
-          value={dp ? ratingText(dp.rating) : "—"}
+          value={dp ? ratingText(dp.rating) : "--"}
           style={styles.statTile}
         />
         <StatTile
           icon="check-circle"
           label="Trips"
-          value={dp ? String(dp.totalTrips) : "—"}
+          value={dp ? String(dp.totalTrips) : "--"}
           style={styles.statTile}
         />
       </StatRow>
