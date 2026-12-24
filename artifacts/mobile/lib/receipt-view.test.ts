@@ -272,3 +272,14 @@ it("a plus code in a saved address does not show on the receipt", () => {
   const view = tripReceiptView(tripReceipt({ pickupLabel: "8F5G+2X, Public Market" }));
   assert.equal(view.rows.find((row) => row.label === "From")?.value, "Public Market");
 });
+
+it("a fare that covers both parts shows both distances", () => {
+  const view = tripReceiptView(tripReceipt({ pickupKm: 1.44, distanceKm: 2 }));
+  assert.equal(row(view, "Driver to pickup"), "1.4 km");
+  assert.equal(row(view, "Trip distance"), "2.0 km");
+  assert.equal(row(view, "Distance"), undefined);
+  // An older trip, or an older server.
+  for (const pickupKm of [null, undefined]) {
+    assert.equal(row(tripReceiptView(tripReceipt({ pickupKm })), "Distance"), "3.4 km");
+  }
+});

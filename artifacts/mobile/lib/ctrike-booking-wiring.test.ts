@@ -71,8 +71,9 @@ const tripScreen = () => read("../app/trip/[id].tsx");
 
 test("P4: a trip that found no c-trike offers Book again with the same points", () => {
   const screen = tripScreen();
-  const button = screen.match(/\{isNoDriverCancel\(trip\) && trip\.requestedClass !== "etrike" && \(\s*<Button\s+title="Book again"[\s\S]*?onPress=\{bookAgain\}/)?.[0];
-  assert.ok(button, "Book again is shown under the no-driver notice");
+  // P12: on every ride that is over (lib/trip-view.ts says when).
+  const button = screen.match(/\{view\.bookAgain && \(\s*<Button\s+title="Book again"[\s\S]*?onPress=\{bookAgain\}/)?.[0];
+  assert.ok(button, "Book again is shown");
   assert.match(
     screen,
     /router\.dismissTo\(\{ pathname: "\/ctrike", params: \{ \.\.\.rebookParams\(trip, Date\.now\(\)\) \} \}\)/,

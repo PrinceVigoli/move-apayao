@@ -105,7 +105,13 @@ export function tripReceiptView(receipt: TripReceipt): ReceiptView {
     { label: "Drop-off time", value: formatReceiptStamp(receipt.dropoffAtManila) },
     { label: "From", value: orBlank(cleanAddress(receipt.pickupLabel)) },
     { label: "To", value: orBlank(cleanAddress(receipt.dropoffLabel)) },
-    { label: "Distance", value: formatReceiptDistance(receipt.distanceKm) },
+    // The fare covers both parts; trips from before that have one distance.
+    ...(typeof receipt.pickupKm === "number"
+      ? [
+          { label: "Driver to pickup", value: formatReceiptDistance(receipt.pickupKm) },
+          { label: "Trip distance", value: formatReceiptDistance(receipt.distanceKm) },
+        ]
+      : [{ label: "Distance", value: formatReceiptDistance(receipt.distanceKm) }]),
     { label: "Passengers", value: String(receipt.passengers) },
     { label: "Driver", value: orBlank(receipt.driver?.name) },
     { label: "Plate", value: orBlank(receipt.driver?.plate) },

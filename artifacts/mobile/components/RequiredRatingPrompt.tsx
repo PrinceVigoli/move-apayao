@@ -27,6 +27,7 @@ import { StarRating } from "@/components/ui/StarRating";
 import { radius, spacing } from "@/constants/theme";
 import { usePendingRating } from "@/hooks/usePendingRating";
 import { isOfflineFailure, OFFLINE_ACTION_MESSAGE } from "@/lib/offline-errors";
+import { fareText } from "@/lib/trip-view";
 
 // Same list the server accepts as DRIVER_FEEDBACK_TAGS.
 export const DRIVER_FEEDBACK_TAGS = [
@@ -153,6 +154,11 @@ export function RequiredRatingPrompt() {
             <AppText variant="bodySm" tone="muted">
               Driver: {item.driverName}
               {item.vehiclePlate ? ` · ${item.vehiclePlate}` : ""}
+            </AppText>
+          )}
+          {typeof item.fareAmount === "number" && (
+            <AppText variant="bodyStrong" style={{ marginTop: spacing.xxs }}>
+              You paid {fareText(item.fareAmount)} in cash
             </AppText>
           )}
         </Card>

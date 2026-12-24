@@ -14,6 +14,8 @@ import { EmptyState, ErrorState } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { statusLabel } from "@/lib/status-labels";
 import { cleanAddress } from "@/lib/place-label";
+import { tripClassLabel } from "@/lib/ctrike-view";
+import { tripListFare } from "@/lib/trip-view";
 import { radius, spacing } from "@/constants/theme";
 import { useListTrips, getListTripsQueryKey } from "@workspace/api-client-react";
 
@@ -44,16 +46,8 @@ export default function HistoryScreen() {
           {data.trips.map((trip) => {
             const dropoff = cleanAddress(trip.dropoffAddress) || "Unknown drop-off";
             const when = new Date(trip.createdAt).toLocaleString();
-            const fare =
-              trip.fareAmount != null
-                ? `₱${trip.fareAmount.toFixed(2)}`
-                : "Est. ₱40";
-            const vehicle =
-              trip.vehicleClass === "etrike" || trip.vehicleClass === "ctrike"
-                ? trip.vehicleClass === "etrike"
-                  ? "E-trike"
-                  : "C-trike"
-                : null;
+            const fare = tripListFare(trip);
+            const vehicle = tripClassLabel(trip);
             return (
               <Card key={trip.id} style={styles.card}>
                 <Pressable

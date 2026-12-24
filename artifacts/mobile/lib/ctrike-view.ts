@@ -135,13 +135,3 @@ export function pickupEtaSeconds(
 ): number {
   return (distanceMeters(driver, pickup) * ROAD_FACTOR) / FALLBACK_SPEED_M_PER_S;
 }
-
-export function tripAcceptedTitle(
-  fullName: string | null | undefined,
-  etaSeconds: number | null,
-): string {
-  const name = firstNameOf(fullName);
-  const head = name ? `${name} accepted` : "Your driver accepted";
-  if (typeof etaSeconds !== "number" || !Number.isFinite(etaSeconds)) return head;
-  return `${head}, ${Math.max(1, Math.round(etaSeconds / 60))} min away`;
-}

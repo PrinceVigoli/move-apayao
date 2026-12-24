@@ -8,12 +8,27 @@ import {
   getPublicServiceMap,
   type MapRoutesResponse,
   type PublicServiceMap,
+  type Trip,
 } from "@workspace/api-client-react";
 
 /** An old server has no live map: ask again after this long. */
 export const OLD_SERVER_RETRY_MS = 10 * 60_000;
 /** The `version` of routes made from the public service map. */
 export const OLD_SERVER_ROUTES = "old-server";
+
+/**
+ * An offer is out and no driver has accepted. An old server says `matched` to
+ * the passenger, and then also sends the driver who was only asked.
+ */
+export function offerOut(trip: Pick<Trip, "status" | "offerPending">): boolean {
+  return trip.status === "matched" || (trip.status === "requested" && trip.offerPending === true);
+}
+
+/** Drivers on an old server still need the 4-digit code; the new one always sends null. */
+export function oldServerCodeText(trip: Pick<Trip, "status" | "pickupCode">): string | null {
+  if (trip.pickupCode == null || !["accepted", "arrived"].includes(trip.status)) return null;
+  return `Code for your driver: ${trip.pickupCode}`;
+}
 
 /** `fallback` when the server does not know the address (404); any other failure is thrown. */
 export async function orOldServer<T, F>(

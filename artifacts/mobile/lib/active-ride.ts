@@ -16,6 +16,7 @@ import {
 import { tripSearchingTitle } from "./ctrike-view";
 import { minutesLeft } from "./etrike-wait";
 import { isOfflineFailure } from "./offline-errors";
+import { offerOut } from "./old-server";
 import { cleanAddress } from "./place-label";
 
 export const ACTIVE_RIDE_POLL_MS = 15_000;
@@ -55,7 +56,7 @@ function tripCard(trip: Trip, driverName: string | null | undefined): ActiveRide
     href: `/trip/${trip.id}`,
   });
   // An offer is out: no driver has accepted, so none is named.
-  if (trip.status === "matched" || (trip.status === "requested" && trip.offerPending)) {
+  if (offerOut(trip)) {
     return card("Waiting for a driver to accept…");
   }
   switch (trip.status) {

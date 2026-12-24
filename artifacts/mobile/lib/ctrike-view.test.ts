@@ -5,7 +5,6 @@ import {
   ctrikeNearbyLabel,
   ctrikePopupView,
   pickupEtaSeconds,
-  tripAcceptedTitle,
   tripClassLabel,
   tripNoDriverMessage,
   tripNoDriverTitle,
@@ -61,12 +60,7 @@ test("trip copy", () => {
   assert.deepEqual(["ctrike", "any", "etrike", null, undefined].map(tripNoDriverTitle),
     ["No c-trike available", "No c-trike available", "No driver available", "No c-trike available", "No c-trike available"]);
 });
-test("accepted copy", () => {
-  assert.equal(tripAcceptedTitle("Juan Dela Cruz", 170), "Juan accepted, 3 min away");
-  assert.equal(tripAcceptedTitle("Juan", 10), "Juan accepted, 1 min away");
-  assert.equal(tripAcceptedTitle("Juan", null), "Juan accepted");
-  assert.equal(tripAcceptedTitle("  ", null), "Your driver accepted");
-  assert.equal(tripAcceptedTitle(null, 300), "Your driver accepted, 5 min away");
+test("time to the pickup", () => {
   // 1 000 m straight line × 1.3 at 20 km/h = 234 s
   assert.equal(Math.round(pickupEtaSeconds({ lat: 18, lon: 121 }, { lat: 18 + 1000 / 111_195, lon: 121 })), 234);
 });
