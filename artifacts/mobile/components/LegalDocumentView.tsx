@@ -165,7 +165,7 @@ const styles = StyleSheet.create({
   contact: { borderWidth: 1, borderRadius: radius.md, padding: spacing.md, gap: 4, marginTop: 4 },
   contactTitle: { fontSize: 14, lineHeight: 20, fontFamily: "Inter_700Bold" },
   contactLine: { fontSize: 14, lineHeight: 20, fontFamily: "Inter_400Regular" },
-  contactLink: { minHeight: MIN_TARGET - 8, justifyContent: "center" },
+  contactLink: { minHeight: MIN_TARGET, justifyContent: "center" },
   website: { flexDirection: "row", alignItems: "center", gap: spacing.xs, alignSelf: "flex-start", borderWidth: 1, borderRadius: radius.md, paddingHorizontal: spacing.md, minHeight: MIN_TARGET, marginTop: spacing.xxl },
   websiteText: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
 });

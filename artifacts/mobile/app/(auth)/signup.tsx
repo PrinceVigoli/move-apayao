@@ -2,10 +2,9 @@ import React, { useRef, useState } from "react";
 import {
   View,
   StyleSheet,
-  Platform,
-  KeyboardAvoidingView,
   ScrollView,
 } from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
@@ -19,6 +18,7 @@ import { SectionHeader } from "@/components/ui/SectionHeader";
 import { radius, spacing } from "@/constants/theme";
 import { BrandHero } from "@/components/BrandHero";
 import { useAuth } from "@/contexts/AuthContext";
+import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal";
 import {
   CONSENT_INCOMPLETE_MESSAGE,
@@ -64,8 +64,8 @@ export default function SignupScreen() {
         privacyVersion: PRIVACY_VERSION,
         ageConfirmed: true,
       });
-    } catch (err: any) {
-      setError(err?.message ?? "Could not create your account.");
+    } catch (err) {
+      setError(offlineAwareErrorMessage(err, "Could not create your account."));
     } finally {
       inFlight.current = false;
       setLoading(false);
@@ -79,7 +79,7 @@ export default function SignupScreen() {
   return (
     <KeyboardAvoidingView
       style={[styles.page, { backgroundColor: colors.background }]}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      behavior="padding"
     >
       <ScrollView
         contentContainerStyle={[

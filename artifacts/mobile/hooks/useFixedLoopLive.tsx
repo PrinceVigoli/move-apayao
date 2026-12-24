@@ -1,9 +1,10 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
-import { getGetFixedLoopServiceQueryKey } from "@workspace/api-client-react";
+import { getGetFixedLoopServiceQueryKey, getGetMapLiveQueryKey, type MapLiveResponse } from "@workspace/api-client-react";
 import { getAccessToken } from "@/lib/session";
 import { API_BASE_URL } from "@/lib/api-config";
+import { moveEjeep } from "@/lib/live-map";
 
 /**
  * Live e-jeep updates over Server-Sent Events.
@@ -73,6 +74,13 @@ export function FixedLoopLiveProvider({ enabled, children }: { enabled: boolean;
         if (ts <= prev) return old;
         return { ...old, service: { ...old.service, location: { lat, lon, updatedAt: new Date(ts).toISOString() } } };
       });
+      // Home's map too. Its answer keeps its age: the other vehicles did not move.
+      const liveKey = getGetMapLiveQueryKey();
+      const known = queryClientRef.current.getQueryState<MapLiveResponse | null>(liveKey);
+      const moved = moveEjeep(known?.data, { lat, lon, ts });
+      if (known && moved && moved !== known.data) {
+        queryClientRef.current.setQueryData<MapLiveResponse | null>(liveKey, moved, { updatedAt: known.dataUpdatedAt });
+      }
     };
 
     const scheduleReconnect = () => {

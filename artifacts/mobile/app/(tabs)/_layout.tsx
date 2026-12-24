@@ -8,7 +8,7 @@ import { Tabs } from "expo-router";
 import { Icon, Label, NativeTabs } from "expo-router/unstable-native-tabs";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
-import { PASSENGER_TABS } from "@/lib/tabs";
+import { PASSENGER_TABS, tabBarHeight } from "@/lib/tabs";
 
 function NativeTabLayout() {
   return (
@@ -31,9 +31,6 @@ function ClassicTabLayout() {
   const isIOS = Platform.OS === "ios";
   const isWeb = Platform.OS === "web";
   const tabBarBottomInset = isWeb ? 0 : insets.bottom;
-  const tabBarHeight = isWeb
-    ? 84
-    : (isIOS ? 50 : 64) + tabBarBottomInset;
 
   return (
     <Tabs
@@ -49,7 +46,7 @@ function ClassicTabLayout() {
           borderTopWidth: 1,
           borderTopColor: colors.border,
           elevation: 10,
-          height: tabBarHeight,
+          height: tabBarHeight(Platform.OS, insets.bottom),
           paddingTop: 7,
           paddingBottom: isWeb ? 8 : Math.max(tabBarBottomInset, 8),
         },

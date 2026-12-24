@@ -32,10 +32,21 @@ import {
   useGetTrip,
   type TripChatMessage,
 } from "@workspace/api-client-react";
+import { ChatPhotoBubble } from "@/components/ChatPhotoBubble";
+import type { ChatPhotoRef } from "@/components/ChatPhotoImage";
+import { ChatPhotoPreview } from "@/components/ChatPhotoPreview";
+import { ChatPhotoViewer } from "@/components/ChatPhotoViewer";
+import { IconButton } from "@/components/ui/IconButton";
+import { TapOnce } from "@/components/ui/TapOnce";
+import { useChatPhotoDraft } from "@/hooks/useChatPhotoDraft";
 import { useColors } from "@/hooks/useColors";
 import { MIN_TARGET } from "@/constants/theme";
+import { CAMERA_WORKS } from "@/lib/chat-photo";
+import { fareQuestionKey } from "@/lib/fare-confirm";
 import { useIsOffline } from "@/lib/network";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { chatPhotosAllowed } from "@/lib/old-server";
+import { tripPollMs } from "@/lib/trip-view";
 import { setVisibleChatTrip } from "@/hooks/usePushNotifications";
 import {
   chatFetchedThisSession,
@@ -63,6 +74,7 @@ import {
   composerState,
   counterAnnouncement,
   noticeAnnouncement,
+  photoBlockedText,
   tripOutbox,
   type OutboxItem,
   type TimelineRow,
@@ -70,7 +82,10 @@ import {
 import {
   PASSENGER_QUICK_REPLIES,
   SHARE_LOCATION_LABEL,
+  arrivalAnnouncement,
   bubbleAccessibilityLabel,
+  charactersLeftText,
+  charactersOverText,
   failureText,
   locationShareDecision,
   messageText,
@@ -153,7 +168,11 @@ export default function TripChatScreen() {
   const visible = useScreenVisible();
 
   const tripQuery = useGetTrip(tripId, {
-    query: { queryKey: getGetTripQueryKey(tripId), enabled: validTrip },
+    query: {
+      queryKey: getGetTripQueryKey(tripId),
+      enabled: validTrip,
+      refetchInterval: (query) => (visible ? tripPollMs(query.state.data?.trip) : false),
+    },
   });
   const trip = tripQuery.data?.trip;
   const driver = tripQuery.data?.driver;
@@ -203,6 +222,10 @@ export default function TripChatScreen() {
     text,
   });
 
+  const photosAllowed = chatPhotosAllowed(snapshot);
+  const draft = useChatPhotoDraft(tripId, ownerId, photosAllowed && composer.canSendPhoto);
+  const [openPhoto, setOpenPhoto] = useState<{ photo: ChatPhotoRef; title: string } | null>(null);
+
   // Live stream only while the chat is on screen and open; closing it when the
   // screen hides lets the server push again.
   const { connected } = useTripChatStream(
@@ -250,9 +273,7 @@ export default function TripChatScreen() {
     if (newest && newestId > announced.current) {
       announced.current = newestId;
       if (visible) {
-        AccessibilityInfo.announceForAccessibilityWithOptions(`${driverLabel} says: ${messageText(newest)}`, {
-          queue: true,
-        });
+        AccessibilityInfo.announceForAccessibilityWithOptions(arrivalAnnouncement(driverLabel, newest), { queue: true });
       }
     }
   }, [snapshot?.messages, visible, driverLabel]);
@@ -435,13 +456,13 @@ export default function TripChatScreen() {
 
   const pendingPress = (item: OutboxItem) => {
     if (item.status !== "failed") return;
-    if (item.failure === "gave_up") {
-      retryChatMessage(item.clientMessageId);
-      return;
-    }
-    Alert.alert("Message not sent", failureText(item.failure, item.failureMessage), [
-      { text: "Delete message", style: "destructive", onPress: () => discardChatMessage(item.clientMessageId) },
+    const gaveUp = item.failure === "gave_up";
+    const what = item.kind === "photo" ? "photo" : "message";
+    const why = gaveUp ? "Send it again, or delete it." : failureText(item.failure, item.failureMessage);
+    Alert.alert(`${what === "photo" ? "Photo" : "Message"} not sent`, why, [
+      { text: `Delete ${what}`, style: "destructive", onPress: () => discardChatMessage(item.clientMessageId) },
       { text: "Keep", style: "cancel" },
+      ...(gaveUp ? [{ text: "Send again", onPress: () => retryChatMessage(item.clientMessageId) }] : []),
     ]);
   };
 
@@ -501,7 +522,7 @@ export default function TripChatScreen() {
     const mine = m.mine;
     const content = messageText(m);
     const time = timeLabel(m.createdAt);
-    const segments = m.kind === "text" && m.body ? splitLinks(m.body) : null;
+    const segments = m.kind === "text" && m.body && !m.photo ? splitLinks(m.body) : null;
     const firstLink = segments?.find((s) => s.url)?.url ?? null;
     const isLocation = m.kind === "location" && m.lat !== null && m.lon !== null;
     const state = mine ? (row.seen ? "Seen" : "Sent") : reported.has(m.id) ? "Reported" : null;
@@ -515,6 +536,39 @@ export default function TripChatScreen() {
       else if (e.nativeEvent.actionName === "openMap" && isLocation) openInMaps(m.lat!, m.lon!);
       else if (e.nativeEvent.actionName === "report") confirmReport(m);
     };
+    const meta = (
+      <View style={[styles.meta, mine ? styles.metaMine : null]} importantForAccessibility="no-hide-descendants">
+        <Text style={[styles.metaText, { color: colors.mutedForeground }]}>{time}</Text>
+        {mine && !row.seen && <Feather name="check" size={12} color={colors.mutedForeground} />}
+        {mine && row.seen && <Text style={[styles.metaText, { color: colors.primaryStrong }]}>Seen</Text>}
+        {!mine && reported.has(m.id) && (
+          <Text style={[styles.metaText, { color: colors.mutedForeground }]}>Reported</Text>
+        )}
+      </View>
+    );
+    // Before `kind`: the server calls a photo "text", for older apps.
+    if (m.photo) {
+      const photo = { tripId, messageId: m.id };
+      const sender = mine ? "you" : (driverName ?? "your driver");
+      return (
+        <View style={[styles.row, mine ? styles.rowMine : styles.rowTheirs]}>
+          <ChatPhotoBubble
+            photo={photo}
+            width={m.photo.width}
+            height={m.photo.height}
+            mine={mine}
+            sender={sender}
+            time={time}
+            state={state}
+            onOpen={() => setOpenPhoto({ photo, title: `Photo from ${sender}` })}
+            onLongPress={() => messageOptions(m)}
+            accessibilityActions={actions}
+            onAccessibilityAction={onAction}
+          />
+          {meta}
+        </View>
+      );
+    }
     return (
       <View style={[styles.row, mine ? styles.rowMine : styles.rowTheirs]}>
         <Pressable
@@ -578,14 +632,7 @@ export default function TripChatScreen() {
             </Text>
           )}
         </Pressable>
-        <View style={[styles.meta, mine ? styles.metaMine : null]} importantForAccessibility="no-hide-descendants">
-          <Text style={[styles.metaText, { color: colors.mutedForeground }]}>{time}</Text>
-          {mine && !row.seen && <Feather name="check" size={12} color={colors.mutedForeground} />}
-          {mine && row.seen && <Text style={[styles.metaText, { color: colors.primaryStrong }]}>Seen</Text>}
-          {!mine && reported.has(m.id) && (
-            <Text style={[styles.metaText, { color: colors.mutedForeground }]}>Reported</Text>
-          )}
-        </View>
+        {meta}
       </View>
     );
   };
@@ -605,31 +652,46 @@ export default function TripChatScreen() {
         : item.lastError === "rate_limited"
           ? "Sending soon"
           : "Sending…";
+    const unsentHint = "Double tap for options";
+    const photo = item.kind === "photo" && item.fileUri ? { uri: item.fileUri } : null;
     return (
       <View style={[styles.row, styles.rowMine]}>
-        <Pressable
-          onPress={failed ? () => pendingPress(item) : undefined}
-          accessible
-          accessibilityRole={failed ? "button" : "text"}
-          accessibilityLabel={bubbleAccessibilityLabel({ sender: "You", time: "now", text: content, state })}
-          accessibilityHint={
-            failed ? (item.failure === "gave_up" ? "Double tap to send again" : "Double tap for options") : undefined
-          }
-          style={[
-            styles.bubble,
-            {
-              backgroundColor: failed ? colors.card : colors.primary,
-              borderColor: failed ? colors.destructive : colors.primary,
-              borderWidth: 1,
-              borderBottomRightRadius: 6,
-              opacity: failed ? 1 : 0.75,
-            },
-          ]}
-        >
-          <Text style={[styles.bubbleText, { color: failed ? colors.foreground : colors.primaryForeground }]}>
-            {content}
-          </Text>
-        </Pressable>
+        {photo ? (
+          <ChatPhotoBubble
+            photo={photo}
+            width={item.photoWidth}
+            height={item.photoHeight}
+            mine
+            sender="you"
+            time="now"
+            state={state}
+            onOpen={() => setOpenPhoto({ photo, title: "Photo from you" })}
+            unsent={failed ? { hint: unsentHint, onPress: () => pendingPress(item) } : undefined}
+            sending={!failed}
+          />
+        ) : (
+          <Pressable
+            onPress={failed ? () => pendingPress(item) : undefined}
+            accessible
+            accessibilityRole={failed ? "button" : "text"}
+            accessibilityLabel={bubbleAccessibilityLabel({ sender: "You", time: "now", text: content, state })}
+            accessibilityHint={failed ? unsentHint : undefined}
+            style={[
+              styles.bubble,
+              {
+                backgroundColor: failed ? colors.card : colors.primary,
+                borderColor: failed ? colors.destructive : colors.primary,
+                borderWidth: 1,
+                borderBottomRightRadius: 6,
+                opacity: failed ? 1 : 0.75,
+              },
+            ]}
+          >
+            <Text style={[styles.bubbleText, { color: failed ? colors.foreground : colors.primaryForeground }]}>
+              {content}
+            </Text>
+          </Pressable>
+        )}
         <View style={[styles.meta, styles.metaMine]} importantForAccessibility="no-hide-descendants">
           {failed ? (
             <Feather name="alert-circle" size={12} color={colors.destructive} />
@@ -683,7 +745,7 @@ export default function TripChatScreen() {
       <View style={styles.empty}>
         <Feather name="wifi-off" size={28} color={colors.mutedForeground} />
         <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-          You're offline. The chat will load when you reconnect.
+          No signal. The chat will load when it's back.
         </Text>
       </View>
     ) : chatQuery.isError ? (
@@ -720,7 +782,7 @@ export default function TripChatScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={[styles.header, { paddingTop: insets.top + 6, borderBottomColor: colors.border, backgroundColor: colors.card }]}>
-        <Pressable
+        <TapOnce
           onPress={goBack}
           accessibilityRole="button"
           accessibilityLabel="Back to trip"
@@ -728,7 +790,7 @@ export default function TripChatScreen() {
           style={styles.iconButton}
         >
           <Feather name="chevron-left" size={26} color={colors.foreground} />
-        </Pressable>
+        </TapOnce>
         <View style={{ flex: 1 }}>
           <Text style={[styles.title, { color: colors.foreground }]} accessibilityRole="header" numberOfLines={1}>
             {driverName ? `Chat with ${driverName}` : "Chat with your driver"}
@@ -739,14 +801,14 @@ export default function TripChatScreen() {
           </Text>
         </View>
         {!!phone && activeTrip && (
-          <Pressable
+          <TapOnce
             onPress={() => void Linking.openURL(`tel:${phone}`).catch(() => undefined)}
             accessibilityRole="button"
             accessibilityLabel="Call driver"
             style={[styles.iconButton, styles.callButton, { borderColor: colors.borderStrong }]}
           >
             <Feather name="phone" size={18} color={colors.primary} />
-          </Pressable>
+          </TapOnce>
         )}
       </View>
 
@@ -841,6 +903,26 @@ export default function TripChatScreen() {
             </ScrollView>
 
             <View style={styles.inputRow}>
+              {photosAllowed && (
+                <View style={styles.photoButtons}>
+                  {CAMERA_WORKS && (
+                    <IconButton
+                      icon="camera"
+                      variant="tinted"
+                      accessibilityLabel="Take a photo"
+                      disabled={!composer.canSendPhoto}
+                      onPress={() => void draft.choose("camera")}
+                    />
+                  )}
+                  <IconButton
+                    icon="image"
+                    variant="tinted"
+                    accessibilityLabel="Choose a photo"
+                    disabled={!composer.canSendPhoto}
+                    onPress={() => void draft.choose("gallery")}
+                  />
+                </View>
+              )}
               <TextInput
                 value={text}
                 onChangeText={setText}
@@ -849,7 +931,7 @@ export default function TripChatScreen() {
                 placeholderTextColor={colors.mutedForeground}
                 multiline
                 accessibilityLabel="Message to your driver"
-                accessibilityHint={counterVisible ? `${composer.remaining} characters left` : undefined}
+                accessibilityHint={counterVisible ? charactersLeftText(composer.remaining) : undefined}
                 style={[
                   styles.input,
                   { color: colors.foreground, borderColor: colors.borderStrong, backgroundColor: colors.background },
@@ -869,19 +951,39 @@ export default function TripChatScreen() {
                 <Feather name="send" size={20} color={composer.canSend ? colors.primaryForeground : colors.mutedForeground} />
               </Pressable>
             </View>
+            {photosAllowed && composer.photoNotice && (
+              <Text style={[styles.counter, { color: colors.mutedForeground }]}>{composer.photoNotice}</Text>
+            )}
             {counterVisible && (
               <Text
                 style={[styles.counter, { color: composer.remaining < 0 ? colors.destructive : colors.mutedForeground }]}
               >
                 {composer.remaining < 0
-                  ? `${-composer.remaining} characters over the limit`
-                  : `${composer.remaining} characters left`}
+                  ? charactersOverText(-composer.remaining)
+                  : charactersLeftText(composer.remaining)}
               </Text>
             )}
           </View>
         )}
         {composer.mode === "closed" && <View style={{ height: insets.bottom }} />}
       </KeyboardAvoidingView>
+
+      {openPhoto && <ChatPhotoViewer {...openPhoto} onClose={() => setOpenPhoto(null)} />}
+      {/* A new fare to answer comes first; the photo waits behind it. Without
+          signal nobody can answer, and a saved question may be long over. */}
+      {draft.photo && (offline || fareQuestionKey(trip) === null) && (
+        <ChatPhotoPreview
+          key={draft.photo.uri}
+          uri={draft.photo.uri}
+          source={draft.photo.source}
+          blocked={photoBlockedText(composer, photosAllowed)}
+          problem={draft.problem}
+          preparing={draft.preparing}
+          onSend={() => void draft.send()}
+          onAgain={() => draft.photo && void draft.choose(draft.photo.source)}
+          onCancel={draft.cancel}
+        />
+      )}
     </View>
   );
 }
@@ -971,6 +1073,8 @@ const styles = StyleSheet.create({
   chipLocation: { flexDirection: "row", gap: 6 },
   chipText: { fontFamily: "Inter_500Medium", fontSize: 14 },
   inputRow: { flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: 10, paddingTop: 8 },
+  // Level with the taller message box and send button.
+  photoButtons: { flexDirection: "row", gap: 6, marginBottom: 2 },
   input: {
     flex: 1,
     minHeight: MIN_TARGET + 4,

@@ -6,10 +6,14 @@ import {
   LOCATION_UNUSABLE_M,
   PASSENGER_QUICK_REPLIES,
   SHARE_LOCATION_CODE,
+  arrivalAnnouncement,
   bubbleAccessibilityLabel,
   closedReasonText,
+  failureText,
   locationShareDecision,
   messageText,
+  photoAccessibilityLabel,
+  photoLoadNote,
   quickReplyLabel,
   splitLinks,
 } from "./chat-copy";
@@ -43,6 +47,39 @@ describe("messageText", () => {
     assert.equal(messageText({ kind: "quick_reply", body: "x", quickReplyCode: "arrived" }), "I've arrived at the pickup");
     assert.equal(messageText({ kind: "location", body: null, quickReplyCode: null }), "Shared a location");
     assert.equal(messageText({ kind: "deleted", body: null, quickReplyCode: null }), "Message removed");
+  });
+
+  const old = "Sent a photo. Update the app to see it.";
+  it("a photo is a photo before anything else: never the old-app sentence", () => {
+    assert.equal(messageText({ kind: "text", body: old, quickReplyCode: null, photo: { width: 4, height: 3 } }), "Photo");
+    assert.equal(messageText({ kind: "text", body: old, quickReplyCode: null, photo: null }), old, "someone typed it");
+    assert.equal(messageText({ kind: "photo", body: null, quickReplyCode: null }), "Photo", "one still on this phone");
+    assert.equal(messageText({ kind: "deleted", body: null, quickReplyCode: null, photo: null }), "Message removed", "erased");
+  });
+
+  it("a new photo is announced as a photo, a new text as before", () => {
+    const photo = { kind: "text", body: old, quickReplyCode: null, photo: { width: 4, height: 3 } };
+    assert.equal(arrivalAnnouncement("Driver Ramon", photo), "Driver Ramon sent a photo");
+    assert.equal(arrivalAnnouncement("Driver Ramon", base), "Driver Ramon says: hi");
+  });
+
+  it("the screen reader says who sent a photo, when, and how it stands", () => {
+    assert.equal(photoAccessibilityLabel({ sender: "Ramon", time: "4:43 PM", state: null }), "Photo from Ramon, 4:43 PM");
+    assert.equal(photoAccessibilityLabel({ sender: "you", time: "4:44 PM", state: "Seen" }), "Photo from you, 4:44 PM. Seen");
+  });
+
+  it("a photo that is not there says why; 'needs signal' only when it is the signal", () => {
+    assert.equal(photoLoadNote("no_signal"), "Photo · needs signal to open");
+    assert.equal(photoLoadNote("gone"), "Photo removed");
+    assert.equal(photoLoadNote("failed"), "Photo not loaded");
+    assert.equal(photoLoadNote("loading"), null);
+    assert.equal(photoLoadNote("ready"), null);
+  });
+
+  it("the photo limit is said in full under the photo", () => {
+    assert.equal(failureText("photo_limit", null), "Not sent — You have sent the most photos for this trip.");
+    assert.equal(failureText("invalid", "Only photos can be sent."), "Not sent — Only photos can be sent.");
+    assert.equal(failureText("closed", "cancelled"), "Not sent — chat closed");
   });
 });
 

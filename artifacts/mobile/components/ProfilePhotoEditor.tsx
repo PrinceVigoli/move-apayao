@@ -12,6 +12,7 @@ import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { spacing } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
+import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 
 export function ProfilePhotoEditor({
   name,
@@ -70,7 +71,7 @@ export function ProfilePhotoEditor({
     } catch (error) {
       Alert.alert(
         "Could not update photo",
-        error instanceof Error ? error.message : "Please try again.",
+        offlineAwareErrorMessage(error),
       );
     } finally {
       setBusy(false);

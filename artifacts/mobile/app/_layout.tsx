@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { View, ActivityIndicator, Text } from "react-native";
 import { QueryClient } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import { SafeAreaInsetsContext, SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AdaptiveAppFrame } from "@/components/AdaptiveAppFrame";
 import { StatusBar } from "expo-status-bar";
@@ -30,16 +30,19 @@ import { useColors } from "@/hooks/useColors";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
 import { RequiredRatingPrompt } from "@/components/RequiredRatingPrompt";
 import { ReconsentGate } from "@/components/ReconsentGate";
+import { FareConfirmPrompt } from "@/components/FareConfirmPrompt";
 import { DeferredReconsentBanner } from "@/components/DeferredReconsentBanner";
 import { NO_CONSENT, type ConsentChoices } from "@/components/ConsentBlock";
 import { usePendingRating } from "@/hooks/usePendingRating";
 import { useReconsent } from "@/hooks/useReconsent";
+import { useFareQuestion } from "@/hooks/useFareQuestion";
 import { resolvePassengerGate } from "@/lib/passenger-gates";
 import {
   OfflineBanner,
   useOfflineBannerStatus,
 } from "@/components/OfflineBanner";
 import { startNetworkMonitoring } from "@/lib/network";
+import { confirmSignOut } from "@/lib/confirm-sign-out";
 import {
   CACHE_BUSTER,
   CACHE_MAX_AGE_MS,
@@ -102,10 +105,12 @@ function RootLayoutNav() {
   const inAuthGroup = segments[0] === "(auth)";
   const reconsent = useReconsent();
   const { item: pendingRating } = usePendingRating();
-  // Both gates are full screen; the order is decided in one place (B9).
+  const fareQuestion = useFareQuestion(isAuthenticated && !inAuthGroup);
+  // Every gate is full screen; the order is decided in one place (B9).
   const decision =
     isAuthenticated && !inAuthGroup
       ? resolvePassengerGate({
+          fareConfirmPending: fareQuestion.question !== null,
           needsReconsent: reconsent.needed,
           hasPendingRating: pendingRating !== null,
           activeRide: reconsent.activeRide,
@@ -127,6 +132,12 @@ function RootLayoutNav() {
   const bannerStatus = useOfflineBannerStatus();
   const showBanner =
     isAuthenticated && !inAuthGroup && bannerStatus !== "hidden";
+  // Every screen and map reads its top inset from here, so the bar never
+  // covers a title or a back button.
+  const [measuredBanner, setMeasuredBanner] = useState(0);
+  const bannerHeight = showBanner ? measuredBanner : 0;
+  const insets = useSafeAreaInsets();
+  const screenInsets = useMemo(() => ({ ...insets, top: insets.top + bannerHeight }), [insets, bannerHeight]);
 
   if (isLoading) {
     return (
@@ -160,6 +171,7 @@ function RootLayoutNav() {
   return (
     <FixedLoopLiveProvider enabled={isAuthenticated}>
     <View style={{ flex: 1 }}>
+    <SafeAreaInsetsContext.Provider value={screenInsets}>
     <Stack screenOptions={{ headerBackTitle: "Back", headerShown: false }}>
       <Stack.Screen name="(auth)" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -178,6 +190,10 @@ function RootLayoutNav() {
       />
       <Stack.Screen
         name="feedback"
+        options={{ headerShown: false, presentation: "card" }}
+      />
+      <Stack.Screen
+        name="faq"
         options={{ headerShown: false, presentation: "card" }}
       />
       <Stack.Screen
@@ -209,16 +225,21 @@ function RootLayoutNav() {
       <Stack.Screen name="trip/[id]/chat" options={{ headerShown: false }} />
       <Stack.Screen name="trip/[id]/receipt" options={{ headerShown: false }} />
       <Stack.Screen
+        name="reservation/[id]/track"
+        options={{ headerShown: false, presentation: "card" }}
+      />
+      <Stack.Screen
         name="reservation/[id]/receipt"
         options={{ headerShown: false, presentation: "card" }}
       />
     </Stack>
-    {/* Overlay below the status bar; it never changes any screen's layout. */}
-    {showBanner && <OfflineBanner status={bannerStatus} />}
+    </SafeAreaInsetsContext.Provider>
+    {/* Overlay below the status bar; the screens start under it. */}
+    {showBanner && <OfflineBanner status={bannerStatus} onHeight={setMeasuredBanner} />}
     {decision.gate === "reconsent" && decision.deferred && (
       <DeferredReconsentBanner
         rideActive={reconsent.activeRide === true}
-        belowOfflineBanner={showBanner}
+        offlineBannerHeight={bannerHeight}
       />
     )}
     </View>
@@ -226,12 +247,21 @@ function RootLayoutNav() {
         deferral, so the re-consent screen always comes before the required
         rating prompt and never covers a ride in progress. The offline banner
         is not a gate; it renders above the Stack. */}
+    {decision.gate === "fare_confirm" && fareQuestion.question && (
+      <FareConfirmPrompt
+        key={fareQuestion.question.key}
+        trip={fareQuestion.question.trip}
+        deadline={fareQuestion.question.deadline}
+        onClose={fareQuestion.close}
+        onRefresh={fareQuestion.refresh}
+      />
+    )}
     {decision.gate === "reconsent" && !decision.deferred && (
       <ReconsentGate
         showAge={reconsent.showAge}
         consent={consent}
         onConsentChange={setConsent}
-        onSignOut={() => void signOut()}
+        onSignOut={() => confirmSignOut(signOut)}
       />
     )}
     {decision.gate === "rating" && <RequiredRatingPrompt />}

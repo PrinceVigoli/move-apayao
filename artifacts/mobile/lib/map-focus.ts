@@ -1,0 +1,184 @@
+/**
+ * What the map camera should do, and when. Pure, so the rules ("once per
+ * key", "never fight the person's own panning", "fit in the part the sheet
+ * leaves visible") are unit tested with node:test.
+ */
+import { STREET_ZOOM_DELTA } from "./pickup-precision";
+
+export type LatLng = { latitude: number; longitude: number };
+export type MapInsets = { top: number; right: number; bottom: number; left: number };
+export type MapSize = { width: number; height: number };
+export type MapRegion = LatLng & { latitudeDelta: number; longitudeDelta: number };
+
+/** `polite`: passed over when the person already moved the map. */
+export type MapFocus =
+  /**
+   * Shows all the points. Runs once per key. A higher `detail` under the same
+   * key means there is more to show now (the road arrived): that frames again,
+   * unless the person moved the map. A lower one never moves the map.
+   */
+  | { key: string; type: "fit"; points: LatLng[]; maxZoom?: number; detail?: number; polite?: boolean }
+  /** Runs once per key; with `once` never again, even after another focus. */
+  | { key: string; type: "center"; point: LatLng; delta?: number; once?: boolean; polite?: boolean }
+  /** Moves along with the point until the person pans. */
+  | { key: string; type: "follow"; point: LatLng };
+
+export interface FocusMemory {
+  key: string | null;
+  point: string;
+  insets: string;
+  /** The `detail` that was framed last. */
+  detail: number;
+  /** The person moved the map since the last focus. */
+  touched: boolean;
+  doneOnce: readonly string[];
+}
+
+export const NO_FOCUS: FocusMemory = { key: null, point: "", insets: "", detail: 0, touched: false, doneOnce: [] };
+
+/**
+ * Whether the camera must move now. Also moves again when the sheet or top
+ * bar changes size (the first frame comes before the sheet is measured), as
+ * long as the person has not touched the map.
+ */
+export function planFocus(
+  memory: FocusMemory,
+  focus: MapFocus | null | undefined,
+  insets: MapInsets,
+): { run: boolean; memory: FocusMemory } {
+  if (!focus) return { run: false, memory: { ...memory, key: null } };
+  const insetsKey = [insets.top, insets.right, insets.bottom, insets.left].map(Math.round).join();
+  const point = focus.type === "follow" ? `${focus.point.latitude},${focus.point.longitude}` : "";
+  const detail = focus.type === "fit" ? (focus.detail ?? 0) : 0;
+  const next = { ...memory, key: focus.key, point, insets: insetsKey };
+  if (focus.key !== memory.key) {
+    const once = focus.type === "center" && focus.once;
+    const done = once && memory.doneOnce.includes(focus.key);
+    const doneOnce = once && !done ? [...memory.doneOnce, focus.key] : memory.doneOnce;
+    if (done || (focus.type !== "follow" && focus.polite && memory.touched)) {
+      return { run: false, memory: { ...next, touched: true, doneOnce } };
+    }
+    return { run: true, memory: { ...next, detail, touched: false, doneOnce } };
+  }
+  const changed = insetsKey !== memory.insets || point !== memory.point || detail > memory.detail;
+  const run = changed && !memory.touched;
+  return { run, memory: run ? { ...next, detail } : next };
+}
+
+const pointKey = (p: LatLng) => `${p.latitude},${p.longitude}`;
+
+/** What RouteMap shows, most important first. */
+export function routeMapFocus(input: {
+  followDriver?: boolean;
+  driver?: LatLng | null;
+  pickup?: LatLng;
+  dropoff?: LatLng;
+  /** The trip's road, once the server sent it. */
+  road?: LatLng[];
+  stops?: readonly (LatLng & { id: number | string })[];
+  /** The route's own line. */
+  path?: LatLng[];
+  user?: LatLng | null;
+  /** True while `user` is only a placeholder, not a real position. */
+  userIsFallback?: boolean;
+}): MapFocus | null {
+  const { pickup, dropoff, driver, user, road = [], stops = [], path = [] } = input;
+  if (input.followDriver && driver) return { key: "follow", type: "follow", point: driver };
+  if (pickup && dropoff) {
+    return {
+      key: `trip:${pointKey(pickup)}|${pointKey(dropoff)}`,
+      type: "fit",
+      detail: road.length > 0 ? 1 : 0,
+      points: [pickup, dropoff, ...road],
+    };
+  }
+  if (stops.length > 0) {
+    return {
+      key: `stops:${stops.map((s) => s.id).join()}`,
+      type: "fit",
+      points: [...stops.map(({ latitude, longitude }) => ({ latitude, longitude })), ...path],
+    };
+  }
+  const point = dropoff ?? pickup;
+  if (point) return { key: `point:${pointKey(point)}`, type: "center", point };
+  if (user && !input.userIsFallback) return { key: "user", type: "center", point: user, once: true };
+  return null;
+}
+
+/** South-west and north-east corners: enough to fit any number of points. */
+export function boundsCorners(points: readonly LatLng[]): [LatLng, LatLng] | null {
+  if (points.length === 0) return null;
+  let [south, west, north, east] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const p of points) {
+    south = Math.min(south, p.latitude);
+    north = Math.max(north, p.latitude);
+    west = Math.min(west, p.longitude);
+    east = Math.max(east, p.longitude);
+  }
+  return [
+    { latitude: south, longitude: west },
+    { latitude: north, longitude: east },
+  ];
+}
+
+/** Google's map throws when the padding leaves no room, so some always stays. */
+const MIN_VISIBLE = 96;
+const FIT_EDGE = 32;
+const MIN_FIT = 48;
+
+function shrinkPair(a: number, b: number, total: number): [number, number] {
+  const from = Math.max(0, a);
+  const to = Math.max(0, b);
+  const room = total - Math.min(MIN_VISIBLE, total / 2);
+  if (from + to <= room) return [from, to];
+  const scale = room / (from + to);
+  return [Math.floor(from * scale), Math.floor(to * scale)];
+}
+
+/** The insets, cut down when they would cover (nearly) the whole map. */
+export function usableInsets(insets: MapInsets, size: MapSize): MapInsets {
+  const [top, bottom] = shrinkPair(insets.top, insets.bottom, size.height);
+  const [left, right] = shrinkPair(insets.left, insets.right, size.width);
+  return { top, right, bottom, left };
+}
+
+export type CameraMove =
+  | { type: "fit"; corners: [LatLng, LatLng]; edge: number }
+  | { type: "region"; region: MapRegion };
+
+const around = (point: LatLng, delta: number): MapRegion => ({
+  latitude: point.latitude,
+  longitude: point.longitude,
+  latitudeDelta: delta,
+  longitudeDelta: delta,
+});
+
+/** The camera move for a focus. `insets` must already be usable ones. */
+export function cameraMove(focus: MapFocus, size: MapSize, insets: MapInsets): CameraMove | null {
+  if (focus.type === "center") {
+    return { type: "region", region: around(focus.point, focus.delta ?? STREET_ZOOM_DELTA) };
+  }
+  if (focus.type === "follow") {
+    return { type: "region", region: around(focus.point, STREET_ZOOM_DELTA) };
+  }
+  const corners = boundsCorners(focus.points);
+  if (!corners) return null;
+  const [sw, ne] = corners;
+  const closest = Math.max(
+    STREET_ZOOM_DELTA,
+    focus.maxZoom === undefined ? 0 : (360 / 2 ** focus.maxZoom) * (size.width / 256),
+  );
+  if (ne.latitude - sw.latitude < closest && ne.longitude - sw.longitude < closest) {
+    const middle = {
+      latitude: (sw.latitude + ne.latitude) / 2,
+      longitude: (sw.longitude + ne.longitude) / 2,
+    };
+    return { type: "region", region: around(middle, closest) };
+  }
+  const visible = Math.min(
+    size.width - insets.left - insets.right,
+    size.height - insets.top - insets.bottom,
+  );
+  const edge = Math.max(0, Math.min(FIT_EDGE, Math.floor((visible - MIN_FIT) / 2)));
+  return { type: "fit", corners, edge };
+}

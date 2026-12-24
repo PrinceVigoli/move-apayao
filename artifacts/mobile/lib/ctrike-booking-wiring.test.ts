@@ -15,7 +15,7 @@ test("P2: the booking sheet has no pilot banner", () => {
 
 test("P6: the C-trike option card uses the map's c-trike icon, not a truck", () => {
   const screen = booking();
-  const card = screen.match(/<ListRow[\s\S]*?title="C-trike"/)?.[0] ?? "";
+  const card = screen.match(/<ListRow[\s\S]*?title="C-trike · first available driver"/)?.[0] ?? "";
   assert.ok(card, "the C-trike option card is rendered");
   assert.doesNotMatch(card, /icon="truck"/);
   assert.match(card, /<MaterialCommunityIcons\s+name=\{vehicleIconName\(\{ serviceClass: "ctrike" \}\)\}/);
@@ -71,8 +71,9 @@ const tripScreen = () => read("../app/trip/[id].tsx");
 
 test("P4: a trip that found no c-trike offers Book again with the same points", () => {
   const screen = tripScreen();
-  const button = screen.match(/\{isNoDriverCancel\(trip\) && trip\.requestedClass !== "etrike" && \(\s*<Button\s+title="Book again"[\s\S]*?onPress=\{bookAgain\}/)?.[0];
-  assert.ok(button, "Book again is shown under the no-driver notice");
+  // P12: on every ride that is over (lib/trip-view.ts says when).
+  const button = screen.match(/\{view\.bookAgain && \(\s*<Button\s+title="Book again"[\s\S]*?onPress=\{bookAgain\}/)?.[0];
+  assert.ok(button, "Book again is shown");
   assert.match(
     screen,
     /router\.dismissTo\(\{ pathname: "\/ctrike", params: \{ \.\.\.rebookParams\(trip, Date\.now\(\)\) \} \}\)/,
@@ -98,4 +99,186 @@ test("P5: the close chevron always leaves the trip screen", () => {
   // second copy under the chevron.
   const push = read("../hooks/usePushNotifications.ts");
   assert.match(push, /if \(isRouteOnScreen\(route, pathnameRef\.current\)\) \{/);
+});
+
+// P10: a typed place never books the point that was there before.
+const block = (source: string, pattern: RegExp, what: string) => {
+  const found = source.match(pattern)?.[0] ?? "";
+  assert.ok(found, what);
+  return found;
+};
+
+test("typing drops the old point and the fare at once", () => {
+  const screen = booking();
+  const type = block(screen, /const runSearch = [\s\S]*?\n  \};/, "runSearch");
+  // The same text (a focus, an echo) changes nothing.
+  assert.match(type, /if \(text === \(field === "pickup" \? pickupLabel : dropoffLabel\)\) return;/);
+  assert.match(type, /dropPoint\(field, text\)/);
+  const drop = block(screen, /const dropPoint = [\s\S]*?\n  \);/, "dropPoint");
+  for (const step of [
+    'setPickupOrigin("cleared")',
+    "setPickupCoord(null)",
+    "setDropoffCoord(null)",
+    "setFarePreview(null)",
+    "bookingRequestIdRef.current = null",
+    "lookups.start(field)",
+  ]) {
+    assert.ok(drop.includes(step), step);
+  }
+  // X does the same with an empty text.
+  assert.match(block(screen, /const clearPoint = [\s\S]*?\n  \};/, "clearPoint"), /dropPoint\(mode, ""\)/);
+  assert.match(screen, /disabled=\{!bothSet /);
+});
+
+test("a late place, name or search answer is dropped", () => {
+  const screen = booking();
+  const pick = block(screen, /const pickPrediction = [\s\S]*?\n  \);/, "pickPrediction");
+  assert.match(pick, /const isLatest = lookups\.start\(field\);[\s\S]*getPlaceDetails\([\s\S]*if \(!isLatest\(\)\) return;[\s\S]*applyPoint/);
+  const apply = block(screen, /const applyPoint = [\s\S]*?\n  \);/, "applyPoint");
+  assert.match(apply, /const isLatest = lookups\.start\(mode\);[\s\S]*await labelForCoord[\s\S]*if \(isLatest\(\)\) setLabel\(label\);/);
+  assert.match(screen, /if \(latest\) setSearchResult\(/);
+  assert.match(screen, /latest = false;\s*clearTimeout\(handle\);/);
+});
+
+test("text without a chosen place says what to do, and the own position is one tap", () => {
+  const screen = booking();
+  assert.match(screen, /Choose a place from the list, or tap the map\./);
+  assert.match(screen, /Use my current location/);
+  const mine = block(screen, /const useMyLocation = [\s\S]*?\n  \};/, "useMyLocation");
+  assert.match(mine, /setPickupOrigin\(null\)/);
+  assert.match(mine, /void refresh\(\)/);
+});
+
+test("Home's destination is filled in once per tap, and 'Where to?' opens the field", () => {
+  const screen = booking();
+  assert.match(screen, /const start = parseBookingStart\(useLocalSearchParams\(\)\);/);
+  assert.match(screen, /if \(!start\?\.destination \|\| appliedStartRef\.current === start\.key\) return;/);
+  assert.match(screen, /dropoffInputRef\.current\?\.focus\(\)/);
+  // The names Home sends are the names read here.
+  const home = read("../lib/home-popup.ts") + read("../app/(tabs)/index.tsx");
+  for (const name of ["destLat", "destLon", "destLabel", "key", "focus"]) {
+    assert.match(home, new RegExp(`\\b${name}: `), name);
+    assert.match(read("../lib/rebook.ts"), new RegExp(`"${name}"`), name);
+  }
+});
+
+test("no plus code and no numbers as an address, new or stored", () => {
+  assert.match(booking(), /placeLabel\(places\[0\] \?\? null\)/);
+  assert.match(booking(), /pickupAddress: bookedAddress\(pickupLabel\)/);
+  for (const path of ["../app/trip/[id].tsx", "../app/trip/[id]/track.tsx", "../app/history.tsx"]) {
+    assert.doesNotMatch(read(path), /trip\.(pickup|dropoff)Address \|\|/, path);
+  }
+});
+
+test("a ride that is on now shows on the booking screen too", () => {
+  assert.match(booking(), /<ActiveRideCards limit=\{1\} \/>/);
+});
+
+// P11: the fare on the button is the fare that is booked.
+test("a booking sends the fare and driver distance shown on the button", () => {
+  const screen = booking();
+  assert.match(screen, /title=\{bookButtonTitle\(farePreview, farePreviewing\)\}/);
+  assert.match(screen, /submitBooking\(pickupCoord, dropoffCoord, farePreview\)/);
+  const send = block(screen, /const sendBooking = [\s\S]*?\n  \};/, "sendBooking");
+  assert.match(send, /\.\.\.shownFare\(shown\)/);
+  // P13: this app can show the question about a higher fare.
+  assert.match(send, /canConfirmFare: true,/);
+  // A new price or distance is a new booking, not a repeat of the last one.
+  assert.match(
+    screen,
+    /bookingRequestIdRef\.current = null;\s*\}, \[routeKey, farePreview\?\.fareAmount, farePreview\?\.pickupLegKm\]\);/,
+  );
+});
+
+test("an old fare is asked again before booking, and a higher one is never booked unseen", () => {
+  const submit = block(booking(), /const submitBooking = [\s\S]*?\n  \};/, "submitBooking");
+  assert.match(submit, /Date\.now\(\) - fareAtRef\.current > FARE_MAX_AGE_MS/);
+  assert.match(
+    submit,
+    /await requestFare\(pickupAt, dropoffAt\)[\s\S]*if \(check !== bookCheckRef\.current\) return;[\s\S]*if \(fareWentUp\(shown, fresh\)\) \{[^}]*setFarePreview\(fresh\);[^}]*return;\s*\}/,
+  );
+  // A failed check books nothing.
+  assert.match(submit, /catch \(error: unknown\) \{[\s\S]*?Alert\.alert\([\s\S]*?return;/);
+  assert.ok(submit.lastIndexOf("sendBooking(") > submit.lastIndexOf("fareWentUp("));
+});
+
+test("a fare that rose behind the pickup question is shown first, not booked", () => {
+  const submit = block(booking(), /const submitBooking = [\s\S]*?\n  \};/, "submitBooking");
+  assert.match(
+    submit,
+    /const onButton = farePreviewRef\.current;\s*if \(onButton && fareWentUp\(shown, onButton\)\) \{\s*setFareChangedTo\(onButton\.fareAmount\);[^}]*return;\s*\}/,
+  );
+  assert.ok(submit.indexOf("farePreviewRef.current") < submit.indexOf("requestFare("));
+});
+
+test("a dead connection never leaves the fare, a search or Book waiting forever", () => {
+  const screen = booking();
+  assert.match(block(screen, /const requestFare = [\s\S]*?\n    \);/, "requestFare"), /answerWithin\(\s*previewTripFare\([\s\S]*ANSWER_TIMEOUT_MS,\s*\)/);
+  assert.match(screen, /await within\(\s*searchPlaces\(/);
+  assert.match(screen, /await within\(\s*getPlaceDetails\(/);
+  // Another place, or leaving, ends a check of the fare at once: button too.
+  const drop = block(screen, /const dropBookCheck = [\s\S]*?\}, \[\]\);/, "dropBookCheck");
+  assert.match(drop, /bookCheckRef\.current\+\+;\s*setCheckingFare\(false\);/);
+  assert.equal(screen.split("dropBookCheck();").length - 1, 2);
+  assert.match(screen, /if \(check === bookCheckRef\.current\) setCheckingFare\(false\);/);
+});
+
+test("when the fare did not come, the main button asks again", () => {
+  const screen = booking();
+  assert.match(screen, /\{canRetryFare \? \(\s*<Button title="Try again" onPress=\{retryFare\}/);
+  assert.match(screen, /const canRetryFare = bothSet && !farePreview && !farePreviewing && fareMayRetry;/);
+});
+
+test("'Use my current location' never uses an old position, and can be tapped again", () => {
+  const screen = booking();
+  const mine = block(screen, /const useMyLocation = [\s\S]*?\n  \};/, "useMyLocation");
+  // Also while another request is running: the old position is not taken.
+  assert.match(
+    mine,
+    /if \(!isOldFix\(fixedAtMs, Date\.now\(\)\)\) return;\s*tooOldFixRef\.current = fixedAtMs \?\? 0;\s*if \(!locLoading\) void refresh\(\);/,
+  );
+  assert.match(screen, /const noNewFix =\s*pickupOrigin === null &&\s*!locLoading &&\s*!isFallback &&\s*\(fixedAtMs \?\? Infinity\) <= tooOldFixRef\.current;/);
+  assert.match(screen, /\(noNewFix \|\| \(pickupOrigin !== null && pickupOrigin !== "gps"\)\)/);
+});
+
+test("after a booking the destination is emptied, and a late name cannot fill it", () => {
+  const send = block(booking(), /const sendBooking = [\s\S]*?\n  \};/, "sendBooking");
+  assert.match(send, /onSuccess: [\s\S]*?dropPoint\("dropoff", ""\);[\s\S]*?router\.push/);
+});
+
+test("a tapped c-trike that left says so", () => {
+  const screen = booking();
+  assert.match(screen, /setPopupMissed\(\(n\) => \(here \? 0 : n \+ 1\)\)/);
+  assert.match(screen, /gone=\{popupMissed >= GONE_AFTER\}/);
+  assert.match(read("../components/CtrikeDriverPopup.tsx"), /\{gone \? GONE_COPY : FIRST_DRIVER_NOTE\}/);
+});
+
+test("the fare refreshes every minute in front, on return, and not while typing", () => {
+  const screen = booking();
+  const poll =
+    screen.match(/useFocusEffect\(\s*useCallback\(\(\) => \{\s*\/\/ Back on the screen[\s\S]*?\}, \[dropBookCheck\]\),\s*\);/)?.[0] ?? "";
+  assert.ok(poll, "the fare refresh is a focus effect");
+  assert.match(poll, /let inFront = true;\s*refreshFareRef\.current\(0\);/);
+  assert.match(poll, /if \(inFront\) refreshFareRef\.current\(FARE_MAX_AGE_MS\);/);
+  assert.match(poll, /if \(state === "active"\) refreshFareRef\.current\(0\);/);
+  assert.match(poll, /clearInterval\(timer\)/);
+  assert.doesNotMatch(poll, /AppState\.currentState/);
+  const refresh = block(screen, /refreshFareRef\.current = [\s\S]*?\n  \};/, "refreshFare");
+  assert.match(refresh, /typingIn/);
+  assert.match(refresh, /createTrip\.isPending/);
+});
+
+test("the pop-up price is for this pickup, trip and count, never an older one", () => {
+  const screen = booking();
+  const query = block(screen, /useGetNearbyDrivers\([\s\S]*?\n {2}\);/, "the nearby query");
+  assert.match(query, /tripKm, passengerCount/);
+  assert.match(query, /queryKey: \["nearby-drivers", nearLat, nearLon, "ctrike", tripKm \?\? null, tripKm === undefined \? null : passengerCount\]/);
+  assert.match(screen, /isPlaceholderData: nearbyIsOld/);
+  assert.match(screen, /farePreviewing \|\| \(tripKm !== undefined && \(nearbyLoading \|\| nearbyIsOld\)\)/);
+  assert.match(read("../components/CtrikeDriverPopup.tsx"), /FIRST_DRIVER_NOTE\}/);
+});
+
+test("the booking sheet says how to pay and has no safety card", () => {
+  assert.match(booking(), /Pay the driver in cash\./);
+  assert.doesNotMatch(booking(), /Your safety matters/);
 });

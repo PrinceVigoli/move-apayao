@@ -8,6 +8,8 @@ import {
   MAX_PICKUP_ACCURACY_M,
   STREET_ZOOM_DELTA,
   betterFix,
+  createLookups,
+  isOldFix,
   needsPinConfirm,
   pickupAccuracyForRequest,
   pickupSourceFor,
@@ -47,6 +49,7 @@ test("pickupSourceFor: gps is gps, the terminal default is terminal, a manual pi
   assert.equal(pickupSourceFor("terminal"), "terminal");
   assert.equal(pickupSourceFor("manual"), "pin_adjusted");
   assert.equal(pickupSourceFor(null), null);
+  assert.equal(pickupSourceFor("cleared"), null);
 });
 
 test("needsPinConfirm: a gps pickup worse than 50 m needs a confirm", () => {
@@ -64,6 +67,7 @@ test("needsPinConfirm: a confirm, a manual pin or a terminal default clears it",
   assert.equal(needsPinConfirm({ origin: "manual", accuracyM: 140, confirmed: false }), false);
   assert.equal(needsPinConfirm({ origin: "terminal", accuracyM: 140, confirmed: false }), false);
   assert.equal(needsPinConfirm({ origin: null, accuracyM: 140, confirmed: false }), false, "no pickup yet");
+  assert.equal(needsPinConfirm({ origin: "cleared", accuracyM: 140, confirmed: false }), false);
 });
 
 test("pickupAccuracyForRequest: rounds, clamps to the API range, null when unknown", () => {
@@ -98,12 +102,36 @@ test("shouldFollowGpsFix: only an untouched, uncommitted gps pickup follows a be
   assert.equal(shouldFollowGpsFix({ ...ok, origin: "manual" }), false);
   assert.equal(shouldFollowGpsFix({ ...ok, pinTouched: true }), false);
   assert.equal(shouldFollowGpsFix({ ...ok, committed: true }), false);
-  // A cleared pickup is re-seeded from the fix, as before Part 24, but once
-  // the passenger has touched the pin it no longer chases later fixes.
+  // A pickup that was never set is seeded from the fix, even late.
   assert.equal(shouldFollowGpsFix({ origin: null, pinTouched: true, committed: false }), true);
   assert.equal(
     shouldFollowGpsFix({ origin: null, pinTouched: false, committed: true }),
     true,
     "a destination chosen before the first fix still gets a pickup",
   );
+});
+
+test("shouldFollowGpsFix: a pickup the passenger cleared stays empty", () => {
+  for (const pinTouched of [true, false]) {
+    for (const committed of [true, false]) {
+      assert.equal(shouldFollowGpsFix({ origin: "cleared", pinTouched, committed }), false);
+    }
+  }
+});
+
+test("isOldFix: 'Use my current location' takes a position of the last 30 s only", () => {
+  assert.equal(isOldFix(100_000, 130_000), false);
+  assert.equal(isOldFix(100_000, 130_001), true);
+  assert.equal(isOldFix(null, 130_000), true, "no position yet");
+});
+
+test("createLookups: only the last lookup of a field counts", () => {
+  const lookups = createLookups();
+  const first = lookups.start("pickup");
+  assert.equal(first(), true);
+  const other = lookups.start("dropoff");
+  const second = lookups.start("pickup");
+  assert.equal(first(), false, "typed again, or picked another place");
+  assert.equal(second(), true);
+  assert.equal(other(), true, "the other field is not disturbed");
 });

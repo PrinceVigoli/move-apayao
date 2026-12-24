@@ -20,7 +20,8 @@ type StatusInfo = { label: string; tone: StatusToneName };
 const STATUS: Record<string, StatusInfo> = {
   // Trike trips (TripStatus)
   requested: { label: "Requested", tone: "info" },
-  matched: { label: "Driver matched", tone: "brand" },
+  // An offer is out (older servers only): no driver has said yes.
+  matched: { label: "Requested", tone: "info" },
   accepted: { label: "Accepted", tone: "brand" },
   arrived: { label: "Driver arrived", tone: "success" },
   in_progress: { label: "In progress", tone: "warning" },

@@ -1,39 +1,116 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { EtrikeWait } from "@workspace/api-client-react";
-import { createWaitFailure, etrikeWaitView, waitAnnouncement, waitRequestId } from "./etrike-wait";
+import {
+  createWaitFailure,
+  etrikeWaitView,
+  moveWait,
+  placeOfWait,
+  placeText,
+  samePlace,
+  waitAnnouncement,
+  waitBody,
+  waitRequestId,
+  type WaitPlace,
+} from "./etrike-wait";
 
 const NOW = Date.parse("2026-12-22T08:00:00Z");
 const w = (o: Partial<EtrikeWait>): EtrikeWait => ({ id: 4, routeId: 1, stopId: 3, status: "waiting", createdAt: "2026-12-22T07:50:00Z", expiresAt: new Date(NOW + 12.5 * 60_000).toISOString(), endedAt: null, endedReason: null, ...o });
 const names = (id: number) => (id === 3 ? "Plaza" : undefined);
+const SEEN = "The driver can see you're waiting";
+const stopAt = (stopId: number): WaitPlace => ({ kind: "stop", stopId });
+const SPOT: WaitPlace = { kind: "spot", lat: 18.3, lon: 121.405, nextStopId: 12, label: "between Plaza and School" };
+const spotWait = w({ stopId: 12, spot: { lat: 18.3, lon: 121.405, label: "Between Plaza and School" } });
 
 test("waiting shows stop and minutes left, never below 1", () => {
-  assert.deepEqual(etrikeWaitView(w({}), 1, names, NOW), { state: "waiting", text: "Waiting at Plaza · 13 min left", canStartWait: false, canCancel: true });
-  assert.equal(etrikeWaitView(w({ expiresAt: new Date(NOW + 20_000).toISOString() }), 1, names, NOW).text, "Waiting at Plaza · 1 min left");
-  assert.equal(etrikeWaitView(w({ expiresAt: new Date(NOW - 5_000).toISOString() }), 1, names, NOW).text, "Waiting at Plaza · 1 min left");
+  assert.deepEqual(etrikeWaitView(w({}), 1, names, NOW), { state: "waiting", title: SEEN, text: "At Plaza · 13 min left", canStartWait: false, canCancel: true });
+  assert.equal(etrikeWaitView(w({ expiresAt: new Date(NOW + 20_000).toISOString() }), 1, names, NOW).text, "At Plaza · 1 min left");
+  assert.equal(etrikeWaitView(w({ expiresAt: new Date(NOW - 5_000).toISOString() }), 1, names, NOW).text, "At Plaza · 1 min left");
+  // No news for long after its 20 minutes (no signal): it is over.
+  const late = w({ expiresAt: new Date(NOW - 61_000).toISOString() });
+  assert.equal(etrikeWaitView(late, 1, names, NOW).state, "expired");
+  // The server just said that it is live: then the phone's clock is wrong, and it can still be cancelled.
+  const fresh = etrikeWaitView(late, 1, names, NOW, { fresh: true });
+  assert.deepEqual([fresh.state, fresh.canCancel, fresh.canStartWait], ["waiting", true, false]);
 });
 
 test("waiting at a stop with no known name says your stop", () => {
-  assert.equal(etrikeWaitView(w({ stopId: 9 }), 1, names, NOW).text, "Waiting at your stop · 13 min left");
+  assert.equal(etrikeWaitView(w({ stopId: 9 }), 1, names, NOW).text, "At your stop · 13 min left");
 });
 
 test("ended states", () => {
   for (const [status, text] of [["served", "An e-trike reached your stop"], ["expired", "Your wait ended after 20 minutes"], ["cancelled", "Wait cancelled"]] as const)
-    assert.deepEqual(etrikeWaitView(w({ status }), 1, names, NOW), { state: status, text, canStartWait: true, canCancel: false });
-  assert.deepEqual(etrikeWaitView(null, 1, names, NOW), { state: "none", text: null, canStartWait: true, canCancel: false });
+    assert.deepEqual(etrikeWaitView(w({ status }), 1, names, NOW), { state: status, title: null, text, canStartWait: true, canCancel: false });
+  assert.deepEqual(etrikeWaitView(null, 1, names, NOW), { state: "none", title: null, text: null, canStartWait: true, canCancel: false });
+});
+
+test("waiting at a spot names the stops around it", () => {
+  assert.equal(etrikeWaitView(spotWait, 1, names, NOW).text, "Between Plaza and School · 13 min left");
+  assert.equal(etrikeWaitView({ ...spotWait, status: "served" }, 1, names, NOW).text, "An e-trike reached your spot");
+});
+
+test("no driver on the route: does not claim that one sees you", () => {
+  assert.equal(etrikeWaitView(w({}), 1, names, NOW, { noDriver: true }).title, "You're waiting. A driver sees it when one comes online.");
+  assert.equal(etrikeWaitView(w({}), 1, names, NOW, { noDriver: false }).title, SEEN);
 });
 
 test("a wait on another route", () => {
-  assert.deepEqual(etrikeWaitView(w({ routeId: 2 }), 1, names, NOW), { state: "other_route", text: "You are waiting on another e-trike route.", canStartWait: false, canCancel: false });
+  assert.deepEqual(etrikeWaitView(w({ routeId: 2 }), 1, names, NOW), { state: "other_route", title: "You are waiting on another e-trike route.", text: null, canStartWait: false, canCancel: true });
+  assert.equal(etrikeWaitView(w({ routeId: 2 }), 1, names, NOW, { routeName: "Pudtol loop" }).title, "You are waiting on Pudtol loop.");
   assert.equal(etrikeWaitView(w({ routeId: 2, status: "served" }), 1, names, NOW).state, "none");
 });
 
-test("waitRequestId reuses the id only for the same stop", () => {
+test("waitRequestId reuses the id only for the same place", () => {
   let n = 0; const make = () => `id-${++n}`;
-  const a = waitRequestId(null, 3, make);
-  assert.deepEqual(a, { stopId: 3, id: "id-1" });
-  assert.equal(waitRequestId(a, 3, make), a);
-  assert.deepEqual(waitRequestId(a, 4, make), { stopId: 4, id: "id-2" });
+  const a = waitRequestId(null, 1, stopAt(3), make);
+  assert.equal(a.id, "id-1");
+  assert.equal(waitRequestId(a, 1, stopAt(3), make), a);
+  assert.equal(waitRequestId(a, 1, stopAt(4), make).id, "id-2");
+  const b = waitRequestId(a, 1, SPOT, make);
+  assert.equal(b.id, "id-3");
+  assert.equal(waitRequestId(b, 1, { ...SPOT }, make), b);
+  // The dot was moved, or the other direction was chosen.
+  assert.equal(waitRequestId(b, 1, { ...SPOT, lat: 18.3001 }, make).id, "id-4");
+  assert.equal(waitRequestId(b, 1, { ...SPOT, nextStopId: 11 }, make).id, "id-5");
+  assert.equal(waitRequestId(a, 2, stopAt(3), make).id, "id-6");
+});
+
+test("waitBody sends a spot or a stop, never both", () => {
+  assert.deepEqual(waitBody(1, stopAt(3), "id-1"), { routeId: 1, stopId: 3, clientRequestId: "id-1" });
+  assert.deepEqual(waitBody(1, SPOT, "id-1"), { routeId: 1, spot: { lat: 18.3, lon: 121.405, nextStopId: 12 }, clientRequestId: "id-1" });
+});
+
+test("the place of a wait, and the chosen place in words", () => {
+  assert.deepEqual(placeOfWait(w({})), stopAt(3));
+  assert.deepEqual(placeOfWait(spotWait), { ...SPOT, label: "Between Plaza and School" });
+  assert.equal(samePlace(placeOfWait(spotWait), SPOT), true);
+  assert.equal(samePlace(stopAt(12), SPOT), false);
+  assert.equal(samePlace(stopAt(3), stopAt(3)), true);
+  assert.equal(samePlace(null, stopAt(3)), false);
+  // The server puts the spot on its own line, a few steps from the phone's.
+  assert.equal(samePlace({ ...SPOT, lat: SPOT.lat + 0.00009 }, SPOT), true);
+  assert.equal(samePlace({ ...SPOT, lat: SPOT.lat + 0.0003 }, SPOT), false);
+  assert.equal(samePlace({ ...SPOT, nextStopId: 13 }, SPOT), false);
+  assert.equal(placeText(stopAt(3), names), "At Plaza");
+  assert.equal(placeText(SPOT, names), "Between Plaza and School");
+});
+
+test("moveWait: the old wait first; a failed new one never brings it back", async () => {
+  const calls: string[] = [];
+  const cancelled = w({ status: "cancelled" });
+  const next = w({ id: 5 });
+  const step = <T,>(name: string, value: T | Error) => async () => {
+    calls.push(name);
+    if (value instanceof Error) throw value;
+    return value;
+  };
+  assert.deepEqual(await moveWait(step("cancel", cancelled), step("create", next)), { kind: "moved", wait: next });
+  assert.deepEqual(calls, ["cancel", "create"]);
+  const error = new Error("no");
+  assert.deepEqual(await moveWait(step("cancel", cancelled), step("create", error)), { kind: "ended", old: cancelled, error });
+  calls.length = 0;
+  assert.deepEqual(await moveWait(step("cancel", error), step("create", next)), { kind: "kept", error });
+  assert.deepEqual(calls, ["cancel"], "no second wait while the first may be live");
 });
 
 test("createWaitFailure", () => {
@@ -44,9 +121,21 @@ test("createWaitFailure", () => {
   assert.deepEqual(createWaitFailure({}), { kind: "error", message: "Could not save your wait. Try again." });
 });
 
+test("createWaitFailure: the answers about a spot", () => {
+  const options = [{ nextStopId: 12, directionLabel: "towards Market" }, { nextStopId: 14, directionLabel: "towards Plaza" }];
+  assert.deepEqual(createWaitFailure({ status: 409, data: { code: "DIRECTION_NEEDED", options } }), { kind: "direction", options });
+  assert.equal(createWaitFailure({ status: 409, data: { code: "DIRECTION_NEEDED", options: [] } }).kind, "error");
+  const nearest = { lat: 18.3, lon: 121.4, distanceM: 140 };
+  assert.deepEqual(createWaitFailure({ status: 409, data: { code: "TOO_FAR_FROM_ROUTE", nearest } }), { kind: "too_far", nearest });
+  assert.deepEqual(createWaitFailure({ status: 409, data: { code: "TOO_FAR_FROM_ROUTE", error: "Too far." } }), { kind: "error", message: "Too far." });
+  assert.deepEqual(createWaitFailure({ status: 409, data: { code: "NO_ROAD_LINE" } }), { kind: "no_road_line" });
+  assert.deepEqual(createWaitFailure({ status: 404, data: { code: "STOP_NOT_FOUND" } }), { kind: "stop_gone" });
+});
+
 test("waitAnnouncement only on the same wait leaving waiting", () => {
   assert.equal(waitAnnouncement(w({}), w({ status: "served" })), "An e-trike reached your stop");
   assert.equal(waitAnnouncement(w({}), w({ status: "expired" })), "Your wait ended after 20 minutes");
+  assert.equal(waitAnnouncement(spotWait, { ...spotWait, status: "served" }), "An e-trike reached your spot");
   assert.equal(waitAnnouncement(w({}), null), null);
   assert.equal(waitAnnouncement(null, w({})), null);
   assert.equal(waitAnnouncement(w({}), w({ id: 5, status: "served" })), null);

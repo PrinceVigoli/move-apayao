@@ -1,12 +1,13 @@
 /**
- * "Book again" after a c-trike trip ended with no driver: the trip screen
- * sends the same pickup, drop-off and passenger count to the c-trike booking
- * screen as route params, and the booking screen fills them in. Pure (no
- * React Native import) so it is unit tested with node:test.
+ * What other screens hand to the c-trike booking screen as route params:
+ * - "Book again" on a trip: the same pickup, drop-off and passenger count;
+ * - "Where to?" and "Go here by c-trike" on Home (parseBookingStart).
+ * Pure (no React Native import) so it is unit tested with node:test.
  *
  * Route params are strings. `rebook` is a fresh key per tap, so the booking
  * screen applies each tap once, even for the same trip twice.
  */
+import { PINNED_SPOT, cleanAddress } from "./place-label";
 
 export interface RebookTrip {
   id: number;
@@ -17,6 +18,7 @@ export interface RebookTrip {
   dropoffLon: number;
   dropoffAddress?: string | null;
   passengerCount?: number | null;
+  cancelReasonCode?: string | null;
 }
 
 export interface RebookParams {
@@ -28,6 +30,8 @@ export interface RebookParams {
   dropoffLon: string;
   dropoffLabel: string;
   passengers: string;
+  /** The trip was cancelled for a wrong pickup: ask for it again. */
+  wrongPickup?: "1";
 }
 
 export interface RebookPoint {
@@ -38,7 +42,8 @@ export interface RebookPoint {
 
 export interface Rebook {
   key: string;
-  pickup: RebookPoint;
+  /** Null: the last one was wrong, so the passenger sets it again. */
+  pickup: RebookPoint | null;
   dropoff: RebookPoint;
   passengerCount: number;
 }
@@ -64,6 +69,7 @@ export function rebookParams(trip: RebookTrip, nowMs: number): RebookParams {
     dropoffLon: String(trip.dropoffLon),
     dropoffLabel: trip.dropoffAddress?.trim() ?? "",
     passengers: String(clampPassengers(trip.passengerCount ?? MIN_PASSENGERS)),
+    ...(trip.cancelReasonCode === "wrong_pickup" ? { wrongPickup: "1" as const } : {}),
   };
 }
 
@@ -85,10 +91,7 @@ function point(params: RawParams, prefix: "pickup" | "dropoff"): RebookPoint | n
   const latitude = coord(params, `${prefix}Lat`, 90);
   const longitude = coord(params, `${prefix}Lon`, 180);
   if (latitude === null || longitude === null) return null;
-  const label =
-    one(params, `${prefix}Label`)?.trim() ||
-    `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
-  return { latitude, longitude, label };
+  return { latitude, longitude, label: cleanAddress(one(params, `${prefix}Label`)) || PINNED_SPOT };
 }
 
 /** The trip to fill in, or null when the params carry none (or a bad one). */
@@ -98,5 +101,33 @@ export function parseRebookParams(params: RawParams): Rebook | null {
   const pickup = point(params, "pickup");
   const dropoff = point(params, "dropoff");
   if (!pickup || !dropoff) return null;
-  return { key, pickup, dropoff, passengerCount: clampPassengers(one(params, "passengers")) };
+  return {
+    key,
+    pickup: one(params, "wrongPickup") === "1" ? null : pickup,
+    dropoff,
+    passengerCount: clampPassengers(one(params, "passengers")),
+  };
+}
+
+export interface BookingStart {
+  key: string;
+  /** Open the destination field with the keyboard up. */
+  focusDropoff: boolean;
+  /** `label` is null for a spot on the map without a name. */
+  destination: { latitude: number; longitude: number; label: string | null } | null;
+}
+
+/** What Home asked for, or null when the screen was opened plainly. */
+export function parseBookingStart(params: RawParams): BookingStart | null {
+  const latitude = coord(params, "destLat", 90);
+  const longitude = coord(params, "destLon", 180);
+  if (latitude !== null && longitude !== null) {
+    return {
+      key: one(params, "key")?.trim() || `${latitude},${longitude}`,
+      focusDropoff: false,
+      destination: { latitude, longitude, label: cleanAddress(one(params, "destLabel")) || null },
+    };
+  }
+  if (one(params, "focus") !== "dropoff") return null;
+  return { key: one(params, "key")?.trim() || "focus", focusDropoff: true, destination: null };
 }

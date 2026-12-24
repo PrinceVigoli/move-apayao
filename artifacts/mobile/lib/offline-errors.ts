@@ -4,8 +4,10 @@
  * tested with node:test. `lib/network.ts` keeps the offline flag current.
  */
 
+import { within } from "./session-core";
+
 export const OFFLINE_ACTION_MESSAGE =
-  "You're offline. Try again when you have signal.";
+  "No signal. Try again when it's back.";
 
 /**
  * Offline when NetInfo says there is no connection or no internet. A null
@@ -44,6 +46,18 @@ export function isOfflineFailure(error: unknown): boolean {
   return deviceOffline || isNetworkFailure(error);
 }
 
+/** The longest a passenger waits for one answer; React Native has no limit of its own. */
+export const ANSWER_TIMEOUT_MS = 20_000;
+
+const LATE = Symbol("late");
+
+/** The answer to a question that may be asked again; none in time counts as no signal. */
+export async function answerWithin<T>(work: Promise<T>, ms: number): Promise<T> {
+  const answer = await within(work, ms, LATE);
+  if (answer === LATE) throw new TypeError("Network request failed");
+  return answer as T;
+}
+
 function serverMessage(error: unknown): string | undefined {
   const e = error as {
     response?: { data?: { error?: unknown } };
@@ -51,8 +65,10 @@ function serverMessage(error: unknown): string | undefined {
     message?: unknown;
   } | null;
   const fromResponse = e?.response?.data?.error ?? e?.data?.error;
-  if (typeof fromResponse === "string" && fromResponse) return fromResponse;
-  if (typeof e?.message === "string" && e.message) return e.message;
+  // Some routes answer a refused form with the checker's own JSON: not for a passenger either.
+  if (typeof fromResponse === "string" && fromResponse && !/^\s*[[{]/.test(fromResponse)) return fromResponse;
+  // "HTTP 502 …" is for a developer, not for a passenger.
+  if (typeof e?.message === "string" && e.message && !/^HTTP \d{3}\b/.test(e.message)) return e.message;
   return undefined;
 }
 

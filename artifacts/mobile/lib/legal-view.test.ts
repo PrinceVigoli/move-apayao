@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { legalDocuments, terms, privacy } from "@workspace/legal-content";
 import {
   buildLegalViewByKey,
@@ -75,4 +76,10 @@ test("legalContact falls back to the support address", () => {
   const c = legalContact("privacy");
   assert.match(c.email, /@/);
   assert.equal(legalContact("support").title, "Service support");
+});
+
+test("the email link in the legal pages is as big to tap as every other control", () => {
+  const source = readFileSync(new URL("../components/LegalDocumentView.tsx", import.meta.url), "utf8");
+  assert.match(source, /contactLink: \{ minHeight: MIN_TARGET, /);
+  assert.doesNotMatch(source, /MIN_TARGET - \d/);
 });

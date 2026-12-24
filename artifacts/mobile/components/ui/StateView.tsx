@@ -1,12 +1,13 @@
 import React from "react";
 import { ActivityIndicator, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
-import { Feather } from "@expo/vector-icons";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { radius, spacing } from "@/constants/theme";
 
-type FeatherName = React.ComponentProps<typeof Feather>["name"];
+/** A Feather icon, or the e-jeep's own (Feather has no jeepney). */
+type StateIcon = React.ComponentProps<typeof Feather>["name"] | "jeepney";
 
 /**
  * Loading / empty / error states with one look across the app.
@@ -58,7 +59,7 @@ function StateCard({
   style,
   live,
 }: {
-  icon: FeatherName;
+  icon: StateIcon;
   iconTone: "brand" | "destructive";
   title: string;
   body?: string;
@@ -83,7 +84,11 @@ function StateCard({
       accessibilityLiveRegion={live ? "polite" : undefined}
     >
       <View style={[styles.iconWrap, { backgroundColor: tone.bg }]}>
-        <Feather name={icon} size={26} color={tone.fg} />
+        {icon === "jeepney" ? (
+          <MaterialCommunityIcons name={icon} size={28} color={tone.fg} />
+        ) : (
+          <Feather name={icon} size={26} color={tone.fg} />
+        )}
       </View>
       <AppText variant="subtitle" center accessibilityRole="header">
         {title}
@@ -106,7 +111,7 @@ export function EmptyState({
   inline,
   style,
 }: {
-  icon?: FeatherName;
+  icon?: StateIcon;
   title: string;
   body?: string;
   /** Optional next step ("Reserve a place"). */
@@ -145,7 +150,7 @@ export function ErrorState({
   retryLabel?: string;
   /** Shows a spinner in the button (e.g. query.isRefetching). */
   retrying?: boolean;
-  icon?: FeatherName;
+  icon?: StateIcon;
   inline?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {

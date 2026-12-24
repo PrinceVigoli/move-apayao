@@ -15,11 +15,17 @@ import { Card } from "@/components/ui/Card";
 import { InlineNotice } from "@/components/ui/InlineNotice";
 import { radius, spacing } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
+import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+
+const SEEN = "The driver can see where you are now.";
 
 export function PassengerLocationSharing({
   reservationId,
+  notYet = null,
 }: {
   reservationId: number;
+  /** Too early: from when it can be shared. The server refuses it before. */
+  notYet?: string | null;
 }) {
   const colors = useColors();
   const [sharing, setSharing] = useState(false),
@@ -49,7 +55,7 @@ export function PassengerLocationSharing({
         void stopPassengerSharing(reservationId, old).catch(() => {
           if (visible)
             setMessage(
-              "Sharing stopped on this phone. The last pin will disappear within a minute.",
+              "Sharing stopped on this phone. Your last place leaves the driver's map within a minute.",
             );
         });
     },
@@ -81,10 +87,11 @@ export function PassengerLocationSharing({
     setMessage("");
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
-      if (permission.status !== "granted")
-        throw new Error(
-          "Allow location access to share your pickup position. You can still travel using your selected pickup stop.",
-        );
+      if (permission.status !== "granted") {
+        stop();
+        setMessage("Allow location for MOVE Apayao to share where you are. You can still ride without it.");
+        return;
+      }
       const first = fromFix(
         await Location.getCurrentPositionAsync({
           accuracy: Location.Accuracy.High,
@@ -118,38 +125,29 @@ export function PassengerLocationSharing({
       }
       watch.current = subscription;
       setSharing(true);
-      setMessage("Your assigned driver can now see your live pickup location.");
+      setMessage(SEEN);
       timer.current = setInterval(() => {
         const id = session.current,
           latest = point.current;
         if (!wanted.current || !id || !latest || sending.current) return;
         if (Date.now() - Date.parse(latest.capturedAt) > 40_000) {
           setMessage(
-            "Waiting for a fresh GPS fix. Your old location will expire automatically.",
+            "Your phone is looking for where you are. Your last place leaves the driver's map within a minute.",
           );
           return;
         }
         sending.current = true;
         void updatePassengerSharing(reservationId, id, latest)
           .then(() => {
-            if (wanted.current)
-              setMessage(
-                "Your assigned driver can see your live pickup location.",
-              );
+            if (wanted.current) setMessage(SEEN);
           })
           .catch((error) => {
             const status = (error as { status?: number }).status;
             if (status === 409 || status === 403 || status === 404) {
               stop();
-              setMessage(
-                error instanceof Error
-                  ? error.message
-                  : "Location sharing has ended.",
-              );
+              setMessage(offlineAwareErrorMessage(error, "Location sharing has ended."));
             } else if (wanted.current)
-              setMessage(
-                "Connection interrupted. The driver sees only recent location updates.",
-              );
+              setMessage("Weak signal. The driver may not see where you are right now.");
           })
           .finally(() => {
             sending.current = false;
@@ -157,11 +155,7 @@ export function PassengerLocationSharing({
       }, 10_000);
     } catch (error) {
       stop();
-      setMessage(
-        error instanceof Error
-          ? error.message
-          : "Could not start location sharing.",
-      );
+      setMessage(offlineAwareErrorMessage(error, "Could not start location sharing."));
     } finally {
       setBusy(false);
     }
@@ -186,19 +180,19 @@ export function PassengerLocationSharing({
         </AppText>
       </View>
       <AppText variant="bodySm">
-        Share your current location, name and profile photo with the driver
-        assigned to this reservation.
+        Share where you are now, your name and your photo with the driver of
+        this e-jeep.
       </AppText>
       <AppText variant="caption" tone="muted">
-        Available from one hour before departure. Keep this screen open while
-        waiting; sharing stops when you leave it or board. Your booked stop
-        remains your pickup point.
+        Keep this screen open while you wait. Sharing stops when you leave it
+        or get on. Your place to get on stays the same.
       </AppText>
       {!!message && (
         <InlineNotice tone="info" icon={sharing ? "radio" : "info"} live="polite">
           {message}
         </InlineNotice>
       )}
+      {notYet !== null && !sharing && <AppText variant="label">{notYet}</AppText>}
       <Button
         title={
           sharing ? "Stop sharing my location" : "Share my pickup location"
@@ -208,11 +202,12 @@ export function PassengerLocationSharing({
           <Feather
             name={sharing ? "pause-circle" : "share-2"}
             size={18}
-            color={busy ? colors.mutedForeground : sharing ? colors.foreground : colors.primaryForeground}
+            color={busy || (!sharing && notYet !== null) ? colors.mutedForeground : sharing ? colors.foreground : colors.primaryForeground}
           />
         }
         onPress={sharing ? () => stop() : start}
         loading={busy}
+        disabled={!sharing && notYet !== null}
       />
     </Card>
   );

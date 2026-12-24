@@ -186,9 +186,9 @@ describe("pdf address and file name", () => {
 
 describe("receiptErrorMessage", () => {
   it("uses the exact offline wording for the PDF", () => {
-    assert.equal(receiptErrorMessage("pdf", { offline: true }), "You're offline. Connect to share the PDF receipt.");
-    assert.equal(RECEIPT_PDF_OFFLINE_MESSAGE, "You're offline. Connect to share the PDF receipt.");
-    assert.match(receiptErrorMessage("email", { offline: true }), /offline/i);
+    assert.equal(receiptErrorMessage("pdf", { offline: true }), "No signal. You can share the PDF receipt when it's back.");
+    assert.equal(RECEIPT_PDF_OFFLINE_MESSAGE, "No signal. You can share the PDF receipt when it's back.");
+    assert.equal(receiptErrorMessage("email", { offline: true }), "No signal. You can email the receipt when it's back.");
   });
 
   it("maps the server's answers", () => {
@@ -266,4 +266,20 @@ describe("persisted cache", () => {
     assert.equal(shouldPersistQuery(q("/api/trips/abc/receipt")), false);
     assert.equal(shouldPersistQuery(q("/api/fixed-loop/reservations/7/receipt/x")), false);
   });
+});
+
+it("a plus code in a saved address does not show on the receipt", () => {
+  const view = tripReceiptView(tripReceipt({ pickupLabel: "8F5G+2X, Public Market" }));
+  assert.equal(view.rows.find((row) => row.label === "From")?.value, "Public Market");
+});
+
+it("a fare that covers both parts shows both distances", () => {
+  const view = tripReceiptView(tripReceipt({ pickupKm: 1.44, distanceKm: 2 }));
+  assert.equal(row(view, "Driver to pickup"), "1.4 km");
+  assert.equal(row(view, "Trip distance"), "2.0 km");
+  assert.equal(row(view, "Distance"), undefined);
+  // An older trip, or an older server.
+  for (const pickupKm of [null, undefined]) {
+    assert.equal(row(tripReceiptView(tripReceipt({ pickupKm })), "Distance"), "3.4 km");
+  }
 });

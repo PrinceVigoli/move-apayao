@@ -5,12 +5,16 @@
  * only, so it is unit tested with node:test.
  */
 import type { NearbyDriver } from "@workspace/api-client-react";
-import { formatReceiptPeso } from "./receipt-view";
+import { peso } from "./fare-view";
 import { distanceMeters } from "./terminal-pickup";
 
 export const CTRIKE_NEARBY_RADIUS_KM = 10;
 /** How often the "N c-trikes nearby" count refreshes while the screen is in front. */
 export const CTRIKE_POLL_MS = 15_000;
+
+/** Under a tapped c-trike: Book does not ask this driver. */
+export const FIRST_DRIVER_NOTE =
+  "The first available driver will take your ride. It may not be this one.";
 
 /** Contract §2 leg fallback: straight-line metres × 1.3 at 20 km/h. */
 const ROAD_FACTOR = 1.3;
@@ -23,7 +27,7 @@ export interface CtrikePopupView {
   plateText: string;
   colourText: string | null;
   distanceText: string;
-  fromFareText: string | null;
+  fareText: string | null;
   accessibilityLabel: string;
 }
 
@@ -44,29 +48,38 @@ function distanceText(km: number): string {
  * GET /drivers/nearby sends the first name and a new-driver flag only, never
  * the full name or trip count (contract section 6, Privacy Notice). `fullName`
  * is read only when `firstName` is missing, for an older server.
+ *
+ * `estimate` is this driver's price for the pickup and trip on the screen;
+ * without one (no destination, a failed answer, an older server) the pop-up
+ * says the lowest fare.
  */
 export function ctrikePopupView(
   driver: NearbyDriver,
   minimumFare: number | null | undefined,
+  estimate?: NearbyDriver["fareEstimate"] | "loading",
 ): CtrikePopupView {
   const firstName =
     firstNameOf(driver.firstName) ?? firstNameOf(driver.fullName) ?? "C-trike driver";
-  const isNew = driver.isNewDriver === true;
+  const isNew = driver.isNewDriver === true || !(driver.rating > 0);
   const rating = driver.rating.toFixed(1);
   const plate = driver.plateNumber?.trim() || null;
   const colourText = driver.vehicleColor?.trim() || null;
   const distance = distanceText(driver.distanceKm);
-  const fromFareText =
-    typeof minimumFare === "number" && Number.isFinite(minimumFare)
-      ? `from ${formatReceiptPeso(minimumFare)}`
-      : null;
+  const fareText =
+    estimate === "loading"
+      ? "Getting the fare…"
+      : estimate
+        ? `About ${peso(estimate.fareAmount)} to your pickup and trip`
+        : typeof minimumFare === "number" && Number.isFinite(minimumFare)
+          ? `from ${peso(minimumFare)}`
+          : null;
   const labelParts = [
     firstName,
     isNew ? "New driver" : `rating ${rating}`,
     plate ? `plate ${plate}` : "plate not set",
     colourText,
     distance,
-    fromFareText,
+    fareText,
   ];
   return {
     firstName,
@@ -75,7 +88,7 @@ export function ctrikePopupView(
     plateText: plate ?? "Plate not set",
     colourText,
     distanceText: distance,
-    fromFareText,
+    fareText,
     accessibilityLabel: labelParts.filter((p): p is string => p != null).join(", "),
   };
 }
@@ -121,14 +134,4 @@ export function pickupEtaSeconds(
   pickup: { lat: number; lon: number },
 ): number {
   return (distanceMeters(driver, pickup) * ROAD_FACTOR) / FALLBACK_SPEED_M_PER_S;
-}
-
-export function tripAcceptedTitle(
-  fullName: string | null | undefined,
-  etaSeconds: number | null,
-): string {
-  const name = firstNameOf(fullName);
-  const head = name ? `${name} accepted` : "Your driver accepted";
-  if (typeof etaSeconds !== "number" || !Number.isFinite(etaSeconds)) return head;
-  return `${head}, ${Math.max(1, Math.round(etaSeconds / 60))} min away`;
 }

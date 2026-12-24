@@ -1,25 +1,48 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
   StyleSheet,
-  Pressable,
   Alert,
   Linking,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
 import { ErrorState, LoadingState } from "@/components/ui/StateView";
+import { TapOnce } from "@/components/ui/TapOnce";
 import { RouteMap } from "@/components/RouteMap";
 import { vehicleKind } from "@/lib/vehicle-icon";
-import { useGetTrip, getGetTripQueryKey } from "@workspace/api-client-react";
+import { useGetTrip, getGetTripQueryKey, type Trip } from "@workspace/api-client-react";
 import { useTripTracking } from "@/hooks/useTripTracking";
 import { TripShareControl } from "@/components/TripShareControl";
 import { nextTripConfirmed, tripStatusConfirmed } from "@/lib/trip-share";
+import { useScreenVisible, useTripChatQuery } from "@/hooks/useTripChat";
+import {
+  CHAT_ACTIVE_STATUSES,
+  CHAT_POLL_MS,
+  CHAT_QUERY_STATUSES,
+  chatEntryVisible,
+  unreadCount,
+} from "@/lib/chat-core";
+import { pickupEtaSeconds } from "@/lib/ctrike-view";
+import { cleanAddress } from "@/lib/place-label";
+import { rebookParams } from "@/lib/rebook";
+import {
+  connectionText,
+  fixAgeMs,
+  freshPosition,
+  progressPercent,
+  rememberStatus,
+  trackPollMs,
+  vehicleLook,
+  type StatusMemory,
+} from "@/lib/tracking-retry";
+import { tripScreenView, withNewerStatus } from "@/lib/trip-view";
 
 export default function TrackDriverScreen() {
   const { id } = useLocalSearchParams();
@@ -27,25 +50,54 @@ export default function TrackDriverScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const colors = useColors();
-  // Keeps the map's recenter button above the bottom sheet.
+  // The map shows the vehicle in the part between the title bar and the sheet.
   const [sheetHeight, setSheetHeight] = useState(0);
+  const [headerHeight, setHeaderHeight] = useState(0);
   const tripQuery = useGetTrip(tripId, {
     query: { queryKey: getGetTripQueryKey(tripId), enabled: !!tripId },
   });
-  const { data, isLoading } = tripQuery;
+  const { data, isLoading, refetch } = tripQuery;
+  const visible = useScreenVisible();
   // Rule 16: latched once the trip was fetched successfully this session.
   // Idempotent for the same inputs, so updating the ref in render is safe.
   const tripLatched = useRef(false);
   tripLatched.current = nextTripConfirmed(tripLatched.current, tripQuery, !!tripId);
   const trip = data?.trip;
-  const enabled =
-    !!trip?.driverId &&
-    ["matched", "accepted", "arrived", "in_progress"].includes(trip.status);
-  const { location, tripStatus, connected, error } = useTripTracking(
+  const enabled = !!trip && tripScreenView(trip, null).canTrack;
+  const tracking = useTripTracking(tripId, enabled);
+  const { tripStatus, connected } = tracking;
+  // The newest of the trip and the stream; the end of the ride is final.
+  const statusMemory = useRef<StatusMemory | null>(null);
+  statusMemory.current = rememberStatus(statusMemory.current, {
     tripId,
-    enabled,
-  );
-  const status = tripStatus ?? trip?.status ?? "requested";
+    poll: trip ? { status: trip.status, at: tripQuery.dataUpdatedAt } : null,
+    stream: tripStatus,
+  });
+  const status = (statusMemory.current.status ?? "requested") as Trip["status"];
+
+  // A new status also brings a new driver, fare or reason: ask for the trip.
+  useEffect(() => {
+    if (tripStatus) void refetch();
+  }, [tripStatus, refetch]);
+  const pollMs = visible ? trackPollMs(trip, connected) : false;
+  useEffect(() => {
+    if (pollMs === false) return;
+    const timer = setInterval(() => void refetch({ cancelRefetch: false }), pollMs);
+    return () => clearInterval(timer);
+  }, [pollMs, refetch]);
+
+  // The age of the last position, on the phone's running clock.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!visible || !enabled) return;
+    const timer = setInterval(() => setTick((n) => n + 1), 5_000);
+    return () => clearInterval(timer);
+  }, [visible, enabled]);
+
+  const chatQuery = useTripChatQuery(tripId, {
+    enabled: !!tripId && !!trip?.driverId && CHAT_QUERY_STATUSES.includes(status),
+    refetchInterval: visible && CHAT_ACTIVE_STATUSES.includes(status) ? CHAT_POLL_MS : false,
+  });
   if (!trip && !isLoading && tripQuery.isError)
     return (
       <View style={[styles.center, { backgroundColor: colors.background, padding: 20, gap: 12 }]}>
@@ -65,38 +117,62 @@ export default function TrackDriverScreen() {
         <LoadingState label="Loading live tracking…" />
       </View>
     );
-  const driverCoord = location
-    ? { latitude: location.lat, longitude: location.lon }
-    : null;
-  const title =
-    status === "in_progress"
-      ? "On the way to drop-off"
-      : status === "arrived"
-        ? "Driver has arrived"
-        : status === "accepted"
-          ? "Driver heading to pickup"
-          : status === "matched"
-            ? "Waiting for driver response"
-        : status === "completed"
-          ? "Trip completed"
-          : "Finding your driver";
+  const now = performance.now();
+  const fresh = freshPosition(tracking, trip.driverId, now);
+  const eta =
+    status === "accepted" && fresh
+      ? pickupEtaSeconds(fresh, { lat: trip.pickupLat, lon: trip.pickupLon })
+      : null;
+  const view = tripScreenView(withNewerStatus(trip, status), data?.driver, eta);
+  const driver = view.stage === "cancelled" ? null : view.driver;
+  const ongoing = view.canTrack;
+  // Never the position of a driver who had this ride before.
+  const location = tracking.location?.driverId === trip.driverId ? tracking.location : null;
+  const age = location ? fixAgeMs(tracking, now) : null;
+  const look = ongoing ? vehicleLook(age) : "gone";
+  const subtitle =
+    view.stage === "accepted"
+      ? eta !== null
+        ? view.lines[0]
+        : null
+      : view.stage === "arrived"
+        ? "Meet at pickup"
+        : view.stage === "riding"
+          ? "In progress"
+          : null;
+  const chat = chatQuery.data;
+  const showChat = chatEntryVisible({
+    status,
+    hasDriver: driver !== null,
+    messageCount: chat?.messages.length ?? 0,
+    chatOpen: chat?.chatOpen ?? false,
+  });
+  const progress = progressPercent(status);
+  const unread = chat ? unreadCount(chat.messages, chat.myLastReadId) : 0;
+  const close = () => (router.canGoBack() ? router.back() : router.replace("/"));
+  const bookAgain = () =>
+    router.dismissTo({ pathname: "/ctrike", params: { ...rebookParams(trip, Date.now()) } });
   return (
     <View style={[styles.page, { backgroundColor: colors.background }]}>
+      {/* The bar is dark green: the phone's clock and signal must be light. */}
+      {visible && <StatusBar style="light" />}
       <RouteMap
         pickup={{ latitude: trip.pickupLat, longitude: trip.pickupLon }}
         dropoff={{ latitude: trip.dropoffLat, longitude: trip.dropoffLon }}
         routePolyline={trip.routePolyline}
-        driver={driverCoord}
+        driver={location && look !== "gone" ? { latitude: location.lat, longitude: location.lon } : null}
+        driverOld={look === "old"}
         driverKind={vehicleKind({
-          serviceClass: trip.vehicleClass,
-          vehicleType: data?.driver?.vehicleType,
+          serviceClass: trip.vehicleClass ?? trip.requestedClass,
+          vehicleType: null,
         })}
         followDriver
-        recenterInsetBottom={sheetHeight}
+        insets={{ top: headerHeight, bottom: sheetHeight }}
         interactive
         style={StyleSheet.absoluteFill}
       />
       <View
+        onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}
         style={[
           styles.top,
           { paddingTop: insets.top + 8, backgroundColor: colors.primary },
@@ -105,29 +181,29 @@ export default function TrackDriverScreen() {
         <IconButton
           icon="chevron-down"
           accessibilityLabel="Close"
-          onPress={() => router.back()}
+          onPress={close}
           variant="onPrimary"
           iconSize={26}
         />
         <View style={{ alignItems: "center", flex: 1 }}>
-          <Text style={[styles.topTitle, { color: colors.primaryForeground }]} accessibilityRole="header">{title}</Text>
-          <Text style={[styles.eta, { color: colors.accent }]}>
-            {status === "completed"
-              ? "Arrived"
-              : status === "in_progress"
-                ? "In progress"
-                : status === "arrived"
-                  ? "Meet at pickup"
-                  : "Live tracking"}
+          <Text
+            style={[subtitle ? styles.topTitle : styles.topTitleAlone, { color: colors.primaryForeground }]}
+            accessibilityRole="header"
+            accessibilityLiveRegion="polite"
+          >
+            {view.title}
           </Text>
+          {subtitle && <Text style={[styles.eta, { color: colors.accent }]}>{subtitle}</Text>}
         </View>
         <View style={styles.topIcon}>
-          <View
-            style={[
-              styles.liveDot,
-              { backgroundColor: connected ? colors.accent : colors.warning },
-            ]}
-          />
+          {ongoing && (
+            <View
+              style={[
+                styles.liveDot,
+                { backgroundColor: connected && look === "live" ? colors.accent : colors.warning },
+              ]}
+            />
+          )}
         </View>
       </View>
       <View
@@ -137,156 +213,177 @@ export default function TrackDriverScreen() {
           { paddingBottom: insets.bottom + 18, backgroundColor: colors.card },
         ]}
       >
-        <View style={styles.driverRow}>
-          <View style={[styles.avatar, { backgroundColor: colors.secondary }]}>
-            <Feather name="user" size={25} color={colors.primary} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.driverName, { color: colors.foreground }]}>
-              {data.driver?.fullName ?? "Your MOVE driver"}
-            </Text>
-            <View style={styles.verified}>
-              <Feather name="shield" size={14} color={colors.successText} />
-              <Text
-                style={[styles.verifiedText, { color: colors.mutedForeground }]}
-              >
-                Verified · {data.driver?.vehicleColor ? `${data.driver.vehicleColor} ` : ""}
-                {data.driver?.vehicleType ?? "MOVE vehicle"} · {data.driver?.plateNumber ?? "Plate pending"}
+        {!driver && (
+          <View style={{ gap: 8 }}>
+            {view.lines.map((line) => (
+              <Text key={line} style={[styles.line, { color: colors.foreground }]}>
+                {line}
               </Text>
-            </View>
+            ))}
+            {/* Once the trip itself is here with its reason, not only the stream's word. */}
+            {view.bookAgain && trip.status === status && (
+              <Button
+                title="Book again"
+                size="lg"
+                variant={view.bookAgain === "main" ? "default" : "outline"}
+                onPress={bookAgain}
+              />
+            )}
+            {view.stage === "cancelled" && <Button title="Close" variant="ghost" onPress={close} />}
           </View>
-          <View style={{ alignItems: "flex-end" }}>
-            <Text style={[styles.fare, { color: colors.foreground }]}>
-              ₱{trip.fareAmount?.toFixed(0) ?? "--"}
-            </Text>
-            <Text style={[styles.tripId, { color: colors.mutedForeground }]}>
-              TRIP #{trip.id}
-            </Text>
-          </View>
-        </View>
-        <View style={styles.progress}>
-          <View
-            style={[styles.progressLine, { backgroundColor: colors.border }]}
-          />
-          <View
-            style={[
-              styles.progressDone,
-              {
-                backgroundColor: colors.primary,
-                width:
-                  status === "in_progress"
-                    ? "62%"
-                    : status === "completed"
-                      ? "100%"
-                      : "24%",
-              },
-            ]}
-          />
-          {["Driver confirmed", "Driver arriving", "Drop-off"].map(
-            (label, index) => (
-              <View key={label} style={styles.progressStep}>
-                <View
-                  style={[
-                    styles.progressDot,
-                    {
-                      backgroundColor:
-                        index === 0 ||
-                        status === "in_progress" ||
-                        status === "completed"
-                          ? colors.primary
-                          : colors.border,
-                    },
-                  ]}
-                >
-                  {index === 0 && (
-                    <Feather name="check" size={12} color={colors.primaryForeground} />
-                  )}
+        )}
+        {driver && (
+          <>
+            <View style={styles.driverRow}>
+              <View style={[styles.avatar, { backgroundColor: colors.secondary }]}>
+                <Feather name="user" size={25} color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.driverName, { color: colors.foreground }]}>
+                  {driver.name}
+                </Text>
+                <View style={styles.verified}>
+                  <Feather name="shield" size={14} color={colors.successText} />
+                  <Text
+                    style={[styles.verifiedText, { color: colors.mutedForeground }]}
+                  >
+                    Verified · {driver.vehicleText}
+                  </Text>
                 </View>
-                <Text
-                  style={[
-                    styles.progressLabel,
-                    { color: colors.mutedForeground },
-                  ]}
-                >
-                  {label}
+              </View>
+              <View style={{ alignItems: "flex-end" }}>
+                <Text style={[styles.fare, { color: colors.foreground }]}>
+                  {view.fare?.value}
+                </Text>
+                <Text style={[styles.tripId, { color: colors.mutedForeground }]}>
+                  TRIP #{trip.id}
                 </Text>
               </View>
-            ),
-          )}
-        </View>
-        <View
-          style={[styles.routeCard, { backgroundColor: colors.background }]}
-        >
-          <View style={styles.routeRow}>
+            </View>
+            <View style={styles.progress}>
+              <View
+                style={[styles.progressLine, { backgroundColor: colors.border }]}
+              />
+              <View
+                style={[
+                  styles.progressDone,
+                  { backgroundColor: colors.primary },
+                  progress === 100 ? { right: 18 } : { width: `${progress}%` },
+                ]}
+              />
+              {["Driver confirmed", "Driver arriving", "Drop-off"].map(
+                (label, index) => (
+                  <View key={label} style={styles.progressStep}>
+                    <View
+                      style={[
+                        styles.progressDot,
+                        {
+                          backgroundColor:
+                            index === 0 ||
+                            (index === 1 && progress >= 45) ||
+                            progress === 100
+                              ? colors.primary
+                              : colors.border,
+                        },
+                      ]}
+                    >
+                      {index === 0 && (
+                        <Feather name="check" size={12} color={colors.primaryForeground} />
+                      )}
+                    </View>
+                    <Text
+                      style={[
+                        styles.progressLabel,
+                        { color: colors.mutedForeground },
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                  </View>
+                ),
+              )}
+            </View>
             <View
-              style={[styles.routeDot, { backgroundColor: colors.success }]}
-            />
-            <Text
-              style={[styles.routeText, { color: colors.foreground }]}
-              numberOfLines={2}
+              style={[styles.routeCard, { backgroundColor: colors.background }]}
             >
-              {trip.pickupAddress || "Pickup"}
-            </Text>
-          </View>
-          <View style={styles.routeRow}>
-            <View
-              style={[styles.routeDot, { backgroundColor: colors.destructive }]}
-            />
-            <Text
-              style={[styles.routeText, { color: colors.foreground }]}
-              numberOfLines={2}
-            >
-              {trip.dropoffAddress || "Drop-off"}
-            </Text>
-          </View>
-        </View>
+              <View style={styles.routeRow}>
+                <View
+                  style={[styles.routeDot, { backgroundColor: colors.success }]}
+                />
+                <Text
+                  style={[styles.routeText, { color: colors.foreground }]}
+                  numberOfLines={2}
+                >
+                  {cleanAddress(trip.pickupAddress) || "Pickup"}
+                </Text>
+              </View>
+              <View style={styles.routeRow}>
+                <View
+                  style={[styles.routeDot, { backgroundColor: colors.destructive }]}
+                />
+                <Text
+                  style={[styles.routeText, { color: colors.foreground }]}
+                  numberOfLines={2}
+                >
+                  {cleanAddress(trip.dropoffAddress) || "Drop-off"}
+                </Text>
+              </View>
+            </View>
+          </>
+        )}
         <View style={styles.actions}>
-          <Pressable
+          {driver && ongoing && (
+            <TapOnce
+              onPress={() =>
+                driver.phone
+                  ? Linking.openURL(`tel:${driver.phone}`)
+                  : Alert.alert("Call driver", "No phone number is available for this driver.")
+              }
+              accessibilityRole="button"
+              accessibilityLabel="Call driver"
+              hitSlop={2}
+              style={({ pressed }) => [
+                styles.peerAction,
+                { borderColor: colors.borderStrong },
+                pressed && { backgroundColor: colors.secondary },
+              ]}
+            >
+              <Feather name="phone" size={18} color={colors.primary} />
+              <Text style={[styles.actionText, { color: colors.foreground }]}>
+                Call
+              </Text>
+            </TapOnce>
+          )}
+          {showChat && (
+            <TapOnce
+              onPress={() => router.push(`/trip/${tripId}/chat`)}
+              accessibilityRole="button"
+              accessibilityLabel={unread > 0 ? `Message driver, ${unread} unread` : "Message driver"}
+              hitSlop={2}
+              style={({ pressed }) => [
+                styles.peerAction,
+                { borderColor: colors.borderStrong },
+                pressed && { backgroundColor: colors.secondary },
+              ]}
+            >
+              <Feather name="message-circle" size={18} color={colors.primary} />
+              <Text style={[styles.actionText, { color: colors.foreground }]}>
+                Message
+              </Text>
+              {unread > 0 && (
+                <View style={[styles.badge, { backgroundColor: colors.destructive }]}>
+                  <Text style={[styles.badgeText, { color: colors.destructiveForeground }]}>
+                    {unread > 9 ? "9+" : unread}
+                  </Text>
+                </View>
+              )}
+            </TapOnce>
+          )}
+          <TapOnce
             onPress={() =>
-              data.driver?.phone
-                ? Linking.openURL(`tel:${data.driver.phone}`)
-                : Alert.alert("Call driver", "No phone number is available for this driver.")
-            }
-            accessibilityRole="button"
-            accessibilityLabel="Call driver"
-            hitSlop={2}
-            style={({ pressed }) => [
-              styles.peerAction,
-              { borderColor: colors.borderStrong },
-              pressed && { backgroundColor: colors.secondary },
-            ]}
-          >
-            <Feather name="phone" size={18} color={colors.primary} />
-            <Text style={[styles.actionText, { color: colors.foreground }]}>
-              Call
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() =>
-              Alert.alert(
-                "Message driver",
-                "Messaging will be available in a future update.",
-              )
-            }
-            accessibilityRole="button"
-            accessibilityLabel="Message driver"
-            hitSlop={2}
-            style={({ pressed }) => [
-              styles.peerAction,
-              { borderColor: colors.borderStrong },
-              pressed && { backgroundColor: colors.secondary },
-            ]}
-          >
-            <Feather name="message-circle" size={18} color={colors.primary} />
-            <Text style={[styles.actionText, { color: colors.foreground }]}>
-              Message
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() =>
-              Alert.alert("Emergency assistance", "Call 911 now or send a trip-linked incident to the operations team.", [
+              Alert.alert("Emergency assistance", "Call 911 now. You can also report this ride to the MOVE Apayao team.", [
                 { text: "Cancel", style: "cancel" },
-                { text: "Report incident", onPress: () => router.push(`/report?tripId=${tripId}` as never) },
+                { text: "Report this ride", onPress: () => router.push(`/report?tripId=${tripId}` as never) },
                 { text: "Call 911", style: "destructive", onPress: () => Linking.openURL("tel:911") },
               ])
             }
@@ -298,10 +395,10 @@ export default function TrackDriverScreen() {
           >
             <Feather name="alert-triangle" size={18} color="#fff" />
             <Text style={styles.emergencyText}>Emergency</Text>
-          </Pressable>
+          </TapOnce>
         </View>
         {status === "completed" && (
-          <Pressable
+          <TapOnce
             accessibilityRole="button"
             onPress={() => router.push(`/trip/${tripId}/receipt` as never)}
             hitSlop={2}
@@ -315,30 +412,30 @@ export default function TrackDriverScreen() {
             <Text style={[styles.actionText, { color: colors.foreground }]}>
               View receipt
             </Text>
-          </Pressable>
+          </TapOnce>
         )}
         <TripShareControl
           tripId={trip.id}
           passengerId={trip.passengerId}
           status={status}
-          vehicleClass={trip.vehicleClass}
+          vehicleClass={trip.vehicleClass ?? trip.requestedClass}
           tripFresh={tripStatusConfirmed(tripLatched.current, tripStatus)}
         />
-        <View style={styles.connection}>
-          <View
-            style={[
-              styles.connectionDot,
-              { backgroundColor: connected ? colors.success : colors.warning },
-            ]}
-          />
-          <Text
-            style={[styles.connectionText, { color: colors.mutedForeground }]}
-          >
-            {location
-              ? `${location.source === "iot_gps" ? "Vehicle GPS" : "Driver phone GPS"}${location.stale ? " (last known)" : ""} updated ${new Date(location.ts).toLocaleTimeString()}`
-              : (error ?? "Waiting for live vehicle location…")}
-          </Text>
-        </View>
+        {ongoing && (
+          <View style={styles.connection}>
+            <View
+              style={[
+                styles.connectionDot,
+                { backgroundColor: connected && look === "live" ? colors.success : colors.warning },
+              ]}
+            />
+            <Text
+              style={[styles.connectionText, { color: colors.mutedForeground }]}
+            >
+              {connectionText(tracking.state, age)}
+            </Text>
+          </View>
+        )}
       </View>
     </View>
   );
@@ -360,6 +457,10 @@ const styles = StyleSheet.create({
   },
   topIcon: { width: 48, alignItems: "center" },
   topTitle: { fontFamily: "Inter_600SemiBold", fontSize: 15, lineHeight: 20, textAlign: "center" },
+  topTitleAlone: { fontFamily: "Inter_700Bold", fontSize: 20, lineHeight: 26, textAlign: "center" },
+  line: { fontFamily: "Inter_500Medium", fontSize: 16, lineHeight: 24 },
+  badge: { minWidth: 22, borderRadius: 11, paddingHorizontal: 6, alignItems: "center" },
+  badgeText: { fontFamily: "Inter_700Bold", fontSize: 13, lineHeight: 20 },
   eta: { fontFamily: "Inter_700Bold", fontSize: 26, lineHeight: 32, marginTop: 2, textAlign: "center" },
   liveDot: { width: 10, height: 10, borderRadius: 5 },
   sheet: {
@@ -474,5 +575,5 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   connectionDot: { width: 8, height: 8, borderRadius: 4 },
-  connectionText: { fontFamily: "Inter_400Regular", fontSize: 12, lineHeight: 16, flexShrink: 1 },
+  connectionText: { fontFamily: "Inter_400Regular", fontSize: 14, lineHeight: 20, flexShrink: 1 },
 });

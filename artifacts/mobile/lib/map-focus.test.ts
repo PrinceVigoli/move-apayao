@@ -1,0 +1,170 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  boundsCorners,
+  cameraMove,
+  NO_FOCUS,
+  planFocus,
+  routeMapFocus,
+  usableInsets,
+  type FocusMemory,
+  type MapFocus,
+} from "./map-focus";
+import { STREET_ZOOM_DELTA } from "./pickup-precision";
+
+const A = { latitude: 18.2, longitude: 121.3 };
+const B = { latitude: 18.3, longitude: 121.4 };
+const none = { top: 0, right: 0, bottom: 0, left: 0 };
+const sheet = { ...none, bottom: 300 };
+const fit: MapFocus = { key: "trip", type: "fit", points: [A, B] };
+const size = { width: 360, height: 700 };
+
+/** "recenter": a tap on the button of a map that does not know where the phone is. */
+function replay(steps: ([MapFocus | null, typeof none] | "pan" | "recenter")[]): boolean[] {
+  let memory: FocusMemory = NO_FOCUS;
+  const runs: boolean[] = [];
+  for (const step of steps) {
+    if (step === "pan" || step === "recenter") {
+      memory = { ...memory, touched: step === "pan" };
+      continue;
+    }
+    const plan = planFocus(memory, step[0], step[1]);
+    memory = plan.memory;
+    runs.push(plan.run);
+  }
+  return runs;
+}
+
+test("a focus runs once per key", () => {
+  assert.deepEqual(replay([[fit, none], [fit, none], [{ ...fit, key: "other" }, none], [fit, none]]), [true, false, true, true]);
+  assert.deepEqual(replay([[null, none]]), [false]);
+  assert.deepEqual(replay([[fit, none], [null, none], [fit, none]]), [true, false, true]);
+});
+
+test("a sheet that grows frames again, but never after the person moved the map", () => {
+  assert.deepEqual(replay([[fit, none], [fit, sheet], [fit, sheet]]), [true, true, false]);
+  assert.deepEqual(replay([[fit, none], "pan", [fit, sheet]]), [true, false]);
+  // A new place to show is always shown.
+  assert.deepEqual(replay([[fit, none], "pan", [{ ...fit, key: "next" }, sheet]]), [true, true]);
+});
+
+test("the trip's road frames again when it arrives, once, and never after a pan", () => {
+  const trip = (road: boolean): MapFocus => routeMapFocus({ pickup: A, dropoff: B, road: road ? [A, B] : [] })!;
+  assert.deepEqual(replay([[trip(false), none], [trip(true), none], [trip(true), none]]), [true, true, false]);
+  // A new passenger count asks the fare again: the road goes away and comes back.
+  assert.deepEqual(replay([[trip(true), none], [trip(false), none], [trip(true), none]]), [true, false, false]);
+  assert.deepEqual(replay([[trip(true), none], "pan", [trip(false), none], [trip(true), none]]), [true, false, false]);
+  assert.deepEqual(replay([[trip(false), none], "pan", [trip(true), none]]), [true, false]);
+  // Framed without the road because the sheet changed meanwhile: the road still gets its turn.
+  assert.deepEqual(replay([[trip(true), none], [trip(false), sheet], [trip(true), sheet]]), [true, true, true]);
+});
+
+test("follow moves with the vehicle until a pan", () => {
+  const at = (point: typeof A): MapFocus => ({ key: "follow", type: "follow", point });
+  assert.deepEqual(replay([[at(A), none], [at(A), none], [at(B), none], "pan", [at(A), none]]), [true, false, true, false]);
+  // A centre focus does not chase its point.
+  const center = (point: typeof A): MapFocus => ({ key: "me", type: "center", point });
+  assert.deepEqual(replay([[center(A), none], [center(B), none]]), [true, false]);
+});
+
+test("a once focus never comes back, even after another focus", () => {
+  const me: MapFocus = { key: "me", type: "center", point: A, once: true };
+  assert.deepEqual(replay([[me, none], [fit, none], [me, none]]), [true, true, false]);
+});
+
+test("a polite focus gives way to the person's own panning", () => {
+  const me: MapFocus = { key: "me", type: "center", point: A, once: true, polite: true };
+  const all: MapFocus = { ...fit, key: "all", polite: true };
+  assert.deepEqual(replay([[all, none], [me, none]]), [true, true]);
+  assert.deepEqual(replay([[all, none], "pan", [me, none], [me, sheet]]), [true, false, false]);
+  // Passed over is done: it does not come back later.
+  assert.deepEqual(replay([[all, none], "pan", [me, none], [fit, none], [me, none]]), [true, false, true, false]);
+});
+
+test("a recenter tap lets the map move once; panning after it counts again", () => {
+  const at = (key: string): [MapFocus, typeof none] => [{ ...fit, key, polite: true }, none];
+  // The e-jeep goes and comes back on a weak signal.
+  assert.deepEqual(
+    replay([at("0|ride"), "pan", "recenter", at("1|ride"), "pan", at("1|ejeep"), at("1|ride")]),
+    [true, true, false, false],
+  );
+});
+
+test("boundsCorners", () => {
+  assert.equal(boundsCorners([]), null);
+  assert.deepEqual(boundsCorners([B, A, { latitude: 18.25, longitude: 121.35 }]), [A, B]);
+});
+
+test("cameraMove fits the route and keeps one point at street level", () => {
+  assert.deepEqual(cameraMove(fit, size, none), { type: "fit", corners: [A, B], edge: 32 });
+  const street = { ...A, latitudeDelta: STREET_ZOOM_DELTA, longitudeDelta: STREET_ZOOM_DELTA };
+  assert.deepEqual(cameraMove({ ...fit, points: [A] }, size, none), { type: "region", region: street });
+  assert.deepEqual(cameraMove({ key: "c", type: "center", point: A }, size, none), { type: "region", region: street });
+  assert.deepEqual(cameraMove({ key: "c", type: "center", point: A, delta: 0.02 }, size, none), {
+    type: "region",
+    region: { ...A, latitudeDelta: 0.02, longitudeDelta: 0.02 },
+  });
+  assert.equal(cameraMove({ ...fit, points: [] }, size, none), null);
+});
+
+test("two points a few metres apart do not zoom in past street level", () => {
+  const near = { latitude: A.latitude + 0.0001, longitude: A.longitude };
+  const move = cameraMove({ ...fit, points: [A, near] }, size, none);
+  assert.equal(move?.type, "region");
+  assert.ok(move?.type === "region" && move.region.latitudeDelta === STREET_ZOOM_DELTA);
+  // maxZoom 14 shows about 0.03 degrees on a 360 dp wide map.
+  const capped = cameraMove({ ...fit, points: [A, { ...A, longitude: A.longitude + 0.01 }], maxZoom: 14 }, size, none);
+  assert.ok(capped?.type === "region" && Math.abs(capped.region.longitudeDelta - 0.0309) < 0.001);
+});
+
+test("a sheet that covers nearly everything never leaves the map without room", () => {
+  // Google throws when the padding is bigger than the map.
+  assert.deepEqual(usableInsets(sheet, size), sheet);
+  const huge = usableInsets({ top: 200, right: 0, bottom: 680, left: 0 }, size);
+  assert.ok(size.height - huge.top - huge.bottom >= 96);
+  assert.ok(huge.top >= 0 && huge.bottom >= 0);
+  const small = { width: 300, height: 110 };
+  const move = cameraMove(fit, small, none);
+  assert.ok(move?.type === "fit" && small.height - 2 * move.edge >= 48);
+  const tight = usableInsets({ ...none, bottom: 90 }, small);
+  const tightMove = cameraMove(fit, small, tight);
+  assert.ok(tightMove?.type === "fit" && tightMove.edge >= 0 && tight.bottom + 2 * tightMove.edge < small.height);
+});
+
+test("routeMapFocus: following a vehicle comes first", () => {
+  const focus = routeMapFocus({ followDriver: true, driver: A, pickup: A, dropoff: B });
+  assert.deepEqual(focus, { key: "follow", type: "follow", point: A });
+  // No position yet: show the trip meanwhile.
+  assert.equal(routeMapFocus({ followDriver: true, driver: null, pickup: A, dropoff: B })?.type, "fit");
+});
+
+test("routeMapFocus: a trip fits its whole road", () => {
+  const before = routeMapFocus({ pickup: A, dropoff: B });
+  const bend = { latitude: 18.5, longitude: 121.2 };
+  const after = routeMapFocus({ pickup: A, dropoff: B, road: [A, bend, B] });
+  assert.ok(before?.type === "fit" && after?.type === "fit");
+  assert.deepEqual(before.points, [A, B]);
+  assert.ok(after.points.includes(bend));
+  // The same trip: the road is more to show, not a new place.
+  assert.equal(before.key, after.key);
+  // A refreshed fare for the same trip does not move the map.
+  assert.equal(routeMapFocus({ pickup: A, dropoff: B, road: [A, B] })?.key, after.key);
+  assert.notEqual(routeMapFocus({ pickup: B, dropoff: A, road: [A, B] })?.key, after.key);
+});
+
+test("routeMapFocus: a route shows all its stops and its line", () => {
+  const stops = [{ ...A, id: 1 }, { ...B, id: 2 }];
+  const focus = routeMapFocus({ stops, path: [A, { latitude: 18.6, longitude: 121 }], user: A });
+  assert.ok(focus?.type === "fit" && focus.points.length === 4);
+  // Selecting a stop or a new waiting count is not a new place to show.
+  assert.equal(routeMapFocus({ stops: stops.map((s) => ({ ...s })) })?.key, focus.key);
+});
+
+test("routeMapFocus: one point, then the person, once", () => {
+  assert.deepEqual(routeMapFocus({ dropoff: B, user: A }), { key: "point:18.3,121.4", type: "center", point: B });
+  assert.deepEqual(routeMapFocus({ pickup: A, user: B }), { key: "point:18.2,121.3", type: "center", point: A });
+  assert.deepEqual(routeMapFocus({ user: A }), { key: "user", type: "center", point: A, once: true });
+  // A placeholder position is not the person.
+  assert.equal(routeMapFocus({ user: A, userIsFallback: true }), null);
+  assert.equal(routeMapFocus({}), null);
+});

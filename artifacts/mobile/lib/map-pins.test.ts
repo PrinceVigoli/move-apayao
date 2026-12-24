@@ -1,9 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { EtrikeStop } from "@workspace/api-client-react";
-import { ctrikeVehiclePins, etrikeStopPins, etrikeVehiclePins } from "./map-pins";
+import {
+  ctrikeVehiclePins,
+  etrikeStopPins,
+  etrikeVehiclePins,
+  stopNumberText,
+  vehicleBadge,
+  type MapVehiclePin,
+} from "./map-pins";
+import { VEHICLE_PINS } from "./map-tokens";
 
 const stop = (o: Partial<EtrikeStop>): EtrikeStop => ({ id: 1, name: "Plaza", sequence: 1, lat: 18.1, lon: 121.1, isEnd: false, directionLabel: "towards Luna", waitingCount: 0, ...o });
+
+test("etrikeStopPins: says nothing about people waiting when it is not known", () => {
+  const [pin] = etrikeStopPins([{ ...stop({ id: 1, name: "School" }), waitingCount: null }], null);
+  assert.equal(pin!.badge, "");
+  assert.match(pin!.accessibilityLabel, /^School/);
+  assert.doesNotMatch(pin!.accessibilityLabel, /waiting/);
+});
 
 test("etrikeStopPins", () => {
   const pins = etrikeStopPins([stop({ id: 1, waitingCount: 3 }), stop({ id: 2, name: "School" })], 2);
@@ -31,4 +46,26 @@ test("ctrikeVehiclePins skips missing coordinates and non-c-trikes", () => {
     { ...d, userId: "c", serviceClass: "ctrike", currentLat: null },
   ]);
   assert.deepEqual(pins.map((p) => [p.id, p.kind, p.label]), [["a", "ctrike", "Available c-trike"]]);
+});
+
+test("stops are numbered in driving order, with the line's colour", () => {
+  const pins = etrikeStopPins([stop({ id: 40, sequence: 1 }), stop({ id: 12, sequence: 2 }), stop({ id: 7, sequence: 3 })], 12);
+  assert.deepEqual(pins.map((p) => [p.id, p.number, p.line]), [[40, 1, "etrike"], [12, 2, "etrike"], [7, 3, "etrike"]]);
+  assert.deepEqual(pins.map(stopNumberText), ["1", "2", "3"]);
+  assert.equal(stopNumberText({ number: null }), "");
+});
+
+test("a full vehicle says so in words, not only in colour", () => {
+  const v = { lat: 18, lon: 121, lastStopId: null, etas: [], plateNumber: null };
+  const pins = etrikeVehiclePins([{ ...v, id: 1, full: true }, { ...v, id: 2, full: false }]);
+  assert.deepEqual(pins.map(vehicleBadge), ["Full", ""]);
+  const jeep: MapVehiclePin = { id: "j", latitude: 18, longitude: 121, kind: "ejeep", label: "", accessibilityLabel: "" };
+  assert.equal(vehicleBadge(jeep), "");
+  assert.equal(vehicleBadge({ ...jeep, full: true }), "Full");
+});
+
+test("e-jeep amber, e-trike blue, c-trike green", () => {
+  assert.equal(VEHICLE_PINS.ejeep.fill, "#FFB020");
+  assert.equal(VEHICLE_PINS.etrike.fill, "#1D4F8C");
+  assert.equal(VEHICLE_PINS.ctrike.fill, "#1B5E3A");
 });

@@ -8,6 +8,7 @@ import {
 } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   useRateTrip,
@@ -27,6 +28,7 @@ import { StarRating } from "@/components/ui/StarRating";
 import { radius, spacing } from "@/constants/theme";
 import { usePendingRating } from "@/hooks/usePendingRating";
 import { isOfflineFailure, OFFLINE_ACTION_MESSAGE } from "@/lib/offline-errors";
+import { alreadyRated, fareText } from "@/lib/trip-view";
 
 // Same list the server accepts as DRIVER_FEEDBACK_TAGS.
 export const DRIVER_FEEDBACK_TAGS = [
@@ -96,10 +98,9 @@ export function RequiredRatingPrompt() {
       }
       done();
     } catch (err: unknown) {
-      const status = (err as { status?: number } | null)?.status;
       const serverMsg = (err as { data?: { error?: unknown } } | null)?.data?.error;
       // Already rated (for example from another device): treat as done.
-      if (status === 409) {
+      if (alreadyRated(err)) {
         done();
         return;
       }
@@ -126,8 +127,9 @@ export function RequiredRatingPrompt() {
       presentationStyle="fullScreen"
       onRequestClose={() => {}}
     >
+      <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.background }} behavior="padding">
       <ScrollView
-        style={{ flex: 1, backgroundColor: colors.background }}
+        style={{ flex: 1 }}
         contentContainerStyle={{
           paddingTop: insets.top + 32,
           paddingBottom: insets.bottom + 24,
@@ -153,6 +155,11 @@ export function RequiredRatingPrompt() {
             <AppText variant="bodySm" tone="muted">
               Driver: {item.driverName}
               {item.vehiclePlate ? ` · ${item.vehiclePlate}` : ""}
+            </AppText>
+          )}
+          {typeof item.fareAmount === "number" && (
+            <AppText variant="bodyStrong" style={{ marginTop: spacing.xxs }}>
+              You paid {fareText(item.fareAmount)} in cash
             </AppText>
           )}
         </Card>
@@ -222,6 +229,7 @@ export function RequiredRatingPrompt() {
           </InlineNotice>
         )}
       </ScrollView>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

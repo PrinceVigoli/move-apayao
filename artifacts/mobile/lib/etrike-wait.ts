@@ -1,30 +1,80 @@
 /**
- * Pure helpers for "I'm waiting" on an e-trike route: the wait card's state
- * and copy, the idempotency key reused when a tap is retried, how a failed
- * create is shown, and the one-time announcement when a wait ends. Generated
- * types are imported as types only, so it is unit tested with node:test.
+ * Pure helpers for "I'm waiting" on an e-trike route: the place that is sent,
+ * the wait's state and copy, the idempotency key reused when a tap is
+ * retried, how a failed create is shown, moving a wait, and the one-time
+ * announcement when a wait ends. Unit tested with node:test.
  */
-import type { EtrikeWait } from "@workspace/api-client-react";
+import type {
+  CreateEtrikeWaitBody,
+  EtrikeConflictResponseOptionsItem,
+  EtrikeWait,
+} from "@workspace/api-client-react";
 import { offlineAwareErrorMessage } from "./offline-errors";
+import type { LatLon } from "./route-point";
+import { distanceMeters } from "./terminal-pickup";
 
 export const WAIT_COPY = {
   served: "An e-trike reached your stop",
+  servedSpot: "An e-trike reached your spot",
   expired: "Your wait ended after 20 minutes",
   cancelled: "Wait cancelled",
-  otherRoute: "You are waiting on another e-trike route.",
+  seen: "The driver can see you're waiting",
+  noDriver: "You're waiting. A driver sees it when one comes online.",
 } as const;
 
 const CREATE_WAIT_FALLBACK = "Could not save your wait. Try again.";
+/** Without news, a wait is over this long after its 20 minutes. */
+const ENDED_AFTER_MS = 60_000;
+
+/** Where they wait: at a stop, or at a point on the road before `nextStopId`. */
+export type WaitPlace =
+  | { kind: "stop"; stopId: number }
+  | (LatLon & { kind: "spot"; nextStopId: number; label: string });
+
+export function placeOfWait(wait: Pick<EtrikeWait, "stopId" | "spot">): WaitPlace {
+  return wait.spot
+    ? { kind: "spot", lat: wait.spot.lat, lon: wait.spot.lon, nextStopId: wait.stopId, label: wait.spot.label }
+    : { kind: "stop", stopId: wait.stopId };
+}
+
+const placeKey = (place: WaitPlace): string =>
+  place.kind === "stop" ? `stop ${place.stopId}` : `spot ${place.lat} ${place.lon} ${place.nextStopId}`;
+
+/** The server puts a spot on its own line, so the wait's spot can be a few steps from the one that was sent. */
+const SAME_SPOT_M = 15;
+
+export function samePlace(a: WaitPlace | null, b: WaitPlace | null): boolean {
+  if (!a || !b) return false;
+  if (a.kind === "spot" && b.kind === "spot") {
+    return a.nextStopId === b.nextStopId && distanceMeters(a, b) <= SAME_SPOT_M;
+  }
+  return placeKey(a) === placeKey(b);
+}
+
+/** "At Plaza", or "Between Plaza and School". */
+export function placeText(place: WaitPlace, stopName: (stopId: number) => string | undefined): string {
+  if (place.kind === "stop") return `At ${stopName(place.stopId) ?? "your stop"}`;
+  return place.label.charAt(0).toUpperCase() + place.label.slice(1);
+}
+
+/** A spot or a stop, never both: the server refuses that. */
+export function waitBody(routeId: number, place: WaitPlace, clientRequestId: string): CreateEtrikeWaitBody {
+  return place.kind === "stop"
+    ? { routeId, stopId: place.stopId, clientRequestId }
+    : { routeId, spot: { lat: place.lat, lon: place.lon, nextStopId: place.nextStopId }, clientRequestId };
+}
 
 export interface EtrikeWaitView {
   state: "none" | "waiting" | "served" | "expired" | "cancelled" | "other_route";
+  /** While a wait is live. */
+  title: string | null;
   text: string | null;
   canStartWait: boolean;
   canCancel: boolean;
 }
 
 /** Whole minutes left on a wait, rounded up and never below 1. */
-function minutesLeft(expiresAt: string, nowMs: number): number {
+export function minutesLeft(expiresAt: string, nowMs: number): number {
   return Math.max(1, Math.ceil((Date.parse(expiresAt) - nowMs) / 60_000));
 }
 
@@ -37,42 +87,68 @@ export function etrikeWaitView(
   routeId: number,
   stopName: (stopId: number) => string | undefined,
   nowMs: number,
+  more: {
+    /** The name of the route of `wait`. */
+    routeName?: string;
+    /** Known for sure: no e-trike is on this route now. */
+    noDriver?: boolean;
+    /** The server just gave this wait, so its status is right even when the phone's clock is wrong. */
+    fresh?: boolean;
+  } = {},
 ): EtrikeWaitView {
-  if (!wait || (wait.routeId !== routeId && wait.status !== "waiting")) {
-    return { state: "none", text: null, canStartWait: true, canCancel: false };
+  const ended = !more.fresh && wait?.status === "waiting" && nowMs - Date.parse(wait.expiresAt) > ENDED_AFTER_MS;
+  const status = ended ? "expired" : wait?.status;
+  if (!wait || !status || (wait.routeId !== routeId && status !== "waiting")) {
+    return { state: "none", title: null, text: null, canStartWait: true, canCancel: false };
   }
   if (wait.routeId !== routeId) {
-    return { state: "other_route", text: WAIT_COPY.otherRoute, canStartWait: false, canCancel: false };
+    const title = `You are waiting on ${more.routeName ?? "another e-trike route"}.`;
+    return { state: "other_route", title, text: null, canStartWait: false, canCancel: true };
   }
-  if (wait.status === "waiting") {
-    const stop = stopName(wait.stopId) ?? "your stop";
+  if (status === "waiting") {
     return {
       state: "waiting",
-      text: `Waiting at ${stop} · ${minutesLeft(wait.expiresAt, nowMs)} min left`,
+      title: more.noDriver ? WAIT_COPY.noDriver : WAIT_COPY.seen,
+      text: `${placeText(placeOfWait(wait), stopName)} · ${minutesLeft(wait.expiresAt, nowMs)} min left`,
       canStartWait: false,
       canCancel: true,
     };
   }
-  return { state: wait.status, text: WAIT_COPY[wait.status], canStartWait: true, canCancel: false };
+  const text = status === "served" ? servedText(wait) : WAIT_COPY[status];
+  return { state: status, title: null, text, canStartWait: true, canCancel: false };
+}
+
+const servedText = (wait: EtrikeWait): string => (wait.spot ? WAIT_COPY.servedSpot : WAIT_COPY.served);
+
+export interface WaitRequest {
+  place: string;
+  id: string;
 }
 
 /**
- * The `clientRequestId` for an "I'm waiting" tap. A retry at the same stop
+ * The `clientRequestId` for an "I'm waiting" tap. A retry at the same place
  * (after a timeout or while offline) reuses the id, so the server returns the
- * same wait instead of refusing a second one; another stop gets a new id.
+ * same wait instead of refusing a second one; another stop, a moved dot or
+ * the other direction gets a new id.
  */
 export function waitRequestId(
-  current: { stopId: number; id: string } | null,
-  stopId: number,
+  current: WaitRequest | null,
+  routeId: number,
+  place: WaitPlace,
   makeId: () => string,
-): { stopId: number; id: string } {
-  if (current && current.stopId === stopId) return current;
-  return { stopId, id: makeId() };
+): WaitRequest {
+  const key = `${routeId} ${placeKey(place)}`;
+  return current?.place === key ? current : { place: key, id: makeId() };
 }
 
 export type CreateWaitFailure =
   | { kind: "already_waiting"; wait: EtrikeWait }
   | { kind: "active_trip" }
+  /** The road passes that point in more than one direction. */
+  | { kind: "direction"; options: EtrikeConflictResponseOptionsItem[] }
+  | { kind: "too_far"; nearest: LatLon }
+  | { kind: "no_road_line" }
+  | { kind: "stop_gone" }
   | { kind: "error"; message: string };
 
 /**
@@ -81,16 +157,51 @@ export type CreateWaitFailure =
  * which the screen shows instead of an error.
  */
 export function createWaitFailure(error: unknown): CreateWaitFailure {
-  const e = error as { status?: unknown; data?: { code?: unknown; wait?: unknown } | null } | null;
+  const e = error as {
+    status?: unknown;
+    data?: { code?: unknown; wait?: unknown; options?: unknown; nearest?: Partial<LatLon> } | null;
+  } | null;
+  const { code, wait, options, nearest } = e?.data ?? {};
   if (e?.status === 409) {
-    const code = e.data?.code;
-    const wait = e.data?.wait;
     if (code === "ALREADY_WAITING" && wait && typeof wait === "object") {
       return { kind: "already_waiting", wait: wait as EtrikeWait };
     }
     if (code === "ACTIVE_TRIP") return { kind: "active_trip" };
+    if (code === "DIRECTION_NEEDED" && Array.isArray(options) && options.length > 0) {
+      return { kind: "direction", options: options as EtrikeConflictResponseOptionsItem[] };
+    }
+    if (code === "TOO_FAR_FROM_ROUTE" && Number.isFinite(nearest?.lat) && Number.isFinite(nearest?.lon)) {
+      return { kind: "too_far", nearest: nearest as LatLon };
+    }
+    if (code === "NO_ROAD_LINE") return { kind: "no_road_line" };
   }
+  if (e?.status === 404 && code === "STOP_NOT_FOUND") return { kind: "stop_gone" };
   return { kind: "error", message: offlineAwareErrorMessage(error, CREATE_WAIT_FALLBACK) };
+}
+
+export type MovedWait =
+  | { kind: "moved"; wait: EtrikeWait }
+  /** The old wait may still be live, so no new one was asked for. */
+  | { kind: "kept"; error: unknown }
+  /** The old wait is over and there is no new one. */
+  | { kind: "ended"; old: EtrikeWait; error: unknown };
+
+/** One wait at a time: ends the old one, then starts the new one. */
+export async function moveWait(
+  cancel: () => Promise<EtrikeWait>,
+  create: () => Promise<EtrikeWait>,
+): Promise<MovedWait> {
+  let old: EtrikeWait;
+  try {
+    old = await cancel();
+  } catch (error) {
+    return { kind: "kept", error };
+  }
+  try {
+    return { kind: "moved", wait: await create() };
+  } catch (error) {
+    return { kind: "ended", old, error };
+  }
 }
 
 /**
@@ -101,7 +212,7 @@ export function createWaitFailure(error: unknown): CreateWaitFailure {
 export function waitAnnouncement(prev: EtrikeWait | null, next: EtrikeWait | null): string | null {
   if (!prev || !next || prev.id !== next.id) return null;
   if (prev.status !== "waiting") return null;
-  if (next.status === "served") return WAIT_COPY.served;
+  if (next.status === "served") return servedText(next);
   if (next.status === "expired") return WAIT_COPY.expired;
   return null;
 }

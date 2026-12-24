@@ -7,18 +7,22 @@ import { Feather } from "@expo/vector-icons";
 import { fixedLoopDirection, formatManilaDay, formatManilaTime, useListMyFixedLoopReservations } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
+import { useIsOffline } from "@/lib/network";
 import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { InlineNotice } from "@/components/ui/InlineNotice";
 import { Screen } from "@/components/ui/Screen";
 import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
+import { dropoffText, placesText, ticketPill } from "@/lib/ejeep-ticket";
+import { updatedText } from "@/lib/live-map";
 import { statusLabel } from "@/lib/status-labels";
 import { spacing } from "@/constants/theme";
 
 export default function ReservationsScreen() {
-  const colors = useColors(), router = useRouter();
+  const colors = useColors(), router = useRouter(), offline = useIsOffline();
   const [offset, setOffset] = useState(0);
   const query = useListMyFixedLoopReservations({ limit: 20, offset }, { query: { queryKey: getListMyFixedLoopReservationsQueryKey({ limit: 20, offset }), refetchInterval: useFixedLoopPoll(10_000) } });
   const count = query.data?.reservations.length ?? 0;
@@ -29,16 +33,20 @@ export default function ReservationsScreen() {
   return (
     <Screen gap={spacing.md} refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
       <ScreenHeader title="My reservations" onBack={() => router.back()} />
+      {/* Without signal the banner says so. */}
+      {query.data && query.isError && !offline && (
+        <InlineNotice tone="warning">{`Can't update right now. ${updatedText(query.dataUpdatedAt, Date.now())}`}</InlineNotice>
+      )}
       {query.isLoading ? (
         <LoadingState label="Loading your reservations…" />
-      ) : query.isError ? (
+      ) : !query.data ? (
         <ErrorState
           title="Could not load reservations"
           message="Check your connection and try again."
           onRetry={() => query.refetch()}
           retrying={query.isRefetching}
         />
-      ) : !query.data?.reservations.length ? (
+      ) : !query.data.reservations.length ? (
         offset === 0 ? (
           <EmptyState
             icon="bookmark"
@@ -55,13 +63,13 @@ export default function ReservationsScreen() {
             <Card
               key={ticket.id}
               onPress={() => router.push(`/reservation/${ticket.id}` as never)}
-              accessibilityLabel={`${when}. ${statusLabel(ticket.status)}. ${ticket.reference}. ${ticket.pickupName} to ${ticket.dropoffName}`}
+              accessibilityLabel={`${when}. ${ticketPill(ticket).label ?? statusLabel(ticket.status)}. ${ticket.reference}. ${ticket.pickupName} to ${dropoffText(ticket)}`}
               accessibilityHint="Opens this reservation"
               style={styles.ticket}
             >
               <View style={styles.ticketTop}>
                 <AppText variant="subtitle" style={{ flex: 1 }}>{when}</AppText>
-                <StatusPill status={ticket.status} />
+                <StatusPill status={ticket.status} {...ticketPill(ticket)} />
               </View>
               <AppText variant="bodySm" tone="muted">
                 {fixedLoopDirection(ticket.run.direction)} · Ref {ticket.reference}
@@ -69,12 +77,12 @@ export default function ReservationsScreen() {
               <View style={styles.route}>
                 <Feather name="map-pin" size={16} color={colors.primaryStrong} />
                 <AppText variant="body" style={{ flex: 1 }}>
-                  {ticket.pickupName} → {ticket.dropoffName}
+                  {ticket.pickupName} → {dropoffText(ticket)}
                 </AppText>
               </View>
               <View style={styles.footer}>
                 <AppText variant="caption" tone="muted" style={{ flex: 1 }}>
-                  {ticket.seats.length} seated · {ticket.standing.length} standing
+                  {placesText(ticket)}
                 </AppText>
                 <Feather name="chevron-right" size={20} color={colors.mutedForeground} />
               </View>

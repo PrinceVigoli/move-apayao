@@ -28,6 +28,7 @@ import {
   nextDue,
   parseStoredOutbox,
   persistableOutbox,
+  photoBlockedText,
   readPointerToSend,
   reconcileOutbox,
   reconnectDelayMs,
@@ -40,10 +41,14 @@ import {
   streamOpenOutcome,
   tripOutbox,
   unreadCount,
+  dropExpiredPhotos,
+  droppedFiles,
+  MAX_WAITING_PHOTOS,
   type ChatMessage,
   type ChatSnapshot,
   type OutboxItem,
 } from "./chat-core";
+import { PHOTOS_WAITING_TEXT, PHOTO_LIMIT_TEXT, PHOTO_NOT_YET_TEXT } from "./chat-copy";
 
 const A = "user-a";
 const B = "user-b";
@@ -299,6 +304,89 @@ describe("outbox: chat closed, forbidden and persistence", () => {
   });
 });
 
+describe("photos in the outbox", () => {
+  const photo = (n: number, over: Partial<OutboxItem> = {}) =>
+    item(n, { kind: "photo", body: null, fileUri: `file:///${n}.jpg`, photoWidth: 1600, photoHeight: 1200, ...over });
+  const NOW = 100_000;
+  const next = (items: OutboxItem[], lane?: "photo" | "message") => {
+    const r = nextDue(items, A, NOW, lane);
+    return r && "item" in r ? r.item.clientMessageId : r;
+  };
+
+  it("text and photos go in their own lanes, each oldest first", () => {
+    const items = [photo(1), photo(2), item(3), item(4)];
+    assert.equal(next(items, "photo"), CID(1));
+    assert.equal(next(items, "message"), CID(3));
+    assert.equal(next(items), CID(3), "a waiting photo never holds back a text");
+    assert.equal(next([photo(1)], "message"), null);
+  });
+
+  it("at most 3 photos wait per trip; texts still go in", () => {
+    assert.equal(MAX_WAITING_PHOTOS, 3);
+    let items: OutboxItem[] = [];
+    for (const n of [1, 2, 3]) {
+      const r = enqueue(items, photo(n));
+      assert.ok(r.ok);
+      items = r.items;
+    }
+    assert.deepEqual(enqueue(items, photo(4)), { ok: false, reason: "photos_full" });
+    assert.ok(enqueue(items, item(5)).ok);
+    assert.ok(enqueue(items, photo(6, { tripId: 8 })).ok);
+  });
+
+  it("a photo survives save and load with its file and size", () => {
+    const saved = JSON.parse(JSON.stringify({ v: 1, items: persistableOutbox([photo(2)], NOW) }));
+    assert.deepEqual(parseStoredOutbox(saved), [photo(2)]);
+    assert.deepEqual(parseStoredOutbox({ v: 1, items: [photo(3, { fileUri: null })] }), [], "a photo without its file is dropped");
+  });
+
+  it("a message saved before photos existed still loads, with no file", () => {
+    const { fileUri: _f, photoWidth: _w, photoHeight: _h, ...old } = item(1);
+    assert.deepEqual(parseStoredOutbox({ v: 1, items: [old] }), [item(1)]);
+    assert.equal(item(1).fileUri, null);
+  });
+
+  it("the photo limit stops this trip's photos only", () => {
+    const out = applySendFailure([photo(1), photo(2), item(3), photo(4, { tripId: 8 })], CID(1), { kind: "photo_limit" }, NOW);
+    assert.deepEqual(out.map((i) => i.failure), ["photo_limit", "photo_limit", null, null]);
+  });
+
+  it("a server without the photo address fails that photo, not the chat", () => {
+    const out = applySendFailure([photo(1), item(2)], CID(1), { kind: "not_found" }, NOW);
+    assert.equal(out[0]?.failure, "invalid");
+    assert.equal(out[0]?.failureMessage, PHOTO_NOT_YET_TEXT);
+    assert.equal(out[1]?.status, "pending");
+    // A text's 404 still closes the chat, as before.
+    assert.equal(applySendFailure([photo(1), item(2)], CID(2), { kind: "not_found" }, NOW)[0]?.failure, "forbidden");
+  });
+
+  it("photos are dropped after a day, and their files are named for deleting", () => {
+    const items = [photo(1, { createdAtMs: 0 }), item(2, { createdAtMs: 0 }), photo(3, { createdAtMs: OUTBOX_MAX_AGE_MS })];
+    const kept = dropExpiredPhotos(items, OUTBOX_MAX_AGE_MS + 1);
+    assert.deepEqual(kept.map((i) => i.clientMessageId), [CID(2), CID(3)]);
+    assert.deepEqual(droppedFiles(items, kept), ["file:///1.jpg"]);
+    assert.deepEqual(droppedFiles(kept, items), []);
+    assert.equal(dropExpiredPhotos(kept, OUTBOX_MAX_AGE_MS + 1), kept, "nothing to drop: the same list");
+  });
+
+  it("reads the server's photo answers by code", () => {
+    const at = (status: number, code?: string) => classifyChatError({ status, data: code ? { error: "x", code } : null });
+    assert.deepEqual(at(400, "PHOTO_INVALID"), { kind: "invalid", message: "This photo could not be read. Choose another photo." });
+    assert.deepEqual(at(413, "PHOTO_TOO_LARGE"), { kind: "invalid", message: "This photo is too big. Choose another photo." });
+    assert.deepEqual(at(413), { kind: "invalid", message: "This photo is too big. Choose another photo." });
+    assert.deepEqual(at(415, "PHOTO_TYPE_UNSUPPORTED"), { kind: "invalid", message: "Only photos can be sent." });
+    assert.deepEqual(at(429, "CHAT_PHOTO_LIMIT"), { kind: "photo_limit" });
+    assert.equal(at(429, "CHAT_RATE_LIMITED").kind, "rate_limited");
+  });
+
+  it("whether photos are allowed always comes from the newest answer", () => {
+    const merged = mergeChatSnapshot(snap([], { photosAllowed: true }), snap([]));
+    assert.notEqual(merged.photosAllowed, true, "an old server does not say it");
+    assert.equal(mergeChatSnapshot(snap([]), snap([], { photosAllowed: true })).photosAllowed, true);
+    assert.equal(applyChatPatch(snap([], { photosAllowed: true }), { messages: [msg(1)] })?.photosAllowed, true);
+  });
+});
+
 describe("merge and order", () => {
   it("sorts by server id and de-duplicates by id (the newer copy wins)", () => {
     const merged = mergeMessages([msg(3), msg(1)], [msg(2), msg(3, { body: "edited" }), msg(1)]);
@@ -516,7 +604,7 @@ describe("composerState", () => {
   it("offline after a fetch this session: still sends (queued), with a notice", () => {
     const s = composerState({ ...base, offline: true });
     assert.equal(s.canSend, true);
-    assert.match(s.notice ?? "", /offline/i);
+    assert.equal(s.notice, "No signal. Messages will send when you have signal.");
   });
 
   it("closed: read-only with the reason", () => {
@@ -562,6 +650,52 @@ describe("composerState", () => {
     const s = composerState({ ...base, tripItems });
     assert.equal(s.canSend || s.canQuickReply || s.canShareLocation, false);
     assert.equal(s.canType, true);
+  });
+
+  describe("photos follow the same rule as quick replies", () => {
+    const waiting = (n: number, over: Partial<OutboxItem> = {}) =>
+      item(n, { kind: "photo", body: null, fileUri: `file:///${n}.jpg`, ...over });
+    const photos = (over: Partial<Parameters<typeof composerState>[0]>) => {
+      const s = composerState({ ...base, ...over });
+      return [s.canSendPhoto, s.photoNotice];
+    };
+
+    it("on while the chat is open, also with no signal and with nothing typed", () => {
+      assert.deepEqual(photos({}), [true, null]);
+      assert.deepEqual(photos({ offline: true, text: "" }), [true, null]);
+    });
+
+    it("off when the chat is closed, only saved, or not ours any more; the chat's own notice says why", () => {
+      assert.deepEqual(photos({ chatOpen: false, closedReason: "expired" }), [false, null]);
+      assert.deepEqual(photos({ latched: false, offline: true }), [false, null]);
+      assert.deepEqual(photos({ forbidden: true }), [false, null]);
+      assert.deepEqual(photos({ tripItems: [item(1, { status: "failed", failure: "trip_limit" })] }), [false, null]);
+    });
+
+    it("three waiting photos: the next one waits, text goes on, and failed ones do not count", () => {
+      const three = [1, 2, 3].map((n) => waiting(n));
+      assert.deepEqual(photos({ tripItems: three }), [false, PHOTOS_WAITING_TEXT]);
+      assert.equal(composerState({ ...base, tripItems: three }).canSend, true);
+      const failed = waiting(4, { status: "failed", failure: "gave_up" });
+      assert.deepEqual(photos({ tripItems: [...three.slice(1), failed] }), [true, null]);
+    });
+
+    it("a photo already on the screen says why it cannot go now", () => {
+      const why = (over: Partial<Parameters<typeof composerState>[0]>, allowed = true) =>
+        photoBlockedText(composerState({ ...base, ...over }), allowed);
+      assert.equal(why({}), null);
+      assert.equal(why({ offline: true }), null, "it waits on the phone");
+      assert.match(why({ chatOpen: false, closedReason: "expired" }) ?? "", /30 minutes/);
+      assert.equal(why({ tripItems: [1, 2, 3].map((n) => waiting(n)) }), PHOTOS_WAITING_TEXT);
+      assert.equal(why({}, false), PHOTO_NOT_YET_TEXT);
+      assert.equal(why({ offline: true }, false), PHOTO_NOT_YET_TEXT);
+    });
+
+    it("after the server's photo limit only photos stop", () => {
+      const tripItems = [waiting(1, { status: "failed", failure: "photo_limit" })];
+      assert.deepEqual(photos({ tripItems }), [false, PHOTO_LIMIT_TEXT]);
+      assert.equal(composerState({ ...base, tripItems }).canSend, true);
+    });
   });
 
   it("reports the rate-limit seconds (0 when not limited or offline)", () => {
@@ -610,6 +744,7 @@ describe("counterAnnouncement (m3: thresholds only)", () => {
 
   it("speaks when crossing 50 and 20 left", () => {
     assert.equal(counterAnnouncement(51, 50), "50 characters left");
+    assert.equal(counterAnnouncement(21, 1), "1 character left");
     assert.equal(counterAnnouncement(21, 20), "20 characters left");
     assert.equal(counterAnnouncement(60, 15), "15 characters left", "a paste across both thresholds speaks once");
   });

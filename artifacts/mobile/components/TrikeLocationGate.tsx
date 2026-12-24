@@ -8,13 +8,16 @@ import {
   Text,
   View,
 } from "react-native";
+import * as Location from "expo-location";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
+import type { LocationState } from "@/hooks/useLocation";
 import { Button } from "@/components/ui/Button";
 import {
   TRIKE_LOCATION_GATE_BODY,
   TRIKE_LOCATION_GATE_TITLE,
+  locationGateState,
   locationSettingsTarget,
   type LocationGateState,
 } from "@/lib/location-gate";
@@ -27,7 +30,7 @@ const REASON: Record<BlockedGate, string> = {
 };
 
 /** Opens the settings page that fixes `gate` (Part 16 ruling: no intent launcher). */
-async function openLocationSettings(gate: BlockedGate): Promise<void> {
+export async function openLocationSettings(gate: BlockedGate): Promise<void> {
   if (locationSettingsTarget(gate, Platform.OS) === "location_source_settings") {
     try {
       await Linking.sendIntent("android.settings.LOCATION_SOURCE_SETTINGS");
@@ -37,6 +40,18 @@ async function openLocationSettings(gate: BlockedGate): Promise<void> {
     }
   }
   await Linking.openSettings();
+}
+
+/** After a tap: asks for location, or opens the settings page that turns it on. */
+export async function turnOnLocation(location: LocationState): Promise<void> {
+  const gate = locationGateState(location);
+  // Allowed, but there is no position yet: try again.
+  if (gate === "ok") return location.refresh();
+  if (gate === "no_permission") {
+    const { canAskAgain } = await Location.getForegroundPermissionsAsync();
+    if (canAskAgain) return location.refresh();
+  }
+  await openLocationSettings(gate);
 }
 
 /**

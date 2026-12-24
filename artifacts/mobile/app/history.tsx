@@ -1,5 +1,5 @@
 import React from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
@@ -12,7 +12,11 @@ import { ScreenHeader } from "@/components/ui/ScreenHeader";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
+import { TapOnce } from "@/components/ui/TapOnce";
 import { statusLabel } from "@/lib/status-labels";
+import { cleanAddress } from "@/lib/place-label";
+import { tripClassLabel } from "@/lib/ctrike-view";
+import { tripListFare } from "@/lib/trip-view";
 import { radius, spacing } from "@/constants/theme";
 import { useListTrips, getListTripsQueryKey } from "@workspace/api-client-react";
 
@@ -20,7 +24,7 @@ export default function HistoryScreen() {
   const colors = useColors();
   const router = useRouter();
 
-  const { data, isLoading, isError, isRefetching, refetch } = useListTrips(
+  const { data, isLoading, isRefetching, refetch } = useListTrips(
     { limit: 30 },
     { query: { queryKey: getListTripsQueryKey({ limit: 30 }) } },
   );
@@ -38,24 +42,23 @@ export default function HistoryScreen() {
             </Card>
           ))}
         </View>
-      ) : data?.trips?.length ? (
+      ) : !data ? (
+        <ErrorState
+          title="Could not load your trips"
+          message="Check your connection and try again."
+          onRetry={() => refetch()}
+          retrying={isRefetching}
+        />
+      ) : data.trips.length ? (
         <View style={{ gap: spacing.sm }}>
           {data.trips.map((trip) => {
-            const dropoff = trip.dropoffAddress || "Unknown drop-off";
+            const dropoff = cleanAddress(trip.dropoffAddress) || "Unknown drop-off";
             const when = new Date(trip.createdAt).toLocaleString();
-            const fare =
-              trip.fareAmount != null
-                ? `₱${trip.fareAmount.toFixed(2)}`
-                : "Est. ₱40";
-            const vehicle =
-              trip.vehicleClass === "etrike" || trip.vehicleClass === "ctrike"
-                ? trip.vehicleClass === "etrike"
-                  ? "E-trike"
-                  : "C-trike"
-                : null;
+            const fare = tripListFare(trip);
+            const vehicle = tripClassLabel(trip);
             return (
               <Card key={trip.id} style={styles.card}>
-                <Pressable
+                <TapOnce
                   onPress={() => router.push(`/trip/${trip.id}`)}
                   accessibilityRole="button"
                   accessibilityLabel={`Trip to ${dropoff}. ${statusLabel(trip.status)}. ${when}. ${fare}${vehicle ? `. ${vehicle}` : ""}`}
@@ -84,7 +87,7 @@ export default function HistoryScreen() {
                     </View>
                   </View>
                   <Feather name="chevron-right" size={20} color={colors.mutedForeground} />
-                </Pressable>
+                </TapOnce>
                 {trip.status === "completed" && (
                   <View style={[styles.actions, { borderTopColor: colors.border }]}>
                     <Button
@@ -102,13 +105,6 @@ export default function HistoryScreen() {
             );
           })}
         </View>
-      ) : isError ? (
-        <ErrorState
-          title="Could not load your trips"
-          message="Check your connection and try again."
-          onRetry={() => refetch()}
-          retrying={isRefetching}
-        />
       ) : (
         <EmptyState
           icon="map"

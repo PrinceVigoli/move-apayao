@@ -1,22 +1,27 @@
 /**
  * The single source of passenger full-screen gates (review B9, cross-cutting
- * rule 14). Both gates are full screen, and an RN Modal renders above any
+ * rule 14). Every gate is full screen, and an RN Modal renders above any
  * View whatever the mount order, so the order is decided here. Each gate
  * mounts only when this returns its name without deferral. The trike-booking
  * location gate is screen-local and not part of this.
  *
+ * The question about a new fare comes first: it has a time limit, and it is
+ * about the ride itself.
+ *
  * Re-consent is deferred to a non-blocking banner while the passenger has an
  * active ride, or while that is not yet known, so live tracking is never
  * covered mid-ride (rider safety). While it is deferred the rating prompt
- * waits too: re-consent always comes first.
+ * waits too: re-consent always comes before it.
  *
  * Kept free of React Native imports so it can be unit tested with node:test.
  */
 
-export const PASSENGER_GATE_ORDER = ["reconsent", "rating"] as const;
+export const PASSENGER_GATE_ORDER = ["fare_confirm", "reconsent", "rating"] as const;
 export type PassengerGate = (typeof PASSENGER_GATE_ORDER)[number];
 
 export interface PassengerGateState {
+  /** A driver from farther away accepted and the passenger has not answered. */
+  fareConfirmPending?: boolean;
   /** Decided from a profile fetched this app session, never a cached one. */
   needsReconsent: boolean;
   /** A completed trip or reservation is waiting for its required rating. */
@@ -33,6 +38,7 @@ export interface PassengerGateDecision {
 
 export function resolvePassengerGate(state: PassengerGateState): PassengerGateDecision {
   const pending: Record<PassengerGate, boolean> = {
+    fare_confirm: state.fareConfirmPending === true,
     reconsent: state.needsReconsent,
     rating: state.hasPendingRating,
   };

@@ -1,5 +1,5 @@
 /**
- * View models for the pins RouteMap draws: e-trike stops, e-trikes on a
+ * View models for the pins the map draws: e-trike stops, e-trikes on a
  * route and nearby c-trikes. Pure (generated types are imported as types
  * only), so it is unit tested with node:test.
  */
@@ -8,16 +8,24 @@ import type {
   EtrikeVehicle,
   NearbyDriver,
 } from "@workspace/api-client-react";
+import type { StopLine } from "./map-tokens";
 import { vehicleKind, type VehicleKind } from "./vehicle-icon";
 
 export interface MapStopPin {
-  id: number;
+  /** An e-trike stop id, or an e-jeep stop key. */
+  id: number | string;
+  /** Place in driving order, from 1; null draws an unnumbered stop. */
+  number: number | null;
+  /** Whose stop it is: gives the ring its colour. */
+  line: StopLine;
   name: string;
   latitude: number;
   longitude: number;
   /** Visible text above the stop, e.g. "3 waiting"; empty when nobody waits. */
   badge: string;
   selected: boolean;
+  /** A small dot, for a map that shows everything at once. */
+  small?: boolean;
   accessibilityLabel: string;
 }
 
@@ -26,24 +34,52 @@ export interface MapVehiclePin {
   latitude: number;
   longitude: number;
   kind: VehicleKind;
+  /** No place left: the pin then also says "Full". */
+  full?: boolean;
+  /** Its last position is old: the assigned vehicle is then drawn grey. */
+  old?: boolean;
   label: string;
   accessibilityLabel: string;
 }
 
+export interface TerminalPin {
+  id: number;
+  name: string;
+  latitude: number;
+  longitude: number;
+  /** Visible badge text, e.g. "3 trikes waiting". */
+  waitingLabel: string;
+  /** Spoken label, e.g. "Luna Plaza terminal, 3 trikes waiting". */
+  accessibilityLabel: string;
+}
+
+export function stopNumberText(pin: Pick<MapStopPin, "number">): string {
+  return pin.number === null ? "" : String(pin.number);
+}
+
+/** Words above a vehicle, so "full" never depends on colour alone. */
+export function vehicleBadge(pin: Pick<MapVehiclePin, "full">): string {
+  return pin.full ? "Full" : "";
+}
+
 export function etrikeStopPins(
-  stops: readonly EtrikeStop[],
+  /** `waitingCount` null: not known how many wait now. */
+  stops: readonly (Omit<EtrikeStop, "waitingCount"> & { waitingCount: number | null })[],
   selectedStopId: number | null,
 ): MapStopPin[] {
-  return stops.map((s) => {
-    const waiting = s.waitingCount > 0 ? `${s.waitingCount} waiting` : "";
+  return stops.map((s, index) => {
+    const waiting = s.waitingCount ? `${s.waitingCount} waiting` : "";
+    const spoken = s.waitingCount === 0 ? "nobody waiting" : waiting;
     return {
       id: s.id,
+      number: index + 1,
+      line: "etrike",
       name: s.name,
       latitude: s.lat,
       longitude: s.lon,
       badge: waiting,
       selected: s.id === selectedStopId,
-      accessibilityLabel: `${s.name}, ${s.directionLabel}, ${waiting || "nobody waiting"}`,
+      accessibilityLabel: [s.name, s.directionLabel, spoken].filter(Boolean).join(", "),
     };
   });
 }
@@ -56,6 +92,7 @@ export function etrikeVehiclePins(
     latitude: v.lat,
     longitude: v.lon,
     kind: "etrike",
+    full: v.full,
     label: (v.plateNumber ?? "E-trike") + (v.full ? " · Full" : ""),
     accessibilityLabel:
       "E-trike" +
@@ -85,4 +122,17 @@ export function ctrikeVehiclePins(
     });
   }
   return pins;
+}
+
+/** Pins closer than this on the screen cannot be tapped apart. */
+const PINS_TOGETHER_DP = 24;
+
+/** The tapped pin, then the ones that lie on top of it. `at` is in screen points. */
+export function pinsTogether(tappedId: string, at: readonly { id: string; x: number; y: number }[]): string[] {
+  const tapped = at.find((pin) => pin.id === tappedId);
+  if (!tapped) return [tappedId];
+  const near = at.filter(
+    (pin) => pin.id !== tappedId && Math.hypot(pin.x - tapped.x, pin.y - tapped.y) < PINS_TOGETHER_DP,
+  );
+  return [tappedId, ...near.map((pin) => pin.id)];
 }

@@ -36,7 +36,7 @@ const colors = {
     primary: "#1B5E3A",
     primaryForeground: "#FFFFFF",
     primaryStrong: "#124B2D",
-    /** Secondary text on a `primary` fill (PIN card, track header). */
+    /** Secondary text on a `primary` fill (track header). */
     onPrimaryMuted: "#D8EBDF",
     secondary: "#E8F1EA",
     secondaryForeground: "#174A30",

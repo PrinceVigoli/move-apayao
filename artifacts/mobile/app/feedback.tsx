@@ -44,7 +44,7 @@ export default function FeedbackScreen() {
     });
   };
   return (
-    <KeyboardAvoidingView style={[styles.page, { backgroundColor: colors.background }]} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={[styles.page, { backgroundColor: colors.background }]} behavior="padding">
       <Screen gap={spacing.lg} scrollViewProps={{ keyboardShouldPersistTaps: "handled" }}>
         <ScreenHeader
           title="Send feedback"
@@ -84,7 +84,7 @@ export default function FeedbackScreen() {
           appearance="card"
           icon="shield"
           title="Need to report a ride or safety issue?"
-          subtitle="Report it to the operations team"
+          subtitle="Report it to the MOVE Apayao team"
           onPress={() => router.push("/report" as never)}
         />
       </Screen>
