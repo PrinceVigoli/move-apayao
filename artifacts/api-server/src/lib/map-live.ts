@@ -4,7 +4,7 @@ import { eligibleDriver } from "./driver-eligibility";
 import { directionLabels, isFresh } from "./etrike";
 import { readLiveState } from "./etrike-live";
 import { activeEtrikeRoutes, loadLiveEtrikeDrivers, loadStopsByRoute } from "./etrike-routes-db";
-import { ensureRuns, loadService, published, vehicleNow, type FixedRun } from "./fixed-loop";
+import { ensureRuns, loadService, pickupOpen, published, vehicleNow, type FixedRun } from "./fixed-loop";
 import { runLoad } from "./fixed-loop-hops";
 import { vehicleOnLine, type JourneyRun } from "./fixed-loop-pickups";
 import { SEATED_CAPACITY, STANDING_CAPACITY } from "./fixed-loop-schedule";
@@ -79,8 +79,10 @@ async function ejeepNow() {
   const row = await loadService();
   if (!row || !published(row)) return { vehicles: [], next: null };
   const { location, activeRun } = await vehicleNow(row);
+  // A trip of an earlier day that the driver forgot to end takes nobody any more: the next one counts.
+  const run = activeRun && pickupOpen(activeRun) ? activeRun : null;
   return {
-    vehicles: location ? [await ejeepVehicle(row.service, location, activeRun)] : [],
+    vehicles: location ? [await ejeepVehicle(row.service, location, run)] : [],
     next: await nextDeparture(row.service, new Date()),
   };
 }

@@ -33,7 +33,7 @@ router.get("/map/live/c-trikes/:driverId", ...passenger, async (req, res) => {
   }
   const driver = await loadMapCtrike(driverId.data);
   if (driver) res.json({ driver });
-  else res.status(404).json({ error: "This ride is no longer online." });
+  else res.status(404).json({ error: "This ride is no longer online.", code: "NOT_ONLINE" });
 });
 
 export default router;

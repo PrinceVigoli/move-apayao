@@ -152,7 +152,7 @@ test("live map: a c-trike that cannot be booked now is not online", { skip }, as
       await leave(driver.id);
       assert.equal(await shown(driver.id), false, why);
       const one = await t.call("GET", `/map/live/c-trikes/${driver.id}`, await t.passenger());
-      assert.deepEqual([one.status, one.json], [404, { error: "This ride is no longer online." }], why);
+      assert.deepEqual([one.status, one.json], [404, { error: "This ride is no longer online.", code: "NOT_ONLINE" }], why);
     }
   });
 });
@@ -181,6 +181,26 @@ test("live map: the e-jeep between trips, boarding and on the road, with its fre
 
     const back = await t.trip({ status: "on_route", direction: "to_pudtol", current: 3 });
     assert.deepEqual(await jeep(), [back, "to_pudtol", "on_route", null, 29], "at the last stop nothing comes next");
+  });
+});
+
+test("live map: a trip of yesterday that the driver forgot to end is not running today", { skip }, async (ctx) => {
+  await withVehicles(ctx, async (t) => {
+    const { addDays, manilaDate } = await import("./manila-time");
+    await t.onShift();
+    await t.vehicleAt(t.at(0, 500));
+    const passenger = await t.passenger();
+    for (const status of ["on_route", "boarding"]) {
+      const runId = await t.trip({ status });
+      assert.equal((await live()).ejeep.vehicles[0]!.runId, runId);
+      await t.db.execute(t.sql`update fixed_loop_runs set service_date = ${addDays(manilaDate(), -1)} where id = ${runId}`);
+      const refused = await t.book(passenger, runId);
+      assert.deepEqual([refused.status, refused.json.code], [409, "PICKUP_CLOSED"], "nobody can get on that trip");
+      const { ejeep, nextEjeepDeparture } = await live();
+      const { runId: shown, direction, status: state, nextStopName, placesFree } = ejeep.vehicles[0]!;
+      assert.deepEqual([shown, direction, state, nextStopName, placesFree], [null, null, "between_trips", null, null]);
+      assert.ok(nextEjeepDeparture, "the app books the next trip instead");
+    }
   });
 });
 
