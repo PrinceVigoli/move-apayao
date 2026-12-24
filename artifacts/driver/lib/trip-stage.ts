@@ -147,6 +147,11 @@ export function collectCashText(fareAmount: number | null | undefined): string {
   return fareAmount == null ? "Collect the cash fare" : `Collect ${pesoText(fareAmount)} cash`;
 }
 
+/** The server already has this driver's rating: an earlier answer got lost on its way. */
+export function alreadyRated(error: unknown): boolean {
+  return (error as { status?: unknown } | null | undefined)?.status === 409;
+}
+
 /** Why Finish did not work, in the sheet. Null when the trip as read again is over: its screen tells. */
 export function finishFailure(error: unknown, status: TripStatus | undefined): string | null {
   if (status !== undefined && status !== "in_progress") return null;

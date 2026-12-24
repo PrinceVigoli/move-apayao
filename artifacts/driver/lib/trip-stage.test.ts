@@ -9,6 +9,7 @@ import { startBody } from "./old-server";
 import {
   FARE_DECLINED_MESSAGE,
   FARE_DECLINED_TITLE,
+  alreadyRated,
   fareDeclined,
   fareWaitText,
   rereadAfterStart,
@@ -286,6 +287,18 @@ test("wiring: the trip panel pins the main button above the phone's bar, and Sta
   assert.match(screen, /<SosButton/);
   // Told once, and only by the screen in front.
   assert.match(screen, /if \(!screenVisible \|\| !wasLive\.current \|\| !fareDeclined\(sessionTrip\)\) return;/);
+});
+
+test("a rating whose answer got lost counts as given when it is sent again", () => {
+  assert.equal(alreadyRated(apiError(409, { error: "You have already rated this trip" })), true);
+  for (const error of [apiError(400), apiError(403), apiError(500), new TypeError("Network request failed"), null]) {
+    assert.equal(alreadyRated(error), false);
+  }
+  const screen = read("../app/trip/[id].tsx");
+  const submit = screen.slice(screen.indexOf("const submitPassengerRating"), screen.indexOf("if (isLoading || !trip)"));
+  // The same end as a rating that was answered.
+  assert.match(submit, /onSuccess: rated,/);
+  assert.match(submit, /if \(alreadyRated\(e\)\) return rated\(\);\s*Alert\.alert\("Could not submit rating"/);
 });
 
 test("wiring: the navigation screen during the wait", () => {

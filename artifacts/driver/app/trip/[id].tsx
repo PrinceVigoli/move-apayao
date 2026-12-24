@@ -62,6 +62,7 @@ import { useIsOffline } from "@/lib/network";
 import {
   FARE_DECLINED_MESSAGE,
   FARE_DECLINED_TITLE,
+  alreadyRated,
   fareDeclined,
   fareWaitText,
   rereadAfterStart,
@@ -662,16 +663,19 @@ export default function DriverTripScreen() {
 
   const submitPassengerRating = () => {
     if (rating < 1) return Alert.alert("Select a rating", "Choose 1 to 5 stars.");
+    const rated = () => {
+      setRateVisible(false);
+      invalidate();
+      router.back();
+    };
     rateTrip.mutate(
       { id: tripId, data: { rating, tags: ratingTags } },
       {
-        onSuccess: () => {
-          setRateVisible(false);
-          invalidate();
-          router.back();
+        onSuccess: rated,
+        onError: (e: unknown) => {
+          if (alreadyRated(e)) return rated();
+          Alert.alert("Could not submit rating", offlineAwareErrorMessage(e, "Try again."));
         },
-        onError: (e: any) =>
-          Alert.alert("Could not submit rating", offlineAwareErrorMessage(e, "Try again.")),
       },
     );
   };
