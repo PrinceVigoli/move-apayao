@@ -28,6 +28,7 @@ import { isUniqueViolation, uniqueConstraint } from "./pg-errors";
 import { WALK_UP_OPEN } from "./walk-up";
 import { LEGACY_DEFAULT_FARE_POLICY, chargedKm, estimateFare, pesos, type FarePolicyParts } from "./fare";
 import { freshDriverPositions, quotePickupLegs, type PickupLeg } from "./pickup-leg";
+import { haversineKm } from "./service-area";
 
 /**
  * Trike dispatch: terminal-first offers, then nearest-driver matching
@@ -76,7 +77,11 @@ export const TERMINAL_OFFER_TTL_MS = 30_000;
  */
 export const REQUEST_TTL_MS = 5 * 60 * 1000;
 
-/** Search radius of nearest-driver matching. */
+/**
+ * Search radius of nearest-driver matching, and the farthest any driver may be
+ * from the pickup to be offered the ride, also from a terminal line: the fare
+ * pays for the road to the pickup.
+ */
 export const MATCH_RADIUS_KM = 10;
 
 /** How long the passenger can answer a higher fare; no answer keeps the ride. */
@@ -293,19 +298,21 @@ async function bookedFarePolicy(farePolicyId: number | null): Promise<FarePolicy
 
 /**
  * Prices `trip` for one driver at a time, for one `offerTrip` run. Once OSRM
- * fails, the rest of the run does not wait for it again. `no_position`: it is
- * not known where the driver is now, so they cannot get a fair fare. A null
- * quote is a ride booked before release 2, which keeps its fare.
+ * fails, the rest of the run does not wait for it again. `not_near`: it is not
+ * known where the driver is now, or they are too far away, so they cannot get a
+ * fair fare. They are passed over as busy and keep their place in a terminal
+ * line. A null quote is a ride booked before release 2, which keeps its fare.
  */
-function offerPricer(trip: Trip): (driverId: string) => Promise<OfferQuote | null | "no_position"> {
+function offerPricer(trip: Trip): (driverId: string) => Promise<OfferQuote | null | "not_near"> {
   let policy: FarePolicyParts | undefined;
   let osrmDown = false;
+  const pickup = { lat: trip.pickupLat, lon: trip.pickupLon };
   return async (driverId) => {
     const position = (await freshDriverPositions([driverId])).get(driverId);
-    if (!position) return "no_position";
+    if (!position || haversineKm(position, pickup) > MATCH_RADIUS_KM) return "not_near";
     if (trip.estimatedFareAmount === null) return null;
     policy ??= await bookedFarePolicy(trip.farePolicyId);
-    const legs = await quotePickupLegs({ lat: trip.pickupLat, lon: trip.pickupLon }, [position], {
+    const legs = await quotePickupLegs(pickup, [position], {
       skipOsrm: osrmDown,
       onOsrmFailure: () => {
         osrmDown = true;
@@ -426,7 +433,7 @@ async function offerToTargets(
       const vehicleId = await getAssignedVehicleId(target.driverId);
       const quote = await priceFor(target.driverId);
       result =
-        quote === "no_position"
+        quote === "not_near"
           ? { kind: "driver_busy" }
           : await commitOffer(trip.id, { ...target, serviceClass: classOf(target.driverId) }, vehicleId, quote);
     } catch (err) {

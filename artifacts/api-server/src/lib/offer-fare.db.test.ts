@@ -306,6 +306,45 @@ test("a driver with no known place, or one over 3 minutes old, is skipped as bus
   assert.equal(osrmCalls, 2, "no quote without a place");
 });
 
+test("a driver over 10 km from the pickup is not offered the ride, and keeps their place in the terminal line", { skip }, async () => {
+  const [terminal] = await kit.rows(kit.sql`insert into trike_terminals (name, position)
+    values (${`Far terminal ${Date.now()}`}, ST_SetSRID(ST_MakePoint(${SPOT.lon}, ${SPOT.lat}), 4326)) returning id`);
+  const inLine = async (north: number) => {
+    const driver = await online(north);
+    await kit.db.execute(kit.sql`insert into trike_terminal_queue (terminal_id, driver_id, service_class) values (${terminal.id}, ${driver.id}, 'ctrike')`);
+    return driver;
+  };
+  try {
+    // First in line, but their phone says 50 km away; the next one is a bit under 10 km away, 11 km by road.
+    road = () => 11_000;
+    const far = await inLine(0.45);
+    const next = await inLine(0.089);
+    // Also a ride booked before release 2, which keeps its fare.
+    const rides = [{ ...(await booked()), newFare: fare(TRIP_KM + 11) }, { ...(await kit.createTrip("requested", null)), newFare: 60 }];
+    for (const { id, newFare } of rides) {
+      await kit.db.execute(kit.sql`update trips set terminal_id = ${terminal.id} where id = ${id}`);
+      assert.equal((await dispatch.offerTrip(id))?.driverId, next.id);
+      assert.equal((await attempt(id, next)).mode, "terminal");
+      assert.equal((await row(id)).fare_amount, newFare);
+      assert.equal(await attempt(id, far), undefined, "not counted as an offer");
+      const [place] = await kit.rows(kit.sql`select left_at, consecutive_expired_offers from trike_terminal_queue where driver_id = ${far.id}`);
+      assert.deepEqual(place, { left_at: null, consecutive_expired_offers: 0 });
+      await kit.db.execute(kit.sql`update trips set status = 'cancelled', cancelled_by_role = 'passenger' where id = ${id}`);
+      await kit.goOnline(next);
+    }
+    // Alone in the line: nobody is offered the ride, and it goes on looking.
+    await kit.db.execute(kit.sql`update driver_profiles set is_on_shift = false where user_id = ${next.id}`);
+    const { id } = await booked();
+    await kit.db.execute(kit.sql`update trips set terminal_id = ${terminal.id} where id = ${id}`);
+    assert.equal(await dispatch.offerTrip(id), null);
+    assert.equal((await row(id)).status, "requested");
+  } finally {
+    await kit.db.execute(kit.sql`update trips set terminal_id = null where terminal_id = ${terminal.id}`);
+    await kit.db.execute(kit.sql`delete from trike_terminal_queue where terminal_id = ${terminal.id}`);
+    await kit.db.execute(kit.sql`delete from trike_terminals where id = ${terminal.id}`);
+  }
+});
+
 test("OSRM is waited for once per run after it fails; one missing road does not stop it", { skip }, async () => {
   for (const [answer, calls, source] of [["error", 1, "straight_line"], [null, 2, "osrm"]] as const) {
     for (const id of onlineIds) await kit.redis.removeDriverGeo(id);
