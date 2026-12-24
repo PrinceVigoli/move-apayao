@@ -245,8 +245,6 @@ export default function EtrikeRouteScreen() {
 
   return (
     <View style={[styles.page, { backgroundColor: colors.background }]}>
-      {/* Mounted only once the detail has loaded: RouteMap frames the stops
-          through initialRegion, which the map reads once at mount. */}
       <View style={styles.mapWrap}>
         <RouteMap
           pathPolyline={route.polyline}
@@ -256,6 +254,8 @@ export default function EtrikeRouteScreen() {
             location.isFallback ? null : { latitude: location.lat, longitude: location.lon }
           }
           onStopPress={selectStop}
+          insets={{ top: insets.top }}
+          underStatusBar
           style={StyleSheet.absoluteFill}
         />
         <IconButton

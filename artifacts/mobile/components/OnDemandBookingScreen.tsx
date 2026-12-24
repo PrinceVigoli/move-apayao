@@ -55,8 +55,8 @@ import {
   bookErrorMessage,
   farePreviewErrorMessage,
 } from "@/lib/booking-errors";
-import { RouteMap, type TerminalPin } from "@/components/RouteMap";
-import { ctrikeVehiclePins } from "@/lib/map-pins";
+import { RouteMap } from "@/components/RouteMap";
+import { ctrikeVehiclePins, type TerminalPin } from "@/lib/map-pins";
 import { vehicleIconName } from "@/lib/vehicle-icon";
 import { parseRebookParams } from "@/lib/rebook";
 import {
@@ -84,6 +84,9 @@ import * as Haptics from "expo-haptics";
 
 type LatLng = { latitude: number; longitude: number };
 type SelectMode = "pickup" | "dropoff";
+
+/** Height of the back button row and the tap hint, below the phone's clock. */
+const MAP_TOP_BARS = 112;
 
 // Reverse-geocodes a coordinate into a short human-readable label using the
 // free OS geocoder. Only used for taps on UNLABELED map spots — POI taps
@@ -187,6 +190,8 @@ function BookRideScreen({
   locationView: TrikeLocationView;
 }) {
   const insets = useSafeAreaInsets();
+  // The map frames the route in the part above the booking sheet.
+  const [sheetHeight, setSheetHeight] = useState(0);
   const colors = useColors();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -791,6 +796,8 @@ function BookRideScreen({
         onMapPress={handleMapPress}
         onPickupDragEnd={(c) => void applyPoint("pickup", c)}
         onDropoffDragEnd={(c) => void applyPoint("dropoff", c)}
+        insets={{ top: insets.top + MAP_TOP_BARS, bottom: sheetHeight }}
+        underStatusBar
         interactive
         style={StyleSheet.absoluteFill}
       />
@@ -912,6 +919,7 @@ function BookRideScreen({
           </View>
         )}
         <View
+          onLayout={(e) => setSheetHeight(e.nativeEvent.layout.height)}
           style={[
             styles.sheet,
             { backgroundColor: colors.card, paddingBottom: insets.bottom + spacing.xl },

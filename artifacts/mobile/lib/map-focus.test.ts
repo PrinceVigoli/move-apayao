@@ -5,6 +5,7 @@ import {
   cameraMove,
   NO_FOCUS,
   planFocus,
+  routeMapFocus,
   usableInsets,
   type FocusMemory,
   type MapFocus,
@@ -98,4 +99,41 @@ test("a sheet that covers nearly everything never leaves the map without room", 
   const tight = usableInsets({ ...none, bottom: 90 }, small);
   const tightMove = cameraMove(fit, small, tight);
   assert.ok(tightMove?.type === "fit" && tightMove.edge >= 0 && tight.bottom + 2 * tightMove.edge < small.height);
+});
+
+test("routeMapFocus: following a vehicle comes first", () => {
+  const focus = routeMapFocus({ followDriver: true, driver: A, pickup: A, dropoff: B });
+  assert.deepEqual(focus, { key: "follow", type: "follow", point: A });
+  // No position yet: show the trip meanwhile.
+  assert.equal(routeMapFocus({ followDriver: true, driver: null, pickup: A, dropoff: B })?.type, "fit");
+});
+
+test("routeMapFocus: a trip fits its whole road, again when the road arrives", () => {
+  const before = routeMapFocus({ pickup: A, dropoff: B });
+  const bend = { latitude: 18.5, longitude: 121.2 };
+  const after = routeMapFocus({ pickup: A, dropoff: B, road: [A, bend, B] });
+  assert.ok(before?.type === "fit" && after?.type === "fit");
+  assert.deepEqual(before.points, [A, B]);
+  assert.ok(after.points.includes(bend));
+  assert.notEqual(before.key, after.key);
+  // A refreshed fare for the same trip does not move the map.
+  assert.equal(routeMapFocus({ pickup: A, dropoff: B, road: [A, B] })?.key, after.key);
+  assert.notEqual(routeMapFocus({ pickup: B, dropoff: A, road: [A, B] })?.key, after.key);
+});
+
+test("routeMapFocus: a route shows all its stops and its line", () => {
+  const stops = [{ ...A, id: 1 }, { ...B, id: 2 }];
+  const focus = routeMapFocus({ stops, path: [A, { latitude: 18.6, longitude: 121 }], user: A });
+  assert.ok(focus?.type === "fit" && focus.points.length === 4);
+  // Selecting a stop or a new waiting count is not a new place to show.
+  assert.equal(routeMapFocus({ stops: stops.map((s) => ({ ...s })) })?.key, focus.key);
+});
+
+test("routeMapFocus: one point, then the person, once", () => {
+  assert.deepEqual(routeMapFocus({ dropoff: B, user: A }), { key: "point:18.3,121.4", type: "center", point: B });
+  assert.deepEqual(routeMapFocus({ pickup: A, user: B }), { key: "point:18.2,121.3", type: "center", point: A });
+  assert.deepEqual(routeMapFocus({ user: A }), { key: "user", type: "center", point: A, once: true });
+  // A placeholder position is not the person.
+  assert.equal(routeMapFocus({ user: A, userIsFallback: true }), null);
+  assert.equal(routeMapFocus({}), null);
 });

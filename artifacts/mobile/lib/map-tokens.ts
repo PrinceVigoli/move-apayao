@@ -18,14 +18,16 @@ export interface MapLineLook {
   edge: string | null;
   edgeWidth: number;
   dotted: boolean;
+  /** Direction arrows on the line. */
+  arrow: string;
 }
 
 export const MAP_LINES: Record<MapLineKind, MapLineLook> = {
-  trip: { fill: c.mapRoute, width: 6, edge: WHITE, edgeWidth: 10, dotted: false },
+  trip: { fill: c.mapRoute, width: 6, edge: WHITE, edgeWidth: 10, dotted: false, arrow: c.mapRoute },
   // Amber alone is too faint on a light map, so it gets a dark edge.
-  ejeep: { fill: c.warning, width: 6, edge: c.warningStrong, edgeWidth: 9, dotted: false },
-  etrike: { fill: c.tones.info.fg, width: 6, edge: WHITE, edgeWidth: 10, dotted: false },
-  walk: { fill: INK, width: 5, edge: null, edgeWidth: 0, dotted: true },
+  ejeep: { fill: c.warning, width: 6, edge: c.warningStrong, edgeWidth: 9, dotted: false, arrow: c.warningStrong },
+  etrike: { fill: c.tones.info.fg, width: 6, edge: WHITE, edgeWidth: 10, dotted: false, arrow: c.tones.info.fg },
+  walk: { fill: INK, width: 5, edge: null, edgeWidth: 0, dotted: true, arrow: INK },
 };
 
 export interface PinLook {

@@ -1,5 +1,5 @@
 /**
- * View models for the pins RouteMap draws: e-trike stops, e-trikes on a
+ * View models for the pins the map draws: e-trike stops, e-trikes on a
  * route and nearby c-trikes. Pure (generated types are imported as types
  * only), so it is unit tested with node:test.
  */
@@ -8,10 +8,16 @@ import type {
   EtrikeVehicle,
   NearbyDriver,
 } from "@workspace/api-client-react";
+import type { StopLine } from "./map-tokens";
 import { vehicleKind, type VehicleKind } from "./vehicle-icon";
 
 export interface MapStopPin {
-  id: number;
+  /** An e-trike stop id, or an e-jeep stop key. */
+  id: number | string;
+  /** Place in driving order, from 1; null draws an unnumbered stop. */
+  number: number | null;
+  /** Whose stop it is: gives the ring its colour. */
+  line: StopLine;
   name: string;
   latitude: number;
   longitude: number;
@@ -26,18 +32,42 @@ export interface MapVehiclePin {
   latitude: number;
   longitude: number;
   kind: VehicleKind;
+  /** No place left: the pin then also says "Full". */
+  full?: boolean;
   label: string;
   accessibilityLabel: string;
+}
+
+export interface TerminalPin {
+  id: number;
+  name: string;
+  latitude: number;
+  longitude: number;
+  /** Visible badge text, e.g. "3 trikes waiting". */
+  waitingLabel: string;
+  /** Spoken label, e.g. "Luna Plaza terminal, 3 trikes waiting". */
+  accessibilityLabel: string;
+}
+
+export function stopNumberText(pin: Pick<MapStopPin, "number">): string {
+  return pin.number === null ? "" : String(pin.number);
+}
+
+/** Words above a vehicle, so "full" never depends on colour alone. */
+export function vehicleBadge(pin: Pick<MapVehiclePin, "full">): string {
+  return pin.full ? "Full" : "";
 }
 
 export function etrikeStopPins(
   stops: readonly EtrikeStop[],
   selectedStopId: number | null,
 ): MapStopPin[] {
-  return stops.map((s) => {
+  return stops.map((s, index) => {
     const waiting = s.waitingCount > 0 ? `${s.waitingCount} waiting` : "";
     return {
       id: s.id,
+      number: index + 1,
+      line: "etrike",
       name: s.name,
       latitude: s.lat,
       longitude: s.lon,
@@ -56,6 +86,7 @@ export function etrikeVehiclePins(
     latitude: v.lat,
     longitude: v.lon,
     kind: "etrike",
+    full: v.full,
     label: (v.plateNumber ?? "E-trike") + (v.full ? " · Full" : ""),
     accessibilityLabel:
       "E-trike" +

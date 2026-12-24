@@ -61,6 +61,45 @@ export function planFocus(
   return { run: changed && !memory.touched, memory: next };
 }
 
+const pointKey = (p: LatLng) => `${p.latitude},${p.longitude}`;
+
+/** What RouteMap shows, most important first. */
+export function routeMapFocus(input: {
+  followDriver?: boolean;
+  driver?: LatLng | null;
+  pickup?: LatLng;
+  dropoff?: LatLng;
+  /** The trip's road, once the server sent it. */
+  road?: LatLng[];
+  stops?: readonly (LatLng & { id: number | string })[];
+  /** The route's own line. */
+  path?: LatLng[];
+  user?: LatLng | null;
+  /** True while `user` is only a placeholder, not a real position. */
+  userIsFallback?: boolean;
+}): MapFocus | null {
+  const { pickup, dropoff, driver, user, road = [], stops = [], path = [] } = input;
+  if (input.followDriver && driver) return { key: "follow", type: "follow", point: driver };
+  if (pickup && dropoff) {
+    return {
+      key: `trip:${pointKey(pickup)}|${pointKey(dropoff)}${road.length > 0 ? "|road" : ""}`,
+      type: "fit",
+      points: [pickup, dropoff, ...road],
+    };
+  }
+  if (stops.length > 0) {
+    return {
+      key: `stops:${stops.map((s) => s.id).join()}`,
+      type: "fit",
+      points: [...stops.map(({ latitude, longitude }) => ({ latitude, longitude })), ...path],
+    };
+  }
+  const point = dropoff ?? pickup;
+  if (point) return { key: `point:${pointKey(point)}`, type: "center", point };
+  if (user && !input.userIsFallback) return { key: "user", type: "center", point: user, once: true };
+  return null;
+}
+
 /** South-west and north-east corners: enough to fit any number of points. */
 export function boundsCorners(points: readonly LatLng[]): [LatLng, LatLng] | null {
   if (points.length === 0) return null;

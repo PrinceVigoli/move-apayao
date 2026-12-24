@@ -16,7 +16,14 @@ import {
   type MapRegion,
   type MapSize,
 } from "@/lib/map-focus";
-import type { MapStopPin, MapVehiclePin } from "@/lib/map-pins";
+import { ARROW_EVERY_M, ARROW_MAX, arrowPoints } from "@/lib/map-arrows";
+import {
+  stopNumberText,
+  vehicleBadge,
+  type MapStopPin,
+  type MapVehiclePin,
+  type TerminalPin,
+} from "@/lib/map-pins";
 import { LIGHT_MAP_STYLE, MAP_GROUNDS } from "@/lib/map-style";
 import {
   ASSIGNED_PIN,
@@ -27,6 +34,7 @@ import {
   STOP_PINS,
   STOP_SIZE,
   STOP_SIZE_SELECTED,
+  TERMINAL_PIN,
   VEHICLE_PINS,
   type MapLineKind,
   type MapPointId,
@@ -39,6 +47,8 @@ export type MapLineSpec = {
   id: string;
   coords: LatLng[];
   kind: MapLineKind;
+  /** Small arrows in the direction of travel. */
+  arrows?: boolean;
   dimmed?: boolean;
 };
 
@@ -61,6 +71,8 @@ export interface AppMapProps {
   /** The one vehicle this passenger waits for or rides in. */
   assignedVehicle?: MapVehiclePin | null;
   points?: MapPointPin[];
+  /** Trike terminals with the number of trikes waiting. */
+  terminals?: TerminalPin[];
   userLocation?: LatLng | null;
   userAccuracyM?: number | null;
   /** A tap on the map, or on a named place (then with its name). */
@@ -98,6 +110,7 @@ export function AppMap({
   vehicles = [],
   assignedVehicle,
   points = [],
+  terminals = [],
   userLocation,
   userAccuracyM,
   onPressMap,
@@ -176,17 +189,19 @@ export function AppMap({
 
   const vehiclePin = (pin: MapVehiclePin, assigned: boolean) => {
     const look = assigned ? ASSIGNED_PIN : VEHICLE_PINS[pin.kind];
+    const badge = vehicleBadge(pin);
     return (
       <PinMarker
         key={assigned ? "assigned" : `vehicle-${pin.id}`}
-        look={`${pin.kind}|${iconsReady}`}
+        look={`${pin.kind}|${badge}|${iconsReady}`}
         coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
         title={pin.label}
         zIndex={assigned ? 30 : 20}
-        anchor={{ x: 0.5, y: 0.5 }}
+        anchor={{ x: 0.5, y: pinAnchorY(look.size, badge !== "") }}
         accessibilityLabel={pin.accessibilityLabel}
         onPress={onPressVehicle ? () => onPressVehicle(pin.id) : undefined}
       >
+        <PinBadge text={badge} />
         <View style={[styles.disc, discSize(look.size), { backgroundColor: look.fill }]}>
           <MaterialCommunityIcons
             name={vehicleIconName({ serviceClass: pin.kind })}
@@ -268,6 +283,34 @@ export function AppMap({
           ];
         })}
 
+        {drawnLines.flatMap((line) =>
+          line.arrows && !line.dimmed
+            ? arrowPoints(line.coords, ARROW_EVERY_M, ARROW_MAX).map((arrow, i) => (
+                <PinMarker
+                  key={`${line.id}-arrow-${i}`}
+                  look={`${line.kind}|${iconsReady}`}
+                  coordinate={{ latitude: arrow.latitude, longitude: arrow.longitude }}
+                  zIndex={3}
+                  anchor={{ x: 0.5, y: 0.5 }}
+                  flat
+                  rotation={arrow.bearing}
+                  tappable={false}
+                  accessible={false}
+                >
+                  <View style={styles.arrow}>
+                    <MaterialCommunityIcons name="navigation" size={20} color={PIN_BADGE.fill} />
+                    <MaterialCommunityIcons
+                      name="navigation"
+                      size={14}
+                      color={MAP_LINES[line.kind].arrow}
+                      style={styles.arrowInner}
+                    />
+                  </View>
+                </PinMarker>
+              ))
+            : [],
+        )}
+
         {showAccuracy && (
           <Circle
             center={userLocation!}
@@ -279,13 +322,38 @@ export function AppMap({
           />
         )}
 
+        {terminals.map((pin) => (
+          <PinMarker
+            key={`terminal-${pin.id}`}
+            look={`${pin.waitingLabel}|${iconsReady}`}
+            coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
+            title={pin.name}
+            description={pin.waitingLabel}
+            zIndex={9}
+            anchor={{ x: 0.5, y: pinAnchorY(TERMINAL_PIN.size, pin.waitingLabel !== "") }}
+            accessibilityLabel={pin.accessibilityLabel}
+          >
+            <PinBadge text={pin.waitingLabel} />
+            <View
+              style={[
+                styles.disc,
+                discSize(TERMINAL_PIN.size),
+                styles.thinRing,
+                { backgroundColor: TERMINAL_PIN.fill },
+              ]}
+            >
+              <Feather name="flag" size={14} color={TERMINAL_PIN.icon} />
+            </View>
+          </PinMarker>
+        ))}
+
         {stops.map((pin) => {
-          const look = STOP_PINS.etrike;
+          const look = STOP_PINS[pin.line];
           const disc = pin.selected ? STOP_SIZE_SELECTED : STOP_SIZE;
           return (
             <PinMarker
               key={`stop-${pin.id}`}
-              look={`${pin.selected}|${pin.badge}`}
+              look={`${pin.selected}|${pin.badge}|${stopNumberText(pin)}|${pin.line}`}
               coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
               title={pin.name}
               zIndex={pin.selected ? 11 : 10}
@@ -299,11 +367,21 @@ export function AppMap({
                   styles.disc,
                   discSize(disc),
                   {
-                    borderColor: look.ring,
+                    borderColor: pin.selected ? look.fill : look.ring,
                     backgroundColor: pin.selected ? look.ring : look.fill,
                   },
                 ]}
-              />
+              >
+                <Text
+                  allowFontScaling={false}
+                  style={[
+                    styles.stopNumber,
+                    { color: pin.selected ? look.selectedNumber : look.number },
+                  ]}
+                >
+                  {stopNumberText(pin)}
+                </Text>
+              </View>
             </PinMarker>
           );
         })}
@@ -365,7 +443,7 @@ export function AppMap({
           pointerEvents="none"
           style={[
             styles.credit,
-            { color: colors.foreground, left: padding.left + 8, bottom: padding.bottom + 26 },
+            { color: colors.foreground, left: insets.left + 8, bottom: insets.bottom + 26 },
           ]}
         >
           {MAP_CREDIT}
@@ -377,7 +455,7 @@ export function AppMap({
           onPress={recenter}
           style={[
             styles.recenter,
-            { backgroundColor: colors.card, right: padding.right + 16, bottom: padding.bottom + 16 },
+            { backgroundColor: colors.card, right: insets.right + 16, bottom: insets.bottom + 16 },
           ]}
           accessibilityRole="button"
           accessibilityLabel={recenterLabel}
@@ -426,6 +504,10 @@ const styles = StyleSheet.create({
     borderColor: "#FFFFFF",
   },
   square: { borderRadius: 8 },
+  thinRing: { borderWidth: 2 },
+  stopNumber: { fontFamily: "Inter_700Bold", fontSize: 14, lineHeight: 18 },
+  arrow: { width: 20, height: 20, alignItems: "center", justifyContent: "center" },
+  arrowInner: { position: "absolute" },
   dragArea: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   // The height is fixed: pinAnchorY counts on it.
   badge: {

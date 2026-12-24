@@ -27,8 +27,9 @@ export default function TrackDriverScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const colors = useColors();
-  // Keeps the map's recenter button above the bottom sheet.
+  // The map shows the vehicle in the part between the title bar and the sheet.
   const [sheetHeight, setSheetHeight] = useState(0);
+  const [headerHeight, setHeaderHeight] = useState(0);
   const tripQuery = useGetTrip(tripId, {
     query: { queryKey: getGetTripQueryKey(tripId), enabled: !!tripId },
   });
@@ -92,11 +93,12 @@ export default function TrackDriverScreen() {
           vehicleType: data?.driver?.vehicleType,
         })}
         followDriver
-        recenterInsetBottom={sheetHeight}
+        insets={{ top: headerHeight, bottom: sheetHeight }}
         interactive
         style={StyleSheet.absoluteFill}
       />
       <View
+        onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}
         style={[
           styles.top,
           { paddingTop: insets.top + 8, backgroundColor: colors.primary },
