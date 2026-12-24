@@ -2,7 +2,8 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, fixedLoopPlacesTable as places, fixedLoopReservationsTable as reservations, loopVehiclesTable } from "@workspace/db";
 import {
-  activeReservationId, ALREADY_BOOKED, availablePlaces, FixedLoopError, getRun, lockRun, pickupOpen, saveReservation, serviceForRun, stopsChanged, ticketResponse,
+  activeReservationId, ALREADY_BOOKED, availablePlaces, FixedLoopError, getRun, lockRun, pickupOpen, placesAboard, samePlace, saveReservation, serviceForRun, stopsChanged,
+  ticketResponse,
   type FixedRun, type Reservation,
 } from "./fixed-loop";
 import { stopKeysMismatch } from "./fixed-loop-stops";
@@ -60,6 +61,12 @@ function spotsAt(path: RoadPath, point: LinePoint) {
 /** The last stop with a pin, from stop `index` back; metres along the line, 0 when there is none. */
 const lastPinnedM = (line: StopLine, index: number) => line.stopMeasuresM[line.stopPinned.lastIndexOf(true, index)] ?? 0;
 
+/** The farthest that stop `index` can be: without a pin it is somewhere before the next stop that has one. */
+function farthestM(path: RoadPath, line: StopLine, index: number): number {
+  const pinned = line.stopPinned.indexOf(true, index);
+  return pinned < 0 ? path.lengthM : line.stopMeasuresM[pinned]!;
+}
+
 /** Metres along the line for the e-jeep; null when it is not on its road. Where the road passes twice, the first pass that its reached stops allow. */
 function vehicleOnLine(path: RoadPath, line: StopLine, reached: number, at: LinePoint): number | null {
   const passes = passesOf(path, at);
@@ -106,9 +113,10 @@ export function planJourney(
     fromM = spot.measureM;
   } else {
     pickupIndex = pickup.index;
-    fromM = line ? lastPinnedM(line, pickup.index) : 0;
+    // Nobody gets off behind the e-jeep either.
+    fromM = line ? Math.max(lastPinnedM(line, pickup.index), passedM) : 0;
     if (running && pickup.index <= reached) throw alreadyPassed();
-    if (vehicleM !== null && line!.stopPinned[pickup.index] && fromM < passedM) throw alreadyPassed();
+    if (vehicleM !== null && farthestM(path!, line!, pickup.index) < passedM) throw alreadyPassed();
     if (pickup.index === last) throw wrongWay();
   }
 
@@ -121,10 +129,7 @@ export function planJourney(
   } else {
     dropoffIndex = dropoff.kind === "stop" ? dropoff.index : last;
     if (spot) {
-      // A stop without a pin can be anywhere before the next pin.
-      const pinned = line!.stopPinned.indexOf(true, dropoffIndex);
-      const latestM = pinned < 0 ? path!.lengthM : line!.stopMeasuresM[pinned]!;
-      if (dropoffIndex <= reached || fromM + MIN_RIDE_M > latestM) throw wrongWay();
+      if (dropoffIndex <= reached || fromM + MIN_RIDE_M > farthestM(path!, line!, dropoffIndex)) throw wrongWay();
       pickupIndex = Math.min(pickupIndex, dropoffIndex - 1);
     } else if (dropoffIndex <= pickupIndex) throw wrongWay();
   }
@@ -176,8 +181,14 @@ export async function bookPickup(passengerId: string, body: CreatePickupInput) {
     if (await activeReservationId(tx, run.id, passengerId)) throw refusal(ALREADY_BOOKED, "You already have a place on this trip.");
     const journey = planJourney(run, lineForRun(service, run), body.pickup, body.dropoff, vehicleAt);
     const free = await availablePlaces(tx, run, journey.pickupIndex, journey.dropoffIndex);
-    const seats = free.availableSeats.slice(0, body.people);
-    const standing = free.availableStanding.slice(0, body.people - seats.length);
+    // Somebody may still sit in a place that is free by then: that one is given last.
+    const aboard = await placesAboard(tx, run.id);
+    const emptyFirst = (type: string, numbers: number[]) => {
+      const inUse = (number: number) => aboard.some((place) => samePlace(place, { type, number }));
+      return [...numbers.filter((number) => !inUse(number)), ...numbers.filter(inUse)];
+    };
+    const seats = emptyFirst("seated", free.availableSeats).slice(0, body.people);
+    const standing = emptyFirst("standing", free.availableStanding).slice(0, body.people - seats.length);
     if (seats.length + standing.length < body.people) throw refusal("FULL", "The e-jeep is full.");
     const values = { ...journey, passengerId, bookedById: passengerId, requestId: body.requestId, source: "app" as const };
     return { reservation: await saveReservation(tx, run, service, values, { seats, standing }), serviceId: run.serviceId, replayed: false };

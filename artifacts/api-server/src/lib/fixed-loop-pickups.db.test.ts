@@ -162,6 +162,11 @@ test("which trips take a booking", { skip }, async (ctx) => {
       refused(answer, "PICKUP_CLOSED");
       assert.equal(answer.json.error, "This trip is closed. Choose another.");
     }
+    // Yesterday evening's trip, which the driver forgot to end.
+    const forgotten = await t.trip({ status: "on_route", departsInMin: -60 });
+    await t.db.execute(t.sql`update fixed_loop_runs set service_date = service_date - 1 where id = ${forgotten}`);
+    assert.equal(await open(forgotten), false);
+    refused(await t.book(await t.passenger(), forgotten), "PICKUP_CLOSED");
     // A trip that nobody can drive.
     const run = await t.trip();
     await t.db.execute(t.sql`update driver_profiles set approval_status = 'rejected' where user_id = ${t.driver.id}`);
@@ -218,14 +223,21 @@ test("?active=true: open places on trips that have not ended, soonest first; bot
     await t.call("POST", `/fixed-loop/reservations/${gone.id}/cancel`, passenger, {});
     const ended = booked(await t.book(passenger, await t.trip({ departsInMin: 90 })));
     await t.db.execute(t.sql`update fixed_loop_runs set status = 'completed' where id = ${ended.run.id}`);
+    // Yesterday's trip never left, or was never ended: nobody is waiting for it any more.
+    const old = [];
+    for (const status of ["scheduled", "on_route"]) {
+      const { id, run } = booked(await t.book(passenger, await t.trip({ departsInMin: 120 })));
+      await t.db.execute(t.sql`update fixed_loop_runs set service_date = service_date - 1, status = ${status} where id = ${run.id}`);
+      old.unshift(id);
+    }
     const ids = async (query: string) => (await t.call("GET", `/fixed-loop/reservations${query}`, passenger)).json.reservations.map((r: any) => r.id);
     assert.deepEqual(await ids("?active=true"), [soon.id, late.id]);
-    assert.deepEqual(await ids(""), [ended.id, gone.id, soon.id, late.id], "without it: everything, newest first");
-    assert.deepEqual(await ids("?active=false"), [ended.id, gone.id, soon.id, late.id]);
+    assert.deepEqual(await ids(""), [...old, ended.id, gone.id, soon.id, late.id], "without it: everything, newest first");
+    assert.deepEqual(await ids("?active=false"), [...old, ended.id, gone.id, soon.id, late.id]);
 
     refused(await t.book(passenger, soon.run.id), "ALREADY_BOOKED");
-    const old = await t.call("POST", "/fixed-loop/reservations", passenger, { runId: soon.run.id, requestId: randomUUID(), pickupIndex: 0, dropoffIndex: 1, seats: [9], standing: [] });
-    refused(old, "ALREADY_BOOKED");
-    assert.equal(old.json.error, "You already have a reservation on this departure. Cancel it before changing places.");
+    const again = await t.call("POST", "/fixed-loop/reservations", passenger, { runId: soon.run.id, requestId: randomUUID(), pickupIndex: 0, dropoffIndex: 1, seats: [9], standing: [] });
+    refused(again, "ALREADY_BOOKED");
+    assert.equal(again.json.error, "You already have a reservation on this departure. Cancel it before changing places.");
   });
 });

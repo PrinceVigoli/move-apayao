@@ -76,9 +76,9 @@ export async function roadLinesOf(serviceId: number): Promise<RoadLines> {
 /** A departure this late that never started is not coming any more. */
 const LATE_DEPARTURE_MS = 60 * 60_000;
 
-/** Whether `/fixed-loop/pickups` takes bookings for this trip: also while it is boarding or running. */
+/** Whether `/fixed-loop/pickups` takes bookings for this trip: also while it is boarding or running, but not when the driver forgot to end it yesterday. */
 export function pickupOpen(run: FixedRun): boolean {
-  return isRunActive(run) || (run.status === "scheduled" && validBookingDate(run.serviceDate) && run.departureAt.getTime() > Date.now() - LATE_DEPARTURE_MS);
+  return validBookingDate(run.serviceDate) && (isRunActive(run) || (run.status === "scheduled" && run.departureAt.getTime() > Date.now() - LATE_DEPARTURE_MS));
 }
 
 export function runResponse(run: FixedRun, roads: RoadLines) {
@@ -107,6 +107,16 @@ export async function availablePlaces(reader: Reader, run: FixedRun, pickupIndex
     availableSeats: Array.from({ length: SEATED_CAPACITY }, (_, i) => i + 1).filter(n => !usedSeats.has(n)),
     availableStanding: Array.from({ length: STANDING_CAPACITY }, (_, i) => i + 1).filter(n => !usedStanding.has(n)),
   };
+}
+
+export type Place = { type: string; number: number };
+export const samePlace = (a: Place, b: Place) => a.type === b.type && a.number === b.number;
+
+/** The places people on board are in. A rider the driver has not counted off yet keeps theirs past their own drop-off stop, where it is not booked any more. */
+export async function placesAboard(reader: Pick<typeof db, "selectDistinct">, runId: number): Promise<Place[]> {
+  return reader.selectDistinct({ type: places.placeType, number: places.placeNumber }).from(places)
+    .innerJoin(reservations, eq(reservations.id, places.reservationId))
+    .where(and(eq(places.runId, runId), eq(reservations.status, "boarded"), isNull(places.releasedAt)));
 }
 
 type Side = "pickup" | "dropoff";
@@ -204,7 +214,8 @@ export async function saveReservation(
   values: Omit<typeof reservations.$inferInsert, "runId" | "status" | "source"> & { source: "app" | "walk_in" },
   chosen: { seats: number[]; standing: number[] },
 ) {
-  const [created] = await tx.insert(reservations).values({ ...values, runId: run.id, status: values.source === "walk_in" ? "boarded" : "confirmed" }).returning();
+  const state = values.source === "walk_in" ? { status: "boarded", boardedAt: new Date(), boardedStopIndex: run.currentStopIndex } : { status: "confirmed" };
+  const [created] = await tx.insert(reservations).values({ ...values, runId: run.id, ...state }).returning();
   const allocations = Array.from({ length: values.dropoffIndex - values.pickupIndex }, (_, i) => values.pickupIndex + i).flatMap(segment => [
     ...chosen.seats.map(placeNumber => ({ reservationId: created!.id, runId: run.id, placeType: "seated", placeNumber, segment })),
     ...chosen.standing.map(placeNumber => ({ reservationId: created!.id, runId: run.id, placeType: "standing", placeNumber, segment })),

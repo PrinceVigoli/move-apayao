@@ -161,6 +161,20 @@ test("a guessed stop next to a point: refused only when its pinned neighbours pr
   assert.deepEqual(t.held(stop(0), spot(at(0, 500))), [0, 1]);
 });
 
+test("a running trip: a stop without a pin is behind when the next pin is, and nobody gets off behind the e-jeep", () => {
+  // The driver has tapped no stop yet, but the e-jeep is past the Capitol.
+  const past = trip({ pinned: TWO_PINS, status: "on_route", current: 0, at: at(7700, 5100) });
+  for (const index of [1, 2, 3]) past.refused(stop(index), tell, "ALREADY_PASSED");
+  // Before the Capitol nobody knows where the stops without a pin are.
+  const before = trip({ pinned: TWO_PINS, status: "on_route", current: 0, at: at(3000, 5500) });
+  assert.deepEqual(before.held(stop(2), stop(4)), [2, 4]);
+  before.refused(stop(1), spot(at(0, 500)), "WRONG_WAY");
+  before.refused(stop(2), spot(at(1800, 5200)), "WRONG_WAY");
+  assert.deepEqual(before.held(stop(2), spot(at(4000, 5750))), [2, 3]);
+  // Without a position nothing is known to be behind.
+  assert.deepEqual(trip({ pinned: TWO_PINS, status: "on_route", current: 0 }).held(stop(1), spot(at(0, 500))), [1, 2]);
+});
+
 test("the driver tapped a stop too early: the e-jeep's position decides, and the index never goes below the tapped stop", () => {
   const t = trip({ status: "on_route", current: 3, at: at(0, 1500) });
   assert.deepEqual(t.held(spot(at(3000, 5500)), tell), [3, 4]);

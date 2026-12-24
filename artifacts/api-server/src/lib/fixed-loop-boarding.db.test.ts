@@ -16,6 +16,13 @@ const ok = (answer: Answer) => { assert.ok([200, 201].includes(answer.status), J
 
 /** The driver's buttons, and a booking between two stops. */
 function buttons(t: Ejeep) {
+  const beforeLeaving = async (run: number, book: () => Promise<Answer>): Promise<number> => {
+    const { status, current_stop_index: index } = await t.run(run);
+    await t.db.execute(t.sql`update fixed_loop_runs set status = 'boarding', current_stop_index = 0 where id = ${run}`);
+    const { id } = ok(await book());
+    await t.db.execute(t.sql`update fixed_loop_runs set status = ${status}, current_stop_index = ${index} where id = ${run}`);
+    return id;
+  };
   const checkIn = (id: number, action: string, user: Account = t.driver) => t.call("POST", `/fixed-loop/reservations/${id}/check-in`, user, { action });
   return {
     board: (id: number) => checkIn(id, "board"),
@@ -27,11 +34,13 @@ function buttons(t: Ejeep) {
     moveTo: (run: number, index: number) => t.db.execute(t.sql`update fixed_loop_runs set current_stop_index = ${index} where id = ${run}`),
     /** A booking made before the trip left (a running trip takes none at a stop it has reached). */
     booking: async (run: number, from: number, to: number, people = 1, user?: Account): Promise<number> => {
-      const { status, current_stop_index: index } = await t.run(run);
-      await t.db.execute(t.sql`update fixed_loop_runs set status = 'boarding', current_stop_index = 0 where id = ${run}`);
-      const { id } = ok(await t.book(user ?? await t.passenger(), run, { pickup: stop(from), dropoff: stop(to), people }));
-      await t.db.execute(t.sql`update fixed_loop_runs set status = ${status}, current_stop_index = ${index} where id = ${run}`);
-      return id;
+      const passenger = user ?? await t.passenger();
+      return beforeLeaving(run, () => t.book(passenger, run, { pickup: stop(from), dropoff: stop(to), people }));
+    },
+    /** The same in the installed app, where the passenger chooses the places. */
+    chosen: async (run: number, from: number, to: number, places: { seats: number[]; standing: number[] }): Promise<number> => {
+      const passenger = await t.passenger();
+      return beforeLeaving(run, () => t.call("POST", "/fixed-loop/reservations", passenger, { runId: run, requestId: randomUUID(), pickupIndex: from, dropoffIndex: to, ...places }));
     },
   };
 }
@@ -56,6 +65,11 @@ test("getting on early or late keeps one place number, whatever is taken", { ski
     // Seat 1 belongs to someone else on the first stretch: on board all the same, with the same number.
     assert.deepEqual(ok(await board(early)).seats, [1]);
     assert.deepEqual(await t.held(early), ["seated 1: 1,2,3"]);
+
+    // Someone without a booking is on board from the start.
+    const walkIn = ok(await t.call("POST", `/fixed-loop/runs/${run}/walk-ins`, t.driver, { requestId: randomUUID(), dropoffIndex: 1, seats: [], standing: [1] }));
+    assert.ok(Math.abs(Date.parse(walkIn.boardedAt) - Date.now()) < 60_000);
+    assert.equal((await t.reservation(walkIn.id)).boarded_stop_index, 0);
 
     // Late: on route at stop 2.
     await t.db.execute(t.sql`update fixed_loop_runs set status = 'on_route' where id = ${run}`);
@@ -213,7 +227,7 @@ test("\"Hopped on\" after \"Not here\" when the passenger has booked again: ALRE
 
 test("\"Arrived\" is not held up by unanswered bookings; without keepBoarded the due riders get off, with it they stay", { skip }, async (ctx) => {
   await withEjeep(ctx, {}, async (t) => {
-    const { board, notHere, arrive, booking } = buttons(t);
+    const { board, notHere, arrive, booking, chosen } = buttons(t);
     const states = async (ids: number[]) => Promise.all(ids.map(async (id) => (await t.reservation(id)).status));
 
     // The installed LGU app.
@@ -236,8 +250,8 @@ test("\"Arrived\" is not held up by unanswered bookings; without keepBoarded the
     const unanswered = await booking(run, 0, 3);
     for (const index of [0, 1, 2]) ok(await arrive(run, index, { keepBoarded: true }));
     assert.deepEqual(await states([...kept, unanswered]), ["boarded", "boarded", "confirmed"]);
-    // The first rider is still in seat 1, past their own drop-off. Someone who gets on now must not get that number.
-    const again = await booking(run, 2, 3);
+    // The first rider is still in seat 1, past their own drop-off. It was booked from stop 2 in the installed app, but after "Not here" nobody gets that number.
+    const again = await chosen(run, 2, 3, { seats: [1], standing: [] });
     assert.deepEqual(await t.held(again), ["seated 1: 2"]);
     ok(await notHere(again));
     assert.deepEqual(ok(await board(again)).seats, [3]);
@@ -248,6 +262,28 @@ test("\"Arrived\" is not held up by unanswered bookings; without keepBoarded the
     assert.equal((await t.reservation(unanswered)).no_show_source, "run_end");
     const open = await t.rows(t.sql`select id from fixed_loop_places where run_id = ${run} and released_at is null`);
     assert.equal(open.length, 0);
+  });
+});
+
+test("a booking on a running trip gets the seat of someone who is still on board only when no other is left", { skip }, async (ctx) => {
+  await withEjeep(ctx, {}, async (t) => {
+    const { board, arrive, booking } = buttons(t);
+    const run = await t.trip({ status: "on_route" });
+    // Two people to stop 1. The e-jeep is there, and the driver has not counted them off yet.
+    const due = await booking(run, 0, 1, 2);
+    ok(await board(due));
+    ok(await arrive(run, 0, { keepBoarded: true }));
+    assert.equal((await t.reservation(due)).status, "boarded");
+    const seats = async (people: number) => {
+      const ticket = ok(await t.book(await t.passenger(), run, { pickup: stop(2), people }));
+      return [ticket.seats, ticket.standing];
+    };
+    assert.deepEqual(await seats(1), [[3], []]);
+    assert.deepEqual(await seats(10), [[4, 5, 6, 7, 8, 9, 10, 11, 12, 13], []]);
+    // They get off before stop 2, so their seats are not lost.
+    assert.deepEqual(await seats(10), [[1, 2, 14, 15, 16, 17, 18, 19], [1, 2]]);
+    assert.deepEqual(await seats(8), [[], [3, 4, 5, 6, 7, 8, 9, 10]]);
+    refused(await t.book(await t.passenger(), run, { pickup: stop(2) }), "FULL", "The e-jeep is full.");
   });
 });
 

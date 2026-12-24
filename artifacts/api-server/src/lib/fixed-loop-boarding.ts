@@ -3,8 +3,8 @@ import {
   auditLogsTable, fixedLoopPlacesTable as places, fixedLoopReservationsTable as reservations, fixedLoopRunsTable as runs, loopVehiclesTable,
 } from "@workspace/db";
 import {
-  activeReservationId, ALREADY_BOOKED, availablePlaces, FixedLoopError, isRunActive, releaseReservation,
-  type FixedRun, type Reservation, type Transaction,
+  activeReservationId, ALREADY_BOOKED, availablePlaces, FixedLoopError, isRunActive, placesAboard, releaseReservation, samePlace,
+  type FixedRun, type Place, type Reservation, type Transaction,
 } from "./fixed-loop";
 
 /**
@@ -15,8 +15,6 @@ import {
  */
 
 export type CheckInAction = "board" | "no_show";
-type Place = { type: string; number: number };
-const samePlace = (a: Place, b: Place) => a.type === b.type && a.number === b.number;
 
 /** The rider is already what this tap says. A finished trip has turned "on board" into completed. */
 function alreadyDone(reservation: Reservation, action: CheckInAction): boolean {
@@ -68,10 +66,7 @@ async function placesAgain(tx: Transaction, run: FixedRun, reservation: Reservat
   if (reservation.passengerId && await activeReservationId(tx, run.id, reservation.passengerId)) {
     throw new FixedLoopError(409, "This passenger already has another place on this trip.", ALREADY_BOOKED);
   }
-  // Someone on board keeps their number to the end, also past their own drop-off stop.
-  const aboard = await tx.selectDistinct({ type: places.placeType, number: places.placeNumber }).from(places)
-    .innerJoin(reservations, eq(reservations.id, places.reservationId))
-    .where(and(eq(places.runId, run.id), eq(reservations.status, "boarded"), isNull(places.releasedAt)));
+  const aboard = await placesAboard(tx, run.id);
   const { availableSeats, availableStanding } = await availablePlaces(tx, run, from, to);
   const free = [
     ...availableSeats.map((number) => ({ type: "seated", number })), ...availableStanding.map((number) => ({ type: "standing", number })),

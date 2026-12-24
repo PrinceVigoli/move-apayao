@@ -1,5 +1,5 @@
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray } from "drizzle-orm";
 import { auditLogsTable, db, fixedLoopPlacesTable as places, fixedLoopReservationRatingsTable as reservationRatings, fixedLoopReservationsTable as reservations, fixedLoopRunsTable as runs, fixedLoopServicesTable as services, loopVehiclesTable } from "@workspace/db";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middlewares/auth";
 import { parseIdParam, parsePagination } from "../lib/http";
@@ -89,12 +89,13 @@ router.post("/fixed-loop/pickups", requireAuth, requireRole("passenger"), sensit
 
 router.get("/fixed-loop/reservations", requireAuth, safe(async (req, res) => {
   const { limit, offset } = parsePagination(req.query, { defaultLimit: 20, maxLimit: 50 });
-  // active=true: the places still to be used, the next trip first.
+  // active=true: the places still to be used, the next trip first. A trip of an
+  // earlier day that never left, or was never ended, is not coming any more.
   const active = req.query.active === "true";
   const rows = await db.select({ reservation: reservations, run: runs }).from(reservations)
     .innerJoin(runs, eq(reservations.runId, runs.id))
     .where(and(eq(reservations.passengerId, req.user.id),
-      ...(active ? [inArray(reservations.status, ["confirmed", "boarded"]), inArray(runs.status, ["scheduled", "boarding", "on_route"])] : [])))
+      ...(active ? [inArray(reservations.status, ["confirmed", "boarded"]), inArray(runs.status, ["scheduled", "boarding", "on_route"]), gte(runs.serviceDate, manilaDate())] : [])))
     .orderBy(...(active ? [asc(runs.departureAt)] : [desc(reservations.createdAt)]), desc(reservations.id)).limit(limit).offset(offset);
   const allocations = rows.length ? await db.select().from(places).where(inArray(places.reservationId, rows.map(row=>row.reservation.id))) : [];
   const roads = new Map<number, RoadLines>();
