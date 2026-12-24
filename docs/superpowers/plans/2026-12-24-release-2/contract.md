@@ -211,7 +211,7 @@ FixedLoopReservation + pickup: RoutePlace, dropoff: RoutePlace, canCancel: boole
 FixedLoopRun         + pickupOpen: boolean, hasRoadLine: boolean
 MapLine     = { polyline, lengthM, stopMeasuresM: number[], stopPinned: boolean[] }   // arrays match stops
 ```
-- `onBoard` = places of boarded riders not yet off, counted as distinct **(reservation, type, number)** with an unreleased row in **any** segment. Not by number alone: with `keepBoarded` a rider past their drop-off holds no row for the later segments, so the same number can be given out again and one person would vanish from the count. `booked` = places of `confirmed` bookings. `placesFree` = max 0 of min(29 − onBoard, places free in the current segment). `full` = `placesFree === 0`. `carried` = everyone who has been on board this run.
+- `onBoard` = places of boarded riders not yet off, counted as distinct **(reservation, type, number)** with an unreleased row in **any** segment. Not by number alone: with `keepBoarded` a rider past their drop-off holds no row for the later segments, so the same number can be given out again and one person would vanish from the count. `booked` = places of `confirmed` bookings. `placesFree` = max 0 of 29 − onBoard − the places that `confirmed` bookings hold in the current segment (the phone counts the same). `full` = `placesFree === 0`. `carried` = everyone who has been on board this run.
 - `pickupName` / `dropoffName` (old apps) = `label`: stop name, "Between A and B", or "Anywhere (passenger tells the driver)".
 - **Labels use pinned stops only**: the nearest pinned stop before and after. None before: "Before B". None after: "After A".
 

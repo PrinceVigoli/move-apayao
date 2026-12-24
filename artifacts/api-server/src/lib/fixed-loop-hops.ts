@@ -48,10 +48,16 @@ function emptyPlaces(held: HeldPlace[], from: number): (Place & { until: number 
   });
 }
 
+/**
+ * A booking for this stretch keeps its places free, also when somebody past
+ * their own stop still sits in one of them: both people need a place. So this
+ * is never more than the empty numbers, and a hop always finds one.
+ */
 export function loadOf(held: HeldPlace[], from: number): RunLoad {
   const aboard = held.filter(isAboard);
   const seated = aboard.filter((place) => place.type === "seated").length;
-  const placesFree = Math.max(0, Math.min(CAPACITY - aboard.length, emptyPlaces(held, from).length));
+  const kept = held.filter((place) => place.status === "confirmed" && place.segments.includes(from)).length;
+  const placesFree = Math.max(0, CAPACITY - aboard.length - kept);
   return {
     onBoard: aboard.length, seated, standing: aboard.length - seated,
     booked: held.filter((place) => place.status === "confirmed" && isHeld(place)).length,

@@ -57,6 +57,40 @@ test("full is exactly when nobody more can get on", () => {
   assert.deepEqual([loadOf(over, 1).onBoard, loadOf(over, 1).placesFree, loadOf(over, 1).full], [30, 0, true]);
 });
 
+test("a booking for this stretch keeps its places free, also in a seat that somebody past their stop is still in", () => {
+  // Booked from stop 3 for 5; 26 hopped on at stop 2, and 3 of them get off at stop 3.
+  const held = seats(5, [3], booking);
+  for (let i = 0; i < 26; i++) {
+    const place = placeForHop(held, 2, LAST)!;
+    held.push(seat(place.number, [2, 3].filter((segment) => segment < place.until), { ...hopOn, type: place.type }));
+  }
+  for (let i = 0; i < 3; i++) held.splice(held.indexOf(whoGotOff(held, 3)!), 1);
+  const load = loadOf(held, 3);
+  assert.deepEqual([load.onBoard, load.booked, load.placesFree], [23, 5, 1]);
+  // With that one place given, everybody who booked can still get on: 29.
+  const last = placeForHop(held, 3, LAST)!;
+  held.push(seat(last.number, [3], { ...hopOn, type: last.type }));
+  assert.equal(placeForHop(held, 3, LAST), null);
+  const boarded = held.map((place) => ({ ...place, status: "boarded" }));
+  assert.deepEqual([loadOf(boarded, 3).onBoard, loadOf(boarded, 3).placesFree], [29, 0]);
+});
+
+test("a free place always has a number to give, whatever is held", () => {
+  // A small repeatable generator: the same 5,000 trips every time.
+  let state = 7;
+  const random = (below: number) => (state = (state * 48_271) % 2_147_483_647) % below;
+  for (let i = 0; i < 5_000; i++) {
+    const held = Array.from({ length: random(40) }, () => {
+      const from = random(4);
+      const segments = all.slice(from, from + 1 + random(4 - from));
+      const place = random(29);
+      return seat(place < 19 ? place + 1 : place - 18, segments, { type: place < 19 ? "seated" : "standing", status: ["boarded", "confirmed"][random(2)]! });
+    });
+    const from = random(4);
+    assert.equal(placeForHop(held, from, LAST) === null, loadOf(held, from).full, JSON.stringify(held));
+  }
+});
+
 test("the place for someone who hops on: a seat to the end, then standing, then what is free the longest", () => {
   assert.equal(name(placeForHop([], 0, LAST)), "seated 1");
   // Seat 1 is booked from here, seat 2 from the next stop.
