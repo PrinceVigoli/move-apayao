@@ -267,10 +267,8 @@ export default function TrackDriverScreen() {
               <View
                 style={[
                   styles.progressDone,
-                  {
-                    backgroundColor: colors.primary,
-                    width: `${progress}%`,
-                  },
+                  { backgroundColor: colors.primary },
+                  progress === 100 ? { right: 18 } : { width: `${progress}%` },
                 ]}
               />
               {["Driver confirmed", "Driver arriving", "Drop-off"].map(

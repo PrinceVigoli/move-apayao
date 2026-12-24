@@ -364,6 +364,14 @@ describe("the words", () => {
       [0, 10, 45, 60, 100],
     );
   });
+
+  it("the green line of a finished ride ends where the grey line ends", () => {
+    // 100% of the row, begun 18 in, ran 18 past its right end.
+    const screen = readFileSync(new URL("../app/trip/[id]/track.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+    assert.match(screen, /progressLine: \{\s*position: "absolute",\s*top: 10,\s*left: 18,\s*right: 18,/);
+    assert.match(screen, /progressDone: \{ position: "absolute", top: 10, left: 18, height: 2 \}/);
+    assert.match(screen, /styles\.progressDone,\s*\{ backgroundColor: colors\.primary \},\s*progress === 100 \? \{ right: 18 \} : \{ width: `\$\{progress\}%` \},/);
+  });
 });
 
 describe("the status, from the trip and from the stream", () => {
