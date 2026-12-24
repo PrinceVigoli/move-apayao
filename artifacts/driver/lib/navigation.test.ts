@@ -6,7 +6,7 @@ import {
   INITIAL_VOICE_STATE,
   NAV_FIX_MAX_AGE_MS,
   REROUTE_MIN_INTERVAL_MS,
-  FALLBACK_AFTER_FAILURES,
+  SHOW_FAILURE_AFTER,
   routeFailureStep,
   noticeRestartWanted,
   resumeDecision,
@@ -585,25 +585,25 @@ test("voicePrompt (M5): a distance jittering around 300 m and 50 m still speaks 
   assert.equal(nearCount, 1);
 });
 
-test("routeFailureStep (I1): Google Maps after 3 failures in a row while online", () => {
+test("routeFailureStep (I1): the failure shows after 3 in a row while online", () => {
   const on = { online: true };
   let r = routeFailureStep(0, "other", on);
-  assert.deepEqual(r, { count: 1, offerFallback: false });
+  assert.deepEqual(r, { count: 1, showFailure: false });
   r = routeFailureStep(r.count, "network", on);
-  assert.equal(r.offerFallback, false);
+  assert.equal(r.showFailure, false);
   r = routeFailureStep(r.count, "other", on);
-  assert.equal(r.count, FALLBACK_AFTER_FAILURES);
-  assert.equal(r.offerFallback, true);
-  assert.deepEqual(routeFailureStep(r.count, "success", on), { count: 0, offerFallback: false });
+  assert.equal(r.count, SHOW_FAILURE_AFTER);
+  assert.equal(r.showFailure, true);
+  assert.deepEqual(routeFailureStep(r.count, "success", on), { count: 0, showFailure: false });
 });
 
-test("routeFailureStep (I1): the coded 503 offers it at once; 429, GPS waits and offline never do", () => {
+test("routeFailureStep (I1): the coded 503 shows it at once; 429, GPS waits and offline never do", () => {
   const on = { online: true };
-  assert.equal(routeFailureStep(0, "unavailable", on).offerFallback, true);
-  assert.deepEqual(routeFailureStep(2, "rate_limited", on), { count: 2, offerFallback: false });
-  assert.deepEqual(routeFailureStep(2, "waiting_gps", on), { count: 2, offerFallback: false });
-  assert.deepEqual(routeFailureStep(2, "network", { online: false }), { count: 2, offerFallback: false });
-  assert.deepEqual(routeFailureStep(2, "not_navigable", on), { count: 2, offerFallback: false });
+  assert.equal(routeFailureStep(0, "unavailable", on).showFailure, true);
+  assert.deepEqual(routeFailureStep(2, "rate_limited", on), { count: 2, showFailure: false });
+  assert.deepEqual(routeFailureStep(2, "waiting_gps", on), { count: 2, showFailure: false });
+  assert.deepEqual(routeFailureStep(2, "network", { online: false }), { count: 2, showFailure: false });
+  assert.deepEqual(routeFailureStep(2, "not_navigable", on), { count: 2, showFailure: false });
 });
 
 test("classifyRouteError (I1): a 502 HTML body (parse error with a status) and a 400 count as failures", () => {

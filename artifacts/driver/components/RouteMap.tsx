@@ -58,6 +58,8 @@ interface RouteMapProps {
   driverIcon?: VehicleIconName;
   /** Nearby-available-drivers mode: multiple pins, no route line. */
   nearbyDrivers?: NearbyDriverPin[];
+  /** One place that is neither a pickup nor a drop-off (sent in the chat). */
+  place?: { point: LatLng; title: string };
   /** The passenger's own location (blue dot style pin). */
   userLocation?: LatLng | null;
   /**
@@ -164,6 +166,7 @@ export function RouteMap({
   driver,
   driverIcon = DEFAULT_VEHICLE_ICON,
   nearbyDrivers,
+  place,
   userLocation,
   followDriver = false,
   straightLine,
@@ -186,6 +189,7 @@ export function RouteMap({
 
   const otherPoints: LatLng[] = [
     ...(driver ? [driver] : []),
+    ...(place ? [place.point] : []),
     ...(userLocation ? [userLocation] : []),
     ...(nearbyDrivers ?? []).map((d) => ({
       latitude: d.latitude,
@@ -358,6 +362,14 @@ export function RouteMap({
           >
             <View style={[styles.pin, { backgroundColor: mapStyle.dropoffPin.background }]}>
               <Feather name="map-pin" size={14} color={mapStyle.dropoffPin.icon} />
+            </View>
+          </Marker>
+        )}
+
+        {place && (
+          <Marker coordinate={place.point} title={place.title} anchor={{ x: 0.5, y: 0.5 }}>
+            <View style={[styles.pin, { backgroundColor: mapStyle.pickupPin.background }]}>
+              <Feather name="user" size={14} color={mapStyle.pickupPin.icon} />
             </View>
           </Marker>
         )}

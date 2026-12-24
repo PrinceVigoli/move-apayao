@@ -50,7 +50,8 @@ import {
 import { APP_VARIANT } from "@/lib/app-variant";
 import { useIsOffline } from "@/lib/network";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
-import { openExternalNavigation } from "@/lib/external-maps";
+import type { LatLon } from "@/lib/navigation";
+import { vehicleIconName } from "@/lib/vehicle-icon";
 import {
   closeChatOutboxTrip,
   discardChatMessage,
@@ -82,7 +83,9 @@ import {
   splitLinks,
 } from "@/lib/chat-copy";
 import { arrivalNotice, chatArrivals } from "@/lib/chat-driving";
+import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { LocationSettingsChip } from "@/components/LocationSettingsChip";
+import { SharedLocationMap } from "@/components/SharedLocationMap";
 import { SosButton } from "@/components/SosButton";
 
 /** Final reasons: the chat never reopens, so unsent messages fail. */
@@ -104,10 +107,6 @@ function confirmOpenLink(url: string): void {
     { text: "Cancel", style: "cancel" },
     { text: "Open", onPress: () => void Linking.openURL(url).catch(() => undefined) },
   ]);
-}
-
-function navigateToShared(lat: number, lon: number): void {
-  openExternalNavigation(lat, lon, "Passenger");
 }
 
 function statusLine(status: string | undefined): string {
@@ -133,8 +132,8 @@ function statusLine(status: string | undefined): string {
  * stream with a 15 s safety-net poll, the monotonic read pointer, report.
  * Driver differences: the text box locks while moving ("Pull over to type —
  * quick replies still work"), the driver's quick replies, no location
- * sharing (a passenger's shared location opens in navigation), and the call
- * button calls the passenger.
+ * sharing (a passenger's shared location opens on a map in the app), and the
+ * call button calls the passenger.
  */
 export default function DriverTripChatScreen() {
   const { id } = useLocalSearchParams();
@@ -418,6 +417,14 @@ export default function DriverTripChatScreen() {
   };
 
   const activeTrip = !!trip && CHAT_ACTIVE_STATUSES.includes(trip.status);
+  const [sharedPlace, setSharedPlace] = useState<LatLon | null>(null);
+  const openShared = (place: LatLon) => {
+    Keyboard.dismiss();
+    setSharedPlace(place);
+  };
+  // Followed only during the trip; after it the position may be an old one.
+  const { location } = useDriverStatus();
+  const here = activeTrip ? location : null;
   const phone = passenger?.phone;
 
   // The E-Jeep build has no chat (a deep link here goes back).
@@ -445,12 +452,12 @@ export default function DriverTripChatScreen() {
     const state = mine ? (row.seen ? "Seen" : "Sent") : reported.has(m.id) ? "Reported" : null;
     const actions = [
       ...(firstLink ? [{ name: "openLink", label: "Open link" }] : []),
-      ...(isLocation ? [{ name: "navigate", label: "Navigate to this location" }] : []),
+      ...(isLocation ? [{ name: "showMap", label: "See this location on the map" }] : []),
       ...(!mine && m.kind !== "deleted" ? [{ name: "report", label: "Report message" }] : []),
     ];
     const onAction = (e: AccessibilityActionEvent) => {
       if (e.nativeEvent.actionName === "openLink" && firstLink) confirmOpenLink(firstLink);
-      else if (e.nativeEvent.actionName === "navigate" && isLocation) navigateToShared(m.lat!, m.lon!);
+      else if (e.nativeEvent.actionName === "showMap" && isLocation) openShared({ lat: m.lat!, lon: m.lon! });
       else if (e.nativeEvent.actionName === "report") confirmReport(m);
     };
     const sender = mine ? "You" : passengerLabel;
@@ -458,7 +465,7 @@ export default function DriverTripChatScreen() {
       <View style={[styles.row, mine ? styles.rowMine : styles.rowTheirs]}>
         <Pressable
           onLongPress={() => messageOptions(m)}
-          onPress={isLocation ? () => navigateToShared(m.lat!, m.lon!) : undefined}
+          onPress={isLocation ? () => openShared({ lat: m.lat!, lon: m.lon! }) : undefined}
           delayLongPress={350}
           accessible
           accessibilityRole={isLocation ? "button" : "text"}
@@ -470,7 +477,7 @@ export default function DriverTripChatScreen() {
           })}
           accessibilityHint={
             isLocation
-              ? "Opens directions to this location in your maps app"
+              ? "Opens this location on a map"
               : !mine && m.kind !== "deleted"
                 ? "Long press for options"
                 : undefined
@@ -499,7 +506,7 @@ export default function DriverTripChatScreen() {
               </View>
               <View style={{ flexShrink: 1 }}>
                 <Text style={[styles.locationTitle, { color: colors.foreground }]}>Passenger's location</Text>
-                <Text style={[styles.linkText, { color: colors.primaryStrong }]}>Tap to navigate here</Text>
+                <Text style={[styles.linkText, { color: colors.primaryStrong }]}>Tap to see on the map</Text>
               </View>
             </View>
           ) : (
@@ -837,6 +844,17 @@ export default function DriverTripChatScreen() {
         )}
         {composer.mode === "closed" && <View style={{ height: insets.bottom }} />}
       </KeyboardAvoidingView>
+      <SharedLocationMap
+        visible={sharedPlace !== null}
+        point={sharedPlace}
+        driver={here}
+        driverIcon={vehicleIconName({
+          serviceClass: profile.data?.driverProfile?.serviceClass,
+          vehicleType: profile.data?.driverProfile?.vehicleType,
+          variant: APP_VARIANT,
+        })}
+        onClose={() => setSharedPlace(null)}
+      />
     </View>
   );
 }

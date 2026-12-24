@@ -276,8 +276,6 @@ test("wiring: the trip panel pins the main button above the phone's bar, and Sta
   assert.match(footer, /styles\.footer/);
   assert.match(footer, /paddingBottom: insets\.bottom \+ space\.md/);
   assert.match(footer, /mainAction === "wait_fare"/);
-  // Google Maps is a way to navigate too: not while waiting.
-  assert.match(screen, /IN_APP_NAVIGATION &&\s*!waitingFare &&/);
   assert.match(screen, /"Start the trip\?"/);
   assert.match(screen, /"Only start when your passenger is on board\."/);
   assert.match(screen, /"Passenger on board · Start trip"/);

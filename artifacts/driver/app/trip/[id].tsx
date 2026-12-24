@@ -107,8 +107,8 @@ import {
 
 const OFFLINE_NOTICE = "You're offline. Go online when you're ready.";
 
-// The Trike app navigates in-app (Part 25); Google Maps stays only as the
-// navigation screen's fallback. The E-Jeep build keeps the hand-off.
+// The C-trike app navigates in-app only. The LGU build keeps the small arrows
+// that open the phone's map app.
 const IN_APP_NAVIGATION = APP_VARIANT === "trike";
 // Part 26: driver-passenger chat is for trike trips only.
 const CHAT_TRIP_CHAT = APP_VARIANT === "trike";
@@ -1039,30 +1039,6 @@ export default function DriverTripScreen() {
                 </View>
                 {chatButton}
                 {secondAction !== "none" && <View style={styles.secondAction}>{stageButton(secondAction, false)}</View>}
-                {IN_APP_NAVIGATION &&
-                  !waitingFare &&
-                  (sessionStatus === "accepted" ||
-                    sessionStatus === "arrived" ||
-                    sessionStatus === "in_progress") && (
-                    // Review I1: an escape hatch that never depends on our route server.
-                    <Button
-                      title={
-                        sessionStatus === "in_progress"
-                          ? "Open drop-off in Google Maps"
-                          : "Open pickup in Google Maps"
-                      }
-                      variant="outline"
-                      wrap
-                      onPress={() =>
-                        sessionStatus === "in_progress"
-                          ? openExternalNavigation(trip.dropoffLat, trip.dropoffLon, "Dropoff")
-                          : openExternalNavigation(trip.pickupLat, trip.pickupLon, "Pickup")
-                      }
-                      icon={<Feather name="external-link" size={17} color={colors.foreground} />}
-                      accessibilityHint="Opens directions in the Google Maps app instead of MOVE"
-                      style={{ marginTop: 9 }}
-                    />
-                  )}
                 {(isAccepted || isArrived) && (
                   <Button
                     title="Cancel trip"
