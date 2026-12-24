@@ -192,6 +192,7 @@ export const PHOTO_ERROR_TEXT: Record<ChatErrorKind, string> = {
   not_found: "This photo was removed.",
   error: "The photo could not be loaded. Try again.",
 }
+export const PHOTO_BROKEN_TEXT = "This photo is damaged and cannot be shown."
 
 /**
  * Opens one photo. Every request writes an audit row
@@ -219,6 +220,12 @@ export function createPhotoOpener(tripId: number, messageId: number, onState: (s
       } catch (error) {
         if (mine === opening) set({ type: "error", text: PHOTO_ERROR_TEXT[chatErrorKind(error)] })
       }
+    },
+    /** The browser cannot draw the picture. Not asked for again by itself. */
+    broken() {
+      if (state.type !== "shown") return
+      URL.revokeObjectURL(state.url)
+      set({ type: "error", text: PHOTO_BROKEN_TEXT })
     },
     close() {
       opening++

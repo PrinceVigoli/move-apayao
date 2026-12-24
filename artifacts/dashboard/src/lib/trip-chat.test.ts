@@ -198,6 +198,26 @@ test("a page instead of a picture is an error, not a broken image", async (t) =>
   assert.equal(states.at(-1)!.type, "error")
 })
 
+test("a picture the browser cannot draw is let go and says so", async (t) => {
+  const server = photoServer(t, jpeg)
+  const states: PhotoState[] = []
+  const opener = createPhotoOpener(7, 42, (state) => states.push(state))
+  opener.broken()
+  assert.deepEqual(states, [])
+  await opener.open()
+  opener.broken()
+  assert.deepEqual(states.at(-1), { type: "error", text: "This photo is damaged and cannot be shown." })
+  assert.deepEqual(server.released, ["blob:1"])
+  assert.equal(server.requests.length, 1)
+
+  const { ChatPhotoView } = await import("../components/trip-chat-panel")
+  const props = { tripId: 7, messageId: 42, sender: "Driver", width: 1280, height: 960, onOpen: () => {} }
+  let broken = 0
+  const view = ChatPhotoView({ ...props, state: { type: "shown", url: "blob:1" }, onBroken: () => broken++ })
+  ;(elementsIn(view).find((e) => (e.type as unknown) === "img")!.props.onError as () => void)()
+  assert.equal(broken, 1)
+})
+
 test("a photo that arrives after the transcript closed is dropped", async (t) => {
   const server = photoServer(t, jpeg)
   const states: PhotoState[] = []
@@ -220,7 +240,7 @@ test("the photo in the transcript: a button first, then the picture; drawing it 
   assert.doesNotMatch(html, /<img/)
   assert.equal(server.requests.length, 0)
 
-  const view = (state: PhotoState, onOpen = () => {}) => ChatPhotoView({ ...props, state, onOpen })
+  const view = (state: PhotoState, onOpen = () => {}) => ChatPhotoView({ ...props, state, onOpen, onBroken: () => {} })
   let clicks = 0
   const buttons = elementsIn(view({ type: "idle" }, () => clicks++)).filter((e) => (e.type as unknown) === Button)
   assert.equal(buttons.length, 1)

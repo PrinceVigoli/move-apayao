@@ -1,5 +1,5 @@
 import type React from "react"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useGetAdminTripChat, getGetAdminTripChatQueryKey } from "@workspace/api-client-react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
@@ -38,7 +38,21 @@ export function ChatPhoto(props: ChatPhotoProps) {
   const [state, setState] = useState<PhotoState>({ type: "idle" })
   const [opener] = useState(() => createPhotoOpener(tripId, messageId, setState))
   useEffect(() => () => opener.close(), [opener])
-  return <ChatPhotoView {...props} state={state} onOpen={() => void opener.open()} />
+
+  // The pressed button is off or gone by now, which sends focus to the page or
+  // to the top of the dialog. Bring it back, unless the admin moved on.
+  const boxRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (state.type !== "shown" && state.type !== "error") return
+    const active = document.activeElement
+    if (!active || active === document.body || active.getAttribute("role") === "dialog") boxRef.current?.focus()
+  }, [state.type])
+
+  return (
+    <div ref={boxRef} tabIndex={-1} className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <ChatPhotoView {...props} state={state} onOpen={() => void opener.open()} onBroken={() => opener.broken()} />
+    </div>
+  )
 }
 
 /** The photo as drawn. No hooks, so tests can press its button without a browser. */
@@ -48,7 +62,8 @@ export function ChatPhotoView({
   height,
   state,
   onOpen,
-}: ChatPhotoProps & { state: PhotoState; onOpen: () => void }) {
+  onBroken,
+}: ChatPhotoProps & { state: PhotoState; onOpen: () => void; onBroken: () => void }) {
   if (state.type === "shown") {
     return (
       <img
@@ -56,6 +71,7 @@ export function ChatPhotoView({
         width={width}
         height={height}
         alt={`Photo from the ${sender.toLowerCase()}`}
+        onError={onBroken}
         className="h-auto max-h-[50vh] w-auto max-w-full rounded-md border object-contain"
       />
     )
