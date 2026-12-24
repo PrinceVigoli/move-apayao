@@ -27,7 +27,7 @@ import { StarRating } from "@/components/ui/StarRating";
 import { radius, spacing } from "@/constants/theme";
 import { usePendingRating } from "@/hooks/usePendingRating";
 import { isOfflineFailure, OFFLINE_ACTION_MESSAGE } from "@/lib/offline-errors";
-import { fareText } from "@/lib/trip-view";
+import { alreadyRated, fareText } from "@/lib/trip-view";
 
 // Same list the server accepts as DRIVER_FEEDBACK_TAGS.
 export const DRIVER_FEEDBACK_TAGS = [
@@ -97,10 +97,9 @@ export function RequiredRatingPrompt() {
       }
       done();
     } catch (err: unknown) {
-      const status = (err as { status?: number } | null)?.status;
       const serverMsg = (err as { data?: { error?: unknown } } | null)?.data?.error;
       // Already rated (for example from another device): treat as done.
-      if (status === 409) {
+      if (alreadyRated(err)) {
         done();
         return;
       }

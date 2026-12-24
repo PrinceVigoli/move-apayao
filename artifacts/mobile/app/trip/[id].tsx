@@ -66,7 +66,7 @@ import {
 } from "@/lib/ctrike-view";
 import { oldServerCodeText } from "@/lib/old-server";
 import { freshPosition } from "@/lib/tracking-retry";
-import { spokenPlate, tripPollMs, tripScreenView } from "@/lib/trip-view";
+import { alreadyRated, spokenPlate, tripPollMs, tripScreenView } from "@/lib/trip-view";
 import { rebookParams } from "@/lib/rebook";
 import {
   CHAT_ACTIVE_STATUSES,
@@ -230,6 +230,15 @@ export default function TripDetailScreen() {
     );
   };
 
+  const ratingSaved = () => {
+    queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
+    queryClient.invalidateQueries({ queryKey: getGetPendingRatingQueryKey() });
+    setRateVisible(false);
+    setRating(0);
+    setComment("");
+    setRatingTags([]);
+  };
+
   const submitRating = () => {
     if (rating < 1) {
       Alert.alert("Select a rating", "Please tap a star from 1 to 5.");
@@ -243,19 +252,11 @@ export default function TripDetailScreen() {
       },
       {
         onSuccess: () => {
-          queryClient.invalidateQueries({
-            queryKey: getGetTripQueryKey(tripId),
-          });
-          queryClient.invalidateQueries({
-            queryKey: getGetPendingRatingQueryKey(),
-          });
-          setRateVisible(false);
-          setRating(0);
-          setComment("");
-          setRatingTags([]);
+          ratingSaved();
           Alert.alert("Thank you!", "Your rating has been submitted.");
         },
         onError: (err: unknown) => {
+          if (alreadyRated(err)) return ratingSaved();
           Alert.alert(
             "Rating failed",
             offlineAwareErrorMessage(
@@ -857,6 +858,7 @@ export default function TripDetailScreen() {
             placeholder="Add a comment (optional)"
             placeholderTextColor={colors.mutedForeground}
             accessibilityLabel="Comment, optional"
+            maxLength={500}
             multiline
             style={[
               styles.commentInput,

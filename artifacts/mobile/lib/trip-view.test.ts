@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import type { Trip, TripDriver } from "@workspace/api-client-react";
 import { oldServerCodeText } from "./old-server";
 import {
+  alreadyRated,
   colourSwatch,
   fareText,
   spokenPlate,
@@ -290,4 +291,35 @@ it("the rating question says what was paid", () => {
   const prompt = readFileSync(new URL("../components/RequiredRatingPrompt.tsx", import.meta.url), "utf8");
   assert.match(prompt, /typeof item\.fareAmount === "number"/);
   assert.match(prompt, /You paid \{fareText\(item\.fareAmount\)\} in cash/);
+});
+
+describe("rating a ride", () => {
+  const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  const screen = source("../app/trip/[id].tsx");
+  const prompt = source("../components/RequiredRatingPrompt.tsx");
+
+  it("only the server's 409 means the rating is already saved", () => {
+    assert.equal(alreadyRated({ status: 409, data: { error: "You have already rated this trip" } }), true);
+    for (const error of [{ status: 400 }, { status: 500 }, new TypeError("Network request failed"), null, undefined]) {
+      assert.equal(alreadyRated(error), false, JSON.stringify(error));
+    }
+  });
+
+  it("a rating whose answer was lost is not called failed when it is sent again", () => {
+    const submit = screen.match(/const submitRating = [\s\S]*?\n  \};/)?.[0] ?? "";
+    assert.match(submit, /onError: \(err: unknown\) => \{\s*if \(alreadyRated\(err\)\) return ratingSaved\(\);\s*Alert\.alert\(/);
+    const saved = screen.match(/const ratingSaved = [\s\S]*?\n  \};/)?.[0] ?? "";
+    assert.match(saved, /queryKey: getGetTripQueryKey\(tripId\)/);
+    assert.match(saved, /queryKey: getGetPendingRatingQueryKey\(\)/);
+    assert.match(saved, /setRateVisible\(false\);\s*setRating\(0\);\s*setComment\(""\);\s*setRatingTags\(\[\]\);/);
+    assert.match(prompt, /if \(alreadyRated\(err\)\) \{\s*done\(\);/);
+  });
+
+  it("a comment stops at the 500 characters the server takes", () => {
+    for (const [name, text] of Object.entries({ screen, prompt })) {
+      const boxes = text.match(/<TextInput[\s\S]*?\/>/g)?.filter((box) => box.includes('placeholder="Add a comment (optional)"')) ?? [];
+      assert.equal(boxes.length, 1, name);
+      assert.match(boxes[0]!, /maxLength=\{500\}/, name);
+    }
+  });
 });

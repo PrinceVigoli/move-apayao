@@ -261,3 +261,8 @@ export function tripPollMs(
   if (stage === "completed" || stage === "cancelled") return false;
   return stage === "searching" || stage === "offered" || trip.fareConfirm?.status === "pending" ? 3_000 : 5_000;
 }
+
+/** The server has a rating for this ride already: the answer to the first try was lost. */
+export function alreadyRated(error: unknown): boolean {
+  return (error as { status?: unknown } | null | undefined)?.status === 409;
+}
