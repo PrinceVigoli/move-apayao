@@ -30,8 +30,9 @@ import {
   offerModeFor,
   rematchTrip,
 } from "../lib/dispatch";
-import { ADMIN_FORCE_CLOSE_REASON, DRIVER_OFFLINE_NOTICE, cancelFieldsForViewer } from "../lib/cancel-reasons";
+import { ADMIN_FORCE_CLOSE_REASON, DRIVER_OFFLINE_NOTICE } from "../lib/cancel-reasons";
 import { cancelTripAs } from "../lib/trip-cancel";
+import { offerHidden, tripView, type TripViewer } from "../lib/trip-view";
 import {
   FORCE_CLOSABLE,
   FORCE_COMPLETABLE,
@@ -75,7 +76,7 @@ async function safePublishTripUpdate(tripId: number, payload: object): Promise<v
   }
 }
 
-async function getTripParticipants(trip: Trip, viewer: "passenger" | "driver" | "admin") {
+async function getTripParticipants(trip: Trip, viewer: TripViewer) {
   const passengerPromise = db
     .select({
       id: usersTable.id,
@@ -86,7 +87,8 @@ async function getTripParticipants(trip: Trip, viewer: "passenger" | "driver" | 
     .from(usersTable)
     .where(eq(usersTable.id, trip.passengerId))
     .limit(1);
-  const driverPromise = trip.driverId
+  // The passenger never learns who was only asked (lib/trip-view.ts).
+  const driverPromise = trip.driverId && !(viewer === "passenger" && offerHidden(trip))
     ? db
         .select({
           id: usersTable.id,
@@ -229,7 +231,7 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
     )
     .limit(1);
   if (retry) {
-    res.status(200).json({ trip: retry, idempotentReplay: true });
+    res.status(200).json({ trip: tripView(retry, "passenger"), idempotentReplay: true });
     return;
   }
 
@@ -341,7 +343,7 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
         .where(eq(tripsTable.clientRequestId, body.clientRequestId))
         .limit(1);
       if (existing?.passengerId === authReq.user.id) {
-        res.status(200).json({ trip: existing, idempotentReplay: true });
+        res.status(200).json({ trip: tripView(existing, "passenger"), idempotentReplay: true });
         return;
       }
       throw err;
@@ -368,13 +370,16 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
   trip = (await dispatchTrip(trip.id)) ?? trip;
 
   res.status(201).json({
-    trip: {
-      ...trip,
-      distanceKm: drivingRoute.distanceKm,
-      routeDurationSeconds: drivingRoute.durationSeconds,
-      routePolyline: drivingRoute.encodedPolyline,
-      distanceSource: drivingRoute.source,
-    },
+    trip: tripView(
+      {
+        ...trip,
+        distanceKm: drivingRoute.distanceKm,
+        routeDurationSeconds: drivingRoute.durationSeconds,
+        routePolyline: drivingRoute.encodedPolyline,
+        distanceSource: drivingRoute.source,
+      },
+      "passenger",
+    ),
   });
 });
 
@@ -423,14 +428,7 @@ router.get("/trips", requireAuth, async (req, res): Promise<void> => {
       ? "driver"
       : "passenger";
   res.json({
-    trips: trips.map((trip) => ({
-      // The other party never sees free-text cancel details or blame (Part 23).
-      ...cancelFieldsForViewer(trip, viewer),
-      pickupCode:
-        authReq.user.role === "passenger" || hasProvincialAdminAccess(authReq.user.role)
-          ? trip.pickupCode
-          : null,
-    })),
+    trips: trips.map((trip) => tripView(trip, viewer)),
     limit,
     offset,
   });
@@ -482,16 +480,7 @@ router.get("/trips/:id", requireAuth, async (req, res): Promise<void> => {
     trip.passengerId === authReq.user.id ? "passenger" : trip.driverId === authReq.user.id ? "driver" : "admin";
   const participants = await getTripParticipants(trip, viewer);
   res.json({
-    trip: {
-      // The other party never sees free-text cancel details or blame (Part 23).
-      ...cancelFieldsForViewer(trip, viewer),
-      // The pickup code is a passenger proof-of-presence. Drivers must enter
-      // it and therefore must never receive it in a trip response.
-      pickupCode:
-        trip.passengerId === authReq.user.id || hasProvincialAdminAccess(authReq.user.role)
-          ? trip.pickupCode
-          : null,
-    },
+    trip: tripView(trip, viewer),
     myRating: myRating ?? null,
     ...participants,
   });
@@ -582,7 +571,7 @@ router.post(
       body: "Your driver is heading to the pickup point.",
       data: { type: "trip_status", tripId, status: "accepted" },
     });
-    res.json({ trip: updated });
+    res.json({ trip: tripView(updated, "driver") });
   },
 );
 
@@ -623,7 +612,7 @@ router.post(
       return;
     }
     await rematch.after({ reason: parsed.data.reason });
-    res.json({ trip: rematch.released });
+    res.json({ trip: tripView(rematch.released, "driver") });
   },
 );
 
@@ -685,7 +674,7 @@ router.post(
       body: "Meet your driver and share the pickup PIN shown in the app.",
       data: { type: "trip_status", tripId, status: "arrived" },
     });
-    res.json({ trip: updated });
+    res.json({ trip: tripView(updated, "driver") });
   },
 );
 
@@ -754,7 +743,7 @@ router.post(
       body: "Your MOVE trip is now in progress.",
       data: { type: "trip_status", tripId, status: "in_progress" },
     });
-    res.json({ trip: updated });
+    res.json({ trip: tripView(updated, "driver") });
   },
 );
 
@@ -873,7 +862,7 @@ router.post(
         body: "Trip complete. Please rate your experience.",
         data: { type: "trip_status", tripId, status: "completed" },
       });
-      res.json({ trip: updated });
+      res.json({ trip: tripView(updated, "driver") });
     } catch (err: unknown) {
       const e = err as { status?: number; message?: string };
       if (e.status === 400) {
@@ -932,12 +921,12 @@ router.post("/trips/:id/cancel", requireAuth, async (req, res): Promise<void> =>
     return;
   }
   if (result.kind === "replay") {
-    res.json({ trip: cancelFieldsForViewer(result.trip, result.actor), idempotentReplay: true });
+    res.json({ trip: tripView(result.trip, result.actor), idempotentReplay: true });
     return;
   }
   await result.after();
   res.json({
-    trip: cancelFieldsForViewer(result.trip, result.actor),
+    trip: tripView(result.trip, result.actor),
     driverOffline: result.driverOffline,
     ...(result.driverOffline ? { notice: DRIVER_OFFLINE_NOTICE } : {}),
   });
@@ -1088,7 +1077,7 @@ router.post(
     }
     if (!forceCloseAllowed(current.status)) {
       if (current.status === outcome) {
-        res.json({ trip: current, idempotentReplay: true });
+        res.json({ trip: tripView(current, "admin"), idempotentReplay: true });
         return;
       }
       res.status(409).json({ error: "Trip is already finished" });
@@ -1143,7 +1132,7 @@ router.post(
     if (!closed) {
       const [latest] = await db.select().from(tripsTable).where(eq(tripsTable.id, tripId)).limit(1);
       if (latest?.status === outcome) {
-        res.json({ trip: latest, idempotentReplay: true });
+        res.json({ trip: tripView(latest, "admin"), idempotentReplay: true });
         return;
       }
       res.status(409).json({ error: "Trip changed while closing it. Reload and try again." });
@@ -1155,10 +1144,10 @@ router.post(
     // Participants listen on this channel: never the admin's free-text reason.
     await safePublishTripUpdate(tripId, {
       event: outcome,
-      trip: cancelFieldsForViewer(closed, "passenger"),
+      trip: tripView(closed, "passenger"),
       forceClosed: true,
     });
-    res.json({ trip: closed });
+    res.json({ trip: tripView(closed, "admin") });
   },
 );
 

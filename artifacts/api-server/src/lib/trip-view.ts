@@ -1,0 +1,91 @@
+import type { Trip } from "@workspace/db";
+import { cancelFieldsForViewer } from "./cancel-reasons";
+
+/**
+ * The one place that shapes a trip row for a viewer (release 2). Every answer
+ * that holds a trip goes through `tripView`; no handler sends the raw row.
+ *
+ * While an offer is out the passenger must not learn who was asked: for them
+ * the trip is still `requested`, with no driver, vehicle or offer times. The
+ * same holds for a ride that ended before anyone accepted, also in history.
+ */
+
+export type TripViewer = "passenger" | "driver" | "admin";
+
+export interface FareConfirmView {
+  status: "pending" | "kept" | "declined";
+  estimateFareAmount: number;
+  newFareAmount: number;
+  expiresAt: string;
+  secondsLeft: number;
+}
+
+/** The passenger may not know the driver: an offer is out, or nobody ever accepted. */
+export function offerHidden(trip: Pick<Trip, "status" | "acceptedAt">): boolean {
+  return trip.status === "matched" || (trip.status === "cancelled" && trip.acceptedAt === null);
+}
+
+/** Who the passenger may follow, and the status they are told (the tracking stream). */
+export function passengerAssignment(trip: Pick<Trip, "status" | "acceptedAt" | "driverId" | "vehicleId">): {
+  status: string;
+  driverId: string | null;
+  vehicleId: string | null;
+} {
+  if (!offerHidden(trip)) return { status: trip.status, driverId: trip.driverId, vehicleId: trip.vehicleId };
+  return { status: trip.status === "matched" ? "requested" : trip.status, driverId: null, vehicleId: null };
+}
+
+/** The passenger can still answer the fare question: the driver waits. */
+export function fareQuestionOpen(
+  trip: Pick<Trip, "status" | "fareConfirmStatus" | "fareConfirmExpiresAt">,
+  now: Date,
+): boolean {
+  return (
+    (trip.status === "accepted" || trip.status === "arrived") &&
+    trip.fareConfirmStatus === "pending" &&
+    trip.fareConfirmExpiresAt !== null &&
+    trip.fareConfirmExpiresAt > now
+  );
+}
+
+/** A stored `pending` that is no longer open means kept; nothing rewrites the row. */
+function fareConfirmView(trip: Trip, now: Date): FareConfirmView | null {
+  if (trip.fareConfirmStatus === null || trip.fareConfirmExpiresAt === null) return null;
+  const open = fareQuestionOpen(trip, now);
+  const newFareAmount = trip.fareAmount ?? 0;
+  return {
+    status: open ? "pending" : trip.fareConfirmStatus === "declined" ? "declined" : "kept",
+    estimateFareAmount: trip.estimatedFareAmount ?? newFareAmount,
+    newFareAmount,
+    expiresAt: trip.fareConfirmExpiresAt.toISOString(),
+    secondsLeft: open ? Math.ceil((trip.fareConfirmExpiresAt.getTime() - now.getTime()) / 1000) : 0,
+  };
+}
+
+export function tripView<T extends Trip>(trip: T, viewer: TripViewer, now: Date = new Date()) {
+  const { fareConfirmSupported: _supported, fareConfirmStatus: _status, fareConfirmExpiresAt: _expiresAt, ...row } =
+    // The other party never sees free-text cancel details or blame (Part 23).
+    cancelFieldsForViewer(trip, viewer);
+  const view = {
+    ...row,
+    // No pickup PIN since release 2. Old rows still hold one.
+    pickupCode: null,
+    offerPending: trip.status === "matched",
+    pickupLegApproximate: trip.pickupLegSource === "straight_line",
+    fareConfirm: fareConfirmView(trip, now),
+  };
+  if (viewer !== "passenger" || !offerHidden(trip)) return view;
+  return {
+    ...view,
+    ...passengerAssignment(trip),
+    vehicleClass: null,
+    matchedAt: null,
+    offerExpiresAt: null,
+    pickupLegKm: null,
+    pickupLegSource: null,
+    pickupLegApproximate: false,
+    fareAmount: trip.estimatedFareAmount ?? trip.fareAmount,
+  };
+}
+
+export type TripView = ReturnType<typeof tripView>;

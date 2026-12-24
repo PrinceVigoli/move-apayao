@@ -1,0 +1,203 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { Trip } from "@workspace/db";
+import { fareQuestionOpen, offerHidden, passengerAssignment, tripView } from "./trip-view";
+import { TRIP_STATUSES } from "./trip-status";
+
+const NOW = new Date("2026-12-24T02:00:00.000Z");
+const at = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
+
+/** A trip while an offer is out: ₱67 for this driver, ₱60 estimated. */
+function trip(overrides: Partial<Trip> = {}): Trip {
+  return {
+    id: 7,
+    passengerId: "passenger-1",
+    driverId: "driver-1",
+    vehicleId: "vehicle-1",
+    pickupLat: 18.2,
+    pickupLon: 121.1,
+    pickupAddress: "Market",
+    pickupAccuracyM: null,
+    pickupSource: null,
+    dropoffLat: 18.3,
+    dropoffLon: 121.2,
+    dropoffAddress: "Hall",
+    passengerCount: 1,
+    clientRequestId: "client-request-1",
+    status: "matched",
+    fareAmount: 67,
+    farePolicyId: null,
+    distanceKm: 2,
+    routeDurationSeconds: 300,
+    routePolyline: null,
+    distanceSource: "google_routes",
+    pickupLegKm: 1.4,
+    pickupLegSource: "straight_line",
+    estimatedFareAmount: 60,
+    estimatedPickupLegKm: 0.9,
+    fareConfirmSupported: true,
+    fareConfirmStatus: null,
+    fareConfirmExpiresAt: null,
+    requestedClass: "any",
+    vehicleClass: "ctrike",
+    terminalId: null,
+    travelledKm: null,
+    travelledKmSource: null,
+    travelledKmComputedAt: null,
+    travelledPolyline: null,
+    cancelReason: null,
+    cancelReasonCode: null,
+    cancelDetails: null,
+    cancelledBy: null,
+    cancelledByRole: null,
+    cancelStage: null,
+    pickupCode: "4821",
+    matchedAt: at(-5),
+    offerExpiresAt: at(25),
+    acceptedAt: null,
+    arrivedAt: null,
+    startedAt: null,
+    completedAt: null,
+    driverNameSnapshot: null,
+    plateSnapshot: null,
+    cancelledAt: null,
+    createdAt: at(-60),
+    ...overrides,
+  };
+}
+
+const HIDDEN = {
+  driverId: null,
+  vehicleId: null,
+  vehicleClass: null,
+  matchedAt: null,
+  offerExpiresAt: null,
+  pickupLegKm: null,
+  pickupLegSource: null,
+  pickupLegApproximate: false,
+  fareAmount: 60,
+};
+
+function pick(view: object, keys: readonly string[]) {
+  return Object.fromEntries(keys.map((key) => [key, (view as Record<string, unknown>)[key]]));
+}
+
+test("matched looks requested to the passenger", () => {
+  const view = tripView(trip(), "passenger", NOW);
+  assert.equal(view.status, "requested");
+  assert.equal(view.offerPending, true);
+  assert.deepEqual(pick(view, Object.keys(HIDDEN)), HIDDEN);
+  // What the passenger booked is still there.
+  assert.equal(view.distanceKm, 2);
+  assert.equal(view.estimatedFareAmount, 60);
+  assert.equal(view.estimatedPickupLegKm, 0.9);
+});
+
+test("a matched trip booked before the update keeps its own fare for the passenger", () => {
+  const view = tripView(trip({ estimatedFareAmount: null, estimatedPickupLegKm: null, pickupLegKm: null, pickupLegSource: null }), "passenger", NOW);
+  assert.equal(view.fareAmount, 67);
+  assert.equal(view.estimatedFareAmount, null);
+});
+
+test("cancelled before accept hides the driver, and stays cancelled", () => {
+  const cancelled = trip({ status: "cancelled", cancelledByRole: "passenger", cancelStage: "matched", cancelReasonCode: "changed_mind", cancelledAt: NOW });
+  const view = tripView(cancelled, "passenger", NOW);
+  assert.equal(view.status, "cancelled");
+  assert.equal(view.offerPending, false);
+  assert.deepEqual(pick(view, Object.keys(HIDDEN)), HIDDEN);
+  assert.equal(tripView(cancelled, "driver", NOW).driverId, "driver-1");
+  assert.equal(tripView(cancelled, "admin", NOW).driverId, "driver-1");
+});
+
+test("cancelled after accept shows the passenger what they saw before", () => {
+  const view = tripView(trip({ status: "cancelled", acceptedAt: at(-20), cancelledByRole: "driver", cancelledAt: NOW }), "passenger", NOW);
+  assert.equal(view.driverId, "driver-1");
+  assert.equal(view.fareAmount, 67);
+  assert.equal(view.pickupLegKm, 1.4);
+});
+
+test("accepted and later show the passenger everything", () => {
+  for (const status of ["accepted", "arrived", "in_progress", "completed"]) {
+    const view = tripView(trip({ status, acceptedAt: at(-20), offerExpiresAt: null }), "passenger", NOW);
+    assert.deepEqual(
+      pick(view, ["status", "driverId", "vehicleId", "vehicleClass", "fareAmount", "pickupLegKm", "pickupLegSource", "pickupLegApproximate", "offerPending"]),
+      { status, driverId: "driver-1", vehicleId: "vehicle-1", vehicleClass: "ctrike", fareAmount: 67, pickupLegKm: 1.4, pickupLegSource: "straight_line", pickupLegApproximate: true, offerPending: false },
+      status,
+    );
+  }
+});
+
+test("the offered driver and an admin see the offer", () => {
+  for (const viewer of ["driver", "admin"] as const) {
+    const view = tripView(trip({ pickupLegSource: "osrm" }), viewer, NOW);
+    assert.deepEqual(
+      pick(view, ["status", "driverId", "vehicleId", "fareAmount", "pickupLegKm", "pickupLegApproximate"]),
+      { status: "matched", driverId: "driver-1", vehicleId: "vehicle-1", fareAmount: 67, pickupLegKm: 1.4, pickupLegApproximate: false },
+      viewer,
+    );
+    assert.equal(view.offerExpiresAt?.getTime(), at(25).getTime(), viewer);
+  }
+});
+
+test("pickupCode is always null and the raw question columns are never sent", () => {
+  for (const status of TRIP_STATUSES) {
+    for (const viewer of ["passenger", "driver", "admin"] as const) {
+      const view = tripView(trip({ status, acceptedAt: at(-20) }), viewer, NOW);
+      assert.equal(view.pickupCode, null, `${status} ${viewer}`);
+      for (const raw of ["fareConfirmSupported", "fareConfirmStatus", "fareConfirmExpiresAt"]) {
+        assert.ok(!(raw in view), `${raw} in ${status} ${viewer}`);
+      }
+      assert.ok(!JSON.stringify(view).includes("4821"));
+    }
+  }
+});
+
+test("fareConfirm: null when never asked, then pending with a countdown, then kept once the time is over", () => {
+  const asked = (seconds: number, overrides: Partial<Trip> = {}) =>
+    trip({ status: "accepted", acceptedAt: at(-5), fareAmount: 82, estimatedFareAmount: 68, fareConfirmStatus: "pending", fareConfirmExpiresAt: at(seconds), ...overrides });
+  assert.equal(tripView(trip({ status: "accepted", acceptedAt: at(-5) }), "passenger", NOW).fareConfirm, null);
+  for (const viewer of ["passenger", "driver", "admin"] as const) {
+    assert.deepEqual(tripView(asked(24.2), viewer, NOW).fareConfirm, {
+      status: "pending", estimateFareAmount: 68, newFareAmount: 82, expiresAt: at(24.2).toISOString(), secondsLeft: 25,
+    }, viewer);
+  }
+  assert.deepEqual(tripView(asked(0), "passenger", NOW).fareConfirm, {
+    status: "kept", estimateFareAmount: 68, newFareAmount: 82, expiresAt: at(0).toISOString(), secondsLeft: 0,
+  });
+  assert.equal(tripView(asked(20, { status: "arrived" }), "driver", NOW).fareConfirm?.status, "pending", "still open after Arrived");
+  assert.equal(tripView(asked(20, { fareConfirmStatus: "kept" }), "driver", NOW).fareConfirm?.status, "kept");
+  const declined = tripView(asked(20, { status: "cancelled", cancelledByRole: "passenger", fareConfirmStatus: "declined" }), "driver", NOW).fareConfirm;
+  assert.equal(declined?.status, "declined");
+  assert.equal(declined?.secondsLeft, 0);
+});
+
+test("the question ends with the trip: nobody is asked about a ride that is over", () => {
+  for (const status of ["cancelled", "completed", "in_progress"]) {
+    const row = trip({ status, acceptedAt: at(-5), fareConfirmStatus: "pending", fareConfirmExpiresAt: at(20) });
+    assert.equal(fareQuestionOpen(row, NOW), false, status);
+    assert.equal(tripView(row, "passenger", NOW).fareConfirm?.status, "kept", status);
+  }
+});
+
+test("tripView keeps the cancel-reason rules and any extra list fields", () => {
+  const row = { ...trip({ status: "cancelled", acceptedAt: at(-20), cancelledByRole: "passenger", cancelReasonCode: "driver_not_moving", cancelDetails: "he is asleep" }), driverRating: 5 };
+  const forDriver = tripView(row, "driver", NOW);
+  assert.equal(forDriver.cancelDetails, null);
+  assert.equal(forDriver.cancelReasonLabel, "The passenger cancelled the trip");
+  assert.equal(forDriver.driverRating, 5);
+  assert.equal(tripView(row, "passenger", NOW).cancelDetails, "he is asleep");
+});
+
+test("offerHidden: only while an offer is out, or for a ride that ended before anyone accepted", () => {
+  assert.equal(offerHidden({ status: "matched", acceptedAt: null }), true);
+  assert.equal(offerHidden({ status: "cancelled", acceptedAt: null }), true);
+  assert.equal(offerHidden({ status: "cancelled", acceptedAt: NOW }), false);
+  assert.equal(offerHidden({ status: "requested", acceptedAt: null }), false);
+  assert.equal(offerHidden({ status: "accepted", acceptedAt: NOW }), false);
+});
+
+test("passengerAssignment: no driver or vehicle until one accepts", () => {
+  assert.deepEqual(passengerAssignment(trip()), { status: "requested", driverId: null, vehicleId: null });
+  assert.deepEqual(passengerAssignment(trip({ status: "cancelled" })), { status: "cancelled", driverId: null, vehicleId: null });
+  assert.deepEqual(passengerAssignment(trip({ status: "accepted", acceptedAt: NOW })), { status: "accepted", driverId: "driver-1", vehicleId: "vehicle-1" });
+});
