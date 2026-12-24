@@ -64,7 +64,7 @@ const LGU: readonly FaqItem[] = [
   {
     id: "no-signal",
     q: "There is no signal. What now?",
-    a: 'Keep driving. Your route and stops stay on the screen. On an e-jeep, hop on, got off, "Not here" and "Arrived" are saved and sent later. If the app says "No signal" or "Check your signal", tap again when the signal is back.',
+    a: 'Keep driving. Your route and stops stay on the screen. On an e-jeep, hop on, got off, "Not here" and "Arrived" are saved and sent later. You do not need to repeat them. "Open boarding", "Start trip", "End this trip" and "Full" need signal: tap again when the signal is back.',
   },
   {
     id: "no-route",
@@ -93,7 +93,7 @@ const EJEEP: readonly FaqItem[] = [
   {
     id: "arrived",
     q: 'When do I tap "Arrived"?',
-    a: 'When you reach the stop. The trip then moves to the next stop. Tap "− 1 got off" for each person who leaves, so their place is free again.',
+    a: 'When you reach the stop. The trip then moves to the next stop, and ends at the last one. Tap "− 1 got off" for each person who leaves, so their place is free again.',
   },
 ];
 

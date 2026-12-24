@@ -67,6 +67,7 @@ test("\"Arrived\" lets nobody off: \"− 1 got off\" and \"Not here\" free a pla
   const arrived = answerTo(LISTS.ejeep, "arrived");
   assert.doesNotMatch(arrived, /seats are freed/);
   assert.match(arrived, /"− 1 got off" for each person who leaves, so their place is free again/);
+  assert.match(arrived, /moves to the next stop, and ends at the last one\./);
   assert.match(answerTo(LISTS.ejeep, "not-here"), /"Not here", and the place is free again/);
   // What the app really sends: whoever is on board stays counted.
   assert.match(read("./run-taps.ts"), /keepBoarded: true/);
@@ -77,8 +78,12 @@ test("no signal: only the taps that are kept are promised to be sent later", () 
     const answer = answerTo(items, "no-signal");
     assert.doesNotMatch(answer, /what you tap is sent/);
     assert.match(answer, /On an e-jeep, hop on, got off, "Not here" and "Arrived" are saved and sent later\./);
-    assert.match(answer, /tap again when the signal is back/);
+    assert.match(answer, /"Open boarding", "Start trip", "End this trip" and "Full" need signal: tap again when the signal is back/);
+    // The home says "No signal · Running" all that time: the driver would count everybody twice.
+    assert.doesNotMatch(answer, /says "No signal"/);
+    assert.match(answer, /You do not need to repeat them\./);
   }
+  assert.match(read("./ejeep-home.ts"), /`No signal · \$\{text\}`/);
 });
 
 test("a mistake is put right in both directions", () => {
@@ -103,10 +108,10 @@ test("everything in quotes is on a screen, word for word", () => {
       "../components/NotAssignedView.tsx",
       "../components/ejeep/BookedPassengerCard.tsx",
       "../components/ejeep/EjeepBottomBar.tsx",
+      "../components/ejeep/EjeepSheet.tsx",
       "../components/ejeep/UndoBar.tsx",
       "./ejeep-home.ts",
       "./etrike-route-view.ts",
-      "./offline-errors.ts",
       "./shift-words.ts",
     ],
   };
@@ -116,8 +121,6 @@ test("everything in quotes is on a screen, word for word", () => {
     Undo: ">Undo</Text>",
     Arrived: "`Arrived at ${",
     "3 waiting": " waiting`",
-    "No signal": '"No signal. ',
-    "Check your signal": " Check your signal and try again.",
   };
   // The passenger app's button (components/EtrikeWaitPanel.tsx there).
   const elsewhere = ["I'm waiting here"];
