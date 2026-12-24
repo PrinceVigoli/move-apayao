@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LEGACY_DEFAULT_FARE_POLICY, estimateFare } from "./fare";
+import { FARE_ASK_OVER_PESOS, LEGACY_DEFAULT_FARE_POLICY, chargedKm, estimateFare } from "./fare";
 
 test("LEGACY_DEFAULT_FARE_POLICY is pinned to 40/8/40/10 and frozen", () => {
   // Null-policy trips were priced with these values. Changing them would
@@ -30,4 +30,22 @@ test("estimateFare: base + km x perKm + extra seats, rounded to whole pesos", ()
 
 test("estimateFare: never below the minimum fare", () => {
   assert.equal(estimateFare(0.1, 1, { ...policy, minimumFare: 50 }), 50);
+});
+
+test("the fare covers driver to pickup plus the trip (release 2, owner's rule)", () => {
+  const fare = (pickupLegKm: number, distanceKm: number) =>
+    estimateFare(chargedKm({ distanceKm, pickupLegKm }), 1, LEGACY_DEFAULT_FARE_POLICY);
+  assert.equal(fare(1.5, 2.0), 68);
+  assert.equal(fare(0.3, 0.3), 45);
+  assert.equal(fare(3.0, 5.0), 104);
+});
+
+test("chargedKm: a missing pickup leg is 0, so trips from before release 2 keep their fare", () => {
+  assert.equal(chargedKm({ distanceKm: 3.27, pickupLegKm: null }), 3.27);
+  assert.equal(chargedKm({ distanceKm: null, pickupLegKm: 1.2 }), 1.2);
+  assert.equal(chargedKm({ distanceKm: null, pickupLegKm: null }), 0);
+});
+
+test("the passenger is asked only above 10 pesos more", () => {
+  assert.equal(FARE_ASK_OVER_PESOS, 10);
 });

@@ -69,8 +69,8 @@ export async function createTripKit(spot: LatLon) {
     return { id: user!.id, token: await signAccessToken({ sub: user!.id, email, role }) };
   };
 
-  /** An approved, subscribed, on-shift c-trike at the spot with its own vehicle; not in the geo index. */
-  const createDriver = async (): Promise<DriverAccount> => {
+  /** An approved, subscribed, on-shift c-trike at `at` with its own vehicle; not in the geo index. */
+  const createDriver = async (at: LatLon = spot): Promise<DriverAccount> => {
     const n = userIds.length;
     const name = `Driver${run}${n} Santos`;
     const plate = `PL${n}-${run}`;
@@ -79,7 +79,7 @@ export async function createTripKit(spot: LatLon) {
     await db.execute(sql`
       insert into driver_profiles (user_id, vehicle_type, service_class, approval_status, is_on_shift, is_available,
                                    plate_number, vehicle_color, current_lat, current_lon, last_location_at)
-      values (${driver.id}, 'c-trike', 'ctrike', 'approved', true, false, ${plate}, ${color}, ${spot.lat}, ${spot.lon}, now())`);
+      values (${driver.id}, 'c-trike', 'ctrike', 'approved', true, false, ${plate}, ${color}, ${at.lat}, ${at.lon}, now())`);
     await db.execute(sql`
       insert into subscriptions (user_id, status, starts_at, expires_at)
       values (${driver.id}, 'active', now() - interval '1 day', now() + interval '30 days')`);

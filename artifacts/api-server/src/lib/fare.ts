@@ -48,3 +48,15 @@ export function rawFare(distanceKm: number, passengerCount: number, policy: Fare
 export function estimateFare(distanceKm: number, passengerCount: number, policy: FarePolicyParts): number {
   return Math.max(policy.minimumFare, Math.round(rawFare(distanceKm, passengerCount, policy)));
 }
+
+/**
+ * The km a c-trike fare is charged for: the driver's road to the pickup plus
+ * the trip. Every stored fare and every breakdown uses it, so they match. No
+ * stored pickup leg (rides from before release 2) counts as 0.
+ */
+export function chargedKm(trip: { distanceKm: number | null; pickupLegKm: number | null }): number {
+  return (trip.distanceKm ?? 0) + (trip.pickupLegKm ?? 0);
+}
+
+/** A fare more than this many pesos above the passenger's estimate is asked about; exactly this much is not. */
+export const FARE_ASK_OVER_PESOS = 10;
