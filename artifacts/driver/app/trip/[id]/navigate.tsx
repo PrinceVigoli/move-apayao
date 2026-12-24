@@ -36,6 +36,7 @@ import { useSessionData } from "@/hooks/useSessionData";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/Button";
 import { LocationSettingsChip } from "@/components/LocationSettingsChip";
+import { MapStatusBar } from "@/components/MapStatusBar";
 import { MapRoadLine } from "@/components/RouteMap";
 import { SosButton } from "@/components/SosButton";
 import { APP_VARIANT } from "@/lib/app-variant";
@@ -735,6 +736,7 @@ export default function NavigateScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <MapStatusBar />
       <MapView
         ref={mapRef}
         provider={PROVIDER_GOOGLE}

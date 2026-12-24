@@ -98,3 +98,22 @@ test("wiring: RouteMap offers a dotted line, padding for overlays, and full-scre
   // New padding frames the map again: the route must fit in the visible part.
   assert.match(map, /frameKey = frame \? `\$\{regionKey\(frame\)\}\|\$\{paddingKey\}`/);
 });
+
+test("wiring: RouteMap draws no fake road, and a following map moves when its padding changes", () => {
+  const map = read("../components/RouteMap.tsx");
+  assert.match(map, /tripLine\(pickup, dropoff, /);
+  assert.doesNotMatch(map, /\? \[pickup, dropoff\]/);
+  assert.match(map, /mapFramePoints\(\{/);
+  assert.match(map, /\[driver\?\.latitude, driver\?\.longitude, followDriver, following, mapReady, paddingKey\]/);
+  // Every vehicle on the map has the readable pin, the e-trike route map's too.
+  assert.equal(map.match(/mapStyle\.vehiclePin\.icon/g)?.length, 2);
+});
+
+test("wiring: dark status bar icons while a light map is behind them, only on the screen in front", () => {
+  for (const p of ["../app/trip/[id].tsx", "../app/trip/[id]/navigate.tsx"]) {
+    assert.match(read(p), /<MapStatusBar \/>/, p);
+  }
+  const bar = read("../components/MapStatusBar.tsx");
+  assert.match(bar, /useFocusEffect/);
+  assert.match(bar, /<StatusBar style="dark" \/>/);
+});

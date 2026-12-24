@@ -13,6 +13,7 @@ import { decodeRoutePolyline } from "@workspace/api-client-react";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { vehicleIconName, type VehicleIconName } from "@/lib/vehicle-icon";
 import { regionFor, regionKey } from "@/lib/map-region";
+import { mapFramePoints, tripLine } from "@/lib/map-trip";
 import { LIGHT_MAP_STYLE, MAP_BASE_COLORS, mapStyle } from "@/lib/map-style";
 
 type LatLng = { latitude: number; longitude: number };
@@ -49,7 +50,7 @@ interface RouteMapProps {
   /** Trip mode: draws a pickup->dropoff route line. */
   pickup?: LatLng;
   dropoff?: LatLng;
-  /** Road geometry returned by the server-side Google Routes calculation. */
+  /** The road the server worked out. Without it the trip is a dotted straight line. */
   routePolyline?: string | null;
   /** Assigned driver being tracked (single moving pin). */
   driver?: LatLng | null;
@@ -183,9 +184,7 @@ export function RouteMap({
   // Following pauses when the driver pans, so it never fights them.
   const [following, setFollowing] = useState(true);
 
-  const framePoints: LatLng[] = [
-    ...(pickup ? [pickup] : []),
-    ...(dropoff ? [dropoff] : []),
+  const otherPoints: LatLng[] = [
     ...(driver ? [driver] : []),
     ...(userLocation ? [userLocation] : []),
     ...(nearbyDrivers ?? []).map((d) => ({
@@ -193,6 +192,11 @@ export function RouteMap({
       longitude: d.longitude,
     })),
     ...(stops ?? []).map((s) => s.coordinate),
+  ];
+  const allPoints = [
+    ...(pickup ? [pickup] : []),
+    ...(dropoff ? [dropoff] : []),
+    ...otherPoints,
     ...(straightLine ?? []),
   ];
 
@@ -201,7 +205,7 @@ export function RouteMap({
       ? streetRegion(driver)
       : (fitRegion ??
         regionFor(
-          pickup && dropoff ? [pickup, dropoff] : framePoints,
+          mapFramePoints({ pickup, dropoff, straightLine, others: otherPoints }),
           userLocation ?? undefined,
         ));
 
@@ -229,7 +233,7 @@ export function RouteMap({
       return;
     mapRef.current.animateToRegion(streetRegion(driver), 600);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [driver?.latitude, driver?.longitude, followDriver, following, mapReady]);
+  }, [driver?.latitude, driver?.longitude, followDriver, following, mapReady, paddingKey]);
 
   const recenter = () => {
     if (!driver || !mapRef.current) return;
@@ -242,17 +246,12 @@ export function RouteMap({
   const showWholeRoute = () => {
     if (!mapRef.current) return;
     mapRef.current.animateToRegion(
-      fitRegion ?? regionFor(framePoints, userLocation ?? undefined),
+      fitRegion ?? regionFor(allPoints, userLocation ?? undefined),
       400,
     );
   };
 
-  const routeCoordinates =
-    routePolyline && pickup && dropoff
-      ? decodeRoutePolyline(routePolyline)
-      : pickup && dropoff
-        ? [pickup, dropoff]
-        : [];
+  const line = tripLine(pickup, dropoff, routePolyline ? decodeRoutePolyline(routePolyline) : null);
 
   return (
     <View
@@ -332,7 +331,8 @@ export function RouteMap({
           </Marker>
         ))}
 
-        <MapRoadLine coordinates={routeCoordinates} />
+        <MapRoadLine coordinates={line.road} />
+        {line.straight && <MapStraightLine points={line.straight} />}
 
         {pickup && (
           <Marker
@@ -402,13 +402,16 @@ export function RouteMap({
               <View
                 style={[
                   styles.etrikeInner,
-                  { backgroundColor: colors.primary },
+                  {
+                    backgroundColor: mapStyle.vehiclePin.background,
+                    borderColor: mapStyle.vehiclePin.edge,
+                  },
                 ]}
               >
                 <MaterialCommunityIcons
                   name={d.icon ?? DEFAULT_VEHICLE_ICON}
-                  size={13}
-                  color={colors.primaryForeground}
+                  size={16}
+                  color={mapStyle.vehiclePin.icon}
                 />
               </View>
             </View>
@@ -545,7 +548,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 2,
-    borderColor: "#fff",
     ...Platform.select({
       android: { elevation: 4 },
       default: {

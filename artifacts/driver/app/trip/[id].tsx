@@ -21,6 +21,7 @@ import { StateView } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { StatRow, StatTile } from "@/components/ui/StatTile";
 import { font, minTarget, radius, space, typography, withAlpha } from "@/constants/theme";
+import { MapStatusBar } from "@/components/MapStatusBar";
 import { RouteMap } from "@/components/RouteMap";
 import { LocationSettingsChip } from "@/components/LocationSettingsChip";
 import { SosButton } from "@/components/SosButton";
@@ -645,6 +646,7 @@ export default function DriverTripScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <MapStatusBar />
       <RouteMap
         pickup={{ latitude: trip.pickupLat, longitude: trip.pickupLon }}
         dropoff={{ latitude: trip.dropoffLat, longitude: trip.dropoffLon }}
