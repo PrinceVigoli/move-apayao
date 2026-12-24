@@ -10,7 +10,10 @@ import {
   clearTemporaryPhotos,
   moveZoom,
   photoBox,
+  photoStillComing,
   uploadPhoto,
+  watchSignal,
+  type PhotoLoadState,
   type PhotoUploadDeps,
 } from "./chat-photo-core";
 import { classifyChatError } from "./chat-core";
@@ -35,6 +38,19 @@ test("photos left behind when the app was closed go, but not one Android is stil
   assert.deepEqual(gone, []);
   await clearTemporaryPhotos(phone(false));
   assert.deepEqual(gone, ["file:///cache/ImagePicker/a.jpg", "file:///cache/ImagePicker/b.jpg"]);
+});
+
+test("a camera that never gave its photo back does not keep the leftovers for good", () => {
+  const DAY = 24 * 3_600_000;
+  const now = 100 * DAY;
+  const mark = (over: object) => JSON.stringify({ tripId: 7, ownerId: "A", source: "camera", atMs: now, ...over });
+  assert.equal(photoStillComing(null, now), false, "no camera was open");
+  assert.equal(photoStillComing(mark({}), now), true);
+  assert.equal(photoStillComing(mark({ atMs: now - DAY }), now), true);
+  assert.equal(photoStillComing(mark({ atMs: now - DAY - 1 }), now), false, "that chat closed long ago");
+  assert.equal(photoStillComing(mark({ atMs: now + DAY + 1 }), now), false, "the phone's clock was wrong");
+  assert.equal(photoStillComing(mark({ atMs: undefined }), now), false);
+  assert.equal(photoStillComing("{", now), false);
 });
 
 // --- The camera ------------------------------------------------------------------
@@ -67,6 +83,32 @@ test("a photo that does not load: a new token once, gone when the server says so
   assert.equal(afterPhotoLoadError(null, 0), "no_signal");
   assert.equal(afterPhotoLoadError(null, 1), "no_signal");
   assert.equal(afterPhotoLoadError(500, 0), "failed");
+});
+
+test("a photo loads again by itself when the signal is back, also when it came back during the last try", () => {
+  // Each step: is the phone offline, and how does the photo stand. True: load it again.
+  const follow = (steps: [offline: boolean, state: PhotoLoadState][]) => {
+    let watch = { offline: steps[0]![0], cameBack: false };
+    return steps.map(([offline, state]) => {
+      const next = watchSignal(watch, offline, state);
+      watch = next.watch;
+      return next.again;
+    });
+  };
+  assert.deepEqual(follow([[true, "loading"], [true, "no_signal"], [false, "no_signal"], [false, "loading"]]), [false, false, true, false]);
+  // The try began without signal and ends only after the signal is back.
+  assert.deepEqual(follow([[true, "loading"], [false, "loading"], [false, "no_signal"], [false, "loading"]]), [false, false, true, false]);
+  // Once for each time the signal comes back, never in a circle.
+  assert.deepEqual(
+    follow([[true, "no_signal"], [false, "no_signal"], [false, "loading"], [false, "no_signal"], [false, "no_signal"]]),
+    [false, true, false, false, false],
+  );
+  // Lost again before the try ended: it waits for the next return.
+  assert.deepEqual(follow([[true, "loading"], [false, "loading"], [true, "loading"], [true, "no_signal"], [false, "no_signal"]]), [false, false, false, false, true]);
+  // A photo that is there, removed or broken stays as it is.
+  for (const state of ["ready", "gone", "failed"] as const) {
+    assert.deepEqual(follow([[true, "loading"], [false, "loading"], [false, state], [true, state], [false, state]]), [false, false, false, false, false]);
+  }
 });
 
 test("pinch to zoom: from the whole photo to 5 times, around the fingers, never past its edge", () => {

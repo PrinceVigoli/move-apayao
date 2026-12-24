@@ -24,6 +24,17 @@ export function cameraWorks(os: string, version: number | string): boolean {
 /** The folders in the app's cache where the picker and the shrinking put their copies. */
 const TEMPORARY_FOLDERS = ["ImagePicker/", "ImageManipulator/"] as const;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whether Android may still bring a photo back to the chat its camera was
+ * opened from. `mark` is what was saved then. After a day that chat is closed.
+ */
+export function photoStillComing(mark: string | null, nowMs: number): boolean {
+  const at = (parseBody(mark ?? "null") as { atMs?: unknown } | null)?.atMs;
+  return typeof at === "number" && Math.abs(nowMs - at) <= DAY_MS;
+}
+
 /**
  * Removes copies left behind when the app was closed during a preview. None
  * while `waiting`: Android still brings a photo back to the chat.
@@ -56,6 +67,30 @@ export function photoBox(width: number | null, height: number | null): { width: 
   };
 }
 
+export type PhotoLoadState = "loading" | "ready" | "gone" | "no_signal" | "failed";
+
+/** What a photo remembers about the signal. */
+export interface SignalWatch {
+  offline: boolean;
+  /** The signal came back since this photo began to load. */
+  cameBack: boolean;
+}
+
+/**
+ * `again`: load the photo again by itself. The signal is back, or it came back
+ * while the last try, begun without it, had still to fail. Once for each time.
+ */
+export function watchSignal(
+  last: SignalWatch,
+  offline: boolean,
+  state: PhotoLoadState,
+): { watch: SignalWatch; again: boolean } {
+  const missing = state === "loading" || state === "no_signal";
+  const cameBack = missing && (last.cameBack || (last.offline && !offline));
+  const again = cameBack && !offline && state === "no_signal";
+  return { watch: { offline, cameBack: cameBack && !again }, again };
+}
+
 /**
  * What to do when a photo did not load. `status`: what the server says about
  * it, or null when it does not answer. `tries`: repairs already made.
@@ -63,7 +98,7 @@ export function photoBox(width: number | null, height: number | null): { width: 
 export function afterPhotoLoadError(
   status: number | null,
   tries: number,
-): "refresh" | "reload" | "gone" | "no_signal" | "failed" {
+): "refresh" | "reload" | Exclude<PhotoLoadState, "loading" | "ready"> {
   if (status === null) return "no_signal";
   if (status === 404) return "gone";
   if (tries > 0) return "failed";

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet } from "react-native";
 import { Image, type ImageSource } from "expo-image";
 import { photoUrl } from "@/lib/chat-photo";
-import { afterPhotoLoadError, askPhotoStatus } from "@/lib/chat-photo-core";
+import { afterPhotoLoadError, askPhotoStatus, watchSignal, type PhotoLoadState } from "@/lib/chat-photo-core";
 import { useIsOffline } from "@/lib/network";
 import { getAccessToken, replaceAccessToken } from "@/lib/session";
 
@@ -13,7 +13,7 @@ export interface ChatPhotoLoad {
   source: ImageSource | null;
   /** Goes up with every new try, so the picture is really loaded again. */
   round: number;
-  state: "loading" | "ready" | "gone" | "no_signal" | "failed";
+  state: PhotoLoadState;
   onLoad: () => void;
   onError: () => void;
   retry: () => void;
@@ -28,7 +28,7 @@ export function useChatPhoto(photo: ChatPhotoRef): ChatPhotoLoad {
   const local = "uri" in photo;
   const url = "uri" in photo ? photo.uri : photoUrl(photo.tripId, photo.messageId);
   const [token, setToken] = useState<string | null>(null);
-  const [state, setState] = useState<ChatPhotoLoad["state"]>("loading");
+  const [state, setState] = useState<PhotoLoadState>("loading");
   const [round, setRound] = useState(0);
   const repairs = useRef(0);
   const alive = useRef(true);
@@ -60,10 +60,11 @@ export function useChatPhoto(photo: ChatPhotoRef): ChatPhotoLoad {
     else void open(getAccessToken);
   }, [local, open]);
 
-  const wasOffline = useRef(offline);
+  const signal = useRef({ offline, cameBack: false });
   useEffect(() => {
-    if (wasOffline.current && !offline && state === "no_signal") retry();
-    wasOffline.current = offline;
+    const { watch, again } = watchSignal(signal.current, offline, state);
+    signal.current = watch;
+    if (again) retry();
   }, [offline, state, retry]);
 
   const headers = { Authorization: `Bearer ${token}` };

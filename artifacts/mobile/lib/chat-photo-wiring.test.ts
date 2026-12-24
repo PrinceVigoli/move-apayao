@@ -57,6 +57,13 @@ test("a photo whose token cannot be read does not keep loading", () => {
   assert.match(image, /const next = await getToken\(\)\.catch\(\(\) => null\);/);
 });
 
+test("a photo that needed signal follows the phone's signal, and leftovers wait at most a day for the camera", () => {
+  assert.match(image, /watchSignal\(signal\.current, offline, state\);\s*signal\.current = watch;\s*if \(again\) retry\(\);\s*\}, \[offline, state, retry\]\);/);
+  const photo = read("./chat-photo.ts");
+  assert.match(photo, /setItem\(PICK_KEY, JSON\.stringify\(\{ \.\.\.mark, atMs: Date\.now\(\) \}\)\)/);
+  assert.match(photo, /waiting: async \(\) => photoStillComing\(await AsyncStorage\.getItem\(PICK_KEY\), Date\.now\(\)\)/);
+});
+
 test("nothing is sent before 'Send photo', in the approved words and order", () => {
   const words = ["Send this photo?", '"Send photo"', '"Retake" : "Choose another"', '"Cancel"'].map((w) => preview.indexOf(w));
   assert.ok(words.every((i) => i >= 0), String(words));

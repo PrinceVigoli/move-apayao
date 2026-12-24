@@ -6,7 +6,7 @@ import * as ImagePicker from "expo-image-picker";
 import type { TripChatMessage } from "@workspace/api-client-react";
 import { API_BASE_URL } from "@/lib/api-config";
 import { jwtSubject } from "@/lib/chat-core";
-import { cameraWorks, clearTemporaryPhotos, uploadPhoto } from "@/lib/chat-photo-core";
+import { cameraWorks, clearTemporaryPhotos, photoStillComing, uploadPhoto } from "@/lib/chat-photo-core";
 import { makeSmallPhoto, tooBigToOpen, type ShrinkResult } from "@/lib/photo-shrink";
 import { getAccessToken, replaceAccessToken } from "@/lib/session";
 
@@ -67,7 +67,7 @@ export async function pickPhoto(mark: PickMark): Promise<PickResult> {
     if (mark.source === "camera" && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
       return { kind: "denied" };
     }
-    await AsyncStorage.setItem(PICK_KEY, JSON.stringify(mark)).catch(() => undefined);
+    await AsyncStorage.setItem(PICK_KEY, JSON.stringify({ ...mark, atMs: Date.now() })).catch(() => undefined);
     return read(
       mark.source === "camera"
         ? await ImagePicker.launchCameraAsync(OPTIONS)
@@ -179,7 +179,7 @@ export function sweepPhotoFiles(keep: readonly string[]): void {
 export function removeTemporaryPhotos(): Promise<void> {
   return clearTemporaryPhotos({
     cache: FileSystem.cacheDirectory,
-    waiting: async () => (await AsyncStorage.getItem(PICK_KEY)) !== null,
+    waiting: async () => photoStillComing(await AsyncStorage.getItem(PICK_KEY), Date.now()),
     list: (dir) => FileSystem.readDirectoryAsync(dir),
     remove: deletePhotoFile,
   }).catch(() => undefined);
