@@ -7,13 +7,13 @@ import { StateView } from "@/components/ui/StateView";
 import { SosButton } from "@/components/SosButton";
 import { space, typography } from "@/constants/theme";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
-import { SUPPORT_PHONE } from "@/contexts/SosContext";
 import { useColors } from "@/hooks/useColors";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { openSupportEmail } from "@/lib/legal";
 import type { DataQuery } from "@/lib/lgu-signal";
 import { useIsOffline } from "@/lib/network";
 import { checkNow, notAssignedView } from "@/lib/not-assigned";
+import { useOfficePhone } from "@/lib/office-phone";
 import { OFFLINE_ACTION_MESSAGE } from "@/lib/offline-errors";
 import { shiftWords } from "@/lib/shift-words";
 
@@ -37,7 +37,8 @@ export function NotAssignedView({
   const insets = useSafeAreaInsets();
   const driver = useDriverStatus();
   const offline = useIsOffline();
-  const view = notAssignedView({ mode, supportPhone: SUPPORT_PHONE, onDuty: driver.isOnline });
+  const officePhone = useOfficePhone();
+  const view = notAssignedView({ mode, supportPhone: officePhone, onDuty: driver.isOnline });
   const [checking, setChecking] = useState(false);
   const [answer, setAnswer] = useState<string | null>(null);
   const inFlight = useRef(false);

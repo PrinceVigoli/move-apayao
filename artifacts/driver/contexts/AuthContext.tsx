@@ -25,6 +25,7 @@ import {
   type AuthUser,
   type SignUpDetails,
 } from "@/lib/session";
+import { refreshOfficePhone, startOfficePhone } from "@/lib/office-phone";
 import { clearRunTaps, setRunTapsOwner, startRunTaps } from "@/lib/run-taps";
 import { confirmSignOutWithTaps } from "@/lib/run-taps-sign-out";
 import { confirmSignOutWithSos } from "@/lib/sos-sign-out";
@@ -136,6 +137,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => startRunTaps(queryClient), [queryClient]);
   useEffect(() => {
     setRunTapsOwner(authed ? (user?.id ?? null) : null);
+  }, [authed, user?.id]);
+
+  // The office number for the call buttons, in both driver apps.
+  useEffect(() => startOfficePhone(), []);
+  useEffect(() => {
+    if (authed) refreshOfficePhone();
   }, [authed, user?.id]);
 
   const value = useMemo<AuthContextValue>(

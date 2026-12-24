@@ -4,7 +4,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import { SosActionButton } from "@/components/SosActionButton";
 import { SosButton } from "@/components/SosButton";
-import { SUPPORT_PHONE, useSos } from "@/contexts/SosContext";
+import { useSos } from "@/contexts/SosContext";
+import { useOfficePhone } from "@/lib/office-phone";
 import {
   SOS_ACKNOWLEDGED,
   SOS_ARM_BODY,
@@ -42,15 +43,18 @@ function openUrl(url: string) {
  * - No SOS yet (a tap on any SOS button): the large hold button and
  *   "Call 911".
  * - Sending: "Sending SOS…", and "No signal — still trying" while the raise
- *   gets no answer, with "Send SMS instead" when a support number is set.
+ *   gets no answer, with "Send SMS instead" when the office number is a mobile.
  * - Open: "SOS sent" and the office line, "Call 911", "Call MOVE office",
  *   and "I'm safe — cancel SOS" after a confirmation.
+ * - The office's buttons show when this phone knows its number; nothing else
+ *   here waits for it.
  *
  * "Back to app" only hides the layer: the SOS keeps running and every SOS
  * button reopens it, so a trip or run is never stranded (rule 13).
  */
 export function SosScreen() {
   const sos = useSos();
+  const officePhone = useOfficePhone();
   const insets = useSafeAreaInsets();
   const asking = useRef(false);
   const [askingCancel, setAskingCancel] = useState(false);
@@ -83,13 +87,13 @@ export function SosScreen() {
   };
 
   const sendSms = () => {
-    if (!SUPPORT_PHONE) return;
+    if (!officePhone) return;
     const text = sosSmsText({ driverName: sos.driverName, plate: sos.plate, fix: state?.fix ?? null });
-    openUrl(sosSmsUrl(SUPPORT_PHONE, text, Platform.OS));
+    openUrl(sosSmsUrl(officePhone, text, Platform.OS));
   };
 
   const noSignal = showNoSignal({ deviceOffline: sos.deviceOffline, state });
-  const sms = showSmsFallback({ supportPhone: SUPPORT_PHONE, deviceOffline: sos.deviceOffline, state });
+  const sms = showSmsFallback({ supportPhone: officePhone, deviceOffline: sos.deviceOffline, state });
   const cancellable = canCancelSos({ state, confirmedThisSession: sos.confirmedThisSession });
 
   let title = SOS_ARM_TITLE;
@@ -158,11 +162,11 @@ export function SosScreen() {
             icon="phone"
             a11yHint="Calls the national emergency hotline"
           />
-          {SUPPORT_PHONE && state && state.phase !== "refused" && (
+          {officePhone && state && state.phase !== "refused" && (
             <SosActionButton
               title={SOS_CALL_OFFICE}
               tone="outline"
-              onPress={() => openUrl(`tel:${SUPPORT_PHONE}`)}
+              onPress={() => openUrl(`tel:${officePhone}`)}
               icon="phone-call"
             />
           )}
