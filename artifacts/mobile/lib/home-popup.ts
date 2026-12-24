@@ -36,7 +36,7 @@ const NO_UPDATE_COPY = "Can't update live rides";
 const NO_LINE_COPY = "Pick a stop to get on. Pick-up along the road is not ready yet.";
 const FULL_COPY = "Full right now";
 /** A vehicle missing from this many answers is gone; one can be a hiccup. */
-const GONE_AFTER = 2;
+export const GONE_AFTER = 2;
 
 type Vehicle =
   | { service: "ejeep"; data: MapLiveEjeep }

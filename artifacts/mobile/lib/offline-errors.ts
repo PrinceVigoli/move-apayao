@@ -4,6 +4,8 @@
  * tested with node:test. `lib/network.ts` keeps the offline flag current.
  */
 
+import { within } from "./session-core";
+
 export const OFFLINE_ACTION_MESSAGE =
   "No signal. Try again when it's back.";
 
@@ -42,6 +44,18 @@ function isNetworkFailure(error: unknown): boolean {
 /** True when the device is offline or the request never reached the server. */
 export function isOfflineFailure(error: unknown): boolean {
   return deviceOffline || isNetworkFailure(error);
+}
+
+/** The longest a passenger waits for one answer; React Native has no limit of its own. */
+export const ANSWER_TIMEOUT_MS = 20_000;
+
+const LATE = Symbol("late");
+
+/** The answer to a question that may be asked again; none in time counts as no signal. */
+export async function answerWithin<T>(work: Promise<T>, ms: number): Promise<T> {
+  const answer = await within(work, ms, LATE);
+  if (answer === LATE) throw new TypeError("Network request failed");
+  return answer as T;
 }
 
 function serverMessage(error: unknown): string | undefined {

@@ -7,10 +7,13 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { spacing } from "@/constants/theme";
 import { FIRST_DRIVER_NOTE, type CtrikePopupView } from "@/lib/ctrike-view";
+import { GONE_COPY } from "@/lib/home-popup";
 
 export interface CtrikeDriverPopupProps {
   /** The tapped c-trike, from `ctrikePopupView`. */
   view: CtrikePopupView;
+  /** This c-trike is not on the map any more. Book still finds another. */
+  gone: boolean;
   /** Continue to the booking flow (pickup, destination, fare). */
   onBook: () => void;
   onClose: () => void;
@@ -20,11 +23,11 @@ const PHOTO_SIZE = 56;
 
 /**
  * The pop-up shown when a c-trike on the map is tapped: who is driving, the
- * vehicle and the price (this driver's own estimate, or the lowest fare). Book does not target this driver; it opens
- * the normal booking flow, and matching picks the driver. The screen owns
- * the state; this only renders.
+ * vehicle and the price (this driver's own estimate, or the lowest fare).
+ * Book does not target this driver; it opens the normal booking flow, and
+ * matching picks the driver. The screen owns the state; this only renders.
  */
-export function CtrikeDriverPopup({ view, onBook, onClose }: CtrikeDriverPopupProps) {
+export function CtrikeDriverPopup({ view, gone, onBook, onClose }: CtrikeDriverPopupProps) {
   const colors = useColors();
   // A photo that fails to load falls back to the initial.
   const [photoFailed, setPhotoFailed] = useState(false);
@@ -68,8 +71,8 @@ export function CtrikeDriverPopup({ view, onBook, onClose }: CtrikeDriverPopupPr
           )}
         </View>
       </View>
-      <AppText variant="bodySm" tone="muted">
-        {FIRST_DRIVER_NOTE}
+      <AppText variant="bodySm" tone={gone ? "warning" : "muted"} accessibilityLiveRegion="polite">
+        {gone ? GONE_COPY : FIRST_DRIVER_NOTE}
       </AppText>
       <View style={styles.actions}>
         <Button title="Close" variant="outline" onPress={onClose} style={styles.action} />

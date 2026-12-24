@@ -9,6 +9,7 @@ import {
   STREET_ZOOM_DELTA,
   betterFix,
   createLookups,
+  isOldFix,
   needsPinConfirm,
   pickupAccuracyForRequest,
   pickupSourceFor,
@@ -116,6 +117,12 @@ test("shouldFollowGpsFix: a pickup the passenger cleared stays empty", () => {
       assert.equal(shouldFollowGpsFix({ origin: "cleared", pinTouched, committed }), false);
     }
   }
+});
+
+test("isOldFix: 'Use my current location' takes a position of the last 30 s only", () => {
+  assert.equal(isOldFix(100_000, 130_000), false);
+  assert.equal(isOldFix(100_000, 130_001), true);
+  assert.equal(isOldFix(null, 130_000), true, "no position yet");
 });
 
 test("createLookups: only the last lookup of a field counts", () => {

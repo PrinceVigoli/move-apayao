@@ -88,6 +88,9 @@ test("the FAQ is a registered screen that needs no signal", () => {
   assert.match(screen, /No answer found\. Try another word, or contact support\./);
   assert.doesNotMatch(screen, /api-client-react/);
   assert.match(screen, /selectable/);
+  // As drawn: it opens on the e-jeep questions; typing searches every group.
+  assert.match(screen, /useState<FaqGroupId \| null>\("ejeep"\)/);
+  assert.match(screen, /setQuery\(text\);[\s\S]*?setGroup\(null\);/);
 });
 
 test("a phone without an email app shows the address", () => {

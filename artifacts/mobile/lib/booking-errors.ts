@@ -110,6 +110,13 @@ export function farePreviewErrorMessage(error: unknown): string | null {
   return null;
 }
 
+/** False when the same two places will always fail: the passenger must move one. */
+export function fareMayWorkLater(error: unknown): boolean {
+  if (isOfflineFailure(error)) return true;
+  const code = bookingErrorCode(error);
+  return code !== "TRIP_TOO_SHORT" && code !== "OUTSIDE_PILOT_SERVICE_AREA";
+}
+
 /**
  * The message for a failed Book tap (the 409 with an active trip is handled
  * by the screen, which offers to open that trip).

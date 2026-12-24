@@ -22,7 +22,7 @@ export default function FaqScreen() {
   const colors = useColors();
   const router = useRouter();
   const [query, setQuery] = useState("");
-  const [group, setGroup] = useState<FaqGroupId | null>(null);
+  const [group, setGroup] = useState<FaqGroupId | null>("ejeep");
   const [openId, setOpenId] = useState<string | null>(FAQ_GROUPS[0]?.items[0]?.id ?? null);
   const results = searchFaq(query, group);
 

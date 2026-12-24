@@ -57,6 +57,7 @@ import {
   ROUTE_UNAVAILABLE,
   activeTripIdOf,
   bookErrorMessage,
+  fareMayWorkLater,
   farePreviewErrorMessage,
 } from "@/lib/booking-errors";
 import { RouteMap } from "@/components/RouteMap";
@@ -70,9 +71,12 @@ import {
   fareWentUp,
   shownFare,
 } from "@/lib/fare-view";
+import { GONE_AFTER } from "@/lib/home-popup";
 import { sheetMaxHeight } from "@/lib/home-view";
+import { ANSWER_TIMEOUT_MS, answerWithin } from "@/lib/offline-errors";
 import { bookedAddress, cleanAddress, LOCATING, placeLabel, searchNote } from "@/lib/place-label";
 import { parseBookingStart, parseRebookParams } from "@/lib/rebook";
+import { within } from "@/lib/session-core";
 import {
   mayApplyTerminalDefault,
   nearestTerminalForPickup,
@@ -83,6 +87,7 @@ import {
 import {
   APPROXIMATE_LOCATION_COPY,
   createLookups,
+  isOldFix,
   needsPinConfirm,
   pickupAccuracyForRequest,
   pickupSourceFor,
@@ -102,8 +107,6 @@ import * as Haptics from "expo-haptics";
 type LatLng = { latitude: number; longitude: number };
 type SelectMode = PointField;
 
-/** An older position is taken again before it becomes the pickup. */
-const POSITION_MAX_AGE_MS = 30_000;
 /** How often the age of the fare is looked at while the screen is in front. */
 const FARE_CHECK_MS = 10_000;
 /** Android opens no keyboard for a field that is still sliding in. */
@@ -227,6 +230,8 @@ function BookRideScreen({
   // Why the last fare preview failed, in the passenger's words (too close,
   // outside the area, pricing down, offline); null = "Route unavailable".
   const [farePreviewError, setFarePreviewError] = useState<string | null>(null);
+  // That failure may pass: the main button then asks again.
+  const [fareMayRetry, setFareMayRetry] = useState(false);
   // When the last answer came, and when it was last asked for.
   const fareAtRef = useRef(0);
   const fareAskedAtRef = useRef(0);
@@ -235,6 +240,10 @@ function BookRideScreen({
   // leaving the screen ends that check (a new number), and books nothing.
   const bookCheckRef = useRef(0);
   const [checkingFare, setCheckingFare] = useState(false);
+  const dropBookCheck = useCallback(() => {
+    bookCheckRef.current++;
+    setCheckingFare(false);
+  }, []);
   // The higher fare that such a check found; the passenger taps Book again.
   const [fareChangedTo, setFareChangedTo] = useState<number | null>(null);
   // The last booking came back `requested` with no driver. Only a hint for
@@ -249,6 +258,8 @@ function BookRideScreen({
   const [popupDriver, setPopupDriver] = useState<
     (NearbyDriver & { minimumFare?: number | null }) | null
   >(null);
+  // How many lists in a row came without that c-trike.
+  const [popupMissed, setPopupMissed] = useState(0);
 
   // The field typed in last; stays set when only the keyboard closes.
   const [searchField, setSearchField] = useState<SelectMode | null>(null);
@@ -415,6 +426,7 @@ function BookRideScreen({
   const {
     data: nearbyData,
     isPlaceholderData: nearbyIsOld,
+    dataUpdatedAt: nearbyUpdatedAt,
     isLoading: nearbyLoading,
     isError: nearbyError,
     refetch: refetchNearby,
@@ -480,10 +492,19 @@ function BookRideScreen({
       Haptics.selectionAsync();
       Keyboard.dismiss();
       setPopupDriver({ ...driver, minimumFare: nearbyData?.minimumFare });
+      setPopupMissed(0);
       setSheetCollapsed(true);
     },
     [nearbyData],
   );
+
+  useEffect(() => {
+    if (!popupDriver || !nearbyData || nearbyIsOld) return;
+    const here = nearbyData.drivers.some((d) => d.userId === popupDriver.userId);
+    setPopupMissed((n) => (here ? 0 : n + 1));
+    // Once for each list that arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [popupDriver?.userId, nearbyUpdatedAt]);
 
   // Book from the pop-up: continue to the normal flow (pickup default,
   // destination, exact fare); matching picks the driver.
@@ -640,7 +661,11 @@ function BookRideScreen({
     }
     let latest = true;
     const handle = setTimeout(async () => {
-      const result = await searchPlaces(searchText, sessionTokenRef.current);
+      const result = await within(
+        searchPlaces(searchText, sessionTokenRef.current),
+        ANSWER_TIMEOUT_MS,
+        { predictions: [], unavailable: true },
+      );
       // Typed again since: a newer search is on its way.
       if (latest) setSearchResult({ ...result, field: searchField, text: searchText });
     }, 350);
@@ -663,9 +688,10 @@ function BookRideScreen({
       Keyboard.dismiss();
       (field === "pickup" ? setPickupLabel : setDropoffLabel)(pred.primary);
       setGeocoding(true);
-      const details = await getPlaceDetails(
-        pred.placeId,
-        sessionTokenRef.current,
+      const details = await within(
+        getPlaceDetails(pred.placeId, sessionTokenRef.current),
+        ANSWER_TIMEOUT_MS,
+        null,
       );
       sessionTokenRef.current = newPlacesSessionToken();
       setGeocoding(false);
@@ -703,11 +729,16 @@ function BookRideScreen({
     setPickupFixAccuracyM(null);
     setPickupOrigin(null);
     setSelectMode("dropoff");
-    if (locLoading) return;
-    if (fixedAtMs !== null && Date.now() - fixedAtMs <= POSITION_MAX_AGE_MS) return;
+    if (!isOldFix(fixedAtMs, Date.now())) return;
     tooOldFixRef.current = fixedAtMs ?? 0;
-    void refresh();
+    if (!locLoading) void refresh();
   };
+  // The phone gave the same old position again: the row is shown once more.
+  const noNewFix =
+    pickupOrigin === null &&
+    !locLoading &&
+    !isFallback &&
+    (fixedAtMs ?? Infinity) <= tooOldFixRef.current;
 
   // Part 24: a pickup on an approximate (> 50 m) fix needs a pin confirm.
   // The confirm belongs to one pin position; moving the pin clears it.
@@ -766,17 +797,23 @@ function BookRideScreen({
   };
 
   const requestFare = (pickupAt: LatLng, dropoffAt: LatLng, signal?: AbortSignal) =>
-    previewTripFare(
-      {
-        pickupLat: pickupAt.latitude,
-        pickupLon: pickupAt.longitude,
-        dropoffLat: dropoffAt.latitude,
-        dropoffLon: dropoffAt.longitude,
-        passengerCount,
-        vehicleClass: "ctrike",
-      },
-      { signal },
+    answerWithin(
+      previewTripFare(
+        {
+          pickupLat: pickupAt.latitude,
+          pickupLon: pickupAt.longitude,
+          dropoffLat: dropoffAt.latitude,
+          dropoffLon: dropoffAt.longitude,
+          passengerCount,
+          vehicleClass: "ctrike",
+        },
+        { signal },
+      ),
+      ANSWER_TIMEOUT_MS,
     );
+
+  const farePreviewRef = useRef(farePreview);
+  farePreviewRef.current = farePreview;
 
   // `shown` is the fare that was on the button when it was tapped. Nothing is
   // booked at a higher price than that.
@@ -791,6 +828,13 @@ function BookRideScreen({
     // A refresh that is on its way must not change the button now.
     fareAbortRef.current?.abort();
     setFareChangedTo(null);
+    // The fare can refresh while the pickup question is open.
+    const onButton = farePreviewRef.current;
+    if (onButton && fareWentUp(shown, onButton)) {
+      setFareChangedTo(onButton.fareAmount);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      return;
+    }
     if (Date.now() - fareAtRef.current > FARE_MAX_AGE_MS) {
       setCheckingFare(true);
       try {
@@ -812,7 +856,7 @@ function BookRideScreen({
         );
         return;
       } finally {
-        setCheckingFare(false);
+        if (check === bookCheckRef.current) setCheckingFare(false);
       }
     }
     sendBooking(pickupAt, dropoffAt, shown);
@@ -857,11 +901,9 @@ function BookRideScreen({
         onSuccess: (res) => {
           queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
           setUnmatched(res.trip.status === "requested" && !res.trip.driverId);
-          setDropoffCoord(null);
-          setDropoffLabel("");
+          dropPoint("dropoff", "");
           setPassengerCount(1);
           setSelectMode("dropoff");
-          bookingRequestIdRef.current = null;
           router.push(`/trip/${res.trip.id}`);
         },
         onError: (error: unknown) => {
@@ -897,6 +939,7 @@ function BookRideScreen({
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         setFarePreviewError(farePreviewErrorMessage(error));
+        setFareMayRetry(fareMayWorkLater(error));
       })
       .finally(() => {
         if (!controller.signal.aborted) setFarePreviewing(false);
@@ -905,6 +948,7 @@ function BookRideScreen({
   useEffect(() => {
     setFarePreview(null);
     setFarePreviewError(null);
+    setFareMayRetry(false);
     setFareChangedTo(null);
     setFarePreviewing(bothSet);
     if (!pickupCoord || !dropoffCoord) return;
@@ -912,7 +956,7 @@ function BookRideScreen({
     return () => {
       clearTimeout(timeout);
       fareAbortRef.current?.abort();
-      bookCheckRef.current++;
+      dropBookCheck();
     };
     // routeKey represents every input that changes the preview.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -922,6 +966,12 @@ function BookRideScreen({
     bookingRequestIdRef.current = null;
   }, [routeKey, farePreview?.fareAmount, farePreview?.pickupLegKm]);
   const estimatedFare = farePreview?.fareAmount ?? null;
+  const canRetryFare = bothSet && !farePreview && !farePreviewing && fareMayRetry;
+  const retryFare = () => {
+    if (!pickupCoord || !dropoffCoord) return;
+    setFarePreviewing(true);
+    loadFare(pickupCoord, dropoffCoord);
+  };
   // The tapped driver's own price, for this pickup, trip and count.
   const popupFare = !bothSet
     ? null
@@ -985,9 +1035,9 @@ function BookRideScreen({
         clearInterval(timer);
         sub.remove();
         // Nothing is booked from a screen the passenger has left.
-        bookCheckRef.current++;
+        dropBookCheck();
       };
-    }, []),
+    }, [dropBookCheck]),
   );
   // Text without a point: nothing was chosen from the list yet.
   const chooseNote = (field: SelectMode) => {
@@ -1145,6 +1195,7 @@ function BookRideScreen({
                 nearbyData?.minimumFare ?? popupDriver.minimumFare,
                 popupFare,
               )}
+              gone={popupMissed >= GONE_AFTER}
               onBook={bookFromPopup}
               onClose={() => setPopupDriver(null)}
             />
@@ -1270,8 +1321,7 @@ function BookRideScreen({
                     </View>
 
                     {chooseNote("pickup")}
-                    {pickupOrigin !== null &&
-                      pickupOrigin !== "gps" &&
+                    {(noNewFix || (pickupOrigin !== null && pickupOrigin !== "gps")) &&
                       (selectMode === "pickup" || !pickupCoord) && (
                         <Pressable
                           accessibilityRole="button"
@@ -1546,7 +1596,11 @@ function BookRideScreen({
                         {farePreview ? (
                           <>
                             {fareView(farePreview).rows.map((row, i, { length }) => (
-                              <View key={row.label} style={styles.fareRow} accessible>
+                              <View
+                                key={row.label}
+                                style={[styles.fareRow, i === length - 1 && [styles.fareTotal, { borderTopColor: colors.border }]]}
+                                accessible
+                              >
                                 <AppText variant={i === length - 1 ? "subtitle" : "body"} style={styles.shrink}>
                                   {row.label}
                                 </AppText>
@@ -1586,6 +1640,9 @@ function BookRideScreen({
                       {fareChangedMessage(fareChangedTo)}
                     </InlineNotice>
                   )}
+                  {canRetryFare ? (
+                    <Button title="Try again" onPress={retryFare} style={{ marginTop: 14 }} />
+                  ) : (
                   <Button
                     title={bookButtonTitle(farePreview, farePreviewing)}
                     onPress={handleBook}
@@ -1604,6 +1661,7 @@ function BookRideScreen({
                     }
                     style={{ marginTop: 14 }}
                   />
+                  )}
                   {estimatedFare != null && (
                     <AppText variant="bodySm" tone="muted" center style={styles.payNote}>
                       Pay the driver in cash.
@@ -1798,6 +1856,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: spacing.sm,
   },
+  fareTotal: { borderTopWidth: 1, paddingTop: spacing.xs },
   fareValue: { flexShrink: 1, textAlign: "right" },
   fareChanged: { marginTop: spacing.sm },
   payNote: { marginTop: spacing.xs },

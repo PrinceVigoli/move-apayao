@@ -35,6 +35,13 @@ export function fixWatchDeadline(state: {
   return { atMs: state.firstFixAtMs + FIX_WATCH_MS, kind: "window_end" };
 }
 
+/** An older position is taken again before it becomes the pickup. */
+const POSITION_MAX_AGE_MS = 30_000;
+
+export function isOldFix(fixedAtMs: number | null, nowMs: number): boolean {
+  return fixedAtMs === null || nowMs - fixedAtMs > POSITION_MAX_AGE_MS;
+}
+
 /** The API's upper bound for `pickupAccuracyM`. */
 export const MAX_PICKUP_ACCURACY_M = 10_000;
 

@@ -132,7 +132,7 @@ test("typing drops the old point and the fare at once", () => {
 test("a late place, name or search answer is dropped", () => {
   const screen = booking();
   const pick = block(screen, /const pickPrediction = [\s\S]*?\n  \);/, "pickPrediction");
-  assert.match(pick, /const isLatest = lookups\.start\(field\);[\s\S]*await getPlaceDetails[\s\S]*if \(!isLatest\(\)\) return;[\s\S]*applyPoint/);
+  assert.match(pick, /const isLatest = lookups\.start\(field\);[\s\S]*getPlaceDetails\([\s\S]*if \(!isLatest\(\)\) return;[\s\S]*applyPoint/);
   const apply = block(screen, /const applyPoint = [\s\S]*?\n  \);/, "applyPoint");
   assert.match(apply, /const isLatest = lookups\.start\(mode\);[\s\S]*await labelForCoord[\s\S]*if \(isLatest\(\)\) setLabel\(label\);/);
   assert.match(screen, /if \(latest\) setSearchResult\(/);
@@ -201,10 +201,61 @@ test("an old fare is asked again before booking, and a higher one is never booke
   assert.ok(submit.lastIndexOf("sendBooking(") > submit.lastIndexOf("fareWentUp("));
 });
 
+test("a fare that rose behind the pickup question is shown first, not booked", () => {
+  const submit = block(booking(), /const submitBooking = [\s\S]*?\n  \};/, "submitBooking");
+  assert.match(
+    submit,
+    /const onButton = farePreviewRef\.current;\s*if \(onButton && fareWentUp\(shown, onButton\)\) \{\s*setFareChangedTo\(onButton\.fareAmount\);[^}]*return;\s*\}/,
+  );
+  assert.ok(submit.indexOf("farePreviewRef.current") < submit.indexOf("requestFare("));
+});
+
+test("a dead connection never leaves the fare, a search or Book waiting forever", () => {
+  const screen = booking();
+  assert.match(block(screen, /const requestFare = [\s\S]*?\n    \);/, "requestFare"), /answerWithin\(\s*previewTripFare\([\s\S]*ANSWER_TIMEOUT_MS,\s*\)/);
+  assert.match(screen, /await within\(\s*searchPlaces\(/);
+  assert.match(screen, /await within\(\s*getPlaceDetails\(/);
+  // Another place, or leaving, ends a check of the fare at once: button too.
+  const drop = block(screen, /const dropBookCheck = [\s\S]*?\}, \[\]\);/, "dropBookCheck");
+  assert.match(drop, /bookCheckRef\.current\+\+;\s*setCheckingFare\(false\);/);
+  assert.equal(screen.split("dropBookCheck();").length - 1, 2);
+  assert.match(screen, /if \(check === bookCheckRef\.current\) setCheckingFare\(false\);/);
+});
+
+test("when the fare did not come, the main button asks again", () => {
+  const screen = booking();
+  assert.match(screen, /\{canRetryFare \? \(\s*<Button title="Try again" onPress=\{retryFare\}/);
+  assert.match(screen, /const canRetryFare = bothSet && !farePreview && !farePreviewing && fareMayRetry;/);
+});
+
+test("'Use my current location' never uses an old position, and can be tapped again", () => {
+  const screen = booking();
+  const mine = block(screen, /const useMyLocation = [\s\S]*?\n  \};/, "useMyLocation");
+  // Also while another request is running: the old position is not taken.
+  assert.match(
+    mine,
+    /if \(!isOldFix\(fixedAtMs, Date\.now\(\)\)\) return;\s*tooOldFixRef\.current = fixedAtMs \?\? 0;\s*if \(!locLoading\) void refresh\(\);/,
+  );
+  assert.match(screen, /const noNewFix =\s*pickupOrigin === null &&\s*!locLoading &&\s*!isFallback &&\s*\(fixedAtMs \?\? Infinity\) <= tooOldFixRef\.current;/);
+  assert.match(screen, /\(noNewFix \|\| \(pickupOrigin !== null && pickupOrigin !== "gps"\)\)/);
+});
+
+test("after a booking the destination is emptied, and a late name cannot fill it", () => {
+  const send = block(booking(), /const sendBooking = [\s\S]*?\n  \};/, "sendBooking");
+  assert.match(send, /onSuccess: [\s\S]*?dropPoint\("dropoff", ""\);[\s\S]*?router\.push/);
+});
+
+test("a tapped c-trike that left says so", () => {
+  const screen = booking();
+  assert.match(screen, /setPopupMissed\(\(n\) => \(here \? 0 : n \+ 1\)\)/);
+  assert.match(screen, /gone=\{popupMissed >= GONE_AFTER\}/);
+  assert.match(read("../components/CtrikeDriverPopup.tsx"), /\{gone \? GONE_COPY : FIRST_DRIVER_NOTE\}/);
+});
+
 test("the fare refreshes every minute in front, on return, and not while typing", () => {
   const screen = booking();
   const poll =
-    screen.match(/useFocusEffect\(\s*useCallback\(\(\) => \{\s*\/\/ Back on the screen[\s\S]*?\}, \[\]\),\s*\);/)?.[0] ?? "";
+    screen.match(/useFocusEffect\(\s*useCallback\(\(\) => \{\s*\/\/ Back on the screen[\s\S]*?\}, \[dropBookCheck\]\),\s*\);/)?.[0] ?? "";
   assert.ok(poll, "the fare refresh is a focus effect");
   assert.match(poll, /let inFront = true;\s*refreshFareRef\.current\(0\);/);
   assert.match(poll, /if \(inFront\) refreshFareRef\.current\(FARE_MAX_AGE_MS\);/);
@@ -223,7 +274,7 @@ test("the pop-up price is for this pickup, trip and count, never an older one", 
   assert.match(query, /queryKey: \["nearby-drivers", nearLat, nearLon, "ctrike", tripKm \?\? null, tripKm === undefined \? null : passengerCount\]/);
   assert.match(screen, /isPlaceholderData: nearbyIsOld/);
   assert.match(screen, /farePreviewing \|\| \(tripKm !== undefined && \(nearbyLoading \|\| nearbyIsOld\)\)/);
-  assert.match(read("../components/CtrikeDriverPopup.tsx"), /\{FIRST_DRIVER_NOTE\}/);
+  assert.match(read("../components/CtrikeDriverPopup.tsx"), /FIRST_DRIVER_NOTE\}/);
 });
 
 test("the booking sheet says how to pay and has no safety card", () => {

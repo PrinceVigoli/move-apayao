@@ -6,6 +6,7 @@ import {
   bookErrorMessage,
   bookingErrorCode,
   farePreviewErrorMessage,
+  fareMayWorkLater,
   minTripMetres,
   tooCloseMessage,
 } from "./booking-errors";
@@ -74,6 +75,21 @@ test("offline wins over any server answer", () => {
   }
   const network = new TypeError("Network request failed");
   assert.equal(farePreviewErrorMessage(network), OFFLINE_ACTION_MESSAGE);
+});
+
+test("trying again helps after a lost signal or a server fault, not for a wrong place", () => {
+  for (const error of [new TypeError("Network request failed"), apiError(503, {}), apiError(500, null), new Error("boom")]) {
+    assert.equal(fareMayWorkLater(error), true);
+  }
+  for (const code of ["TRIP_TOO_SHORT", "OUTSIDE_PILOT_SERVICE_AREA"]) {
+    assert.equal(fareMayWorkLater(apiError(400, { code })), false, code);
+  }
+  setDeviceOffline(true);
+  try {
+    assert.equal(fareMayWorkLater(tooShort), true, "the message is then about the signal");
+  } finally {
+    setDeviceOffline(false);
+  }
 });
 
 test("an unknown fare failure keeps 'Route unavailable' (null)", () => {

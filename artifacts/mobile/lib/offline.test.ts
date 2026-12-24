@@ -5,6 +5,8 @@ import type { PersistedClient } from "@tanstack/react-query-persist-client";
 import { shouldPersistQuery, stripLivePositions } from "./query-persist-rules";
 import {
   OFFLINE_ACTION_MESSAGE,
+  answerWithin,
+  isOfflineFailure,
   isOfflineState,
   offlineAwareErrorMessage,
   setDeviceOffline,
@@ -184,5 +186,16 @@ describe("offlineAwareErrorMessage", () => {
   it("falls back when there is nothing to say", () => {
     assert.equal(offlineAwareErrorMessage(null, "Try later"), "Try later");
     assert.equal(offlineAwareErrorMessage(undefined), "Please try again.");
+  });
+});
+
+describe("answerWithin", () => {
+  it("gives the answer, or the request's own error", async () => {
+    assert.equal(await answerWithin(Promise.resolve(68), 1000), 68);
+    await assert.rejects(answerWithin(Promise.reject(new Error("HTTP 503")), 1000), /HTTP 503/);
+  });
+
+  it("no answer in time counts as no signal", async () => {
+    await assert.rejects(answerWithin(new Promise(() => {}), 5), (error) => isOfflineFailure(error));
   });
 });
