@@ -93,14 +93,16 @@ export function officePhoneRows(list: OfficePhonesResponse, edits: OfficePhoneEd
       const { area } = item
       const draft = edits.drafts[area]
       const mine = edits.saved[area]
+      const changed = draft !== undefined && bare(draft) !== bare(item.phone ?? "")
       return {
         area,
         name: areaName(area),
         small: smallLine(item, now),
         value: draft ?? spacedPhone(item.phone),
-        changed: draft !== undefined && bare(draft) !== bare(item.phone ?? ""),
+        changed,
         state: edits.saving[area] ? "saving" : mine && mine.updatedAt === item.updatedAt ? "saved" : "idle",
-        error: edits.errors[area] ?? null,
+        // The answer to a save can get lost after the number was kept: then nothing failed.
+        error: (changed && edits.errors[area]) || null,
       }
     })
 }

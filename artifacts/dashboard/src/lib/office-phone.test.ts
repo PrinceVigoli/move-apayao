@@ -130,6 +130,16 @@ test("a refused number stays in the field with the reason, until it is typed aga
   assert.equal(rowsOf(list, typed(refused, "Luna", "0917")).Luna!.error, null)
 })
 
+test("a save whose answer got lost: once the list shows the number, the page no longer says it failed", () => {
+  const typedIn = typed(NO_EDITS, "Luna", "0917 123 4567")
+  const lost = saveFailed(saving(typedIn, "Luna"), "Luna", SAVE_FAILED_TEXT)
+  assert.equal(rowsOf(province([row("Luna", "09171111111")]), lost).Luna!.error, SAVE_FAILED_TEXT)
+  const { error, changed } = rowsOf(province([row("Luna", "09171234567")]), lost).Luna!
+  assert.deepEqual({ error, changed }, { error: null, changed: false })
+  const emptied = saveFailed(typed(NO_EDITS, "Luna", ""), "Luna", SAVE_FAILED_TEXT)
+  assert.equal(rowsOf(province(), emptied).Luna!.error, null)
+})
+
 test("the reason is the server's own sentence; anything else asks to try again", () => {
   const sentence = "Enter a full number, for example 0917 123 4567 or 078 123 4567."
   assert.equal(saveErrorText({ status: 400, data: { error: sentence, code: "OFFICE_PHONE_INVALID" } }), sentence)
