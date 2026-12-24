@@ -5,7 +5,9 @@ import { API_BASE_URL } from "@/lib/api-config";
 import { appHeaders } from "@/lib/app-variant";
 import { SESSION_ENDED_KEY, jwtSubject } from "@/lib/location-queue-core";
 import { PENDING_OFFLINE_KEY } from "@/lib/pending-offline-core";
+import { forgetSignOuts, keepSignOut, sendPendingSignOuts, takePhoneOff } from "@/lib/pending-sign-out";
 import { SOS_STATE_KEY, parseSosState, sosNotDelivered } from "@/lib/sos-core";
+import { withinTime } from "@/lib/within-time";
 import { WRONG_SERVICE_APP_CODE, WrongServiceAppError } from "@/lib/wrong-app";
 import { jwtStringClaim, restoredSessionIdentity, type SessionIdentity } from "@/lib/session-identity";
 
@@ -220,19 +222,22 @@ async function doRefresh(): Promise<string | null> {
   // replay to the server.
   const stored = await readStoredRefreshToken().catch(() => null);
   if (stored) refreshToken = stored;
+  const sent = refreshToken;
   try {
     const resp = await fetch(`${base()}/api/auth/refresh`, {
       method: "POST",
       headers: { ...appHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken }),
+      body: JSON.stringify({ refreshToken: sent }),
     });
-    if (!resp.ok) {
+    const data = resp.ok ? ((await resp.json()) as SessionPayload) : null;
+    // Signed out before the answer came: it must not sign the driver in again.
+    if (refreshToken !== sent) return null;
+    if (!data) {
       // 401 means the refresh token is dead — sign out rather than retrying.
       // The user did not choose this, so the queued GPS is kept.
       if (resp.status === 401) await clearSession("expired");
       return null;
     }
-    const data = (await resp.json()) as SessionPayload;
     await persistSession(data);
     return data.accessToken;
   } catch {
@@ -316,6 +321,7 @@ export async function signIn(
       password,
     },
   );
+  await forgetSignOuts(data.user.id);
   await persistSession(data);
   return data.user;
 }
@@ -344,31 +350,27 @@ export async function signUp(details: SignUpDetails): Promise<AuthUser> {
     "/api/auth/register",
     details,
   );
+  await forgetSignOuts(data.user.id);
   await persistSession(data);
   return data.user;
 }
 
+/** On a weak signal the phone itself waits for an answer without end. */
+const SIGN_OUT_WAIT_MS = 5_000;
+
 export async function signOut(): Promise<void> {
   const token = refreshToken;
-  const authToken = await getAccessToken();
+  const userId = await getSessionUserId();
+  const authToken = await withinTime(getAccessToken(), SIGN_OUT_WAIT_MS).catch(() => null);
   const pushToken = await AsyncStorage.getItem(PUSH_TOKEN_KEY);
-  if (authToken && pushToken) {
-    await fetch(`${base()}/api/notifications/device`, {
-      method: "DELETE",
-      headers: { ...appHeaders(), "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
-      body: JSON.stringify({ token: pushToken }),
-    }).catch(() => undefined);
-  }
+  // Kept until the server answers: without signal it is told later.
+  const newest = refreshToken ?? token;
+  if (newest) await keepSignOut({ userId, refreshToken: newest, pushToken });
   await AsyncStorage.removeItem(PUSH_TOKEN_KEY);
   await clearSession();
-  if (token) {
-    // Best effort — the local session is already gone either way.
-    fetch(`${base()}/api/auth/logout`, {
-      method: "POST",
-      headers: { ...appHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken: token }),
-    }).catch(() => {});
-  }
+  // Only now: nothing waits for the network, and an app that is closed in the
+  // middle of this is not left signed in.
+  void sendPendingSignOuts(authToken && pushToken ? () => takePhoneOff(authToken, pushToken) : undefined);
 }
 
 export async function requestPasswordReset(email: string): Promise<string> {

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   View,
   Text,
   StyleSheet,
@@ -21,28 +22,28 @@ import { StateView } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { StatRow, StatTile } from "@/components/ui/StatTile";
 import { font, minTarget, radius, space, typography, withAlpha } from "@/constants/theme";
+import { MapStatusBar } from "@/components/MapStatusBar";
+import { RideOfferPanel } from "@/components/RideOfferPanel";
 import { RouteMap } from "@/components/RouteMap";
 import { LocationSettingsChip } from "@/components/LocationSettingsChip";
 import { SosButton } from "@/components/SosButton";
-import { useSos } from "@/contexts/SosContext";
+import { PickupCodeSheet } from "@/components/trip/PickupCodeSheet";
 import { Feather } from "@expo/vector-icons";
 import {
   useGetTrip,
   useAcceptTrip,
   useDeclineTrip,
-  useCompleteTrip,
   useArriveTrip,
   useStartTrip,
   useRateTrip,
   useCancelTrip,
   getGetTripQueryKey,
   getListTripsQueryKey,
-  getGetEarningsQueryKey,
-  getGetMyEarningsQueryKey,
   getGetMyTerminalQueueQueryKey,
   getGetProfileQueryKey,
   useGetProfile,
   type CancelTripResponse,
+  type DeclineTripBodyReason,
   type DriverCancelReason,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -50,7 +51,28 @@ import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { useDriverGate } from "@/contexts/DriverGateContext";
 import { newWorkBlockedMessage } from "@/lib/driver-gates";
 import * as Haptics from "expo-haptics";
-import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { cleanAddress } from "@/lib/clean-address";
+import { pesoA11yLabel } from "@/lib/earnings-view";
+import { fareConfirmPollMs, offerTiles } from "@/lib/offer-view";
+import { startOfferRing, stopOfferRing } from "@/lib/offer-ring";
+import { isDeviceOffline, offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { fareWaiting, startBody, startRefusal, type StartRefusal } from "@/lib/old-server";
+import { NUDGE_RADIUS_M } from "@/lib/navigation";
+import { useIsOffline } from "@/lib/network";
+import {
+  FARE_DECLINED_MESSAGE,
+  FARE_DECLINED_TITLE,
+  alreadyRated,
+  fareDeclined,
+  fareWaitText,
+  rereadAfterStart,
+  sendTripStep,
+  startFailure,
+  tripMainAction,
+  tripSecondAction,
+} from "@/lib/trip-stage";
+import { FinishTripSheet } from "@/components/FinishTripSheet";
+import { useFinishTrip } from "@/hooks/useFinishTrip";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
 import { uuidV4 } from "@/lib/trike-home";
@@ -62,6 +84,8 @@ import {
   isOfferGoneError,
   offerClock,
   offerEnded,
+  retryTripRead,
+  tripReadFailure,
 } from "@/lib/ride-offer";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { vehicleIconName } from "@/lib/vehicle-icon";
@@ -79,14 +103,15 @@ import {
   driverCanCancel,
   driverCancelBody,
   driverCancelReady,
+  distanceMeters,
   noShowDisplay,
   noShowDistanceHint,
 } from "@/lib/cancel-reasons";
 
 const OFFLINE_NOTICE = "You're offline. Go online when you're ready.";
 
-// The Trike app navigates in-app (Part 25); Google Maps stays only as the
-// navigation screen's fallback. The E-Jeep build keeps the hand-off.
+// The C-trike app navigates in-app only. The LGU build keeps the small arrows
+// that open the phone's map app.
 const IN_APP_NAVIGATION = APP_VARIANT === "trike";
 // Part 26: driver-passenger chat is for trike trips only.
 const CHAT_TRIP_CHAT = APP_VARIANT === "trike";
@@ -99,22 +124,22 @@ export default function DriverTripScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const colors = useColors();
-  // Task 44: "Emergency" opens the SOS flow (Part 17).
-  const sos = useSos();
   const queryClient = useQueryClient();
   const { location, applyServerOffline } = useDriverStatus();
   const gate = useDriverGate();
+  const offline = useIsOffline();
 
   const tripQuery = useGetTrip(tripId, {
     query: {
       queryKey: getGetTripQueryKey(tripId),
       enabled: !!tripId,
+      retry: retryTripRead,
       // Poll while the trip is live so a passenger cancelling mid-ride shows
       // up on the driver's screen within seconds.
       refetchInterval: (query) => {
-        const s = query.state.data?.trip?.status;
-        return ["matched", "accepted", "arrived", "in_progress"].includes(s ?? "")
-          ? 5000
+        const live = query.state.data?.trip;
+        return ["matched", "accepted", "arrived", "in_progress"].includes(live?.status ?? "")
+          ? fareConfirmPollMs(live)
           : false;
       },
     },
@@ -126,23 +151,26 @@ export default function DriverTripScreen() {
   const offerFresh = sessionTrip?.status === "matched";
 
   const acceptTrip = useAcceptTrip();
+  const [accepting, setAccepting] = useState(false);
   const acceptInFlight = useRef(false);
+  const declineInFlight = useRef(false);
   // Accepted or declined: the screen no longer treats the trip as an open offer.
   const offerAnswered = useRef(false);
   const declineTrip = useDeclineTrip();
-  const completeTrip = useCompleteTrip();
   const arriveTrip = useArriveTrip();
   const startTrip = useStartTrip();
   const rateTrip = useRateTrip();
-  const [pickupCode, setPickupCode] = useState("");
+  const startInFlight = useRef(false);
+  const [starting, setStarting] = useState(false);
+  // Only on a server that is not updated yet (lib/old-server.ts).
+  const [codeAsked, setCodeAsked] = useState(false);
+  const [codeRefusal, setCodeRefusal] = useState<{ refusal: StartRefusal; error: string | null } | null>(null);
   const [rateVisible, setRateVisible] = useState(false);
   const [rating, setRating] = useState(0);
   const [ratingTags, setRatingTags] = useState<string[]>([]);
-  // From the server's offerExpiresAt: 30 s today for a terminal offer and for a
-  // nearest offer (the server picks the TTL per offer mode).
-  const offerSeconds = useOfferSecondsLeft(trip);
-  // Display only: the countdown turns amber for the last 10 seconds.
-  const offerUrgent = offerSeconds <= 10;
+  // The server's seconds left count from its answer (lib/ride-offer.ts OfferClock).
+  const answeredAt = tripQuery.dataUpdatedAt;
+  const offerSeconds = useOfferSecondsLeft(trip, answeredAt);
 
   // This trip's screen is the one in front: a tapped "New ride request"
   // notification for it does not stack a second copy (focus, not app state,
@@ -162,12 +190,14 @@ export default function DriverTripScreen() {
     if (offerFresh) setWasOffer(true);
   }, [offerFresh]);
   const offerClosed = useRef(false);
-  const closeEndedOffer = () => {
+  /** `quiet`: the driver already said no, so there is nothing to tell. */
+  const closeEndedOffer = ({ quiet = false } = {}) => {
     if (offerClosed.current) return;
     offerClosed.current = true;
     Vibration.cancel();
+    void stopOfferRing(tripId);
     invalidate();
-    Alert.alert(OFFER_ENDED_TITLE, OFFER_ENDED_MESSAGE);
+    if (!quiet) Alert.alert(OFFER_ENDED_TITLE, OFFER_ENDED_MESSAGE);
     router.dismissTo("/");
   };
   const readErrorStatus =
@@ -175,17 +205,21 @@ export default function DriverTripScreen() {
       ? ((tripQuery.error as { status: number }).status)
       : null;
   useEffect(() => {
-    // An accept in flight or done is not an ended offer, even while the
+    // The ride is taken, also when the answer to Accept was lost: a cancel from
+    // here on is not an ended offer.
+    if (["accepted", "arrived", "in_progress"].includes(trip?.status ?? "")) offerAnswered.current = true;
+    // An accept in flight or an answered offer has not ended, even while the
     // trip read before it still says "matched".
     if (acceptInFlight.current || offerAnswered.current) return;
     const ended = offerEnded({
       wasOffer,
       status: trip?.status,
       // Read now, not from the ticking state, so a first frame never ends it.
-      secondsLeft: trip ? offerClock.secondsLeft(trip, Date.now()) : 0,
+      secondsLeft: trip ? offerClock.secondsLeft(trip, Date.now(), answeredAt) : 0,
       readErrorStatus,
     });
-    if (ended) closeEndedOffer();
+    // A decline on weak signal can take long: do not wait for it on a dead offer.
+    if (ended) closeEndedOffer({ quiet: declineInFlight.current });
     // closeEndedOffer is one-shot through its ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wasOffer, trip?.status, trip?.offerExpiresAt, offerSeconds, readErrorStatus]);
@@ -246,15 +280,41 @@ export default function DriverTripScreen() {
   // read the chat themselves): review m5.
   const screenVisible = useScreenVisible();
 
-  // D1: the phone buzzes while a fresh offer is on screen, and stops when
-  // the screen closes or is covered, the app goes to the background, or the
+  // D1: the phone rings and buzzes while a fresh offer is on screen, and stops
+  // when the screen closes or is covered, the app goes to the background, or the
   // offer ends.
+  // Answered, and the server has not confirmed it yet: coming back to the
+  // screen does not buzz or ring again.
+  const answered = () => offerAnswered.current || acceptInFlight.current || declineInFlight.current;
   const buzzing = offerFresh && trip?.status === "matched" && offerSeconds > 0 && screenVisible;
   useEffect(() => {
-    if (!buzzing) return;
+    if (!buzzing || answered()) return;
     Vibration.vibrate([...OFFER_VIBRATION_PATTERN], true);
     return () => Vibration.cancel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [buzzing]);
+  useEffect(() => {
+    if (!buzzing || !trip || answered()) return;
+    void startOfferRing(trip);
+    return () => void stopOfferRing(tripId);
+    // The offer rings once; a new read of the same trip changes nothing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [buzzing, tripId]);
+
+  // The passenger did not take the new fare: say so and go Home. Only by the
+  // screen in front (the navigation screen tells it itself), and not for a
+  // trip opened later from the list.
+  const wasLive = useRef(false);
+  useEffect(() => {
+    if (offerAnswered.current || sessionStatus === "accepted" || sessionStatus === "arrived") wasLive.current = true;
+    if (!screenVisible || !wasLive.current || !fareDeclined(sessionTrip)) return;
+    wasLive.current = false;
+    invalidate();
+    Alert.alert(FARE_DECLINED_TITLE, FARE_DECLINED_MESSAGE);
+    router.dismissTo("/");
+    // One-shot through its ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionTrip, sessionStatus, screenVisible]);
 
   const chatQuery = useTripChatQuery(tripId, {
     enabled: chatStatus !== null,
@@ -294,7 +354,7 @@ export default function DriverTripScreen() {
   };
 
   // A trip completed from the navigation screen's drop-off nudge comes back
-  // here: ask for the passenger rating as the Complete button below does.
+  // here: ask for the passenger rating as the Finish button below does.
   const prevSessionStatus = useRef<string | undefined>(undefined);
   const ratePrompted = useRef(false);
   useEffect(() => {
@@ -418,8 +478,57 @@ export default function DriverTripScreen() {
     sendCancel(cancelReason, cancelDetails);
   };
 
+  // An answer that comes after the driver left this screen moves nothing.
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+    };
+  }, []);
+
+  const sendAccept = async () => {
+    const result = await sendTripStep({
+      send: () => acceptTrip.mutateAsync({ id: tripId }),
+      known: knownStatus,
+      readAgain: readTripAgain,
+      wanted: "accepted",
+    });
+    acceptInFlight.current = false;
+    if (result.done) {
+      // The button stays busy until the trip reads as accepted.
+      offerAnswered.current = true;
+      invalidate();
+      return;
+    }
+    if (left.current) return;
+    setAccepting(false);
+    const e = result.error;
+    // D10: a late tap gets the plain "ended" message and goes Home.
+    if (isOfferGoneError(e)) {
+      closeEndedOffer();
+      return;
+    }
+    // It ended while the answer was awaited.
+    const readError = queryClient.getQueryState(getGetTripQueryKey(tripId))?.error as { status?: unknown } | null;
+    const ended = offerEnded({
+      wasOffer: true,
+      status: result.status,
+      secondsLeft: trip ? offerClock.secondsLeft(trip, Date.now(), answeredAt) : 0,
+      readErrorStatus: typeof readError?.status === "number" ? readError.status : null,
+    });
+    if (ended) {
+      closeEndedOffer();
+      return;
+    }
+    invalidate();
+    Alert.alert("Could not accept", offlineAwareErrorMessage(e, "Trip no longer available."));
+  };
+
   const onAccept = () => {
-    if (!offerFresh || acceptInFlight.current) return;
+    // Taken already: a second tap would be told that the offer is gone.
+    if (offerAnswered.current) return;
+    if (!offerFresh || acceptInFlight.current || declineInFlight.current) return;
     // Task 36: a deferred gate (re-consent, municipality, location) blocks
     // new work, accepting an offer included.
     const blocked = newWorkBlockedMessage(gate);
@@ -428,66 +537,44 @@ export default function DriverTripScreen() {
       return;
     }
     acceptInFlight.current = true;
+    // Answered: silence now, not when the server confirms.
+    Vibration.cancel();
+    void stopOfferRing(tripId);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    acceptTrip.mutate(
-      { id: tripId },
+    setAccepting(true);
+    void sendAccept();
+  };
+
+  const onDecline = (reason: DeclineTripBodyReason) => {
+    if (offerAnswered.current) return;
+    if (declineInFlight.current || acceptInFlight.current) return;
+    declineInFlight.current = true;
+    // Answered: silence now, not when the server confirms.
+    Vibration.cancel();
+    void stopOfferRing(tripId);
+    declineTrip.mutate(
+      { id: tripId, data: { reason } },
       {
         onSuccess: () => {
           offerAnswered.current = true;
-          Vibration.cancel();
           invalidate();
+          // The offer ended first and the screen is already closing.
+          if (offerClosed.current) return;
+          router.back();
         },
         onError: (e: any) => {
-          // D10: a late tap gets the plain "ended" message and goes Home.
-          if (isOfferGoneError(e)) {
+          if (offerClosed.current) return;
+          // The offer ended while the driver chose a reason: nothing to decline.
+          if (isOfferGoneError(e) || !trip || offerClock.secondsLeft(trip, Date.now(), answeredAt) <= 0) {
             closeEndedOffer();
             return;
           }
-          invalidate();
-          Alert.alert(
-            "Could not accept",
-            offlineAwareErrorMessage(e, "Trip no longer available."),
-          );
+          Alert.alert("Could not decline", offlineAwareErrorMessage(e, "Try again."));
         },
         onSettled: () => {
-          acceptInFlight.current = false;
+          declineInFlight.current = false;
         },
       },
-    );
-  };
-
-  const onDecline = () => {
-    const decline = (reason: "too_far" | "vehicle_issue" | "other") =>
-      declineTrip.mutate(
-        { id: tripId, data: { reason } },
-        {
-          onSuccess: () => {
-            offerAnswered.current = true;
-            Vibration.cancel();
-            invalidate();
-            router.back();
-          },
-          onError: (e: any) => {
-            // The offer ended while the driver chose a reason: nothing to decline.
-            if (isOfferGoneError(e)) {
-              closeEndedOffer();
-              return;
-            }
-            Alert.alert(
-              "Could not decline",
-              offlineAwareErrorMessage(e, "Try again."),
-            );
-          },
-        },
-      );
-    Alert.alert(
-      "Why are you declining?",
-      "The ride will be offered to another driver.",
-      [
-        { text: "Too far", onPress: () => decline("too_far") },
-        { text: "Vehicle issue", onPress: () => decline("vehicle_issue") },
-        { text: "Other", style: "destructive", onPress: () => decline("other") },
-      ],
     );
   };
 
@@ -502,76 +589,93 @@ export default function DriverTripScreen() {
     );
   };
 
-  const onStart = () => {
-    if (!/^\d{4}$/.test(pickupCode)) {
-      return Alert.alert("Pickup PIN required", "Enter the 4-digit PIN shown to the passenger.");
-    }
-    startTrip.mutate(
-      { id: tripId, data: { pickupCode } },
-      {
-        onSuccess: () => {
-          setPickupCode("");
-          invalidate();
-          // Part 25 / review I3: the drop-off leg follows on its own when the
-          // driver was navigating this trip. The screen reads the trip again
-          // (rule 16) and routes to the drop-off once it is in progress.
-          if (IN_APP_NAVIGATION && wasNavigationUsed(tripId)) openNavigation();
-        },
-        onError: (e: any) =>
-          Alert.alert("Could not start trip", offlineAwareErrorMessage(e, "Check the PIN.")),
-      },
-    );
+  const knownTrip = () => queryClient.getQueryData<typeof data>(getGetTripQueryKey(tripId))?.trip;
+  const knownStatus = () => knownTrip()?.status;
+
+  /** The trip's status now, for an answer that got lost. Offline it cannot be read. */
+  const readTripAgain = async () => {
+    if (isDeviceOffline()) return undefined;
+    const fresh = await tripQuery.refetch();
+    return fresh.isSuccess ? fresh.data.trip.status : undefined;
   };
 
-  const onComplete = () => {
-    Alert.alert(
-      "Complete trip?",
-      "Confirm the passenger has been dropped off.",
-      [
-        { text: "Not yet", style: "cancel" },
-        {
-          text: "Complete",
-          onPress: () => {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            completeTrip.mutate(
-              { id: tripId },
-              {
-                onSuccess: () => {
-                  invalidate();
-                  // Final review B minor 7: both earnings views count this trip.
-                  queryClient.invalidateQueries({ queryKey: getGetEarningsQueryKey() });
-                  queryClient.invalidateQueries({ queryKey: getGetMyEarningsQueryKey() });
-                  ratePrompted.current = true;
-                  Alert.alert(
-                    "Trip completed",
-                    "The expected cash fare was recorded. Follow the pilot cash-handling procedure.",
-                  );
-                  setRateVisible(true);
-                },
-                onError: (e: any) => {
-                  const msg = offlineAwareErrorMessage(e, "Could not complete the trip.");
-                  Alert.alert("Could not complete", msg);
-                },
-              },
-            );
-          },
-        },
-      ],
-    );
+  const sendStart = async (code?: string) => {
+    if (startInFlight.current) return;
+    startInFlight.current = true;
+    setStarting(true);
+    const sentCode = code !== undefined;
+    try {
+      const result = await sendTripStep({
+        send: () => startTrip.mutateAsync({ id: tripId, data: startBody(code) }),
+        known: knownStatus,
+        readAgain: readTripAgain,
+        wanted: "in_progress",
+        reread: (e) => rereadAfterStart(e, sentCode),
+      });
+      invalidate();
+      if (left.current) return;
+      if (result.done) {
+        setCodeAsked(false);
+        // Part 25 / review I3: the drop-off leg follows on its own when the
+        // driver was navigating this trip. The screen reads the trip again
+        // (rule 16) and routes to the drop-off once it is in progress.
+        if (IN_APP_NAVIGATION && wasNavigationUsed(tripId)) openNavigation();
+        return;
+      }
+      const failure = startFailure(result.error, {
+        sentCode,
+        status: result.status,
+        waitingShown: fareWaiting(knownTrip()),
+      });
+      if (failure.kind === "code") {
+        setCodeRefusal(
+          failure.message ? { refusal: startRefusal(result.error, sentCode), error: failure.message } : null,
+        );
+        setCodeAsked(true);
+      } else if (failure.kind === "alert" && sentCode) {
+        setCodeRefusal({ refusal: startRefusal(result.error, sentCode), error: failure.message });
+      } else if (failure.kind === "alert") {
+        Alert.alert("Could not start trip", failure.message);
+      }
+    } finally {
+      startInFlight.current = false;
+      setStarting(false);
+    }
   };
+
+  // Asked once, so a pocket tap cannot start the trip.
+  const onStart = () => {
+    if (startInFlight.current) return;
+    Alert.alert("Start the trip?", "Only start when your passenger is on board.", [
+      { text: "Not yet", style: "cancel" },
+      { text: "Start trip", onPress: () => void sendStart() },
+    ]);
+  };
+
+  const finish = useFinishTrip(tripId, {
+    trip: sessionTrip,
+    readAgain: readTripAgain,
+    onFinished: () => {
+      ratePrompted.current = true;
+      setRateVisible(true);
+    },
+  });
 
   const submitPassengerRating = () => {
     if (rating < 1) return Alert.alert("Select a rating", "Choose 1 to 5 stars.");
+    const rated = () => {
+      setRateVisible(false);
+      invalidate();
+      router.back();
+    };
     rateTrip.mutate(
       { id: tripId, data: { rating, tags: ratingTags } },
       {
-        onSuccess: () => {
-          setRateVisible(false);
-          invalidate();
-          router.back();
+        onSuccess: rated,
+        onError: (e: unknown) => {
+          if (alreadyRated(e)) return rated();
+          Alert.alert("Could not submit rating", offlineAwareErrorMessage(e, "Try again."));
         },
-        onError: (e: any) =>
-          Alert.alert("Could not submit rating", offlineAwareErrorMessage(e, "Try again.")),
       },
     );
   };
@@ -580,7 +684,17 @@ export default function DriverTripScreen() {
     const failed = !isLoading && isError;
     return (
       <View style={[styles.center, { backgroundColor: colors.background }]}>
-        {failed ? (
+        {failed && tripReadFailure(readErrorStatus) === "ended" ? (
+          // A request tapped in the notification list after its time.
+          <StateView
+            kind="empty"
+            icon="clock"
+            title={OFFER_ENDED_TITLE}
+            body={OFFER_ENDED_MESSAGE}
+            action={{ title: "Go to Home", onPress: () => router.dismissTo("/") }}
+            fill
+          />
+        ) : failed ? (
           <StateView
             kind="error"
             title="Couldn't load this trip."
@@ -613,7 +727,20 @@ export default function DriverTripScreen() {
   const isArrived = trip.status === "arrived";
   const isActive = trip.status === "in_progress";
   const isCancelled = trip.status === "cancelled";
+  const waitingFare = fareWaiting(trip);
+  const near = (lat: number, lon: number) =>
+    location !== null && distanceMeters(location, { lat, lon }) <= NUDGE_RADIUS_M;
+  // Without in-app navigation the button that moves the trip on is the main one.
+  const mainAction = tripMainAction({
+    status: trip.status,
+    fareWaiting: waitingFare,
+    nearPickup: !IN_APP_NAVIGATION || near(trip.pickupLat, trip.pickupLon),
+    nearDropoff: !IN_APP_NAVIGATION || near(trip.dropoffLat, trip.dropoffLon),
+  });
+  const secondAction = tripSecondAction(mainAction);
+  const waitText = fareWaitText(trip, offline);
   const passengerPhone = data?.passenger?.phone ?? null;
+  const tiles = offerTiles(trip);
 
   const chatLive = !!chatStatus && CHAT_ACTIVE_STATUSES.includes(chatStatus);
   const unreadLabel = chatUnread > 9 ? "9+" : String(chatUnread);
@@ -642,8 +769,64 @@ export default function DriverTripScreen() {
     </Pressable>
   ) : null;
 
+  const stageButton = (action: typeof mainAction | typeof secondAction, main: boolean) => {
+    // Rule 16: only for a trip fetched this session.
+    const shared = { size: "lg", wrap: true, variant: main ? "default" : "outline", disabled: !sessionTrip } as const;
+    const navigateIcon = (
+      <Feather name="navigation" size={17} color={main ? colors.accentForeground : colors.foreground} />
+    );
+    switch (action) {
+      case "navigate_pickup":
+      case "navigate_dropoff":
+        if (!IN_APP_NAVIGATION) return null;
+        return (
+          <Button
+            {...shared}
+            title={action === "navigate_pickup" ? "Navigate to pickup" : "Navigate to drop-off"}
+            onPress={openNavigation}
+            icon={navigateIcon}
+            accessibilityHint="Opens turn-by-turn directions in MOVE"
+          />
+        );
+      case "arrive":
+        return <Button {...shared} title="I've arrived at pickup" onPress={onArrive} loading={arriveTrip.isPending} />;
+      case "start":
+        return (
+          <Button {...shared} title="Passenger on board · Start trip" onPress={onStart} loading={starting} />
+        );
+      case "complete":
+        return <Button {...shared} title="Finish trip" onPress={finish.open} loading={finish.busy} />;
+      case "no_show":
+        return (
+          <View style={{ gap: 6 }}>
+            <Button
+              title="Passenger not here? Cancel – no-show"
+              variant="outline"
+              wrap
+              // Display only: the server checks the wait, a fresh fix
+              // and the 150 m radius, and answers 409 otherwise.
+              disabled={noShow.kind !== "ready" || cancelPending}
+              accessibilityHint={noShow.hint}
+              onPress={() => setNoShowVisible(true)}
+            />
+            <Text style={[styles.hintText, { color: colors.mutedForeground }]}>
+              {noShow.kind === "waiting"
+                ? `Available in ${noShow.countdown}. Wait at the pickup for 5 minutes.`
+                : noShow.hint}
+            </Text>
+            {!!noShowFarHint && (
+              <Text style={[styles.hintText, { color: colors.destructiveText }]}>{noShowFarHint}</Text>
+            )}
+          </View>
+        );
+      default:
+        return null;
+    }
+  };
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <MapStatusBar />
       <RouteMap
         pickup={{ latitude: trip.pickupLat, longitude: trip.pickupLon }}
         dropoff={{ latitude: trip.dropoffLat, longitude: trip.dropoffLon }}
@@ -676,345 +859,249 @@ export default function DriverTripScreen() {
           touches), so it never covers the sheet's actions. */}
       <SosButton style={{ position: "absolute", left: 16 + 44 + 12, top: insets.top + 8 }} />
 
-      <ScrollView
-        style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}
-        contentContainerStyle={{
-          padding: space.xl,
-          paddingBottom: insets.bottom + space.xxl,
-        }}
-      >
-        <View style={[styles.grabber, { backgroundColor: colors.borderStrong }]} />
-
-        {/* Task 41 (I1): in the sheet's own flow, above the trip details, so it
-            covers neither the back and recenter buttons on the map nor the
-            action buttons further down the sheet. Nothing unless location is
-            off during active work. */}
-        <LocationSettingsChip style={{ marginBottom: 12 }} />
-
-        <View style={styles.header}>
-          <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
-            {isMatched
-              ? "New ride request"
-              : isAccepted
-                ? "Drive to pickup"
-                : isArrived
-                  ? "Passenger pickup"
-                  : isActive
-                    ? "Active trip"
-                    : isCancelled
-                      ? "Trip cancelled"
-                      : "Trip"}
-          </Text>
-          {isMatched ? (
-            <View
-              style={[
-                styles.timer,
-                {
-                  borderColor: offerUrgent ? colors.warning : colors.accent,
-                  backgroundColor: offerUrgent ? withAlpha(colors.warning, 0.14) : "transparent",
-                },
-              ]}
-              accessible
-              accessibilityLabel={`${offerSeconds} seconds left to respond`}
-            >
-              <Text style={[styles.timerText, { color: offerUrgent ? colors.warning : colors.accent }]}>
-                {offerSeconds}
-              </Text>
-              <Text style={[styles.timerUnit, { color: colors.mutedForeground }]}>sec</Text>
-            </View>
-          ) : (
-            <StatusPill status={trip.status} />
-          )}
+      {isMatched ? (
+        <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <LocationSettingsChip style={{ marginTop: space.md, marginHorizontal: space.xl }} />
+          <RideOfferPanel
+            trip={trip}
+            secondsLeft={offerSeconds}
+            canAccept={offerFresh}
+            accepting={accepting}
+            declining={declineTrip.isPending}
+            onAccept={onAccept}
+            onDecline={onDecline}
+          />
         </View>
+      ) : (
+        <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <ScrollView
+            style={styles.sheetScroll}
+            contentContainerStyle={{
+              padding: space.xl,
+              paddingBottom: mainAction === "none" ? insets.bottom + space.xxl : space.lg,
+            }}
+          >
+            <View style={[styles.grabber, { backgroundColor: colors.borderStrong }]} />
 
-        {isCancelled && (
-          // Only the server's neutral label: never the passenger's reason
-          // code or details (Part 23).
-          <Card style={styles.noticeCard}>
-            <Feather name="x-circle" size={20} color={colors.mutedForeground} />
-            <Text style={[styles.noticeText, { color: colors.foreground }]}>
-              {cancelledTripNotice(trip)}
-            </Text>
-          </Card>
-        )}
+            {/* Task 41 (I1): in the sheet's own flow, above the trip details, so it
+                covers neither the back and recenter buttons on the map nor the
+                action buttons further down the sheet. Nothing unless location is
+                off during active work. */}
+            <LocationSettingsChip style={{ marginBottom: 12 }} />
 
-        <Card style={styles.detailsCard}>
-          <View style={styles.locRow}>
-            <Feather name="navigation" size={20} color={colors.primaryText} />
-            <View style={{ flex: 1 }}>
-              <Text
-                style={[styles.locLabel, { color: colors.mutedForeground }]}
-              >
-                Pickup
+            <View style={styles.header}>
+              <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
+                {waitingFare
+                  ? "Please wait"
+                  : isAccepted
+                    ? "Drive to pickup"
+                    : isArrived
+                      ? "You're at the pickup"
+                      : isActive
+                        ? "Active trip"
+                        : isCancelled
+                          ? "Trip cancelled"
+                          : "Trip"}
               </Text>
-              <Text style={[styles.locValue, { color: colors.foreground }]}>
-                {trip.pickupAddress || "Pickup point"}
-              </Text>
+              <StatusPill status={trip.status} />
             </View>
-            {!IN_APP_NAVIGATION && (
-              <Pressable
-                onPress={() =>
-                  openExternalNavigation(trip.pickupLat, trip.pickupLon, "Pickup")
-                }
-                accessibilityRole="button"
-                accessibilityLabel="Directions to the pickup in Google Maps"
-                style={[styles.navBtn, { backgroundColor: colors.secondary }]}
-              >
-                <Feather name="navigation-2" size={20} color={colors.primaryText} />
-              </Pressable>
+            {mainAction === "start" && (
+              <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>Wait for your passenger</Text>
             )}
-          </View>
 
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-
-          <View style={styles.locRow}>
-            <Feather name="map-pin" size={20} color={colors.destructiveText} />
-            <View style={{ flex: 1 }}>
-              <Text
-                style={[styles.locLabel, { color: colors.mutedForeground }]}
-              >
-                Drop-off
-              </Text>
-              <Text style={[styles.locValue, { color: colors.foreground }]}>
-                {trip.dropoffAddress || "Destination"}
-              </Text>
-            </View>
-            {!IN_APP_NAVIGATION && (
-              <Pressable
-                onPress={() =>
-                  openExternalNavigation(trip.dropoffLat, trip.dropoffLon, "Dropoff")
-                }
-                accessibilityRole="button"
-                accessibilityLabel="Directions to the drop-off in Google Maps"
-                style={[styles.navBtn, { backgroundColor: withAlpha(colors.destructiveText, 0.14) }]}
-              >
-                <Feather
-                  name="navigation-2"
-                  size={20}
-                  color={colors.destructiveText}
-                />
-              </Pressable>
-            )}
-          </View>
-        </Card>
-
-        <StatRow style={styles.statsRow}>
-          <StatTile
-            icon="navigation"
-            label="Distance"
-            value={trip.distanceKm != null ? `${trip.distanceKm.toFixed(1)} km` : "--"}
-            variant="flat"
-            style={styles.statTile}
-          />
-          <StatTile
-            label="Est. fare"
-            value={trip.fareAmount != null ? `₱${trip.fareAmount.toFixed(2)}` : "--"}
-            accessibilityLabel={`Estimated fare, ${trip.fareAmount != null ? `${trip.fareAmount.toFixed(2)} pesos` : "not available"}`}
-            variant="flat"
-            style={styles.statTile}
-          />
-          <StatTile
-            icon="briefcase"
-            label="Payment"
-            value="Cash"
-            variant="flat"
-            style={styles.statTile}
-          />
-        </StatRow>
-
-        {/* Ended trips: the chat stays readable (and open 30 min after completion). */}
-        {!(isAccepted || isArrived || isActive) && chatButton}
-
-        {isMatched && (
-          <View style={{ gap: 10, marginTop: space.xl }}>
-            <Button
-              title="Accept ride"
-              size="lg"
-              onPress={onAccept}
-              loading={acceptTrip.isPending}
-              // The server decides expiry (rule 9). Accept stays enabled while
-              // the offer, fetched this session, is still "matched"; at 0 the
-              // screen closes, and a late tap gets the plain "ended" message (D10).
-              disabled={!offerFresh}
-            />
-            <Button
-              title="Decline"
-              variant="ghost"
-              onPress={onDecline}
-              loading={declineTrip.isPending}
-            />
-          </View>
-        )}
-
-        {(isAccepted || isArrived || isActive) && (
-          <>
-            <View
-              style={[
-                styles.passengerCard,
-                { backgroundColor: colors.background, borderColor: colors.border },
-              ]}
-            >
-              <View
-                style={[
-                  styles.passengerAvatar,
-                  { backgroundColor: colors.secondary },
-                ]}
-              >
-                <Feather name="user" size={20} color={colors.accent} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text
-                  style={[styles.passengerName, { color: colors.foreground }]}
-                >
-                  {data?.passenger?.fullName ?? "MOVE passenger"}
+            {isCancelled && (
+              // Only the server's neutral label: never the passenger's reason
+              // code or details (Part 23).
+              <Card style={styles.noticeCard}>
+                <Feather name="x-circle" size={20} color={colors.mutedForeground} />
+                <Text style={[styles.noticeText, { color: colors.foreground }]}>
+                  {cancelledTripNotice(trip)}
                 </Text>
-                <Text
-                  style={[
-                    styles.passengerMeta,
-                    { color: colors.mutedForeground },
-                  ]}
-                >
-                  {trip.passengerCount ?? 1} passenger
-                  {trip.passengerCount === 1 ? "" : "s"} · Trip #{trip.id}
-                </Text>
-              </View>
-              {!!data?.passenger?.phone &&
-                ["accepted", "arrived", "in_progress"].includes(trip.status) && (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Call passenger"
-                    style={({ pressed }) => [
-                      styles.circleAction,
-                      { borderColor: colors.borderStrong, backgroundColor: pressed ? colors.muted : "transparent" },
-                    ]}
-                    onPress={() => Linking.openURL(`tel:${data.passenger?.phone}`)}
-                  >
-                    <Feather name="phone" size={20} color={colors.primaryText} />
-                  </Pressable>
-                )}
-            </View>
-            {chatButton}
-            {IN_APP_NAVIGATION &&
-              (sessionStatus === "accepted" || sessionStatus === "in_progress") && (
-                <Button
-                  title={sessionStatus === "accepted" ? "Navigate to pickup" : "Navigate to drop-off"}
-                  onPress={openNavigation}
-                  icon={<Feather name="navigation" size={17} color={colors.accentForeground} />}
-                  accessibilityHint="Opens turn-by-turn directions in MOVE"
-                  size="lg"
-                  style={{ marginTop: 14 }}
-                />
-              )}
-            {IN_APP_NAVIGATION &&
-              (sessionStatus === "accepted" ||
-                sessionStatus === "arrived" ||
-                sessionStatus === "in_progress") && (
-                // Review I1: an escape hatch that never depends on our route server.
-                <Button
-                  title={
-                    sessionStatus === "in_progress"
-                      ? "Open drop-off in Google Maps"
-                      : "Open pickup in Google Maps"
-                  }
-                  variant="outline"
-                  wrap
-                  onPress={() =>
-                    sessionStatus === "in_progress"
-                      ? openExternalNavigation(trip.dropoffLat, trip.dropoffLon, "Dropoff")
-                      : openExternalNavigation(trip.pickupLat, trip.pickupLon, "Pickup")
-                  }
-                  icon={<Feather name="external-link" size={17} color={colors.foreground} />}
-                  accessibilityHint="Opens directions in the Google Maps app instead of MOVE"
-                  style={{ marginTop: 9 }}
-                />
-              )}
-            {isAccepted && (
-              <Button
-                title="I've arrived at pickup"
-                size="lg"
-                onPress={onArrive}
-                loading={arriveTrip.isPending}
-                style={{ marginTop: 14 }}
-              />
-            )}
-            {isArrived && (
-              <Card style={styles.pinEntryCard}>
-                <Text accessibilityRole="header" style={[styles.pinEntryTitle, { color: colors.foreground }]}>Verify passenger pickup</Text>
-                <Text style={[styles.pinHelp, { color: colors.mutedForeground }]}>Ask the passenger for the 4-digit PIN before starting.</Text>
-                <TextInput
-                  value={pickupCode}
-                  onChangeText={(value) => setPickupCode(value.replace(/\D/g, "").slice(0, 4))}
-                  keyboardType="number-pad"
-                  maxLength={4}
-                  placeholder="0000"
-                  placeholderTextColor={colors.mutedForeground}
-                  accessibilityLabel="Passenger PIN"
-                  accessibilityHint="Enter the 4-digit PIN the passenger gives you"
-                  style={[styles.pinInput, { color: colors.foreground, borderColor: colors.borderStrong, backgroundColor: colors.background }]}
-                />
-                <Button title="Verify & start trip" size="lg" onPress={onStart} loading={startTrip.isPending} />
               </Card>
             )}
-            {isArrived && (
-              <View style={{ marginTop: 14, gap: 6 }}>
-                <Button
-                  title="Passenger not here?"
-                  variant="outline"
-                  wrap
-                  // Display only: the server checks the wait, a fresh fix
-                  // and the 150 m radius, and answers 409 otherwise.
-                  disabled={noShow.kind !== "ready" || cancelPending}
-                  accessibilityHint={noShow.hint}
-                  onPress={() => setNoShowVisible(true)}
-                />
-                <Text style={[styles.hintText, { color: colors.mutedForeground }]}>
-                  {noShow.kind === "waiting"
-                    ? `Available in ${noShow.countdown}. Wait at the pickup for 5 minutes.`
-                    : noShow.hint}
-                </Text>
-                {!!noShowFarHint && (
-                  <Text style={[styles.hintText, { color: colors.destructiveText }]}>
-                    {noShowFarHint}
+
+            <Card style={styles.detailsCard}>
+              <View style={styles.locRow}>
+                <Feather name="navigation" size={20} color={colors.primaryText} />
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={[styles.locLabel, { color: colors.mutedForeground }]}
+                  >
+                    Pickup
                   </Text>
+                  <Text style={[styles.locValue, { color: colors.foreground }]}>
+                    {cleanAddress(trip.pickupAddress, "Pickup point")}
+                  </Text>
+                </View>
+                {!IN_APP_NAVIGATION && (
+                  <Pressable
+                    onPress={() =>
+                      openExternalNavigation(trip.pickupLat, trip.pickupLon, "Pickup")
+                    }
+                    accessibilityRole="button"
+                    accessibilityLabel="Directions to the pickup in Google Maps"
+                    style={[styles.navBtn, { backgroundColor: colors.secondary }]}
+                  >
+                    <Feather name="navigation-2" size={20} color={colors.primaryText} />
+                  </Pressable>
                 )}
               </View>
-            )}
-            {isActive && (
-              <Button
-                title="Complete trip"
-                size="lg"
-                onPress={onComplete}
-                loading={completeTrip.isPending}
-                style={{ marginTop: 14 }}
+
+              <View style={[styles.divider, { backgroundColor: colors.border }]} />
+
+              <View style={styles.locRow}>
+                <Feather name="map-pin" size={20} color={colors.destructiveText} />
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={[styles.locLabel, { color: colors.mutedForeground }]}
+                  >
+                    Drop-off
+                  </Text>
+                  <Text style={[styles.locValue, { color: colors.foreground }]}>
+                    {cleanAddress(trip.dropoffAddress, "Destination")}
+                  </Text>
+                </View>
+                {!IN_APP_NAVIGATION && (
+                  <Pressable
+                    onPress={() =>
+                      openExternalNavigation(trip.dropoffLat, trip.dropoffLon, "Dropoff")
+                    }
+                    accessibilityRole="button"
+                    accessibilityLabel="Directions to the drop-off in Google Maps"
+                    style={[styles.navBtn, { backgroundColor: withAlpha(colors.destructiveText, 0.14) }]}
+                  >
+                    <Feather
+                      name="navigation-2"
+                      size={20}
+                      color={colors.destructiveText}
+                    />
+                  </Pressable>
+                )}
+              </View>
+            </Card>
+
+            <StatRow style={styles.statsRow}>
+              <StatTile
+                icon="navigation"
+                label="Trip"
+                value={tiles.trip}
+                variant="flat"
+                style={styles.statTile}
               />
-            )}
-            {(isAccepted || isArrived) && (
-              <Button
-                title="Cancel trip"
-                // Neutral, not red: on this screen red is for Emergency only,
-                // and the extra gap below keeps the two apart.
-                variant="outline"
-                onPress={openCancel}
-                loading={cancelPending}
-                // Rule 16: only a trip fetched this session.
-                disabled={!canCancel}
-                accessibilityHint="Opens the list of reasons to cancel this trip"
-                style={{ marginTop: 9, marginBottom: space.md }}
+              <StatTile
+                label="Fare"
+                value={tiles.fare}
+                accessibilityLabel={`Fare, ${trip.fareAmount != null ? pesoA11yLabel(trip.fareAmount) : "not known"}`}
+                variant="flat"
+                style={styles.statTile}
               />
+              <StatTile
+                icon="briefcase"
+                label="Payment"
+                value="Cash"
+                variant="flat"
+                style={styles.statTile}
+              />
+            </StatRow>
+
+            {/* Ended trips: the chat stays readable (and open 30 min after completion). */}
+            {!(isAccepted || isArrived || isActive) && chatButton}
+
+            {(isAccepted || isArrived || isActive) && (
+              <>
+                <View
+                  style={[
+                    styles.passengerCard,
+                    { backgroundColor: colors.background, borderColor: colors.border },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.passengerAvatar,
+                      { backgroundColor: colors.secondary },
+                    ]}
+                  >
+                    <Feather name="user" size={20} color={colors.accent} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      style={[styles.passengerName, { color: colors.foreground }]}
+                    >
+                      {data?.passenger?.fullName ?? "MOVE passenger"}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.passengerMeta,
+                        { color: colors.mutedForeground },
+                      ]}
+                    >
+                      {trip.passengerCount ?? 1} passenger
+                      {(trip.passengerCount ?? 1) === 1 ? "" : "s"} · Trip #{trip.id}
+                    </Text>
+                  </View>
+                  {!!data?.passenger?.phone &&
+                    ["accepted", "arrived", "in_progress"].includes(trip.status) && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Call passenger"
+                        style={({ pressed }) => [
+                          styles.circleAction,
+                          { borderColor: colors.borderStrong, backgroundColor: pressed ? colors.muted : "transparent" },
+                        ]}
+                        onPress={() => Linking.openURL(`tel:${data.passenger?.phone}`)}
+                      >
+                        <Feather name="phone" size={20} color={colors.primaryText} />
+                      </Pressable>
+                    )}
+                </View>
+                {chatButton}
+                {secondAction !== "none" && <View style={styles.secondAction}>{stageButton(secondAction, false)}</View>}
+                {(isAccepted || isArrived) && (
+                  <Button
+                    title="Cancel trip"
+                    // Neutral, not red: on this screen red is for SOS only.
+                    variant="outline"
+                    onPress={openCancel}
+                    loading={cancelPending}
+                    // Rule 16: only a trip fetched this session.
+                    disabled={!canCancel}
+                    accessibilityHint="Opens the list of reasons to cancel this trip"
+                    style={{ marginTop: 9 }}
+                  />
+                )}
+              </>
             )}
-            <Button
-              title="Emergency"
-              variant="destructive"
-              // Part 17: the same SOS flow (hold to alert the office, or
-              // Call 911); with an SOS open, its screen.
-              onPress={sos.open}
-              accessibilityHint="Opens the SOS screen: hold to alert the MOVE office, or call 911"
-              icon={<Feather name="alert-triangle" size={17} color={colors.destructiveForeground} />}
-              style={{ marginTop: 9 }}
-            />
-          </>
-        )}
-      </ScrollView>
+          </ScrollView>
+          {/* The stage's one main button, always in reach and clear of the
+              phone's own bar. */}
+          {mainAction !== "none" && (
+            <View
+              style={[styles.footer, { borderTopColor: colors.border, paddingBottom: insets.bottom + space.md }]}
+            >
+              {mainAction === "wait_fare" ? (
+                <View style={styles.waitRow} accessible accessibilityLiveRegion="polite">
+                  <ActivityIndicator size="large" color={colors.accent} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.waitTitle, { color: colors.foreground }]}>{waitText.title}</Text>
+                    <Text style={[styles.waitBody, { color: colors.mutedForeground }]}>{waitText.body}</Text>
+                  </View>
+                </View>
+              ) : (
+                stageButton(mainAction, true)
+              )}
+            </View>
+          )}
+        </View>
+      )}
+      <FinishTripSheet {...finish.sheet} />
+      <PickupCodeSheet
+        visible={codeAsked && isArrived}
+        busy={starting}
+        refusal={codeRefusal?.refusal ?? null}
+        error={codeRefusal?.error ?? null}
+        onSubmit={(code) => void sendStart(code)}
+        onClose={() => setCodeAsked(false)}
+      />
       <BottomSheet
         visible={noShowVisible}
         onRequestClose={closeSheets}
@@ -1199,6 +1286,12 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
     shadowOffset: { width: 0, height: -4 },
   },
+  sheetScroll: { flexShrink: 1 },
+  footer: { borderTopWidth: 1, paddingHorizontal: space.xl, paddingTop: space.md },
+  secondAction: { marginTop: 14 },
+  waitRow: { flexDirection: "row", alignItems: "center", gap: space.lg, minHeight: 56 },
+  waitTitle: { ...typography.bodyStrong },
+  waitBody: { ...typography.body, fontSize: 15, lineHeight: 21, marginTop: 2 },
   grabber: {
     width: 40,
     height: 4,
@@ -1215,17 +1308,7 @@ const styles = StyleSheet.create({
     marginBottom: space.lg,
   },
   title: { ...typography.h2, fontSize: 22, lineHeight: 28, flexShrink: 1 },
-  timer: {
-    minWidth: 64,
-    minHeight: 64,
-    borderRadius: 32,
-    borderWidth: 4,
-    paddingHorizontal: space.xs,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  timerText: { ...typography.value, lineHeight: 26 },
-  timerUnit: { ...typography.overline, fontSize: 12, lineHeight: 14, letterSpacing: 0.4 },
+  subtitle: { ...typography.body, marginTop: -space.sm, marginBottom: space.lg },
   detailsCard: { padding: space.lg },
   locRow: { flexDirection: "row", alignItems: "center", gap: space.md },
   locLabel: { ...typography.overline, marginBottom: 2 },
@@ -1242,19 +1325,6 @@ const styles = StyleSheet.create({
   // D9: wide enough that a label ("DISTANCE", "PAYMENT") never breaks inside
   // the word; the tiles wrap to a second row instead (StatTile's own basis).
   statTile: { padding: space.md },
-  pinEntryCard: { gap: space.md, marginTop: 14 },
-  pinEntryTitle: { ...typography.h3, fontFamily: font.bold },
-  pinHelp: { ...typography.bodySm },
-  pinInput: {
-    borderWidth: 1.5,
-    borderRadius: radius.md,
-    minHeight: 60,
-    paddingVertical: space.md,
-    textAlign: "center",
-    fontFamily: font.bold,
-    fontSize: 28,
-    letterSpacing: 8,
-  },
   starsRow: { flexDirection: "row", justifyContent: "center", gap: space.xs, marginVertical: space.xs },
   star: { minWidth: 52, minHeight: 52, alignItems: "center", justifyContent: "center" },
   tagWrap: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },

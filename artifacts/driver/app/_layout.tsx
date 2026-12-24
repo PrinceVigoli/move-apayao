@@ -207,6 +207,7 @@ function RootLayoutNav() {
         <Stack.Screen name="trip/[id]/navigate" options={{ headerShown: false, gestureEnabled: false }} />
         <Stack.Screen name="trip/[id]/chat" options={{ headerShown: false }} />
         <Stack.Screen name="account" options={{ headerShown: false }} />
+        <Stack.Screen name="faq" options={{ headerShown: false }} />
         <Stack.Screen name="wellness" options={{ headerShown: false }} />
       </Stack.Protected>
       <Stack.Screen name="legal/[doc]" options={{ headerShown: false, presentation: "card" }} />

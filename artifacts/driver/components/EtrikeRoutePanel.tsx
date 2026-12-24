@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQueryClient } from "@tanstack/react-query";
 import { Feather } from "@expo/vector-icons";
@@ -12,64 +13,75 @@ import {
   type MyEtrikeRouteResponse,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
+import { useDataView } from "@/hooks/useDataView";
+import { useHomePosition } from "@/hooks/useHomePosition";
+import { useMapRoutes } from "@/hooks/useMapRoutes";
+import { forgetEtrikeRoute, keepEtrikeRoute, useSavedEtrikeRoute } from "@/hooks/useSavedEtrikeRoute";
+import { useAuth } from "@/contexts/AuthContext";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
+import { DriverMapHome } from "@/components/home/DriverMapHome";
+import { OnlineButton } from "@/components/home/OnlineButton";
+import { LguRouteMap } from "@/components/LguRouteMap";
+import { LocationSettingsChip, WithLocationChip, useLocationSettingsNeeded } from "@/components/LocationSettingsChip";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Notice } from "@/components/ui/Notice";
 import { StateView } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
-import { font, radius, space, typography, withAlpha } from "@/constants/theme";
-import { APP_DISPLAY_NAME } from "@/lib/app-variant";
+import { radius, space, typography } from "@/constants/theme";
+import { APP_VARIANT } from "@/lib/app-variant";
+import { startDuty } from "@/lib/driver-mode";
 import { formatPeso } from "@/lib/earnings-view";
+import { driverGreeting } from "@/lib/greeting";
+import { metersAhead, runLine, stopPoint } from "@/lib/lgu-map";
+import { etrikeLine, etrikeRoad } from "@/lib/map-routes";
 import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
+import { shiftWords } from "@/lib/shift-words";
+import { etrikeLguStops, etrikeMapLabel, etrikePeople } from "@/lib/etrike-route-map";
 import {
   ETRIKE_FULL_ERROR,
   ETRIKE_FULL_HINT,
   ETRIKE_FULL_LABEL,
   ETRIKE_LOAD_ERROR_TITLE,
-  ETRIKE_NOT_ASSIGNED_BODY,
-  ETRIKE_NOT_ASSIGNED_TITLE,
+  ETRIKE_NO_POSITION_HINT,
+  ETRIKE_OFF_DUTY_LINE,
   ETRIKE_ROUTE_POLL_MS,
   displayedFull,
+  etrikeHomeNotice,
   etrikeHomeState,
   etrikeOnlineControl,
-  etrikeStatusLine,
+  etrikePill,
+  etrikeStaleNotice,
   etrikeStopRows,
+  nextUp,
+  nextUpStrip,
   profileRefetchOnTransition,
   routeFetchSignal,
+  shownEtrikeRoute,
+  sortStops,
   type RouteFetchSignal,
 } from "@/lib/etrike-route-view";
-import {
-  ETRIKE_MAP_VEHICLE_ICON,
-  etrikeMapHeight,
-  etrikeMapLabel,
-  etrikeMapMarkers,
-  etrikeMapRegion,
-  etrikeRouteLine,
-  showEtrikeMap,
-} from "@/lib/etrike-route-map";
-import { RouteMap } from "@/components/RouteMap";
-import { SosButton } from "./SosButton";
-import { driverGreeting } from "@/lib/greeting";
 import { AlwaysLocationNotice } from "./AlwaysLocationNotice";
+import { NotAssignedView } from "./NotAssignedView";
+import { SosButton } from "./SosButton";
 
-const BRAND_NAME = APP_DISPLAY_NAME.replace(/ Driver$/, "");
+const WORDS = shiftWords(APP_VARIANT);
 
 /**
  * The Route tab of MOVE LGU Driver for an e-trike account (spec §5.4): the
- * assigned route and its stops with waiting counts, go online / offline, the
- * Full switch, the route map (ruling C7) and SOS. No ETA, ride requests,
- * queue or earnings.
+ * assigned route on a full-screen map with who is waiting, the next stop, the
+ * duty and Full switches, and the stop list in the details. No ETA, ride
+ * requests, queue or earnings.
  */
 export function EtrikeRoutePanel() {
   const colors = useColors();
-  const insets = useSafeAreaInsets();
-  const { height: windowHeight } = useWindowDimensions();
+  const router = useRouter();
   const queryClient = useQueryClient();
   const driver = useDriverStatus();
   const profile = useGetProfile();
-  // D5: a plain "Hello" until the profile has loaded, never "Hello, Driver".
-  const greeting = driverGreeting(profile.data?.user.fullName).text;
+  const position = useHomePosition();
+  const locationOff = useLocationSettingsNeeded();
+  const [detailsOpen, setDetailsOpen] = useState(false);
 
   // Live and never saved to the device: the tag keeps the key prefix, and every
   // cancel / set / invalidate below must use this exact key.
@@ -77,8 +89,20 @@ export function EtrikeRoutePanel() {
   const routeQuery = useGetMyEtrikeRoute({
     query: { queryKey: routeKey, refetchInterval: ETRIKE_ROUTE_POLL_MS },
   });
-  const state = etrikeHomeState(routeQuery);
   const assignment = routeQuery.data?.assignment ?? null;
+
+  // Without signal the route comes from the phone, and nobody knows who waits.
+  const userId = useAuth().user?.id;
+  const savedRoute = useSavedEtrikeRoute(userId);
+  const view = useDataView(routeQuery);
+  const live = view === "fresh" && !routeQuery.isError;
+  const state = etrikeHomeState({
+    data: routeQuery.data,
+    view,
+    saved: savedRoute === undefined ? undefined : savedRoute !== null,
+  });
+  const shown = shownEtrikeRoute({ assignment, live, saved: savedRoute });
+  const start = startDuty({ profileLoaded: !!profile.data, profileView: useDataView(profile) });
 
   // A class change or unassignment (403/404, or 200 { assignment: null })
   // refetches the profile once, so the mode or the wrong-app gate follows.
@@ -90,6 +114,20 @@ export function EtrikeRoutePanel() {
     }
     if (signal !== null) lastSignalRef.current = signal;
   }, [signal, queryClient]);
+
+  // Keep the route for a start without signal, with its road line.
+  const serverRoute = assignment && {
+    id: assignment.route.id,
+    stopsVersion: assignment.stopsVersion,
+    stops: assignment.stops,
+  };
+  const roads = useMapRoutes(serverRoute);
+  const road = serverRoute ? etrikeRoad(roads, serverRoute) : undefined;
+  const polyline = road === undefined ? undefined : (road?.polyline ?? null);
+  useEffect(() => {
+    if (signal === "unassigned" || signal === "denied") forgetEtrikeRoute();
+    else if (signal === "assigned" && assignment && userId) keepEtrikeRoute(userId, assignment, polyline);
+  }, [signal, assignment, polyline, userId]);
 
   const setFull = useSetMyEtrikeFull();
   const [pendingFull, setPendingFull] = useState<boolean | null>(null);
@@ -124,275 +162,325 @@ export function EtrikeRoutePanel() {
     }
   };
 
-  // The app's own online state drives the card; assignment.online is not used (ruling C3).
+  // The line on the map, decoded again only when the road or the stops change.
+  const stops = shown?.stops ?? [];
+  const drawnPolyline = shown
+    ? etrikeLine(roads, serverRoute ?? { id: shown.route.id, stopsVersion: savedRoute?.stopsVersion, stops }, savedRoute)
+    : null;
+  const places = stops.map((s) => `${s.sequence}:${s.lat},${s.lon}`).join(";");
+  const line = useMemo(
+    () => runLine({ polyline: drawnPolyline, stops: sortStops(stops), loop: true }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [drawnPolyline, places],
+  );
+  const roadPoints = line.find((l) => l.style === "road")?.points ?? null;
+  const metersTo = (place: { lat: number; lon: number }) => {
+    const target = stopPoint(place);
+    if (!position.point || !target) return null;
+    return metersAhead(roadPoints, position.point, target, { loop: true }).m;
+  };
+
+  // The app's own online state drives the buttons; assignment.online is not used (ruling C3).
   const control = etrikeOnlineControl({ state, isOnline: driver.isOnline });
   const busy = driver.toggling || driver.restoring;
-  const goOfflineAction =
+  const endDuty =
     control === "go_offline"
-      ? { title: "Go offline", onPress: () => { void driver.goOffline(); }, loading: busy }
+      ? { title: WORDS.end, onPress: () => { void driver.goOffline(); }, loading: busy }
       : undefined;
-  const refetchRoute = () => { void routeQuery.refetch(); };
 
-  const header = (
-    <View style={styles.header}>
-      <View style={styles.headerText}>
-        <Text accessibilityRole="header" style={[styles.brand, { color: colors.foreground }]}>
-          {BRAND_NAME} <Text style={{ color: colors.accent }}>Driver</Text>
-        </Text>
-        <Text style={[styles.greeting, { color: colors.foreground }]}>{greeting}</Text>
-      </View>
-      <SosButton style={{ marginLeft: "auto" }} />
-    </View>
-  );
-  const driverError = driver.error ? <Notice tone="error">{driver.error}</Notice> : null;
-  const staleNotice =
-    routeQuery.data && routeQuery.isError ? (
-      <Notice tone="warning" icon="wifi-off">
-        Showing the last saved route. Check your signal.
-      </Notice>
-    ) : null;
-
-  let body: React.ReactNode;
-  if (state === "loading") {
-    body = (
-      <StateView fill kind="loading" title="Loading your route…" secondaryAction={goOfflineAction} />
+  if (state === "unassigned") {
+    return (
+      <WithLocationChip>
+        <NotAssignedView
+          mode="etrike"
+          onCheck={() => {
+            // The office may have moved this account to an e-jeep instead.
+            void profile.refetch();
+            return routeQuery.refetch();
+          }}
+        />
+      </WithLocationChip>
     );
-  } else if (state === "error") {
-    body = (
-      <StateView
-        fill
+  }
+  if (state === "error") {
+    return (
+      <StatePage
+        driverError={driver.error}
         kind="error"
         title={ETRIKE_LOAD_ERROR_TITLE}
-        body="Check your signal and try again."
-        action={{ title: "Try again", onPress: refetchRoute }}
-        secondaryAction={goOfflineAction}
+        body="Please try again."
+        action={{ title: "Try again", onPress: () => { void routeQuery.refetch(); } }}
+        secondaryAction={endDuty}
       />
     );
-  } else if (state === "unassigned" || !assignment) {
-    body = (
-      <>
-        {staleNotice}
-        <StateView
-          fill
-          kind="empty"
-          icon="map"
-          title={ETRIKE_NOT_ASSIGNED_TITLE}
-          body={ETRIKE_NOT_ASSIGNED_BODY}
-          action={{ title: "Refresh", onPress: refetchRoute }}
-          secondaryAction={goOfflineAction}
-        />
-      </>
+  }
+  if (state === "no_signal") {
+    return (
+      <StatePage
+        driverError={driver.error}
+        kind="offline"
+        title="No signal"
+        body="Your route will show when it's back."
+        secondaryAction={endDuty}
+      />
     );
-  } else {
-    const { route, stops, lastStopId } = assignment;
-    const lastStopName = stops.find((s) => s.id === lastStopId)?.name ?? null;
-    const rows = etrikeStopRows(stops, lastStopId);
-    const mapMarkers = etrikeMapMarkers(stops, lastStopId);
-    // The driver's own position, from the same source as the on-demand Home.
-    const myPosition = driver.location
-      ? { latitude: driver.location.lat, longitude: driver.location.lon }
-      : null;
-    body = (
-      <>
-        <Card style={styles.cardGap}>
-          <View style={styles.onlineRow}>
-            <View
-              style={[
-                styles.onlineIcon,
-                { backgroundColor: driver.isOnline ? withAlpha(colors.accent, 0.16) : colors.muted },
-              ]}
-            >
-              <Feather
-                name={driver.isOnline ? "navigation" : "map-pin"}
-                size={20}
-                color={driver.isOnline ? colors.accent : colors.mutedForeground}
-              />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.onlineTitle, { color: colors.foreground }]}>
-                {driver.isOnline ? "You're online" : "You're offline"}
-              </Text>
-              <Text
-                style={[
-                  styles.onlineSub,
-                  { color: driver.isOnline ? colors.primaryText : colors.mutedForeground },
-                ]}
-              >
-                {etrikeStatusLine({ isOnline: driver.isOnline, lastStopName })}
-              </Text>
-            </View>
-          </View>
-          <Button
-            title={control === "go_offline" ? "Go offline" : "Go online"}
-            variant={control === "go_offline" ? "outline" : "default"}
-            size="lg"
-            icon={
-              <Feather
-                name="power"
-                size={18}
-                color={control === "go_offline" ? colors.foreground : colors.accentForeground}
-              />
-            }
-            onPress={() => {
-              void (control === "go_offline" ? driver.goOffline() : driver.goOnline());
-            }}
-            loading={busy}
-          />
-        </Card>
-        {driverError}
-        <AlwaysLocationNotice />
-        {staleNotice}
+  }
+  if (!shown) {
+    return (
+      <StatePage driverError={driver.error} kind="loading" title="Loading your route…" secondaryAction={endDuty} />
+    );
+  }
 
-        <Card style={styles.cardGap}>
-          <Text accessibilityRole="header" style={[styles.routeName, { color: colors.foreground }]}>
-            {route.name}
-          </Text>
-          <Text style={[styles.routeMeta, { color: colors.mutedForeground }]}>
-            {`Fare ${formatPeso(route.fare)}`} · {stops.length} {stops.length === 1 ? "stop" : "stops"}
-          </Text>
-          {driver.isOnline && (
-            <>
-              <Pressable
-                onPress={toggleFull}
-                disabled={pendingFull !== null}
-                accessibilityRole="switch"
-                accessibilityLabel={ETRIKE_FULL_LABEL}
-                accessibilityState={{ checked: fullShown, disabled: pendingFull !== null }}
-                style={({ pressed }) => [
-                  styles.fullSwitch,
-                  {
-                    borderColor: fullShown ? colors.warning : colors.border,
-                    backgroundColor: pressed ? colors.muted : "transparent",
-                  },
-                ]}
-              >
-                <Text style={[styles.fullLabel, { color: colors.foreground }]}>{ETRIKE_FULL_LABEL}</Text>
-                <View
-                  style={[
-                    styles.track,
-                    {
-                      backgroundColor: fullShown ? colors.warning : colors.muted,
-                      alignItems: fullShown ? "flex-end" : "flex-start",
-                    },
-                  ]}
-                >
-                  <View style={[styles.knob, { backgroundColor: colors.foreground }]} />
-                </View>
-              </Pressable>
-              <Text style={[styles.hint, { color: colors.mutedForeground }]}>{ETRIKE_FULL_HINT}</Text>
-              {fullError && <Notice tone="error">{fullError}</Notice>}
-            </>
-          )}
-        </Card>
+  const { route, lastStopId } = shown;
+  const stale = etrikeStaleNotice({ view, failed: routeQuery.isError });
+  const next = driver.isOnline ? nextUp({ stops, lastStopId, live, spots: shown.spots, metersTo }) : null;
+  const pill = etrikePill({
+    onDuty: driver.isOnline,
+    noSignal: view === "saved" || view === "no_signal",
+    route: route.name,
+  });
+  const notice = etrikeHomeNotice({
+    error: driver.error !== null,
+    fullError: fullError !== null,
+    locationOff,
+    refreshFailed: view === "fresh" && routeQuery.isError,
+    needsAlwaysLocation: driver.needsAlwaysLocation,
+    isOnline: driver.isOnline,
+    positionKnown: position.point !== null,
+  });
+  // Notices are see-through: over the map they need a ground.
+  const ground = [styles.noticeGround, { backgroundColor: colors.background }];
 
-        {showEtrikeMap(state) && (
-          <View
-            style={[
-              styles.map,
-              { height: etrikeMapHeight(windowHeight), borderColor: colors.border },
-            ]}
-          >
-            <RouteMap
-              key={`${route.id}:${mapMarkers.map((m) => m.id).join(",")}:${myPosition ? "me" : ""}`}
-              stops={mapMarkers}
-              stopLine={etrikeRouteLine(stops)}
-              fitRegion={etrikeMapRegion(stops, myPosition)}
-              accessibilityLabel={etrikeMapLabel(mapMarkers.length)}
-              userLocation={myPosition}
-              nearbyDrivers={
-                myPosition
-                  ? [{ id: "me", ...myPosition, label: "You", icon: ETRIKE_MAP_VEHICLE_ICON }]
-                  : undefined
-              }
-              // L1: a preview inside the page scroll; dragging on it scrolls the page.
-              interactive={false}
-              recenterTop={12}
-              style={StyleSheet.absoluteFill}
-            />
-          </View>
-        )}
-
-        <View style={styles.stops}>
-          {rows.map((row, i) => (
+  const details = (
+    <View style={styles.details}>
+      {stale && (
+        <Notice tone="warning" icon={stale.icon}>
+          {stale.text}
+        </Notice>
+      )}
+      <AlwaysLocationNotice />
+      <View style={styles.stops}>
+        {etrikeStopRows(stops, lastStopId).map((row) => {
+          const someone = row.waiting !== null && row.waiting > 0;
+          return (
             <Card
               key={row.id}
               tone={row.isNext ? "highlight" : "default"}
               accessible
-              accessibilityLabel={[
-                row.name,
-                row.directionLabel,
-                row.waitingText,
-                row.isNext ? "Next stop" : null,
-                row.isLast ? "Last stop" : null,
-              ]
-                .filter(Boolean)
-                .join(", ")}
+              accessibilityLabel={row.a11y}
               style={styles.stopRow}
             >
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={[styles.stopName, { color: colors.foreground }]}>{`${i + 1}. ${row.name}`}</Text>
-                <Text style={[styles.stopDirection, { color: colors.mutedForeground }]}>
-                  {row.directionLabel}
-                </Text>
-                {row.isLast && <StatusPill label="Last stop" tone="info" style={styles.lastTag} />}
+              <View style={styles.stopText}>
+                <Text style={[styles.stopName, { color: colors.foreground }]}>{`${row.ordinal}. ${row.name}`}</Text>
+                <Text style={[styles.stopDirection, { color: colors.mutedForeground }]}>{row.directionLabel}</Text>
+                {row.onRoad > 0 && (
+                  <Text style={[styles.stopDirection, { color: colors.foreground }]}>
+                    {`+ ${row.onRoad} on the road before it`}
+                  </Text>
+                )}
+                {row.isNext && <StatusPill label="Next" tone="success" style={styles.tag} />}
+                {row.isLast && <StatusPill label="Last reached" tone="info" style={styles.tag} />}
               </View>
-              <Text style={[styles.waiting, { color: colors.foreground }]}>{row.waitingText}</Text>
+              <View
+                style={[
+                  styles.count,
+                  {
+                    backgroundColor: someone ? colors.warning : "transparent",
+                    borderColor: someone ? colors.warning : colors.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.countNumber,
+                    { color: someone ? colors.warningForeground : colors.mutedForeground },
+                  ]}
+                >
+                  {row.waiting ?? "–"}
+                </Text>
+                <Text
+                  style={[styles.countWord, { color: someone ? colors.warningForeground : colors.mutedForeground }]}
+                >
+                  waiting
+                </Text>
+              </View>
             </Card>
-          ))}
-        </View>
-      </>
-    );
-  }
+          );
+        })}
+      </View>
+      {driver.isOnline && shown.full !== null && (
+        <Text style={[styles.hint, { color: colors.foreground }]}>
+          <Text style={styles.hintName}>{`${ETRIKE_FULL_LABEL}: `}</Text>
+          {ETRIKE_FULL_HINT}
+        </Text>
+      )}
+      {control === "go_offline" && (
+        <Button
+          title={WORDS.end}
+          variant="outline"
+          size="lg"
+          wrap
+          onPress={() => { void driver.goOffline(); }}
+          loading={busy}
+        />
+      )}
+    </View>
+  );
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={{
-        flexGrow: 1,
-        paddingHorizontal: space.screenX,
-        paddingTop: insets.top + space.lg,
-        paddingBottom: insets.bottom + 120,
-        gap: space.lg,
-      }}
-    >
-      {header}
-      {state !== "assigned" && driverError}
-      {body}
-    </ScrollView>
+    <DriverMapHome
+      map={(padding) => (
+        <LguRouteMap
+          kind="etrike"
+          stops={etrikeLguStops(stops, lastStopId)}
+          line={line}
+          me={position.point}
+          people={etrikePeople(shown.spots)}
+          fit={driver.isOnline ? "follow" : "route"}
+          padding={padding}
+          accessibilityLabel={etrikeMapLabel(stops.length)}
+        />
+      )}
+      avatarInitials={driverGreeting(profile.data?.user.fullName).initial ?? ""}
+      onAvatar={() => router.push("/profile")}
+      avatarA11y="Your profile"
+      pill={{ ...pill, onPress: () => setDetailsOpen(true) }}
+      notices={
+        <>
+          {notice === "error" && (
+            <View style={ground}>
+              <Notice tone="error">{driver.error}</Notice>
+            </View>
+          )}
+          {notice === "full_error" && (
+            <View style={ground}>
+              <Notice tone="error" onDismiss={() => setFullError(null)}>
+                {fullError}
+              </Notice>
+            </View>
+          )}
+          {notice === "location_off" && <LocationSettingsChip />}
+          {notice === "refresh_failed" && stale && (
+            <View style={ground}>
+              <Notice tone="warning" icon={stale.icon}>
+                {stale.text}
+              </Notice>
+            </View>
+          )}
+          {notice === "always_location" && <AlwaysLocationNotice style={[ground, styles.noticePadding]} />}
+          {notice === "no_position" && (
+            <View style={ground}>
+              <Notice tone="info" icon="map-pin">
+                {ETRIKE_NO_POSITION_HINT}
+              </Notice>
+            </View>
+          )}
+        </>
+      }
+      strips={next ? [{ key: "next", ...nextUpStrip(next), onPress: () => setDetailsOpen(true) }] : []}
+      primary={
+        <OnlineButton
+          kind={control === "go_offline" ? "on" : "go"}
+          title={control === "go_offline" ? WORDS.on : WORDS.start}
+          subtitle={busy ? "One moment…" : control === "go_offline" ? undefined : (start.note ?? ETRIKE_OFF_DUTY_LINE)}
+          busy={busy}
+          disabled={control === "go_online" && start.disabled}
+          onPress={() => {
+            void (control === "go_offline" ? driver.goOffline() : driver.goOnline());
+          }}
+          a11yLabel={start.note && control === "go_online" ? `${WORDS.on}. ${start.note}` : WORDS.on}
+        />
+      }
+      secondary={
+        driver.isOnline && shown.full !== null ? (
+          <Pressable
+            onPress={toggleFull}
+            disabled={pendingFull !== null}
+            accessibilityRole="switch"
+            accessibilityLabel={ETRIKE_FULL_LABEL}
+            accessibilityHint={ETRIKE_FULL_HINT}
+            accessibilityState={{ checked: fullShown, disabled: pendingFull !== null }}
+            style={({ pressed }) => [
+              styles.fullButton,
+              {
+                backgroundColor: fullShown ? colors.warning : pressed ? colors.muted : colors.card,
+                borderColor: fullShown ? colors.warningForeground : colors.borderStrong,
+              },
+            ]}
+          >
+            <Feather
+              name={fullShown ? "check-square" : "square"}
+              size={22}
+              color={fullShown ? colors.warningForeground : colors.foreground}
+            />
+            <Text style={[styles.fullLabel, { color: fullShown ? colors.warningForeground : colors.foreground }]}>
+              {ETRIKE_FULL_LABEL}
+            </Text>
+          </Pressable>
+        ) : undefined
+      }
+      detailsTitle={`${route.name} · ${formatPeso(route.fare)}`}
+      details={details}
+      detailsOpen={detailsOpen}
+      onDetailsOpenChange={setDetailsOpen}
+    />
+  );
+}
+
+/** Before there is a route to draw: SOS first, and what went wrong with duty. */
+function StatePage({ driverError, ...state }: React.ComponentProps<typeof StateView> & { driverError: string | null }) {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  return (
+    <WithLocationChip>
+      <ScrollView
+        style={{ flex: 1, backgroundColor: colors.background }}
+        contentContainerStyle={[styles.page, { paddingTop: insets.top + space.lg, paddingBottom: insets.bottom + 120 }]}
+      >
+        <StateView {...state} leading={<SosButton style={styles.sos} />} />
+        {driverError && <Notice tone="error">{driverError}</Notice>}
+      </ScrollView>
+    </WithLocationChip>
   );
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: "row", alignItems: "flex-start", gap: space.md },
-  headerText: { flex: 1, gap: space.xs },
-  brand: { ...typography.h2 },
-  greeting: { ...typography.h3, fontFamily: font.medium },
-  cardGap: { gap: space.md },
-  onlineRow: { flexDirection: "row", alignItems: "center", gap: space.md },
-  onlineIcon: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
-  onlineTitle: { ...typography.h3 },
-  onlineSub: { ...typography.caption },
-  routeName: { ...typography.h2 },
-  routeMeta: { ...typography.bodySm },
-  fullSwitch: {
-    minHeight: 56,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    paddingHorizontal: space.lg,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space.md,
-  },
-  fullLabel: { ...typography.bodyStrong },
-  track: { width: 52, height: 30, borderRadius: 15, padding: 3, justifyContent: "center" },
-  knob: { width: 24, height: 24, borderRadius: 12 },
-  hint: { ...typography.caption },
-  map: { borderRadius: radius.md, borderWidth: 1, overflow: "hidden" },
+  page: { flexGrow: 1, justifyContent: "center", paddingHorizontal: space.screenX, gap: space.md },
+  sos: { alignSelf: "center", marginBottom: space.md },
+  noticeGround: { borderRadius: radius.md },
+  noticePadding: { padding: space.sm },
+  details: { gap: space.lg },
   stops: { gap: space.sm },
   stopRow: { flexDirection: "row", alignItems: "center", gap: space.md },
+  stopText: { flex: 1, gap: 2 },
   stopName: { ...typography.bodyStrong },
   stopDirection: { ...typography.caption },
-  lastTag: { marginTop: space.xs },
-  waiting: { ...typography.label },
+  tag: { marginTop: space.xs },
+  count: {
+    minWidth: 72,
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    paddingVertical: space.xs,
+    paddingHorizontal: space.sm,
+    alignItems: "center",
+  },
+  countNumber: { ...typography.value },
+  countWord: { ...typography.caption },
+  hint: { ...typography.bodySm },
+  hintName: { ...typography.label },
+  fullButton: {
+    width: 96,
+    minHeight: 72,
+    borderRadius: radius.xl,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 2,
+    elevation: 6,
+    shadowColor: "#000",
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+  },
+  fullLabel: { ...typography.h3 },
 });

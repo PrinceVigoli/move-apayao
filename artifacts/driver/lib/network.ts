@@ -1,8 +1,11 @@
 import { useSyncExternalStore } from "react";
+import { AppState } from "react-native";
 import NetInfo from "@react-native-community/netinfo";
 import { onlineManager } from "@tanstack/react-query";
 import { isOfflineState, setDeviceOffline } from "@/lib/offline-errors";
 import { flushLocationQueue } from "@/lib/location-queue";
+import { sendPendingSignOuts } from "@/lib/pending-sign-out";
+import { wakeRunTaps } from "@/lib/run-taps";
 import { getAccessToken, hasSession } from "@/lib/session";
 
 let offline = false;
@@ -15,11 +18,15 @@ function apply(next: boolean) {
   const wasOffline = offline;
   offline = next;
   listeners.forEach((l) => l());
+  // Also with nobody signed in.
+  if (wasOffline && !next) void sendPendingSignOuts();
   // Signal is back: retry the token refresh that may have failed offline (at
   // a cold start the app stays signed in without one), then upload the
-  // location points the phone queued while offline. Both share one flight,
-  // so repeated reconnect events are harmless.
+  // location points the phone queued while offline. The e-jeep taps read the
+  // session themselves, with a time limit. All of them have one sender, so
+  // repeated reconnect events are harmless.
   if (wasOffline && !next && hasSession()) {
+    wakeRunTaps();
     void getAccessToken()
       .catch(() => null)
       .then(() => flushLocationQueue());
@@ -34,6 +41,11 @@ function apply(next: boolean) {
 export function startNetworkMonitoring(): void {
   if (started) return;
   started = true;
+  void sendPendingSignOuts();
+  // A weak signal may never count as offline, and then it never "comes back".
+  AppState.addEventListener("change", (state) => {
+    if (state === "active") void sendPendingSignOuts();
+  });
   onlineManager.setEventListener((setOnline) =>
     NetInfo.addEventListener((state) => {
       const isOffline = isOfflineState(state);

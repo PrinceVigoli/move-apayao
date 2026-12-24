@@ -73,18 +73,34 @@ module.exports = () => {
     ...base,
     name: variant.name,
     scheme: variant.scheme,
-    plugins: base.plugins.map((plugin) =>
-      Array.isArray(plugin) && plugin[0] === "expo-location"
-        ? [
-            plugin[0],
-            {
-              ...plugin[1],
-              locationAlwaysAndWhenInUsePermission: variant.locationText,
-              locationWhenInUsePermission: variant.locationText,
-            },
-          ]
-        : plugin,
-    ),
+    plugins: base.plugins.map((plugin) => {
+      if (Array.isArray(plugin) && plugin[0] === "expo-location") {
+        return [
+          plugin[0],
+          {
+            ...plugin[1],
+            locationAlwaysAndWhenInUsePermission: variant.locationText,
+            locationWhenInUsePermission: variant.locationText,
+          },
+        ];
+      }
+      // Only the C-trike app has a chat, so only it may use the camera.
+      if (Array.isArray(plugin) && plugin[0] === "expo-image-picker" && appVariant === "trike") {
+        return [
+          plugin[0],
+          {
+            ...plugin[1],
+            cameraPermission: "MOVE C-trike Driver uses the camera to send a photo to your passenger.",
+            photosPermission: "Choose a photo to send to your passenger.",
+          },
+        ];
+      }
+      // Only the C-trike app gets ride offers, so only it carries their sound.
+      if (plugin === "expo-notifications" && appVariant === "trike") {
+        return [plugin, { sounds: ["./assets/sounds/offer_ring.wav"] }];
+      }
+      return plugin;
+    }),
     extra: { ...base.extra, appVariant },
     ios: {
       ...base.ios,

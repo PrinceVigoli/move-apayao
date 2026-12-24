@@ -7,8 +7,10 @@
 
 import { OLDER_SERVER_CHECK_MESSAGE, isOlderServerCheckError } from "./older-server-check";
 
-export const OFFLINE_ACTION_MESSAGE =
-  "You're offline. Try again when you have signal.";
+// The phone has "No signal"; "offline" is only for the driver's shift.
+export const OFFLINE_ACTION_MESSAGE = "No signal. Try again when it's back.";
+export const NO_SIGNAL_BANNER = "No signal. Showing saved information.";
+export const SIGNAL_BACK_BANNER = "Signal is back";
 
 /**
  * Offline when NetInfo says there is no connection or no internet. A null

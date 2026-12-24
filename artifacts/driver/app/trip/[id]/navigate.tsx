@@ -15,7 +15,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useKeepAwake } from "expo-keep-awake";
 import * as Location from "expo-location";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from "react-native-maps";
+import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { useQueryClient } from "@tanstack/react-query";
@@ -26,23 +26,30 @@ import {
   useGetProfile,
   getMyNavigationRoute,
   useArriveTrip,
-  useCompleteTrip,
   useGetTrip,
   type NavigationRoute,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import palette from "@/constants/colors";
+import { FinishTripSheet } from "@/components/FinishTripSheet";
+import { useFinishTrip } from "@/hooks/useFinishTrip";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/Button";
 import { LocationSettingsChip } from "@/components/LocationSettingsChip";
+import { MapStatusBar } from "@/components/MapStatusBar";
+import { MapRoadLine, MapStraightLine } from "@/components/RouteMap";
+import { RouteNotLoadingCard } from "@/components/RouteNotLoadingCard";
 import { SosButton } from "@/components/SosButton";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { useIsOffline } from "@/lib/network";
-import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { isDeviceOffline, offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { cancelledTripNotice } from "@/lib/cancel-reasons";
-import { openExternalNavigation } from "@/lib/external-maps";
+import { fareConfirmPollMs } from "@/lib/offer-view";
+import { fareWaiting } from "@/lib/old-server";
+import { FARE_DECLINED_MESSAGE, FARE_DECLINED_TITLE, fareDeclined, fareWaitText } from "@/lib/trip-stage";
 import { setNavigationNotice } from "@/lib/location-task";
+import { LIGHT_MAP_STYLE, mapStyle } from "@/lib/map-style";
 import {
   forgetActiveNavigation,
   markNavigationUsed,
@@ -83,6 +90,10 @@ import {
   rerouteFinished,
   routeBearingAt,
   routeFailureStep,
+  routeFetchDelayMs,
+  routeProblemShown,
+  routeRetryMs,
+  ROUTE_RETRY_MS,
   shouldNudge,
   shouldReroute,
   voicePrompt,
@@ -99,10 +110,10 @@ const SAFETY_TIP =
 const TIP_SEEN_KEY = "moveapayao.navTipSeen";
 /** Street-level camera zoom (Part 24). */
 const NAV_ZOOM = 17.5;
-const WAITING_GPS_RETRY_MS = 5_000;
-const ERROR_RETRY_MS = 10_000;
+/** The phone itself waits for an answer without end on a weak signal. */
+const ROUTE_REQUEST_LIMIT_MS = 15_000;
 
-type RouteStatus = "idle" | "loading" | "unavailable" | "waiting_gps" | "rate_limited" | "error";
+type RouteStatus = "idle" | "loading" | "waiting_gps" | "rate_limited";
 
 interface ActiveRoute {
   route: NavigationRoute;
@@ -112,6 +123,7 @@ interface ActiveRoute {
 }
 
 const PLACE: Record<NavLeg, string> = { to_pickup: "pickup", to_dropoff: "drop-off" };
+const PLACE_TITLE: Record<NavLeg, string> = { to_pickup: "Pickup", to_dropoff: "Drop-off" };
 
 /**
  * In-app turn-by-turn navigation for the Trike Driver app (Part 25).
@@ -139,11 +151,16 @@ export default function NavigateScreen() {
 
   // ── Trip (shared cache with the trip screen; polled while open) ───────────
   const tripQuery = useGetTrip(tripId, {
-    query: { queryKey: getGetTripQueryKey(tripId), enabled, refetchInterval: 5000 },
+    query: {
+      queryKey: getGetTripQueryKey(tripId),
+      enabled,
+      refetchInterval: (query) => fareConfirmPollMs(query.state.data?.trip),
+    },
   });
   const sessionTrip = useSessionData(tripQuery, enabled)?.trip;
   const status = sessionTrip?.status;
-  const phase = navigationPhase(status);
+  const waitingFare = fareWaiting(sessionTrip);
+  const phase = navigationPhase(status, waitingFare);
   const desiredLeg: NavLeg | null = phase.kind === "navigate" ? phase.leg : null;
   const desiredLegRef = useRef(desiredLeg);
   desiredLegRef.current = desiredLeg;
@@ -173,11 +190,19 @@ export default function NavigateScreen() {
     if (phase.kind === "cancelled" && sessionTrip && !cancelShown.current) {
       cancelShown.current = true;
       stopNavigationSpeech();
+      if (fareDeclined(sessionTrip)) {
+        exited.current = true;
+        void forgetActiveNavigation(tripId);
+        queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
+        Alert.alert(FARE_DECLINED_TITLE, FARE_DECLINED_MESSAGE);
+        router.dismissTo("/");
+        return;
+      }
       Alert.alert("Trip cancelled", cancelledTripNotice(sessionTrip) ?? "This trip was cancelled.", [
         { text: "OK", onPress: exitScreen },
       ]);
     }
-  }, [phase.kind, sessionTrip, exitScreen]);
+  }, [phase.kind, sessionTrip, exitScreen, queryClient, router, tripId]);
 
   // ── Notification text and cold-start resume ──────────────────────────────
   useEffect(() => {
@@ -269,14 +294,29 @@ export default function NavigateScreen() {
   const [progress, setProgress] = useState<NavProgress | null>(null);
   const progressRef = useRef<NavProgress | null>(null);
   const rerouteRef = useRef(INITIAL_REROUTE_STATE);
-  const [offRoute, setOffRoute] = useState({ offRoute: false, waitingForSignal: false });
+  const [offRoute, setOffRoute] = useState(false);
   const routeCounter = useRef(0);
   const inFlight = useRef(false);
   const [retryTick, setRetryTick] = useState(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const unavailableLeg = useRef<NavLeg | null>(null);
+  /** The end of the server's Retry-After. */
+  const notBefore = useRef(0);
+  /** Off route, the earliest next request after one that failed. */
+  const rerouteAfter = useRef(0);
+  useEffect(() => {
+    // Signal back: ask at once.
+    if (offline) rerouteAfter.current = 0;
+  }, [offline]);
+  const screenVisible = useScreenVisible();
+  const screenVisibleRef = useRef(screenVisible);
+  screenVisibleRef.current = screenVisible;
+  const [fetching, setFetching] = useState(false);
+  /** The leg whose route does not load, until one does. */
+  const [failedLeg, setFailedLeg] = useState<NavLeg | null>(null);
+  const failedLegRef = useRef(failedLeg);
+  failedLegRef.current = failedLeg;
   // Consecutive failed fetches for a leg (review I1): the third while online
-  // offers Google Maps, like the coded 503.
+  // tells the driver, like the coded 503.
   const failures = useRef<{ leg: NavLeg | null; count: number }>({ leg: null, count: 0 });
   const offlineRef = useRef(offline);
   offlineRef.current = offline;
@@ -301,7 +341,21 @@ export default function NavigateScreen() {
   const fetchRoute = async (reason: "leg" | "reroute"): Promise<boolean> => {
     const leg = desiredLegRef.current;
     if (!leg || inFlight.current) return false;
+    const startedAt = Date.now();
+    if (reason === "reroute") {
+      const wait = routeFetchDelayMs({
+        online: !offlineRef.current,
+        visible: screenVisibleRef.current,
+        failed: failedLegRef.current === leg,
+        notBeforeMs: Math.max(notBefore.current, rerouteAfter.current),
+        nowMs: startedAt,
+      });
+      if (wait !== 0) return false;
+    }
     inFlight.current = true;
+    setFetching(true);
+    const controller = new AbortController();
+    const limit = setTimeout(() => controller.abort(), ROUTE_REQUEST_LIMIT_MS);
     if (reason === "leg") setRouteStatus("loading");
     // The phone's own fresh position as the origin; otherwise the server
     // uses the driver's last stored fix, or answers "waiting for GPS".
@@ -313,13 +367,13 @@ export default function NavigateScreen() {
     const countFailure = (kind: Parameters<typeof routeFailureStep>[1]) => {
       const step = routeFailureStep(failures.current.count, kind, { online: !offlineRef.current });
       failures.current = { leg, count: step.count };
-      return step.offerFallback;
+      return step.showFailure;
     };
     try {
-      const route = await getMyNavigationRoute({
-        tripId,
-        ...(origin ? { fromLat: origin.lat, fromLon: origin.lon } : {}),
-      });
+      const route = await getMyNavigationRoute(
+        { tripId, ...(origin ? { fromLat: origin.lat, fromLon: origin.lon } : {}) },
+        { signal: controller.signal },
+      );
       if (!mountedRef.current) return false;
       if (route.leg !== desiredLegRef.current) {
         // The trip moved on while this was in flight: fetch the new leg.
@@ -329,7 +383,7 @@ export default function NavigateScreen() {
       routeCounter.current += 1;
       applied = true;
       countFailure("success");
-      unavailableLeg.current = null;
+      setFailedLeg(null);
       progressRef.current = null;
       setProgress(null);
       setActive({ route, prepared: prepareRoute(route), key: `${route.leg}:${routeCounter.current}` });
@@ -338,41 +392,33 @@ export default function NavigateScreen() {
     } catch (e) {
       if (!mountedRef.current) return false;
       const failure = classifyRouteError(e);
-      if (countFailure(failure.kind)) {
-        // The coded 503, or the third failure in a row while online: offer
-        // Google Maps; any current route stays on screen. No automatic leg
-        // retry: the driver picks Google Maps or Try again.
-        unavailableLeg.current = leg;
-        setRouteStatus("unavailable");
+      if (failure.kind === "rate_limited") notBefore.current = Date.now() + failure.retryAfterMs;
+      if (desiredLegRef.current !== leg) {
+        // The trip moved on while this was in flight: it says nothing about
+        // the new leg, which is asked for at once.
+        legChanged = true;
         return false;
       }
-      switch (failure.kind) {
-        case "rate_limited":
-          // Keep the current route and retry later; never Google Maps. A
-          // reroute leaves the status (and any fallback card) as it is.
-          if (reason === "leg") {
-            setRouteStatus("rate_limited");
-            scheduleRetry(failure.retryAfterMs);
-          }
-          break;
-        case "waiting_gps":
-          setRouteStatus("waiting_gps");
-          if (reason === "leg") scheduleRetry(WAITING_GPS_RETRY_MS);
-          break;
-        case "not_navigable":
-        case "not_found":
-          queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
-          exitScreen();
-          break;
-        default:
-          if (reason === "leg") {
-            setRouteStatus("error");
-            scheduleRetry(ERROR_RETRY_MS);
-          }
+      if (failure.kind === "not_navigable" || failure.kind === "not_found") {
+        queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
+        exitScreen();
+        return false;
+      }
+      // Once told, the driver sees the card until a route comes; a current
+      // route stays on screen.
+      const failed = countFailure(failure.kind) || failedLegRef.current === leg;
+      if (failed) setFailedLeg(leg);
+      // Off route, a later fix asks again (shouldReroute).
+      if (failed && reason === "reroute") rerouteAfter.current = startedAt + ROUTE_RETRY_MS;
+      if (reason === "leg") {
+        setRouteStatus(failure.kind === "rate_limited" || failure.kind === "waiting_gps" ? failure.kind : "loading");
+        scheduleRetry(routeRetryMs(failure, failed));
       }
       return false;
     } finally {
+      clearTimeout(limit);
       inFlight.current = false;
+      if (mountedRef.current) setFetching(false);
       // A reroute that failed (or came back for an old leg) while the leg
       // changed must not leave the new leg unfetched: the leg effect skipped
       // it while this was in flight (review M1). Leg fetches have their own
@@ -398,19 +444,34 @@ export default function NavigateScreen() {
       progressRef.current = null;
       setProgress(null);
       rerouteRef.current = INITIAL_REROUTE_STATE;
-      setOffRoute({ offRoute: false, waitingForSignal: false });
+      setOffRoute(false);
     }
     if (!desiredLeg || activeLeg === desiredLeg) return;
-    if (offline) return; // retried when signal returns (offline is a dependency)
-    if (unavailableLeg.current === desiredLeg) return; // the driver chooses: Google Maps or Try again
-    void fetchRouteRef.current("leg");
-  }, [desiredLeg, activeLeg, offline, retryTick]);
+    // Asked again when the signal or the screen is back (both are dependencies).
+    const wait = routeFetchDelayMs({
+      online: !offline,
+      visible: screenVisible,
+      failed: failedLegRef.current === desiredLeg,
+      notBeforeMs: notBefore.current,
+      nowMs: Date.now(),
+    });
+    if (wait === null) return;
+    if (wait > 0) scheduleRetry(wait);
+    else void fetchRouteRef.current("leg");
+  }, [desiredLeg, activeLeg, offline, retryTick, screenVisible]);
 
+  const reroute = () => {
+    void fetchRouteRef.current("reroute").then((newRoute) => {
+      rerouteRef.current = rerouteFinished(rerouteRef.current, { newRoute });
+      if (newRoute && mountedRef.current) setOffRoute(false);
+    });
+  };
+  // One request per tap, also during a Retry-After: the driver asked for it.
   const retryNow = () => {
-    unavailableLeg.current = null;
-    failures.current = { leg: null, count: 0 };
-    setRouteStatus("idle");
-    setRetryTick((t) => t + 1);
+    notBefore.current = 0;
+    rerouteAfter.current = 0;
+    if (active) reroute();
+    else void fetchRoute("leg");
   };
 
   // ── Progress, reroute and voice on every fix ──────────────────────────────
@@ -431,7 +492,6 @@ export default function NavigateScreen() {
   // also tells the server not to push, so no system banner covers the map)
   // plus the 15 s safety-net poll. Only messages that arrive while the screen
   // is open show; history and a burst after a reconnect never storm.
-  const screenVisible = useScreenVisible();
   // Only this driver's trip (rule 16, profile fetched this session); a 403 or
   // 404 from the query or the stream stops it for good (review m3).
   const profileQuery = useGetProfile({ query: { queryKey: getGetProfileQueryKey(), enabled } });
@@ -516,17 +576,14 @@ export default function NavigateScreen() {
       online: !offline,
     });
     rerouteRef.current = r.state;
-    setOffRoute((prev) =>
-      prev.offRoute === r.offRoute && prev.waitingForSignal === r.waitingForSignal
-        ? prev
-        : { offRoute: r.offRoute, waitingForSignal: r.waitingForSignal },
-    );
-    if (r.reroute) {
-      void fetchRouteRef.current("reroute").then((newRoute) => {
-        rerouteRef.current = rerouteFinished(rerouteRef.current, { newRoute });
-        if (newRoute) setOffRoute({ offRoute: false, waitingForSignal: false });
-      });
+    setOffRoute(r.offRoute);
+    if (!r.offRoute && failedLegRef.current) {
+      // Back on the route: an earlier failure no longer matters.
+      setFailedLeg(null);
+      failures.current = { leg: null, count: 0 };
+      rerouteAfter.current = 0;
     }
+    if (r.reroute) reroute();
     if (fresh) {
       const steps = active.route.steps;
       const v = voicePrompt(voiceRef.current, { routeKey: active.key, leg: active.route.leg, progress: next, steps });
@@ -547,7 +604,8 @@ export default function NavigateScreen() {
   const nudgeRef = useRef(INITIAL_NUDGE_STATE);
   const [nudge, setNudge] = useState<NudgeKind | null>(null);
   useEffect(() => {
-    if (!sessionTrip || !fix) return;
+    // Not while the passenger decides about the fare: it comes after.
+    if (!sessionTrip || !fix || waitingFare) return;
     const r = shouldNudge(nudgeRef.current, {
       status: sessionTrip.status,
       fix,
@@ -564,13 +622,13 @@ export default function NavigateScreen() {
       voiceRef.current = markArrivalAnnounced(voiceRef.current, leg);
       sayRef.current(nudgeText(r.nudge, voiceSettingsRef.current.language));
     }
-  }, [fix, sessionTrip]);
+  }, [fix, sessionTrip, waitingFare]);
   const showNudge =
-    (nudge === "pickup" && status === "accepted") || (nudge === "dropoff" && status === "in_progress");
+    phase.kind === "navigate" &&
+    ((nudge === "pickup" && status === "accepted") || (nudge === "dropoff" && status === "in_progress"));
 
   // ── Trip actions from the nudge (single-flight, rule 7) ───────────────────
   const arriveTrip = useArriveTrip();
-  const completeTrip = useCompleteTrip();
   const actionInFlight = useRef(false);
   const invalidateTrip = () => {
     queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
@@ -578,7 +636,7 @@ export default function NavigateScreen() {
   };
   const onMarkArrived = () => {
     // Rule 16: only for a trip fetched this session as accepted.
-    if (status !== "accepted" || actionInFlight.current || arriveTrip.isPending) return;
+    if (phase.kind !== "navigate" || status !== "accepted" || actionInFlight.current || arriveTrip.isPending) return;
     actionInFlight.current = true;
     arriveTrip.mutate(
       { id: tripId },
@@ -594,37 +652,16 @@ export default function NavigateScreen() {
       },
     );
   };
-  const onCompleteTrip = () => {
-    if (status !== "in_progress" || actionInFlight.current || completeTrip.isPending) return;
-    Alert.alert("Complete trip?", "Confirm the passenger has been dropped off.", [
-      { text: "Not yet", style: "cancel" },
-      {
-        text: "Complete",
-        onPress: () => {
-          if (actionInFlight.current) return;
-          actionInFlight.current = true;
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
-          completeTrip.mutate(
-            { id: tripId },
-            {
-              onSuccess: () => {
-                invalidateTrip();
-                // The trip screen shows the completion and the rating.
-                exitScreen();
-              },
-              onError: (e: unknown) => {
-                invalidateTrip();
-                Alert.alert("Could not complete", offlineAwareErrorMessage(e, "Could not complete the trip."));
-              },
-              onSettled: () => {
-                actionInFlight.current = false;
-              },
-            },
-          );
-        },
-      },
-    ]);
-  };
+  const finish = useFinishTrip(tripId, {
+    trip: sessionTrip,
+    readAgain: async () => {
+      if (isDeviceOffline()) return undefined;
+      const fresh = await tripQuery.refetch();
+      return fresh.isSuccess ? fresh.data.trip.status : undefined;
+    },
+    // The trip screen asks for the rating.
+    onFinished: exitScreen,
+  });
 
   // ── Map camera: heading-up, following the driver ──────────────────────────
   const mapRef = useRef<MapView | null>(null);
@@ -632,8 +669,15 @@ export default function NavigateScreen() {
   const [following, setFollowing] = useState(true);
   const headingRef = useRef(0);
   const goodFix = isGoodFix(fix, Date.now()) ? fix : null;
-  const onRoute = progress !== null && !offRoute.offRoute && active !== null;
-  const cameraCenter = onRoute && progress ? progress.snapped : goodFix ?? fix;
+  const onRoute = progress !== null && !offRoute && active !== null;
+  const destination =
+    sessionTrip && desiredLeg
+      ? desiredLeg === "to_pickup"
+        ? { lat: sessionTrip.pickupLat, lon: sessionTrip.pickupLon }
+        : { lat: sessionTrip.dropoffLat, lon: sessionTrip.dropoffLon }
+      : null;
+  // Without a position yet, the map shows where to go.
+  const cameraCenter = onRoute && progress ? progress.snapped : goodFix ?? fix ?? destination;
   useEffect(() => {
     if (!following || !mapReady || !mapRef.current || !cameraCenter) return;
     let heading = headingRef.current;
@@ -660,12 +704,6 @@ export default function NavigateScreen() {
   );
 
   // ── What the banner says ──────────────────────────────────────────────────
-  const destination =
-    sessionTrip && desiredLeg
-      ? desiredLeg === "to_pickup"
-        ? { lat: sessionTrip.pickupLat, lon: sessionTrip.pickupLon }
-        : { lat: sessionTrip.dropoffLat, lon: sessionTrip.dropoffLon }
-      : null;
   const steps = active?.route.steps ?? [];
   const nextStep = progress?.stepIndex != null ? steps[progress.stepIndex] ?? null : null;
   const placeName = desiredLeg ? PLACE[desiredLeg] : "destination";
@@ -674,14 +712,26 @@ export default function NavigateScreen() {
     etaS !== null
       ? new Date(Date.now() + etaS * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
       : null;
-  const straightLine = fix && destination ? directionTo(fix, destination) : null;
+  const straight = fix && destination ? directionTo(fix, destination) : null;
+  // Its card takes the banner's place: one message, not two.
+  const routeProblem = routeProblemShown({
+    navigating: desiredLeg !== null,
+    hasRoute: active !== null && active.route.leg === desiredLeg,
+    offRoute,
+    offline,
+    failed: failedLeg !== null && failedLeg === desiredLeg,
+  });
 
   let bannerIcon: React.ComponentProps<typeof Feather>["name"] = "map-pin";
   let bannerDistance: string | null = null;
   let bannerText: string;
-  if (phase.kind === "at_pickup") {
+  if (phase.kind === "wait_fare" && sessionTrip) {
+    const wait = fareWaitText(sessionTrip, offline);
+    bannerIcon = "clock";
+    bannerText = `${wait.title}\n${wait.body}`;
+  } else if (phase.kind === "at_pickup") {
     bannerIcon = "flag";
-    bannerText = "You're at the pickup. Check the passenger's PIN on the trip screen.";
+    bannerText = "You're at the pickup. Wait for your passenger.";
   } else if (gpsDenied) {
     bannerIcon = "alert-triangle";
     bannerText = "Allow location access to navigate.";
@@ -697,44 +747,56 @@ export default function NavigateScreen() {
     }
   } else if (active) {
     bannerIcon = "crosshair";
-    bannerText = "Waiting for a precise GPS fix…";
+    bannerText = "Waiting for your exact location…";
   } else if (routeStatus === "waiting_gps") {
     bannerIcon = "crosshair";
-    bannerText = "Waiting for GPS…";
-  } else if (offline) {
+    bannerText = "Waiting for your location…";
+  } else if (offline && !desiredLeg) {
     bannerIcon = "wifi-off";
-    bannerText = "You're offline. The route loads when you reconnect.";
+    bannerText = "No signal. Your trip loads when it's back.";
   } else if (routeStatus === "rate_limited") {
     bannerIcon = "clock";
     bannerText = "Getting the route — retrying shortly…";
-  } else if (routeStatus === "error") {
-    bannerIcon = "alert-circle";
-    bannerText = "Couldn't get the route. Retrying…";
-  } else if (routeStatus === "unavailable") {
-    bannerIcon = "alert-circle";
-    bannerText = "Navigation unavailable.";
   } else {
     bannerIcon = "loader";
     bannerText = desiredLeg ? `Getting the route to the ${placeName}…` : "Loading trip…";
   }
   const weakGps = !!fix && !goodFix && !gpsDenied;
 
-  const openGoogleMaps = () => {
-    if (!destination) return;
-    openExternalNavigation(destination.lat, destination.lon, desiredLeg === "to_dropoff" ? "Drop-off" : "Pickup");
-  };
+  // The bottom bar: what is left of the road, or straight to the place.
+  const minutesLeft = etaS === null ? null : Math.max(1, Math.round(etaS / 60));
+  let leftText = "--";
+  let leftNote = `To the ${placeName}`;
+  let leftA11y = `Route to the ${placeName}`;
+  if (routeProblem) {
+    leftNote = `straight line to ${placeName}`;
+    if (straight) leftText = formatDistance(straight.distanceM);
+    leftA11y = `${straight ? leftText : "Unknown distance"}, ${leftNote}`;
+  } else if (progress) {
+    leftText = formatDistance(progress.remainingM);
+    if (minutesLeft !== null && desiredLeg) {
+      leftNote = `${PLACE_TITLE[desiredLeg]} at ${etaClock}`;
+      leftA11y = `${leftText} to the ${placeName}, about ${minutesLeft} minutes, arriving ${etaClock}`;
+      leftText = `${leftText} · ${minutesLeft} min`;
+    }
+  }
 
   const goToTrip = () => {
     if (router.canGoBack()) router.back();
     else router.replace(`/trip/${tripId}` as never);
   };
 
+  const destPin = desiredLeg === "to_dropoff" ? mapStyle.dropoffPin : mapStyle.pickupPin;
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <MapStatusBar />
       <MapView
         ref={mapRef}
         provider={PROVIDER_GOOGLE}
-        mapType="hybrid"
+        mapType="standard"
+        userInterfaceStyle="light"
+        customMapStyle={LIGHT_MAP_STYLE}
         style={StyleSheet.absoluteFill}
         initialRegion={{
           latitude: fix?.lat ?? sessionTrip?.pickupLat ?? 18.3121,
@@ -749,8 +811,14 @@ export default function NavigateScreen() {
         toolbarEnabled={false}
         pitchEnabled={false}
       >
-        {routeLine.length > 1 && (
-          <Polyline coordinates={routeLine} strokeColor={colors.mapRoute} strokeWidth={6} />
+        <MapRoadLine coordinates={routeLine} />
+        {routeProblem && fix && destination && (
+          <MapStraightLine
+            points={[
+              { latitude: fix.lat, longitude: fix.lon },
+              { latitude: destination.lat, longitude: destination.lon },
+            ]}
+          />
         )}
         {destination && (
           <Marker
@@ -758,8 +826,8 @@ export default function NavigateScreen() {
             title={desiredLeg === "to_dropoff" ? "Drop-off" : "Pickup"}
             anchor={{ x: 0.5, y: 0.5 }}
           >
-            <View style={[styles.destPin, { backgroundColor: desiredLeg === "to_dropoff" ? colors.primary : colors.success }]}>
-              <Feather name={desiredLeg === "to_dropoff" ? "map-pin" : "user"} size={16} color="#fff" />
+            <View style={[styles.destPin, { backgroundColor: destPin.background }]}>
+              <Feather name={desiredLeg === "to_dropoff" ? "map-pin" : "user"} size={16} color={destPin.icon} />
             </View>
           </Marker>
         )}
@@ -771,8 +839,13 @@ export default function NavigateScreen() {
             rotation={headingRef.current}
             title="You"
           >
-            <View style={[styles.driverPin, { backgroundColor: colors.accent }]}>
-              <Feather name="navigation-2" size={18} color={colors.accentForeground} />
+            <View
+              style={[
+                styles.driverPin,
+                { backgroundColor: mapStyle.vehiclePin.background, borderColor: mapStyle.vehiclePin.edge },
+              ]}
+            >
+              <Feather name="navigation-2" size={18} color={mapStyle.vehiclePin.icon} />
             </View>
           </Marker>
         )}
@@ -780,34 +853,46 @@ export default function NavigateScreen() {
 
       {/* Top banner: maneuver, distance to it, instruction. */}
       <View style={[styles.topWrap, { top: insets.top + 8 }]} pointerEvents="box-none">
-        <View style={[styles.banner, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <View
-            style={[styles.maneuverIcon, { backgroundColor: colors.secondary }]}
-            importantForAccessibility="no-hide-descendants"
-            accessibilityElementsHidden
-          >
-            <Feather name={bannerIcon} size={40} color={colors.accent} />
-          </View>
-          <View style={{ flex: 1 }}>
-            {bannerDistance && (
-              // Not a live region: it changes on every fix (review M6).
-              <Text
-                style={[styles.bannerDistance, { color: colors.foreground }]}
-                accessibilityLabel={`In ${bannerDistance}`}
-              >
-                {bannerDistance}
-              </Text>
-            )}
-            {/* Announced only when the instruction itself changes. */}
-            <Text
-              style={[styles.bannerText, { color: colors.foreground }]}
-              accessibilityRole="header"
-              accessibilityLiveRegion="polite"
+        {(!routeProblem || gpsDenied) && (
+          <View style={[styles.banner, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View
+              style={[styles.maneuverIcon, { backgroundColor: colors.secondary }]}
+              importantForAccessibility="no-hide-descendants"
+              accessibilityElementsHidden
             >
-              {bannerText}
-            </Text>
+              <Feather name={bannerIcon} size={40} color={colors.accent} />
+            </View>
+            <View style={{ flex: 1 }}>
+              {bannerDistance && (
+                // Not a live region: it changes on every fix (review M6).
+                <Text
+                  style={[styles.bannerDistance, { color: colors.foreground }]}
+                  accessibilityLabel={`In ${bannerDistance}`}
+                >
+                  {bannerDistance}
+                </Text>
+              )}
+              {/* Announced only when the instruction itself changes. */}
+              <Text
+                style={[styles.bannerText, { color: colors.foreground }]}
+                accessibilityRole="header"
+                accessibilityLiveRegion="polite"
+              >
+                {bannerText}
+              </Text>
+            </View>
           </View>
-        </View>
+        )}
+
+        {routeProblem && (
+          <RouteNotLoadingCard
+            place={desiredLeg === "to_dropoff" ? "dropoff" : "pickup"}
+            straight={straight}
+            offline={offline}
+            retrying={fetching}
+            onRetry={retryNow}
+          />
+        )}
 
         {chatBanner && (
           <View style={[styles.chatBanner, { backgroundColor: colors.card, borderColor: colors.primary }]}>
@@ -837,45 +922,40 @@ export default function NavigateScreen() {
           </View>
         )}
 
-        {offRoute.offRoute && (
+        {offRoute && !routeProblem && (
           <View style={[styles.notice, { backgroundColor: colors.warning }]} accessibilityLiveRegion="polite">
             <Feather name="alert-triangle" size={18} color={colors.warningForeground} />
-            <Text style={styles.noticeTextDark}>
-              {offRoute.waitingForSignal
-                ? `Off route — reconnect to reroute${
-                    straightLine
-                      ? `. ${formatDistance(straightLine.distanceM)} ${straightLine.compass} to the ${placeName}`
-                      : ""
-                  }`
-                : "Off route — finding a new route…"}
-            </Text>
+            <Text style={styles.noticeTextDark}>Off route — finding a new route…</Text>
           </View>
         )}
-        {weakGps && !offRoute.offRoute && (
+        {weakGps && !offRoute && (
           <View style={[styles.notice, { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1 }]}>
             <Feather name="crosshair" size={16} color={colors.mutedForeground} />
             <Text style={[styles.noticeText, { color: colors.mutedForeground }]}>Weak GPS signal</Text>
           </View>
         )}
 
-        {routeStatus === "unavailable" && destination && (
-          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.cardTitle, { color: colors.foreground }]}>
-              Navigation unavailable. Open Google Maps instead?
-            </Text>
-            <View style={styles.row}>
-              <Button
-                title="Open Google Maps"
-                onPress={openGoogleMaps}
-                accessibilityHint={`Opens Google Maps with directions to the ${placeName}`}
-                icon={<Feather name="external-link" size={17} color={colors.accentForeground} />}
-                style={{ flex: 1 }}
-                wrap
-              />
-              <Button title="Try again" variant="outline" onPress={retryNow} style={{ flex: 1 }} wrap />
-            </View>
+      </View>
+
+      {/* From the bottom up: the bar, the arrival card, the recenter button.
+          In one column, so large text covers none of them. */}
+      <View style={styles.bottomWrap} pointerEvents="box-none">
+        <View style={styles.aboveBar} pointerEvents="box-none">
+          {/* Task 41 (I1): nothing unless location is off during active work. */}
+          <View style={styles.chipSlot} pointerEvents="box-none">
+            <LocationSettingsChip />
           </View>
-        )}
+          {!following && (
+            <Pressable
+              onPress={recenter}
+              accessibilityRole="button"
+              accessibilityLabel="Recenter the map on your vehicle"
+              style={[styles.roundBtn, { backgroundColor: colors.card }]}
+            >
+              <Feather name="crosshair" size={24} color={colors.primaryStrong} />
+            </Pressable>
+          )}
+        </View>
 
         {showNudge && (
           <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.accent }]}>
@@ -893,90 +973,62 @@ export default function NavigateScreen() {
               />
             ) : (
               <Button
-                title="Complete trip"
+                title="Finish trip"
                 size="lg"
-                onPress={onCompleteTrip}
-                loading={completeTrip.isPending}
+                onPress={finish.open}
+                loading={finish.busy}
                 disabled={status !== "in_progress"}
-                accessibilityHint="Asks you to confirm the passenger has been dropped off"
+                accessibilityHint="Shows how much cash to collect"
               />
             )}
           </View>
         )}
-      </View>
 
-      {!following && (
-        <Pressable
-          onPress={recenter}
-          accessibilityRole="button"
-          accessibilityLabel="Recenter the map on your vehicle"
-          style={[styles.roundBtn, { backgroundColor: colors.card, bottom: insets.bottom + 108 }]}
-        >
-          <Feather name="crosshair" size={24} color={colors.primaryStrong} />
-        </Pressable>
-      )}
-
-      {/* Task 41 (I1): bottom left, on the recenter button's row (above the
-          bottom bar), with the right side kept clear for that 52 pt button.
-          The maneuver card at the top stays uncovered. Nothing unless
-          location is off during active work. */}
-      <View
-        pointerEvents="box-none"
-        style={{ position: "absolute", left: 16, right: 16 + 52 + 12, bottom: insets.bottom + 108 }}
-      >
-        <LocationSettingsChip />
-      </View>
-
-      {/* Bottom bar: remaining distance and ETA, mute, back to the trip. */}
-      <View
-        style={[
-          styles.bottomBar,
-          { backgroundColor: colors.card, borderColor: colors.border, paddingBottom: insets.bottom + 12 },
-        ]}
-      >
+        {/* What is left, SOS, mute, back to the trip. The buttons move to a
+            second row before the distance breaks in two. */}
         <View
-          style={{ flex: 1 }}
-          accessible
-          accessibilityLabel={
-            progress && etaS !== null
-              ? `${formatDistance(progress.remainingM)} to the ${placeName}, about ${Math.max(1, Math.round(etaS / 60))} minutes, arriving ${etaClock}`
-              : `Route to the ${placeName}`
-          }
+          style={[
+            styles.bottomBar,
+            { backgroundColor: colors.card, borderColor: colors.border, paddingBottom: insets.bottom + 12 },
+          ]}
         >
-          <Text style={[styles.remaining, { color: colors.foreground }]}>
-            {progress ? formatDistance(progress.remainingM) : "--"}
-            {etaS !== null ? ` · ${Math.max(1, Math.round(etaS / 60))} min` : ""}
-          </Text>
-          <Text style={[styles.eta, { color: colors.mutedForeground }]}>
-            {etaClock ? `Arrive ${etaClock} at the ${placeName}` : `To the ${placeName}`}
-          </Text>
+          <View style={styles.left} accessible accessibilityLabel={leftA11y}>
+            <Text numberOfLines={1} style={[styles.remaining, { color: colors.foreground }]}>
+              {leftText}
+            </Text>
+            <Text style={[styles.eta, { color: colors.mutedForeground }]}>{leftNote}</Text>
+          </View>
+          <View style={styles.barButtons}>
+            {/* Task 44: hold-to-send SOS, clear of everything on the map. */}
+            <SosButton />
+            {NAV_VOICE_ENGINE_AVAILABLE && (
+              <Pressable
+                onPress={() => voice.setMuted(!voice.muted)}
+                accessibilityRole="switch"
+                accessibilityState={{ checked: !voice.muted }}
+                accessibilityLabel={
+                  voice.muted ? "Voice guidance off. Tap to turn on" : "Voice guidance on. Tap to mute"
+                }
+                style={[styles.roundBtnInline, { borderColor: colors.border }]}
+              >
+                <Feather name={voice.muted ? "volume-x" : "volume-2"} size={22} color={colors.foreground} />
+              </Pressable>
+            )}
+            <Pressable
+              onPress={goToTrip}
+              accessibilityRole="button"
+              accessibilityLabel="Trip"
+              accessibilityHint="Back to the trip screen and its actions"
+              style={[styles.tripBtn, { backgroundColor: colors.secondary }]}
+            >
+              <Feather name="list" size={18} color={colors.primaryStrong} />
+              <Text style={[styles.tripBtnText, { color: colors.primaryStrong }]}>Trip</Text>
+            </Pressable>
+          </View>
         </View>
-        {/* Task 44: hold-to-send SOS, in the bottom bar (clear of the
-            maneuver card, the recenter button and the settings chip). */}
-        <SosButton />
-        {NAV_VOICE_ENGINE_AVAILABLE && (
-          <Pressable
-            onPress={() => voice.setMuted(!voice.muted)}
-            accessibilityRole="switch"
-            accessibilityState={{ checked: !voice.muted }}
-            accessibilityLabel={voice.muted ? "Voice guidance off. Tap to turn on" : "Voice guidance on. Tap to mute"}
-            style={[styles.roundBtnInline, { borderColor: colors.border }]}
-          >
-            <Feather name={voice.muted ? "volume-x" : "volume-2"} size={22} color={colors.foreground} />
-          </Pressable>
-        )}
-        <Pressable
-          onPress={goToTrip}
-          accessibilityRole="button"
-          accessibilityLabel="Trip"
-          accessibilityHint="Back to the trip screen and its actions"
-          style={[styles.tripBtn, { backgroundColor: colors.secondary }]}
-        >
-          <Feather name="list" size={18} color={colors.primaryStrong} />
-          <Text style={[styles.tripBtnText, { color: colors.primaryStrong }]}>Trip</Text>
-        </Pressable>
       </View>
 
+      <FinishTripSheet {...finish.sheet} />
       <Modal visible={tipVisible} transparent animationType="fade" onRequestClose={dismissTip}>
         <View style={styles.modalOverlay}>
           <View accessibilityViewIsModal style={[styles.tipSheet, { backgroundColor: colors.card }]}>
@@ -1021,13 +1073,12 @@ const styles = StyleSheet.create({
   chatBannerClose: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   noticeText: { flex: 1, fontSize: 15, fontFamily: "Inter_500Medium" },
   noticeTextDark: { flex: 1, fontSize: 16, fontFamily: "Inter_600SemiBold", color: palette.dark.warningForeground },
-  card: { padding: 14, borderRadius: 18, borderWidth: 1, gap: 12, ...shadow },
-  cardTitle: { fontSize: 17, lineHeight: 23, fontFamily: "Inter_600SemiBold" },
+  bottomWrap: { position: "absolute", left: 0, right: 0, bottom: 0, gap: 12 },
+  aboveBar: { flexDirection: "row", alignItems: "flex-end", gap: 12, marginHorizontal: 16 },
+  chipSlot: { flex: 1 },
+  card: { marginHorizontal: 12, padding: 14, borderRadius: 18, borderWidth: 1, gap: 12, ...shadow },
   nudgeTitle: { fontSize: 22, fontFamily: "Inter_700Bold" },
-  row: { flexDirection: "row", gap: 10 },
   roundBtn: {
-    position: "absolute",
-    right: 16,
     width: 52,
     height: 52,
     borderRadius: 26,
@@ -1044,13 +1095,11 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   bottomBar: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
-    gap: 12,
+    rowGap: 10,
+    columnGap: 8,
     paddingHorizontal: 16,
     paddingTop: 14,
     borderTopLeftRadius: 22,
@@ -1058,12 +1107,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     ...shadow,
   },
-  remaining: { fontSize: 24, fontFamily: "Inter_700Bold" },
+  left: { flexGrow: 1 },
+  barButtons: { flexDirection: "row", alignItems: "center", gap: 8, marginLeft: "auto" },
+  remaining: { fontSize: 20, lineHeight: 26, fontFamily: "Inter_700Bold" },
   eta: { fontSize: 14, fontFamily: "Inter_500Medium", marginTop: 2 },
   tripBtn: {
     minHeight: 48,
-    minWidth: 88,
-    paddingHorizontal: 16,
+    minWidth: 72,
+    paddingHorizontal: 12,
     borderRadius: 24,
     flexDirection: "row",
     alignItems: "center",
@@ -1087,7 +1138,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 3,
-    borderColor: "#fff",
   },
   modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 24 },
   tipSheet: { borderRadius: 22, padding: 22, gap: 14, alignItems: "flex-start" },

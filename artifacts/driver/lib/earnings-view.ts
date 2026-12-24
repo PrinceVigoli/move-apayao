@@ -186,6 +186,15 @@ export function formatPeso(pesos: number): string {
   return `${c < 0 ? "−" : ""}₱${plainAmount(c)}`;
 }
 
+/**
+ * A fare or total on a tile, button or pill: "₱67", or "₱67.50" when it is not
+ * whole; "--" when it is not known (never ₱0).
+ */
+export function pesoText(pesos: number | null | undefined): string {
+  if (pesos == null) return "--";
+  return formatPeso(pesos).replace(/\.00$/, "");
+}
+
 /** Screen-reader text for an amount: "246.50 pesos", "minus 0.40 pesos". */
 export function pesoA11yLabel(pesos: number): string {
   const c = toCentavos(pesos);
@@ -225,6 +234,8 @@ export function minutesA11yLabel(minutes: number | null | undefined): string | n
 export interface BreakdownLike {
   base: number;
   distance: number;
+  /** The part of `distance` for the way to the pickup. A server before release 2 does not send it. */
+  pickupDistance?: number;
   extraPassengers: number;
   rounding: number;
   minimumTopUp: number;
@@ -232,7 +243,7 @@ export interface BreakdownLike {
 }
 
 export interface MoneyLine {
-  key: keyof BreakdownLike | "walkUpFare";
+  key: keyof BreakdownLike | "tripDistance" | "walkUpFare";
   label: string;
   amount: number;
 }
@@ -242,15 +253,20 @@ function isZeroPesos(pesos: number): boolean {
 }
 
 /**
- * The lines that explain a fare. Base fare and Distance always show.
+ * The lines that explain a fare. Base fare and Distance always show; Distance
+ * is two lines when the fare also pays for the way to the pickup.
  * Extra passengers, Minimum fare top-up and Rounding are hidden when 0; "Other"
  * (the part the fare policy cannot explain) shows only when it is not 0.
  */
 export function breakdownLines(b: BreakdownLike): MoneyLine[] {
-  const lines: MoneyLine[] = [
-    { key: "base", label: "Base fare", amount: b.base },
-    { key: "distance", label: "Distance", amount: b.distance },
-  ];
+  const lines: MoneyLine[] = [{ key: "base", label: "Base fare", amount: b.base }];
+  const toPickup = b.pickupDistance ?? 0;
+  if (isZeroPesos(toPickup)) lines.push({ key: "distance", label: "Distance", amount: b.distance });
+  else {
+    lines.push({ key: "pickupDistance", label: "Driver to pickup", amount: toPickup });
+    const trip = (toCentavos(b.distance) - toCentavos(toPickup)) / 100;
+    lines.push({ key: "tripDistance", label: "Trip distance", amount: trip });
+  }
   if (!isZeroPesos(b.extraPassengers)) lines.push({ key: "extraPassengers", label: "Extra passengers", amount: b.extraPassengers });
   if (!isZeroPesos(b.minimumTopUp)) lines.push({ key: "minimumTopUp", label: "Minimum fare top-up", amount: b.minimumTopUp });
   if (!isZeroPesos(b.rounding)) lines.push({ key: "rounding", label: "Rounding", amount: b.rounding });

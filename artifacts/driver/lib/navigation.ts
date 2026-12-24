@@ -433,8 +433,7 @@ export const INITIAL_REROUTE_STATE: RerouteState = {
  * Off route means more than 50 m from the line for 3 consecutive good fixes,
  * or for 10 s. `fix` is null for a fix that was not good: it neither counts
  * nor resets, but the 10 s clock still runs. A reroute is single-flight and
- * at most one every 15 s. Offline, it reports `waitingForSignal` instead
- * ("Off route — reconnect to reroute").
+ * at most one every 15 s. Offline, it reports `waitingForSignal` instead.
  */
 export function shouldReroute(
   state: RerouteState,
@@ -507,6 +506,8 @@ export type NavPhase =
   | { kind: "loading" }
   | { kind: "navigate"; leg: NavLeg }
   | { kind: "at_pickup" }
+  /** The passenger is being asked about the new fare: nowhere to drive yet. */
+  | { kind: "wait_fare" }
   | { kind: "cancelled" }
   | { kind: "close" };
 
@@ -516,7 +517,8 @@ export type NavPhase =
  * stops guidance at the pickup; cancelled stops with the cancel notice; any
  * other status closes the screen.
  */
-export function navigationPhase(status: string | undefined): NavPhase {
+export function navigationPhase(status: string | undefined, fareWaiting = false): NavPhase {
+  if (fareWaiting && (status === "accepted" || status === "arrived")) return { kind: "wait_fare" };
   switch (status) {
     case undefined:
       return { kind: "loading" };
@@ -547,8 +549,8 @@ export const RATE_LIMIT_RETRY_MS = 15_000;
 
 /**
  * Maps a failed route request to what the app does:
- * - 503 NAV_UNAVAILABLE: offer Google Maps;
- * - 429: keep the current route and retry later (never Google Maps);
+ * - 503 NAV_UNAVAILABLE: say so at once ("Route not loading");
+ * - 429: keep the current route and retry after Retry-After;
  * - 409 DRIVER_LOCATION_REQUIRED: wait for GPS;
  * - 409 TRIP_NOT_NAVIGABLE and 404: close the screen.
  */
@@ -578,37 +580,79 @@ export function classifyRouteError(error: unknown): RouteErrorKind {
   return { kind: "other" };
 }
 
-/** Consecutive failed route fetches (while online) before Google Maps is offered. */
-export const FALLBACK_AFTER_FAILURES = 3;
+/** Consecutive failed route fetches (while online) before the driver is told. */
+export const SHOW_FAILURE_AFTER = 3;
 
 /**
- * Whether to offer the Google Maps fallback after a route fetch (review I1).
- * The coded 503 offers it at once. Any other failure while online (a 5xx,
- * a network error, a non-JSON body, a 400) counts, and the third in a row
- * offers it. A 429 or a GPS wait neither counts nor offers it, and neither
- * does a failure while the phone is offline (that is "reconnect", not "no
- * route"). A success resets the count.
+ * Whether to tell the driver that the route does not load (review I1).
+ * The coded 503 does at once. Any other failure while online (a 5xx, a
+ * network error, a non-JSON body, a 400) counts, and the third in a row
+ * shows it. A 429 or a GPS wait neither counts nor shows it, and neither
+ * does a failure while the phone has no signal: that has its own words. A
+ * success resets the count.
  */
 export function routeFailureStep(
   count: number,
   outcome: RouteErrorKind["kind"] | "success",
   ctx: { online: boolean },
-): { count: number; offerFallback: boolean } {
+): { count: number; showFailure: boolean } {
   switch (outcome) {
     case "success":
-      return { count: 0, offerFallback: false };
+      return { count: 0, showFailure: false };
     case "unavailable":
-      return { count: count + 1, offerFallback: true };
+      return { count: count + 1, showFailure: true };
     case "network":
     case "other": {
-      if (!ctx.online) return { count, offerFallback: false };
+      if (!ctx.online) return { count, showFailure: false };
       const next = count + 1;
-      return { count: next, offerFallback: next >= FALLBACK_AFTER_FAILURES };
+      return { count: next, showFailure: next >= SHOW_FAILURE_AFTER };
     }
     default:
       // rate_limited, waiting_gps, not_navigable, not_found
-      return { count, offerFallback: false };
+      return { count, showFailure: false };
   }
+}
+
+/** How often a route that does not load is asked for again. */
+export const ROUTE_RETRY_MS = 30_000;
+const FIRST_RETRIES_MS = 10_000;
+const WAITING_GPS_RETRY_MS = 5_000;
+
+/** The wait after a failed route request. `shown`: the driver was told already. */
+export function routeRetryMs(failure: RouteErrorKind, shown: boolean): number {
+  if (failure.kind === "rate_limited") return failure.retryAfterMs;
+  if (shown) return ROUTE_RETRY_MS;
+  return failure.kind === "waiting_gps" ? WAITING_GPS_RETRY_MS : FIRST_RETRIES_MS;
+}
+
+/**
+ * When to ask for a missing route: 0 is now, a number is after that many ms,
+ * null is when the signal or the screen is back. A route that does not load is
+ * asked for only while the driver sees the screen. `notBeforeMs` is the end of
+ * the server's Retry-After.
+ */
+export function routeFetchDelayMs(input: {
+  online: boolean;
+  visible: boolean;
+  failed: boolean;
+  notBeforeMs: number;
+  nowMs: number;
+}): number | null {
+  if (!input.online || (input.failed && !input.visible)) return null;
+  return Math.max(0, input.notBeforeMs - input.nowMs);
+}
+
+/** No road to follow, and none on its way: the card with distance and direction shows. */
+export function routeProblemShown(input: {
+  navigating: boolean;
+  /** A route for this leg is on screen; it goes on without signal. */
+  hasRoute: boolean;
+  offRoute: boolean;
+  offline: boolean;
+  failed: boolean;
+}): boolean {
+  const needsRoute = input.navigating && (!input.hasRoute || input.offRoute);
+  return needsRoute && (input.offline || input.failed);
 }
 
 // ── Display helpers ──────────────────────────────────────────────────────────
@@ -630,9 +674,41 @@ export function compassOf(bearing: number): Compass {
   return COMPASS[Math.round((((bearing % 360) + 360) % 360) / 45) % 8]!;
 }
 
-/** Straight-line distance and direction, shown while off route and offline. */
-export function directionTo(from: LatLon, to: LatLon): { distanceM: number; compass: Compass } {
+/** "north-west": the direction as written on screen. */
+export function compassText(c: Compass): string {
+  return c.replace(/^(north|south)(east|west)$/, "$1-$2");
+}
+
+export interface StraightWay {
+  distanceM: number;
+  compass: Compass;
+}
+
+/** Straight-line distance and direction, shown while there is no route. */
+export function directionTo(from: LatLon, to: LatLon): StraightWay {
   return { distanceM: distanceM(from, to), compass: compassOf(bearingDeg(from, to)) };
+}
+
+const wayText = (way: StraightWay) => `${formatDistance(way.distanceM)} ${compassText(way.compass)}`;
+
+/** The words of components/RouteNotLoadingCard.tsx. `straight` is null without a GPS position. */
+export function routeProblemText(input: {
+  place: "pickup" | "dropoff";
+  straight: StraightWay | null;
+  offline: boolean;
+}): { title: string; line: string } {
+  const { place, straight, offline } = input;
+  const where = straight ? `${place === "pickup" ? "Pickup" : "Drop-off"} is ${wayText(straight)}` : null;
+  if (!offline) return { title: "Route not loading", line: where ?? "Waiting for your location…" };
+  const later = "The route loads when signal is back.";
+  return { title: "No signal", line: where ? `${where}. ${later}` : later };
+}
+
+/** Where a place the passenger shared is from the driver; null without a GPS position. */
+export function sharedPlaceText(driver: LatLon | null, point: LatLon): string | null {
+  if (!driver) return null;
+  const way = directionTo(driver, point);
+  return way.distanceM < 15 ? "You're there" : `${wayText(way)} of you`;
 }
 
 /** The Feather icon for a maneuver arrow. */

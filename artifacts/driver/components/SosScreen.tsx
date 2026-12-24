@@ -2,7 +2,7 @@ import React, { useRef, useState } from "react";
 import { Alert, Linking, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
-import { Button } from "@/components/ui/Button";
+import { SosActionButton } from "@/components/SosActionButton";
 import { SosButton } from "@/components/SosButton";
 import { SUPPORT_PHONE, useSos } from "@/contexts/SosContext";
 import {
@@ -17,6 +17,8 @@ import {
   SOS_CANCEL_NEEDS_SIGNAL,
   SOS_CANCEL_PENDING,
   SOS_NO_SIGNAL,
+  SOS_PAGE_BG,
+  SOS_RED,
   SOS_REFUSED,
   SOS_SEND_SMS,
   SOS_SENDING_BODY,
@@ -30,8 +32,6 @@ import {
   sosSmsUrl,
 } from "@/lib/sos-core";
 
-const SOS_RED = "#c81e1e";
-
 function openUrl(url: string) {
   Linking.openURL(url).catch(() => undefined);
 }
@@ -39,7 +39,7 @@ function openUrl(url: string) {
 /**
  * The full-screen SOS layer (Part 17), above every screen and gate.
  *
- * - No SOS yet (the trip "Emergency" button): the large hold button and
+ * - No SOS yet (a tap on any SOS button): the large hold button and
  *   "Call 911".
  * - Sending: "Sending SOS…", and "No signal — still trying" while the raise
  *   gets no answer, with "Send SMS instead" when a support number is set.
@@ -114,7 +114,7 @@ export function SosScreen() {
       onRequestClose={sos.hide}
     >
       <ScrollView
-        style={{ flex: 1, backgroundColor: "#fff5f5" }}
+        style={{ flex: 1, backgroundColor: SOS_PAGE_BG }}
         contentContainerStyle={[
           styles.page,
           { paddingTop: insets.top + 32, paddingBottom: insets.bottom + 32 },
@@ -151,57 +151,51 @@ export function SosScreen() {
         )}
 
         <View style={styles.actions}>
-          <Button
+          <SosActionButton
             title={SOS_CALL_911}
-            variant="destructive"
-            size="lg"
+            tone="solid"
             onPress={() => openUrl("tel:911")}
-            icon={<Feather name="phone" size={18} color="#fff" />}
-            accessibilityHint="Calls the national emergency hotline"
+            icon="phone"
+            a11yHint="Calls the national emergency hotline"
           />
           {SUPPORT_PHONE && state && state.phase !== "refused" && (
-            <Button
+            <SosActionButton
               title={SOS_CALL_OFFICE}
-              variant="outline"
-              size="lg"
+              tone="outline"
               onPress={() => openUrl(`tel:${SUPPORT_PHONE}`)}
-              icon={<Feather name="phone-call" size={18} color={SOS_RED} />}
+              icon="phone-call"
             />
           )}
           {sms && (
-            <Button
+            <SosActionButton
               title={SOS_SEND_SMS}
-              variant="outline"
-              size="lg"
+              tone="outline"
               onPress={sendSms}
-              icon={<Feather name="message-square" size={18} color={SOS_RED} />}
-              accessibilityHint="Opens your messages with your name, plate and location filled in"
+              icon="message-square"
+              a11yHint="Opens your messages with your name, plate and location filled in"
             />
           )}
           {state && state.phase !== "refused" && !state.cancelRequested && (
             <>
-              <Button
+              <SosActionButton
                 title={SOS_CANCEL}
-                variant="secondary"
-                size="lg"
+                tone="outline"
                 onPress={confirmCancel}
                 loading={askingCancel}
                 disabled={!cancellable}
-                wrap
-                accessibilityHint="Asks you to confirm before telling the office you are safe"
+                a11yHint="Asks you to confirm before telling the office you are safe"
               />
               {!cancellable && <Text style={styles.note}>{SOS_CANCEL_NEEDS_SIGNAL}</Text>}
             </>
           )}
           {state?.phase === "refused" ? (
-            <Button title="Close" variant="ghost" size="lg" onPress={() => void sos.dismissRefused()} />
+            <SosActionButton title="Close" tone="plain" onPress={() => void sos.dismissRefused()} />
           ) : (
-            <Button
+            <SosActionButton
               title={state ? "Back to app" : "Close"}
-              variant="ghost"
-              size="lg"
+              tone="plain"
               onPress={sos.hide}
-              accessibilityHint={state ? "Your SOS stays active. Tap the SOS button to return here." : undefined}
+              a11yHint={state ? "Your SOS stays active. Tap the SOS button to return here." : undefined}
             />
           )}
         </View>

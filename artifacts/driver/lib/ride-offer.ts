@@ -9,6 +9,7 @@
  */
 
 import { isOfflineFailure } from "./offline-errors";
+import { serverOfferSeconds } from "./old-server";
 import { LEGACY_OFFER_TTL_MS, offerSecondsLeft } from "./trike-home";
 
 /** How often an online C-trike driver's trips are read for new offers. */
@@ -30,12 +31,15 @@ export function receivesRideOffers(variant: "ejeep" | "trike"): boolean {
   return variant === "trike";
 }
 
-type TripLike = {
+type OfferTimes = {
   id: number;
-  status: string;
   offerExpiresAt?: string | null;
   matchedAt?: string | null;
+  /** Release 2 servers (lib/old-server.ts serverOfferSeconds). */
+  offerSecondsLeft?: number | null;
 };
+
+type TripLike = OfferTimes & { status: string };
 
 /**
  * The longest the app is taken to need to first see an offer after the
@@ -45,6 +49,8 @@ type TripLike = {
 export const OFFER_SEEN_DELAY_MAX_MS = 5_000;
 
 /**
+ * For a server that does not send the seconds left (OfferClock uses those).
+ *
  * Seconds left on an offer, measured on the device rather than read off the
  * phone's date (review 2026-12-23: a phone clock running fast ended every
  * offer at once). The offer's length comes from the server's own two times
@@ -73,28 +79,40 @@ export function offerSecondsLeftSince(
 }
 
 /**
- * When this app session first saw each offer (device time), shared by the
- * watcher, the Home card and the offer screen so they count down together.
- * Keyed by trip id and matchedAt: a trip offered again is a new offer.
+ * When this app session first saw each offer and when it ends (device time),
+ * shared by the watcher, the Home card and the offer screen so they count down
+ * together. Keyed by trip id and matchedAt: a trip offered again is a new offer.
  */
 export class OfferClock {
-  private readonly seen = new Map<string, number>();
+  private readonly offers = new Map<string, { seenAt: number; endsAt: number }>();
 
-  firstSeen(trip: { id: number; matchedAt?: string | null }, now: number): number {
+  private offer(trip: { id: number; matchedAt?: string | null }, now: number) {
     const key = `${trip.id}:${trip.matchedAt ?? ""}`;
-    const known = this.seen.get(key);
-    if (known !== undefined) return known;
+    const known = this.offers.get(key);
+    if (known) return known;
     // Old entries are dropped; an offer lasts well under a minute.
-    for (const [k, at] of this.seen) if (now - at > 10 * 60_000) this.seen.delete(k);
-    this.seen.set(key, now);
-    return now;
+    for (const [k, { seenAt }] of this.offers) if (now - seenAt > 10 * 60_000) this.offers.delete(k);
+    const added = { seenAt: now, endsAt: Infinity };
+    this.offers.set(key, added);
+    return added;
   }
 
-  secondsLeft(
-    trip: { id: number; offerExpiresAt?: string | null; matchedAt?: string | null },
-    now: number,
-  ): number {
-    return offerSecondsLeftSince(trip, now, this.firstSeen(trip, now));
+  firstSeen(trip: { id: number; matchedAt?: string | null }, now: number): number {
+    return this.offer(trip, now).seenAt;
+  }
+
+  /**
+   * `answeredAt`: when the answer with this trip reached the phone (the query's
+   * dataUpdatedAt). The server's seconds left count from then, so an app opened
+   * late from the ringing push shows what is really left. An answer is late by
+   * its way to the phone, so the earliest end wins.
+   */
+  secondsLeft(trip: OfferTimes, now: number, answeredAt: number = now): number {
+    const offer = this.offer(trip, now);
+    const left = serverOfferSeconds(trip);
+    if (left === null) return offerSecondsLeftSince(trip, now, offer.seenAt);
+    offer.endsAt = Math.min(offer.endsAt, answeredAt + left * 1000);
+    return Math.max(0, Math.ceil((offer.endsAt - now) / 1000));
   }
 }
 
@@ -110,8 +128,10 @@ export function liveOffer<T extends TripLike>(
   trips: readonly T[] | undefined,
   now: number,
   clock: OfferClock = offerClock,
+  /** When this list reached the phone. */
+  answeredAt: number = now,
 ): T | undefined {
-  return trips?.find((trip) => trip.status === "matched" && clock.secondsLeft(trip, now) > 0);
+  return trips?.find((trip) => trip.status === "matched" && clock.secondsLeft(trip, now, answeredAt) > 0);
 }
 
 /**
@@ -168,6 +188,12 @@ export function resetTripScreen(): void {
   tripScreenClaims = 0;
 }
 
+/** The app's own ringing notification (lib/offer-ring-core.ts). */
+export const OFFER_RING_TYPE = "trip_offer_ring";
+export function isRing(data: unknown): boolean {
+  return (data as { type?: unknown } | null | undefined)?.type === OFFER_RING_TYPE;
+}
+
 /** A "New ride request" push (the server's `{type:"trip_offer", tripId}`). */
 export function isOfferPush(data: unknown): boolean {
   return (data as { type?: unknown } | null | undefined)?.type === "trip_offer";
@@ -175,16 +201,16 @@ export function isOfferPush(data: unknown): boolean {
 
 /**
  * A ride-offer push in the foreground of the C-trike app shows no banner
- * and plays no sound: the watcher opens the offer screen by itself and it
- * buzzes. It stays in the notification list.
+ * and plays no sound: the watcher opens the offer screen by itself, which
+ * rings and buzzes. It stays in the notification list.
  */
 export function offerPushSilentInForeground(variant: "ejeep" | "trike", data: unknown): boolean {
   return receivesRideOffers(variant) && isOfferPush(data);
 }
 
 /**
- * What a tapped trip notification does. A ride-offer push in the C-trike
- * app counts as the offer being opened, so the watcher does not open it
+ * What a tapped trip notification does. A ride-offer push (or the app's own
+ * ring) in the C-trike app counts as the offer being opened, so the watcher does not open it
  * again; and when that trip's screen is already in front (the watcher
  * opened it), nothing new is pushed.
  */
@@ -196,7 +222,7 @@ export function tripPushTap(input: {
   autoOpen?: OfferAutoOpen;
 }): "push" | "none" {
   const { variant, data, tripId, showing, autoOpen = offerAutoOpen } = input;
-  if (receivesRideOffers(variant) && isOfferPush(data)) autoOpen.markOpened(tripId);
+  if (receivesRideOffers(variant) && (isOfferPush(data) || isRing(data))) autoOpen.markOpened(tripId);
   return showing ? "none" : "push";
 }
 
@@ -225,6 +251,20 @@ export function isOfferGoneError(error: unknown): boolean {
 }
 
 /**
+ * Why a trip could not be read. Refused or not found: it is not this driver's
+ * (any more), so a request tapped late in the notification list has ended.
+ */
+export function tripReadFailure(status: number | null): "ended" | "signal" {
+  return status === 403 || status === 404 ? "ended" : "signal";
+}
+
+/** A refusal is final; anything else is tried 3 times more, as the query library does by itself. */
+export function retryTripRead(failures: number, error: unknown): boolean {
+  const status = (error as { status?: unknown } | null | undefined)?.status;
+  return failures < 3 && tripReadFailure(typeof status === "number" ? status : null) === "signal";
+}
+
+/**
  * Whether the offer on screen has ended. `wasOffer`: this screen showed the
  * trip as an offer to this driver. It ends when the countdown reaches 0,
  * when the trip is no longer this driver's offer (the server let it go to
@@ -239,7 +279,7 @@ export function offerEnded(input: {
   readErrorStatus: number | null;
 }): boolean {
   if (!input.wasOffer) return false;
-  if (input.readErrorStatus === 403 || input.readErrorStatus === 404) return true;
+  if (tripReadFailure(input.readErrorStatus) === "ended") return true;
   if (input.status === undefined) return false;
   if (input.status === "matched") return input.secondsLeft <= 0;
   // Accepted (or further on) is the driver's own trip: not an ended offer.

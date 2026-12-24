@@ -13,27 +13,34 @@ import {
   unregisterNotificationDevice,
 } from "@workspace/api-client-react";
 import { APP_VARIANT } from "@/lib/app-variant";
+import { signOutsSettled } from "@/lib/pending-sign-out";
 import { getAccessToken } from "@/lib/session";
 import { chatPushTripId, jwtSubject } from "@/lib/chat-core";
 import { chatPushTarget } from "@/lib/chat-driving";
 import { chatPushOnScreen, chatScreenShowing, noteChatPushTapped } from "@/lib/chat-surface";
-import { offerPushSilentInForeground, tripPushTap, tripScreenShowing } from "@/lib/ride-offer";
+import { clearOldRings, ensureRingChannel, ringWanted } from "@/lib/offer-ring";
+import { foregroundBehaviour } from "@/lib/offer-ring-core";
+import { receivesRideOffers, tripPushTap, tripScreenShowing } from "@/lib/ride-offer";
 
 export const PUSH_TOKEN_KEY = "moveapayao.driverPushToken";
 
 // The chat on screen (lib/chat-surface.ts): its pushes show no system banner.
 // A C-trike ride offer in the foreground opens its screen by itself and
-// buzzes (components/RideOfferWatcher.tsx), so its push shows no banner and
-// plays no sound either; it stays in the list.
+// rings there (components/RideOfferWatcher.tsx), so its push shows no banner
+// and plays no sound either; it stays in the list.
 Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
     const data = notification.request.content.data;
-    const onScreen = chatPushOnScreen(chatPushTripId(data));
-    const quietOffer = offerPushSilentInForeground(APP_VARIANT, data);
+    const show = foregroundBehaviour({
+      variant: APP_VARIANT,
+      data,
+      chatOnScreen: chatPushOnScreen(chatPushTripId(data)),
+      ringWanted: ringWanted(data),
+    });
     return {
-      shouldShowBanner: !onScreen && !quietOffer,
-      shouldShowList: !onScreen,
-      shouldPlaySound: !onScreen && !quietOffer,
+      shouldShowBanner: show.banner,
+      shouldShowList: show.list,
+      shouldPlaySound: show.sound,
       shouldSetBadge: false,
     };
   },
@@ -68,6 +75,10 @@ export function usePushNotifications(enabled: boolean) {
           vibrationPattern: [0, 250, 150, 250],
         });
       }
+      if (receivesRideOffers(APP_VARIANT)) {
+        await ensureRingChannel().catch(() => undefined);
+        void clearOldRings();
+      }
       const current = await Notifications.getPermissionsAsync();
       const permission = current.granted ? current : await Notifications.requestPermissionsAsync();
       if (!permission.granted || !active) return;
@@ -78,8 +89,12 @@ export function usePushNotifications(enabled: boolean) {
       if (previous && previous !== token) {
         await unregisterNotificationDevice({ token: previous }).catch(() => undefined);
       }
-      await registerNotificationDevice({ token, platform: Platform.OS as "ios" | "android", app: "driver" });
+      // An old sign-out still on its way removes this phone from the server: only then add it.
+      await signOutsSettled();
+      if (!active) return;
+      // First, because the answer can get lost: the sign-out must know which phone to take off.
       await AsyncStorage.setItem(PUSH_TOKEN_KEY, token);
+      await registerNotificationDevice({ token, platform: Platform.OS as "ios" | "android", app: "driver" });
     })().catch(() => undefined);
 
     /**

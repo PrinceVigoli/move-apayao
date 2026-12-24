@@ -52,15 +52,16 @@ test("D6 wiring: going online without 'Always' sets the prompt, not an error lin
 test("D7: the location notification uses the build's name, not 'MOVE Apayao Driver'", () => {
   const task = read("./location-task.ts");
   assert.doesNotMatch(task, /MOVE Apayao Driver/);
-  assert.match(task, /title: `\$\{APP_DISPLAY_NAME\} — Online`/);
+  // Then the shift in the build's words: "Online" or "On duty".
+  assert.match(task, /title: `\$\{APP_DISPLAY_NAME\} — \$\{shiftOn\}`/);
 });
 
-test("D2/D3: the Home maps frame the offer's pickup and drop-off, or the driver", () => {
-  const home = read("../app/(tabs)/index.tsx");
-  assert.match(home, /pickup=\{\{ latitude: incoming\.pickupLat, longitude: incoming\.pickupLon \}\}/);
-  assert.match(home, /dropoff=\{\{ latitude: incoming\.dropoffLat, longitude: incoming\.dropoffLon \}\}/);
-  assert.match(home, /routePolyline=\{incoming\.routePolyline\}/);
-  assert.match(home, /driver=\{coord\}\s*driverIcon=\{vehicleIcon\}/);
+test("D2/D3: the request screen frames the offer's pickup and drop-off, Home the driver", () => {
+  const offer = read("../app/trip/[id].tsx");
+  assert.match(offer, /pickup=\{\{ latitude: trip\.pickupLat, longitude: trip\.pickupLon \}\}/);
+  assert.match(offer, /dropoff=\{\{ latitude: trip\.dropoffLat, longitude: trip\.dropoffLon \}\}/);
+  assert.match(offer, /routePolyline=\{trip\.routePolyline\}/);
+  assert.match(read("../app/(tabs)/index.tsx"), /driver=\{position\.point\}\s*driverIcon=\{vehicleIcon\}/);
   // RouteMap re-frames once ready and when the frame moves.
   const map = read("../components/RouteMap.tsx");
   assert.match(map, /animateToRegion\(frame,/);
@@ -85,12 +86,13 @@ test("D9: offer stat tiles are wide enough, and labels move under the icon inste
 test("L1: maps inside scrolling pages do not take the scroll gesture", () => {
   const home = read("../app/(tabs)/index.tsx");
   assert.doesNotMatch(home, /^\s*interactive\s*$/m);
-  assert.match(read("../components/EtrikeRoutePanel.tsx"), /interactive=\{false\}/);
-  for (const f of ["../components/PassengerPickupMap.tsx", "../app/(tabs)/charging.tsx"]) {
-    const src = read(f);
-    assert.match(src, /scrollEnabled=\{false\}/, f);
-    assert.match(src, /zoomEnabled=\{false\}/, f);
+  // The e-trike and e-jeep maps fill the screen now, so they move under the finger.
+  for (const f of ["../components/EtrikeRoutePanel.tsx", "../components/FixedLoopOperatorPanel.tsx"]) {
+    assert.match(read(f), /<DriverMapHome\s+map=\{\(padding\) => \(\s*<LguRouteMap/, f);
   }
+  const charging = read("../app/(tabs)/charging.tsx");
+  assert.match(charging, /scrollEnabled=\{false\}/);
+  assert.match(charging, /zoomEnabled=\{false\}/);
   // Full-screen maps stay interactive.
   assert.match(read("../app/trip/[id].tsx"), /^\s*interactive\s*$/m);
 });

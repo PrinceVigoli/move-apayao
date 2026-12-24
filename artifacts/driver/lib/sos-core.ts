@@ -80,6 +80,20 @@ export const SOS_SIGN_OUT_OPEN =
 export const SOS_SIGN_OUT_STAY = "Stay signed in";
 export const SOS_SIGN_OUT_CONFIRM = "Sign out anyway";
 
+// --- Colours of the SOS screen (light in every theme) ---------------------------
+
+export const SOS_RED = "#C81E1E";
+export const SOS_PAGE_BG = "#FFF5F5";
+export type SosActionTone = "solid" | "outline" | "plain";
+/** Null: no fill, or no edge. */
+export const SOS_ACTION_TONES: Record<SosActionTone, { text: string; background: string | null; edge: string | null }> = {
+  solid: { text: "#FFFFFF", background: SOS_RED, edge: null },
+  outline: { text: "#7F1D1D", background: "#FFFFFF", edge: "#7F1D1D" },
+  plain: { text: "#1F2937", background: null, edge: null },
+};
+/** Grey, not faded: a button that waits for signal must still be readable. */
+export const SOS_ACTION_DISABLED_TEXT = "#4B5563";
+
 // --- State --------------------------------------------------------------------
 
 export interface SosFix {
@@ -639,6 +653,32 @@ export function holdReducer(state: HoldState, event: HoldEvent): HoldState {
 /** True when `next` is the moment the hold completed. */
 export function holdJustFired(prev: HoldState, next: HoldState): boolean {
   return prev.kind !== "fired" && next.kind === "fired";
+}
+
+/**
+ * What the SOS button does on a step (release 2, D10): a full hold sends; a
+ * tap or an early release opens the SOS screen, which has the big button and
+ * the instructions, so a tap is never silent. Only "fired" ever sends. With an
+ * SOS active nothing is held (prev and next stay idle): a tap shows its screen.
+ */
+export function holdOutcome(prev: HoldState, next: HoldState, active: boolean): "fired" | "open_screen" | "none" {
+  if (holdJustFired(prev, next)) return "fired";
+  if (next.kind !== "idle") return "none";
+  if (prev.kind === "holding") return "open_screen";
+  return prev.kind === "idle" && active ? "open_screen" : "none";
+}
+
+/**
+ * One step of the button: the state it is in next, and what it does. After a
+ * release nothing is held, also when that release completed the hold.
+ */
+export function holdStep(
+  prev: HoldState,
+  event: HoldEvent,
+  active: boolean,
+): { state: HoldState; outcome: ReturnType<typeof holdOutcome> } {
+  const next = holdReducer(prev, event);
+  return { state: event.type === "release" ? HOLD_IDLE : next, outcome: holdOutcome(prev, next, active) };
 }
 
 /** Progress of the ring, 0..1. */

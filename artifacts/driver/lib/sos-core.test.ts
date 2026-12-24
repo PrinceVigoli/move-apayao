@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   HOLD_IDLE,
+  SOS_ACTION_DISABLED_TEXT,
+  SOS_ACTION_TONES,
   SOS_ACTIVE_POLL_MS,
   SOS_CANCEL_RETRY_MS,
   SOS_FIX_MAX_AGE_MS,
@@ -9,6 +12,7 @@ import {
   SOS_LOCATION_BACKOFF_MS,
   SOS_LOCATION_INTERVAL_MS,
   SOS_LOCATION_RETRY_MS,
+  SOS_PAGE_BG,
   SOS_RAISE_RETRY_MS,
   applyActivePoll,
   applyCancelResult,
@@ -17,9 +21,11 @@ import {
   canCancelSos,
   createSosState,
   holdJustFired,
+  holdOutcome,
   holdProgress,
   holdReducer,
   holdSecondsLeft,
+  holdStep,
   locationBody,
   mergeStickyCancel,
   nextTriggerState,
@@ -45,6 +51,7 @@ import {
   type SosHttpResult,
   type SosLocalState,
 } from "./sos-core";
+import { contrastRatio } from "./contrast";
 import { locationTaskShouldRun, sosNoticeKey, taskTickAction } from "./location-mode";
 import { NO_ACTIVE_WORK, resolveDriverGate, withSosWork } from "./driver-gates";
 
@@ -421,7 +428,7 @@ test("I3: one SOS button per signed-in screen (shared slot or the screen's own)"
   for (const tab of ["trips", "earnings", "charging", "profile"]) {
     assert.equal(sosOverlayPlacement(["(tabs)", tab]), "tabs", tab);
   }
-  for (const s of [["account"], ["wellness"], ["legal", "[doc]"], ["+not-found"]]) {
+  for (const s of [["account"], ["faq"], ["wellness"], ["legal", "[doc]"], ["+not-found"]]) {
     assert.equal(sosOverlayPlacement(s), "side", s.join("/"));
   }
 });
@@ -579,4 +586,80 @@ test("an open SOS defers every gate but wrong_app, even with work unknown", () =
   assert.equal(resolveDriverGate({ ...base, locationOff: true }).deferred, true);
   assert.equal(resolveDriverGate({ ...base, needsMunicipality: true }).stopsBroadcasting, false);
   assert.equal(resolveDriverGate({ ...base, wrongApp: true }).deferred, false);
+});
+
+// --- Release 2 (D03): a tap opens the SOS screen, and never sends ---------------------
+
+test("SOS button: a tap or an early release opens the SOS screen, and does not send", () => {
+  const down = holdReducer(HOLD_IDLE, { type: "press_in", now: T0 });
+  for (const heldMs of [0, 80, 1_500, SOS_HOLD_MS - 1]) {
+    const up = holdReducer(down, { type: "release", now: T0 + heldMs });
+    assert.equal(holdOutcome(down, up, false), "open_screen", `${heldMs} ms`);
+  }
+  // Still holding: nothing yet.
+  assert.equal(holdOutcome(HOLD_IDLE, down, false), "none");
+  assert.equal(holdOutcome(down, holdReducer(down, { type: "tick", now: T0 + 1_000 }), false), "none");
+});
+
+test("SOS button: the full hold fires once; letting go afterwards does nothing more", () => {
+  const down = holdReducer(HOLD_IDLE, { type: "press_in", now: T0 });
+  const fired = holdReducer(down, { type: "tick", now: T0 + SOS_HOLD_MS });
+  assert.equal(holdOutcome(down, fired, false), "fired");
+  assert.equal(holdOutcome(fired, holdReducer(fired, { type: "tick", now: T0 + 4_000 }), true), "none");
+  assert.equal(holdOutcome(fired, holdReducer(fired, { type: "release", now: T0 + 5_000 }), true), "none");
+  // The timer was late: the release itself completes the hold.
+  assert.equal(holdOutcome(down, holdReducer(down, { type: "release", now: T0 + SOS_HOLD_MS }), false), "fired");
+});
+
+test("SOS button: after any release nothing is held, so no full ring stays on the button", () => {
+  const down = holdStep(HOLD_IDLE, { type: "press_in", now: T0 }, false);
+  assert.deepEqual(down, { state: { kind: "holding", startedAt: T0 }, outcome: "none" });
+  // Completed by the release itself: sent once, and ready again.
+  assert.deepEqual(holdStep(down.state, { type: "release", now: T0 + SOS_HOLD_MS }, false), {
+    state: HOLD_IDLE,
+    outcome: "fired",
+  });
+  assert.deepEqual(holdStep(down.state, { type: "release", now: T0 + 900 }, false), {
+    state: HOLD_IDLE,
+    outcome: "open_screen",
+  });
+  const fired = holdStep(down.state, { type: "tick", now: T0 + SOS_HOLD_MS }, false);
+  assert.deepEqual(fired, { state: { kind: "fired" }, outcome: "fired" });
+  assert.deepEqual(holdStep(fired.state, { type: "release", now: T0 + 5_000 }, true), {
+    state: HOLD_IDLE,
+    outcome: "none",
+  });
+});
+
+test("SOS button: with an SOS active a tap opens its screen", () => {
+  assert.equal(holdOutcome(HOLD_IDLE, HOLD_IDLE, true), "open_screen");
+  assert.equal(holdOutcome(HOLD_IDLE, HOLD_IDLE, false), "none");
+});
+
+test("SOS screen: every button can be read on its own colour", () => {
+  for (const [name, tone] of Object.entries(SOS_ACTION_TONES)) {
+    assert.ok(contrastRatio(tone.text, tone.background ?? SOS_PAGE_BG) >= 4.5, name);
+  }
+  // A disabled button ("I'm safe" with no signal) is grey, but still readable.
+  for (const surface of [SOS_ACTION_TONES.outline.background!, SOS_PAGE_BG]) {
+    assert.ok(contrastRatio(SOS_ACTION_DISABLED_TEXT, surface) >= 4.5);
+  }
+  // The outline button's edge is what marks it as a button.
+  assert.ok(contrastRatio(SOS_ACTION_TONES.outline.edge!, SOS_PAGE_BG) >= 3);
+});
+
+test("wiring: only the hold (or a screen reader's confirm) sends; the screen has no dark-theme buttons", () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  const button = read("../components/SosButton.tsx");
+  assert.match(button, /outcome === "fired"\) \{\s*stopTimer\(\);\s*void sos\.trigger\(\);/);
+  assert.match(button, /outcome === "open_screen"\) \{\s*stopTimer\(\);\s*sos\.open\(\);/);
+  assert.equal(button.match(/sos\.trigger\(\)/g)?.length, 2);
+  // The same button in both builds.
+  assert.doesNotMatch(button, /APP_VARIANT|IN_APP_NAVIGATION/);
+  const screen = read("../components/SosScreen.tsx");
+  assert.doesNotMatch(screen, /components\/ui\/Button/);
+  assert.match(screen, /<SosActionButton/);
+  const action = read("../components/SosActionButton.tsx");
+  assert.match(action, /minHeight: 56/);
+  assert.match(action, /fontSize: 18/);
 });

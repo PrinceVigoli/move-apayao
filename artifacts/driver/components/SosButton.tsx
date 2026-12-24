@@ -20,16 +20,15 @@ import {
   SOS_A11Y_CONFIRM_TITLE,
   SOS_A11Y_HINT,
   SOS_BUTTON_LABEL,
+  SOS_RED,
   SOS_RELEASED_EARLY,
-  holdJustFired,
   holdProgress,
-  holdReducer,
   holdSecondsLeft,
+  holdStep,
   type HoldEvent,
   type HoldState,
 } from "@/lib/sos-core";
 
-const SOS_RED = "#c81e1e";
 const FRAME_MS = 50;
 
 const SIZES = {
@@ -42,8 +41,9 @@ const SIZES = {
 /**
  * The red SOS button (Part 17). Press and hold for 3 seconds, with a
  * progress ring and a haptic tick each second; letting go early cancels.
- * One hold sends one SOS (single flight, lib/sos-core holdReducer). While an
- * SOS is already open a tap just opens the SOS screen.
+ * One hold sends one SOS (single flight, lib/sos-core holdStep). A tap or
+ * an early release opens the SOS screen and never sends (D10); with an SOS
+ * already open, that screen shows it.
  *
  * Never hidden or disabled by a gate or the shift (C16).
  */
@@ -70,8 +70,7 @@ export function SosButton({
 
   const dispatch = useCallback(
     (event: HoldEvent) => {
-      const prev = holdRef.current;
-      const next = holdReducer(prev, event);
+      const { state: next, outcome } = holdStep(holdRef.current, event, sos.active);
       holdRef.current = next;
       setHold(next);
       setNow(event.now);
@@ -82,13 +81,14 @@ export function SosButton({
           void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => undefined);
         }
       }
-      if (holdJustFired(prev, next)) {
+      if (outcome === "fired") {
         stopTimer();
         void sos.trigger();
       }
-      if (prev.kind === "holding" && next.kind === "idle") {
+      if (outcome === "open_screen") {
         stopTimer();
-        AccessibilityInfo.announceForAccessibility(SOS_RELEASED_EARLY);
+        sos.open();
+        if (!sos.active) AccessibilityInfo.announceForAccessibility(SOS_RELEASED_EARLY);
       }
     },
     [sos],
@@ -102,15 +102,9 @@ export function SosButton({
     timer.current = setInterval(() => dispatch({ type: "tick", now: Date.now() }), FRAME_MS);
   };
   const onPressOut = () => {
-    if (sos.active && holdRef.current.kind === "idle") return;
     // Releasing after the SOS fired returns to idle, ready for a later SOS
-    // once this one closes.
+    // once this one closes. Any other release opens the SOS screen.
     dispatch({ type: "release", now: Date.now() });
-  };
-  const onPress = () => {
-    // Open SOS: a plain tap shows its screen. No SOS: a tap does nothing
-    // but the release hint (pocket taps can't send).
-    if (sos.active) sos.open();
   };
   // Review M4: a screen reader's double-tap has no duration, so it runs the
   // "activate" action instead, which asks first. Still two deliberate
@@ -142,7 +136,6 @@ export function SosButton({
     <Pressable
       onPressIn={onPressIn}
       onPressOut={onPressOut}
-      onPress={onPress}
       delayLongPress={60_000}
       accessibilityRole="button"
       accessibilityLabel={sos.active ? "SOS active. Open the SOS screen" : "SOS emergency alert"}

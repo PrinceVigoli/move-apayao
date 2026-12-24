@@ -20,6 +20,7 @@ import { StateView } from "@/components/ui/StateView";
 import { font, space, typography } from "@/constants/theme";
 import { LoadProblem, MoneyRows, SavedDataNote, StatGrid, serverErrorText } from "@/components/EarningsParts";
 import { APP_VARIANT } from "@/lib/app-variant";
+import { cleanAddress } from "@/lib/clean-address";
 import { useIsOffline } from "@/lib/network";
 import {
   type PeriodSelection,
@@ -219,7 +220,10 @@ function TripRows({ trips }: { trips: EarningsTrip[] }) {
 
 function TripRow({ trip, open, onToggle }: { trip: EarningsTrip; open: boolean; onToggle: () => void }) {
   const colors = useColors();
-  const place = [trip.pickupLabel, trip.dropoffLabel].filter(Boolean).join(" → ");
+  const place = [trip.pickupLabel, trip.dropoffLabel]
+    .filter(Boolean)
+    .map((label) => cleanAddress(label))
+    .join(" → ");
   const walkUp = trip.source === "walk_up";
   const when = `${formatManilaDay(manilaDateOfIso(trip.completedAt))}, ${formatManilaTime(trip.completedAt)}`;
   return (

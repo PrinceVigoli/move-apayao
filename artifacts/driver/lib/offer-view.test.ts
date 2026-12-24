@@ -1,0 +1,128 @@
+/** The offer screen: its three numbers, and declining (release 2, D07). */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DECLINE_OPTIONS, fareConfirmPollMs, legText, offerPaymentText, offerTiles } from "./offer-view";
+
+const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+
+test("offer tiles: the server's own distances and fare", () => {
+  assert.deepEqual(
+    offerTiles({ pickupLegKm: 1.4, pickupLegApproximate: false, distanceKm: 2, fareAmount: 67 }),
+    {
+      toPickup: "1.4 km",
+      trip: "2.0 km",
+      fare: "₱67",
+      a11y: "To pickup, 1.4 km. Trip, 2.0 km. Fare, 67.00 pesos.",
+    },
+  );
+  assert.equal(offerTiles({ pickupLegKm: 1.4, distanceKm: 2, fareAmount: 67.5 }).fare, "₱67.50");
+});
+
+test("offer tiles: a guessed distance says about", () => {
+  const tiles = offerTiles({ pickupLegKm: 1.44, pickupLegApproximate: true, distanceKm: 2, fareAmount: 67 });
+  assert.equal(tiles.toPickup, "about 1.4 km");
+  // Only the driver's own leg is guessed.
+  assert.equal(tiles.trip, "2.0 km");
+  assert.match(tiles.a11y, /^To pickup, about 1\.4 km\./);
+});
+
+test("offer tiles: an old server's offer has no pickup distance: --, never 0", () => {
+  assert.deepEqual(offerTiles({ distanceKm: 2, fareAmount: 56 }), {
+    toPickup: "--",
+    trip: "2.0 km",
+    fare: "₱56",
+    a11y: "To pickup, not known. Trip, 2.0 km. Fare, 56.00 pesos.",
+  });
+  assert.deepEqual(
+    offerTiles({ pickupLegKm: null, pickupLegApproximate: true, distanceKm: null, fareAmount: null }),
+    { toPickup: "--", trip: "--", fare: "--", a11y: "To pickup, not known. Trip, not known. Fare, not known." },
+  );
+});
+
+test("a driver already at the pickup does not read 0.0 km", () => {
+  assert.equal(legText(0), "under 0.1 km");
+  assert.equal(legText(0.04, true), "under 0.1 km");
+  assert.equal(legText(0.05), "0.1 km");
+  assert.equal(legText(12.34), "12.3 km");
+});
+
+test("payment line: cash, and how many people", () => {
+  assert.equal(offerPaymentText(undefined), "Cash · 1 passenger");
+  assert.equal(offerPaymentText(1), "Cash · 1 passenger");
+  assert.equal(offerPaymentText(3), "Cash · 3 passengers");
+});
+
+test("the trip is read every 2 s while the passenger decides, else every 5 s", () => {
+  const ask = { estimateFareAmount: 68, newFareAmount: 82, expiresAt: "2026-12-24T00:00:00Z", secondsLeft: 9 };
+  assert.equal(fareConfirmPollMs({ fareConfirm: { ...ask, status: "pending" } }), 2000);
+  assert.equal(fareConfirmPollMs({ fareConfirm: { ...ask, status: "kept" } }), 5000);
+  assert.equal(fareConfirmPollMs({ fareConfirm: null }), 5000);
+  assert.equal(fareConfirmPollMs({}), 5000);
+});
+
+test("declining: three reasons the server knows, and a way back", () => {
+  assert.deepEqual(DECLINE_OPTIONS, [
+    { reason: "too_far", label: "Too far" },
+    { reason: "vehicle_issue", label: "Vehicle issue" },
+    { reason: "other", label: "Other" },
+  ]);
+  const panel = read("../components/RideOfferPanel.tsx");
+  assert.match(panel, /title="Why are you declining\?"/);
+  assert.match(panel, /title="Keep this request"/);
+  // Back and a tap outside keep the request too.
+  assert.match(panel, /onRequestClose=\{keepRequest\}/);
+  assert.match(panel, /onScrimPress=\{keepRequest\}/);
+  // The countdown shows in the sheet as well, and the sheet goes when the offer ends.
+  assert.match(panel, /visible=\{declineOpen && secondsLeft > 0\}/);
+  assert.equal(panel.match(/<OfferTimer /g)?.length, 2);
+});
+
+test("wiring: the panel shows the server's numbers and works nothing out", () => {
+  const panel = read("../components/RideOfferPanel.tsx");
+  assert.match(panel, /offerTiles\(trip\)/);
+  assert.doesNotMatch(panel, /toFixed|fareAmount|distanceKm|pickupLegKm/);
+  for (const label of ["To pickup", "Trip", "Fare"]) assert.ok(panel.includes(`label="${label}"`), label);
+  assert.match(panel, /cleanAddress\(trip\.pickupAddress,/);
+  assert.match(panel, /cleanAddress\(trip\.dropoffAddress,/);
+  // Accept sits outside the scrolling part, above the phone's own bar.
+  const footer = panel.slice(panel.indexOf("</ScrollView>"));
+  assert.match(footer, /insets\.bottom/);
+  assert.match(footer, /title="Accept ride"/);
+});
+
+test("wiring: a decline still being sent when the offer ends does not hold the driver on a dead offer", () => {
+  const screen = read("../app/trip/[id].tsx");
+  const effect = screen.slice(screen.indexOf("const ended = offerEnded("), screen.indexOf("[wasOffer, trip?.status"));
+  // The driver said no, so it closes without the "has ended" message.
+  assert.match(effect, /closeEndedOffer\(\{ quiet: declineInFlight\.current \}\)/);
+  assert.doesNotMatch(screen, /acceptInFlight\.current \|\| declineInFlight\.current \|\| offerAnswered/);
+  // A late answer to that decline must not leave Home as well.
+  const decline = screen.slice(screen.indexOf("const onDecline ="), screen.indexOf("const onArrive ="));
+  assert.match(decline, /if \(offerClosed\.current\) return;/);
+});
+
+test("wiring: the phone stops buzzing at the tap, for Accept as for Decline", () => {
+  const screen = read("../app/trip/[id].tsx");
+  for (const [from, to] of [
+    ["const onAccept =", "sendAccept()"],
+    ["const onDecline =", "declineTrip.mutate("],
+  ]) {
+    const start = screen.indexOf(from);
+    assert.match(screen.slice(start, screen.indexOf(to, start)), /Vibration\.cancel\(\)/, from);
+  }
+});
+
+test("wiring: the trip screen uses the panel for an offer, and never says Est. fare", () => {
+  const screen = read("../app/trip/[id].tsx");
+  assert.match(screen, /isMatched \? \(/);
+  assert.match(screen, /<RideOfferPanel/);
+  assert.doesNotMatch(screen, /Why are you declining|title="Accept ride"/);
+  // One answer at a time, whichever button is tapped first.
+  assert.match(screen, /if \(declineInFlight\.current \|\| acceptInFlight\.current\) return;/);
+  assert.match(screen, /if \(!offerFresh \|\| acceptInFlight\.current \|\| declineInFlight\.current\) return;/);
+  assert.match(screen, /fareConfirmPollMs\(/);
+  for (const file of ["../app/trip/[id].tsx", "../components/RideOfferPanel.tsx", "../app/(tabs)/index.tsx"]) {
+    assert.doesNotMatch(read(file), /Est\. fare|Estimated fare/, file);
+  }
+});

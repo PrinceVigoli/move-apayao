@@ -1,0 +1,100 @@
+import React from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { Feather } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
+import { useColors } from "@/hooks/useColors";
+import { radius, space, typography, withAlpha } from "@/constants/theme";
+
+interface OnlineButtonProps {
+  /** "go": off, a bright call to action. "on": a calm "you're on" state. */
+  kind: "go" | "on";
+  title: string;
+  subtitle?: string;
+  /** The change is being sent. */
+  busy: boolean;
+  /** It cannot change now; the screen says why. */
+  disabled: boolean;
+  onPress: () => void;
+  a11yLabel: string;
+}
+
+/** The big switch at the bottom of Home that starts and ends the driver's shift. */
+export function OnlineButton({ kind, title, subtitle, busy, disabled, onPress, a11yLabel }: OnlineButtonProps) {
+  const colors = useColors();
+  const on = kind === "on";
+  const textColor = on ? colors.foreground : colors.accentForeground;
+  return (
+    <Pressable
+      onPress={() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        onPress();
+      }}
+      disabled={disabled || busy}
+      accessibilityRole="switch"
+      accessibilityLabel={a11yLabel}
+      accessibilityState={{ checked: on, disabled: disabled || busy, busy }}
+      style={({ pressed }) => [
+        styles.button,
+        {
+          backgroundColor: on ? colors.secondary : colors.accent,
+          borderColor: colors.accent,
+          transform: [{ scale: pressed ? 0.98 : 1 }],
+        },
+      ]}
+    >
+      <View
+        style={[
+          styles.signal,
+          { backgroundColor: on ? withAlpha(colors.accent, 0.18) : withAlpha(colors.accentForeground, 0.12) },
+        ]}
+      >
+        {busy ? (
+          <ActivityIndicator color={textColor} />
+        ) : (
+          <Feather name={on ? "radio" : "power"} size={22} color={on ? colors.accent : textColor} />
+        )}
+      </View>
+      <View style={styles.textCol}>
+        <Text style={[styles.title, { color: textColor }]}>{title}</Text>
+        {subtitle ? (
+          <Text style={[styles.subtitle, { color: on ? colors.secondaryForeground : textColor }]}>{subtitle}</Text>
+        ) : null}
+      </View>
+      <View
+        style={[
+          styles.track,
+          {
+            backgroundColor: on ? colors.accent : withAlpha(colors.accentForeground, 0.22),
+            alignItems: on ? "flex-end" : "flex-start",
+          },
+        ]}
+      >
+        <View style={[styles.knob, { backgroundColor: colors.accentForeground }]} />
+      </View>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  button: {
+    minHeight: 72,
+    borderRadius: radius.xl,
+    borderWidth: 2,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+    paddingVertical: space.sm,
+    paddingHorizontal: space.md,
+    elevation: 6,
+    shadowColor: "#000",
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+  },
+  signal: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
+  textCol: { flex: 1, gap: 2 },
+  title: { ...typography.h2 },
+  subtitle: { ...typography.caption },
+  track: { width: 52, height: 30, borderRadius: 15, padding: 3, justifyContent: "center" },
+  knob: { width: 24, height: 24, borderRadius: 12 },
+});

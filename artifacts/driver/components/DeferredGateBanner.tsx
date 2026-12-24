@@ -1,9 +1,10 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useLayoutEffect } from "react";
 import { AccessibilityInfo, Platform, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { typography } from "@/constants/theme";
 import { APP_VARIANT } from "@/lib/app-variant";
+import { OFFLINE_BANNER_HEIGHT, topBanners } from "@/lib/home-layout";
 import { useDriverGate } from "@/contexts/DriverGateContext";
 import { workVariantFor } from "@/lib/driver-mode";
 import type { DriverGate } from "@/lib/driver-gates";
@@ -56,10 +57,17 @@ export function DeferredGateBanner({
   useEffect(() => {
     if (announce) AccessibilityInfo.announceForAccessibility(announce);
   }, [announce]);
-  if (!text) return null;
+  const hidden = !text;
+  // Layout effect: it runs before the new bar reports its height, never after.
+  useLayoutEffect(() => {
+    if (hidden) topBanners.set("gate", 0);
+    return () => topBanners.set("gate", 0);
+  }, [hidden]);
+  if (hidden) return null;
   return (
-    <View pointerEvents="none" style={[styles.overlay, { top: insets.top + (belowOfflineBanner ? 30 : 0) }]}>
+    <View pointerEvents="none" style={[styles.overlay, { top: insets.top + (belowOfflineBanner ? OFFLINE_BANNER_HEIGHT : 0) }]}>
       <View
+        onLayout={(e) => topBanners.set("gate", e.nativeEvent.layout.height)}
         accessibilityRole="alert"
         accessibilityLiveRegion="polite"
         style={[styles.bar, { backgroundColor: colors.secondary, borderColor: colors.border }]}

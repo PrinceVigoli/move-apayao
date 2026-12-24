@@ -5,6 +5,7 @@ import {
   MOVING_LOCK_TEXT,
   bubbleAccessibilityLabel,
   closedReasonText,
+  failureText,
   insideApayao,
   messageText,
   quickReplyLabel,
@@ -46,6 +47,17 @@ describe("messageText", () => {
     assert.equal(messageText({ kind: "quick_reply", body: "x", quickReplyCode: "coming_out" }), "I'm coming out now");
     assert.equal(messageText({ kind: "location", body: null, quickReplyCode: null }), "Shared a location");
     assert.equal(messageText({ kind: "deleted", body: null, quickReplyCode: null }), "Message removed");
+  });
+
+  it("a photo is a photo before anything else: never the old-app sentence", () => {
+    const old = "Sent a photo. Update the app to see it.";
+    assert.equal(messageText({ kind: "text", body: old, quickReplyCode: null, photo: { width: 4, height: 3 } }), "Photo");
+    assert.equal(messageText({ kind: "text", body: old, quickReplyCode: null, photo: null }), old, "someone typed it");
+    assert.equal(messageText({ kind: "photo", body: null, quickReplyCode: null }), "Photo", "one still on this phone");
+  });
+
+  it("the photo limit is said in full under the photo", () => {
+    assert.equal(failureText("photo_limit", null), "Not sent — You have sent the most photos for this trip.");
   });
 });
 

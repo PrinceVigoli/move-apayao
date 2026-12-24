@@ -8,7 +8,7 @@
  * Monitoring only: nothing here (or on the screen) judges the numbers. No
  * alerts, prompts or verdict words, just times and beats per minute.
  */
-import { isOfflineFailure } from "./offline-errors";
+import { OFFLINE_ACTION_MESSAGE, isOfflineFailure } from "./offline-errors";
 
 // --- Consent note -----------------------------------------------------------------
 
@@ -280,7 +280,7 @@ const TRY_AGAIN: Record<WellnessAction, string> = {
 export function wellnessErrorView(error: unknown, action: WellnessAction): WellnessErrorView {
   const title = TRY_AGAIN[action];
   if (isOfflineFailure(error)) {
-    return { title, message: "You're offline. Try again when you have signal.", refetch: false };
+    return { title, message: OFFLINE_ACTION_MESSAGE, refetch: false };
   }
   const code = errorCode(error);
   const status = errorStatus(error);

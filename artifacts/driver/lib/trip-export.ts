@@ -25,7 +25,7 @@ export const EXPORT_FORMATS: readonly { key: ExportFormat; label: string }[] = [
 ];
 
 export const EXPORT_OFFLINE_MESSAGE =
-  "You're offline. Connect to download your trip history.";
+  "No signal. Download your trip history when it's back.";
 export const EXPORT_RATE_LIMIT_MESSAGE = "Too many downloads. Try again later.";
 export const EXPORT_SHARE_UNAVAILABLE_MESSAGE =
   "This phone can't open the share sheet, so the file could not be opened.";
