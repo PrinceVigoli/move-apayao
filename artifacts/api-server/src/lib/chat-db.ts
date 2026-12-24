@@ -5,6 +5,7 @@ import {
   incidentReportsTable,
   sweeperRunsTable,
   tripChatReadsTable,
+  tripMessagePhotosTable,
   tripMessagesTable,
   tripsTable,
   type IncidentReport,
@@ -12,6 +13,7 @@ import {
 } from "@workspace/db";
 import { scopeFor } from "./admin-scope";
 import {
+  CHAT_PHOTOS_PER_SENDER_PER_TRIP,
   CHAT_RATE_PER_MINUTE,
   CHAT_RATE_WINDOW_MS,
   CHAT_RETENTION_DAYS,
@@ -71,21 +73,21 @@ export function chatAdminScope(user: ChatUser): AdminScope | null {
   return scope?.kind === "province" ? scope : null;
 }
 
-const err = (status: number, error: string, extra: Omit<ChatError["body"], "error"> = {}): ChatError => ({
+export const chatError = (status: number, error: string, extra: Omit<ChatError["body"], "error"> = {}): ChatError => ({
   kind: "error",
   status,
   body: { error, ...extra },
 });
 
-const NOT_FOUND = err(404, "Trip not found");
-const FORBIDDEN = err(403, "Only the passenger and the assigned driver can use this chat", { code: "CHAT_FORBIDDEN" });
+const NOT_FOUND = chatError(404, "Trip not found");
+const FORBIDDEN = chatError(403, "Only the passenger and the assigned driver can use this chat", { code: "CHAT_FORBIDDEN" });
 
 /** Maps a non-participant access to its error. Admins are read-only through the admin transcript. */
-function participantError(access: ChatAccess): ChatError | null {
+export function participantError(access: ChatAccess): ChatError | null {
   if (access.kind === "passenger" || access.kind === "driver") return null;
   if (access.kind === "not_found") return NOT_FOUND;
   if (access.kind === "admin") {
-    return err(403, "Admins read trip chats read-only from the trip's Chat tab", { code: "CHAT_READ_ONLY" });
+    return chatError(403, "Admins read trip chats read-only from the trip's Chat tab", { code: "CHAT_READ_ONLY" });
   }
   return FORBIDDEN;
 }
@@ -128,7 +130,7 @@ export function accessFor(trip: ChatTrip, user: ChatUser): ChatAccess {
 }
 
 /** The messages a participant may see: a driver only their own assignment's. */
-function visibleTo(tripId: number, access: ChatAccess, userId: string): SQL {
+export function visibleTo(tripId: number, access: ChatAccess, userId: string): SQL {
   const ofTrip = eq(tripMessagesTable.tripId, tripId);
   return access.kind === "driver" ? and(ofTrip, eq(tripMessagesTable.driverId, userId))! : ofTrip;
 }
@@ -144,6 +146,8 @@ export type ChatMessageView = {
   quickReplyCode: string | null;
   lat: number | null;
   lon: number | null;
+  /** Set for a photo message; the bytes have their own endpoint (lib/chat-photo-db.ts). */
+  photo: { width: number; height: number } | null;
   clientMessageId: string | null;
   createdAt: string;
 };
@@ -154,6 +158,8 @@ export function toChatMessageView(row: TripMessage, viewerId: string, opts: { st
   // A deleted account's message kept as incident evidence (erase pending):
   // participants see it as deleted already; only staff see the content.
   const hidden = row.erasePendingAt != null && !opts.staff;
+  // A server from before release 2 blanks a message without clearing its photo size.
+  const hasPhoto = !hidden && row.kind !== "deleted" && row.photoWidth != null && row.photoHeight != null;
   return {
     id: row.id,
     tripId: row.tripId,
@@ -165,6 +171,7 @@ export function toChatMessageView(row: TripMessage, viewerId: string, opts: { st
     quickReplyCode: hidden ? null : row.quickReplyCode,
     lat: hidden ? null : row.lat,
     lon: hidden ? null : row.lon,
+    photo: hasPhoto ? { width: row.photoWidth!, height: row.photoHeight! } : null,
     clientMessageId: mine ? row.clientMessageId : null,
     createdAt: row.createdAt.toISOString(),
   };
@@ -192,8 +199,28 @@ export type SendChatResult =
   | { kind: "replay"; message: TripMessage }
   | ChatError;
 
+/** The caller's side of the chat, or why they may not send in it. */
+export async function chatSenderRole(tripId: number, user: ChatUser): Promise<{ kind: "ok"; role: ChatSenderRole } | ChatError> {
+  const loaded = await loadChatTrip(db, tripId);
+  if (!loaded) return NOT_FOUND;
+  const access = accessFor(loaded.trip, user);
+  return participantError(access) ?? { kind: "ok", role: access.kind as ChatSenderRole };
+}
+
+/** Sends one text, quick reply or location. */
+export async function sendChatMessage(tripId: number, user: ChatUser, rawBody: unknown): Promise<SendChatResult> {
+  // Validate against the caller's role (quick-reply codes differ) before any
+  // lock is taken; the transaction re-checks the participant.
+  const sender = await chatSenderRole(tripId, user);
+  if (sender.kind === "error") return sender;
+  const checked = prepareChatMessage(rawBody, sender.role);
+  if (!checked.ok) return chatError(400, checked.error, { code: checked.code });
+  return storeChatMessage(tripId, user, sender.role, checked.message);
+}
+
 /**
- * Sends one message. In one transaction (rules 1 and 2):
+ * Stores one message, and its cleaned photo when it has one. In one
+ * transaction (rules 1 and 2):
  * 0. the sender's users row FOR SHARE, first (review m1). The insert's
  *    deleted-account guard takes that lock anyway; taking it before the
  *    trip lock gives the same users → trips order as account deletion
@@ -205,22 +232,18 @@ export type SendChatResult =
  *    can't commit between the checks below and this insert;
  * 3. the participant check against the driver assigned right now;
  * 4. an idempotent replay of the same clientMessageId (200, even once closed);
- * 5. the send window (409 CHAT_CLOSED) and the rate limits (429; both per
- *    sender per trip);
- * 6. the insert, stamped with the current driver.
+ * 5. the send window (409 CHAT_CLOSED), the photo limit and the rate limits
+ *    (429; all per sender per trip);
+ * 6. the insert, stamped with the current driver, then the photo.
  */
-export async function sendChatMessage(tripId: number, user: ChatUser, rawBody: unknown): Promise<SendChatResult> {
-  // Validate against the caller's role (quick-reply codes differ) before any
-  // lock is taken; the transaction below re-checks the participant.
-  const preview = await loadChatTrip(db, tripId);
-  if (!preview) return NOT_FOUND;
-  const previewAccess = accessFor(preview.trip, user);
-  const previewRefused = participantError(previewAccess);
-  if (previewRefused) return previewRefused;
-  const checked = prepareChatMessage(rawBody, previewAccess.kind as ChatSenderRole);
-  if (!checked.ok) return err(400, checked.error, { code: checked.code });
-  const prepared: PreparedChatMessage = checked.message;
-
+export async function storeChatMessage(
+  tripId: number,
+  user: ChatUser,
+  /** The role the message was prepared for. */
+  expectedRole: ChatSenderRole,
+  prepared: PreparedChatMessage,
+  photo: { bytes: Buffer; width: number; height: number } | null = null,
+): Promise<SendChatResult> {
   const outcome = await db.transaction(async (trx) => {
     await trx.execute(sql`select 1 from users where id = ${user.id} for share`);
     await trx.execute(sql`select pg_advisory_xact_lock(${CHAT_LOCK_NAMESPACE}::int4, ${tripId}::int4)`);
@@ -231,7 +254,7 @@ export async function sendChatMessage(tripId: number, user: ChatUser, rawBody: u
     const refused = participantError(access);
     if (refused) return refused;
     const senderRole = access.kind as ChatSenderRole;
-    if (senderRole !== previewAccess.kind) return FORBIDDEN;
+    if (senderRole !== expectedRole) return FORBIDDEN;
 
     const [existing] = await trx
       .select()
@@ -247,15 +270,18 @@ export async function sendChatMessage(tripId: number, user: ChatUser, rawBody: u
 
     const window = chatWindow(trip, now);
     if (!window.open) {
-      return err(409, "This chat is closed", { code: "CHAT_CLOSED", reason: window.reason });
+      return chatError(409, "This chat is closed", { code: "CHAT_CLOSED", reason: window.reason });
     }
 
-    const [{ total }] = (await trx
-      .select({ total: sql<number>`count(*)::int` })
+    const [{ total, photos }] = (await trx
+      .select({ total: sql<number>`count(*)::int`, photos: sql<number>`count(${tripMessagesTable.photoWidth})::int` })
       .from(tripMessagesTable)
       .where(and(eq(tripMessagesTable.tripId, tripId), eq(tripMessagesTable.senderId, user.id)))) as [
-      { total: number },
+      { total: number; photos: number },
     ];
+    if (photo && Number(photos) >= CHAT_PHOTOS_PER_SENDER_PER_TRIP) {
+      return chatError(429, "You have sent the most photos for this trip.", { code: "CHAT_PHOTO_LIMIT" });
+    }
     const recent = await trx
       .select({ createdAt: tripMessagesTable.createdAt })
       .from(tripMessagesTable)
@@ -270,7 +296,7 @@ export async function sendChatMessage(tripId: number, user: ChatUser, rawBody: u
       .limit(CHAT_RATE_PER_MINUTE * 2);
     const rate = chatRateDecision({ recentSendTimes: recent.map((r) => r.createdAt), sentInTrip: Number(total), now });
     if (!rate.ok) {
-      return err(
+      return chatError(
         429,
         rate.code === "CHAT_TRIP_LIMIT"
           ? "This trip's chat has reached its message limit"
@@ -291,9 +317,16 @@ export async function sendChatMessage(tripId: number, user: ChatUser, rawBody: u
         quickReplyCode: prepared.quickReplyCode,
         lat: prepared.lat,
         lon: prepared.lon,
+        photoWidth: photo?.width ?? null,
+        photoHeight: photo?.height ?? null,
         clientMessageId: prepared.clientMessageId,
       })
       .returning();
+    if (photo) {
+      await trx
+        .insert(tripMessagePhotosTable)
+        .values({ messageId: created!.id, mimeType: "image/jpeg", bytes: photo.bytes });
+    }
     const recipientId = senderRole === "passenger" ? trip.driverId : trip.passengerId;
     return { kind: "created" as const, message: created!, senderRole, recipientId, chatOpen: window.open };
   });
@@ -348,6 +381,8 @@ export type ChatFetchResult =
       chatOpen: boolean;
       closesAt: string | null;
       closedReason: ChatClosedReason | null;
+      /** This server takes chat photos; an app that does not see it shows no photo button. */
+      photosAllowed: true;
     }
   | ChatError;
 
@@ -407,6 +442,7 @@ export async function fetchChatMessages(
     myLastReadId,
     otherLastReadId,
     ...windowFields(chatWindow(trip, now)),
+    photosAllowed: true,
   };
 }
 
@@ -507,9 +543,9 @@ export async function reportChatMessage(tripId: number, messageId: number, user:
     .select()
     .from(tripMessagesTable)
     .where(and(visibleTo(tripId, access, user.id), eq(tripMessagesTable.id, messageId)));
-  if (!message) return err(404, "Message not found");
+  if (!message) return chatError(404, "Message not found");
   if (message.senderRole === access.kind) {
-    return err(409, "You can only report a message you received", { code: "CHAT_REPORT_OWN_MESSAGE" });
+    return chatError(409, "You can only report a message you received", { code: "CHAT_REPORT_OWN_MESSAGE" });
   }
 
   const prior = await existingReport(user.id, messageId);
@@ -538,7 +574,7 @@ export async function reportChatMessage(tripId: number, messageId: number, user:
     // The message was swept (retention) between the read and the insert.
     if ((error as { code?: string; cause?: { code?: string } })?.code === "23503" ||
         (error as { cause?: { code?: string } })?.cause?.code === "23503") {
-      return err(404, "Message not found");
+      return chatError(404, "Message not found");
     }
     throw error;
   }
@@ -575,6 +611,7 @@ const TRANSCRIPT_MAX = 1_000;
  * Read-only admin view (dashboard Chat tab). The scope check runs inside the
  * transaction that locks the trip (rule 21), and the `trip_chat.viewed` audit
  * row commits with the read: it records that a view happened, not the content.
+ * A photo shows only as its size here; opening one is audited on its own.
  */
 export async function adminChatTranscript(tripId: number, admin: ChatUser): Promise<AdminTranscriptResult> {
   return db.transaction(async (trx) => {
@@ -586,7 +623,7 @@ export async function adminChatTranscript(tripId: number, admin: ChatUser): Prom
     if (!trip) return NOT_FOUND;
     const access = accessFor(trip, admin);
     if (access.kind === "not_found") return NOT_FOUND;
-    if (access.kind !== "admin") return err(403, "Forbidden");
+    if (access.kind !== "admin") return chatError(403, "Forbidden");
 
     await trx.insert(auditLogsTable).values({
       actorUserId: admin.id,
@@ -656,6 +693,7 @@ const openIncidentOn = (tripColumn: SQL) =>
  * at once, staff still see them, and they are blanked when the trip's last
  * open incident is resolved (`blankPendingChatMessages` from the incident
  * route) or by the daily retention run, whichever comes first.
+ * A photo goes with the content of its message, in the same statement.
  * The user's read cursors go either way.
  *
  * No incident row is locked here (that would invert the incident route's
@@ -668,36 +706,67 @@ export async function eraseAccountChat(tx: Transaction, userId: string): Promise
   // Two statements under READ COMMITTED could let a resolve commit between
   // them and leave a row neither blanked nor marked.
   await tx.execute(sql`
+    with erased as (
     update trip_messages m
        set kind = case when x.open then m.kind else 'deleted' end,
            body = case when x.open then m.body end,
            quick_reply_code = case when x.open then m.quick_reply_code end,
            lat = case when x.open then m.lat end,
            lon = case when x.open then m.lon end,
+           photo_width = case when x.open then m.photo_width end,
+           photo_height = case when x.open then m.photo_height end,
            sender_id = case when x.open then m.sender_id end,
            erase_pending_at = case when x.open then coalesce(m.erase_pending_at, now()) end
       from (
         select d.trip_id, ${openIncidentOn(sql`d.trip_id`)} as open
           from (select distinct trip_id from trip_messages where sender_id = ${userId}) d
       ) x
-     where m.trip_id = x.trip_id and m.sender_id = ${userId}`);
+     where m.trip_id = x.trip_id and m.sender_id = ${userId}
+     returning m.id, m.kind
+    )
+    delete from trip_message_photos p using erased e where p.message_id = e.id and e.kind = 'deleted'`);
   await tx.execute(sql`delete from trip_chat_reads where user_id = ${userId}`);
 }
 
 /**
- * Blanks erase-pending messages whose trip has no open incident left. Pass a
+ * Blanks erase-pending messages (and deletes their photos) whose trip has no open incident left. Pass a
  * trip id (an incident on it was just resolved) or nothing (daily catch-up).
  * Returns how many were blanked.
  */
 export async function blankPendingChatMessages(executor: Executor, tripId?: number | null): Promise<number> {
   const result = await executor.execute<{ id: number }>(sql`
+    with blanked as (
     update trip_messages m
        set kind = 'deleted', body = null, quick_reply_code = null, lat = null, lon = null,
-           sender_id = null, erase_pending_at = null
+           sender_id = null, photo_width = null, photo_height = null, erase_pending_at = null
      where m.erase_pending_at is not null
        ${tripId != null ? sql`and m.trip_id = ${tripId}` : sql``}
        and not ${openIncidentOn(sql`m.trip_id`)}
-     returning m.id`);
+     returning m.id
+    ),
+    photos as (
+      delete from trip_message_photos where message_id in (select id from blanked)
+    )
+    select id from blanked`);
+  return result.rows.length;
+}
+
+/**
+ * Deletes any photo left behind a blanked message. This server never leaves
+ * one, but a server from before release 2 (a rollback, or a deploy where both
+ * run) blanks a message without knowing about photos. Returns how many.
+ */
+export async function deletePhotosOfDeletedMessages(): Promise<number> {
+  const result = await db.execute<{ id: number }>(sql`
+    with gone as (
+      delete from trip_message_photos p using trip_messages m
+       where m.id = p.message_id and m.kind = 'deleted'
+      returning p.message_id as id
+    ),
+    cleared as (
+      update trip_messages set photo_width = null, photo_height = null where id in (select id from gone)
+    )
+    select id from gone`);
   return result.rows.length;
 }
 
@@ -706,7 +775,7 @@ export async function blankPendingChatMessages(executor: Executor, tripId?: numb
 const RETENTION_BATCH = 500;
 
 /**
- * Deletes trip_messages and trip_chat_reads of trips that ended more than 90
+ * Deletes trip_messages (their photos go with them) and trip_chat_reads of trips that ended more than 90
  * days ago, in batches. A trip with an open incident (any type: chat_report,
  * safety report, SOS) keeps its chat until the incident is resolved. Uses DB
  * time only (rule 8) and is idempotent.
@@ -762,6 +831,7 @@ export async function runChatRetention(): Promise<{
   messages: number;
   reads: number;
   blanked: number;
+  photos: number;
 } | null> {
   const outcome = await runExclusive(RETENTION_JOB, async () => {
     const clock = await db.execute<{ today: string }>(
@@ -772,7 +842,8 @@ export async function runChatRetention(): Promise<{
     if (last && last.lastRunOn >= today) return null;
     // Deleted accounts' evidence whose incidents have all closed (m12).
     const blanked = await blankPendingChatMessages(db);
-    const totals = { ...(await purgeExpiredTripChats()), blanked };
+    const photos = await deletePhotosOfDeletedMessages();
+    const totals = { ...(await purgeExpiredTripChats()), blanked, photos };
     await db
       .insert(sweeperRunsTable)
       .values({ name: RETENTION_JOB, lastRunOn: today })
@@ -789,7 +860,7 @@ export function startChatRetentionSweeper(): void {
   const run = () =>
     runChatRetention()
       .then((totals) => {
-        if (totals && (totals.trips > 0 || totals.blanked > 0)) logger.info(totals, "Trip chat retention removed expired chats");
+        if (totals && (totals.trips > 0 || totals.blanked > 0 || totals.photos > 0)) logger.info(totals, "Trip chat retention removed expired chats");
       })
       .catch((error) => logger.error({ err: error }, "Trip chat retention failed"));
   void run();

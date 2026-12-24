@@ -34,8 +34,8 @@ function makeLimiter(
   limit: number,
   /** true: per signed-in user (IP fallback); a function: a custom key; false: per IP. */
   byUser: boolean | ((req: Request) => string) = false,
-  /** JSON body for the 429; omitted, the library's default text is kept. */
-  limitedBody?: Record<string, unknown>,
+  /** JSON body for the 429, or a function that makes it; omitted, the library's default text is kept. */
+  limitedBody?: Record<string, unknown> | ((req: Request) => Record<string, unknown>),
   /** Requests this limiter never counts or blocks. */
   skip?: (req: Request) => boolean,
 ): RateLimitRequestHandler {
@@ -127,6 +127,19 @@ export const NAV_RATE_LIMITED_BODY = {
   code: "NAV_RATE_LIMITED",
 } as const;
 export const navigationRouteLimiter = makeLimiter("navigation-route", 60_000, 30, true, NAV_RATE_LIMITED_BODY);
+
+// Release 2: chat photo uploads, 20 a minute per user, checked before any
+// byte of the photo is read. The body is the chat's own rate answer, so the
+// app waits and tries again.
+export const chatPhotoLimiter = makeLimiter("chat-photo", 60_000, 20, true, (req) => {
+  const resetTime = (req as Request & { rateLimit?: { resetTime?: Date } }).rateLimit?.resetTime;
+  const seconds = resetTime ? Math.ceil((resetTime.getTime() - Date.now()) / 1000) : 60;
+  return {
+    error: "You're sending messages too fast. Wait a moment.",
+    code: "CHAT_RATE_LIMITED",
+    retryAfter: Math.min(60, Math.max(1, seconds)),
+  };
+});
 
 // Part 21: creating a trip share link, 10 an hour per passenger. Each create
 // rotates the link, so a client stuck in a loop would keep killing the link

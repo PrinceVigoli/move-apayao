@@ -19,6 +19,13 @@ export const CHAT_RATE_WINDOW_MS = 60_000;
  * not shared, so one side can't use up the other's allowance).
  */
 export const CHAT_MAX_PER_SENDER_PER_TRIP = 300;
+/** Photos one sender may send on one trip; they count toward the message limits too. */
+export const CHAT_PHOTOS_PER_SENDER_PER_TRIP = 20;
+/**
+ * The body of a photo message. It is stored as an ordinary text, so an app
+ * from before release 2 shows this line; a new app looks at `photo` first.
+ */
+export const CHAT_PHOTO_BODY = "Sent a photo. Update the app to see it.";
 /** Redis presence key TTL; the stream refreshes it on every ping. */
 export const CHAT_PRESENCE_TTL_S = 40;
 export const CHAT_PING_INTERVAL_MS = 25_000;
@@ -287,9 +294,10 @@ export function coalesceAllows(lastPushAtMs: number | null, nowMs: number, windo
 
 export function chatPushContent(
   senderRole: ChatSenderRole,
-  message: { kind: string; body: string | null },
+  message: { kind: string; body: string | null; photoWidth?: number | null },
 ): { title: string; body: string } {
   const title = senderRole === "driver" ? "New message from your driver" : "New message from your passenger";
+  if (message.photoWidth != null) return { title, body: "Sent a photo" };
   if (message.kind === "location") return { title, body: "Shared a location" };
   const flat = (message.body ?? "").replace(/\s+/g, " ").trim();
   return { title, body: [...flat].slice(0, CHAT_PUSH_PREVIEW_CHARS).join("") };
