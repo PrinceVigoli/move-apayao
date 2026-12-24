@@ -481,7 +481,7 @@ export function EtrikeStopsEditor({
           ? `A route needs at least ${ETRIKE_STOP_LIMITS.minStops} stops, so stops cannot be removed until you add another.`
           : atMax
             ? `This route has the most stops allowed (${ETRIKE_STOP_LIMITS.maxStops}).`
-            : "Every stop needs a map pin. Passengers see the stop names."}
+            : "Every stop needs a map pin. Passengers and drivers see the pins and the names."}
       </p>
 
       {issues.messages.length > 0 && <IssueList id="etrike-save-hint" issues={issues} />}
@@ -912,7 +912,7 @@ function PinDialog({
         <DialogHeader>
           <DialogTitle>Map pin for {name}</DialogTitle>
           <DialogDescription>
-            An e-trike reaches this stop within 60 m of the pin. Passengers and drivers see the stop name.
+            Passengers and drivers see this pin on their maps. Put it where the e-trike really stops. An e-trike reaches this stop within 60 m of the pin.
           </DialogDescription>
         </DialogHeader>
         <form

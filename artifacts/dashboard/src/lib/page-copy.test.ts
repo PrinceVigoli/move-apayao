@@ -50,3 +50,15 @@ test("the e-jeep pin dialog says that passengers and drivers see the pin", () =>
   assert.doesNotMatch(editor, /not the pin/)
   assert.match(editor, /Passengers and drivers see this pin on their maps\. Put it where the e-jeep really stops\./)
 })
+
+test("fare page: a refused save shows the server's reason, read where this client puts it", () => {
+  const page = read("../pages/fare-policy.tsx")
+  assert.match(page, /error\?\.data\?\.error \?\? "Please try again\."/)
+  assert.doesNotMatch(page, /error\?\.response/)
+})
+
+test("e-trike stops: the admin is told that people see the pin, not only the name", () => {
+  const editor = read("../components/etrike-stops-editor.tsx")
+  assert.match(editor, /Passengers and drivers see this pin on their maps\. Put it where the e-trike really stops\./)
+  assert.doesNotMatch(editor, /see the stop names?\./)
+})

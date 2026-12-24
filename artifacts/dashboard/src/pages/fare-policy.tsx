@@ -131,7 +131,7 @@ export default function FarePolicyPage() {
         },
         onError: (error: any) => {
           setConfirmOpen(false);
-          toast({ title: "Could not update fares", description: error?.response?.data?.error ?? "Please try again.", variant: "destructive" });
+          toast({ title: "Could not update fares", description: error?.data?.error ?? "Please try again.", variant: "destructive" });
         },
       },
     );
