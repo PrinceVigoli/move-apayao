@@ -375,6 +375,7 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
       const [row] = await db
         .select({
           status: tripsTable.status,
+          passengerId: tripsTable.passengerId,
           acceptedAt: tripsTable.acceptedAt,
           driverId: tripsTable.driverId,
           vehicleId: tripsTable.vehicleId,
@@ -385,6 +386,14 @@ router.get("/trips/:id/track/stream", async (req, res): Promise<void> => {
       if (closed) return;
       if (!row) {
         send("end", { reason: "trip_not_found" });
+        cleanup();
+        res.end();
+        return;
+      }
+      // A driver who declined, or whose offer ran out, must not go on to the
+      // next driver's channel: checked again each time, as the trip chat does.
+      if (!canWatchTripStream({ id: userId, role }, row)) {
+        send("end", { reason: "reassigned" });
         cleanup();
         res.end();
         return;

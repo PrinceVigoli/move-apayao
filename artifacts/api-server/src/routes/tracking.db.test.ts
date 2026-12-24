@@ -195,3 +195,27 @@ test("an admin and the asked driver still get the position while the offer is ou
     }
   }
 });
+
+test("a driver who declined stops following the ride: the next driver's id and position never reach them", { skip }, async () => {
+  const asked = await kit.createDriver();
+  const next = await kit.createDriver();
+  const { id } = await kit.createTrip("matched", asked);
+  const stream = await openStream(id, asked.token);
+  try {
+    await kit.waitFor(() => stream.of("location")[0], "their own position while the offer is out");
+    assert.equal((await kit.call("POST", `/trips/${id}/decline`, asked.token, { reason: "too_far" })).status, 200);
+    // The next driver is asked and accepts.
+    await kit.db.execute(kit.sql`update trips set status = 'accepted', driver_id = ${next.id}, vehicle_id = ${next.vehicleId},
+      matched_at = now(), offer_expires_at = null, accepted_at = now() where id = ${id}`);
+    await kit.waitFor(() => stream.of("end")[0], "the end for the driver who declined", 6_000);
+    await kit.redis.publishDriverLocation(next.id, SPOT.lat, SPOT.lon);
+    await kit.redis.publishVehicleLocation(next.vehicleId, next.id, SPOT.lat, SPOT.lon, new Date());
+    await stream.ended;
+    assert.deepEqual(stream.of("end"), [{ reason: "reassigned" }]);
+    assert.deepEqual(stream.of("status"), [], "nor how the ride goes on");
+    const heard = JSON.stringify(stream.events);
+    assert.ok(!heard.includes(next.id) && !heard.includes(next.vehicleId), heard);
+  } finally {
+    await stream.stop();
+  }
+});
