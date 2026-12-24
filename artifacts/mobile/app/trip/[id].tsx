@@ -33,6 +33,8 @@ import { RouteMap } from "@/components/RouteMap";
 import { Feather } from "@expo/vector-icons";
 import {
   useGetTrip,
+  cancelTrip as sendCancelTrip,
+  rateTrip as sendRateTrip,
   useCancelTrip,
   useRateTrip,
   getGetTripQueryKey,
@@ -42,7 +44,7 @@ import {
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
-import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { ANSWER_TIMEOUT_MS, answerWithin, offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { useSessionData } from "@/hooks/useSessionData";
 import {
   CANCEL_DETAILS_MAX,
@@ -134,8 +136,13 @@ export default function TripDetailScreen() {
     },
   });
   const { data, isLoading, isRefetching, refetch } = tripQuery;
-  const cancelTrip = useCancelTrip();
-  const rateTrip = useRateTrip();
+  // The sheet stays closed to Back while it sends, so never without a limit.
+  const cancelTrip = useCancelTrip({
+    mutation: { mutationFn: ({ id, data }) => answerWithin(sendCancelTrip(id, data), ANSWER_TIMEOUT_MS) },
+  });
+  const rateTrip = useRateTrip({
+    mutation: { mutationFn: ({ id, data }) => answerWithin(sendRateTrip(id, data), ANSWER_TIMEOUT_MS) },
+  });
 
   const trip = data?.trip;
   // Rule 16: the cancel reasons follow the trip as fetched this session,
@@ -220,7 +227,8 @@ export default function TripDetailScreen() {
             );
             return;
           }
-          if (failure.kind === "invalid") refetch();
+          // Without an answer the ride may be cancelled all the same.
+          if (failure.kind === "invalid" || failure.kind === "unknown") refetch();
           Alert.alert("Could not cancel", offlineAwareErrorMessage(error));
         },
         onSettled: () => {

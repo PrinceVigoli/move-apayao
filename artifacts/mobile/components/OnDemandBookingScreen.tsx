@@ -26,6 +26,7 @@ import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
 import * as Location from "expo-location";
 import {
+  createTrip as sendCreateTrip,
   useGetNearbyDrivers,
   useCreateTrip,
   useListTerminals,
@@ -284,7 +285,9 @@ function BookRideScreen({
   // Latched once a destination has been chosen; never reset (the preview and
   // dropoff state flip on every route change).
   const destinationChosenRef = useRef(false);
-  const createTrip = useCreateTrip();
+  const createTrip = useCreateTrip({
+    mutation: { mutationFn: ({ data }) => answerWithin(sendCreateTrip(data), ANSWER_TIMEOUT_MS) },
+  });
 
   // Where the pickup came from (Part 24): the device fix, the terminal
   // default, or the passenger (drag, tap or search). Mirrored in a ref for
@@ -910,6 +913,9 @@ function BookRideScreen({
           router.push(`/trip/${res.trip.id}`);
         },
         onError: (error: unknown) => {
+          // Without an answer the ride may be booked all the same: it then
+          // shows on this screen.
+          queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
           const activeTripId = activeTripIdOf(error);
           if (activeTripId !== null) {
             Alert.alert("Active booking", "You already have a ride in progress.", [

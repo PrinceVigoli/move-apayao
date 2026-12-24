@@ -18,6 +18,7 @@ import {
   fixedLoopDirection,
   formatManilaDay,
   formatManilaTime,
+  cancelFixedLoopReservation,
   getListMyFixedLoopReservationsQueryKey,
   useCancelFixedLoopReservation,
   useGetFixedLoopReservation,
@@ -34,7 +35,7 @@ import {
 } from "@/lib/ejeep-ticket";
 import { updatedText } from "@/lib/live-map";
 import { useIsOffline } from "@/lib/network";
-import { offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { ANSWER_TIMEOUT_MS, answerWithin, offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { ticketCancellable } from "@/lib/old-server";
 import { Button } from "@/components/ui/Button";
 import { AppText } from "@/components/ui/AppText";
@@ -74,7 +75,10 @@ export default function ReservationScreen() {
     },
   });
   const offline = useIsOffline();
-  const cancel = useCancelFixedLoopReservation();
+  // The sheet stays closed to Back while it sends, so never without a limit.
+  const cancel = useCancelFixedLoopReservation({
+    mutation: { mutationFn: ({ id, data }) => answerWithin(cancelFixedLoopReservation(id, data), ANSWER_TIMEOUT_MS) },
+  });
   const ticket = query.data?.reservation;
   // Rule 16: cancel only a ticket fetched this session, never a restored copy.
   const sessionTicket = useSessionData(query, valid)?.reservation;
@@ -117,10 +121,9 @@ export default function ReservationScreen() {
         },
         onError: (error) => {
           const status = (error as { status?: unknown } | null)?.status;
-          if (status === 409) {
-            setCancelOpen(false);
-            query.refetch();
-          }
+          // Without an answer it may be cancelled all the same.
+          query.refetch();
+          if (status === 409) setCancelOpen(false);
           Alert.alert(
             "Could not cancel",
             offlineAwareErrorMessage(
@@ -251,7 +254,7 @@ export default function ReservationScreen() {
         )}
       </Screen>
       <Modal
-        visible={cancelOpen}
+        visible={cancelOpen && ticket?.status !== "cancelled"}
         transparent
         animationType="slide"
         onRequestClose={closeCancel}

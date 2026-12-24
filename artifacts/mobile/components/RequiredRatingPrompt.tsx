@@ -11,6 +11,8 @@ import * as Haptics from "expo-haptics";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
+  rateFixedLoopReservation,
+  rateTrip as sendRateTrip,
   useRateTrip,
   useRateFixedLoopReservation,
   getGetPendingRatingQueryKey,
@@ -27,7 +29,7 @@ import { InlineNotice } from "@/components/ui/InlineNotice";
 import { StarRating } from "@/components/ui/StarRating";
 import { radius, spacing } from "@/constants/theme";
 import { usePendingRating } from "@/hooks/usePendingRating";
-import { isOfflineFailure, OFFLINE_ACTION_MESSAGE } from "@/lib/offline-errors";
+import { ANSWER_TIMEOUT_MS, answerWithin, isOfflineFailure, OFFLINE_ACTION_MESSAGE } from "@/lib/offline-errors";
 import { alreadyRated, fareText } from "@/lib/trip-view";
 
 // Same list the server accepts as DRIVER_FEEDBACK_TAGS.
@@ -50,8 +52,13 @@ export function RequiredRatingPrompt() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
-  const rateTrip = useRateTrip();
-  const rateReservation = useRateFixedLoopReservation();
+  // Nothing else can be reached while it sends, so never without a limit.
+  const rateTrip = useRateTrip({
+    mutation: { mutationFn: ({ id, data }) => answerWithin(sendRateTrip(id, data), ANSWER_TIMEOUT_MS) },
+  });
+  const rateReservation = useRateFixedLoopReservation({
+    mutation: { mutationFn: ({ id, data }) => answerWithin(rateFixedLoopReservation(id, data), ANSWER_TIMEOUT_MS) },
+  });
 
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState("");
