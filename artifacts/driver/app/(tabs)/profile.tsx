@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { View, Text, StyleSheet, Alert } from "react-native";
 import { useColors } from "@/hooks/useColors";
 import { Card } from "@/components/ui/Card";
@@ -45,6 +45,7 @@ export default function ProfileScreen() {
   const user = data?.user;
   const dp = data?.driverProfile;
 
+  const [signingOut, setSigningOut] = useState(false);
   const confirmSignOut = () => {
     Alert.alert("Sign out", "Are you sure you want to sign out?", [
       { text: "Cancel", style: "cancel" },
@@ -52,12 +53,17 @@ export default function ProfileScreen() {
         text: "Sign out",
         style: "destructive",
         onPress: async () => {
-          // An SOS on this phone: ask before going offline (review I4).
-          if (!(await confirmSignOutWithSos())) return;
-          // E-jeep taps that were not sent yet: also before the duty ends.
-          if (!(await confirmSignOutWithTaps())) return;
-          if (isOnline) await goOffline();
-          await signOut({ sosConfirmed: true, taps: "delete" });
+          setSigningOut(true);
+          try {
+            // An SOS on this phone: ask before going offline (review I4).
+            if (!(await confirmSignOutWithSos())) return;
+            // E-jeep taps that were not sent yet, for up to 12 seconds: also before the duty ends.
+            if (!(await confirmSignOutWithTaps())) return;
+            if (isOnline) await goOffline();
+            await signOut({ sosConfirmed: true, taps: "delete" });
+          } finally {
+            setSigningOut(false);
+          }
         },
       },
     ]);
@@ -216,6 +222,7 @@ export default function ProfileScreen() {
         variant="destructiveOutline"
         icon={<Feather name="log-out" size={18} color={colors.destructiveText} />}
         onPress={confirmSignOut}
+        loading={signingOut}
         style={{ marginTop: space.sm }}
       />
     </TabScreen>

@@ -15,7 +15,12 @@ export interface RunTapsView {
   lost: readonly LostTaps[];
 }
 
-/** What an e-jeep trip looks like now. The taps themselves: lib/run-taps.ts. */
+/**
+ * What an e-jeep trip looks like now. The taps themselves: lib/run-taps.ts.
+ * Call it where the trip is read (useGetFixedLoopManifest), not in a child: a
+ * child gets the new trip a moment after the tap left the list, and the count
+ * would jump back and forth.
+ */
 export function useRunTaps(trip: FixedLoopManifestResponse | undefined): RunTapsView {
   const state = useSyncExternalStore(subscribeRunTaps, runTapsState, runTapsState);
   const run = useMemo(() => (trip ? shownRun(state, trip.run.id, trip) : null), [state, trip]);

@@ -6,15 +6,13 @@ import {
   checkInFixedLoopReservation,
   controlFixedLoopRun,
   getDriverManifest,
-  getGetFixedLoopManifestQueryKey,
-  getListFixedLoopOperatorRunsQueryKey,
   recordFixedLoopHop,
   type FixedLoopManifestResponse,
 } from "@workspace/api-client-react";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { isDeviceOffline } from "@/lib/offline-errors";
+import { tripCache } from "@/lib/run-taps-cache";
 import { createTapEngine } from "@/lib/run-taps-engine";
-import { withAnswer } from "@/lib/run-taps-core";
 import { forceRefreshAccessToken, getAccessToken } from "@/lib/session";
 
 /**
@@ -23,7 +21,7 @@ import { forceRefreshAccessToken, getAccessToken } from "@/lib/session";
  * also sent while another screen is open. hooks/useRunTaps.ts shows it.
  */
 
-let client: QueryClient | null = null;
+let trips: ReturnType<typeof tripCache> | null = null;
 
 /** With the session the engine has checked, not whichever is there a moment later. */
 const as = (token: string, signal: AbortSignal): RequestInit => ({
@@ -56,27 +54,18 @@ const engine = createTapEngine<FixedLoopManifestResponse>({
     const trip = await getDriverManifest(runId, as(token, signal));
     // A Wi-Fi sign-in page also comes with status 200.
     if (trip?.run?.id !== runId) throw new Error("Not an answer from MOVE");
-    client?.setQueryData(getGetFixedLoopManifestQueryKey(runId), trip);
+    trips?.keep(trip);
     return trip;
   },
-  savedTrip: (runId) => client?.getQueryData<FixedLoopManifestResponse>(getGetFixedLoopManifestQueryKey(runId)),
-  async apply(tap, answer) {
-    if (!client) return;
-    const key = getGetFixedLoopManifestQueryKey(tap.runId);
-    // A list that was asked for before this tap must not come in after its answer.
-    await client.cancelQueries({ queryKey: key });
-    client.setQueryData<FixedLoopManifestResponse>(key, (trip) => trip && withAnswer(trip, tap, answer));
-  },
-  refresh(runId) {
-    void client?.invalidateQueries({ queryKey: getGetFixedLoopManifestQueryKey(runId) });
-    // Every list of trips: a trip that ends also ends the precise location mode.
-    void client?.invalidateQueries({ queryKey: getListFixedLoopOperatorRunsQueryKey() });
-  },
+  savedTrip: (runId) => trips?.saved(runId),
+  apply: async (tap, answer, before) => trips?.apply(tap, answer, before),
+  refresh: (runId, runsToo) => trips?.refresh(runId, runsToo),
   getAccessToken,
   renewSession: forceRefreshAccessToken,
   isOnline: () => !isDeviceOffline(),
   newId: bookingRequestId,
   now: Date.now,
+  uptime: () => performance.now(),
   setTimer: (fn, ms) => setTimeout(fn, ms),
   clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
 });
@@ -84,7 +73,7 @@ const engine = createTapEngine<FixedLoopManifestResponse>({
 /** Sends taps from now on; the result stops it. Only the LGU app has e-jeep trips. */
 export function startRunTaps(queryClient: QueryClient): () => void {
   if (APP_VARIANT !== "ejeep") return () => undefined;
-  client = queryClient;
+  trips = tripCache(queryClient);
   engine.start();
   const stopWatching = queryClient.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" || event.action.type !== "success") return;
@@ -98,7 +87,7 @@ export function startRunTaps(queryClient: QueryClient): () => void {
     stopWatching();
     appState.remove();
     engine.stop();
-    client = null;
+    trips = null;
   };
 }
 

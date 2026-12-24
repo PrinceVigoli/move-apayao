@@ -65,7 +65,8 @@ interface Options {
 }
 
 async function app({ phone = phoneStorage(), owner = "d1", trips = [trip(7)] }: Options = {}) {
-  const clock = { now: T0 };
+  /** `moved`: how far somebody, or the signal, has moved the phone's date and time. */
+  const clock = { now: T0, moved: 0 };
   const timers: { fn: () => void; at: number }[] = [];
   const world = { online: true, session: "d1" as string | null, readsSession: Promise.resolve(), beforeApply: async () => {} };
   /** What the phone last read, and what the server really has. */
@@ -73,6 +74,8 @@ async function app({ phone = phoneStorage(), owner = "d1", trips = [trip(7)] }: 
   const seen = new Set<string>();
   const calls: { tap: RunTap; at: number }[] = [];
   const refreshed: number[] = [];
+  /** Trips after which the list of trips was read again too. */
+  const runLists: number[] = [];
   let busy = 0;
   let mostAtOnce = 0;
   let renewed = 0;
@@ -109,16 +112,20 @@ async function app({ phone = phoneStorage(), owner = "d1", trips = [trip(7)] }: 
     },
     readTrip: (runId) => server.read(runId),
     savedTrip: (runId) => cache.get(runId),
-    async apply(tap, answer) {
+    async apply(tap, answer, before) {
       await world.beforeApply();
-      cache.set(tap.runId, withAnswer(cache.get(tap.runId)!, tap, answer));
+      cache.set(tap.runId, withAnswer(cache.get(tap.runId)!, tap, answer, before));
     },
-    refresh: (runId) => void refreshed.push(runId),
+    refresh(runId, runsToo) {
+      refreshed.push(runId);
+      if (runsToo) runLists.push(runId);
+    },
     getAccessToken: () => world.readsSession.then(() => (world.session ? token(world.session) : null)),
     renewSession: async () => void (renewed += 1),
     isOnline: () => world.online,
     newId: () => `tap-${phone.saved().length}-${clock.now}-${Math.random()}`,
-    now: () => clock.now,
+    now: () => clock.now + clock.moved,
+    uptime: () => clock.now - T0,
     setTimer(fn, ms) {
       const timer = { fn, at: clock.now + ms };
       timers.push(timer);
@@ -157,7 +164,7 @@ async function app({ phone = phoneStorage(), owner = "d1", trips = [trip(7)] }: 
   void engine.setOwner(owner);
   await settle();
   return {
-    engine, phone, clock, world, cache, server, serve, calls, refreshed, settle, pass, hop,
+    engine, phone, clock, world, cache, server, serve, calls, refreshed, runLists, settle, pass, hop,
     onBoard: (runId = 7) => shownRun(engine.getState(), runId, cache.get(runId)!).load.onBoard,
     lost: () => engine.getState().lost.map(({ reason, count }) => [reason, count]),
     mostAtOnce: () => mostAtOnce,
@@ -311,6 +318,61 @@ test("the server says when: not sooner, also when the signal comes back", async 
   assert.equal(a.calls.length, 1);
   await a.pass(1_000);
   assert.equal(a.calls.length, 2);
+});
+
+test("the signal puts the phone's clock back an hour: the next try does not wait an hour", async () => {
+  const a = await app();
+  a.server.send = async () => { throw noSignal(); };
+  await a.hop();
+  await a.pass(5_000);
+  a.clock.moved = -3_600_000;
+  await a.pass(7_000);
+  assert.deepEqual(a.calls.map((c) => c.at), [5_000, 7_000, 12_000]);
+
+  // The same for the server's own "not before", and for a server without hops.
+  for (const [error, wait] of [
+    [httpError(429, { error: "Slow down" }, { "Retry-After": "40" }), 40_000],
+    [httpError(404, "Cannot POST"), 60_000],
+  ] as const) {
+    const b = await app();
+    b.server.send = async (tap) => (b.calls.length < 2 ? Promise.reject(error) : b.serve(tap));
+    await b.hop();
+    await b.pass(5_000);
+    b.clock.moved = -3_600_000;
+    await b.pass(wait - 1);
+    assert.equal(b.calls.length, 1);
+    await b.pass(1);
+    assert.equal(b.calls.length, 2);
+    assert.equal(b.engine.getState().taps.length, 0);
+  }
+});
+
+test("got off by name while a poll already has it: one place of the booking", async () => {
+  const list = [ticket(3, { status: "boarded", seats: [3, 4] })];
+  const a = await app({ trips: [trip(7, list)] });
+  let answer!: (value: unknown) => void;
+  a.server.send = () => new Promise((resolve) => (answer = resolve));
+  await a.engine.add({ runId: 7, kind: "off", reservationId: 3 });
+  await a.pass(5_000);
+  const reply = (await a.serve(a.calls[0].tap)) as { load: never };
+  a.cache.set(7, { ...trip(7, [ticket(3, { status: "boarded", seats: [3] })]), load: reply.load });
+  answer(reply);
+  await a.settle();
+  assert.deepEqual(a.cache.get(7)!.reservations.map((r) => [r.status, r.seats]), [["boarded", [3]]]);
+});
+
+test("the list of trips is read again only when a trip can have ended, not after every person", async () => {
+  const a = await app();
+  await a.hop();
+  await a.pass(5_000);
+  assert.deepEqual([a.refreshed, a.runLists], [[7], []]);
+  await a.engine.add({ runId: 7, kind: "arrive", fromIndex: 0, toName: "S1" });
+  await a.pass(5_000);
+  assert.deepEqual(a.runLists, [7]);
+  a.server.send = async () => { throw httpError(409, { error: "Ended", code: "RUN_NOT_ACTIVE" }); };
+  await a.hop();
+  await a.pass(5_000);
+  assert.deepEqual(a.runLists, [7, 7]);
 });
 
 test("no answer for 12 seconds: the request is stopped, and a late answer changes nothing", async () => {
@@ -705,8 +767,10 @@ test("wiring: the right requests, as the driver whose taps they are", () => {
   // R12: whoever is on board stays there until "− 1 got off".
   assert.match(lib, /action: "next_stop", expectedStopIndex: tap\.fromIndex, keepBoarded: true/);
   assert.match(lib, /authorization: `Bearer \$\{token\}`/);
-  // A poll that started before the tap must not undo its answer.
-  assert.match(lib, /await client\.cancelQueries\(\{ queryKey: key \}\);\n\s*client\.setQueryData/);
+  // What the answers do to the trips in memory: lib/run-taps-cache.test.ts.
+  assert.match(lib, /tripCache\(queryClient\)/);
+  // Waits run on the phone's running clock, never on its date.
+  assert.match(lib, /uptime: \(\) => performance\.now\(\)/);
   // The C-trike app has no e-jeep trips.
   assert.match(lib, /if \(APP_VARIANT !== "ejeep"\) return \(\) => undefined;/);
 });
@@ -732,6 +796,9 @@ test("wiring: sign-out sends first, asks about what is left, and only then delet
   // Profile asks before it ends the duty, not after.
   const profile = read("../app/(tabs)/profile.tsx");
   assert.match(profile, /confirmSignOutWithTaps\(\)\)\) return;\s*if \(isOnline\) await goOffline\(\);/);
+  // Sending can take 12 seconds: the button shows it, and cannot be pressed twice.
+  assert.match(profile, /setSigningOut\(true\);\s*try \{[\s\S]*\} finally \{\s*setSigningOut\(false\);/);
+  assert.match(profile, /title="Sign out"[\s\S]{0,200}loading=\{signingOut\}/);
   // A new password ends the session on the server: the taps stay for the same driver.
   const account = read("../app/account.tsx");
   assert.match(account, /Password changed[\s\S]*taps: "keep"[\s\S]*Deactivate account[\s\S]*taps: "delete"/);

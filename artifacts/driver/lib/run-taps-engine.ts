@@ -58,16 +58,19 @@ export interface TapEngineDeps<M> {
   readTrip(runId: number, signal: AbortSignal, token: string): Promise<M>;
   /** The trip as the phone knows it. */
   savedTrip(runId: number): M | undefined;
-  /** Writes an answer into the trip the phone knows. */
-  apply(tap: RunTap, answer: TapAnswer): Promise<void>;
-  /** The trip changed on the server: read it again. */
-  refresh(runId: number, tap: RunTap): void;
+  /** Writes an answer into the trip the phone knows. `before`: that trip as it was before a hop. */
+  apply(tap: RunTap, answer: TapAnswer, before?: M): Promise<void>;
+  /** The trip changed on the server: read it again. `runsToo`: also the list of trips, it may have ended. */
+  refresh(runId: number, runsToo: boolean): void;
   getAccessToken(): Promise<string | null>;
   /** The server refused the session (401). */
   renewSession(): Promise<unknown>;
   isOnline(): boolean;
   newId(): string;
+  /** Date and time, for the taps themselves: a restart must not lose it. */
   now(): number;
+  /** The phone's running clock in ms, for waits: nobody can set it back. */
+  uptime(): number;
   setTimer(fn: () => void, ms: number): unknown;
   clearTimer(timer: unknown): void;
 }
@@ -116,15 +119,16 @@ export function createTapEngine<M extends Trip>(deps: TapEngineDeps<M>) {
   const unsaved = new Set<string>();
   let sent = new Set<string>();
   let held: TapListState<M>["held"] = null;
+  /** By the running clock, like `retryAt` and `notBefore`. */
   const noHopsUntil = new Map<number, number>();
 
   let running = false;
   let busy = false;
   let timer: unknown = null;
   let failures = 0;
-  let retryAt = 0;
+  let retryAt = -Infinity;
   /** The server's own "not before" (Retry-After); the signal does not shorten it. */
-  let notBefore = 0;
+  let notBefore = -Infinity;
   let stopRequest: (() => void) | null = null;
   /** Counts lists: an answer for an earlier list changes nothing in this one. */
   let list = 0;
@@ -198,14 +202,14 @@ export function createTapEngine<M extends Trip>(deps: TapEngineDeps<M>) {
       finishFlushes(false);
       return;
     }
-    const now = deps.now();
+    const now = deps.uptime();
     for (const [runId, until] of noHopsUntil) {
       if (until <= now) {
         noHopsUntil.delete(runId);
         publish();
       }
     }
-    const next = nextToSend(savedTaps(), now, flushes.size > 0, skips);
+    const next = nextToSend(savedTaps(), deps.now(), flushes.size > 0, skips);
     const waits = [...noHopsUntil.values()].map((until) => until - now);
     if (next) {
       const wait = Math.max("waitMs" in next ? next.waitMs : 0, retryAt - now, notBefore - now);
@@ -258,7 +262,7 @@ export function createTapEngine<M extends Trip>(deps: TapEngineDeps<M>) {
       try {
         const answer = checkedAnswer(tap, await request(as, (signal, token) => deps.send(tap, signal, token)));
         if (!answer) throw new Error("Not an answer to this tap");
-        await deps.apply(tap, answer).catch(() => undefined);
+        await deps.apply(tap, answer, held?.tapId === tap.tapId ? held.trip : undefined).catch(() => undefined);
         result = { outcome: "ok" };
       } catch (error) {
         failure = error;
@@ -279,22 +283,24 @@ export function createTapEngine<M extends Trip>(deps: TapEngineDeps<M>) {
       if (result.outcome === "ok" || result.outcome === "drop") {
         store = settleTap(store, tap, result, skips);
         held = null;
-        failures = retryAt = notBefore = 0;
+        failures = 0;
+        retryAt = notBefore = -Infinity;
         publish();
         void save();
         if (result.outcome === "drop" || !store.taps.some((other) => other.runId === tap.runId && !skips(other))) {
-          deps.refresh(tap.runId, tap);
+          deps.refresh(tap.runId, tap.kind === "arrive" || result.outcome === "drop");
         }
       } else if (result.outcome === "old_server") {
-        noHopsUntil.set(tap.runId, deps.now() + NO_HOPS_RETRY_MS);
+        noHopsUntil.set(tap.runId, deps.uptime() + NO_HOPS_RETRY_MS);
         held = null;
-        failures = retryAt = 0;
+        failures = 0;
+        retryAt = -Infinity;
         publish();
       } else {
         const afterMs = "afterMs" in result ? result.afterMs : undefined;
-        retryAt = deps.now() + retryDelayMs(failures);
+        retryAt = deps.uptime() + retryDelayMs(failures);
         failures += 1;
-        if (afterMs !== undefined) notBefore = deps.now() + afterMs;
+        if (afterMs !== undefined) notBefore = deps.uptime() + afterMs;
         // No signal after all: whoever waits for the taps is told now.
         if (typeof (failure as { status?: unknown } | null)?.status !== "number") finishFlushes(false);
       }
@@ -313,7 +319,8 @@ export function createTapEngine<M extends Trip>(deps: TapEngineDeps<M>) {
     sent = new Set();
     unsaved.clear();
     noHopsUntil.clear();
-    failures = retryAt = notBefore = 0;
+    failures = 0;
+    retryAt = notBefore = -Infinity;
     finishFlushes(false);
   };
 
@@ -428,14 +435,15 @@ export function createTapEngine<M extends Trip>(deps: TapEngineDeps<M>) {
         };
         const timeout = deps.setTimer(() => done(false), TAP_TIMEOUT_MS);
         flushes.add(done);
-        retryAt = 0;
+        retryAt = -Infinity;
         kick();
       });
     },
 
     /** Signal is back, or the app is in front again: do not wait for the next try. */
     wake(): void {
-      failures = retryAt = 0;
+      failures = 0;
+      retryAt = -Infinity;
       kick();
     },
     /** A trip was read again: its server may have been updated, or the trip ended. */
