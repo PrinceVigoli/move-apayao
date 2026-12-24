@@ -254,6 +254,33 @@ describe("line visibility", () => {
     );
   });
 
+  it("splits the distance into the way to the pickup and the trip, to the centavo", () => {
+    for (const [distance, pickupDistance] of [[69.64, 20.31], [0.3, 0.1], [45, 45], [1234.56, 0.01]] as const) {
+      const lines = breakdownLines({ ...ZERO_BREAKDOWN, distance, pickupDistance });
+      assert.deepEqual(
+        lines.map((l) => [l.key, l.label]),
+        [["base", "Base fare"], ["pickupDistance", "Driver to pickup"], ["tripDistance", "Trip distance"]],
+      );
+      assert.equal(lines[1]!.amount, pickupDistance);
+      assert.equal(Math.round(lines[1]!.amount * 100) + Math.round(lines[2]!.amount * 100), Math.round(distance * 100));
+    }
+  });
+
+  it("keeps one Distance line when the server does not split it, or no way to the pickup was paid", () => {
+    const one = [["base", ZERO_BREAKDOWN.base], ["distance", 30]];
+    const at = (over: { pickupDistance?: number }) =>
+      breakdownLines({ ...ZERO_BREAKDOWN, distance: 30, ...over }).map((l) => [l.key, l.amount]);
+    assert.deepEqual(at({}), one);
+    assert.deepEqual(at({ pickupDistance: undefined }), one);
+    assert.deepEqual(at({ pickupDistance: 0 }), one, "walk-ups and trips before the update");
+  });
+
+  it("the period's lines are split the same way and still add up to all cash collected", () => {
+    const lines = totalsLines({ ...ZERO_BREAKDOWN, base: 120, distance: 69.64, pickupDistance: 20.31, walkUps: 1, walkUpFare: 47.5 });
+    assert.deepEqual(lines.map((l) => l.key), ["base", "pickupDistance", "tripDistance", "walkUpFare"]);
+    assert.equal(lines.reduce((s, l) => s + Math.round(l.amount * 100), 0), 23_714);
+  });
+
   it("treats float noise below a centavo as zero", () => {
     const keys = breakdownLines({ ...ZERO_BREAKDOWN, rounding: 1e-9, unexplained: -0.004 }).map((l) => l.key);
     assert.equal(keys.includes("rounding"), false);
