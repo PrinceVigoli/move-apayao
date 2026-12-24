@@ -52,7 +52,7 @@ export function PageHeader({
 
   return (
     <header className={cn("flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between", className)}>
-      <div className="min-w-0 flex-[1_1_20rem] space-y-1.5">
+      <div className="min-w-0 sm:flex-[1_1_20rem] space-y-1.5">
         {back && (
           <Link
             href={back.href}
