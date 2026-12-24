@@ -10,8 +10,11 @@ import {
   asksFirst,
   pinnedRouteStops,
   roadLineErrorText,
+  roadLineFailure,
+  roadLineFailureText,
   roadLineState,
   runRoadLineAction,
+  withRoadLineAnswer,
   type RoadLineAction,
   type RoadLines,
 } from "./ejeep-road-line"
@@ -122,7 +125,7 @@ test("refusals are told by status and code", async (t) => {
     t.mock.method(globalThis, "fetch", async () => Response.json({ error: "x", ...(code ? { code } : {}) }, { status }))
     const error = await runRoadLineAction(action, "outbound", NEEDS_CHECK).then(() => null, (e: unknown) => e)
     assert.ok(error)
-    return roadLineErrorText(action, error)
+    return roadLineErrorText(error)
   }
   assert.equal(await text("saved_loop", 409, "SAVED_LOOP_NOT_FOUND"), "The saved loop was not found.")
   assert.equal(await text("saved_loop", 409, "SAVED_LOOP_UNCLEAR"), "The saved loop does not match the stops. Check the ASC pin.")
@@ -130,12 +133,14 @@ test("refusals are told by status and code", async (t) => {
     await text("build", 503, "ROAD_SERVICE_UNAVAILABLE"),
     "The road service did not answer. Nothing was changed. Try again in a minute.",
   )
+  // A 503 from anything but the road service (a proxy, say) does not prove that nothing changed.
+  assert.doesNotMatch(await text("build", 503), /Nothing was changed/)
   assert.match(await text("build", 409, "STOPS_NEED_PINS"), /map pin/)
   assert.match(await text("confirm", 409, "LINE_CHANGED"), /line changed/)
   assert.match(await text("confirm", 403), /provincial admins/)
   // A code under another status, or a lost connection, promises nothing.
-  assert.equal(await text("saved_loop", 500, "SAVED_LOOP_NOT_FOUND"), roadLineErrorText("saved_loop", new TypeError("offline")))
-  assert.doesNotMatch(roadLineErrorText("build", new TypeError("offline")), /Nothing was changed/)
+  assert.equal(await text("saved_loop", 500, "SAVED_LOOP_NOT_FOUND"), roadLineErrorText(new TypeError("offline")))
+  assert.doesNotMatch(roadLineErrorText(new TypeError("offline")), /Nothing was changed/)
 })
 
 test("replacing a confirmed line asks first, also when it is the other direction's", () => {
@@ -148,6 +153,8 @@ test("replacing a confirmed line asks first, also when it is the other direction
   // The same loop again keeps the confirmation; over a line built from the stops it does not.
   assert.equal(asksFirst("saved_loop", { outbound: NEEDS_CHECK, return: CONFIRMED }), false)
   assert.equal(asksFirst("saved_loop", { outbound: NEEDS_CHECK, return: { ...CONFIRMED, source: "osrm" } }), true)
+  // Stops moved since that line was made, so the loop may be cut elsewhere now.
+  assert.equal(asksFirst("saved_loop", { outbound: DOES_NOT_FIT, return: CONFIRMED }), true)
   assert.equal(asksFirst("confirm", { outbound: NEEDS_CHECK, return: ready }), false)
 })
 
@@ -169,6 +176,36 @@ test("each action makes its one call; confirm sends the builtAt that was on scre
   ])
 })
 
+test("a road answer never puts older stops back over a save made meanwhile", () => {
+  const answer = service({ outbound: CONFIRMED, return: NEEDS_CHECK })
+  const cached = (version: string) => ({
+    service: { ...service({ outbound: NEEDS_CHECK, return: NEEDS_CHECK }), version },
+    marker: "kept",
+  })
+  const same = cached("v1")
+  assert.deepEqual(withRoadLineAnswer(same, answer), { ...same, service: answer })
+  const newer = cached("v2")
+  assert.equal(withRoadLineAnswer(newer, answer), newer)
+  assert.equal(withRoadLineAnswer(undefined, answer), undefined)
+})
+
+test("an error goes away when a lost answer turns out to have worked", () => {
+  const before = service({ outbound: NEEDS_CHECK, return: line() })
+  const after = service({ outbound: CONFIRMED, return: line() })
+  for (const lost of [new TypeError("offline"), { status: 504, data: null }]) {
+    const failure = roadLineFailure(lost, before)
+    assert.match(roadLineFailureText(failure, before)!, /did not work/)
+    assert.equal(roadLineFailureText(failure, after), null)
+  }
+  // A refusal still holds: the reload after it brings the line it talks about.
+  const refused = roadLineFailure({ status: 409, data: { code: "LINE_CHANGED" } }, before)
+  const other = service({ outbound: { ...NEEDS_CHECK, builtAt: "2026-12-24T03:00:00Z" }, return: line() })
+  assert.equal(roadLineFailureText(refused, other), "The line changed. Check the map again.")
+  // New stops end every message.
+  assert.equal(roadLineFailureText(refused, { ...other, version: "v2" }), null)
+  assert.equal(roadLineFailureText(null, before), null)
+})
+
 // ---------------------------------------------------------------- map
 
 test("the map shows only pinned stops, numbered as in the list", () => {
@@ -185,7 +222,11 @@ test("requireLine: no straight line between the stops when there is no polyline"
   for (const none of [null, undefined, ""]) {
     assert.deepEqual(routeMapPaths(stops, none, true), { line: [], view: pins })
   }
-  assert.equal(routeMapPaths(stops, POLYLINE, true).line.length, 3)
+  // "Check the pins": a pin far from the road must be on the map too.
+  const drawn = routeMapPaths(stops, POLYLINE, true)
+  assert.equal(drawn.line.length, 3)
+  assert.deepEqual(drawn.view, [...drawn.line, ...pins])
+  assert.equal(routeMapPaths(stops, POLYLINE, false).view.length, 3)
   // The e-trike page keeps its straight-line fallback.
   assert.deepEqual(routeMapPaths(stops, null, false), { line: pins, view: pins })
 })
@@ -297,4 +338,5 @@ test("wiring: the editor gives the card the server's stops and its unsaved state
     /<EjeepRoadLineCard service=\{query\.data\.service\} unsaved=\{dirty \|\| stale\} \/>/,
   )
   assert.match(read("../components/ejeep-road-line-card.tsx"), /<RouteStopsMap[^>]*requireLine/)
+  assert.match(read("../components/ejeep-road-line-card.tsx"), /withRoadLineAnswer\(old, next\)/)
 })

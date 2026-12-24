@@ -61,12 +61,13 @@ function FitGooglePath({ path }: { path: Array<{ lat: number; lng: number }> }) 
 
 /**
  * The line to draw and the points to fit on screen. Without a polyline the
- * line is straight between the stops, or nothing at all with `requireLine`.
+ * line is straight between the stops, or nothing at all with `requireLine`,
+ * where a pin may be far from the road and so must be fitted too.
  */
 export function routeMapPaths(orderedStops: RouteStop[], routePolyline: string | null | undefined, requireLine: boolean) {
   const stopPath = orderedStops.map((stop) => ({ lat: stop.lat, lng: stop.lon }))
   const line = routePolyline ? decodeGooglePolyline(routePolyline) : requireLine ? [] : stopPath
-  return { line, view: line.length > 0 ? line : stopPath }
+  return { line, view: requireLine ? [...line, ...stopPath] : line.length > 0 ? line : stopPath }
 }
 
 /** Read-only street map used by the route-detail viewer and the e-jeep road line card. */

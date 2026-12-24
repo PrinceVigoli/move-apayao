@@ -12,11 +12,14 @@ import {
   asksFirst,
   pinnedRouteStops,
   roadDirectionLabel,
-  roadLineErrorText,
+  roadLineFailure,
+  roadLineFailureText,
   roadLineState,
   runRoadLineAction,
+  withRoadLineAnswer,
   type RoadDirection,
   type RoadLineAction,
+  type RoadLineFailure,
   type RoadLines,
 } from "@/lib/ejeep-road-line"
 import { useToast } from "@/hooks/use-toast"
@@ -58,8 +61,7 @@ function RoadLineCard({ service, lines, unsaved }: CardProps & { lines: RoadLine
   const [direction, setDirection] = useState<RoadDirection>("outbound")
   const [busy, setBusy] = useState<RoadLineAction | null>(null)
   const [asking, setAsking] = useState<RoadLineAction | null>(null)
-  /** About the stops as they were then; saving new stops takes it away. */
-  const [error, setError] = useState<{ text: string; version: string } | null>(null)
+  const [failure, setFailure] = useState<RoadLineFailure | null>(null)
   const [finished, setFinished] = useState(0)
   const textRef = useRef<HTMLParagraphElement>(null)
 
@@ -75,20 +77,20 @@ function RoadLineCard({ service, lines, unsaved }: CardProps & { lines: RoadLine
 
   const run = async (action: RoadLineAction) => {
     setBusy(action)
-    setError(null)
+    setFailure(null)
     const queryKey = getGetAdminFixedLoopServiceQueryKey()
     try {
       const next = await runRoadLineAction(action, direction, lines[direction])
       // A read that started before the change must not put the old line back.
       await queryClient.cancelQueries({ queryKey })
-      queryClient.setQueryData<AdminFixedLoopServiceResponse>(queryKey, (old) => (old ? { ...old, service: next } : old))
+      queryClient.setQueryData<AdminFixedLoopServiceResponse>(queryKey, (old) => withRoadLineAnswer(old, next))
       toast(
         action === "confirm"
           ? { title: `Road confirmed: ${roadDirectionLabel(direction)}` }
           : { title: "Road line made", description: "Check the map in both directions." },
       )
-    } catch (failure) {
-      setError({ text: roadLineErrorText(action, failure), version: service.version })
+    } catch (error) {
+      setFailure(roadLineFailure(error, service))
     } finally {
       setBusy(null)
       setFinished((n) => n + 1)
@@ -103,12 +105,12 @@ function RoadLineCard({ service, lines, unsaved }: CardProps & { lines: RoadLine
       direction={direction}
       unsaved={unsaved}
       busy={busy}
-      error={error?.version === service.version ? error.text : null}
+      error={roadLineFailureText(failure, service)}
       asking={asking}
       textRef={textRef}
       onDirection={(next) => {
         setDirection(next)
-        setError(null)
+        setFailure(null)
       }}
       onAction={(action) => (asksFirst(action, lines) ? setAsking(action) : void run(action))}
       onAnswer={(yes) => {

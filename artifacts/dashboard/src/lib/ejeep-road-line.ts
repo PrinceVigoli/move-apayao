@@ -8,6 +8,7 @@ import {
   confirmFixedLoopRoadLine,
   rebuildFixedLoopRoadLine,
   type AdminFixedLoopService,
+  type AdminFixedLoopServiceResponse,
   type AdminFixedLoopServiceRoadLines,
   type FixedLoopRoadLineView,
   type FixedLoopStop,
@@ -101,15 +102,17 @@ function roadLineNotes(line: FixedLoopRoadLineView): string[] {
 
 /**
  * Whether an action would take away a confirmed line, in either direction: a
- * build replaces every direction whose stops are all pinned, and the saved
- * loop keeps a confirmation only when the line already came from it.
+ * build replaces every direction whose stops are all pinned. The saved loop
+ * keeps a confirmation only when it gives the same line again: not over a line
+ * from the stops, and maybe not once stops moved so far that a line stopped fitting.
  */
 export function asksFirst(action: RoadLineAction, lines: RoadLines): boolean {
   if (action === "confirm") return false
+  const stopsMoved = ROAD_DIRECTIONS.some((direction) => lines[direction].status === "does_not_fit")
   return ROAD_DIRECTIONS.some((direction) => {
     const line = lines[direction]
     if (line.status !== "confirmed") return false
-    return action === "build" ? line.stopsReady : line.source !== "saved_loop"
+    return action === "build" ? line.stopsReady : stopsMoved || line.source !== "saved_loop"
   })
 }
 
@@ -130,8 +133,44 @@ export async function runRoadLineAction(
   }
 }
 
+/**
+ * The cached service after an action's answer. An answer about other stops than
+ * the ones on screen (a save went through meanwhile) is left out: the read that
+ * follows every action brings the truth.
+ */
+export function withRoadLineAnswer<T extends Pick<AdminFixedLoopServiceResponse, "service">>(
+  old: T | undefined,
+  service: AdminFixedLoopService,
+): T | undefined {
+  return old && old.service.version === service.version ? { ...old, service } : old
+}
+
+export interface RoadLineFailure {
+  text: string
+  version: string
+  /** The lines as they were, when the server may have done the work although no answer came; null for a refusal. */
+  lines: string | null
+}
+
+export function roadLineFailure(error: unknown, service: AdminFixedLoopService): RoadLineFailure {
+  const status = (error as { status?: number } | null)?.status ?? 0
+  const refused = status >= 400 && status < 500
+  return {
+    text: roadLineErrorText(error),
+    version: service.version,
+    lines: refused ? null : JSON.stringify(service.roadLines),
+  }
+}
+
+/** The error to show now: gone with new stops, or when the lines show that the action worked after all. */
+export function roadLineFailureText(failure: RoadLineFailure | null, service: AdminFixedLoopService): string | null {
+  if (!failure || failure.version !== service.version) return null
+  if (failure.lines !== null && failure.lines !== JSON.stringify(service.roadLines)) return null
+  return failure.text
+}
+
 /** Why an action did not work, told by status and code. */
-export function roadLineErrorText(action: RoadLineAction, error: unknown): string {
+export function roadLineErrorText(error: unknown): string {
   const { status, data } = (error ?? {}) as { status?: number; data?: { code?: unknown } | null }
   if (status === 409) {
     switch (data?.code) {
@@ -145,7 +184,7 @@ export function roadLineErrorText(action: RoadLineAction, error: unknown): strin
         return "The line changed. Check the map again."
     }
   }
-  if (status === 503 && action === "build") {
+  if (status === 503 && data?.code === "ROAD_SERVICE_UNAVAILABLE") {
     return "The road service did not answer. Nothing was changed. Try again in a minute."
   }
   if (status === 403) return "Only provincial admins can change the road line."
