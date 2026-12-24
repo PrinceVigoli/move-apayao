@@ -48,8 +48,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Choose a profile photo to help your assigned driver recognise you.",
-          "cameraPermission": false,
+          "photosPermission": "Choose a photo for your profile or to send to your driver.",
+          "cameraPermission": "Take a photo to send to your driver.",
           "microphonePermission": false
         }
       ],

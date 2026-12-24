@@ -28,6 +28,7 @@ import {
   nextDue,
   parseStoredOutbox,
   persistableOutbox,
+  photoBlockedText,
   readPointerToSend,
   reconcileOutbox,
   reconnectDelayMs,
@@ -677,6 +678,17 @@ describe("composerState", () => {
       assert.equal(composerState({ ...base, tripItems: three }).canSend, true);
       const failed = waiting(4, { status: "failed", failure: "gave_up" });
       assert.deepEqual(photos({ tripItems: [...three.slice(1), failed] }), [true, null]);
+    });
+
+    it("a photo already on the screen says why it cannot go now", () => {
+      const why = (over: Partial<Parameters<typeof composerState>[0]>, allowed = true) =>
+        photoBlockedText(composerState({ ...base, ...over }), allowed);
+      assert.equal(why({}), null);
+      assert.equal(why({ offline: true }), null, "it waits on the phone");
+      assert.match(why({ chatOpen: false, closedReason: "expired" }) ?? "", /30 minutes/);
+      assert.equal(why({ tripItems: [1, 2, 3].map((n) => waiting(n)) }), PHOTOS_WAITING_TEXT);
+      assert.equal(why({}, false), PHOTO_NOT_YET_TEXT);
+      assert.equal(why({ offline: true }, false), PHOTO_NOT_YET_TEXT);
     });
 
     it("after the server's photo limit only photos stop", () => {

@@ -667,6 +667,15 @@ export function composerState(input: ComposerInput): ComposerState {
   };
 }
 
+/** Why the photo on the screen cannot go now, or null when it can. `allowed`: the server takes photos. */
+export function photoBlockedText(
+  composer: Pick<ComposerState, "canSendPhoto" | "photoNotice" | "notice">,
+  allowed: boolean,
+): string | null {
+  if (composer.canSendPhoto) return allowed ? null : PHOTO_NOT_YET_TEXT;
+  return composer.photoNotice ?? composer.notice;
+}
+
 /**
  * What the screen reader should say when the composer notice changes, or
  * null. The visible rate-limit countdown ticks every second; it is spoken

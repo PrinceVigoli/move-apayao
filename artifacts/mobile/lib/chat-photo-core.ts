@@ -60,11 +60,48 @@ export function photoBox(width: number | null, height: number | null): { width: 
  * What to do when a photo did not load. `status`: what the server says about
  * it, or null when it does not answer. `tries`: repairs already made.
  */
-export function afterPhotoLoadError(status: number | null, tries: number): "refresh" | "reload" | "gone" | "failed" {
+export function afterPhotoLoadError(
+  status: number | null,
+  tries: number,
+): "refresh" | "reload" | "gone" | "no_signal" | "failed" {
+  if (status === null) return "no_signal";
   if (status === 404) return "gone";
   if (tries > 0) return "failed";
   if (status === 401) return "refresh";
   return status === 200 ? "reload" : "failed";
+}
+
+const MAX_ZOOM = 5;
+
+/** A photo on the full screen: how many times bigger, and how far from the middle of the page. */
+export interface Zoom {
+  scale: number;
+  x: number;
+  y: number;
+}
+
+/**
+ * The photo after two fingers grew it by `factor` around a spot (counted from
+ * the middle of the page), or a finger moved it. It never leaves its own edge.
+ */
+export function moveZoom(
+  from: Zoom,
+  by: { factor?: number; aroundX?: number; aroundY?: number; dx?: number; dy?: number },
+  page: { width: number; height: number },
+): Zoom {
+  "worklet";
+  const { factor = 1, aroundX = 0, aroundY = 0, dx = 0, dy = 0 } = by;
+  const scale = Math.min(MAX_ZOOM, Math.max(1, from.scale * factor));
+  const grown = scale / from.scale;
+  const keepInside = (at: number, size: number) => {
+    const edge = ((scale - 1) * size) / 2;
+    return Math.max(0 - edge, Math.min(edge, at));
+  };
+  return {
+    scale,
+    x: keepInside(aroundX - (aroundX - from.x) * grown + dx, page.width),
+    y: keepInside(aroundY - (aroundY - from.y) * grown + dy, page.height),
+  };
 }
 
 /** How long to wait for the server to say why a photo did not load. */

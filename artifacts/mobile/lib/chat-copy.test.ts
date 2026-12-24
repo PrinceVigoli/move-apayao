@@ -13,6 +13,7 @@ import {
   locationShareDecision,
   messageText,
   photoAccessibilityLabel,
+  photoLoadNote,
   quickReplyLabel,
   splitLinks,
 } from "./chat-copy";
@@ -65,6 +66,14 @@ describe("messageText", () => {
   it("the screen reader says who sent a photo, when, and how it stands", () => {
     assert.equal(photoAccessibilityLabel({ sender: "Ramon", time: "4:43 PM", state: null }), "Photo from Ramon, 4:43 PM");
     assert.equal(photoAccessibilityLabel({ sender: "you", time: "4:44 PM", state: "Seen" }), "Photo from you, 4:44 PM. Seen");
+  });
+
+  it("a photo that is not there says why; 'needs signal' only when it is the signal", () => {
+    assert.equal(photoLoadNote("no_signal"), "Photo · needs signal to open");
+    assert.equal(photoLoadNote("gone"), "Photo removed");
+    assert.equal(photoLoadNote("failed"), "Photo not loaded");
+    assert.equal(photoLoadNote("loading"), null);
+    assert.equal(photoLoadNote("ready"), null);
   });
 
   it("the photo limit is said in full under the photo", () => {

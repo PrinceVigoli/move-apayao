@@ -231,3 +231,17 @@ export function photoAccessibilityLabel(input: { sender: string; time: string; s
   const head = `Photo from ${input.sender}, ${input.time}`;
   return input.state ? `${head}. ${input.state}` : head;
 }
+
+/** What stands in place of a photo that is not there, or null while it loads or shows. */
+export function photoLoadNote(state: "loading" | "ready" | "gone" | "no_signal" | "failed"): string | null {
+  switch (state) {
+    case "gone":
+      return "Photo removed";
+    case "no_signal":
+      return "Photo · needs signal to open";
+    case "failed":
+      return "Photo not loaded";
+    default:
+      return null;
+  }
+}

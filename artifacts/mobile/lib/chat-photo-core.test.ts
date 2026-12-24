@@ -8,6 +8,7 @@ import {
   askPhotoStatus,
   cameraWorks,
   clearTemporaryPhotos,
+  moveZoom,
   photoBox,
   uploadPhoto,
   type PhotoUploadDeps,
@@ -57,14 +58,31 @@ test("a photo keeps its shape in the chat, within limits; an unknown size gets a
   assert.ok(tall.width >= 100 && tall.height === 260);
 });
 
-test("a photo that does not load: a new token once, gone when the server says so, else 'needs signal'", () => {
+test("a photo that does not load: a new token once, gone when the server says so, no signal only without an answer", () => {
   assert.equal(afterPhotoLoadError(401, 0), "refresh");
   assert.equal(afterPhotoLoadError(401, 1), "failed");
   assert.equal(afterPhotoLoadError(404, 0), "gone");
   assert.equal(afterPhotoLoadError(200, 0), "reload");
   assert.equal(afterPhotoLoadError(200, 1), "failed");
-  assert.equal(afterPhotoLoadError(null, 0), "failed", "no signal");
+  assert.equal(afterPhotoLoadError(null, 0), "no_signal");
+  assert.equal(afterPhotoLoadError(null, 1), "no_signal");
   assert.equal(afterPhotoLoadError(500, 0), "failed");
+});
+
+test("pinch to zoom: from the whole photo to 5 times, around the fingers, never past its edge", () => {
+  const page = { width: 400, height: 600 };
+  const whole = { scale: 1, x: 0, y: 0 };
+  assert.deepEqual(moveZoom(whole, { factor: 2 }, page), { scale: 2, x: 0, y: 0 });
+  // The spot under the fingers (100 right, 50 down of the middle) stays there.
+  const near = moveZoom(whole, { factor: 2, aroundX: 100, aroundY: 50 }, page);
+  assert.deepEqual(near, { scale: 2, x: -100, y: -50 });
+  assert.equal(near.x + near.scale * 100, 100);
+  assert.equal(moveZoom(near, { factor: 100 }, page).scale, 5);
+  assert.deepEqual(moveZoom(near, { factor: 0.01 }, page), whole, "smaller than the page: the whole photo again");
+  // One finger moves a zoomed photo, up to its edge; the whole photo stays put.
+  assert.deepEqual(moveZoom(near, { dx: 30, dy: -20 }, page), { scale: 2, x: -70, y: -70 });
+  assert.deepEqual(moveZoom(near, { dx: 9999, dy: -9999 }, page), { scale: 2, x: 200, y: -300 });
+  assert.deepEqual(moveZoom(whole, { dx: 50, dy: 50 }, page), whole);
 });
 
 test("asking why a photo did not load ends by itself on a dead signal", async () => {
