@@ -20,6 +20,13 @@ export const PICKUP_LEG_TIMEOUT_MS = 1_500;
 /** Roads here are about this much longer than the straight line. */
 export const STRAIGHT_LINE_FACTOR = 1.3;
 
+/**
+ * OSRM measures from the nearest road it knows. A little shorter than the
+ * straight line is normal; more than this means that a point is on a road
+ * missing from the map, and the distance is too low to pay the driver by.
+ */
+const ROAD_SHORTER_MAX_KM = 0.2;
+
 export interface LatLon {
   lat: number;
   lon: number;
@@ -90,11 +97,12 @@ export async function quotePickupLegs(
   }
   return new Map(
     from.map((driver, i): [string, PickupLeg] => {
+      const straightKm = haversineKm(driver, pickup);
       const road = meters[i] ?? null;
       return [
         driver.driverId,
-        road === null
-          ? { km: roundKm(haversineKm(driver, pickup) * STRAIGHT_LINE_FACTOR), source: "straight_line" }
+        road === null || road / 1000 < straightKm - ROAD_SHORTER_MAX_KM
+          ? { km: roundKm(straightKm * STRAIGHT_LINE_FACTOR), source: "straight_line" }
           : { km: roundKm(road / 1000), source: "osrm" },
       ];
     }),
@@ -115,8 +123,9 @@ export async function freshDriverPositions(driverIds: string[]): Promise<Map<str
 }
 
 /**
- * The leg of the nearest c-trike that dispatch could offer this ride to, in
- * dispatch's own order. Null = nobody is online, or the search itself failed;
+ * The leg of the nearest c-trike that dispatch could offer this ride to. (At a
+ * terminal the first offer goes to the head of its queue; the estimate still
+ * uses the nearest.) Null = nobody is online, or the search itself failed;
  * the fare is then for the trip only. Never throws.
  */
 export async function quoteNearestPickupLeg(

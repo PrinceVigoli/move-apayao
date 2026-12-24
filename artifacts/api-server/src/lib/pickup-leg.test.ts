@@ -82,6 +82,21 @@ test("a null or odd cell falls back for that driver only", async () => {
   }
 });
 
+test("a road shorter than the straight line means OSRM has no road there: that driver gets the guess", async () => {
+  // OSRM moves each point to its nearest known road. A driver up an unmapped road lands on the
+  // main road next to the pickup, and the answer would be a free pickup.
+  const straightM = haversineKm(NEAR, PICKUP) * 1000;
+  for (const meters of [0, 300, straightM - 250]) {
+    answer = { body: { code: "Ok", distances: [[meters], [3987.1]] } };
+    const legs = await quote(PICKUP, [NEAR, FAR]);
+    assert.deepEqual(legs.get("near"), { km: guess(NEAR), source: "straight_line" }, String(meters));
+    assert.deepEqual(legs.get("far"), { km: 3.987, source: "osrm" });
+  }
+  // Both ends move a little to reach the road, so slightly shorter is still a real answer.
+  answer = { body: { code: "Ok", distances: [[1000]] } };
+  assert.deepEqual((await quote(PICKUP, [NEAR])).get("near"), { km: 1, source: "osrm" });
+});
+
 test("an error answer of any kind falls back and never throws", async () => {
   const bad: (typeof answer)[] = [
     { status: 400, body: { code: "NoSegment" } },

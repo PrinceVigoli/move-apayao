@@ -19,8 +19,8 @@ let policy: FarePolicyParts;
 let osrm: Server;
 let osrmUrl: string;
 let osrmCalls = 0;
-/** Road metres OSRM gives every driver; null = OSRM answers with an error. */
-let roadMeters: number | null = 1500;
+/** Road metres OSRM gives every driver, or by the driver's latitude; null = OSRM answers with an error. */
+let roadMeters: number | ((lat: number) => number) | null = 1500;
 let onlineIds: string[] = [];
 const savedUrl = process.env.OSRM_URL;
 
@@ -32,9 +32,11 @@ before(async () => {
   policy = await getActiveFarePolicy();
   osrm = createServer((req, res) => {
     osrmCalls += 1;
-    const drivers = new URL(req.url!, "http://osrm").searchParams.get("sources")!.split(";");
+    const points = new URL(req.url!, "http://osrm").pathname.split("/").at(-1)!.split(";");
+    const driverLats = points.slice(0, -1).map((point) => Number(point.split(",")[1]));
+    const meters = (lat: number) => (typeof roadMeters === "function" ? roadMeters(lat) : roadMeters);
     res.writeHead(roadMeters === null ? 500 : 200, { "content-type": "application/json" });
-    res.end(JSON.stringify(roadMeters === null ? { code: "Error" } : { code: "Ok", distances: drivers.map(() => [roadMeters]) }));
+    res.end(JSON.stringify(roadMeters === null ? { code: "Error" } : { code: "Ok", distances: driverLats.map((lat) => [meters(lat)]) }));
   });
   await new Promise<void>((resolve) => osrm.listen(0, "127.0.0.1", resolve));
   osrmUrl = `http://127.0.0.1:${(osrm.address() as AddressInfo).port}`;
@@ -211,7 +213,7 @@ test("booking: impossible shown values are a 400 and book nothing", { skip }, as
   }
 });
 
-test("nearby: each c-trike has a fare only when tripKm is sent", { skip }, async () => {
+test("nearby: each c-trike has its own fare, only when tripKm is sent", { skip }, async () => {
   const drivers = [await online(0.01), await online(0.02)];
   const card = (res: Awaited<ReturnType<typeof near>>, id: string) => res.json.drivers.find((d: any) => d.userId === id);
 
@@ -220,10 +222,10 @@ test("nearby: each c-trike has a fare only when tripKm is sent", { skip }, async
   for (const d of drivers) assert.equal(card(plain, d.id).fareEstimate, null);
   assert.equal(osrmCalls, 0);
 
+  roadMeters = (lat) => (lat < SPOT.lat + 0.015 ? 1500 : 2750);
   const priced = await near(`&tripKm=${TRIP_KM}`);
-  for (const d of drivers) {
-    assert.deepEqual(card(priced, d.id).fareEstimate, { fareAmount: fare(3.5), pickupLegKm: 1.5, approximate: false });
-  }
+  assert.deepEqual(card(priced, drivers[0]!.id).fareEstimate, { fareAmount: fare(3.5), pickupLegKm: 1.5, approximate: false });
+  assert.deepEqual(card(priced, drivers[1]!.id).fareEstimate, { fareAmount: fare(4.75), pickupLegKm: 2.75, approximate: false });
   assert.equal(osrmCalls, 1, "one call for every driver");
 
   const party = await near(`&tripKm=${TRIP_KM}&passengerCount=3`);
