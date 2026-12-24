@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 
 export type StateKind = "loading" | "empty" | "error" | "offline";
 
-interface StateAction {
+export interface StateAction {
   /** Use "Try again" for every retry. */
   title: string;
   onPress: () => void;

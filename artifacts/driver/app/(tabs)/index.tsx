@@ -37,7 +37,7 @@ import { shiftWords } from "@/lib/shift-words";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Notice } from "@/components/ui/Notice";
-import { StateView } from "@/components/ui/StateView";
+import { StateView, type StateAction } from "@/components/ui/StateView";
 import { StatRow, StatTile } from "@/components/ui/StatTile";
 import { minTarget, radius, space, typography } from "@/constants/theme";
 import { APP_VARIANT } from "@/lib/app-variant";
@@ -98,8 +98,15 @@ function DriveContent() {
   return <LguDriveContent />;
 }
 
+/** "End duty" for the views without a panel: it works in every state. Undefined off duty. */
+function useEndDuty(): StateAction | undefined {
+  const driver = useDriverStatus();
+  if (!driver.isOnline) return undefined;
+  return { title: WORDS.end, onPress: () => { void driver.goOffline(); }, loading: driver.toggling || driver.restoring };
+}
+
 /** Task 44: the SOS button stays reachable in every state (Part 17), first in each state view. */
-function AssignmentErrorView({ onRetry }: { onRetry: () => void }) {
+function AssignmentErrorView({ endDuty, onRetry }: { endDuty: StateAction | undefined; onRetry: () => void }) {
   return (
     <StateView
       fill
@@ -108,6 +115,7 @@ function AssignmentErrorView({ onRetry }: { onRetry: () => void }) {
       body="Please try again."
       leading={<SosButton style={{ alignSelf: "center" }} />}
       action={{ title: "Try again", onPress: onRetry }}
+      secondaryAction={endDuty}
     />
   );
 }
@@ -118,7 +126,7 @@ function LguDriveContent() {
     query: { queryKey: getGetProfileQueryKey(), refetchInterval: (query) => noAnswerRetryMs(query.state) },
   });
   const profileView = useDataView(profile);
-  const driver = useDriverStatus();
+  const endDuty = useEndDuty();
   // The e-trike route kept on this phone, for a start without signal.
   const savedRoute = useSavedEtrikeRoute(useAuth().user?.id);
   const notEtrike = !!profile.data && profile.data.driverProfile?.serviceClass !== "etrike";
@@ -140,7 +148,7 @@ function LguDriveContent() {
     savedEtrikeRoute: savedRoute === undefined ? undefined : savedRoute !== null,
   });
   if (view === "error")
-    return <AssignmentErrorView onRetry={() => { profile.refetch(); }} />;
+    return <AssignmentErrorView endDuty={endDuty} onRetry={() => { profile.refetch(); }} />;
   if (view === "waiting")
     return (
       <StateView
@@ -149,11 +157,7 @@ function LguDriveContent() {
         title="No signal"
         body="Your route or trips will show when it's back."
         leading={<SosButton style={{ alignSelf: "center", marginBottom: space.md }} />}
-        secondaryAction={
-          driver.isOnline
-            ? { title: WORDS.end, onPress: () => { void driver.goOffline(); }, loading: driver.toggling || driver.restoring }
-            : undefined
-        }
+        secondaryAction={endDuty}
       />
     );
   // The mode is not known yet, so this is not "Loading your trips…".
@@ -164,6 +168,7 @@ function LguDriveContent() {
         kind="loading"
         title="Loading…"
         leading={<SosButton style={{ alignSelf: "center" }} />}
+        secondaryAction={endDuty}
       />
     );
   return view === "etrike" ? <EtrikeRoutePanel /> : <EjeepRunsContent />;
@@ -171,7 +176,7 @@ function LguDriveContent() {
 
 function EjeepRunsContent() {
   const profile = useGetProfile();
-  const driver = useDriverStatus();
+  const endDuty = useEndDuty();
   // Only e-jeep mode ever calls the operator endpoints.
   const assignment = useListFixedLoopOperatorRuns({ date: getManilaDate() }, { query: { queryKey: getListFixedLoopOperatorRunsQueryKey({ date: getManilaDate() }), enabled: profile.data?.user.role === "driver", refetchInterval: useFixedLoopPoll(15_000) } });
   // Task 44: the SOS button stays reachable in every Runs state (Part 17),
@@ -184,9 +189,6 @@ function EjeepRunsContent() {
     failed: assignment.isError,
     refused: assignment.isError && shouldRefetchProfileAfter(assignment.error),
   });
-  const endDuty = driver.isOnline
-    ? { title: WORDS.end, onPress: () => { void driver.goOffline(); }, loading: driver.toggling || driver.restoring }
-    : undefined;
   if (state === "loading")
     return (
       <StateView
@@ -209,7 +211,7 @@ function EjeepRunsContent() {
       />
     );
   if (state === "error")
-    return <AssignmentErrorView onRetry={() => { profile.refetch(); assignment.refetch(); }} />;
+    return <AssignmentErrorView endDuty={endDuty} onRetry={() => { profile.refetch(); assignment.refetch(); }} />;
   if (state === "not_assigned" || !service)
     return (
       <NotAssignedView

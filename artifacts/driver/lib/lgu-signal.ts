@@ -12,11 +12,24 @@ export interface DataQuery {
   isError: boolean;
   error: unknown;
   fetchStatus: "fetching" | "paused" | "idle";
+  /** Why the last try of the request under way failed. */
+  failureReason?: unknown;
 }
+
+/** An error with an HTTP status is an answer from the server. */
+const answered = (error: unknown) => typeof (error as { status?: unknown } | null | undefined)?.status === "number";
 
 /** A failure without an HTTP status never got an answer from the server. */
 export function failedByNetwork(q: Pick<DataQuery, "isError" | "error">): boolean {
-  return q.isError && typeof (q.error as { status?: unknown } | null)?.status !== "number";
+  return q.isError && !answered(q.error);
+}
+
+/** On a weak signal the phone itself waits for an answer for minutes. */
+export const NO_ANSWER_MS = 12_000;
+
+/** `late`: the request started more than `NO_ANSWER_MS` ago. Until its answer comes, that is no signal. */
+export function noAnswerYet(q: Pick<DataQuery, "fetchStatus" | "failureReason">, late: boolean): boolean {
+  return late && q.fetchStatus === "fetching" && !answered(q.failureReason);
 }
 
 /**
@@ -24,8 +37,8 @@ export function failedByNetwork(q: Pick<DataQuery, "isError" | "error">): boolea
  * - "saved": shown from the phone; it will update when there is signal.
  * - "no_signal": nothing saved, and nothing can load now.
  */
-export function dataView(q: DataQuery, deviceOffline: boolean): DataView {
-  const noSignal = q.fetchStatus === "paused" || deviceOffline || failedByNetwork(q);
+export function dataView(q: DataQuery, offline: boolean): DataView {
+  const noSignal = q.fetchStatus === "paused" || offline || failedByNetwork(q);
   if (q.data != null) return noSignal ? "saved" : "fresh";
   if (noSignal) return "no_signal";
   return q.isError ? "error" : "loading";

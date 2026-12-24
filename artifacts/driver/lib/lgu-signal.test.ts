@@ -1,7 +1,8 @@
 /** What an LGU screen may show about data it asked for (release 2, D17). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dataView, heldView, noAnswerRetryMs, type DataQuery } from "./lgu-signal";
+import { readFileSync } from "node:fs";
+import { dataView, heldView, noAnswerRetryMs, noAnswerYet, NO_ANSWER_MS, type DataQuery } from "./lgu-signal";
 
 const networkError = new TypeError("Network request failed");
 const httpError = (status: number) => Object.assign(new Error("x"), { status, data: null });
@@ -51,6 +52,32 @@ test("trying again without signal does not flash 'loading' every time", () => {
   assert.equal(heldView("no_signal", "error"), "error");
   assert.equal(heldView(null, "loading"), "loading");
   assert.equal(heldView("error", "loading"), "loading", "a tap on Try again is seen");
+});
+
+test("a request that hangs on a weak signal counts as no signal after a while", () => {
+  // The phone says it is connected, and waits for an answer for minutes.
+  assert.ok(NO_ANSWER_MS >= 10_000 && NO_ANSWER_MS <= 15_000);
+  const asking = q({ fetchStatus: "fetching" });
+  assert.equal(noAnswerYet(asking, false), false, "just asked");
+  assert.equal(noAnswerYet(asking, true), true);
+  // A server that answers with errors is there, however long the tries take.
+  assert.equal(noAnswerYet({ ...asking, failureReason: httpError(502) }, true), false);
+  assert.equal(noAnswerYet({ ...asking, failureReason: networkError }, true), true);
+  // The answer came.
+  assert.equal(noAnswerYet(q({ data: {}, fetchStatus: "idle" }), true), false);
+  // Old counts are not live, and a saved route may show.
+  assert.equal(dataView(q({ data: {}, fetchStatus: "fetching" }), noAnswerYet(asking, true)), "saved");
+  assert.equal(dataView(asking, noAnswerYet(asking, true)), "no_signal");
+});
+
+test("wiring: every LGU view uses that limit, the Charging tab too", () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const hook = read("../hooks/useDataView.ts");
+  assert.match(hook, /setTimeout\(\(\) => setLate\(true\), NO_ANSWER_MS\)/);
+  assert.match(hook, /clearTimeout\(timer\);\s*setLate\(false\);/, "each request gets its own time");
+  assert.match(hook, /const noAnswer = useNoAnswer\(query\);/);
+  assert.match(hook, /dataView\(query, deviceOffline \|\| noAnswer\)/);
+  assert.match(read("../app/(tabs)/charging.tsx"), /const offline = useNoAnswer\(query\) \|\| deviceOffline;/);
 });
 
 test("a request that got no answer is tried again by itself; a refusal is not", () => {

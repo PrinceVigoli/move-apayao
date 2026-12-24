@@ -134,7 +134,7 @@ test("wiring: the e-jeep's day list without signal, and Start duty before the pr
 });
 
 test("wiring: the LGU home decides from lguHomeView, with no e-jeep guess and SOS in the waiting view", () => {
-  const home = read("../app/(tabs)/index.tsx");
+  const home = read("../app/(tabs)/index.tsx").replace(/\r\n/g, "\n");
   assert.doesNotMatch(home, /\?\? "ejeep"/);
   assert.doesNotMatch(home, /if \(profile\.isLoading\)\s*return/);
   assert.match(home, /const view = lguHomeView\(\{/);
@@ -145,7 +145,17 @@ test("wiring: the LGU home decides from lguHomeView, with no e-jeep guess and SO
   assert.match(home, /const savedRuns = useListFixedLoopOperatorRuns\([^;]*enabled: false/);
   const waiting = home.slice(home.indexOf('view === "waiting"'));
   assert.match(waiting.slice(0, 900), /title="No signal"[\s\S]*when it's back\.[\s\S]*leading=\{<SosButton/);
-  assert.match(waiting.slice(0, 1200), /title: WORDS\.end/);
+  // End duty always works: also while the account loads, or when it could not be loaded.
+  const lgu = home.slice(home.indexOf("function useEndDuty"), home.indexOf("function OnDemandDriveScreen"));
+  assert.match(lgu, /if \(!driver\.isOnline\) return undefined;[\s\S]{0,200}title: WORDS\.end[\s\S]{0,80}driver\.goOffline\(\)/);
+  const views = lgu.split("<StateView").slice(1).map((v) => v.slice(0, v.indexOf("/>\n")));
+  assert.equal(views.length, 5);
+  for (const v of views) {
+    assert.match(v, /secondaryAction=\{endDuty\}/, v);
+    assert.match(v, /leading=\{<SosButton/, v);
+  }
+  assert.equal(lgu.match(/<AssignmentErrorView\s/g)?.length, 2);
+  assert.equal(lgu.match(/<AssignmentErrorView\s+endDuty=\{endDuty\}/g)?.length, 2);
   // A profile that failed without signal is asked for again by itself.
   assert.match(home, /refetchInterval: \(query\) => noAnswerRetryMs\(query\.state\)/);
   assert.match(home, /savedEtrikeRoute: savedRoute === undefined \? undefined : savedRoute !== null/);

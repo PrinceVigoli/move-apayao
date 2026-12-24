@@ -20,6 +20,7 @@ import { PageTitle, TabScreen } from "@/components/ui/TabScreen";
 import { LguVehiclePin } from "@/components/LguVehiclePin";
 import { font, radius, space, typography } from "@/constants/theme";
 import { useDriverGate } from "@/contexts/DriverGateContext";
+import { useNoAnswer } from "@/hooks/useDataView";
 import { chargingView, parseStations, savedStations, stationsByDistance } from "@/lib/charging-view";
 import { dataView } from "@/lib/lgu-signal";
 import { LIGHT_MAP_STYLE } from "@/lib/map-style";
@@ -36,7 +37,7 @@ export default function ChargingScreen() {
   const colors = useColors();
   const loc = useLocation();
   const queryClient = useQueryClient();
-  const offline = useIsOffline();
+  const deviceOffline = useIsOffline();
   // The LGU build draws the driver's own vehicle; the C-trike build, or an
   // account not known yet, the phone's blue dot.
   const mode = useDriverGate().mode;
@@ -53,6 +54,7 @@ export default function ChargingScreen() {
     },
   });
   const { data, isRefetching, refetch } = query;
+  const offline = useNoAnswer(query) || deviceOffline;
 
   // This tab's own copy of the last list; undefined until it is read.
   const [cached, setCached] = useState<DriverChargingStation[] | null>();
