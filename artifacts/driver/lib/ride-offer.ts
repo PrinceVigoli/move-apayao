@@ -168,6 +168,12 @@ export function resetTripScreen(): void {
   tripScreenClaims = 0;
 }
 
+/** The app's own ringing notification (lib/offer-ring-core.ts). */
+export const OFFER_RING_TYPE = "trip_offer_ring";
+export function isRing(data: unknown): boolean {
+  return (data as { type?: unknown } | null | undefined)?.type === OFFER_RING_TYPE;
+}
+
 /** A "New ride request" push (the server's `{type:"trip_offer", tripId}`). */
 export function isOfferPush(data: unknown): boolean {
   return (data as { type?: unknown } | null | undefined)?.type === "trip_offer";
@@ -175,16 +181,16 @@ export function isOfferPush(data: unknown): boolean {
 
 /**
  * A ride-offer push in the foreground of the C-trike app shows no banner
- * and plays no sound: the watcher opens the offer screen by itself and it
- * buzzes. It stays in the notification list.
+ * and plays no sound: the watcher opens the offer screen by itself, which
+ * rings and buzzes. It stays in the notification list.
  */
 export function offerPushSilentInForeground(variant: "ejeep" | "trike", data: unknown): boolean {
   return receivesRideOffers(variant) && isOfferPush(data);
 }
 
 /**
- * What a tapped trip notification does. A ride-offer push in the C-trike
- * app counts as the offer being opened, so the watcher does not open it
+ * What a tapped trip notification does. A ride-offer push (or the app's own
+ * ring) in the C-trike app counts as the offer being opened, so the watcher does not open it
  * again; and when that trip's screen is already in front (the watcher
  * opened it), nothing new is pushed.
  */
@@ -196,7 +202,7 @@ export function tripPushTap(input: {
   autoOpen?: OfferAutoOpen;
 }): "push" | "none" {
   const { variant, data, tripId, showing, autoOpen = offerAutoOpen } = input;
-  if (receivesRideOffers(variant) && isOfferPush(data)) autoOpen.markOpened(tripId);
+  if (receivesRideOffers(variant) && (isOfferPush(data) || isRing(data))) autoOpen.markOpened(tripId);
   return showing ? "none" : "push";
 }
 

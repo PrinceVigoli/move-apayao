@@ -42,6 +42,7 @@ import { OfflineMapSetupSheet, useOfflineMapPrompt } from "@/components/OfflineM
 import { TrikeTerminalPanel } from "@/components/TrikeTerminalPanel";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
 import { OFFER_TRIPS_PARAMS, offerTripsQueryKey } from "@/components/RideOfferWatcher";
+import { RingOffNotice } from "@/components/RingOffNotice";
 import { cleanAddress } from "@/lib/clean-address";
 import { pesoText } from "@/lib/earnings-view";
 import { OFFER_POLL_MS } from "@/lib/ride-offer";
@@ -394,6 +395,7 @@ function OnDemandDriveScreen() {
           </Notice>
         )}
         <AlwaysLocationNotice style={styles.noticeGap} />
+        {isOnline && <RingOffNotice style={styles.noticeGap} />}
 
         <TrikeTerminalPanel hasActiveTrip={!!active} hasOffer={!!incoming} />
 

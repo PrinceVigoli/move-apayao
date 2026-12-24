@@ -233,8 +233,8 @@ test("wiring: a tapped push checks the trip screen in front; the screen claims i
   const hook = read("../hooks/usePushNotifications.ts");
   assert.match(hook, /tripPushTap\(\{ variant: APP_VARIANT, data, tripId, showing: tripScreenShowing\(tripId\) \}\)/);
   assert.match(hook, /if \(action === "push"\) router\.push/);
-  assert.match(hook, /shouldShowBanner: !onScreen && !quietOffer/);
-  assert.match(hook, /shouldPlaySound: !onScreen && !quietOffer/);
+  // What a push shows and plays in front: lib/offer-ring.test.ts.
+  assert.match(hook, /foregroundBehaviour\(\{/);
   const screen = read("../app/trip/[id].tsx");
   assert.match(screen, /useFocusEffect\(/);
   assert.match(screen, /return claimTripScreen\(tripId\);/);

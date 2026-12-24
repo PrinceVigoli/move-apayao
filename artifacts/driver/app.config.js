@@ -73,18 +73,23 @@ module.exports = () => {
     ...base,
     name: variant.name,
     scheme: variant.scheme,
-    plugins: base.plugins.map((plugin) =>
-      Array.isArray(plugin) && plugin[0] === "expo-location"
-        ? [
-            plugin[0],
-            {
-              ...plugin[1],
-              locationAlwaysAndWhenInUsePermission: variant.locationText,
-              locationWhenInUsePermission: variant.locationText,
-            },
-          ]
-        : plugin,
-    ),
+    plugins: base.plugins.map((plugin) => {
+      if (Array.isArray(plugin) && plugin[0] === "expo-location") {
+        return [
+          plugin[0],
+          {
+            ...plugin[1],
+            locationAlwaysAndWhenInUsePermission: variant.locationText,
+            locationWhenInUsePermission: variant.locationText,
+          },
+        ];
+      }
+      // Only the C-trike app gets ride offers, so only it carries their sound.
+      if (plugin === "expo-notifications" && appVariant === "trike") {
+        return [plugin, { sounds: ["./assets/sounds/offer_ring.wav"] }];
+      }
+      return plugin;
+    }),
     extra: { ...base.extra, appVariant },
     ios: {
       ...base.ios,

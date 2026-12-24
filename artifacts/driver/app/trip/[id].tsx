@@ -56,6 +56,7 @@ import * as Haptics from "expo-haptics";
 import { cleanAddress } from "@/lib/clean-address";
 import { pesoA11yLabel } from "@/lib/earnings-view";
 import { fareConfirmPollMs, offerTiles } from "@/lib/offer-view";
+import { startOfferRing, stopOfferRing } from "@/lib/offer-ring";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
@@ -172,6 +173,7 @@ export default function DriverTripScreen() {
     if (offerClosed.current) return;
     offerClosed.current = true;
     Vibration.cancel();
+    void stopOfferRing(tripId);
     invalidate();
     if (!quiet) Alert.alert(OFFER_ENDED_TITLE, OFFER_ENDED_MESSAGE);
     router.dismissTo("/");
@@ -253,8 +255,8 @@ export default function DriverTripScreen() {
   // read the chat themselves): review m5.
   const screenVisible = useScreenVisible();
 
-  // D1: the phone buzzes while a fresh offer is on screen, and stops when
-  // the screen closes or is covered, the app goes to the background, or the
+  // D1: the phone rings and buzzes while a fresh offer is on screen, and stops
+  // when the screen closes or is covered, the app goes to the background, or the
   // offer ends.
   const buzzing = offerFresh && trip?.status === "matched" && offerSeconds > 0 && screenVisible;
   useEffect(() => {
@@ -262,6 +264,15 @@ export default function DriverTripScreen() {
     Vibration.vibrate([...OFFER_VIBRATION_PATTERN], true);
     return () => Vibration.cancel();
   }, [buzzing]);
+  useEffect(() => {
+    // Answered, and the server has not confirmed it yet: coming back to the
+    // screen does not ring again.
+    if (!buzzing || !trip || acceptInFlight.current || declineInFlight.current) return;
+    void startOfferRing(trip);
+    return () => void stopOfferRing(tripId);
+    // The offer rings once; a new read of the same trip changes nothing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [buzzing, tripId]);
 
   const chatQuery = useTripChatQuery(tripId, {
     enabled: chatStatus !== null,
@@ -435,8 +446,9 @@ export default function DriverTripScreen() {
       return;
     }
     acceptInFlight.current = true;
-    // Answered: stop buzzing now, not when the server confirms.
+    // Answered: silence now, not when the server confirms.
     Vibration.cancel();
+    void stopOfferRing(tripId);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     acceptTrip.mutate(
       { id: tripId },
@@ -467,8 +479,9 @@ export default function DriverTripScreen() {
   const onDecline = (reason: DeclineTripBodyReason) => {
     if (declineInFlight.current || acceptInFlight.current) return;
     declineInFlight.current = true;
-    // Answered: stop buzzing now, not when the server confirms.
+    // Answered: silence now, not when the server confirms.
     Vibration.cancel();
+    void stopOfferRing(tripId);
     declineTrip.mutate(
       { id: tripId, data: { reason } },
       {
