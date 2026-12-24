@@ -1,0 +1,91 @@
+/**
+ * What the app does while the server is older than the app. Every such
+ * fallback lives in this one file, so it can be deleted later. Pure but for
+ * the calls themselves, so it is unit tested with node:test.
+ */
+import {
+  getMapRoutes,
+  getPublicServiceMap,
+  type MapRoutesResponse,
+  type PublicServiceMap,
+} from "@workspace/api-client-react";
+
+/** An old server has no live map: ask again after this long. */
+export const OLD_SERVER_RETRY_MS = 10 * 60_000;
+/** The `version` of routes made from the public service map. */
+export const OLD_SERVER_ROUTES = "old-server";
+
+/** `fallback` when the server does not know the address (404); any other failure is thrown. */
+export async function orOldServer<T, F>(
+  ask: () => Promise<T>,
+  fallback: () => F | Promise<F>,
+): Promise<T | F> {
+  try {
+    return await ask();
+  } catch (error) {
+    if ((error as { status?: unknown } | null)?.status !== 404) throw error;
+    return fallback();
+  }
+}
+
+/**
+ * Whether to ask for the live map now. `answer` is null after a 404,
+ * undefined before the first answer.
+ */
+export function askLiveAgain(answer: unknown, answeredAt: number, nowMs: number): boolean {
+  if (answer !== null) return true;
+  const age = nowMs - answeredAt;
+  return age < 0 || age >= OLD_SERVER_RETRY_MS;
+}
+
+/** The lines and stops for the maps, from an old server too. */
+export function askMapRoutes(signal?: AbortSignal): Promise<MapRoutesResponse> {
+  return orOldServer(
+    () => getMapRoutes({ signal }),
+    async () => routesFromServiceMap(await getPublicServiceMap({ signal })),
+  );
+}
+
+/**
+ * The public service map in the shape of the new answer. It does not say
+ * where the stops are along a line, so buildRouteLine gives "no line" and
+ * nothing can be picked on the road. Its e-jeep stops are both directions in
+ * one list, and it has no fares: 0 here means unknown.
+ */
+export function routesFromServiceMap(map: PublicServiceMap): MapRoutesResponse {
+  return {
+    version: OLD_SERVER_ROUTES,
+    hopRadiusM: 100,
+    attribution: "© OpenStreetMap contributors",
+    ejeep: map.ejeep && {
+      serviceId: 0,
+      name: map.ejeep.name,
+      unitLabel: "",
+      directions: [
+        {
+          direction: "to_asc",
+          stops: map.ejeep.stops.map((stop, i) => ({ key: `stop-${i + 1}`, ...stop })),
+          line: null,
+          noLineReason: "not_ready",
+        },
+      ],
+    },
+    etrikeRoutes: map.etrikeRoutes.map((route) => ({
+      id: route.id,
+      name: route.name,
+      fare: 0,
+      municipality: null,
+      stopsVersion: 0,
+      stops: route.stops.map((stop, i) => ({
+        id: i + 1,
+        sequence: i + 1,
+        isEnd: false,
+        directionLabel: "",
+        ...stop,
+      })),
+      line: route.polyline
+        ? { polyline: route.polyline, lengthM: 0, stopMeasuresM: [], stopPinned: [] }
+        : null,
+    })),
+  };
+}

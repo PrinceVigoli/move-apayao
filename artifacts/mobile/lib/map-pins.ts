@@ -24,6 +24,8 @@ export interface MapStopPin {
   /** Visible text above the stop, e.g. "3 waiting"; empty when nobody waits. */
   badge: string;
   selected: boolean;
+  /** A small dot, for a map that shows everything at once. */
+  small?: boolean;
   accessibilityLabel: string;
 }
 
