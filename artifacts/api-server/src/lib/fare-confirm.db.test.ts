@@ -367,6 +367,21 @@ test("a normal cancel after the question ended gives no place back", { skip }, a
   }
 });
 
+test("a normal cancel tells the driver that it does not count, only while the question is open", { skip }, async () => {
+  for (const [seconds, body] of [
+    [20, "The passenger cancelled — changed their mind. This does not count against you."],
+    [-1, "The passenger cancelled — changed their mind"],
+  ] as const) {
+    const { id, passenger, driver } = await accepted();
+    const phone = await kit.registerPhone(driver);
+    await endsIn(id, seconds);
+    assert.equal((await cancel(id, passenger, "changed_mind")).status, 200);
+    const push = await kit.waitFor(() => kit.pushes.find((p) => p.to === phone), "the driver's push");
+    assert.deepEqual([push.title, push.body], ["Trip cancelled", body]);
+    assert.equal((await kit.call("GET", `/trips/${id}`, driver.token)).json.trip.cancelReasonLabel, body);
+  }
+});
+
 test("a safety concern while the question is open files its report and is free", { skip }, async () => {
   const { id, passenger } = await accepted();
   const res = await cancel(id, passenger, "safety_concern");

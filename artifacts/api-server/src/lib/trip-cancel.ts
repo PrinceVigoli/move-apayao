@@ -287,7 +287,7 @@ export async function afterTripCancelled(
   );
 
   const notify = (userId: string, audience: "passenger" | "driver") => {
-    const { title, body } = cancelNotice({ actor, reasonCode: trip.cancelReasonCode }, audience);
+    const { title, body } = cancelNotice({ actor, reasonCode: trip.cancelReasonCode, fareConfirmStatus: trip.fareConfirmStatus }, audience);
     void sendPushToUser(userId, {
       title,
       body,

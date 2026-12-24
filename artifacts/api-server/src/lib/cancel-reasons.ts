@@ -302,16 +302,18 @@ const DRIVER_REASON_LABEL_FOR_PASSENGER: Record<string, string> = {
 };
 
 const NO_SHOW_NOTICE = "Your driver waited 5 minutes at the pickup and cancelled the trip.";
+const NOT_COUNTED = "This does not count against you.";
 
 export type CancelAudience = "passenger" | "driver";
 
 /**
  * The push copy for `audience` when `actor` cancelled with `reasonCode`.
  * Neutral: a short label at most, never the free-text details, never the
- * passenger's blame.
+ * passenger's blame. A passenger's cancel while the fare question was open
+ * (`fareConfirmStatus` declined) is free for the driver too, and says so.
  */
 export function cancelNotice(
-  cancel: { actor: CancelActor; reasonCode: string | null },
+  cancel: { actor: CancelActor; reasonCode: string | null; fareConfirmStatus?: string | null },
   audience: CancelAudience,
 ): { title: string; body: string } {
   const title = "Trip cancelled";
@@ -322,13 +324,14 @@ export function cancelNotice(
       body:
         audience === "passenger"
           ? "You did not take the new fare."
-          : "The passenger did not OK the new fare. This does not count against you.",
+          : `The passenger did not OK the new fare. ${NOT_COUNTED}`,
     };
   }
   if (actor === "passenger") {
     const label = reasonCode ? PASSENGER_REASON_LABEL_FOR_DRIVER[reasonCode] : undefined;
     if (audience === "passenger") return { title, body: "You cancelled the trip." };
-    return { title, body: label ? `The passenger cancelled — ${label}` : "The passenger cancelled the trip" };
+    const body = label ? `The passenger cancelled — ${label}` : "The passenger cancelled the trip";
+    return { title, body: cancel.fareConfirmStatus === "declined" ? `${body}. ${NOT_COUNTED}` : body };
   }
   if (actor === "driver") {
     if (audience === "driver") return { title, body: "You cancelled the trip." };
@@ -349,6 +352,7 @@ type CancelFields = {
   cancelReasonCode: string | null;
   cancelReason: string | null;
   cancelDetails: string | null;
+  fareConfirmStatus?: string | null;
 };
 
 /**
@@ -365,7 +369,7 @@ export function cancelFieldsForViewer<T extends CancelFields>(
   const actor = trip.cancelledByRole as CancelActor | null;
   if (!actor) return { ...trip, cancelReasonLabel: null };
   const audience: CancelAudience = viewer === "driver" ? "driver" : "passenger";
-  const cancelReasonLabel = cancelNotice({ actor, reasonCode: trip.cancelReasonCode }, audience).body;
+  const cancelReasonLabel = cancelNotice({ actor, reasonCode: trip.cancelReasonCode, fareConfirmStatus: trip.fareConfirmStatus }, audience).body;
   if (viewer === "admin" || viewer === actor) return { ...trip, cancelReasonLabel };
   const code = trip.cancelReasonCode;
   const neutral =

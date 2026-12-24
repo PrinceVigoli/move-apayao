@@ -508,3 +508,20 @@ test("fare_change_declined: only the server writes it, and both sides read that 
   const row = { cancelledByRole: "passenger", cancelReasonCode: FARE_CANCEL_REASON, cancelReason: FARE_CANCEL_REASON, cancelDetails: null };
   assert.equal(cancelFieldsForViewer(row, "driver").cancelReasonCode, FARE_CANCEL_REASON);
 });
+
+test("a normal cancel while the fare question was open tells the driver that it is free; the passenger's words stay", () => {
+  const free = "This does not count against you.";
+  const notice = (reasonCode: string, fareConfirmStatus: string | null, audience: "driver" | "passenger" = "driver") =>
+    cancelNotice({ actor: "passenger", reasonCode, fareConfirmStatus }, audience);
+  assert.deepEqual(notice("changed_mind", "declined"), {
+    title: "Trip cancelled", body: `The passenger cancelled — changed their mind. ${free}`,
+  });
+  // The reason itself stays hidden from the driver.
+  assert.equal(notice("safety_concern", "declined").body, `The passenger cancelled the trip. ${free}`);
+  assert.equal(notice("changed_mind", "declined", "passenger").body, "You cancelled the trip.");
+  for (const status of [null, "kept", "pending"]) assert.doesNotMatch(notice("changed_mind", status).body, /count/, String(status));
+  // Said once, not twice, when the new fare itself was the reason.
+  assert.equal(notice(FARE_CANCEL_REASON, "declined").body, `The passenger did not OK the new fare. ${free}`);
+  const row = { cancelledByRole: "passenger", cancelReasonCode: "changed_mind", cancelReason: "changed_mind", cancelDetails: null, fareConfirmStatus: "declined" };
+  assert.equal(cancelFieldsForViewer(row, "driver").cancelReasonLabel, notice("changed_mind", "declined").body);
+});

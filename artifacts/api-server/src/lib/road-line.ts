@@ -160,6 +160,21 @@ export function snapAhead(path: RoadPath, point: LinePoint, afterM: number): Spo
   return stretchesNear(path, point, nearestOn(path, point).distanceM + SAME_PASS_M, afterM)[0] ?? null;
 }
 
+/**
+ * Every time the road passes a point that is on the route, in travel order;
+ * none when the point is not. A pass clearly farther away than the nearest one
+ * is another road.
+ */
+export function passesOf(path: RoadPath, point: LinePoint): Spot[] {
+  return stretchesNear(path, point, Math.min(HOP_RADIUS_M, nearestOn(path, point).distanceM + SAME_PASS_M));
+}
+
+/** The stretch of road at `measureM`: `i` runs from stop i to stop i + 1. */
+export function segmentAt(stopMeasuresM: readonly number[], measureM: number): number {
+  const after = stopMeasuresM.findIndex((stopM) => stopM > round1(measureM));
+  return Math.max(0, (after < 0 ? stopMeasuresM.length - 1 : after) - 1);
+}
+
 // ── Stops along a line ──────────────────────────────────────────────────────
 
 /** Metres along the line for each stop; null when the line is not their road. */
@@ -204,13 +219,25 @@ export function lineForStops(line: BuiltLine | null, stops: readonly FixedLoopSt
   };
 }
 
+/** Lines with their stops already laid: a list of trips asks for the same two again and again, and one takes some milliseconds. */
+const laid = new Map<string, StopLine | null>();
+const LAID_MAX = 50;
+
 /** The road a departure takes, with the departure's own stops; null until an admin has confirmed that direction. */
 export function lineForRun(
   service: { outboundLine: FixedLoopRoadLine | null; returnLine: FixedLoopRoadLine | null },
   run: { direction: string; stops: FixedLoopStop[] },
 ): StopLine | null {
   const line = run.direction === "to_asc" ? service.outboundLine : service.returnLine;
-  return line?.confirmedAt ? lineForStops(line, run.stops) : null;
+  if (!line?.confirmedAt) return null;
+  const key = JSON.stringify([line.polyline, run.stops.map(pinOf)]);
+  let found = laid.get(key);
+  if (found === undefined) {
+    found = lineForStops(line, run.stops);
+    if (laid.size >= LAID_MAX) laid.clear();
+    laid.set(key, found);
+  }
+  return found;
 }
 
 // ── The saved loop ──────────────────────────────────────────────────────────
