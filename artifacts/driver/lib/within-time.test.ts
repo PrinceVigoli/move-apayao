@@ -28,3 +28,18 @@ test("wiring: the cancel sheets and the two full-screen gates wait at most that 
     assert.ok(call.includes(`withinTime(${request}, ANSWER_TIMEOUT_MS)`), `${file}: ${hook}`);
   }
 });
+
+test("wiring: a cancel that landed without an answer shows the cancelled trip, not the sheet", () => {
+  const screen = read("../app/trip/[id].tsx");
+  // A sheet covers the whole screen, "Trip cancelled" included.
+  assert.match(screen, /visible=\{cancelVisible && !isCancelled\}/);
+  assert.match(screen, /visible=\{noShowVisible && !isCancelled\}/);
+  // The poll may read it while the answer is awaited: then nothing failed.
+  const failed = screen.slice(screen.indexOf('if (failure.kind === "unknown")'), screen.indexOf('"Could not cancel"'));
+  assert.match(failed, /if \(knownTrip\(\)\?\.status === "cancelled"\) return;/);
+  // "Vehicle problem" ended the shift: told then, for the driver may leave before the time is up.
+  assert.match(
+    screen,
+    /\(cancelInFlight\.current \|\| cancelOutcomeUnknown\.current\) && sessionTrip && cancelTakesDriverOffline\(sessionTrip\)/,
+  );
+});

@@ -259,7 +259,7 @@ export default function DriverTripScreen() {
     arrivedSeenAt,
   );
   // Review I1: a vehicle_problem / driver_emergency cancel whose answer was
-  // lost (unknown outcome) is read back from the refetched trip. One-shot
+  // lost or is still awaited is read back from the refetched trip. One-shot
   // per screen, so the offline step and its alert run once.
   const cancelOutcomeUnknown = useRef(false);
   const offlineReflected = useRef(false);
@@ -397,7 +397,7 @@ export default function DriverTripScreen() {
   };
 
   useEffect(() => {
-    if (cancelOutcomeUnknown.current && sessionTrip && cancelTakesDriverOffline(sessionTrip)) {
+    if ((cancelInFlight.current || cancelOutcomeUnknown.current) && sessionTrip && cancelTakesDriverOffline(sessionTrip)) {
       void reflectServerOffline();
     }
     // reflectServerOffline is recreated each render; the refs make it one-shot.
@@ -465,6 +465,8 @@ export default function DriverTripScreen() {
             // The cancel may have landed: the next fetch of the trip tells.
             cancelOutcomeUnknown.current = true;
             invalidate();
+            // Read as cancelled while the answer was awaited: the screen shows it.
+            if (knownTrip()?.status === "cancelled") return;
           }
           if (failure.kind === "invalid") invalidate();
           Alert.alert("Could not cancel", offlineAwareErrorMessage(e, "Try again."));
@@ -1097,7 +1099,8 @@ export default function DriverTripScreen() {
         onClose={() => setCodeAsked(false)}
       />
       <BottomSheet
-        visible={noShowVisible}
+        // Gone once the trip reads as cancelled, also when the answer to the cancel was lost.
+        visible={noShowVisible && !isCancelled}
         onRequestClose={closeSheets}
         title="Passenger not here?"
       >
@@ -1130,7 +1133,7 @@ export default function DriverTripScreen() {
         <Button title="Keep waiting" variant="ghost" disabled={cancelPending} onPress={closeSheets} />
       </BottomSheet>
       <BottomSheet
-        visible={cancelVisible}
+        visible={cancelVisible && !isCancelled}
         onRequestClose={closeSheets}
         title="Cancel this trip?"
         subtitle="Choose a reason. The passenger sees only a short, neutral note."
