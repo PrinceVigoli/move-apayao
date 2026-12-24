@@ -3,6 +3,7 @@ import NetInfo from "@react-native-community/netinfo";
 import { onlineManager } from "@tanstack/react-query";
 import { isOfflineState, setDeviceOffline } from "@/lib/offline-errors";
 import { flushLocationQueue } from "@/lib/location-queue";
+import { sendPendingSignOuts } from "@/lib/pending-sign-out";
 import { wakeRunTaps } from "@/lib/run-taps";
 import { getAccessToken, hasSession } from "@/lib/session";
 
@@ -16,6 +17,8 @@ function apply(next: boolean) {
   const wasOffline = offline;
   offline = next;
   listeners.forEach((l) => l());
+  // Also with nobody signed in.
+  if (wasOffline && !next) void sendPendingSignOuts();
   // Signal is back: retry the token refresh that may have failed offline (at
   // a cold start the app stays signed in without one), then upload the
   // location points the phone queued while offline. The e-jeep taps read the
@@ -37,6 +40,7 @@ function apply(next: boolean) {
 export function startNetworkMonitoring(): void {
   if (started) return;
   started = true;
+  void sendPendingSignOuts();
   onlineManager.setEventListener((setOnline) =>
     NetInfo.addEventListener((state) => {
       const isOffline = isOfflineState(state);

@@ -13,6 +13,7 @@ import {
   unregisterNotificationDevice,
 } from "@workspace/api-client-react";
 import { APP_VARIANT } from "@/lib/app-variant";
+import { signOutsSettled } from "@/lib/pending-sign-out";
 import { getAccessToken } from "@/lib/session";
 import { chatPushTripId, jwtSubject } from "@/lib/chat-core";
 import { chatPushTarget } from "@/lib/chat-driving";
@@ -88,6 +89,8 @@ export function usePushNotifications(enabled: boolean) {
       if (previous && previous !== token) {
         await unregisterNotificationDevice({ token: previous }).catch(() => undefined);
       }
+      // An old sign-out still on its way removes this phone from the server: only then add it.
+      await signOutsSettled();
       await registerNotificationDevice({ token, platform: Platform.OS as "ios" | "android", app: "driver" });
       await AsyncStorage.setItem(PUSH_TOKEN_KEY, token);
     })().catch(() => undefined);

@@ -5,6 +5,7 @@ import { API_BASE_URL } from "@/lib/api-config";
 import { appHeaders } from "@/lib/app-variant";
 import { SESSION_ENDED_KEY, jwtSubject } from "@/lib/location-queue-core";
 import { PENDING_OFFLINE_KEY } from "@/lib/pending-offline-core";
+import { forgetSignOuts, keepSignOut, sendPendingSignOuts } from "@/lib/pending-sign-out";
 import { SOS_STATE_KEY, parseSosState, sosNotDelivered } from "@/lib/sos-core";
 import { WRONG_SERVICE_APP_CODE, WrongServiceAppError } from "@/lib/wrong-app";
 import { jwtStringClaim, restoredSessionIdentity, type SessionIdentity } from "@/lib/session-identity";
@@ -316,6 +317,7 @@ export async function signIn(
       password,
     },
   );
+  await forgetSignOuts(data.user.id);
   await persistSession(data);
   return data.user;
 }
@@ -344,14 +346,20 @@ export async function signUp(details: SignUpDetails): Promise<AuthUser> {
     "/api/auth/register",
     details,
   );
+  await forgetSignOuts(data.user.id);
   await persistSession(data);
   return data.user;
 }
 
 export async function signOut(): Promise<void> {
   const token = refreshToken;
+  const userId = await getSessionUserId();
   const authToken = await getAccessToken();
   const pushToken = await AsyncStorage.getItem(PUSH_TOKEN_KEY);
+  // Kept until the server answers: without signal it is told later.
+  const newest = refreshToken ?? token;
+  if (newest) await keepSignOut({ userId, refreshToken: newest, pushToken });
+  // An older server does not remove this phone with the sign-out itself.
   if (authToken && pushToken) {
     await fetch(`${base()}/api/notifications/device`, {
       method: "DELETE",
@@ -361,14 +369,7 @@ export async function signOut(): Promise<void> {
   }
   await AsyncStorage.removeItem(PUSH_TOKEN_KEY);
   await clearSession();
-  if (token) {
-    // Best effort — the local session is already gone either way.
-    fetch(`${base()}/api/auth/logout`, {
-      method: "POST",
-      headers: { ...appHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken: token }),
-    }).catch(() => {});
-  }
+  void sendPendingSignOuts();
 }
 
 export async function requestPasswordReset(email: string): Promise<string> {
