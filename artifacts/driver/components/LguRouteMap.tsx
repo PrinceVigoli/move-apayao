@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, PixelRatio, Pressable, StyleSheet, Text, View } from "react-native";
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE, type EdgePadding } from "react-native-maps";
 import { useQuery } from "@tanstack/react-query";
 import { Feather } from "@expo/vector-icons";
@@ -48,6 +48,8 @@ interface LguRouteMapProps {
 }
 
 const CENTER = { x: 0.5, y: 0.5 };
+/** Android scales a line's width to the screen, but takes its dashes in screen pixels. */
+const DASHES = lguRoute.joined.dashPattern.map((dp) => PixelRatio.getPixelSizeForLayoutSize(dp));
 
 /**
  * The LGU driver's full-screen map: the road, the numbered stops, the
@@ -134,7 +136,7 @@ export function LguRouteMap({
               coordinates={l.points}
               strokeColor={lguRoute.joined.color}
               strokeWidth={lguRoute.joined.width}
-              lineDashPattern={lguRoute.joined.dashPattern}
+              lineDashPattern={DASHES}
               zIndex={1}
             />
           ) : (
@@ -166,7 +168,7 @@ export function LguRouteMap({
 
         {people.map((person) => (
           <PersonMarker
-            key={`${person.id}|${person.label}|${person.isLive}`}
+            key={`${person.id}|${person.label}|${person.isLive}|${person.avatarVersion}`}
             person={person}
             onPress={onPersonPress}
           />

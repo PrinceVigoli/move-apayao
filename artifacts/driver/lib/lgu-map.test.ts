@@ -137,6 +137,24 @@ test("metersAhead: on a road driven both ways, nobody is 'passed' by mistake", (
   assert.equal(m.metersAhead(out, at(300, 80), at(240, 80)).passed, true);
 });
 
+test("metersAhead on a loop: what is behind comes round again, and is never 'passed'", () => {
+  // A square of 4 x 500 m, back to its first corner, as the server draws an e-trike route.
+  const line = [at(0), at(500), at(500, 500), at(0, 500), at(0)];
+  const loop = { loop: true };
+  // 100 m before the start; someone waits 200 m after it.
+  const round = m.metersAhead(line, at(0, 100), at(200), loop);
+  near(round.m, 300);
+  assert.equal(round.passed, false);
+  assert.equal(m.metersAhead(line, at(0, 100), at(200)).passed, true, "one way: behind");
+  // Just behind: the whole way round.
+  const behind = m.metersAhead(line, at(300), at(200), loop);
+  near(behind.m, 1900);
+  assert.equal(behind.passed, false);
+  // Ahead, and beside the vehicle: the same as one way.
+  near(m.metersAhead(line, at(100), at(400), loop).m, 300);
+  assert.equal(m.distanceText(m.metersAhead(line, at(210), at(200), loop).m), "here");
+});
+
 test("distanceText: plain and round", () => {
   assert.equal(m.distanceText(24), "here");
   assert.equal(m.distanceText(30), "30 m");
@@ -191,7 +209,9 @@ test("LguRouteMap: a light map, also on a phone in dark mode", () => {
 test("LguRouteMap: dashes for a join, a dark edge under the road, and its source named", () => {
   const map = read("../components/LguRouteMap.tsx");
   const joined = map.slice(map.indexOf('style === "joined"'), map.indexOf("edgeWidth"));
-  assert.match(joined, /lineDashPattern=\{lguRoute\.joined\.dashPattern\}/);
+  // Android scales the width of a line to the screen, but takes the dashes in its own pixels.
+  assert.match(map, /const DASHES = lguRoute\.joined\.dashPattern\.map\(\(dp\) => PixelRatio\.getPixelSizeForLayoutSize\(dp\)\);/);
+  assert.match(joined, /lineDashPattern=\{DASHES\}/);
   assert.ok(map.indexOf("strokeWidth={lguRoute.edgeWidth}") > 0);
   assert.match(map, /line\.some\(\(l\) => l\.style === "road"\)/);
   assert.match(map, /\{MAP_ATTRIBUTION\}/);
@@ -202,6 +222,7 @@ test("LguRouteMap: pins are drawn once, and again only when what they show chang
   const map = read("../components/LguRouteMap.tsx");
   assert.match(map, /key=\{`\$\{stop\.key\}\|\$\{stop\.ordinal\}\|\$\{stop\.state\}\|\$\{stop\.badge\}`\}/);
   assert.equal(map.match(/<Marker\b/g)!.length, map.match(/tracksViewChanges=\{/g)!.length, "every marker says so");
+  assert.match(map, /key=\{`\$\{person\.id\}\|\$\{person\.label\}\|\$\{person\.isLive\}\|\$\{person\.avatarVersion\}`\}/, "a removed photo leaves the map");
   // The photo: live until it has loaded, then frozen; the same request as before.
   assert.match(map, /tracksViewChanges=\{!!avatar\.data\?\.avatarUrl && !loaded\}/);
   assert.match(map, /queryKey: \["passenger-avatar", person\.reservationId, person\.avatarVersion\]/);

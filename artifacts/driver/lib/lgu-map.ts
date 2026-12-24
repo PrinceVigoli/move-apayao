@@ -99,6 +99,8 @@ function walk(line: readonly MapPoint[], p: MapPoint): OnLine[] {
   });
 }
 
+const lengthOf = (line: readonly MapPoint[]): number => walk(line, line[0]).at(-1)?.alongM ?? 0;
+
 const nearest = (places: readonly OnLine[]): OnLine => places.reduce((a, b) => (b.offM < a.offM ? b : a));
 
 /** null: there is no line. */
@@ -149,12 +151,14 @@ const STOP_NEAR_ROAD_M = 500;
 /**
  * How far it still is, along the road. `passed`: every way the line goes by,
  * the target is behind. Without a line, or away from it, the straight distance
- * and never `passed`.
+ * and never `passed`. `loop`: the line ends where it starts and is driven
+ * round and round, so what is behind is ahead again after the rest of the way.
  */
 export function metersAhead(
   line: readonly MapPoint[] | null,
   me: MapPoint,
   target: MapPoint,
+  { loop = false } = {},
 ): { m: number; passed: boolean } {
   const straight = distanceM(latLon(me), latLon(target));
   if (!line || line.length < 2) return { m: straight, passed: false };
@@ -163,7 +167,13 @@ export function metersAhead(
   if (nearest(mine).offM > ON_ROAD_M || nearest(theirs).offM > STOP_NEAR_ROAD_M) {
     return { m: straight, passed: false };
   }
-  const gaps = mine.flatMap((a) => theirs.map((b) => b.alongM - a.alongM));
+  const roundM = loop ? lengthOf(line) : 0;
+  const gaps = mine.flatMap((a) =>
+    theirs.map((b) => {
+      const gap = b.alongM - a.alongM;
+      return gap > -HERE_M ? gap : gap + roundM;
+    }),
+  );
   const ahead = gaps.filter((gap) => gap > -HERE_M);
   const passed = ahead.length === 0;
   const along = Math.min(...(passed ? gaps : ahead).map(Math.abs));
