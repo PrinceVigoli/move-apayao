@@ -1,4 +1,3 @@
-import { getRedis } from "./redis";
 import { getBestDriverLocations } from "./vehicles";
 
 type Coordinate = { lat: number; lon: number };
@@ -61,51 +60,18 @@ export async function verifyDriverProximity(
   return { ok: true, distanceM, source: location.source };
 }
 
-const localPinFailures = new Map<string, { count: number; expiresAt: number }>();
-const PIN_WINDOW_SECONDS = 15 * 60;
-
-function pinKey(tripId: number, driverId: string): string {
-  return `trip-pin-failures:${tripId}:${driverId}`;
-}
-
-export async function getPickupPinFailures(tripId: number, driverId: string): Promise<number> {
-  const key = pinKey(tripId, driverId);
-  if (process.env.REDIS_URL) {
-    try {
-      return Number((await getRedis().get(key)) ?? 0);
-    } catch {
-      // Use the local process fallback until Redis recovers.
-    }
-  }
-  const row = localPinFailures.get(key);
-  if (!row || row.expiresAt <= Date.now()) {
-    localPinFailures.delete(key);
-    return 0;
-  }
-  return row.count;
-}
-
-export async function recordPickupPinFailure(tripId: number, driverId: string): Promise<number> {
-  const key = pinKey(tripId, driverId);
-  if (process.env.REDIS_URL) {
-    try {
-      const count = await getRedis().incr(key);
-      if (count === 1) await getRedis().expire(key, PIN_WINDOW_SECONDS);
-      return count;
-    } catch {
-      // Use the local process fallback until Redis recovers.
-    }
-  }
-  const previous = localPinFailures.get(key);
-  const count = previous && previous.expiresAt > Date.now() ? previous.count + 1 : 1;
-  localPinFailures.set(key, { count, expiresAt: Date.now() + PIN_WINDOW_SECONDS * 1000 });
-  return count;
-}
-
-export async function clearPickupPinFailures(tripId: number, driverId: string): Promise<void> {
-  const key = pinKey(tripId, driverId);
-  localPinFailures.delete(key);
-  if (process.env.REDIS_URL) {
-    await getRedis().del(key).catch(() => undefined);
-  }
+/**
+ * The passenger's push when the driver marks arrival. There is no pickup PIN:
+ * the colour and plate are how they know it is the right c-trike.
+ */
+export function arrivedNotice(vehicle: { vehicleColor: string | null; plateNumber: string | null } | null | undefined): {
+  title: string;
+  body: string;
+} {
+  const plate = vehicle?.plateNumber?.trim();
+  const look = plate ? [vehicle?.vehicleColor?.trim(), plate].filter(Boolean).join(" ") : null;
+  return {
+    title: "Your driver has arrived",
+    body: look ? `Look for ${look}, then get in.` : "Check the plate and colour, then get in.",
+  };
 }

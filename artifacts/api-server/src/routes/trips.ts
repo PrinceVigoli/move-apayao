@@ -50,7 +50,6 @@ import { sendPushToUser } from "../lib/push";
 import { z } from "zod";
 import { parseIdParam, parsePagination } from "../lib/http";
 import { computeDrivingRoute } from "../lib/google-routes";
-import { randomInt } from "node:crypto";
 import { sensitiveActionLimiter } from "../lib/rate-limit";
 import { getActiveFarePolicy } from "./fare-policy";
 // C7: the single fare function, shared with the earnings breakdown.
@@ -59,12 +58,7 @@ import { validatePilotEndpoints, validatePilotTripDistance } from "../lib/servic
 import { getAssignedVehicleId } from "../lib/vehicles";
 import { driverReceiptSnapshot } from "../lib/receipt-snapshot";
 import { isTripContactVisible, passengerPhotoVisible } from "../lib/trip-contact";
-import {
-  clearPickupPinFailures,
-  getPickupPinFailures,
-  recordPickupPinFailure,
-  verifyDriverProximity,
-} from "../lib/trip-safety";
+import { arrivedNotice, verifyDriverProximity } from "../lib/trip-safety";
 
 const router: IRouter = Router();
 
@@ -310,7 +304,6 @@ router.post("/trips", requireAuth, requireRole("passenger"), async (req, res): P
     passengerCount: body.passengerCount,
     requestedClass: body.vehicleClass,
     clientRequestId: body.clientRequestId,
-    pickupCode: String(randomInt(0, 10_000)).padStart(4, "0"),
     distanceKm: drivingRoute.distanceKm,
     fareAmount,
     farePolicyId: farePolicy.id,
@@ -616,7 +609,7 @@ router.post(
   },
 );
 
-/** Driver has reached the pickup point; the passenger can now share the PIN. */
+/** Driver has reached the pickup point. Allowed while the fare question is still open. */
 router.post(
   "/trips/:id/arrive",
   requireAuth,
@@ -669,17 +662,31 @@ router.post(
       return;
     }
     await safePublishTripUpdate(tripId, { event: "arrived", trip: updated });
+    const [vehicle] = await db
+      .select({ vehicleColor: driverProfilesTable.vehicleColor, plateNumber: driverProfilesTable.plateNumber })
+      .from(driverProfilesTable)
+      .where(eq(driverProfilesTable.userId, authReq.user.id))
+      .catch((err) => {
+        logger.warn({ err, tripId }, "Vehicle lookup for the arrive push failed (non-fatal)");
+        return [];
+      });
     void sendPushToUser(updated.passengerId, {
-      title: "Your driver has arrived",
-      body: "Meet your driver and share the pickup PIN shown in the app.",
+      ...arrivedNotice(vehicle),
       data: { type: "trip_status", tripId, status: "arrived" },
     });
     res.json({ trip: tripView(updated, "driver") });
   },
 );
 
-const StartTripBody = z.object({ pickupCode: z.string().regex(/^\d{4}$/) });
-
+/**
+ * POST /api/trips/:id/start
+ *
+ * The driver has the passenger on board. No PIN since release 2: the body is
+ * optional and never read (old driver apps still send `pickupCode`). A driver
+ * can't start while the passenger is being asked about a higher fare; database
+ * time decides when that question is over. New apps take a 400 here as "old
+ * server", so only a bad id gets one.
+ */
 router.post(
   "/trips/:id/start",
   requireAuth,
@@ -689,61 +696,66 @@ router.post(
   async (req, res): Promise<void> => {
     const authReq = req as AuthenticatedRequest;
     const tripId = parseIdParam(req.params.id);
-    const parsed = StartTripBody.safeParse(req.body);
-    if (tripId === null || !parsed.success) {
-      res.status(400).json({ error: "Enter the passenger's 4-digit pickup PIN" });
+    if (tripId === null) {
+      res.status(400).json({ error: "Invalid trip ID" });
       return;
     }
-    const [trip] = await db
-      .select()
-      .from(tripsTable)
-      .where(
-        and(
-          eq(tripsTable.id, tripId),
-          eq(tripsTable.driverId, authReq.user.id),
-          eq(tripsTable.status, "arrived"),
-        ),
-      );
-    if (!trip) {
-      res.status(400).json({ error: "Pickup PIN is incorrect" });
-      return;
+    const questionOpen = sql<boolean>`coalesce(${tripsTable.fareConfirmStatus} = 'pending' and ${tripsTable.fareConfirmExpiresAt} > now(), false)`;
+
+    // Twice: the question can end, or Arrived can land, between a refused
+    // update and the read that explains it.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const [started] = await db
+        .update(tripsTable)
+        .set({ status: "in_progress", startedAt: new Date() })
+        .where(
+          and(
+            eq(tripsTable.id, tripId),
+            eq(tripsTable.driverId, authReq.user.id),
+            eq(tripsTable.status, "arrived"),
+            sql`not ${questionOpen}`,
+          ),
+        )
+        .returning();
+      if (started) {
+        await safePublishTripUpdate(tripId, { event: "started", trip: started });
+        void sendPushToUser(started.passengerId, {
+          title: "Trip started",
+          body: "Your MOVE trip is now in progress.",
+          data: { type: "trip_status", tripId, status: "in_progress" },
+        });
+        res.json({ trip: tripView(started, "driver") });
+        return;
+      }
+
+      const [current] = await db
+        .select({
+          trip: tripsTable,
+          questionOpen,
+          secondsLeft: sql<number>`ceil(extract(epoch from ${tripsTable.fareConfirmExpiresAt} - now()))::int`,
+        })
+        .from(tripsTable)
+        .where(and(eq(tripsTable.id, tripId), eq(tripsTable.driverId, authReq.user.id)));
+      if (current?.trip.status === "in_progress") {
+        res.json({ trip: tripView(current.trip, "driver"), idempotentReplay: true });
+        return;
+      }
+      const waiting = current?.trip.status === "accepted" || current?.trip.status === "arrived";
+      if (waiting && current.questionOpen) {
+        res.status(409).json({
+          error: "Waiting for the passenger to OK the new fare. Try again in a few seconds.",
+          code: "FARE_CONFIRM_PENDING",
+          remainingSeconds: Math.max(1, current.secondsLeft),
+        });
+        return;
+      }
+      if (current?.trip.status === "accepted") {
+        res.status(409).json({ error: "Mark that you have arrived first.", code: "NOT_ARRIVED" });
+        return;
+      }
+      if (current?.trip.status !== "arrived") break;
     }
-    const failedAttempts = await getPickupPinFailures(tripId, authReq.user.id);
-    if (failedAttempts >= 5) {
-      res.status(429).json({
-        error: "Too many incorrect PIN attempts. Wait 15 minutes or contact operations.",
-        code: "PICKUP_PIN_LOCKED",
-      });
-      return;
-    }
-    if (trip.pickupCode !== parsed.data.pickupCode) {
-      const attempts = await recordPickupPinFailure(tripId, authReq.user.id);
-      res.status(attempts >= 5 ? 429 : 400).json({
-        error: attempts >= 5
-          ? "Too many incorrect PIN attempts. Wait 15 minutes or contact operations."
-          : "Pickup PIN is incorrect",
-        code: attempts >= 5 ? "PICKUP_PIN_LOCKED" : "PICKUP_PIN_INCORRECT",
-        attemptsRemaining: Math.max(0, 5 - attempts),
-      });
-      return;
-    }
-    await clearPickupPinFailures(tripId, authReq.user.id);
-    const [updated] = await db
-      .update(tripsTable)
-      .set({ status: "in_progress", startedAt: new Date() })
-      .where(and(eq(tripsTable.id, tripId), eq(tripsTable.status, "arrived")))
-      .returning();
-    if (!updated) {
-      res.status(409).json({ error: "Trip has already changed" });
-      return;
-    }
-    await safePublishTripUpdate(tripId, { event: "started", trip: updated });
-    void sendPushToUser(updated.passengerId, {
-      title: "Trip started",
-      body: "Your MOVE trip is now in progress.",
-      data: { type: "trip_status", tripId, status: "in_progress" },
-    });
-    res.json({ trip: tripView(updated, "driver") });
+    res.status(409).json({ error: "This trip already changed. Refresh and try again.", code: "TRIP_CHANGED" });
   },
 );
 

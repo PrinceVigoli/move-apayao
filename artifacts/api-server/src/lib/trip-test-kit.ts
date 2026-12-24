@@ -120,7 +120,7 @@ export async function createTripKit(spot: LatLon) {
     return { id: row!.id, passenger: rider };
   };
 
-  /** The raw answer, as an installed app receives it. */
+  /** The raw answer, as an installed app receives it; `json` is null when it is not JSON. */
   const call = async (method: string, path: string, token: string, body?: unknown, headers: Record<string, string> = {}) => {
     const res = await realFetch(`${baseUrl}${path}`, {
       method,
@@ -128,7 +128,13 @@ export async function createTripKit(spot: LatLon) {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();
-    return { status: res.status, text, json: (text ? JSON.parse(text) : null) as any };
+    let json: any = null;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      // The plain-text answers (the ordinary rate limiter) have no JSON.
+    }
+    return { status: res.status, text, json };
   };
 
   /** Makes POST /trips and fare-estimate find a road route of `distanceKm` without Google. */
