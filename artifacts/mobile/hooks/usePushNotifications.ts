@@ -18,6 +18,7 @@ import {
   notificationRoute,
   notificationTripId,
 } from "@/lib/chat-core";
+import { finishSignOuts } from "@/lib/session";
 
 export const PUSH_TOKEN_KEY = "moveapayao.passengerPushToken";
 
@@ -72,6 +73,9 @@ export function usePushNotifications(enabled: boolean) {
       if (previous && previous !== token) {
         await unregisterNotificationDevice({ token: previous }).catch(() => undefined);
       }
+      // An unfinished sign-out of the same account would take this phone off again.
+      await finishSignOuts();
+      if (!active) return;
       await registerNotificationDevice({ token, platform: Platform.OS as "ios" | "android", app: "passenger" });
       await AsyncStorage.setItem(PUSH_TOKEN_KEY, token);
     })().catch(() => undefined);

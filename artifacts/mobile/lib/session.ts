@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { API_BASE_URL } from "@/lib/api-config";
+import { createSignOuts } from "@/lib/pending-sign-out";
 import {
   isSession,
   refreshSession,
@@ -30,6 +31,7 @@ const ACCESS_KEY = "moveapayao.accessToken";
 const REFRESH_KEY = "moveapayao.refreshToken";
 const EXPIRY_KEY = "moveapayao.expiresAt";
 const PUSH_TOKEN_KEY = "moveapayao.passengerPushToken";
+const SIGN_OUTS_KEY = "moveapayao.pendingSignOuts";
 
 // Refresh a little early so a request never leaves with a token that expires
 // while it is in flight.
@@ -209,6 +211,27 @@ export async function signUp(details: SignUpDetails): Promise<AuthUser> {
   return data.user;
 }
 
+const signOuts = createSignOuts({
+  read: () => (Platform.OS === "web" ? AsyncStorage.getItem(SIGN_OUTS_KEY) : SecureStore.getItemAsync(SIGN_OUTS_KEY)),
+  write: (list) => {
+    if (Platform.OS === "web") {
+      return list === null ? AsyncStorage.removeItem(SIGN_OUTS_KEY) : AsyncStorage.setItem(SIGN_OUTS_KEY, list);
+    }
+    return list === null ? SecureStore.deleteItemAsync(SIGN_OUTS_KEY) : SecureStore.setItemAsync(SIGN_OUTS_KEY, list);
+  },
+  pushTokenInUse: () => AsyncStorage.getItem(PUSH_TOKEN_KEY),
+  post: (body, signal) =>
+    fetch(`${base()}/api/auth/logout`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    }),
+});
+
+/** Tells the server about sign-outs it has not heard of (no signal then). Never throws. */
+export const finishSignOuts = (): Promise<void> => signOuts.flush();
+
 export async function signOut(): Promise<void> {
   // Without signal the phone still signs out after a few seconds. A refresh
   // that answers later is ignored (refreshSession).
@@ -216,6 +239,7 @@ export async function signOut(): Promise<void> {
   const token = refreshToken;
   const pushToken = await AsyncStorage.getItem(PUSH_TOKEN_KEY);
   if (authToken && pushToken) {
+    // An old server takes the phone off only here, not at the logout below.
     await within(
       fetch(`${base()}/api/notifications/device`, {
         method: "DELETE",
@@ -226,16 +250,11 @@ export async function signOut(): Promise<void> {
       undefined,
     );
   }
+  // Kept until the server has heard it, which without signal is later.
+  if (token) await signOuts.add({ refreshToken: token, pushToken });
   await AsyncStorage.removeItem(PUSH_TOKEN_KEY);
   await clearSession();
-  if (token) {
-    // Best effort — the local session is already gone either way.
-    fetch(`${base()}/api/auth/logout`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken: token }),
-    }).catch(() => {});
-  }
+  void finishSignOuts();
 }
 
 export async function requestPasswordReset(email: string): Promise<string> {

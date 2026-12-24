@@ -5,12 +5,13 @@ import React, {
   useMemo,
   useState,
 } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { setAuthTokenGetter } from "@workspace/api-client-react";
 import { clearPersistedCache } from "@/lib/query-persist";
 import { clearChatOutbox } from "@/lib/chat-outbox";
 import { startSession, tokenForRequest } from "@/lib/session-core";
 import {
+  finishSignOuts,
   getAccessToken,
   loadStoredSession,
   onSessionChange,
@@ -95,6 +96,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }),
     [queryClient],
   );
+
+  // A sign-out made without signal: the server hears of it now, or when the
+  // signal is back.
+  useEffect(() => {
+    void finishSignOuts();
+    return onlineManager.subscribe((online) => {
+      if (online) void finishSignOuts();
+    });
+  }, []);
 
   const value = useMemo<AuthContextValue>(
     () => ({
