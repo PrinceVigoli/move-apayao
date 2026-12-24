@@ -1,41 +1,29 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, AppState, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import {
-  bookingRequestId,
   controlFixedLoopRun,
-  formatManilaDay,
-  formatManilaTime,
   getDriverManifest,
-  getGetFixedLoopAvailabilityQueryKey,
   getGetFixedLoopManifestQueryKey,
   getListFixedLoopOperatorRunsQueryKey,
   getManilaDate,
   manilaDatePlus,
-  useGetFixedLoopAvailability,
   useGetFixedLoopManifest,
   useGetProfile,
   useListFixedLoopOperatorRuns,
-  useRecordFixedLoopWalkIn,
   type FixedLoopOperatorService,
   type FixedLoopReservation,
   type FixedLoopRun,
 } from "@workspace/api-client-react";
 import { DriverMapHome } from "@/components/home/DriverMapHome";
 import { EjeepBottomBar } from "@/components/ejeep/EjeepBottomBar";
-import { UndoBar } from "@/components/ejeep/UndoBar";
+import { EjeepSheet } from "@/components/ejeep/EjeepSheet";
 import { LguRouteMap } from "@/components/LguRouteMap";
 import { LocationSettingsChip, useLocationSettingsNeeded } from "@/components/LocationSettingsChip";
-import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
-import { ChoiceChip, ChoiceGroup } from "@/components/ui/ChoiceChip";
 import { Notice } from "@/components/ui/Notice";
-import { SkeletonList, StateView } from "@/components/ui/StateView";
-import { StatusPill } from "@/components/ui/StatusPill";
-import { font, minTarget, radius, space, typography } from "@/constants/theme";
+import { radius, space } from "@/constants/theme";
 import { useDriverGate } from "@/contexts/DriverGateContext";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { useColors } from "@/hooks/useColors";
@@ -44,8 +32,6 @@ import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
 import { useHomePosition } from "@/hooks/useHomePosition";
 import { useMapRoutes } from "@/hooks/useMapRoutes";
 import { useRunTaps, useUnsentTaps } from "@/hooks/useRunTaps";
-import { APP_VARIANT } from "@/lib/app-variant";
-import { reservationCancelNote } from "@/lib/cancel-reasons";
 import { newWorkBlockedMessage } from "@/lib/driver-gates";
 import { startDuty } from "@/lib/driver-mode";
 import {
@@ -55,9 +41,9 @@ import {
   ejeepPill,
   ejeepStrips,
   ejeepTripState,
+  endTripQuestion,
   firstName,
   isLate,
-  isOver,
   isUnderWay,
   nextOnRoute,
   nextRunAfter,
@@ -66,30 +52,28 @@ import {
   placesOf,
   runsWithTaps,
   sendTripControl,
+  sheetPassengers,
   shownTripId,
   tripName,
   unmarkedBookings,
   type EjeepMainAction,
+  type PassengerAction,
 } from "@/lib/ejeep-home";
 import { driverGreeting } from "@/lib/greeting";
 import { runLine } from "@/lib/lgu-map";
 import { setLocationCadence } from "@/lib/location-task";
 import { ejeepLine } from "@/lib/map-routes";
-import { NO_SIGNAL_BANNER, isDeviceOffline, offlineAwareErrorMessage } from "@/lib/offline-errors";
+import { isDeviceOffline } from "@/lib/offline-errors";
 import { ejeepServerRules } from "@/lib/old-server";
 import { addRunTap, dismissLostTaps, flushRunTaps, undoRunTap, unsentRunTaps } from "@/lib/run-taps";
 import { tripCache } from "@/lib/run-taps-cache";
 import { lostText, waitingText, type TapAction } from "@/lib/run-taps-core";
-import { END_DUTY_BLOCKED, shiftWords } from "@/lib/shift-words";
-import { statusLabel } from "@/lib/status-label";
 import { AlwaysLocationNotice } from "./AlwaysLocationNotice";
-import { FixedLoopPlacePicker } from "./FixedLoopPlacePicker";
 import { PassengerPickupMap } from "./PassengerPickupMap";
 
-const WORDS = shiftWords(APP_VARIANT);
 const OFF_DUTY_LINE = "Passengers can't see your e-jeep.";
 
-type ControlAction = "boarding" | "start" | "cancel";
+type ControlAction = "boarding" | "start" | "cancel" | "finish";
 
 /** The phone's time, so the next trip and the hints follow it without a new answer. */
 function useNow(): number {
@@ -202,16 +186,16 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
 
   // --- What the driver does ------------------------------------------------------------------
 
-  /** Why the last step was refused. It goes when the trip or the duty changes. */
-  const [refusal, setRefusal] = useState<string | null>(null);
+  /** Why the last step was refused. It goes when the trip or the duty changes. `atEnd`: next to the buttons that end a trip. */
+  const [refusal, setRefusal] = useState<{ text: string; atEnd?: boolean } | null>(null);
   useEffect(() => setRefusal(null), [runId, status, driver.isOnline]);
 
   const tap = async (action: TapAction) => {
     if (runId === null) return;
     setRefusal(null);
     const result = await addRunTap({ runId, ...action });
-    if (!result.ok && result.reason === "full") setRefusal("No place left. 1 person was not counted.");
-    if (!result.ok && result.reason === "signed_out") setRefusal("This tap was not saved. Sign in again.");
+    if (!result.ok && result.reason === "full") setRefusal({ text: "No place left. 1 person was not counted." });
+    if (!result.ok && result.reason === "signed_out") setRefusal({ text: "This tap was not saved. Sign in again." });
   };
   const undo = () => {
     void Haptics.selectionAsync();
@@ -228,7 +212,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
     if (action === "boarding") {
       const blocked = newWorkBlockedMessage(gate);
       if (blocked) {
-        setRefusal(blocked);
+        setRefusal({ text: blocked });
         return;
       }
     }
@@ -241,10 +225,17 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
         unsent: unsentRunTaps,
         flush: flushRunTaps,
         offline: isDeviceOffline,
-        send: () => controlFixedLoopRun(run.id, { action, ...(action === "cancel" ? { confirmAlighted: true } : {}) }),
+        send: () =>
+          controlFixedLoopRun(run.id, {
+            action,
+            ...(action === "cancel" || action === "finish" ? { confirmAlighted: true } : {}),
+          }),
       });
-      if ("run" in result) trips.keepRun(result.run);
-      else setRefusal(result.refused);
+      if ("run" in result) {
+        trips.keepRun(result.run);
+        // Home says how the trip went and has the next one.
+        if (action === "finish") setDetails(false);
+      } else setRefusal({ text: result.refused, atEnd: action === "cancel" || action === "finish" });
       // Every list of trips too: a run starting or ending switches the precise
       // location mode now, not at the next poll (Part 24).
       trips.refresh(run.id, true);
@@ -263,6 +254,23 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
       ],
     );
 
+  const askEnd = () => {
+    const question = endTripQuestion({
+      load,
+      openBookings: tickets.filter((ticket) => ticket.status === "confirmed").length,
+    });
+    Alert.alert(question.title, question.body, [
+      { text: "Keep the trip", style: "cancel" },
+      { text: "End this trip", style: "destructive", onPress: () => void act("finish") },
+    ]);
+  };
+  const onPassenger = (booking: FixedLoopReservation, kind: PassengerAction) =>
+    void tap(
+      kind === "off"
+        ? { kind, reservationId: booking.id }
+        : { kind, reservationId: booking.id, name: booking.passengerName ?? "", places: placesOf(booking) },
+    );
+
   const arrive = () => {
     const next = run?.stops[run.currentStopIndex + 1];
     if (!run || !next) return;
@@ -271,7 +279,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
       ? tickets.find((ticket) => ticket.status === "confirmed" && ticket.pickupIndex <= run.currentStopIndex)
       : undefined;
     if (first) {
-      setRefusal(`First mark ${firstName(first.passengerName)}: Hopped on or Not here.`);
+      setRefusal({ text: `First mark ${firstName(first.passengerName)}: Hopped on or Not here.` });
       setDetails(true);
       return;
     }
@@ -360,423 +368,54 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
   const ground = [styles.noticeGround, { backgroundColor: colors.background }];
   const refused = refusal && (
     <Notice tone="error" onDismiss={() => setRefusal(null)}>
-      {refusal}
+      {refusal.text}
     </Notice>
   );
 
-  // --- The old details, until the details sheet replaces them ------------------------------------
-
-  const [dropoff, setDropoff] = useState(1),
-    [seats, setSeats] = useState<number[]>([]),
-    [standing, setStanding] = useState<number[]>([]);
-  const request = useRef<{ fingerprint: string; key: string } | null>(null);
-  const walkIn = useRecordFixedLoopWalkIn();
-  const pending = walkIn.isPending || busy !== null;
-  const availability = useGetFixedLoopAvailability(
-    runId ?? 0,
-    { pickupIndex: run?.currentStopIndex ?? 0, dropoffIndex: dropoff },
-    {
-      query: {
-        queryKey: getGetFixedLoopAvailabilityQueryKey(runId ?? 0, {
-          pickupIndex: run?.currentStopIndex ?? 0,
-          dropoffIndex: dropoff,
-        }),
-        enabled:
-          !!run &&
-          active &&
-          dropoff > run.currentStopIndex &&
-          dropoff < run.stops.length,
-        refetchInterval: useFixedLoopPoll(10_000),
-      },
+  const before = taps.undo && "reservationId" in taps.undo.tap ? taps.undo.tap.reservationId : undefined;
+  const passengers = sheetPassengers({
+    run: run ?? { status: "scheduled", stops: [], currentStopIndex: 0 },
+    reservations: tickets,
+    rules,
+    justTapped: taps.undo && {
+      tap: taps.undo.tap,
+      before: manifest.data?.reservations.find((booking) => booking.id === before)?.status ?? null,
     },
-  );
-  useEffect(() => {
-    setSeats([]);
-    setStanding([]);
-    request.current = null;
-    if (run && dropoff <= run.currentStopIndex)
-      setDropoff(run.stops.length - 1);
-  }, [runId, run?.currentStopIndex, dropoff]);
-  useEffect(() => {
-    if (!availability.data) return;
-    const current = availability.data;
-    setSeats((prev) => {
-      const next = prev.filter((n) => current.availableSeats.includes(n));
-      return next.length === prev.length ? prev : next;
-    });
-    setStanding((prev) => {
-      const next = prev.filter((n) => current.availableStanding.includes(n));
-      return next.length === prev.length ? prev : next;
-    });
-  }, [availability.data]);
-
-  const refresh = () => {
-    manifest.refetch();
-    departures.refetch();
-    availability.refetch();
-  };
-  const check = (ticket: FixedLoopReservation, kind: "board" | "no_show") =>
-    void tap({ kind, reservationId: ticket.id, name: ticket.passengerName ?? "", places: placesOf(ticket) });
-  const recordWalkIn = () => {
-    if (!run || !active || pending || seats.length + standing.length === 0)
-      return;
-    const fingerprint = JSON.stringify({
-      runId: run.id,
-      pickup: run.currentStopIndex,
-      dropoff,
-      seats,
-      standing,
-    });
-    if (request.current?.fingerprint !== fingerprint)
-      request.current = { fingerprint, key: bookingRequestId() };
-    walkIn.mutate(
-      {
-        id: run.id,
-        data: {
-          dropoffIndex: dropoff,
-          // The stop the operator chose; refused if the run's stops changed.
-          dropoffKey: run.stops[dropoff]?.key,
-          seats,
-          standing,
-          requestId: request.current!.key,
-        },
-      },
-      {
-        onSuccess: () => {
-          setSeats([]);
-          setStanding([]);
-          request.current = null;
-          refresh();
-        },
-        onError: (error) => {
-          refresh();
-          setRefusal(offlineAwareErrorMessage(error, "This could not be saved. Try again."));
-        },
-      },
-    );
-  };
-  const sectionTitle = (text: string) => (
-    <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.foreground }]}>
-      {text}
-    </Text>
+  });
+  const lost = taps.lost.length > 0 && (
+    <Notice tone="error" onDismiss={dismissLostTaps}>
+      {taps.lost.map(lostText).join("\n")}
+    </Notice>
   );
   const details = (
-    <View style={styles.details}>
-      {refused}
-      <UndoBar undo={taps.undo} onBoard={load?.onBoard ?? null} onUndo={undo} />
-      {run && <Text style={[styles.tripName, { color: colors.foreground }]}>{tripName(run)}</Text>}
-      {runId && manifestView === "no_signal" && (
-        <Card padding={0}>
-          <StateView
-            kind="offline"
-            title="No signal"
-            body="This trip will load when it's back."
-            style={styles.cardState}
-          />
-        </Card>
-      )}
-      {runId && manifestView === "saved" && !manifest.isError && (
-        <Notice tone="warning" icon="wifi-off">
-          {NO_SIGNAL_BANNER}
-        </Notice>
-      )}
-      {runId && manifest.isError && manifestView !== "no_signal" && (
-        <Card padding={0}>
-          <StateView
-            kind="error"
-            title="Couldn't load this run."
-            body={manifestView === "saved" ? "Check your signal and try again." : "Please try again."}
-            action={{ title: "Try again", onPress: () => manifest.refetch() }}
-            style={styles.cardState}
-          />
-        </Card>
-      )}
-      {runId && manifestView === "loading" && (
-        <View accessible accessibilityLabel="Loading this run">
-          <SkeletonList rows={1} rowHeight={220} />
-        </View>
-      )}
-      <View style={{ gap: space.md }}>
-        {sectionTitle("Daily runs")}
-        <ScrollView
-          horizontal
-          contentContainerStyle={{ paddingBottom: space.xs }}
-          showsHorizontalScrollIndicator={false}
-        >
-          <ChoiceGroup label="Day" style={styles.noWrap}>
-            {Array.from({ length: 7 }, (_, i) =>
-              manilaDatePlus(today, i),
-            ).map((item) => (
-              <ChoiceChip
-                key={item}
-                label={item === today ? "Today" : formatManilaDay(item)}
-                selected={item === (day ?? today)}
-                onPress={() => {
-                  setDay(item);
-                  setChosen(null);
-                }}
-              />
-            ))}
-          </ChoiceGroup>
-        </ScrollView>
-        {departures.data && departures.data.runs.length > 0 ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: 10, paddingBottom: space.xs }}
-          >
-            {departures.data.runs.map((item) => {
-              const selected = item.id === runId;
-              const route = item.direction === "to_asc" ? "Pudtol → ASC" : "ASC → Pudtol";
-              return (
-                <Pressable
-                  key={item.id}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  accessibilityLabel={`${formatManilaTime(item.departureAt)}, ${route}, ${statusLabel(item.status)}`}
-                  onPress={() => {
-                    setChosen(item.id);
-                    setDropoff(item.stops.length - 1);
-                  }}
-                  style={({ pressed }) => [
-                    styles.runChip,
-                    {
-                      borderColor: selected ? colors.accent : colors.border,
-                      borderWidth: selected ? 2 : 1,
-                      backgroundColor: pressed ? colors.muted : colors.card,
-                    },
-                  ]}
-                >
-                  <View style={styles.runChipTop}>
-                    <Feather name="clock" size={18} color={colors.accent} />
-                    <Text style={[styles.runChipTime, { color: colors.foreground }]}>
-                      {formatManilaTime(item.departureAt)}
-                    </Text>
-                  </View>
-                  <Text style={[styles.runChipRoute, { color: colors.foreground }]}>{route}</Text>
-                  <StatusPill status={item.status} />
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        ) : departuresView === "loading" ? (
-          <View accessible accessibilityLabel="Loading runs">
-            <SkeletonList rows={1} rowHeight={110} />
-          </View>
-        ) : departuresView === "error" ? (
-          <Card padding={0}>
-            <StateView
-              kind="error"
-              title="Couldn't load runs."
-              body="Please try again."
-              action={{ title: "Try again", onPress: () => departures.refetch() }}
-              style={styles.cardState}
-            />
-          </Card>
-        ) : departuresView === "fresh" ? (
-          <Card padding={0}>
-            <StateView
-              kind="empty"
-              icon="calendar"
-              title="No runs scheduled for this date."
-              body="Pick another day above."
-              style={styles.cardState}
-            />
-          </Card>
-        ) : (
-          <Card padding={0}>
-            <StateView
-              kind="offline"
-              title="No signal"
-              body="Trips for this day will load when it's back."
-              style={styles.cardState}
-            />
-          </Card>
-        )}
-      </View>
-      {run && (
-        <>
-          <View style={{ gap: space.md }}>
-            <View style={styles.manifestHead}>
-              {sectionTitle("Passenger manifest")}
-              <Text style={[styles.muted, { color: colors.mutedForeground }]}>
-                {tickets.length} {tickets.length === 1 ? "booking" : "bookings"}
-              </Text>
-            </View>
-            <PassengerPickupMap key={run.id} run={run} />
-            {!tickets.length && (
-              <Card style={{ gap: space.sm }}>
-                <Feather name="users" size={26} color={colors.mutedForeground} />
-                <Text style={[styles.cardTitle, { color: colors.foreground }]}>
-                  A fresh start for this run
-                </Text>
-                <Text style={[styles.body, { color: colors.mutedForeground }]}>
-                  Reservations and recorded walk-ins will appear here.
-                </Text>
-              </Card>
-            )}
-            {tickets.map((ticket) => {
-              const canBoard =
-                ticket.status === "confirmed" &&
-                active &&
-                (rules?.boardsAnywhere || ticket.pickupIndex === run.currentStopIndex);
-              const canNoShow =
-                ticket.status === "confirmed" &&
-                run.status === "on_route" &&
-                (rules?.boardsAnywhere || ticket.pickupIndex <= run.currentStopIndex);
-              return (
-                <Card key={ticket.id} style={{ gap: space.md }}>
-                  <View style={styles.ticketHead}>
-                    <View style={[styles.ticketAvatar, { backgroundColor: colors.secondary }]}>
-                      <Feather name="user" size={21} color={colors.accent} />
-                    </View>
-                    <View style={{ flex: 1, gap: space.xs }}>
-                      <Text style={[styles.cardTitle, { color: colors.foreground }]}>
-                        {ticket.passengerName || "Passenger"}
-                      </Text>
-                      <View style={styles.ticketMeta}>
-                        <StatusPill status={ticket.status} />
-                        <Text style={[styles.caption, { color: colors.mutedForeground }]}>
-                          {ticket.reference}
-                        </Text>
-                      </View>
-                    </View>
-                  </View>
-                  <Text style={[styles.body, { color: colors.mutedForeground }]}>
-                    {ticket.pickupName} → {ticket.dropoffName}
-                  </Text>
-                  <Text style={[styles.places, { color: colors.foreground }]}>
-                    Seats {ticket.seats.join(", ") || "—"} · Standing{" "}
-                    {ticket.standing.map((n) => `S${n}`).join(", ") || "—"}
-                  </Text>
-                  {!!reservationCancelNote(ticket) && (
-                    // Part 23: the passenger's optional reason, for information
-                    // only; the driver doesn't act on it.
-                    <Text style={[styles.body, { color: colors.mutedForeground }]}>
-                      {reservationCancelNote(ticket)}
-                    </Text>
-                  )}
-                  {(canBoard || canNoShow) && (
-                    <View style={styles.ticketActions}>
-                      {canBoard && (
-                        <Button
-                          title="Hopped on"
-                          disabled={pending}
-                          onPress={() => check(ticket, "board")}
-                          style={styles.ticketAction}
-                          wrap
-                        />
-                      )}
-                      {canNoShow && (
-                        <Button
-                          title="Not here"
-                          variant="destructiveOutline"
-                          disabled={pending}
-                          onPress={() => check(ticket, "no_show")}
-                          style={styles.ticketAction}
-                          wrap
-                        />
-                      )}
-                    </View>
-                  )}
-                </Card>
-              );
-            })}
-          </View>
-          {active && run.currentStopIndex < run.stops.length - 1 && (
-            <Card style={{ gap: space.md }}>
-              <View style={styles.walkInHead}>
-                <Feather name="user-plus" size={22} color={colors.accent} />
-                {sectionTitle("Record walk-ins")}
-              </View>
-              <Text style={[styles.body, { color: colors.mutedForeground }]}>
-                Boarding at {run.stops[run.currentStopIndex]?.name}. Choose
-                their drop-off and places.
-              </Text>
-              <ChoiceGroup label="Drop-off stop" direction="column">
-                {run.stops.map(
-                  (stop, index) =>
-                    index > run.currentStopIndex && (
-                      <ChoiceChip
-                        key={stop.key}
-                        variant="card"
-                        label={stop.name}
-                        selected={index === dropoff}
-                        onPress={() => setDropoff(index)}
-                        disabled={pending}
-                        style={styles.dropoffRow}
-                      />
-                    ),
-                )}
-              </ChoiceGroup>
-              {availability.isLoading ? (
-                <StateView kind="loading" title="Checking free places…" style={styles.inlineState} />
-              ) : availability.isError || !availability.data ? (
-                <StateView
-                  kind={availability.isError ? "error" : "empty"}
-                  title={availability.isError ? "Couldn't load free places." : "Free places not loaded yet."}
-                  body="Check your signal and try again."
-                  action={{ title: "Try again", onPress: () => availability.refetch() }}
-                  style={styles.inlineState}
-                />
-              ) : (
-                <FixedLoopPlacePicker
-                  availableSeats={availability.data.availableSeats}
-                  availableStanding={availability.data.availableStanding}
-                  seats={seats}
-                  standing={standing}
-                  onChange={(a, b) => {
-                    setSeats(a);
-                    setStanding(b);
-                  }}
-                  disabled={pending}
-                />
-              )}
-              <Button
-                title={`Record ${seats.length + standing.length} walk-in passenger${seats.length + standing.length === 1 ? "" : "s"}`}
-                size="lg"
-                wrap
-                onPress={recordWalkIn}
-                loading={walkIn.isPending}
-                disabled={
-                  pending ||
-                  availability.isError ||
-                  !availability.data ||
-                  seats.length + standing.length === 0
-                }
-              />
-            </Card>
-          )}
-          {!isOver(run.status) && (
-            <Button
-              title="Cancel this trip"
-              variant="destructiveOutline"
-              disabled={pending}
-              onPress={askCancel}
-            />
-          )}
-        </>
-      )}
-      {driver.isOnline && (
-        <View style={{ gap: space.sm }}>
-          <Button
-            title={WORDS.end}
-            variant="outline"
-            size="lg"
-            wrap
-            onPress={() => onMain("end_duty")}
-            loading={dutyBusy}
-            disabled={pending || runInProgress}
-          />
-          {runInProgress && (
-            // Says why "End duty" is disabled (same rule as Trike Home).
-            <Notice tone="info" icon="lock" announce={false}>
-              {END_DUTY_BLOCKED}
-            </Notice>
-          )}
-        </View>
-      )}
-    </View>
+    <EjeepSheet
+      notice={refusal?.atEnd ? lost : (refused ?? lost)}
+      endNotice={refusal?.atEnd ? refused : null}
+      run={run}
+      passengers={passengers}
+      manifestView={manifestView}
+      manifestFailed={manifest.isError}
+      onRetryManifest={() => void manifest.refetch()}
+      onPassenger={onPassenger}
+      onUndo={undo}
+      today={today}
+      day={day ?? today}
+      onDay={(next) => {
+        setDay(next);
+        setChosen(null);
+      }}
+      trips={departures.data?.runs}
+      tripsView={departuresView}
+      onRetryTrips={() => void departures.refetch()}
+      onTrip={setChosen}
+      canEnd={status === "on_route" && !!rules?.canEndTrip}
+      onEnd={askEnd}
+      onCancel={askCancel}
+      busy={busy !== null}
+      duty={driver.isOnline ? { busy: dutyBusy, locked: runInProgress, onEnd: () => onMain("end_duty") } : null}
+    >
+      {run && <PassengerPickupMap key={run.id} run={run} />}
+    </EjeepSheet>
   );
 
   return (
@@ -805,13 +444,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
               <Notice tone="error">{driver.error}</Notice>
             </View>
           )}
-          {notice === "lost" && (
-            <View style={ground}>
-              <Notice tone="error" onDismiss={dismissLostTaps}>
-                {taps.lost.map(lostText).join("\n")}
-              </Notice>
-            </View>
-          )}
+          {notice === "lost" && <View style={ground}>{lost}</View>}
           {notice === "location_off" && <LocationSettingsChip />}
           {notice === "waiting" && (
             <View style={ground}>
@@ -842,8 +475,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
         <EjeepBottomBar
           bar={bar}
           shownKey={`${runId}|${state}`}
-          // In Details its own Undo shows, and only one is read out.
-          undo={detailsOpen ? null : taps.undo}
+          undo={taps.undo}
           onBoard={load?.onBoard ?? null}
           onUndo={undo}
           onHop={(kind) => void tap({ kind })}
@@ -863,33 +495,4 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
 const styles = StyleSheet.create({
   noticeGround: { borderRadius: radius.md },
   noticePadding: { padding: space.sm },
-  details: { gap: space.lg },
-  tripName: { ...typography.h2 },
-  cardState: { paddingVertical: space.xl },
-  sectionTitle: { ...typography.section, flexShrink: 1 },
-  noWrap: { flexWrap: "nowrap" },
-  runChip: { padding: space.lg, borderRadius: radius.lg, width: 186, gap: space.sm },
-  runChipTop: { flexDirection: "row", alignItems: "center", gap: space.sm },
-  runChipTime: { ...typography.h3, fontFamily: font.bold, fontSize: 19 },
-  runChipRoute: { ...typography.bodySm, fontFamily: font.medium },
-  muted: { ...typography.bodySm },
-  manifestHead: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space.sm,
-  },
-  cardTitle: { ...typography.bodyStrong, fontFamily: font.bold },
-  body: { ...typography.bodySm },
-  caption: { ...typography.caption },
-  places: { ...typography.body, fontSize: 15 },
-  ticketHead: { flexDirection: "row", gap: space.md, alignItems: "center" },
-  ticketAvatar: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
-  ticketMeta: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
-  ticketActions: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  ticketAction: { flexGrow: 1, flexBasis: 140 },
-  walkInHead: { flexDirection: "row", alignItems: "center", gap: 10 },
-  dropoffRow: { minHeight: minTarget, paddingVertical: space.md },
-  inlineState: { paddingVertical: space.lg, paddingHorizontal: 0 },
 });

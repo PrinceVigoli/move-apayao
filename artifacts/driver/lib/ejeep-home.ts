@@ -432,6 +432,158 @@ export function ejeepLguStops(run: EjeepRun, reservations: readonly Booking[]): 
   });
 }
 
+// --- Trip details -----------------------------------------------------------------------------------
+
+export type SheetBooking = Booking &
+  Pick<FixedLoopReservation, "dropoffIndex" | "pickupName" | "dropoffName" | "dropoff" | "source" | "noShowSource">;
+export type PassengerAction = "board" | "no_show" | "off";
+
+export interface PassengerRow<B> {
+  booking: B;
+  name: string;
+  /** "Between stops 3 and 4 → ASC" */
+  place: string;
+  seats: string;
+  state: string;
+  actions: PassengerAction[];
+  /** The newest tap was for this passenger, and can still be taken back. */
+  undo: boolean;
+}
+
+const seatNumbers = (seats: readonly number[]) => seats.map((seat) => String(seat).padStart(2, "0")).join(", ");
+
+/** "Seat 07" · "2 people · Seats 07, 08" */
+export function seatText(booking: Pick<Booking, "seats" | "standing">): string {
+  const people = placesOf(booking);
+  return [
+    people > 1 ? `${people} people` : null,
+    booking.seats.length > 0 ? `${booking.seats.length === 1 ? "Seat" : "Seats"} ${seatNumbers(booking.seats)}` : null,
+    booking.standing.length > 0 ? `Standing ${booking.standing.join(", ")}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** The numbers are the ones on the map. */
+export function pickupText(booking: Pick<SheetBooking, "pickup" | "pickupName">): string {
+  const { pickup } = booking;
+  if (pickup?.kind !== "spot") return booking.pickupName;
+  return pickup.segment === null ? pickup.label : `Between stops ${pickup.segment + 1} and ${pickup.segment + 2}`;
+}
+
+const dropoffText = ({ dropoff, dropoffName }: SheetBooking): string =>
+  dropoff?.kind === "tell_driver" ? "passenger will tell you" : dropoff?.kind === "spot" ? dropoff.label : dropoffName;
+
+export const passengerName = (booking: Pick<SheetBooking, "passengerName" | "source">): string =>
+  booking.passengerName?.trim() || (booking.source === "walk_in" ? "Walk-in" : "Passenger");
+
+function stateText(booking: SheetBooking): string {
+  switch (booking.status) {
+    case "confirmed":
+      return "Booked";
+    case "boarded":
+      return "On board";
+    case "completed":
+      return "Got off";
+    case "no_show":
+      // The driver never said "Not here": the trip ended first.
+      return booking.noShowSource === "run_end" ? "Not marked" : "Not here";
+    case "cancelled":
+      return "Cancelled";
+  }
+}
+
+/** Nothing is offered for a trip whose list was never loaded (`rules` null). */
+export function passengerActions(
+  run: Pick<EjeepRun, "status" | "currentStopIndex">,
+  booking: Pick<Booking, "status" | "pickupIndex">,
+  rules: { boardsAnywhere: boolean } | null,
+): PassengerAction[] {
+  if (!rules || !isUnderWay(run.status)) return [];
+  if (booking.status === "boarded") return ["off"];
+  // "Not here" by mistake. An old server does not take it back.
+  if (booking.status === "no_show") return rules.boardsAnywhere ? ["board"] : [];
+  if (booking.status !== "confirmed") return [];
+  const actions: PassengerAction[] = [];
+  if (rules.boardsAnywhere || booking.pickupIndex === run.currentStopIndex) actions.push("board");
+  if (run.status === "on_route" && (rules.boardsAnywhere || booking.pickupIndex <= run.currentStopIndex)) {
+    actions.push("no_show");
+  }
+  return actions;
+}
+
+/**
+ * The passengers in Details. The one just tapped stays where it was, with
+ * "Undo" (`before`: its status on the server), so no other row moves under the
+ * finger.
+ */
+export function sheetPassengers<B extends SheetBooking>(i: {
+  run: Pick<EjeepRun, "status" | "stops" | "currentStopIndex">;
+  reservations: readonly B[];
+  rules: { boardsAnywhere: boolean } | null;
+  justTapped: { tap: RunTap; before: B["status"] | null } | null;
+}): { groups: { key: string; title: string; rows: PassengerRow<B>[] }[]; done: PassengerRow<B>[] } {
+  const { run } = i;
+  const tappedId = i.justTapped && "reservationId" in i.justTapped.tap ? i.justTapped.tap.reservationId : undefined;
+  const isTapped = (booking: B) => booking.id === tappedId;
+  const place = (booking: B) => (isTapped(booking) && i.justTapped?.before) || booking.status;
+  const rows = (bookings: B[]): PassengerRow<B>[] =>
+    bookings.map((booking) => ({
+      booking,
+      name: passengerName(booking),
+      place: `${pickupText(booking)} → ${dropoffText(booking)}`,
+      seats: seatText(booking),
+      state: stateText(booking),
+      actions: isTapped(booking) ? [] : passengerActions(run, booking, i.rules),
+      undo: isTapped(booking),
+    }));
+
+  const waiting = i.reservations
+    .filter((booking) => place(booking) === "confirmed")
+    .sort((a, b) => a.pickupIndex - b.pickupIndex);
+  const boarded = i.reservations
+    .filter((booking) => place(booking) === "boarded")
+    .sort((a, b) => a.dropoffIndex - b.dropoffIndex);
+  // Before boarding opens there is no "now".
+  const upTo = run.status === "on_route" ? run.currentStopIndex + 1 : run.status === "boarding" ? run.currentStopIndex : -1;
+  const later = waiting.filter((booking) => booking.pickupIndex > upTo);
+  const laterStops = [...new Set(later.map((booking) => booking.pickupIndex))];
+  const groups = [
+    {
+      key: "now",
+      title: run.status === "boarding" ? "To get on now" : "To get on now and next",
+      rows: rows(waiting.filter((booking) => booking.pickupIndex <= upTo)),
+    },
+    { key: "on-board", title: "On board", rows: rows(boarded) },
+    ...laterStops.map((index) => ({
+      key: `stop-${index}`,
+      title: `To get on at ${index + 1} · ${run.stops[index]?.name ?? later.find((b) => b.pickupIndex === index)?.pickupName}`,
+      rows: rows(later.filter((booking) => booking.pickupIndex === index)),
+    })),
+  ];
+  return {
+    groups: groups.filter((group) => group.rows.length > 0),
+    done: rows(i.reservations.filter((booking) => place(booking) !== "confirmed" && place(booking) !== "boarded")),
+  };
+}
+
+/** "End this trip", before the last stop. */
+export function endTripQuestion(i: { load: FixedLoopRunLoad | null; openBookings: number }): { title: string; body: string } {
+  const onBoard = i.load?.onBoard;
+  return {
+    title: "End this trip?",
+    body: [
+      onBoard === 0
+        ? "Nobody is on board."
+        : `${onBoard === undefined ? "" : `${onBoard === 1 ? "1 person is" : `${onBoard} people are`} still on board. `}End it only when everyone has got off.`,
+      i.openBookings > 0 ? `${i.openBookings === 1 ? "1 booking" : `${i.openBookings} bookings`} not marked will be closed.` : null,
+      "You can't open this trip again.",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  };
+}
+
 // --- Boarding, start and cancel ----------------------------------------------------------------------
 
 export const SAVING_LAST_TRIP = "Saving the last trip first. Try again when the signal is back.";

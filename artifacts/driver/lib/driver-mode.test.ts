@@ -125,18 +125,21 @@ test("ejeepHomeState: a paused run list is neither loading nor 'no e-jeep yet'",
 
 test("wiring: the e-jeep's day list without signal, and Start duty before the profile", () => {
   const panel = read("../components/FixedLoopOperatorPanel.tsx").replace(/\r\n/g, "\n");
-  assert.match(panel, /title="No signal"\s*body="Trips for this day will load when it's back\."/);
-  // "No runs" only for the server's own answer.
-  assert.match(panel, /departuresView === "fresh" \? \(\s*<Card padding=\{0\}>\s*<StateView\s*kind="empty"[\s\S]{0,80}No runs scheduled/);
-  assert.equal(panel.split("No runs scheduled").length - 1, 1);
+  const sheet = read("../components/ejeep/EjeepSheet.tsx").replace(/\r\n/g, "\n");
+  assert.match(sheet, /title="No signal"\s*body="Trips for this day will load when it's back\."/);
+  // "No trips" only for the server's own answer.
+  assert.match(panel, /tripsView=\{departuresView\}/);
+  assert.match(sheet, /tripsView === "fresh" \? \(\s*<Card padding=\{0\}>\s*<StateView\s*kind="empty"[\s\S]{0,80}No trips on this day/);
+  assert.equal(sheet.split("No trips").length - 1, 1);
   // The chosen trip too: without signal, and never opened before, it was a blank space.
   assert.match(panel, /const manifestView = useDataView\(manifest\);/);
-  assert.match(panel, /runId && manifestView === "no_signal" && \([\s\S]{0,160}title="No signal"\s*body="This trip will load when it's back\."/);
-  assert.match(panel, /runId && manifestView === "loading" && \(/);
+  assert.match(panel, /manifestView=\{manifestView\}\s*manifestFailed=\{manifest\.isError\}/);
+  assert.match(sheet, /run && manifestView === "no_signal" && \([\s\S]{0,160}title="No signal"\s*body="This trip will load when it's back\."/);
+  assert.match(sheet, /run && manifestView === "loading" && \(/);
   // Bookings from the phone do not look like the bookings of now.
-  assert.match(panel, /runId && manifestView === "saved" && !manifest\.isError && \([\s\S]{0,120}\{NO_SIGNAL_BANNER\}/);
-  assert.match(panel, /runId && manifest\.isError && manifestView !== "no_signal" && \(/);
-  assert.match(panel, /body=\{manifestView === "saved" \? "Check your signal and try again\." : "Please try again\."\}/);
+  assert.match(sheet, /run && manifestView === "saved" && !manifestFailed && \([\s\S]{0,120}\{NO_SIGNAL_BANNER\}/);
+  assert.match(sheet, /run && manifestFailed && manifestView !== "no_signal" && \(/);
+  assert.match(sheet, /body=\{manifestView === "saved" \? "Check your signal and try again\." : "Please try again\."\}/);
   assert.match(panel, /startDisabled: start\.disabled, note: start\.note \?\?/);
   // Both places of "Start duty": the big switch and the small button during a trip.
   const bar = read("../components/ejeep/EjeepBottomBar.tsx").replace(/\r\n/g, "\n");

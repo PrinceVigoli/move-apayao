@@ -1,11 +1,12 @@
-import React, { useEffect, useRef } from "react";
+import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import * as Haptics from "expo-haptics";
 import { OnlineButton } from "@/components/home/OnlineButton";
 import { Button } from "@/components/ui/Button";
 import { radius, space, typography } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
-import { acceptsTouch, type EjeepBar, type EjeepMainAction } from "@/lib/ejeep-home";
+import { useTouchGuard } from "@/hooks/useTouchGuard";
+import type { EjeepBar, EjeepMainAction } from "@/lib/ejeep-home";
 import type { RunTap } from "@/lib/run-taps-core";
 import { UndoBar } from "./UndoBar";
 
@@ -29,13 +30,7 @@ interface EjeepBottomBarProps {
  */
 export function EjeepBottomBar({ bar, shownKey, undo, onBoard, onUndo, onHop, onMain, busy, duty }: EjeepBottomBarProps) {
   const colors = useColors();
-  const shownAt = useRef(0);
-  useEffect(() => {
-    shownAt.current = performance.now();
-  }, [shownKey]);
-  const press = (action: () => void) => () => {
-    if (acceptsTouch(shownAt.current, performance.now())) action();
-  };
+  const press = useTouchGuard(shownKey);
 
   const { main, hops } = bar;
   const isDuty = main?.action === "start_duty" || main?.action === "end_duty";

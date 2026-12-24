@@ -1,7 +1,7 @@
 /** The e-jeep driver's home: which trip, which one button, and what it says (release 2, D24a). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import type { FixedLoopReservation, FixedLoopRun, FixedLoopRunLoad } from "@workspace/api-client-react";
 import {
   SAVING_LAST_TRIP,
@@ -12,6 +12,7 @@ import {
   ejeepPill,
   ejeepStrips,
   ejeepTripState,
+  endTripQuestion,
   nextOnRoute,
   nextRunAfter,
   noTripText,
@@ -19,6 +20,8 @@ import {
   pickRun,
   runsWithTaps,
   sendTripControl,
+  seatText,
+  sheetPassengers,
   shownTripId,
   timeHint,
   undoText,
@@ -434,6 +437,137 @@ test("ejeepLguStops: numbers of the trip, and who is booked at each stop", () =>
   assert.deepEqual(ejeepLguStops({ ...road, stops: STOPS }, []).map((p) => p.state), ["passed", "lastReached", "next", "later"]);
 });
 
+// --- Trip details ---------------------------------------------------------------------------------
+
+const NEW_SERVER = { boardsAnywhere: true, canEndTrip: true };
+const OLD_SERVER = { boardsAnywhere: false, canEndTrip: false };
+const sheet = (over: Partial<Parameters<typeof sheetPassengers>[0]> = {}) => {
+  const { groups, done } = sheetPassengers({
+    run: { ...DAY[1], status: "on_route" as const, currentStopIndex: 1 },
+    reservations: [],
+    rules: NEW_SERVER,
+    justTapped: null,
+    ...over,
+  });
+  const names = (rows: { booking: FixedLoopReservation }[]) => rows.map((r) => r.booking.passengerName).join(", ");
+  return { groups, done, lines: groups.map((g) => `${g.title}: ${names(g.rows)}`), doneNames: names(done) };
+};
+const actionsOf = (b: FixedLoopReservation, over: object = {}) => {
+  const { groups, done } = sheet({ reservations: [b], ...over });
+  return [...groups.flatMap((g) => g.rows), ...done][0].actions;
+};
+
+test("sheetPassengers: who gets on now and next, who is on board, then the later stops; the rest is done", () => {
+  const list = sheet({
+    reservations: [
+      booking(1, "Later", { pickupIndex: 3, dropoffIndex: 4 }),
+      booking(2, "Next", { pickupIndex: 2 }),
+      booking(3, "On board", { status: "boarded", dropoffIndex: 3 }),
+      booking(4, "Forgotten", { pickupIndex: 0 }),
+      booking(5, "Gone", { status: "completed" }),
+      booking(6, "Cancelled", { status: "cancelled" }),
+      booking(7, "Off first", { status: "boarded", dropoffIndex: 2 }),
+      booking(8, "Not here", { status: "no_show" }),
+    ],
+  });
+  assert.deepEqual(list.lines, [
+    "To get on now and next: Forgotten, Next",
+    "On board: Off first, On board",
+    "To get on at 4 · ASC: Later",
+  ]);
+  assert.equal(list.doneNames, "Gone, Cancelled, Not here");
+});
+
+test("sheetPassengers: before it leaves, only who gets on here is 'now'", () => {
+  const list = sheet({
+    run: { ...DAY[1], status: "boarding" },
+    reservations: [booking(1, "Ben", { pickupIndex: 1 }), booking(2, "Ana", { pickupIndex: 0 })],
+  });
+  assert.deepEqual(list.lines, ["To get on now: Ana", "To get on at 2 · Cabatacan: Ben"]);
+  // A trip that has not opened yet has no "now".
+  assert.deepEqual(sheet({ run: DAY[1], reservations: [booking(2, "Ana", { pickupIndex: 0 })] }).lines, [
+    "To get on at 1 · Pudtol Terminal: Ana",
+  ]);
+});
+
+test("sheetPassengers: what the driver can answer for each passenger", () => {
+  const boarding = { run: { ...DAY[1], status: "boarding" as const } };
+  const ana = booking(1, "Ana", { pickupIndex: 1 });
+  assert.deepEqual(actionsOf(ana), ["board", "no_show"]);
+  // Nobody is "not here" before the e-jeep leaves.
+  assert.deepEqual(actionsOf(ana, boarding), ["board"]);
+  // R10: a row can say who got off.
+  assert.deepEqual(actionsOf({ ...ana, status: "boarded" }), ["off"]);
+  // "Not here" by mistake: from the Done list, also later.
+  assert.deepEqual(actionsOf({ ...ana, status: "no_show" }), ["board"]);
+  for (const status of ["completed", "cancelled"] as const) assert.deepEqual(actionsOf({ ...ana, status }), []);
+  for (const status of ["scheduled", "completed", "cancelled"] as const) {
+    assert.deepEqual(actionsOf(ana, { run: { ...DAY[1], status } }), [], status);
+    assert.deepEqual(actionsOf({ ...ana, status: "no_show" }, { run: { ...DAY[1], status } }), [], status);
+  }
+});
+
+test("sheetPassengers: an old server takes 'Hopped on' only at the booking's own stop", () => {
+  const old = { rules: OLD_SERVER };
+  assert.deepEqual(actionsOf(booking(1, "Ana", { pickupIndex: 1 }), old), ["board", "no_show"]);
+  assert.deepEqual(actionsOf(booking(1, "Ana", { pickupIndex: 0 }), old), ["no_show"]);
+  assert.deepEqual(actionsOf(booking(1, "Ana", { pickupIndex: 2 }), old), []);
+  assert.deepEqual(actionsOf(booking(1, "Ana", { status: "no_show" }), old), []);
+  // The trip's list is not loaded: nothing is known, so nothing is offered.
+  assert.deepEqual(actionsOf(booking(1, "Ana"), { rules: null }), []);
+});
+
+test("sheetPassengers: a row stays in its place with Undo, so nothing moves under the finger", () => {
+  const tap = (kind: "board" | "no_show", id: number) =>
+    ({ tapId: "t", runId: 2, at: 0, kind, reservationId: id, name: "Ana", places: 1 }) as RunTap;
+  const next = booking(2, "Ben", { pickupIndex: 2 });
+  const ana = booking(1, "Ana", { pickupIndex: 1 });
+  const missed = sheet({ reservations: [{ ...ana, status: "no_show" }, next], justTapped: { tap: tap("no_show", 1), before: "confirmed" } });
+  assert.deepEqual(missed.lines, ["To get on now and next: Ana, Ben"]);
+  assert.deepEqual(missed.groups[0].rows.map((r) => [r.undo, r.actions, r.state]), [[true, [], "Not here"], [false, ["board", "no_show"], "Booked"]]);
+  const boarded = sheet({ reservations: [{ ...ana, status: "boarded" }], justTapped: { tap: tap("board", 1), before: "confirmed" } });
+  assert.deepEqual(boarded.lines, ["To get on now and next: Ana"]);
+  // Got off, by name.
+  const off = { tapId: "t", runId: 2, at: 0, kind: "off", reservationId: 1 } as RunTap;
+  const gone = sheet({ reservations: [{ ...ana, status: "completed" }], justTapped: { tap: off, before: "boarded" } });
+  assert.deepEqual([gone.lines, gone.groups[0].rows[0].undo], [["On board: Ana"], true]);
+  // A tap for nobody in the list has its Undo at the top only.
+  const plain = sheet({ reservations: [ana], justTapped: { tap: { tapId: "t", runId: 2, at: 0, kind: "on" }, before: null } });
+  assert.equal(plain.groups[0].rows[0].undo, false);
+});
+
+test("sheetPassengers: where and how many, in words", () => {
+  const row = (over: Partial<FixedLoopReservation>) => sheet({ reservations: [booking(1, "Ana Reyes", over)] }).groups[0].rows[0];
+  assert.deepEqual([row({}).name, row({ dropoffName: "ASC" }).place], ["Ana Reyes", "Cabatacan → ASC"]);
+  assert.equal(row({ dropoffName: "ASC", pickup: { ...spot(18.21), segment: 2 } }).place, "Between stops 3 and 4 → ASC");
+  assert.equal(
+    row({ dropoff: { kind: "tell_driver", lat: null, lon: null, label: "Anywhere (passenger tells the driver)", segment: null } }).place,
+    "Cabatacan → passenger will tell you",
+  );
+  assert.equal(row({ passengerName: null }).name, "Passenger");
+  assert.equal(row({ passengerName: null, source: "walk_in" }).name, "Walk-in");
+  assert.equal(seatText({ seats: [7], standing: [] }), "Seat 07");
+  assert.equal(seatText({ seats: [7, 12], standing: [3] }), "3 people · Seats 07, 12 · Standing 3");
+  assert.equal(seatText({ seats: [], standing: [2] }), "Standing 2");
+});
+
+test("sheetPassengers: at the end, 'nobody marked it' is not 'not here'", () => {
+  const over = { run: { ...DAY[1], status: "completed" as const } };
+  const state = (noShowSource: "driver" | "run_end") =>
+    sheet({ ...over, reservations: [booking(1, "Ana", { status: "no_show", noShowSource })] }).done[0].state;
+  assert.deepEqual([state("driver"), state("run_end")], ["Not here", "Not marked"]);
+});
+
+test("endTripQuestion: says who is still on board and which bookings end", () => {
+  const ask = (onBoard: number, open: number) => endTripQuestion({ load: load(onBoard), openBookings: open });
+  assert.match(ask(0, 0).title, /^End this trip\?$/);
+  assert.equal(ask(0, 0).body, "Nobody is on board. You can't open this trip again.");
+  assert.equal(ask(1, 0).body, "1 person is still on board. End it only when everyone has got off. You can't open this trip again.");
+  assert.match(ask(12, 2).body, /^12 people are still on board\..* 2 bookings not marked will be closed\./);
+  assert.match(ask(0, 1).body, /1 booking not marked will be closed\./);
+  assert.match(endTripQuestion({ load: null, openBookings: 0 }).body, /^End it only when everyone has got off\./);
+});
+
 // --- Boarding, start and cancel --------------------------------------------------------------------
 
 const control = (over: Partial<Parameters<typeof sendTripControl>[0]> = {}) => {
@@ -478,6 +612,13 @@ test("sendTripControl: the server's refusal comes back as its sentence; so does 
   assert.match("refused" in page ? page.refused : "", /No answer yet/);
 });
 
+test("sendTripControl: ending a trip also sends the waiting taps first", async () => {
+  const end = control({ action: "finish" });
+  assert.deepEqual([await end.result, end.calls], [{ run: DAY[1] }, ["flush", "send"]]);
+  const waiting = control({ action: "finish", unsent: () => 1, flush: async () => false });
+  assert.deepEqual([await waiting.result, waiting.calls], [{ refused: OFFLINE_ACTION_MESSAGE }, []]);
+});
+
 test("acceptsTouch: a double tap does not press the button that comes in its place", () => {
   assert.equal(acceptsTouch(1_000, 1_250), false);
   assert.equal(acceptsTouch(1_000, 1_599), false);
@@ -516,7 +657,31 @@ test("wiring: the hop buttons know nothing of GPS, signal or requests under way"
   assert.match(bottom, /disabled=\{hops\.onDisabled\}/);
   assert.match(bottom, /disabled=\{hops\.offDisabled\}/);
   assert.doesNotMatch(bottom, /useIsOffline|isOnline|location|position/i);
-  assert.match(bottom, /acceptsTouch\(/);
+  // A double tap on "Arrived at ASC · End trip" must not press "Next trip".
+  assert.match(bottom, /const press = useTouchGuard\(shownKey\);/);
+  for (const handler of bottom.match(/onPress=\{press\(|onPress=\{\(\) => on/g) ?? []) assert.match(handler, /press\(/);
+  assert.match(read("../hooks/useTouchGuard.ts"), /if \(acceptsTouch\(shownAt\.current, performance\.now\(\)\)\) action\(\);/);
+});
+
+test("wiring: 'End this trip' asks first, is not there on an old server, and one tap says who got off", () => {
+  const panel = read(PANEL);
+  assert.match(panel, /const question = endTripQuestion\(/);
+  assert.match(panel, /Alert\.alert\(\s*question\.title,\s*question\.body,[\s\S]{0,260}act\("finish"\)/);
+  assert.equal(panel.split('act("finish")').length, 2, "only from the question");
+  assert.match(panel, /canEnd=\{status === "on_route" && !!rules\?\.canEndTrip\}/);
+  assert.match(panel, /action === "cancel" \|\| action === "finish" \? \{ confirmAlighted: true \}/);
+  const details = read("../components/ejeep/EjeepSheet.tsx");
+  assert.match(details, /\{canEnd && \(\s*<Button\s*title="End this trip"/);
+  assert.match(details, /off: "Got off"/);
+  assert.match(panel, /kind === "off"[\s\S]{0,60}reservationId: booking\.id/);
+  // DriverMapHome scrolls the sheet: only the sideways lists scroll in it.
+  for (const list of details.match(/<ScrollView\s[\s\S]*?>/g) ?? []) assert.match(list, /horizontal/);
+});
+
+test("wiring: recording walk-ins by seat is gone; '+ 1' is all it takes", () => {
+  const panel = read(PANEL) + read("../components/ejeep/EjeepSheet.tsx");
+  assert.doesNotMatch(panel, /useGetFixedLoopAvailability|useRecordFixedLoopWalkIn|FixedLoopPlacePicker|Record walk-ins/);
+  assert.equal(existsSync(new URL("../components/FixedLoopPlacePicker.tsx", import.meta.url)), false);
 });
 
 test("wiring: a map home with its own place for the location chip", () => {
