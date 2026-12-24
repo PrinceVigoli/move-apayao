@@ -22,10 +22,9 @@ import {
   SOS_BUTTON_LABEL,
   SOS_RED,
   SOS_RELEASED_EARLY,
-  holdOutcome,
   holdProgress,
-  holdReducer,
   holdSecondsLeft,
+  holdStep,
   type HoldEvent,
   type HoldState,
 } from "@/lib/sos-core";
@@ -42,7 +41,7 @@ const SIZES = {
 /**
  * The red SOS button (Part 17). Press and hold for 3 seconds, with a
  * progress ring and a haptic tick each second; letting go early cancels.
- * One hold sends one SOS (single flight, lib/sos-core holdReducer). A tap or
+ * One hold sends one SOS (single flight, lib/sos-core holdStep). A tap or
  * an early release opens the SOS screen and never sends (D10); with an SOS
  * already open, that screen shows it.
  *
@@ -71,8 +70,7 @@ export function SosButton({
 
   const dispatch = useCallback(
     (event: HoldEvent) => {
-      const prev = holdRef.current;
-      const next = holdReducer(prev, event);
+      const { state: next, outcome } = holdStep(holdRef.current, event, sos.active);
       holdRef.current = next;
       setHold(next);
       setNow(event.now);
@@ -83,7 +81,6 @@ export function SosButton({
           void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => undefined);
         }
       }
-      const outcome = holdOutcome(prev, next, sos.active);
       if (outcome === "fired") {
         stopTimer();
         void sos.trigger();
@@ -99,8 +96,6 @@ export function SosButton({
 
   const onPressIn = () => {
     if (sos.active) return;
-    // A hold completed by its own release has nothing left to let go of.
-    if (holdRef.current.kind === "fired") holdRef.current = HOLD_IDLE;
     lastSecond.current = 0;
     dispatch({ type: "press_in", now: Date.now() });
     stopTimer();

@@ -668,6 +668,19 @@ export function holdOutcome(prev: HoldState, next: HoldState, active: boolean): 
   return prev.kind === "idle" && active ? "open_screen" : "none";
 }
 
+/**
+ * One step of the button: the state it is in next, and what it does. After a
+ * release nothing is held, also when that release completed the hold.
+ */
+export function holdStep(
+  prev: HoldState,
+  event: HoldEvent,
+  active: boolean,
+): { state: HoldState; outcome: ReturnType<typeof holdOutcome> } {
+  const next = holdReducer(prev, event);
+  return { state: event.type === "release" ? HOLD_IDLE : next, outcome: holdOutcome(prev, next, active) };
+}
+
 /** Progress of the ring, 0..1. */
 export function holdProgress(state: HoldState, now: number): number {
   if (state.kind === "fired") return 1;

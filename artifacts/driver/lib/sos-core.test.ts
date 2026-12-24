@@ -25,6 +25,7 @@ import {
   holdProgress,
   holdReducer,
   holdSecondsLeft,
+  holdStep,
   locationBody,
   mergeStickyCancel,
   nextTriggerState,
@@ -608,6 +609,26 @@ test("SOS button: the full hold fires once; letting go afterwards does nothing m
   assert.equal(holdOutcome(fired, holdReducer(fired, { type: "release", now: T0 + 5_000 }), true), "none");
   // The timer was late: the release itself completes the hold.
   assert.equal(holdOutcome(down, holdReducer(down, { type: "release", now: T0 + SOS_HOLD_MS }), false), "fired");
+});
+
+test("SOS button: after any release nothing is held, so no full ring stays on the button", () => {
+  const down = holdStep(HOLD_IDLE, { type: "press_in", now: T0 }, false);
+  assert.deepEqual(down, { state: { kind: "holding", startedAt: T0 }, outcome: "none" });
+  // Completed by the release itself: sent once, and ready again.
+  assert.deepEqual(holdStep(down.state, { type: "release", now: T0 + SOS_HOLD_MS }, false), {
+    state: HOLD_IDLE,
+    outcome: "fired",
+  });
+  assert.deepEqual(holdStep(down.state, { type: "release", now: T0 + 900 }, false), {
+    state: HOLD_IDLE,
+    outcome: "open_screen",
+  });
+  const fired = holdStep(down.state, { type: "tick", now: T0 + SOS_HOLD_MS }, false);
+  assert.deepEqual(fired, { state: { kind: "fired" }, outcome: "fired" });
+  assert.deepEqual(holdStep(fired.state, { type: "release", now: T0 + 5_000 }, true), {
+    state: HOLD_IDLE,
+    outcome: "none",
+  });
 });
 
 test("SOS button: with an SOS active a tap opens its screen", () => {
