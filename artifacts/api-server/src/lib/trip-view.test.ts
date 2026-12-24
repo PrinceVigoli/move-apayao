@@ -109,6 +109,19 @@ test("cancelled before accept hides the driver, and stays cancelled", () => {
   assert.equal(tripView(cancelled, "admin", NOW).driverId, "driver-1");
 });
 
+test("an old ride the asked driver cancelled before accepting does not give away the driver's id", () => {
+  // Rides from before Part 23: a driver could cancel an offer, so cancelled_by holds their id.
+  const old = trip({ status: "cancelled", cancelledBy: "driver-1", cancelledByRole: "driver", cancelStage: "matched", cancelledAt: NOW });
+  const view = tripView(old, "passenger", NOW);
+  assert.equal(view.cancelledBy, null);
+  assert.equal(view.cancelledByRole, "driver");
+  assert.ok(!JSON.stringify(view).includes("driver-1"));
+  assert.equal(tripView(old, "admin", NOW).cancelledBy, "driver-1");
+  // The passenger's own cancel, and one after accept, stay as they are.
+  assert.equal(tripView({ ...old, cancelledBy: "passenger-1", cancelledByRole: "passenger" }, "passenger", NOW).cancelledBy, "passenger-1");
+  assert.equal(tripView({ ...old, acceptedAt: at(-20) }, "passenger", NOW).cancelledBy, "driver-1");
+});
+
 test("cancelled after accept shows the passenger what they saw before", () => {
   const view = tripView(trip({ status: "cancelled", acceptedAt: at(-20), cancelledByRole: "driver", cancelledAt: NOW }), "passenger", NOW);
   assert.equal(view.driverId, "driver-1");

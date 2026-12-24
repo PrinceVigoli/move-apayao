@@ -78,6 +78,8 @@ export function tripView<T extends Trip>(trip: T, viewer: TripViewer, now: Date 
   return {
     ...view,
     ...passengerAssignment(trip),
+    // Before Part 23 a driver could cancel an offer: the canceller is then the driver who was asked.
+    cancelledBy: trip.cancelledBy === trip.driverId ? null : trip.cancelledBy,
     vehicleClass: null,
     matchedAt: null,
     offerExpiresAt: null,
