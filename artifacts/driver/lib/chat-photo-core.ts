@@ -1,0 +1,179 @@
+/**
+ * Chat photo rules for the C-trike driver app: how small a photo is made, when
+ * the camera and gallery buttons work, and one upload with its time limit.
+ * The passenger app follows the same rules in its own copy.
+ *
+ * Kept free of React Native imports so it can be unit tested with node:test.
+ * The camera, the files and the network are in lib/chat-photo.ts.
+ */
+import { PHOTOS_WAITING_TEXT, PHOTO_LIMIT_TEXT, PHOTO_MOVING_TEXT } from "./chat-copy";
+import { MAX_WAITING_PHOTOS, type ComposerState, type OutboxItem } from "./chat-core";
+
+/** Small enough to send on a weak signal. */
+export const PHOTO_TARGET_BYTES = 300_000;
+/** The server keeps at most this much. */
+export const PHOTO_MAX_BYTES = 600_000;
+export const PHOTO_SEND_TIMEOUT_MS = 60_000;
+
+// --- Shrinking -----------------------------------------------------------------
+
+export interface ShrinkStep {
+  width: number;
+  height: number;
+  compress: number;
+}
+
+const STEPS = [
+  { longest: 1600, compress: 0.7 },
+  { longest: 1280, compress: 0.6 },
+  { longest: 1024, compress: 0.5 },
+  { longest: 800, compress: 0.5 },
+] as const;
+
+/** The sizes to try, biggest first. Never bigger than the photo itself. */
+export function shrinkSteps(width: number, height: number): ShrinkStep[] {
+  const longest = Math.max(width, height);
+  return STEPS.map((step) => {
+    const scale = Math.min(1, step.longest / longest);
+    return {
+      width: Math.max(1, Math.round(width * scale)),
+      height: Math.max(1, Math.round(height * scale)),
+      compress: step.compress,
+    };
+  });
+}
+
+/** Which try to send: the first at or under the target, else the last if the server takes it. */
+export function pickShrunk(sizes: readonly number[]): number | "too_large" {
+  const small = sizes.findIndex((bytes) => bytes <= PHOTO_TARGET_BYTES);
+  if (small >= 0) return small;
+  const last = sizes.length - 1;
+  return last >= 0 && sizes[last]! <= PHOTO_MAX_BYTES ? last : "too_large";
+}
+
+/** Saves smaller and smaller copies until one is good; `drop` gets the copies that are not used. */
+export async function shrinkToFit(
+  width: number,
+  height: number,
+  save: (step: ShrinkStep) => Promise<{ uri: string; bytes: number }>,
+  drop: (uri: string) => void,
+): Promise<string | "too_large"> {
+  const saved: { uri: string; bytes: number }[] = [];
+  for (const step of shrinkSteps(width, height)) {
+    const copy = await save(step);
+    saved.push(copy);
+    if (copy.bytes <= PHOTO_TARGET_BYTES) break;
+  }
+  const pick = pickShrunk(saved.map((s) => s.bytes));
+  saved.forEach((s, i) => {
+    if (i !== pick) drop(s.uri);
+  });
+  return pick === "too_large" ? pick : saved[pick]!.uri;
+}
+
+// --- The camera and gallery buttons -----------------------------------------------
+
+export interface PhotoButtonsState {
+  visible: boolean;
+  enabled: boolean;
+  /** Why they are off, when nothing else on the screen says it. */
+  hint: string | null;
+}
+
+/**
+ * The buttons are off while moving, exactly as typing is. With no signal they
+ * work: the photo waits on the phone. `allowed`: the server takes photos.
+ */
+export function photoButtonsState(input: {
+  allowed: boolean;
+  composer: Pick<ComposerState, "mode" | "canQuickReply">;
+  movingLocked: boolean;
+  /** This trip's outbox. */
+  tripItems: readonly OutboxItem[];
+}): PhotoButtonsState {
+  if (!input.allowed) return { visible: false, enabled: false, hint: null };
+  const off = (hint: string | null): PhotoButtonsState => ({ visible: true, enabled: false, hint });
+  // Closed, still loading or full: the chat's own notice says so.
+  if (input.composer.mode !== "open" || !input.composer.canQuickReply) return off(null);
+  if (input.movingLocked) return off(PHOTO_MOVING_TEXT);
+  const photos = input.tripItems.filter((i) => i.kind === "photo");
+  if (photos.some((i) => i.failure === "photo_limit")) return off(PHOTO_LIMIT_TEXT);
+  if (photos.filter((i) => i.status === "pending").length >= MAX_WAITING_PHOTOS) return off(PHOTOS_WAITING_TEXT);
+  return { visible: true, enabled: true, hint: null };
+}
+
+// --- Sending ---------------------------------------------------------------------
+
+export interface PhotoUploadDeps {
+  getToken(): Promise<string | null>;
+  /** A new token after a 401, or null. */
+  refreshToken(): Promise<string | null>;
+  /** The token belongs to the person who took the photo. */
+  ownsToken(token: string): boolean;
+  /** The answer, or null when the upload was stopped. */
+  upload(token: string): Promise<{ status: number; body: string } | null>;
+  /** Stops the upload under way. */
+  cancel(): void;
+  setTimer?(fn: () => void, ms: number): unknown;
+  clearTimer?(handle: unknown): void;
+}
+
+/** The shape classifyChatError reads. Status 0: the server did not answer. */
+interface PhotoSendError {
+  status: number;
+  data: unknown;
+}
+
+const NO_ANSWER: PhotoSendError = { status: 0, data: null };
+
+function parseBody(body: string): unknown {
+  try {
+    return JSON.parse(body);
+  } catch {
+    return null;
+  }
+}
+
+async function attempt(deps: PhotoUploadDeps, isTooLate: () => boolean): Promise<unknown> {
+  const send = async (token: string | null) => {
+    if (isTooLate() || !token || !deps.ownsToken(token)) throw NO_ANSWER;
+    const answer = await deps.upload(token).catch(() => null);
+    if (!answer) throw NO_ANSWER;
+    return answer;
+  };
+  let answer = await send(await deps.getToken());
+  if (answer.status === 401) {
+    const token = await deps.refreshToken();
+    if (token) answer = await send(token);
+  }
+  const data = parseBody(answer.body);
+  if (answer.status < 200 || answer.status >= 300) throw { status: answer.status, data } satisfies PhotoSendError;
+  const message = (data as { message?: { id?: unknown } } | null)?.message;
+  // Not MOVE's answer (a Wi-Fi sign-in page): the photo was not sent.
+  if (typeof message?.id !== "number") throw NO_ANSWER;
+  return message;
+}
+
+/**
+ * Sends one photo and returns the server's message. Rejects with the server's
+ * status and body, or status 0 when there was no answer within a minute. The
+ * same photo may be sent again safely: the server knows it by its id.
+ */
+export async function uploadPhoto(deps: PhotoUploadDeps): Promise<unknown> {
+  const setTimer = deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  const clearTimer = deps.clearTimer ?? ((h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>));
+  let timer: unknown;
+  let late = false;
+  const tooSlow = new Promise<never>((_, reject) => {
+    timer = setTimer(() => {
+      late = true;
+      deps.cancel();
+      reject(NO_ANSWER);
+    }, PHOTO_SEND_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([attempt(deps, () => late), tooSlow]);
+  } finally {
+    clearTimer(timer);
+  }
+}

@@ -10,6 +10,7 @@ import {
 } from "@workspace/api-client-react";
 import { getAccessToken } from "@/lib/session";
 import { uuidV4 } from "@/lib/trike-home";
+import { deletePhotoFile, sendPhoto, storePhotoForOutbox, sweepPhotoFiles } from "@/lib/chat-photo-files";
 import {
   applyChatPatch,
   classifyChatError,
@@ -27,7 +28,7 @@ import { createOutboxEngine, type EnqueueResult } from "@/lib/chat-outbox-engine
  * - Saved in AsyncStorage, each message stamped with its owner and trip and
  *   carrying its own clientMessageId, so a retry after an app restart is the
  *   same request (the server answers a replay with 200).
- * - Sent one at a time, each trip's oldest first, with backoff (2, 4, 8 …
+ * - One photo and one other message are sent at a time, each trip's oldest first, with backoff (2, 4, 8 …
  *   60 s) while online, giving up to "tap to retry" after 8 online failures,
  *   and at once when the device is back online or the app back in front.
  * - Only ever sent as its owner (the access token's subject). A different
@@ -48,9 +49,13 @@ let client: QueryClient | null = null;
 
 const engine = createOutboxEngine<TripChatMessage>({
   storage: AsyncStorage,
-  send: async (tripId, body) => {
+  send: async (tripId, { kind, fileUri, ...body }): Promise<TripChatMessage> => {
+    if (kind === "photo") {
+      return sendPhoto(tripId, { clientMessageId: body.clientMessageId, fileUri: fileUri! }, engine.getOwner());
+    }
     const { message } = await sendTripMessage(tripId, {
       ...body,
+      kind,
       quickReplyCode: body.quickReplyCode as TripChatQuickReplyCode | null,
     });
     return message;
@@ -61,11 +66,13 @@ const engine = createOutboxEngine<TripChatMessage>({
     client?.setQueryData<ChatCache>(getListTripMessagesQueryKey(tripId), (old) => applyChatPatch(old, patch));
   },
   classify: classifyChatError,
+  deleteFile: deletePhotoFile,
+  sweepFiles: sweepPhotoFiles,
   newId: uuidV4,
   now: Date.now,
 });
 
-/** Explicit sign-out: forget every unsent message. */
+/** Explicit sign-out: forget every unsent message and photo. */
 export const clearChatOutbox = (): void => engine.clear();
 
 /** Every outbox message (filter with tripOutbox). */
@@ -76,11 +83,36 @@ export function useChatOutbox(): readonly OutboxItem[] {
 /** Queues a message; it is sent as soon as possible. */
 export function enqueueChatMessage(input: {
   tripId: number;
-  kind: Exclude<OutboxKind, "location">;
+  kind: Exclude<OutboxKind, "location" | "photo">;
   body?: string | null;
   quickReplyCode?: string | null;
 }): EnqueueResult {
   return engine.enqueue(input);
+}
+
+/**
+ * Queues a photo that is ready to send (shrunk, a JPEG). It is copied to a
+ * folder that lasts until the server has it. "storage": the phone is full.
+ */
+export async function enqueueChatPhoto(
+  tripId: number,
+  uri: string,
+): Promise<EnqueueResult | { ok: false; reason: "storage" }> {
+  const owner = engine.getOwner();
+  if (!owner) return { ok: false, reason: "signed_out" };
+  const clientMessageId = uuidV4();
+  let fileUri: string;
+  try {
+    fileUri = await storePhotoForOutbox(uri, clientMessageId);
+  } catch {
+    return { ok: false, reason: "storage" };
+  }
+  const result: EnqueueResult =
+    engine.getOwner() === owner
+      ? engine.enqueue({ tripId, kind: "photo", fileUri, clientMessageId })
+      : { ok: false, reason: "signed_out" };
+  if (!result.ok) deletePhotoFile(fileUri);
+  return result;
 }
 
 /** "Tap to retry" on a message that gave up. */

@@ -88,6 +88,7 @@ interface HarnessOptions {
   stored?: Record<string, string>;
   session?: string | null;
   online?: boolean;
+  failReads?: boolean;
   send?: (tripId: number, body: SendBody) => Promise<ChatMessage>;
 }
 
@@ -97,6 +98,9 @@ function harness(opts: HarnessOptions = {}) {
   const sends: { tripId: number; body: SendBody }[] = [];
   const patches: { tripId: number; patch: ChatPatch }[] = [];
   const timers: { fn: () => void; ms: number }[] = [];
+  const deleted: string[] = [];
+  const sweeps: (readonly string[])[] = [];
+  if (opts.failReads) mem.storage.getItem = async () => Promise.reject(new Error("disk"));
   let nextId = 1;
   let nextServerId = 100;
   const engine = createOutboxEngine({
@@ -110,6 +114,8 @@ function harness(opts: HarnessOptions = {}) {
     isOnline: () => state.online,
     patchCache: (tripId, patch) => patches.push({ tripId, patch }),
     classify: classifyChatError,
+    deleteFile: (uri) => deleted.push(uri),
+    sweepFiles: (keep) => sweeps.push(keep),
     newId: () => `00000000-0000-4000-8000-${String(nextId++).padStart(12, "0")}`,
     now: () => state.now,
     setTimer: (fn, ms) => {
@@ -122,7 +128,7 @@ function harness(opts: HarnessOptions = {}) {
       if (i >= 0) timers.splice(i, 1);
     },
   });
-  return { engine, mem, state, sends, patches, timers };
+  return { engine, mem, state, sends, patches, timers, deleted, sweeps };
 }
 
 /** Lets every pending promise (storage, token, send) settle. */
@@ -389,4 +395,140 @@ test("only one send is in flight at a time", async () => {
   await settle();
   assert.equal(h.sends.length, 2);
   assert.equal(h.sends[1].body.body, "two");
+});
+
+// --- Photos ---------------------------------------------------------------------------
+
+const photoInput = (n: number, tripId = 7) => ({ tripId, kind: "photo" as const, fileUri: `file:///p${n}.jpg` });
+
+function storedPhoto(ownerId: string, id: string, over: Partial<OutboxItem> = {}): OutboxItem {
+  return {
+    ...newOutboxItem({ ownerId, tripId: 7, kind: "photo", fileUri: `file:///${id}.jpg`, clientMessageId: id, nowMs: T0 - 1000 }),
+    ...over,
+  };
+}
+
+async function ready(opts: HarnessOptions = {}) {
+  const h = harness(opts);
+  h.engine.start();
+  await h.engine.load();
+  h.engine.setOwner("A");
+  await settle();
+  return h;
+}
+
+test("a text goes out while a slow photo is still uploading; photos go one at a time", async () => {
+  const uploads: { body: SendBody; done: (m: ChatMessage) => void }[] = [];
+  const h = await ready({
+    send: (tripId, body) =>
+      body.kind === "photo"
+        ? new Promise((done) => uploads.push({ body, done }))
+        : Promise.resolve(serverMessage(tripId, body, 500)),
+  });
+  h.engine.enqueue(photoInput(1));
+  h.engine.enqueue(photoInput(2));
+  h.engine.enqueue({ tripId: 7, kind: "quick_reply", quickReplyCode: "arrived" });
+  await settle();
+  assert.deepEqual(h.sends.map((s) => s.body.kind), ["photo", "quick_reply"]);
+  assert.equal(uploads[0]!.body.fileUri, "file:///p1.jpg");
+  h.engine.foreground();
+  h.engine.online();
+  await settle();
+  assert.equal(uploads.length, 1, "the second photo waits for the first");
+
+  uploads[0]!.done(serverMessage(7, uploads[0]!.body, 501));
+  await settle();
+  assert.equal(uploads.length, 2);
+  assert.deepEqual(h.deleted, ["file:///p1.jpg"], "a sent photo's file is deleted");
+});
+
+test("a photo waiting to be tried again does not delay a text, and still gets its own wake-up", async () => {
+  const h = await ready({
+    send: async (tripId, body) => {
+      if (body.kind === "photo") throw new TypeError("Network request failed");
+      return serverMessage(tripId, body, 1);
+    },
+  });
+  h.engine.enqueue(photoInput(1));
+  await settle();
+  h.engine.enqueue({ tripId: 7, kind: "text", body: "here" });
+  await settle();
+  assert.deepEqual(h.sends.map((s) => s.body.kind), ["photo", "text"]);
+  assert.equal(h.timers.length, 1);
+  assert.equal(h.deleted.length, 0, "the file stays for the next try");
+  h.state.now += h.timers[0]!.ms;
+  h.timers[0]!.fn();
+  await settle();
+  assert.equal(h.sends.length, 3);
+  assert.equal(h.sends[2]!.body.clientMessageId, h.sends[0]!.body.clientMessageId, "the same id, so never sent twice");
+});
+
+test("a photo survives an app restart and is sent with the same id and file", async () => {
+  const id = "aaaaaaaa-0000-4000-8000-00000000000a";
+  const h = await ready({ stored: saved(storedPhoto("A", id)) });
+  assert.equal(h.sends[0]!.body.clientMessageId, id);
+  assert.equal(h.sends[0]!.body.fileUri, `file:///${id}.jpg`);
+});
+
+test("the file goes when the photo is discarded, echoed by the server, or another user signs in", async () => {
+  const h = await ready({ online: false });
+  h.engine.enqueue({ ...photoInput(1), clientMessageId: "one" });
+  h.engine.enqueue({ ...photoInput(2), clientMessageId: "two" });
+  h.engine.enqueue({ ...photoInput(3), clientMessageId: "three" });
+  h.engine.discard("one");
+  assert.deepEqual(h.deleted, ["file:///p1.jpg"]);
+  h.engine.reconcile([{ ...serverMessage(7, { clientMessageId: "two" } as SendBody, 9), kind: "text", body: "x" }]);
+  assert.deepEqual(h.deleted, ["file:///p1.jpg", "file:///p2.jpg"]);
+  h.engine.setOwner("B");
+  assert.deepEqual(h.deleted, ["file:///p1.jpg", "file:///p2.jpg", "file:///p3.jpg"]);
+});
+
+test("signing out deletes every unsent photo, also ones not read from storage yet", async () => {
+  const h = await ready({ online: false });
+  h.engine.enqueue(photoInput(1));
+  h.engine.clear();
+  assert.deepEqual(h.deleted, ["file:///p1.jpg"]);
+  assert.deepEqual(h.sweeps.at(-1), []);
+});
+
+test("after a day an unsent photo and its file go, at start or while the app stays open", async () => {
+  const oldId = "aaaaaaaa-0000-4000-8000-00000000000b";
+  const h = await ready({ online: false, stored: saved(storedPhoto("A", oldId, { createdAtMs: T0 - 25 * 3_600_000 })) });
+  assert.equal(h.engine.getItems().length, 0);
+  assert.deepEqual(h.deleted, [`file:///${oldId}.jpg`]);
+
+  h.engine.enqueue(photoInput(1));
+  h.state.now += 25 * 3_600_000;
+  h.engine.foreground();
+  assert.equal(h.engine.getItems().length, 0);
+  assert.equal(h.deleted.at(-1), "file:///p1.jpg");
+});
+
+test("files nobody waits for are cleared at start; when the list cannot be read, none are", async () => {
+  const id = "aaaaaaaa-0000-4000-8000-00000000000c";
+  const h = await ready({ online: false, stored: saved(storedPhoto("A", id), storedItem("A", "t")) });
+  assert.deepEqual(h.sweeps, [[`file:///${id}.jpg`]]);
+  const broken = await ready({ failReads: true });
+  assert.deepEqual(broken.sweeps, []);
+});
+
+test("the photo limit leaves the text of the same trip alone", async () => {
+  const h = await ready({
+    send: async (tripId, body) => {
+      if (body.kind === "photo") throw { status: 429, data: { code: "CHAT_PHOTO_LIMIT", error: "x" } };
+      return serverMessage(tripId, body, 1);
+    },
+  });
+  h.engine.enqueue(photoInput(1));
+  h.engine.enqueue({ tripId: 7, kind: "text", body: "ok" });
+  await settle();
+  const items = h.engine.getItems();
+  assert.equal(items.length, 1);
+  assert.equal(items[0]!.failure, "photo_limit");
+});
+
+test("a fourth waiting photo is refused", async () => {
+  const h = await ready({ online: false });
+  for (const n of [1, 2, 3]) assert.equal(h.engine.enqueue(photoInput(n)).ok, true);
+  assert.deepEqual(h.engine.enqueue(photoInput(4)), { ok: false, reason: "photos_full" });
 });

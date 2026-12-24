@@ -158,8 +158,9 @@ export function chatArrivals<M extends ChatMessage>(
   return { pointer: Math.max(pointer, newestOther), arrivals };
 }
 
-/** Quick replies and short plain texts (no link) are spoken; nothing else. */
+/** Whose words are read out: quick replies and short plain texts (no link); nothing else. */
 export function isSpeakable(message: ChatMessage): boolean {
+  if (message.photo) return false; // its text is only for old apps
   if (message.kind === "quick_reply") return true;
   if (message.kind !== "text" || !message.body) return false;
   const body = message.body.trim();
@@ -184,6 +185,10 @@ export function arrivalNotice(
     return { banner: text, announcement: text, speech: text };
   }
   const m = arrivals[0]!;
+  if (m.photo) {
+    const text = "Passenger sent a photo";
+    return { banner: text, announcement: text, speech: text };
+  }
   if (m.kind === "location") {
     const text = "Passenger shared their location";
     return { banner: text, announcement: text, speech: null };
