@@ -40,3 +40,9 @@ test("the fare page says that the driver's road to the pickup is charged too", (
   assert.match(page, />Km charged<\/th>/)
   assert.match(page, /Km charged = driver to pickup \+ trip\./)
 })
+
+test("the e-jeep pin dialog says that passengers and drivers see the pin", () => {
+  const editor = read("../components/ejeep-stops-editor.tsx")
+  assert.doesNotMatch(editor, /not the pin/)
+  assert.match(editor, /Passengers and drivers see this pin on their maps\. Put it where the e-jeep really stops\./)
+})

@@ -1199,7 +1199,8 @@ function PinDialog({
         <DialogHeader>
           <DialogTitle>Map pin for {name}</DialogTitle>
           <DialogDescription>
-            A pin gives better distance (km) figures for trips. Passengers and drivers see the stop name, not the pin.
+            Passengers and drivers see this pin on their maps. Put it where the e-jeep really stops. It is also used for
+            the road line and the distances (km).
             {shared ? " This place is in both directions, so the pin changes in both." : ""}
           </DialogDescription>
         </DialogHeader>
