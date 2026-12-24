@@ -64,6 +64,11 @@ export function startRefusal(error: unknown, sentCode: boolean): StartRefusal {
   return sentCode ? { kind: "refetch" } : { kind: "ask_code" };
 }
 
+/** Whether the code box is emptied: not for no signal or "busy", where the code may be right. */
+export function clearsTypedCode(refusal: StartRefusal | null): boolean {
+  return refusal?.kind === "wrong_code" || refusal?.kind === "locked";
+}
+
 // --- Trip and chat fields ------------------------------------------------------------
 
 /** The offer's two distances. An old server knows only the trip's own. */

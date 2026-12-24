@@ -6,6 +6,7 @@ import {
   START_BUSY_MESSAGE,
   START_CODE_LOCKED_MESSAGE,
   chatPhotosAllowed,
+  clearsTypedCode,
   checkInAlreadyDone,
   ejeepServerRules,
   fareWaiting,
@@ -62,6 +63,17 @@ test("Start: a new server's 409 never opens the sheet, nor does any other failur
       assert.deepEqual(startRefusal(error, sentCode), { kind: "not_old_server" });
     }
   }
+});
+
+test("Start: only a wrong code empties the box; no signal or 'busy' keeps what was typed", () => {
+  const wrong = startRefusal(apiError(400, { code: "PICKUP_PIN_INCORRECT", attemptsRemaining: 2 }), true);
+  assert.equal(clearsTypedCode(wrong), true);
+  assert.equal(clearsTypedCode(startRefusal(apiError(429, { code: "PICKUP_PIN_LOCKED" }), true)), true);
+  assert.equal(clearsTypedCode(startRefusal(apiError(429), true)), false);
+  assert.equal(clearsTypedCode(startRefusal(new TypeError("Network request failed"), true)), false);
+  assert.equal(clearsTypedCode(null), false);
+  const sheet = readFileSync(new URL("../components/trip/PickupCodeSheet.tsx", import.meta.url), "utf8");
+  assert.match(sheet, /if \(clearsTypedCode\(refusal\)\) setCode\(""\);/);
 });
 
 // --- Trip fields --------------------------------------------------------------------

@@ -4,15 +4,16 @@ import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Button } from "@/components/ui/Button";
 import { font, radius, space, typography } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
+import { clearsTypedCode, type StartRefusal } from "@/lib/old-server";
 
 interface PickupCodeSheetProps {
   visible: boolean;
   /** The code is being sent. */
   busy: boolean;
-  /** Why the last code was refused (lib/old-server.ts startRefusal). */
+  /** The last answer (lib/old-server.ts startRefusal), a new object each time; null before the first. */
+  refusal: StartRefusal | null;
+  /** What to show for it: its own message, or the usual words for no signal. */
   error: string | null;
-  /** Too many wrong codes: none can be sent now. */
-  locked: boolean;
   onSubmit: (code: string) => void;
   onClose: () => void;
 }
@@ -22,11 +23,16 @@ interface PickupCodeSheetProps {
  * 4-digit code before a trip can start. The updated server never asks, and
  * then this sheet never opens (lib/old-server.ts).
  */
-export function PickupCodeSheet({ visible, busy, error, locked, onSubmit, onClose }: PickupCodeSheetProps) {
+export function PickupCodeSheet({ visible, busy, refusal, error, onSubmit, onClose }: PickupCodeSheetProps) {
   const colors = useColors();
   const [code, setCode] = useState("");
+  // Too many wrong codes: none can be sent now.
+  const locked = refusal?.kind === "locked";
   // Empty each time it opens, and after a wrong code.
-  useEffect(() => setCode(""), [visible, error]);
+  useEffect(() => setCode(""), [visible]);
+  useEffect(() => {
+    if (clearsTypedCode(refusal)) setCode("");
+  }, [refusal]);
   const close = () => {
     if (!busy) onClose();
   };
