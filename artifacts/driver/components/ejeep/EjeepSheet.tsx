@@ -67,7 +67,6 @@ interface EjeepSheetProps {
   busy: boolean;
   /** null: off duty. */
   duty: { busy: boolean; locked: boolean; onEnd: () => void } | null;
-  children?: React.ReactNode;
 }
 
 /** "Trip details": every passenger of the trip, the other trips, and what ends a trip or the duty. */
@@ -93,7 +92,6 @@ export function EjeepSheet({
   onCancel,
   busy,
   duty,
-  children,
 }: EjeepSheetProps) {
   const colors = useColors();
   const [doneOpen, setDoneOpen] = useState(false);
@@ -178,7 +176,6 @@ export function EjeepSheet({
           {doneOpen && done.map(passengerRow)}
         </View>
       )}
-      {children}
 
       <View style={styles.group}>
         <SectionTitle>Trips</SectionTitle>

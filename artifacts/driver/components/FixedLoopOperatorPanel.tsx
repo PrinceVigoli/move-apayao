@@ -18,6 +18,7 @@ import {
   type FixedLoopRun,
 } from "@workspace/api-client-react";
 import { DriverMapHome } from "@/components/home/DriverMapHome";
+import { BookedPassengerCard } from "@/components/ejeep/BookedPassengerCard";
 import { EjeepBottomBar } from "@/components/ejeep/EjeepBottomBar";
 import { EjeepSheet } from "@/components/ejeep/EjeepSheet";
 import { LguRouteMap } from "@/components/LguRouteMap";
@@ -26,12 +27,15 @@ import { Notice } from "@/components/ui/Notice";
 import { radius, space } from "@/constants/theme";
 import { useDriverGate } from "@/contexts/DriverGateContext";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
+import { useBookedCard } from "@/hooks/useBookedCard";
 import { useColors } from "@/hooks/useColors";
 import { useDataView } from "@/hooks/useDataView";
 import { useFixedLoopPoll } from "@/hooks/useFixedLoopLive";
 import { useHomePosition } from "@/hooks/useHomePosition";
 import { useMapRoutes } from "@/hooks/useMapRoutes";
+import { usePassengerPins } from "@/hooks/usePassengerPins";
 import { useRunTaps, useUnsentTaps } from "@/hooks/useRunTaps";
+import { bookedPeople, bookedPlaces } from "@/lib/booked-near";
 import { newWorkBlockedMessage } from "@/lib/driver-gates";
 import { startDuty } from "@/lib/driver-mode";
 import {
@@ -44,6 +48,7 @@ import {
   endTripQuestion,
   firstName,
   isLate,
+  isOver,
   isUnderWay,
   nextOnRoute,
   nextRunAfter,
@@ -69,7 +74,6 @@ import { addRunTap, dismissLostTaps, flushRunTaps, undoRunTap, unsentRunTaps } f
 import { tripCache } from "@/lib/run-taps-cache";
 import { lostText, waitingText, type TapAction } from "@/lib/run-taps-core";
 import { AlwaysLocationNotice } from "./AlwaysLocationNotice";
-import { PassengerPickupMap } from "./PassengerPickupMap";
 
 const OFF_DUTY_LINE = "Passengers can't see your e-jeep.";
 
@@ -202,6 +206,10 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
     if (runId !== null) void undoRunTap(runId);
   };
 
+  const pins = usePassengerPins(runId, !!run && !isOver(run.status));
+  const places = run ? bookedPlaces({ run, reservations: tickets, me: position.point, pins, rules }) : [];
+  const card = useBookedCard(places);
+
   const [busy, setBusy] = useState<ControlAction | null>(null);
   const acting = useRef(false);
   const act = async (action: ControlAction) => {
@@ -275,12 +283,12 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
     const next = run?.stops[run.currentStopIndex + 1];
     if (!run || !next) return;
     // An old server does not move on before every booking so far has an answer.
-    const first = rules?.answersBookingsBeforeArriving
-      ? tickets.find((ticket) => ticket.status === "confirmed" && ticket.pickupIndex <= run.currentStopIndex)
-      : undefined;
-    if (first) {
-      setRefusal({ text: `First mark ${firstName(first.passengerName)}: Hopped on or Not here.` });
-      setDetails(true);
+    const open = rules?.answersBookingsBeforeArriving
+      ? tickets.filter((ticket) => ticket.status === "confirmed" && ticket.pickupIndex <= run.currentStopIndex)
+      : [];
+    if (open.length > 0) {
+      setRefusal({ text: `First mark ${firstName(open[0].passengerName)}: Hopped on or Not here.` });
+      card.ask(open.map((ticket) => ticket.id));
       return;
     }
     void tap({ kind: "arrive", fromIndex: run.currentStopIndex, toName: next.name });
@@ -311,12 +319,12 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
   const roads = useMapRoutes(null);
   const polyline = run ? ejeepLine(roads, run.direction) : null;
   const stops = run?.stops ?? [];
-  const places = stops.map((s) => `${s.lat},${s.lon}`).join(";");
+  const stopPlaces = stops.map((s) => `${s.lat},${s.lon}`).join(";");
   const line = useMemo(
     () => runLine({ polyline, stops }),
     // The line is decoded again only when the road or the stops change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [polyline, places],
+    [polyline, stopPlaces],
   );
   const way = {
     line: line.find((l) => l.style === "road")?.points ?? null,
@@ -342,17 +350,26 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
     noSignal: [todaysView, runId ? manifestView : null].some((view) => view === "saved" || view === "no_signal"),
     direction: run?.direction ?? null,
   });
+  const next = run && nextOnRoute({ run, reservations: tickets, ...way });
+  const unmarked = run ? unmarkedBookings({ run, reservations: tickets, ...way }) : [];
+  /** "Next" opens the card for who it names or counts, else the details. */
+  const openNext = () => {
+    const ids = [...unmarked, ...(next?.booking ? [next.booking] : [])].map((booking) => booking.id);
+    const answerable = ids.filter((id) => places.some((place) => place.booking.id === id));
+    if (answerable.length > 0) card.ask(answerable);
+    else setDetails(true);
+  };
   const strips = ejeepStrips({
     state,
     run,
     late: !!run && isLate(run, nowMs),
     load,
     counted: rules?.sendsHops ?? false,
-    next: run && nextOnRoute({ run, reservations: tickets, ...way }),
-    notMarked: run ? unmarkedBookings({ run, reservations: tickets, ...way }).length : 0,
+    next,
+    notMarked: unmarked.length,
     noTrip: noTripText({ view: todaysView, trips: runs.length }),
     hasNextRun: nextRun !== null,
-  }).map((strip) => ({ ...strip, onPress: () => setDetails(true) }));
+  }).map((strip) => ({ ...strip, onPress: strip.key === "next" ? openNext : () => setDetails(true) }));
   const notice = ejeepHomeNotice({
     refused: refusal !== null,
     error: driver.error !== null,
@@ -413,9 +430,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
       onCancel={askCancel}
       busy={busy !== null}
       duty={driver.isOnline ? { busy: dutyBusy, locked: runInProgress, onEnd: () => onMain("end_duty") } : null}
-    >
-      {run && <PassengerPickupMap key={run.id} run={run} />}
-    </EjeepSheet>
+    />
   );
 
   return (
@@ -426,7 +441,10 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
           stops={run ? ejeepLguStops(run, tickets) : []}
           line={line}
           me={position.point}
-          people={[]}
+          people={bookedPeople(tickets, pins)}
+          onPersonPress={(id) => {
+            if (places.some((place) => String(place.booking.id) === id)) card.ask([Number(id)]);
+          }}
           fit={driver.isOnline || active ? "follow" : "route"}
           padding={padding}
           accessibilityLabel={run ? `Route map: ${tripName(run)}` : "Map"}
@@ -478,11 +496,26 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
           undo={taps.undo}
           onBoard={load?.onBoard ?? null}
           onUndo={undo}
-          onHop={(kind) => void tap({ kind })}
+          onHop={(kind) => {
+            card.holdBack();
+            void tap({ kind });
+          }}
           onMain={onMain}
           busy={busy !== null}
           duty={{ busy: dutyBusy, startDisabled: start.disabled, note: start.note ?? OFF_DUTY_LINE }}
         />
+      }
+      bottomOverride={
+        card.shown.length > 0 ? (
+          <BookedPassengerCard
+            shown={card.shown}
+            onAnswer={onPassenger}
+            onLater={card.later}
+            undo={taps.undo}
+            onBoard={load?.onBoard ?? null}
+            onUndo={undo}
+          />
+        ) : undefined
       }
       detailsTitle="Trip details"
       details={details}

@@ -86,13 +86,13 @@ test("D9: offer stat tiles are wide enough, and labels move under the icon inste
 test("L1: maps inside scrolling pages do not take the scroll gesture", () => {
   const home = read("../app/(tabs)/index.tsx");
   assert.doesNotMatch(home, /^\s*interactive\s*$/m);
-  // The e-trike map fills the screen now, so it moves under the finger.
-  assert.match(read("../components/EtrikeRoutePanel.tsx"), /<DriverMapHome\s+map=\{\(padding\) => \(\s*<LguRouteMap/);
-  for (const f of ["../components/PassengerPickupMap.tsx", "../app/(tabs)/charging.tsx"]) {
-    const src = read(f);
-    assert.match(src, /scrollEnabled=\{false\}/, f);
-    assert.match(src, /zoomEnabled=\{false\}/, f);
+  // The e-trike and e-jeep maps fill the screen now, so they move under the finger.
+  for (const f of ["../components/EtrikeRoutePanel.tsx", "../components/FixedLoopOperatorPanel.tsx"]) {
+    assert.match(read(f), /<DriverMapHome\s+map=\{\(padding\) => \(\s*<LguRouteMap/, f);
   }
+  const charging = read("../app/(tabs)/charging.tsx");
+  assert.match(charging, /scrollEnabled=\{false\}/);
+  assert.match(charging, /zoomEnabled=\{false\}/);
   // Full-screen maps stay interactive.
   assert.match(read("../app/trip/[id].tsx"), /^\s*interactive\s*$/m);
 });

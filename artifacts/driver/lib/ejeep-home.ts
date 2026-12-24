@@ -452,11 +452,9 @@ export interface PassengerRow<B> {
 
 const seatNumbers = (seats: readonly number[]) => seats.map((seat) => String(seat).padStart(2, "0")).join(", ");
 
-/** "Seat 07" · "2 people · Seats 07, 08" */
-export function seatText(booking: Pick<Booking, "seats" | "standing">): string {
-  const people = placesOf(booking);
+/** "Seats 07, 08 · Standing 1" */
+export function seatNames(booking: Pick<Booking, "seats" | "standing">): string {
   return [
-    people > 1 ? `${people} people` : null,
     booking.seats.length > 0 ? `${booking.seats.length === 1 ? "Seat" : "Seats"} ${seatNumbers(booking.seats)}` : null,
     booking.standing.length > 0 ? `Standing ${booking.standing.join(", ")}` : null,
   ]
@@ -510,6 +508,12 @@ export function passengerActions(
     actions.push("no_show");
   }
   return actions;
+}
+
+/** "Seat 07" · "2 people · Seats 07, 08" */
+export function seatText(booking: Pick<Booking, "seats" | "standing">): string {
+  const people = placesOf(booking);
+  return people > 1 ? `${people} people · ${seatNames(booking)}` : seatNames(booking);
 }
 
 /**
