@@ -49,13 +49,12 @@ export function alwaysLocationPrompt(
 }
 
 /**
- * Deferred-gate banner while there is active work (review B2). Verbatim for
- * the Trike app; the E-Jeep app says "run", its word for the work
- * (controller ruling M8, fix round 1).
+ * Deferred-gate banner while there is active work (review B2). Both apps call
+ * the work a "trip", as their Home does.
  */
 export function locationDeferredWorkCopy(variant: WorkVariant): string {
   if (variant === "etrike") return LOCATION_DEFERRED_UNKNOWN;
-  return `Location is off — turn it on to finish this ${variant === "ejeep" ? "run" : "trip"}`;
+  return "Location is off — turn it on to finish this trip";
 }
 /** Label of the compact chip that opens the location settings (I1). */
 export const LOCATION_SETTINGS_CHIP_LABEL = "Open location settings";

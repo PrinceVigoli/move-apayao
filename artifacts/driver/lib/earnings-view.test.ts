@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   CUSTOM_MAX_DAYS,
@@ -351,10 +352,22 @@ describe("line visibility", () => {
     assert.equal(stats.some((s) => s.value.includes("₱")), false);
   });
 
+  it("the work summary says trip, as the e-jeep home does", () => {
+    const [trips, , , time] = workSummaryStats({ runs: 2, km: 32.4, passengers: 4, activeMinutes: 150 });
+    assert.deepEqual([trips.label, trips.a11y], ["Trips", "2 trips"]);
+    assert.equal(workSummaryStats({ runs: 1, km: 0, passengers: 0, activeMinutes: 0 })[0].a11y, "1 trip");
+    assert.equal(time.label, "Time on trips");
+    assert.match(time.a11y, / on trips$/);
+    const card = readFileSync(new URL("../components/WorkSummaryCard.tsx", import.meta.url), "utf8");
+    assert.match(card, /No completed trips in this period\./);
+    assert.equal(card.match(/\{d\.runs === 1 \? "trip" : "trips"\}/g)?.length, 2);
+    assert.doesNotMatch(card, /"runs?"|completed runs/);
+  });
+
   it("unmeasured caveat", () => {
-    assert.equal(unmeasuredCaveat(0, "trip"), null);
-    assert.equal(unmeasuredCaveat(1, "trip"), "1 trip had no measured distance and is not counted in km.");
-    assert.equal(unmeasuredCaveat(3, "run"), "3 runs had no measured distance and are not counted in km.");
+    assert.equal(unmeasuredCaveat(0), null);
+    assert.equal(unmeasuredCaveat(1), "1 trip had no measured distance and is not counted in km.");
+    assert.equal(unmeasuredCaveat(3), "3 trips had no measured distance and are not counted in km.");
   });
 
   it("trip keys combine source and id", () => {

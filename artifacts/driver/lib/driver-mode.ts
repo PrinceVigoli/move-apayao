@@ -110,10 +110,10 @@ export function workVariantFor(mode: DriverMode | null, variant: AppVariant): Wo
   return variant === "trike" ? "trike" : "ejeep";
 }
 
-export function homeTabTitle(mode: DriverMode | null): "Runs" | "Route" | "Home" {
+export function homeTabTitle(mode: DriverMode | null): "Trips" | "Route" | "Home" {
   if (mode === "etrike") return "Route";
   if (mode === "ctrike") return "Home";
-  return "Runs";
+  return "Trips";
 }
 
 /** The website's download section, where the other driver app is offered. */

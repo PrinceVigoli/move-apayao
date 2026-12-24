@@ -98,9 +98,9 @@ function TrikeEarnings() {
             </Card>
 
             <StatGrid stats={earningsStats(t)} />
-            {unmeasuredCaveat(t.unmeasuredTrips, "trip") ? (
+            {unmeasuredCaveat(t.unmeasuredTrips) ? (
               <Text style={[styles.caveat, { color: colors.mutedForeground }]}>
-                {unmeasuredCaveat(t.unmeasuredTrips, "trip")}
+                {unmeasuredCaveat(t.unmeasuredTrips)}
               </Text>
             ) : null}
 

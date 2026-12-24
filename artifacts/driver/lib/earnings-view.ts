@@ -320,24 +320,24 @@ export function workSummaryStats(w: {
   activeMinutes: number;
 }): StatItem[] {
   return [
-    { key: "runs", label: "Runs", value: String(w.runs), a11y: `${w.runs} runs` },
+    { key: "runs", label: "Trips", value: String(w.runs), a11y: `${w.runs} ${w.runs === 1 ? "trip" : "trips"}` },
     { key: "km", label: "Km driven", value: formatKm(w.km), a11y: `${formatKm(w.km).replace(" km", "")} kilometres driven` },
     { key: "passengers", label: "Passengers", value: String(w.passengers), a11y: `${w.passengers} passengers` },
     {
       key: "active",
-      label: "Time on runs",
+      label: "Time on trips",
       value: minutesLabel(w.activeMinutes) ?? "0 min",
-      a11y: `${minutesA11yLabel(w.activeMinutes) ?? "0 minutes"} on runs`,
+      a11y: `${minutesA11yLabel(w.activeMinutes) ?? "0 minutes"} on trips`,
     },
   ];
 }
 
 /** Km counts only measured distance; say how many were left out. */
-export function unmeasuredCaveat(count: number, noun: "trip" | "run"): string | null {
+export function unmeasuredCaveat(count: number): string | null {
   if (count <= 0) return null;
   return count === 1
-    ? `1 ${noun} had no measured distance and is not counted in km.`
-    : `${count} ${noun}s had no measured distance and are not counted in km.`;
+    ? "1 trip had no measured distance and is not counted in km."
+    : `${count} trips had no measured distance and are not counted in km.`;
 }
 
 /** Trip ids are unique only together with their source. */

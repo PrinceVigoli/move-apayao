@@ -39,10 +39,10 @@ test("workVariantFor and homeTabTitle", () => {
   assert.equal(workVariantFor("ctrike", "trike"), "trike");
   assert.equal(workVariantFor(null, "ejeep"), "ejeep");
   assert.equal(workVariantFor(null, "trike"), "trike");
-  assert.equal(homeTabTitle("ejeep"), "Runs");
+  assert.equal(homeTabTitle("ejeep"), "Trips");
   assert.equal(homeTabTitle("etrike"), "Route");
   assert.equal(homeTabTitle("ctrike"), "Home");
-  assert.equal(homeTabTitle(null), "Runs");
+  assert.equal(homeTabTitle(null), "Trips");
 });
 
 test("the wrong-app screen links to the website download section, not the Play Store", () => {

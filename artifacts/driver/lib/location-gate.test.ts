@@ -26,9 +26,9 @@ test("Part 16 copy and re-check period are verbatim", () => {
     LOCATION_GATE_BODY,
     "MOVE needs your location to show you to passengers, record your trips and keep you safe. Turn on location to continue.",
   );
-  // B2 verbatim for Trike; E-Jeep says "run" (controller ruling M8).
+  // One word for the work in both apps: "trip".
   assert.equal(locationDeferredWorkCopy("trike"), "Location is off — turn it on to finish this trip");
-  assert.equal(locationDeferredWorkCopy("ejeep"), "Location is off — turn it on to finish this run");
+  assert.equal(locationDeferredWorkCopy("ejeep"), "Location is off — turn it on to finish this trip");
   assert.ok(!/trip|run/i.test(LOCATION_DEFERRED_UNKNOWN), "unknown copy must not mention a trip or run");
   assert.equal(LOCATION_RECHECK_MS, 30_000);
 });
@@ -137,5 +137,7 @@ test("wiring: screens pass the mode's work variant", () => {
   const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
   assert.match(read("../components/AlwaysLocationNotice.tsx"), /alwaysLocationPrompt\(workVariantFor\(mode, APP_VARIANT\)/);
   assert.match(read("../components/LocationGate.tsx"), /locationGateBody\(workVariantFor\(/);
-  assert.match(read("../components/DeferredGateBanner.tsx"), /locationDeferredWorkCopy\(workVariantFor\(/);
+  const banner = read("../components/DeferredGateBanner.tsx");
+  assert.match(banner, /locationDeferredWorkCopy\(workVariantFor\(/);
+  assert.equal(banner.match(/work: "[^"]* when this trip ends\."/g)?.length, 2);
 });

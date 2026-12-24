@@ -17,11 +17,11 @@ import { LOCATION_DEFERRED_UNKNOWN, locationDeferredWorkCopy } from "@/lib/locat
  */
 const DEFERRED_COPY: Partial<Record<DriverGate, { work: string; unknown: string }>> = {
   reconsent: {
-    work: "We've updated our terms and privacy notice. You can review them when this trip or run ends.",
+    work: "We've updated our terms and privacy notice. You can review them when this trip ends.",
     unknown: "We've updated our terms and privacy notice. Please review them when you're free.",
   },
   municipality: {
-    work: "Choose your municipality when this trip or run ends.",
+    work: "Choose your municipality when this trip ends.",
     unknown: "Please choose your municipality when you're free.",
   },
 };
