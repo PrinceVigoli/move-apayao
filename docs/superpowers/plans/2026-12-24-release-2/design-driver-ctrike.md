@@ -314,7 +314,7 @@ interface DriverMapHomeProps {
 - A tap or early release calls `sos.open()`: the SOS screen opens with the big button and "Hold the SOS button for 3 seconds…". It **never sends**. Screen readers keep the "activate" path.
 - Pure `holdOutcome(prev, next, active)` in `lib/sos-core.ts` → `"fired" | "open_screen" | "none"`.
 - `components/SosActionButton.tsx` replaces `Button` on the SOS screen: `{ title; tone: "solid" | "outline" | "plain"; icon?; onPress; loading?; disabled?; a11yHint? }`. Solid: white on `#C81E1E`. Outline: `#7F1D1D` text and edge on white. Plain: `#1F2937`. At least 56 dp high, text 18 px bold.
-- "Call the MOVE office" and SMS still show only when `EXPO_PUBLIC_SUPPORT_PHONE` is set.
+- "Call the MOVE office" and SMS show only when the phone knows the office number (`lib/office-phone.ts`); SMS only for a mobile number.
 
 ### 2.11 Shared: FAQ (D8)
 

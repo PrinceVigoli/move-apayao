@@ -127,16 +127,20 @@ The API is stopped because a ride offer made during the migration can end in a
 deadlock with it. If `migrate` says `deadlock detected`, nothing was changed:
 run the same `migrate` command again before `up -d`.
 
+After the update to release 2, open Administration, Office phone in the dashboard
+and type the MOVE office number. All numbers start empty, and without one the new
+driver apps show no "Call the office" button.
+
 After the permanent HTTPS API passes staging tests, set `EXPO_PUBLIC_API_URL`
 in both EAS projects and rebuild passenger and driver Android apps. Production
 build guards intentionally reject localhost and ngrok URLs.
 
 ### Go back from release 2 to the version before it
 
-Release 2 is the version with migration `0032_release2`. Leave the database as it
-is: the migration only adds to it, and the old version does not use the new
-tables and columns. Two things must be put right for the rides that are open at
-that moment. Keep this order.
+Release 2 is the version with the migrations `0032_release2` and
+`0033_office_phones`. Leave the database as it is: they only add to it, and the
+old version does not use the new tables and columns. Two things must be put right
+for the rides that are open at that moment. Keep this order.
 
 1. Build the old version while the new one still runs:
 

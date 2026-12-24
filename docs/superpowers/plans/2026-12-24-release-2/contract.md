@@ -538,7 +538,7 @@ ST 4, SL 4 (minus every "undo" row), DC 4, DL 4 and PA 4 hold, with these on top
 3. **Offline map.** The standing wish "maps download automatically" is only partly met: route, stops and line work offline, streets do not. DL 7 option B (saved roads, no new package) needs a yes or no.
 4. **"No answer = kept"** means a passenger with the app closed can pay the higher fare after one push and 30 s. A passenger on the **old app** is never asked at all: the fare can end above the estimate they saw, with only the "Fare ₱82" push. Get passengers onto the new app soon after the deploy.
 5. **Small additions not in the drawings:** "Arrived at …" (e-jeep), "Full" (e-trike), "End this trip" in Details. Show them in the phone screenshots.
-6. Office phone number (`EXPO_PUBLIC_SUPPORT_PHONE`) for "Call the MOVE office".
+6. Office phone number for "Call the MOVE office": admins type it in the dashboard (Administration, Office phone) after the deploy. It is no longer a build setting.
 7. The ring follows the phone's ring volume; a silent phone only vibrates.
 8. Google down = nobody can book a c-trike, as today.
 9. Check the production service-area label for the word "pilot".
