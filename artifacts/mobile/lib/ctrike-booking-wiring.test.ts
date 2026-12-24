@@ -235,7 +235,13 @@ test("'Use my current location' never uses an old position, and can be tapped ag
   // Also while another request is running: the old position is not taken.
   assert.match(
     mine,
-    /if \(!isOldFix\(fixedAtMs, Date\.now\(\)\)\) return;\s*tooOldFixRef\.current = fixedAtMs \?\? 0;\s*if \(!locLoading\) void refresh\(\);/,
+    /return;\s*tooOldFixRef\.current = fixedAtMs \?\? 0;\s*if \(!locLoading\) void refresh\(\);\s*\};/,
+  );
+  // A fresh position that is held back (after a booking, then "Book again")
+  // never becomes the pickup: a new one is taken, or the tap would do nothing.
+  assert.match(
+    mine,
+    /if \(!isOldFix\(fixedAtMs, Date\.now\(\)\) && \(fixedAtMs \?\? Infinity\) > tooOldFixRef\.current\) return;/,
   );
   assert.match(screen, /const noNewFix =\s*pickupOrigin === null &&\s*!locLoading &&\s*!isFallback &&\s*\(fixedAtMs \?\? Infinity\) <= tooOldFixRef\.current;/);
   // Also for a pickup from the phone's position, once that is old.
@@ -303,6 +309,16 @@ test("back on the screen or in the app, an old pickup is taken again; until then
   assert.match(screen, /disabled=\{!bothSet \|\| estimatedFare == null \|\| locLoading\}/);
 });
 
+test("a new search for the position is not called done because the one before it ends", () => {
+  // Book and the question about the pin wait for `loading`. A watch that a
+  // refresh stops ends after the new search began.
+  const hook = read("../hooks/useLocation.ts");
+  assert.match(
+    hook,
+    /\} finally \{\s*(?:\/\/.*\s*)?if \(seq === loadSeqRef\.current\) \{\s*loadingRef\.current = false;\s*if \(mountedRef\.current\) setLoading\(false\);\s*\}\s*\}/,
+  );
+});
+
 test("a booking without an answer that was made all the same is not left in the fields", () => {
   const screen = booking();
   const send = block(screen, /const sendBooking = [\s\S]*?\n  \};/, "sendBooking");
@@ -312,6 +328,17 @@ test("a booking without an answer that was made all the same is not left in the 
   const late = block(screen, /const booked = tripList[\s\S]*?\}, \[tripList, createTrip\.isPending\]\);/, "the late answer");
   // Only the same trip: other points are a new booking.
   assert.match(late, /if \(sentKey !== routeKey\) return;\s*dropPoint\("dropoff", ""\);\s*forgetPickup\(\);\s*backRef\.current\(0\);\s*setPassengerCount\(1\);\s*setSelectMode\("dropoff"\);/);
+});
+
+test("a booking without an answer that is cancelled already keeps the places for a new one", () => {
+  const late = block(booking(), /const booked = tripList[\s\S]*?\}, \[tripList, createTrip\.isPending\]\);/, "the late answer");
+  // The same request id would only bring the cancelled ride back; the id of
+  // another booking that is on its way stays.
+  assert.match(
+    late,
+    /if \(booked\.status === "cancelled"\) \{\s*unansweredRef\.current\.delete\(sentId\);\s*if \(bookingRequestIdRef\.current === sentId\) bookingRequestIdRef\.current = null;\s*return;\s*\}/,
+  );
+  assert.ok(late.indexOf('"cancelled"') < late.indexOf("dropPoint("), "before the fields are emptied");
 });
 
 test("after a booking the destination is emptied, and a late name cannot fill it", () => {

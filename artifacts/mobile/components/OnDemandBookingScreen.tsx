@@ -726,7 +726,8 @@ function BookRideScreen({
   );
 
   // The passenger's own position as the pickup, also after they typed or
-  // moved the pin. An old position is taken again first.
+  // moved the pin. An old position, or one from before a booking, is taken
+  // again first.
   const useMyLocation = () => {
     Haptics.selectionAsync();
     Keyboard.dismiss();
@@ -743,7 +744,7 @@ function BookRideScreen({
     setPickupFixAccuracyM(null);
     setPickupOrigin(null);
     setSelectMode("dropoff");
-    if (!isOldFix(fixedAtMs, Date.now())) return;
+    if (!isOldFix(fixedAtMs, Date.now()) && (fixedAtMs ?? Infinity) > tooOldFixRef.current) return;
     tooOldFixRef.current = fixedAtMs ?? 0;
     if (!locLoading) void refresh();
   };
@@ -1043,7 +1044,14 @@ function BookRideScreen({
   useEffect(() => {
     const booked = tripList?.trips.find((trip) => unansweredRef.current.has(trip.clientRequestId ?? ""));
     if (!booked) return;
-    const sentKey = unansweredRef.current.get(booked.clientRequestId ?? "");
+    const sentId = booked.clientRequestId ?? "";
+    // It is over already, nobody took it: the places stay for a new booking.
+    if (booked.status === "cancelled") {
+      unansweredRef.current.delete(sentId);
+      if (bookingRequestIdRef.current === sentId) bookingRequestIdRef.current = null;
+      return;
+    }
+    const sentKey = unansweredRef.current.get(sentId);
     unansweredRef.current.clear();
     // Other places since then are the next booking.
     if (sentKey !== routeKey) return;
