@@ -54,6 +54,16 @@ export function homeBottomOffset(bottomInset: number, isWeb: boolean): number {
   return driverTabBarHeight(bottomInset, isWeb) + HOME_GAP;
 }
 
+/**
+ * How tall the strips and buttons may get (large text): 55 % of the page, and
+ * never up to the top bar. More than that scrolls. `top` and `bottom` are
+ * measured from the page's edges.
+ */
+export function homeBottomMaxHeight(input: { pageHeight: number; top: number; bottom: number }): number {
+  const { pageHeight, top, bottom } = input;
+  return Math.max(0, Math.min(Math.floor(pageHeight * 0.55), pageHeight - top - bottom));
+}
+
 export interface HomeMapPadding {
   top: number;
   right: number;

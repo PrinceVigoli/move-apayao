@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as Location from "expo-location";
 import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { useScreenVisible } from "@/hooks/useTripChat";
 import {
   HOME_POSITION_MAX_AGE_MS,
   chooseHomePosition,
+  isNewLocation,
   newerFix,
   readHomeFix,
   type HomeFix,
@@ -42,9 +43,13 @@ export function useHomePosition(): HomePosition {
 
   // The shift's last position, kept for after "Go offline". The status
   // context keeps it too, but not when it was taken.
+  const seen = useRef(location);
   useEffect(() => {
-    if (live) setSaved({ ...live, at: Date.now() });
-  }, [live]);
+    if (location && isNewLocation({ location, seen: seen.current, isOnline })) {
+      setSaved({ ...location, at: Date.now() });
+    }
+    seen.current = location;
+  }, [location, isOnline]);
 
   const read = visible && !live;
   useEffect(() => {

@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import {
   HOME_POSITION_MAX_AGE_MS,
   chooseHomePosition,
+  isNewLocation,
   newerFix,
   readHomeFix,
   type HomeFix,
@@ -29,6 +30,17 @@ test("the live position wins; else one up to 10 minutes old; else none", () => {
   const none = { point: null, source: "none" };
   assert.deepEqual(chooseHomePosition({ live: null, saved: fix(10 * MIN + 1), now: NOW }), none);
   assert.deepEqual(chooseHomePosition({ live: null, saved: null, now: NOW }), none);
+});
+
+test("a location of unknown age is not called new; one that moved is, on duty or not", () => {
+  const old = { lat: 1, lon: 1 };
+  const moved = { lat: 1, lon: 2 };
+  assert.equal(isNewLocation({ location: old, seen: null, isOnline: true }), true);
+  // Left over from an earlier shift.
+  assert.equal(isNewLocation({ location: old, seen: old, isOnline: false }), false);
+  // A trip or run goes on after "Go offline": the location still moves.
+  assert.equal(isNewLocation({ location: moved, seen: old, isOnline: false }), true);
+  assert.equal(isNewLocation({ location: null, seen: old, isOnline: true }), false);
 });
 
 test("of two old positions the newer one is shown", () => {
@@ -96,6 +108,7 @@ test("location switched off: no position, and no error", async () => {
 test("wiring: the hook never asks for permission, never tracks, sends nothing", () => {
   const src = readFileSync(new URL("../hooks/useHomePosition.ts", import.meta.url), "utf8");
   assert.match(src, /getForegroundPermissionsAsync/);
+  assert.match(src, /isNewLocation\(\{ location, seen: seen\.current, isOnline \}\)/);
   // Without this Android opens its own "turn on location" question.
   assert.match(src, /mayShowUserSettingsDialog: false/);
   assert.match(src, /Accuracy\.Balanced/);

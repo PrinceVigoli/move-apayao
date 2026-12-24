@@ -30,6 +30,16 @@ export function chooseHomePosition(input: { live: Coords | null; saved: HomeFix 
   return { point: null, source: "none" };
 }
 
+/**
+ * Whether `location` was taken just now. Off duty the app keeps the last one
+ * without its time, so there it is new only when it changed: a trip or run
+ * goes on after "Go offline", and the vehicle still moves.
+ */
+export function isNewLocation(input: { location: Coords | null; seen: Coords | null; isOnline: boolean }): boolean {
+  const { location, seen, isOnline } = input;
+  return location !== null && (isOnline || location !== seen);
+}
+
 export function newerFix(a: HomeFix | null, b: HomeFix | null): HomeFix | null {
   if (!a || !b) return a ?? b;
   return b.at >= a.at ? b : a;

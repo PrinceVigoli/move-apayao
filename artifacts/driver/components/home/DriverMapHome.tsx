@@ -21,6 +21,7 @@ import { useColors } from "@/hooks/useColors";
 import {
   HOME_GAP,
   HOME_TOP_BAR_HEIGHT,
+  homeBottomMaxHeight,
   homeBottomOffset,
   homeMapPadding,
   homeTopOffset,
@@ -102,11 +103,15 @@ export function DriverMapHome({
   const [pageHeight, setPageHeight] = useState(window.height);
   const [topBarHeight, setTopBarHeight] = useState(HOME_TOP_BAR_HEIGHT);
   const [bottomHeight, setBottomHeight] = useState(0);
+  const [bottomContent, setBottomContent] = useState(0);
+  const bottomScroll = useRef<ScrollView>(null);
 
   const isWeb = Platform.OS === "web";
   const top = homeTopOffset(insets.top, banners);
   const belowTopBar = top + topBarHeight + HOME_GAP;
-  const bottom = homeBottomOffset(insets.bottom, isWeb);
+  // The scroll area reaches HOME_GAP lower than the buttons: room for their shadow.
+  const bottom = homeBottomOffset(insets.bottom, isWeb) - HOME_GAP;
+  const bottomMaxHeight = homeBottomMaxHeight({ pageHeight, top: belowTopBar, bottom });
   const padding = homeMapPadding({ pageHeight, top: belowTopBar, bottom: bottom + bottomHeight });
   const sheetHeight = Math.max(0, pageHeight - belowTopBar);
 
@@ -200,35 +205,51 @@ export function DriverMapHome({
         onLayout={(e) => setBottomHeight(e.nativeEvent.layout.height)}
         {...covered}
       >
-        {bottomOverride ?? (
-          <>
-            <GestureDetector gesture={dragHandle()}>
-              <View collapsable={false} style={styles.closedHandleSlot}>
-                <Pressable
-                  onPress={() => setOpen(true)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Details: ${detailsTitle}`}
-                  accessibilityState={{ expanded: false }}
-                  style={[styles.closedHandle, { backgroundColor: colors.card, borderColor: colors.borderStrong }]}
-                >
-                  <Feather name="chevron-up" size={20} color={colors.primaryText} />
-                  <Text style={[styles.closedHandleText, { color: colors.foreground }]}>Details</Text>
-                </Pressable>
-              </View>
-            </GestureDetector>
-            {strips.length > 0 && (
+        {/* Scrolls only with text so large that the buttons need more room. */}
+        <ScrollView
+          key={bottomOverride ? "card" : "buttons"}
+          ref={bottomScroll}
+          pointerEvents="box-none"
+          style={[styles.bottomScroll, { maxHeight: bottomMaxHeight }]}
+          contentContainerStyle={styles.bottomContent}
+          scrollEnabled={bottomContent > bottomMaxHeight}
+          persistentScrollbar
+          onContentSizeChange={(_, height) => {
+            setBottomContent(height);
+            // The main button is last: it is what the driver sees first.
+            if (!bottomOverride) bottomScroll.current?.scrollToEnd({ animated: false });
+          }}
+        >
+          {bottomOverride ?? (
+            <>
+              <GestureDetector gesture={dragHandle()}>
+                <View collapsable={false} style={styles.closedHandleSlot}>
+                  <Pressable
+                    onPress={() => setOpen(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Details: ${detailsTitle}`}
+                    accessibilityState={{ expanded: false }}
+                    style={[styles.closedHandle, { backgroundColor: colors.card, borderColor: colors.borderStrong }]}
+                  >
+                    <Feather name="chevron-up" size={20} color={colors.primaryText} />
+                    <Text style={[styles.closedHandleText, { color: colors.foreground }]}>Details</Text>
+                  </Pressable>
+                </View>
+              </GestureDetector>
+              {strips.length > 0 && (
+                <View style={styles.row}>
+                  {strips.slice(0, 2).map((strip) => (
+                    <Strip key={strip.key} strip={strip} />
+                  ))}
+                </View>
+              )}
               <View style={styles.row}>
-                {strips.slice(0, 2).map((strip) => (
-                  <Strip key={strip.key} strip={strip} />
-                ))}
+                <View style={styles.primary}>{primary}</View>
+                {secondary ? <View style={styles.secondary}>{secondary}</View> : null}
               </View>
-            )}
-            <View style={styles.row}>
-              <View style={styles.primary}>{primary}</View>
-              {secondary ? <View style={styles.secondary}>{secondary}</View> : null}
-            </View>
-          </>
-        )}
+            </>
+          )}
+        </ScrollView>
       </View>
 
       {(sheetShown || open) && (
@@ -385,7 +406,16 @@ const styles = StyleSheet.create({
   dot: { width: 10, height: 10, borderRadius: 5 },
   pillText: { ...typography.bodyStrong, flexShrink: 1 },
   notices: { position: "absolute", left: space.md, right: space.md },
-  bottom: { position: "absolute", left: space.md, right: space.md, gap: space.sm },
+  bottom: { position: "absolute", left: 0, right: 0 },
+  bottomScroll: { flexGrow: 0 },
+  // box-none: the map can be dragged beside the Details handle.
+  bottomContent: {
+    pointerEvents: "box-none",
+    paddingHorizontal: space.md,
+    paddingTop: space.sm,
+    paddingBottom: HOME_GAP,
+    gap: space.sm,
+  },
   row: { flexDirection: "row", gap: space.sm },
   primary: { flex: 1 },
   secondary: { flexShrink: 0, maxWidth: "45%", justifyContent: "center" },

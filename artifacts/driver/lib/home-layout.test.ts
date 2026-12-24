@@ -6,6 +6,7 @@ import {
   HOME_GAP,
   OFFLINE_BANNER_HEIGHT,
   TopBanners,
+  homeBottomMaxHeight,
   homeBottomOffset,
   homeMapPadding,
   homeTopOffset,
@@ -47,6 +48,22 @@ test("the top bar sits below the phone's bar, and below each banner that shows",
 test("the buttons clear the tab bar and the phone's own bar", () => {
   assert.equal(homeBottomOffset(0, false), 64 + HOME_GAP);
   assert.equal(homeBottomOffset(48, false), 64 + 48 + HOME_GAP);
+});
+
+test("large text: the buttons take at most 55 % of the page and never reach the top bar", () => {
+  assert.equal(homeBottomMaxHeight({ pageHeight: 800, top: 92, bottom: 72 }), 440);
+  // A short page: SOS and the pill stay free.
+  const short = homeBottomMaxHeight({ pageHeight: 480, top: 200, bottom: 120 });
+  assert.equal(short, 480 - 200 - 120);
+  // Before the first layout.
+  assert.equal(homeBottomMaxHeight({ pageHeight: 0, top: 92, bottom: 72 }), 0);
+  const shell = read("../components/home/DriverMapHome.tsx");
+  assert.match(shell, /maxHeight: bottomMaxHeight/);
+  // Short of room it scrolls, starting at the main button.
+  assert.match(shell, /scrollEnabled=\{bottomContent > bottomMaxHeight\}/);
+  assert.match(shell, /scrollToEnd/);
+  // The passenger card starts at its own top, not where the buttons were scrolled to.
+  assert.match(shell, /key=\{bottomOverride \? "card" : "buttons"\}/);
 });
 
 test("the map's padding is what the top bar and the buttons cover", () => {
