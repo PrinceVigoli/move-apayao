@@ -61,6 +61,78 @@ test("the C-trike answers name buttons that are really in the app", () => {
   }
 });
 
+const answerTo = (items: readonly FaqItem[], id: string) => items.find((i) => i.id === id)?.a ?? "";
+
+test("\"Arrived\" lets nobody off: \"− 1 got off\" and \"Not here\" free a place", () => {
+  const arrived = answerTo(LISTS.ejeep, "arrived");
+  assert.doesNotMatch(arrived, /seats are freed/);
+  assert.match(arrived, /"− 1 got off" for each person who leaves, so their place is free again/);
+  assert.match(answerTo(LISTS.ejeep, "not-here"), /"Not here", and the place is free again/);
+  // What the app really sends: whoever is on board stays counted.
+  assert.match(read("./run-taps.ts"), /keepBoarded: true/);
+});
+
+test("no signal: only the taps that are kept are promised to be sent later", () => {
+  for (const items of [LISTS.ejeep, LISTS.etrike]) {
+    const answer = answerTo(items, "no-signal");
+    assert.doesNotMatch(answer, /what you tap is sent/);
+    assert.match(answer, /On an e-jeep, hop on, got off, "Not here" and "Arrived" are saved and sent later\./);
+    assert.match(answer, /tap again when the signal is back/);
+  }
+});
+
+test("a mistake is put right in both directions", () => {
+  const undo = answerTo(LISTS.ejeep, "undo");
+  assert.ok(undo.includes('"＋ 1 hopped on" or "− 1 got off"'), undo);
+});
+
+test("a walk-up: the cash is entered when it is finished", () => {
+  assert.match(answerTo(LISTS.ctrike, "walk-up"), /At the end, tap "Finish walk-up" and enter the cash you collected\./);
+});
+
+test("everything in quotes is on a screen, word for word", () => {
+  const screens = {
+    trike: [
+      "../app/(tabs)/index.tsx",
+      "../app/trip/[id].tsx",
+      "../components/RouteNotLoadingCard.tsx",
+      "../components/TrikeTerminalPanel.tsx",
+      "./trip-stage.ts",
+    ],
+    ejeep: [
+      "../components/NotAssignedView.tsx",
+      "../components/ejeep/BookedPassengerCard.tsx",
+      "../components/ejeep/EjeepBottomBar.tsx",
+      "../components/ejeep/UndoBar.tsx",
+      "./ejeep-home.ts",
+      "./etrike-route-view.ts",
+      "./offline-errors.ts",
+      "./shift-words.ts",
+    ],
+  };
+  /** How the screens write it, where that is not one plain text. */
+  const written: Record<string, string> = {
+    "＋ Walk-up": ">Walk-up</Text>", // with a plus icon over it
+    Undo: ">Undo</Text>",
+    Arrived: "`Arrived at ${",
+    "3 waiting": " waiting`",
+    "No signal": '"No signal. ',
+    "Check your signal": " Check your signal and try again.",
+  };
+  // The passenger app's button (components/EtrikeWaitPanel.tsx there).
+  const elsewhere = ["I'm waiting here"];
+  for (const [items, paths] of [[LISTS.ctrike, screens.trike], [LISTS.both, screens.ejeep]] as const) {
+    const app = paths.map(read).join("\n");
+    const quoted = [...textOf(items).matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(quoted.length > 5);
+    for (const label of quoted) {
+      if (elsewhere.includes(label)) continue;
+      assert.ok(app.includes(written[label] ?? `"${label}"`), `on a screen: ${label}`);
+    }
+  }
+  assert.match(answerTo(LISTS.etrike, "waiting"), /tapped "I'm waiting here" at that stop/);
+});
+
 test("one answer is open at a time; a second tap closes it", () => {
   assert.equal(nextOpenFaq(null, "sos"), "sos");
   assert.equal(nextOpenFaq("sos", "fare"), "fare");

@@ -53,7 +53,7 @@ const CTRIKE: readonly FaqItem[] = [
   {
     id: "walk-up",
     q: "What is a walk-up?",
-    a: 'A passenger who gets on without booking. Tap "＋ Walk-up", then enter the cash you collected.',
+    a: 'A passenger who gets on without booking. Tap "＋ Walk-up" to start. At the end, tap "Finish walk-up" and enter the cash you collected.',
   },
   SOS,
 ];
@@ -64,7 +64,7 @@ const LGU: readonly FaqItem[] = [
   {
     id: "no-signal",
     q: "There is no signal. What now?",
-    a: "Keep driving. Your route and stops stay on the screen, and what you tap is sent when the signal is back.",
+    a: 'Keep driving. Your route and stops stay on the screen. On an e-jeep, hop on, got off, "Not here" and "Arrived" are saved and sent later. If the app says "No signal" or "Check your signal", tap again when the signal is back.',
   },
   {
     id: "no-route",
@@ -80,21 +80,25 @@ const EJEEP: readonly FaqItem[] = [
     q: "Someone hops on between stops.",
     a: 'Tap "＋ 1 hopped on", one tap for each person.',
   },
-  { id: "undo", q: "I tapped by mistake.", a: 'Tap "Undo" right away. Later, use "− 1 got off".' },
+  {
+    id: "undo",
+    q: "I tapped by mistake.",
+    a: 'Tap "Undo" right away. Later, correct the count with "＋ 1 hopped on" or "− 1 got off".',
+  },
   {
     id: "not-here",
     q: "A booked passenger is not there.",
-    a: 'Tap "Not here", or "Later" if they may still come.',
+    a: 'Tap "Not here", and the place is free again. Tap "Later" if they may still come.',
   },
   {
     id: "arrived",
     q: 'When do I tap "Arrived"?',
-    a: "At every stop, so seats are freed for the next passengers.",
+    a: 'When you reach the stop. The trip then moves to the next stop. Tap "− 1 got off" for each person who leaves, so their place is free again.',
   },
 ];
 
 const ETRIKE: readonly FaqItem[] = [
-  { id: "waiting", q: 'What does "3 waiting" mean?', a: 'Three people tapped "I\'m waiting" at that stop.' },
+  { id: "waiting", q: 'What does "3 waiting" mean?', a: 'Three people tapped "I\'m waiting here" at that stop.' },
   {
     id: "full",
     q: 'When do I use "Full"?',
