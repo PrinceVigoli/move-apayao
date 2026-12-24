@@ -23,6 +23,8 @@ interface RouteMapProps {
   driver?: LatLng | null;
   /** Kind of the tracked vehicle, which picks the driver pin's icon. */
   driverKind?: VehicleKind;
+  /** The driver's last position is old: the pin is grey. */
+  driverOld?: boolean;
   /** Vehicle pins (nearby c-trikes, e-trikes on a route); no route line. */
   vehicles?: MapVehiclePin[];
   onVehiclePress?: (id: string) => void;
@@ -108,6 +110,7 @@ export function RouteMap({
   routePolyline,
   driver,
   driverKind = "unknown",
+  driverOld = false,
   vehicles = [],
   onVehiclePress,
   stops = [],
@@ -188,8 +191,10 @@ export function RouteMap({
           ...driver,
           id: "driver",
           kind: driverKind,
-          label: vehicleKindLabel({ serviceClass: driverKind }),
-          accessibilityLabel: vehicleKindLabel({ serviceClass: driverKind }),
+          old: driverOld,
+          label: vehicleKindLabel({ serviceClass: driverKind }) + (driverOld ? ", last known place" : ""),
+          accessibilityLabel:
+            vehicleKindLabel({ serviceClass: driverKind }) + (driverOld ? ", last known place" : ""),
         }
       }
       points={points}

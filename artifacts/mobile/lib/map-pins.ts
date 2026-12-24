@@ -36,6 +36,8 @@ export interface MapVehiclePin {
   kind: VehicleKind;
   /** No place left: the pin then also says "Full". */
   full?: boolean;
+  /** Its last position is old: the assigned vehicle is then drawn grey. */
+  old?: boolean;
   label: string;
   accessibilityLabel: string;
 }

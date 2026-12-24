@@ -28,6 +28,7 @@ import {
 import { LIGHT_MAP_STYLE, MAP_GROUNDS } from "@/lib/map-style";
 import {
   ASSIGNED_PIN,
+  ASSIGNED_PIN_OLD,
   MAP_LINES,
   pinAnchorY,
   PIN_BADGE,
@@ -209,12 +210,12 @@ export function AppMap({
     userAccuracyM > 0;
 
   const vehiclePin = (pin: MapVehiclePin, assigned: boolean) => {
-    const look = assigned ? ASSIGNED_PIN : VEHICLE_PINS[pin.kind];
+    const look = assigned ? (pin.old ? ASSIGNED_PIN_OLD : ASSIGNED_PIN) : VEHICLE_PINS[pin.kind];
     const badge = vehicleBadge(pin);
     return (
       <PinMarker
         key={assigned ? "assigned" : `vehicle-${pin.id}`}
-        look={`${pin.kind}|${badge}|${iconsReady}`}
+        look={`${pin.kind}|${badge}|${pin.old === true}|${iconsReady}`}
         coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
         title={pin.label}
         zIndex={assigned ? 30 : 20}

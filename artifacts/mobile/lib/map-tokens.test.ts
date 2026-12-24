@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { MAP_GROUNDS } from "./map-style";
 import {
   ASSIGNED_PIN,
+  ASSIGNED_PIN_OLD,
   contrastRatio,
   MAP_LINES,
   pinAnchorY,
@@ -25,7 +26,7 @@ test("every icon and number is readable on its pin", () => {
     assert.ok(contrastRatio(pin.icon, pin.fill) >= 4.5, kind);
     assert.equal(pin.size, 40, kind);
   }
-  for (const [name, pin] of Object.entries({ ASSIGNED_PIN, TERMINAL_PIN })) {
+  for (const [name, pin] of Object.entries({ ASSIGNED_PIN, ASSIGNED_PIN_OLD, TERMINAL_PIN })) {
     assert.ok(contrastRatio(pin.icon, pin.fill) >= 4.5, name);
   }
   assert.equal(ASSIGNED_PIN.size, 48);
@@ -42,8 +43,8 @@ test("every icon and number is readable on its pin", () => {
 });
 
 test("each kind of ride has its own colour, and pickup and drop-off differ", () => {
-  const fills = [VEHICLE_PINS.ejeep.fill, VEHICLE_PINS.etrike.fill, VEHICLE_PINS.ctrike.fill, ASSIGNED_PIN.fill];
-  assert.equal(new Set(fills).size, 4);
+  const fills = [VEHICLE_PINS.ejeep.fill, VEHICLE_PINS.etrike.fill, VEHICLE_PINS.ctrike.fill, ASSIGNED_PIN.fill, ASSIGNED_PIN_OLD.fill];
+  assert.equal(new Set(fills).size, 5);
   assert.notEqual(POINT_PINS.pickup.fill, POINT_PINS.dropoff.fill);
   assert.notEqual(POINT_PINS.pickup.square, POINT_PINS.dropoff.square);
 });

@@ -48,6 +48,8 @@ export const VEHICLE_PINS: Record<VehicleKind, PinLook> = {
 
 /** The one vehicle the passenger is waiting for or riding in. */
 export const ASSIGNED_PIN: PinLook = { fill: c.accent, icon: c.accentForeground, size: 48 };
+/** The same vehicle when its last position is old. */
+export const ASSIGNED_PIN_OLD: PinLook = { fill: "#5F6B66", icon: WHITE, size: 48 };
 
 export const TERMINAL_PIN: PinLook = { fill: c.accent, icon: c.accentForeground, size: 28 };
 

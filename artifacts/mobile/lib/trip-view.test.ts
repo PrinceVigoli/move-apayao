@@ -244,7 +244,8 @@ describe("the trip screen", () => {
   it("draws the view, never the raw driver of the answer", () => {
     assert.match(screen, /tripScreenView\(trip, data\?\.driver, pickupEta\)/);
     assert.equal(screen.match(/data\??\.driver/g)?.length, 1);
-    assert.doesNotMatch(screen, /trip\??\.driverId/);
+    // The id alone may match a position to the driver; it never means "has a driver".
+    assert.doesNotMatch(screen, /!!trip\??\.driverId|trip\??\.driverId (&&|\?)/);
   });
 
   it("stays open after a cancel, so 'Book again' can be tapped", () => {

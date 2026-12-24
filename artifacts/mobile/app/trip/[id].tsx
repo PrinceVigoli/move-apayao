@@ -65,6 +65,7 @@ import {
   tripNoDriverTitle,
 } from "@/lib/ctrike-view";
 import { oldServerCodeText } from "@/lib/old-server";
+import { freshPosition } from "@/lib/tracking-retry";
 import { spokenPlate, tripPollMs, tripScreenView } from "@/lib/trip-view";
 import { rebookParams } from "@/lib/rebook";
 import {
@@ -277,12 +278,10 @@ export default function TripDetailScreen() {
   // Accepted: the driver's live position gives "N min away" (ruling D-4; no
   // server ETA exists). Only while this screen is in front, so it never runs
   // beside the track screen's own stream.
-  const { location: driverLocation } = useTripTracking(
-    tripId,
-    trip?.status === "accepted" && tripScreenVisible,
-  );
+  const tracking = useTripTracking(tripId, trip?.status === "accepted" && tripScreenVisible);
+  const driverLocation = freshPosition(tracking, trip?.driverId, performance.now());
   const pickupEta =
-    trip && driverLocation && !driverLocation.stale
+    trip && driverLocation
       ? pickupEtaSeconds(driverLocation, { lat: trip.pickupLat, lon: trip.pickupLon })
       : null;
   const view = trip ? tripScreenView(trip, data?.driver, pickupEta) : null;
