@@ -57,6 +57,9 @@ export interface SmallPhoto {
   height: number;
 }
 
+/** The phone could not make the smaller picture. A copy that cannot be written is another error. */
+export class NoMemoryForCopy extends Error {}
+
 type SaveCopy = (step: ShrinkStep) => Promise<{ uri: string; bytes: number }>;
 
 /** Saves smaller and smaller copies until one is good; `drop` gets the copies that are not used. */
@@ -91,7 +94,7 @@ export async function shrinkToFit(
 export interface OpenedPhoto {
   width: number;
   height: number;
-  /** Rejects when the copy cannot be written. */
+  /** Rejects with NoMemoryForCopy, or with any other error when the copy cannot be written. */
   save: SaveCopy;
   close(): void;
 }
@@ -111,8 +114,8 @@ export async function makeSmallPhoto(
   }
   try {
     return await shrinkToFit(photo.width, photo.height, (step) => photo.save(step), drop);
-  } catch {
-    return "not_saved";
+  } catch (error) {
+    return error instanceof NoMemoryForCopy ? "too_large" : "not_saved";
   } finally {
     photo.close();
   }

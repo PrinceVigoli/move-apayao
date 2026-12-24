@@ -7,7 +7,7 @@ import type { TripChatMessage } from "@workspace/api-client-react";
 import { API_BASE_URL } from "@/lib/api-config";
 import { jwtSubject } from "@/lib/chat-core";
 import { cameraWorks, clearTemporaryPhotos, photoStillComing, uploadPhoto } from "@/lib/chat-photo-core";
-import { makeSmallPhoto, tooBigToOpen, type ShrinkResult } from "@/lib/photo-shrink";
+import { NoMemoryForCopy, makeSmallPhoto, tooBigToOpen, type ShrinkResult } from "@/lib/photo-shrink";
 import { getAccessToken, replaceAccessToken } from "@/lib/session";
 
 /**
@@ -118,7 +118,12 @@ export async function shrinkPhoto(photo: ChosenPhoto): Promise<ShrinkResult> {
       width: full.width,
       height: full.height,
       save: async ({ width, height, compress }) => {
-        const resized = await ImageManipulator.manipulate(full).resize({ width, height }).renderAsync();
+        const resized = await ImageManipulator.manipulate(full)
+          .resize({ width, height })
+          .renderAsync()
+          .catch(() => {
+            throw new NoMemoryForCopy();
+          });
         try {
           const saved = await resized.saveAsync({ compress, format: SaveFormat.JPEG });
           const info = await FileSystem.getInfoAsync(saved.uri);

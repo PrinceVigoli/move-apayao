@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
+  NoMemoryForCopy,
   PHOTO_MAX_BYTES,
   PHOTO_TARGET_BYTES,
   makeSmallPhoto,
@@ -87,6 +89,15 @@ test("a full phone: the copies already made are removed, and an empty copy is ne
   const empty = opened([900_000, 0]);
   assert.equal(await makeSmallPhoto(empty.open, empty.drop), "not_saved");
   assert.deepEqual(empty.log, ["drop f0", "drop f1", "close"]);
+});
+
+test("a phone without memory for the smaller picture: the photo is too big, the phone is not full", async () => {
+  const big = opened([900_000, new NoMemoryForCopy()]);
+  assert.equal(await makeSmallPhoto(big.open, big.drop), "too_large");
+  assert.deepEqual(big.log, ["drop f0", "close"]);
+  // Making the picture needs memory, writing it needs space.
+  const source = readFileSync(new URL("./chat-photo.ts", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  assert.match(source, /\.resize\(\{ width, height \}\)\s*\.renderAsync\(\)\s*\.catch\(\(\) => \{\s*throw new NoMemoryForCopy\(\);\s*\}\);/);
 });
 
 test("a photo over 32 megapixels or 15 MB is refused before it is opened", () => {
