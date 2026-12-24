@@ -5,6 +5,7 @@ import { getBestDriverLocations } from "./vehicles";
 import { receiptSnapshotFields } from "./receipt";
 import { STOPS_CHANGED, stopKeysMismatch } from "./fixed-loop-stops";
 import { lineForRun } from "./road-line";
+import { addDays, manilaDate } from "./manila-time";
 
 export type FixedRun = typeof runs.$inferSelect;
 type Service = typeof services.$inferSelect;
@@ -207,6 +208,14 @@ export async function requireOperator(user: { id: string; role: string }, run: P
   const [assignment] = await db.select({ driverId: loopVehiclesTable.driverId, approval: driverProfilesTable.approvalStatus }).from(loopVehiclesTable)
     .innerJoin(driverProfilesTable, eq(loopVehiclesTable.driverId, driverProfilesTable.userId)).where(eq(loopVehiclesTable.id, run.vehicleId));
   if (user.role !== "driver" || assignment?.driverId !== user.id || assignment.approval !== "approved") throw new FixedLoopError(403, "This run is assigned to another operator.");
+}
+
+/** Names and pickup points of past trips are not for whoever drives the e-jeep now. A trip that nobody ended stays readable, so it can still be ended. */
+export function requireRecentRun(user: { role: string }, run: Pick<FixedRun, "status" | "serviceDate">) {
+  const over = run.status === "completed" || run.status === "cancelled";
+  if (user.role === "driver" && over && run.serviceDate < addDays(manilaDate(), -1)) {
+    throw new FixedLoopError(403, "This trip is over. You can see its passengers only on the day of the trip and the day after.", "RUN_TOO_OLD");
+  }
 }
 
 /** The run's service, and why it takes no new riders (null when it does). */

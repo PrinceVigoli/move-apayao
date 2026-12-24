@@ -5,6 +5,7 @@ import { GetFixedLoopManifestResponse, RecordFixedLoopHopResponse } from "@works
 import { passengersForReservations } from "./earnings";
 import { ejeepTestSkip as skip, withEjeep, type Account, type Answer, type Ejeep } from "./ejeep-test-kit";
 import { ALL_STOPS } from "./fixtures/saved-loop";
+import { addDays, manilaDate } from "./manila-time";
 
 /**
  * Release 2, contract 4.6: "+ 1 hopped on" and "− 1 got off", against a real
@@ -389,6 +390,46 @@ test("the manifest: the count for everyone, a short list for the driver app, and
       from fixed_loop_places p join fixed_loop_reservations r on r.id = p.reservation_id where r.run_id = ${run} and r.status = 'completed'`);
     assert.deepEqual([load.onBoard, load.booked, load.carried, passengersForReservations(rows as any)], [0, 0, 6, 6]);
     assert.equal((await t.reservation(waiting)).no_show_source, "run_end");
+  });
+});
+
+test("a driver reads the passengers of a finished trip until the day after it; the passenger and the office always can", { skip }, async (ctx) => {
+  await withEjeep(ctx, {}, async (t) => {
+    const { booking } = buttons(t);
+    const passenger = await t.passenger();
+    const run = await t.trip({ status: "boarding" });
+    const ticket = await booking(run, 1, 4, 1, passenger);
+    const admin = await t.createUser("admin");
+    const get = (path: string, user: Account) => t.call("GET", path, user);
+    const manifest = `/fixed-loop/runs/${run}/manifest`;
+    const one = `/fixed-loop/reservations/${ticket}`;
+    const on = (daysAgo: number, status: string) => t.db.execute(t.sql`update fixed_loop_runs
+      set service_date = ${addDays(manilaDate(), -daysAgo)}, status = ${status} where id = ${run}`);
+
+    // Today and yesterday, and an older trip that nobody ended: it can still be ended.
+    for (const [daysAgo, status] of [[0, "completed"], [1, "completed"], [1, "cancelled"], [2, "boarding"], [2, "on_route"]] as const) {
+      await on(daysAgo, status);
+      for (const path of [manifest, `${manifest}?view=driver`, one]) {
+        assert.equal((await get(path, t.driver)).status, 200, `${status}, ${daysAgo} days ago: ${path}`);
+      }
+    }
+    for (const status of ["completed", "cancelled"]) {
+      await on(2, status);
+      for (const path of [manifest, `${manifest}?view=driver`, one]) {
+        const refusal = await get(path, t.driver);
+        assert.deepEqual([refusal.status, refusal.json], [403, {
+          error: "This trip is over. You can see its passengers only on the day of the trip and the day after.", code: "RUN_TOO_OLD",
+        }], `${status}: ${path}`);
+      }
+      // Another driver learns nothing about the trip, not even that it is old.
+      assert.equal((await get(manifest, await t.createUser("driver"))).json.code, undefined);
+      assert.equal(ok(await get(one, passenger)).reservation.id, ticket, "their own ticket");
+      assert.equal(ok(await get(one, admin)).reservation.id, ticket);
+      assert.equal(ok(await get(manifest, admin)).reservations.length, 1);
+    }
+    // A driver's own booking as a passenger is theirs.
+    await t.db.execute(t.sql`update fixed_loop_reservations set passenger_id = ${t.driver.id} where id = ${ticket}`);
+    assert.equal(ok(await get(one, t.driver)).reservation.id, ticket);
   });
 });
 

@@ -139,6 +139,9 @@ test("LGU: every new field on a shape old servers already send is optional", () 
 
 test("LGU: a refusal the apps act on is described with its code and its reasons", () => {
   assert.match(operation("post", "/fixed-loop/runs/{id}/hops"), /'404':\n\s+description: .*RUN_NOT_FOUND/);
+  for (const path of ["/fixed-loop/runs/{id}/manifest", "/fixed-loop/reservations/{id}"]) {
+    assert.match(operation("get", path), /'403':\n\s+description: .*RUN_TOO_OLD/, path);
+  }
   const savedLoop = operation("post", "/admin/fixed-loop/service/road-line/from-saved-loop");
   assert.match(savedLoop, /more than one saved loop passes the stops or the loop does not match them \(SAVED_LOOP_UNCLEAR/);
 });
