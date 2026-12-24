@@ -218,7 +218,7 @@ const RUN_COLUMNS: ReportColumn[] = [
   { header: "Walk-ins", key: "walkIns", type: "int", width: 9 },
   { header: "Cancelled", key: "cancelled", type: "int", width: 9 },
   { header: "Km", key: "km", type: "km", width: 10 },
-  { header: "Load factor", key: "loadFactor", type: "percent", width: 10 },
+  { header: "Boarded per place", key: "loadFactor", type: "percent", width: 19 },
 ];
 
 export function ejeepRunsDocument(data: EjeepRunsReportData): ReportDocument {
@@ -232,7 +232,8 @@ export function ejeepRunsDocument(data: EjeepRunsReportData): ReportDocument {
     notes: [
       ...(cap ? [cap] : []),
       `Passenger figures are places (seats and standing), each counted once per reservation. Capacity is ${SEATED_CAPACITY} seated + ${STANDING_CAPACITY} standing.`,
-      "Load factor is boarded places over capacity; the average is over completed runs. The no-show rate is no-show places over reserved app places.",
+      "Boarded per place is the boarded places divided by the capacity; the average is over completed runs. It can be more than 100%, because a place is used again when someone gets off. It does not mean the e-jeep was too full.",
+      "The no-show rate is no-show places over reserved app places.",
       "No-shows include booked places the driver had not marked when the trip ended.",
       "Km are the measured distance of each run (GPS or road-matched); a run without a measurement adds none.",
     ],
@@ -243,7 +244,7 @@ export function ejeepRunsDocument(data: EjeepRunsReportData): ReportDocument {
           { label: "Runs", type: "int", values: [s.runs] },
           { label: "Completed runs", type: "int", values: [s.completedRuns] },
           { label: "Cancelled runs", type: "int", values: [s.cancelledRuns] },
-          { label: "Average load factor", type: "percent", values: [s.averageLoadFactor] },
+          { label: "Average boarded per place", type: "percent", values: [s.averageLoadFactor] },
           { label: "No-show rate", type: "percent", values: [s.noShowRate] },
           { label: "Total km", type: "km", values: [s.km] },
           { label: "Completed runs without measured km", type: "int", values: [s.unmeasuredRuns] },
@@ -257,12 +258,12 @@ export function ejeepRunsDocument(data: EjeepRunsReportData): ReportDocument {
     sheets: [{ name: "Runs", columns: RUN_COLUMNS, rows: capped.rows as unknown as Record<string, unknown>[] }],
     tops: [
       {
-        title: "Fullest runs",
+        title: "Runs with the most passengers",
         columns: [
           { header: "Departure", key: "departureAt", type: "datetime" },
           { header: "Route", key: "route", type: "text" },
           { header: "Boarded", key: "boarded", type: "int" },
-          { header: "Load factor", key: "loadFactor", type: "percent" },
+          { header: "Boarded per place", key: "loadFactor", type: "percent" },
         ],
         rows: s.fullestRuns.map((r) => ({ departureAt: r.departureAt, route: routeOf(r), boarded: r.boarded, loadFactor: r.loadFactor })),
       },
