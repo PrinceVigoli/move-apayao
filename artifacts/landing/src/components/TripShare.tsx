@@ -35,6 +35,7 @@ import {
   nextPollDelayMs,
   resolveShareToken,
   shouldPoll,
+  vehicleWord,
   type PageState,
   type PollOutcome,
   type PublicTripShare,
@@ -398,7 +399,7 @@ function LiveTrip({
             <dd className="font-semibold">{data.driver.name ?? "Not shown"}</dd>
             <dt className="text-muted-foreground">Vehicle</dt>
             <dd className="font-semibold">
-              {data.driver.vehicleClassLabel ?? "Trike"}
+              {vehicleWord(data.driver)}
             </dd>
             <dt className="text-muted-foreground">Plate</dt>
             <dd className="font-semibold">{data.driver.plate ?? "Not shown"}</dd>

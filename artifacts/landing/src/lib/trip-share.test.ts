@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   INITIAL_STATE,
@@ -22,6 +23,7 @@ import {
   pollDelayMs,
   shouldPoll,
   vehicleAgeSeconds,
+  vehicleWord,
   type PageState,
   type PublicTripShare,
 } from "./trip-share.ts";
@@ -53,6 +55,21 @@ function parsed(overrides: Record<string, unknown> = {}): PublicTripShare {
   assert.ok(result);
   return result;
 }
+
+describe("vehicleWord", () => {
+  it("writes the vehicle as the apps do, whatever word the server sends", () => {
+    const driver = parsed().driver!;
+    assert.equal(vehicleWord(driver), "E-trike");
+    assert.equal(vehicleWord({ ...driver, vehicleClass: "ctrike", vehicleClassLabel: "C-Trike" }), "C-trike");
+    assert.equal(vehicleWord({ ...driver, vehicleClass: null, vehicleClassLabel: null }), "Trike");
+  });
+
+  it("the page uses it", () => {
+    const page = readFileSync(new URL("../components/TripShare.tsx", import.meta.url), "utf8");
+    assert.match(page, /\{vehicleWord\(data\.driver\)\}/);
+    assert.doesNotMatch(page, /vehicleClassLabel/);
+  });
+});
 
 describe("parseShareToken", () => {
   it("accepts a 43 character base64url token, with or without a slash", () => {

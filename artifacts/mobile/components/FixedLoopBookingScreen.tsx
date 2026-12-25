@@ -498,12 +498,12 @@ export default function FixedLoopBookingScreen({
           onBack={onBack}
         />
         {fleet.isLoading ? (
-          <LoadingState label="Finding the E-jeep…" />
+          <LoadingState label="Finding the e-jeep…" />
         ) : !service ? (
           fleet.isError || !fleet.data ? (
             <ErrorState
               icon="jeepney"
-              title="Could not find the E-jeep"
+              title="Could not find the e-jeep"
               message="Could not find the fixed-loop vehicle. Check your connection."
               onRetry={() => fleet.refetch()}
               retrying={fleet.isRefetching}

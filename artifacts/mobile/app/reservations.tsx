@@ -54,7 +54,7 @@ export default function ReservationsScreen() {
           <EmptyState
             icon="bookmark"
             title="No reservations yet"
-            body="When you reserve a place on the E-jeep, your ticket will appear here."
+            body="When you reserve a place on the e-jeep, your ticket will appear here."
           />
         ) : (
           <EmptyState icon="bookmark" title="No reservations on this page" />

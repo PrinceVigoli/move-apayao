@@ -112,8 +112,8 @@ router.get("/passenger/pending-rating", requireAuth, requireRole("passenger"), a
     // Raw SQL expressions skip drizzle's timestamp mapping.
     completedAt: row.completedAt ? new Date(row.completedAt) : null,
     title: row.dropoffIndex < row.stops.length
-      ? `E-Jeep: ${placeLabel(row.stops, row, "pickup")} to ${placeLabel(row.stops, row, "dropoff")}`
-      : "E-Jeep trip",
+      ? `E-jeep: ${placeLabel(row.stops, row, "pickup")} to ${placeLabel(row.stops, row, "dropoff")}`
+      : "E-jeep trip",
     driverName: row.driverName,
     vehiclePlate: row.profilePlate ?? row.unitLabel,
     rated: false,

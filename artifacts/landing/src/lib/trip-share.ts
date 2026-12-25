@@ -343,6 +343,15 @@ export function formatCoordinates(lat: number, lon: number): string {
   return `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
 }
 
+/** "E-trike", as in the apps: the server's label is "E-Trike", the word of its reports. */
+export function vehicleWord(
+  driver: NonNullable<PublicTripShare["driver"]>,
+): string {
+  if (driver.vehicleClass === "etrike") return "E-trike";
+  if (driver.vehicleClass === "ctrike") return "C-trike";
+  return driver.vehicleClassLabel ?? "Trike";
+}
+
 /** "<First> is riding with MOVE Apayao", with a neutral fallback. */
 export function headline(firstName: string | null): string {
   const name = firstName?.trim();

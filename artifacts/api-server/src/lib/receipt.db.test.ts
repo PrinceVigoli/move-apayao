@@ -126,7 +126,7 @@ test("e-jeep receipt and rating question: where the passenger really got on and 
         assert.ok(receipt.ok);
         const { json: { item } } = await t.call("GET", "/passenger/pending-rating", user);
         assert.deepEqual([item.kind, item.id], ["reservation", id]);
-        assert.equal(item.title, `E-Jeep: ${receipt.receipt.boardingStop} to ${receipt.receipt.dropoffStop}`);
+        assert.equal(item.title, `E-jeep: ${receipt.receipt.boardingStop} to ${receipt.receipt.dropoffStop}`);
         return [receipt.receipt.boardingStop, receipt.receipt.dropoffStop];
       };
       const spot = (eastM: number, northM: number) => ({ kind: "spot", ...t.at(eastM, northM) });

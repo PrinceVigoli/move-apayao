@@ -194,7 +194,7 @@ export function FixedLoopVehicleCard({
           <AppText variant="caption" tone="muted" style={styles.flex}>
             {point
               ? live.connected
-                ? "Live E-jeep location"
+                ? "Live e-jeep location"
                 : "E-jeep location · updating…"
               : noUpdate
                 ? "Can't update where the e-jeep is right now. You can still see the timetable."
