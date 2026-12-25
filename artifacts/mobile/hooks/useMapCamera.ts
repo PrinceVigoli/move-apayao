@@ -66,7 +66,11 @@ export function useMapCamera(
         const edge = now.move.type === "fit" ? now.move.edge : 0;
         const { top, right, bottom, left } = now.free;
         const covered = { top: top + edge, right: right + edge, bottom: bottom + edge, left: left + edge };
-        return ifCovered ? isUncovered(corners[0], now.size, covered) : isFramed(corners, now.size, covered);
+        const also = focus.type === "pan" && focus.also ? [await view.pointForCoordinate(focus.also)] : [];
+        return (
+          isFramed(corners, now.size, covered) ||
+          (ifCovered && [corners[0], ...also].every((place) => isUncovered(place, now.size, covered)))
+        );
       },
       setTimer: (run, ms) => {
         timer = setTimeout(run, ms);

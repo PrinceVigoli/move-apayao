@@ -281,6 +281,8 @@ test("isUncovered: a place can be seen with its whole pin, above the sheet and b
   assert.equal(isUncovered({ x: 180, y: 420 }, size, covered), false, "behind the sheet");
   assert.equal(isUncovered({ x: 180, y: 105 }, size, covered), false, "half of the pin is behind the top bar");
   assert.equal(isUncovered({ x: 180, y: 60 }, size, covered), false, "behind the top bar");
+  assert.equal(isUncovered({ x: -40, y: 225 }, size, covered), false, "beside the screen: the road left of a tapped house");
+  assert.equal(isUncovered({ x: 400, y: 225 }, size, covered), false, "beside the screen: the road right of it");
 });
 
 test("isFramed: the asked corners fill the part that the bars and the sheet leave free", () => {
@@ -316,7 +318,7 @@ test("a tapped pin comes to the middle of the free part, at the zoom the person 
   // The card opens after the tap, and may grow: the pin moves along.
   assert.match(
     map,
-    /else if \(tapped\.current && tapped\.current\.insets !== insetsKey\(insets\)\) \{\s*showTapped\(tapped\.current\.point, tapped\.current\.ifCovered\);\s*\}/,
+    /else if \(tapped\.current && tapped\.current\.shownFor !== shownFor\) \{\s*showTapped\(tapped\.current\.point, tapped\.current\.ifCovered\);\s*\}/,
   );
   assert.match(map, /const markTouched = \(\) => \{[^}]*\};\s*tapped\.current = null;/);
   // The booking page's driver card stands on the sheet: both cover the map.
@@ -345,14 +347,43 @@ test("a tapped place on the map stays where it is, until the sheet that grows wi
   // The tap itself moves nothing: it is only remembered, for the next size of the sheet.
   assert.match(
     map,
-    /const pressMap = \(point: LatLng, name\?: string\) => \{\s*tapped\.current = \{ point, ifCovered: true, insets: insetsKey\(insets\) \};\s*onPressMap\?\.\(point, name\);\s*\};/,
+    /const pressMap = \(point: LatLng, name\?: string\) => \{\s*tapped\.current = \{ point, ifCovered: true, shownFor \};\s*onPressMap\?\.\(point, name\);\s*\};/,
   );
-  assert.match(map, /camera\.show\(\{ type: "pan", point \}, ifCovered\);/);
+  assert.match(map, /: \{ type: "pan", point \},\s*ifCovered,\s*\);/);
   // A tap that only closed a card (Home), or a place whose card was closed: there is no pin to keep in view.
   assert.match(map, /if \(plan\.run \|\| \(tapped\.current\?\.ifCovered && points\.length === 0\)\) tapped\.current = null;/);
   assert.match(map, /if \(e\.nativeEvent\.action !== "marker-press"\) pressMap\(e\.nativeEvent\.coordinate\);/);
   assert.match(map, /onPoiClick=\{\s*onPressMap\s*\? \(e\) => pressMap\(/);
-  assert.match(read("../hooks/useMapCamera.ts"), /return ifCovered \? isUncovered\(corners\[0\], now\.size, covered\) : isFramed\(corners, now\.size, covered\);/);
+  assert.match(
+    read("../hooks/useMapCamera.ts"),
+    /return \(\s*isFramed\(corners, now\.size, covered\) \|\|\s*\(ifCovered && \[corners\[0\], \.\.\.also\]\.every\(\(place\) => isUncovered\(place, now\.size, covered\)\)\)\s*\);/,
+  );
+});
+
+test("the place the page chose for a tap must be seen too: a dot behind the grown sheet comes to the middle", () => {
+  // At zoom 17 a house 75 dp above the sheet, its dot on the road 44 dp lower. The sheet grows by 100, so the map shifts up by 50.
+  const size = { width: 360, height: 700 };
+  const covered = { top: 100, right: 0, bottom: 350, left: 0 };
+  const house = { x: 180, y: 700 - 250 - 75 - 50 };
+  const dot = { x: 180, y: house.y + 44 };
+  assert.deepEqual([house, dot].map((place) => isUncovered(place, size, covered)), [true, false]);
+  // The map asks for both, and the dot is the one that goes to the middle: it is where they get on or off.
+  const [tapped, chosen] = [{ latitude: 18.02, longitude: 121.18 }, { latitude: 18.0195, longitude: 121.18 }];
+  assert.deepEqual(cameraMove({ type: "pan", point: chosen, also: tapped }, size, covered), { type: "pan", point: chosen });
+
+  const read = (path: string) => readFileSync(join(import.meta.dirname, path), "utf8").replace(/\r\n/g, "\n");
+  assert.match(
+    read("../hooks/useMapCamera.ts"),
+    /const also = focus\.type === "pan" && focus\.also \? \[await view\.pointForCoordinate\(focus\.also\)\] : \[\];/,
+  );
+  const map = read("../components/map/AppMap.tsx");
+  assert.match(map, /const chosen = points\.find\(\(pin\) => pin\.keepInView\);/);
+  // Another tap may choose a hidden place under the same sheet.
+  assert.match(map, /const shownFor = `\$\{insetsKey\(insets\)\}\|\$\{chosen\?\.latitude\},\$\{chosen\?\.longitude\}`;/);
+  assert.match(
+    map,
+    /ifCovered && chosen\s*\? \{ type: "pan", point: \{ latitude: chosen\.latitude, longitude: chosen\.longitude \}, also: point \}\s*: \{ type: "pan", point \},/,
+  );
 });
 
 test("the round button while the map is still loading moves nothing and is no touch: the first place is still to come", () => {

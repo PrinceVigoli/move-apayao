@@ -110,11 +110,12 @@ export function isFramed(
 /** Half of the pin that is drawn on a chosen place, in dp. */
 const PIN_ROOM = 16;
 
-/** Whether a place can be seen with its whole pin: not behind the top bar and not behind the sheet. */
+/** Whether a place can be seen with its whole pin: not beside the screen, behind the top bar or behind the sheet. */
 export function isUncovered(
-  { y }: ScreenPoint,
-  size: { height: number },
+  { x, y }: ScreenPoint,
+  size: { width: number; height: number },
   covered: { top: number; bottom: number },
 ): boolean {
-  return y - PIN_ROOM >= covered.top && y + PIN_ROOM <= size.height - covered.bottom;
+  const beside = x < 0 || x > size.width;
+  return !beside && y - PIN_ROOM >= covered.top && y + PIN_ROOM <= size.height - covered.bottom;
 }

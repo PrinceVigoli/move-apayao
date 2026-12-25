@@ -64,6 +64,8 @@ export type MapPointPin = LatLng & {
   title?: string;
   draggable?: boolean;
   accessibilityLabel?: string;
+  /** The place the page chose for a tap on the map: it must be seen, not only the tapped one. */
+  keepInView?: boolean;
 };
 
 export interface AppMapProps {
@@ -139,10 +141,10 @@ export function AppMap({
   const focusMemory = useRef(NO_FOCUS);
   const opened = useRef(false);
   /**
-   * What was tapped, and the insets it was shown for: it stays clear of the card that opens.
+   * What was tapped, and what it was shown for: it stays clear of the card that opens.
    * `ifCovered`: a place on the map, which only moves when the card would cover it.
    */
-  const tapped = useRef<{ point: LatLng; ifCovered: boolean; insets: string } | null>(null);
+  const tapped = useRef<{ point: LatLng; ifCovered: boolean; shownFor: string } | null>(null);
   const [ready, setReady] = useState(false);
   const [slow, setSlow] = useState(false);
   const [size, setSize] = useState<MapSize | null>(null);
@@ -150,9 +152,17 @@ export function AppMap({
   const drawnLines = lines.filter((line) => line.coords.length >= 2);
   const hasArrows = drawnLines.some((line) => line.arrows && !line.dimmed);
   const { zoom, measureZoom } = useMapZoom(mapRef, ready && hasArrows);
+  const chosen = points.find((pin) => pin.keepInView);
+  /** When the sheet or the chosen place changes, the map looks again at what was tapped. */
+  const shownFor = `${insetsKey(insets)}|${chosen?.latitude},${chosen?.longitude}`;
   const showTapped = (point: LatLng, ifCovered = false) => {
-    tapped.current = { point, ifCovered, insets: insetsKey(insets) };
-    camera.show({ type: "pan", point }, ifCovered);
+    tapped.current = { point, ifCovered, shownFor };
+    camera.show(
+      ifCovered && chosen
+        ? { type: "pan", point: { latitude: chosen.latitude, longitude: chosen.longitude }, also: point }
+        : { type: "pan", point },
+      ifCovered,
+    );
   };
   // A pin is drawn once, so it must be drawn again when its icon font arrives.
   const [iconsReady] = useFonts({ ...Feather.font, ...MaterialCommunityIcons.font });
@@ -168,7 +178,7 @@ export function AppMap({
     // A place is kept in view while the page has a pin for it: a tap on the map may also just close a card.
     if (plan.run || (tapped.current?.ifCovered && points.length === 0)) tapped.current = null;
     if (plan.run && focus) camera.show(focus);
-    else if (tapped.current && tapped.current.insets !== insetsKey(insets)) {
+    else if (tapped.current && tapped.current.shownFor !== shownFor) {
       showTapped(tapped.current.point, tapped.current.ifCovered);
     }
     // Nothing to show yet: where the map opens. Android itself leaves that out (lib/map-camera.ts).
@@ -217,7 +227,7 @@ export function AppMap({
   };
 
   const pressMap = (point: LatLng, name?: string) => {
-    tapped.current = { point, ifCovered: true, insets: insetsKey(insets) };
+    tapped.current = { point, ifCovered: true, shownFor };
     onPressMap?.(point, name);
   };
 

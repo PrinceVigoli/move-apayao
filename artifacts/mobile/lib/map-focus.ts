@@ -27,8 +27,11 @@ export type MapFocus =
   | { key: string; type: "center"; point: LatLng; delta?: number; once?: boolean; polite?: boolean; moving?: LatLng }
   /** Moves along with the point until the person pans; with `also` it shows both places. */
   | { key: string; type: "follow"; point: LatLng; also?: LatLng };
-/** What AppMap itself can ask for as well: the point in the middle, at the zoom the person chose. */
-export type CameraTarget = MapFocus | { type: "pan"; point: LatLng };
+/**
+ * What AppMap itself can ask for as well: the point in the middle, at the zoom
+ * the person chose. `also`: a place that must be seen too, or the map moves.
+ */
+export type CameraTarget = MapFocus | { type: "pan"; point: LatLng; also?: LatLng };
 
 export interface FocusMemory {
   key: string | null;

@@ -262,6 +262,13 @@ describe("the picker screen", () => {
     assert.match(map, /onPressStop=/);
   });
 
+  it("keeps the dot or the square it will send in view, and no other pin", () => {
+    // Where they get on may rightly be far away while they choose where to get off.
+    assert.match(source, /\{ id: "board", \.\.\.latLng\(point\), title: "Get on here", keepInView: true \}/);
+    assert.match(source, /\{ id: "alight", \.\.\.latLng\(point\), title: "Get off here", keepInView: true \}/);
+    assert.equal(source.match(/keepInView/g)?.length, 2);
+  });
+
   it("always offers a stop, and telling the driver only for getting off", () => {
     assert.match(source, /title="Choose a stop instead"/);
     assert.match(source, /purpose === "off" && onTellDriver &&/);
