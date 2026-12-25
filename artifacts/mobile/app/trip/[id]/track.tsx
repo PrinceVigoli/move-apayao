@@ -11,6 +11,7 @@ import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
+import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
 import { ErrorState, LoadingState } from "@/components/ui/StateView";
@@ -237,7 +238,9 @@ export default function TrackDriverScreen() {
           <>
             <View style={styles.driverRow}>
               <View style={[styles.avatar, { backgroundColor: colors.secondary }]}>
-                <Feather name="user" size={25} color={colors.primary} />
+                <AppText variant="headline" tone="primary">
+                  {driver.name.charAt(0).toUpperCase()}
+                </AppText>
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.driverName, { color: colors.foreground }]}>
@@ -554,6 +557,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     flexDirection: "row",
     flexWrap: "wrap",
+    alignContent: "center",
     columnGap: 6,
     rowGap: 2,
     paddingHorizontal: 6,

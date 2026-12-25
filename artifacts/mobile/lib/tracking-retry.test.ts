@@ -430,6 +430,16 @@ describe("the screen", () => {
     assert.match(read("components/map/AppMap.tsx"), /pin\.old \? ASSIGNED_PIN_OLD : ASSIGNED_PIN/);
   });
 
+  it("Call and Message stand in the middle of their buttons, on one line or two", () => {
+    // Without it the lines of a row that may wrap start at the top of the button.
+    assert.match(screen, /peerAction: \{[^}]*flexWrap: "wrap",\s*alignContent: "center",/);
+  });
+
+  it("the driver's picture is their first letter, like on the ride page", () => {
+    assert.match(screen, /styles\.avatar,[^>]*>\s*<AppText variant="headline" tone="primary">\s*\{driver\.name\.charAt\(0\)\.toUpperCase\(\)\}\s*<\/AppText>/);
+    assert.doesNotMatch(screen, /name="user"/);
+  });
+
   it("light clock icons on the green bar, only while it is in front", () => {
     assert.match(screen, /\{visible && <StatusBar style="light" \/>\}/);
   });
