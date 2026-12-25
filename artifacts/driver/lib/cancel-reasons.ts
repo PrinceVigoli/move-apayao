@@ -138,7 +138,8 @@ export function noShowDisplay(
     (arrivedSeenAtMs != null
       ? Math.min(fromServerTime, arrivedSeenAtMs + NO_SHOW_WAIT_MS)
       : fromServerTime);
-  const remainingSeconds = Math.ceil((availableAt - nowMs) / 1000);
+  // Never more than the whole wait: a clock can run behind, and `nowMs` can be from before the arrival.
+  const remainingSeconds = Math.ceil(Math.min(availableAt - nowMs, NO_SHOW_WAIT_MS) / 1000);
   if (remainingSeconds > 0) {
     const countdown = formatCountdown(remainingSeconds);
     return {

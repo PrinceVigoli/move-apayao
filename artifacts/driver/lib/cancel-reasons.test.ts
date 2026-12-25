@@ -102,6 +102,16 @@ describe("noShowDisplay", () => {
     assert.match(d.hint, /Available in 4:05/);
   });
 
+  it("never shows more than the 5 minutes: a clock that runs behind, or one read before the arrival", () => {
+    for (const early of [1_000, 12_000, 10 * 60_000]) {
+      for (const seenAt of [null, arrivedMs]) {
+        const d = noShowDisplay(arrivedTrip, arrivedMs - early, null, seenAt);
+        assert.equal((d as { countdown: string }).countdown, "5:00", `${early} ${seenAt}`);
+        assert.match(d.hint, /Available in 5:00/);
+      }
+    }
+  });
+
   it("follows the server's remainingSeconds over the device clock", () => {
     // Device clock says 6 minutes passed; the server said 30 s remain.
     const now = arrivedMs + 6 * 60_000;
