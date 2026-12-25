@@ -1,6 +1,6 @@
 import React from "react";
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useModalInsets } from "@/hooks/useModalInsets";
 import { useColors } from "@/hooks/useColors";
 import { AppText } from "@/components/ui/AppText";
 import { radius, spacing } from "@/constants/theme";
@@ -56,7 +56,7 @@ export function BottomSheet({
   style,
 }: BottomSheetProps) {
   const colors = useColors();
-  const insets = useSafeAreaInsets();
+  const insets = useModalInsets();
   return (
     <View style={[styles.overlay, { backgroundColor: colors.scrim }]}>
       <Pressable

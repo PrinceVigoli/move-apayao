@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
 import { Alert, Linking, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useModalInsets } from "@/hooks/useModalInsets";
 import { Feather } from "@expo/vector-icons";
 import { SosActionButton } from "@/components/SosActionButton";
 import { SosButton } from "@/components/SosButton";
@@ -55,7 +55,7 @@ function openUrl(url: string) {
 export function SosScreen() {
   const sos = useSos();
   const officePhone = useOfficePhone();
-  const insets = useSafeAreaInsets();
+  const insets = useModalInsets();
   const asking = useRef(false);
   const [askingCancel, setAskingCancel] = useState(false);
   const state = sos.sos;

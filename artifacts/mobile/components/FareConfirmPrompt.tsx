@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Alert, Modal, ScrollView, StyleSheet, Vibration, View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useModalInsets } from "@/hooks/useModalInsets";
 import {
   confirmTripFare,
   getGetTripQueryKey,
@@ -46,7 +46,7 @@ export function FareConfirmPrompt({
   onRefresh: () => void;
 }) {
   const colors = useColors();
-  const insets = useSafeAreaInsets();
+  const insets = useModalInsets();
   const queryClient = useQueryClient();
   const router = useRouter();
   const pathname = usePathname();

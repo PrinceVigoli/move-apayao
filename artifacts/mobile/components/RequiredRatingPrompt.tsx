@@ -9,7 +9,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useModalInsets } from "@/hooks/useModalInsets";
 import {
   rateFixedLoopReservation,
   rateTrip as sendRateTrip,
@@ -50,7 +50,7 @@ export const DRIVER_FEEDBACK_TAGS = [
 export function RequiredRatingPrompt() {
   const { item } = usePendingRating();
   const colors = useColors();
-  const insets = useSafeAreaInsets();
+  const insets = useModalInsets();
   const queryClient = useQueryClient();
   // Nothing else can be reached while it sends, so never without a limit.
   const rateTrip = useRateTrip({

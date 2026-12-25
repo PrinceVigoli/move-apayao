@@ -1,6 +1,6 @@
 import React from "react";
 import { ActivityIndicator, Modal, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useModalInsets } from "@/hooks/useModalInsets";
 import { ChatPhotoImage, useChatPhoto } from "@/components/chat/ChatPhotoImage";
 import { SosButton } from "@/components/SosButton";
 import { Button } from "@/components/ui/Button";
@@ -27,7 +27,7 @@ interface PhotoPreviewProps {
 export function PhotoPreview(props: PhotoPreviewProps) {
   const { source, locked, problem, preparing } = props;
   const colors = useColors();
-  const insets = useSafeAreaInsets();
+  const insets = useModalInsets();
   const load = useChatPhoto({ uri: props.uri });
   const unreadable = load.state === "failed";
   const reason = unreadable ? PHOTO_INVALID_TEXT : problem;

@@ -1,7 +1,7 @@
 import React from "react";
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useModalInsets } from "@/hooks/useModalInsets";
 import { ChatPhotoImage, useChatPhoto, type ChatPhotoRef } from "@/components/chat/ChatPhotoImage";
 import { SosButton } from "@/components/SosButton";
 import { Button } from "@/components/ui/Button";
@@ -22,7 +22,7 @@ export function PhotoViewer({ photo, onClose }: PhotoViewerProps) {
 
 function OpenPhoto({ photo, onClose }: { photo: ChatPhotoRef; onClose: () => void }) {
   const colors = useColors();
-  const insets = useSafeAreaInsets();
+  const insets = useModalInsets();
   const load = useChatPhoto(photo);
   return (
     <Modal visible animationType="fade" statusBarTranslucent onRequestClose={onClose}>

@@ -2,7 +2,8 @@ import React, { useRef, useState } from "react";
 import { Modal, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
+import { useModalInsets } from "@/hooks/useModalInsets";
 import {
   getGetProfileQueryKey,
   recordConsent,
@@ -47,7 +48,7 @@ export function ReconsentGate({
   onSignOut: () => void;
 }) {
   const colors = useColors();
-  const insets = useSafeAreaInsets();
+  const insets = useModalInsets();
   const queryClient = useQueryClient();
   const bannerStatus = useOfflineBannerStatus();
   // Nothing else can be reached while it sends, so never without a limit.
@@ -103,6 +104,8 @@ export function ReconsentGate({
       presentationStyle="fullScreen"
       onRequestClose={() => setLegalDoc(null)}
     >
+      {/* For the Terms and Privacy pages in here. */}
+      <SafeAreaInsetsContext.Provider value={insets}>
       {legalDoc ? (
         <LegalDocumentView
           doc={legalDoc}
@@ -158,6 +161,7 @@ export function ReconsentGate({
         <OfflineBanner status={bannerStatus} />
       </View>
       )}
+      </SafeAreaInsetsContext.Provider>
     </Modal>
   );
 }

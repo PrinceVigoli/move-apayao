@@ -12,6 +12,7 @@ import {
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useModalInsets } from "@/hooks/useModalInsets";
 import { useQueryClient } from "@tanstack/react-query";
 import { Feather } from "@expo/vector-icons";
 import {
@@ -74,6 +75,7 @@ const CLOCK_MS = 15_000;
 export default function ReservationScreen() {
   const colors = useColors(),
     insets = useSafeAreaInsets(),
+    sheetInsets = useModalInsets(),
     router = useRouter(),
     client = useQueryClient();
   const params = useLocalSearchParams<{ id: string }>(),
@@ -308,7 +310,7 @@ export default function ReservationScreen() {
           <BottomSheet onBackdropPress={closeCancel} padBottomInset={false}>
             <ScrollView
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{ paddingBottom: insets.bottom + spacing.sm, gap: spacing.xs }}
+              contentContainerStyle={{ paddingBottom: sheetInsets.bottom + spacing.sm, gap: spacing.xs }}
             >
               <AppText variant="headline" accessibilityRole="header">
                 Cancel reservation?

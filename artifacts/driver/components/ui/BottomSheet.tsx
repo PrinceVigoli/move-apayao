@@ -10,7 +10,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useModalInsets } from "@/hooks/useModalInsets";
 import { useColors } from "@/hooks/useColors";
 import { radius, space, typography } from "@/constants/theme";
 
@@ -58,7 +58,7 @@ export function BottomSheet({
   contentStyle,
 }: BottomSheetProps) {
   const colors = useColors();
-  const insets = useSafeAreaInsets();
+  const insets = useModalInsets();
 
   const header = (
     <>

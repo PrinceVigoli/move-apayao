@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { ActivityIndicator, Modal, StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useModalInsets } from "@/hooks/useModalInsets";
 import { ChatPhotoImage, useChatPhoto, type ChatPhotoRef } from "@/components/ChatPhotoImage";
 import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
@@ -21,7 +21,7 @@ interface ChatPhotoViewerProps {
 /** One chat photo on the full screen. Two fingers make it bigger, one moves it. */
 export function ChatPhotoViewer({ photo, title, onClose }: ChatPhotoViewerProps) {
   const colors = useColors();
-  const insets = useSafeAreaInsets();
+  const insets = useModalInsets();
   const load = useChatPhoto(photo);
   const note = photoLoadNote(load.state);
   const [page, setPage] = useState({ width: 0, height: 0 });

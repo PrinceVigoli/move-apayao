@@ -14,6 +14,7 @@ import {
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useModalInsets } from "@/hooks/useModalInsets";
 import { useColors } from "@/hooks/useColors";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { Card } from "@/components/ui/Card";
@@ -117,6 +118,7 @@ export default function TripDetailScreen() {
   const tripId = Number(id);
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const sheetInsets = useModalInsets();
   const colors = useColors();
   const queryClient = useQueryClient();
 
@@ -744,7 +746,7 @@ export default function TripDetailScreen() {
           <BottomSheet onBackdropPress={closeCancel} padBottomInset={false}>
             <ScrollView
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{ paddingBottom: insets.bottom + spacing.sm, gap: spacing.xs }}
+              contentContainerStyle={{ paddingBottom: sheetInsets.bottom + spacing.sm, gap: spacing.xs }}
             >
               <AppText variant="headline" accessibilityRole="header">
                 Cancel this ride?
@@ -850,7 +852,7 @@ export default function TripDetailScreen() {
         >
           <ScrollView
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingBottom: insets.bottom + spacing.sm }}
+            contentContainerStyle={{ paddingBottom: sheetInsets.bottom + spacing.sm }}
           >
           <StarRating
             value={rating}

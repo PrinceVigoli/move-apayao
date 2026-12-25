@@ -1,7 +1,7 @@
 import React from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useModalInsets } from "@/hooks/useModalInsets";
 import { RouteMap } from "@/components/RouteMap";
 import { SosButton } from "@/components/SosButton";
 import { minTarget, space, typography } from "@/constants/theme";
@@ -24,7 +24,7 @@ const toMap = (p: LatLon) => ({ latitude: p.lat, longitude: p.lon });
 /** A place the passenger shared in the chat, on MOVE's own full-screen map. */
 export function SharedLocationMap({ visible, point, driver, driverIcon, onClose }: SharedLocationMapProps) {
   const colors = useColors();
-  const insets = useSafeAreaInsets();
+  const insets = useModalInsets();
   if (!point) return null;
   const where = sharedPlaceText(driver, point);
   return (
