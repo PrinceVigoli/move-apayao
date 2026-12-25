@@ -37,6 +37,7 @@ import { metersAhead, runLine, stopPoint } from "@/lib/lgu-map";
 import { etrikeLine, etrikeRoad } from "@/lib/map-routes";
 import { LIVE_QUERY_TAG } from "@/lib/query-persist-rules";
 import { shiftWords } from "@/lib/shift-words";
+import { dutyBusy } from "@/lib/shown-duty";
 import { etrikeLguStops, etrikeMapLabel, etrikePeople } from "@/lib/etrike-route-map";
 import {
   ETRIKE_FULL_ERROR,
@@ -184,7 +185,7 @@ export function EtrikeRoutePanel() {
   // The app's own online state drives the buttons; assignment.online is not used (ruling C3).
   const checking = driver.duty === "checking";
   const control = etrikeOnlineControl({ state, isOnline: driver.duty === "on", checking });
-  const busy = driver.toggling || driver.restoring;
+  const busy = dutyBusy(driver);
   const endDuty =
     control === "go_offline"
       ? { title: WORDS.end, onPress: () => { void driver.goOffline(); }, loading: busy }
@@ -338,6 +339,7 @@ export function EtrikeRoutePanel() {
           stops={etrikeLguStops(stops, lastStopId)}
           line={line}
           me={position.point}
+          near={position.near}
           people={etrikePeople(shown.spots)}
           fit={driver.isOnline ? "follow" : "route"}
           padding={padding}

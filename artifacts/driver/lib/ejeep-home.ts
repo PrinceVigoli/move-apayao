@@ -632,22 +632,32 @@ export function endTripQuestion(i: { load: FixedLoopRunLoad | null; openBookings
 
 // --- Boarding, start and cancel ----------------------------------------------------------------------
 
-/** The answer to "Open boarding" while the hint says that it is not open yet: the server is not asked. */
+/** "Too early" by the phone's clock, while its hint says that boarding is not open yet. */
 export const tooEarlyText = (run: Pick<EjeepRun, "status" | "departureAt">, nowMs: number): string | null =>
   run.status === "scheduled" && nowMs < opensMs(run) ? `Too early. ${boardingOpens(run)}.` : null;
 
+export const SAVING_LAST_TRIP = "Saving the last trip first. Try again when the signal is back.";
+
 /**
- * Why boarding was refused. The server's "too early" (this phone's clock is
- * ahead) in the same words; it says it for a trip of an earlier day too.
+ * Why boarding was refused. The server decides by its own clock, because this
+ * phone's can be wrong; its "too early" is shown in our words. It says it for
+ * a trip of an earlier day too. Only without signal the phone answers itself.
+ * `early`: the answer goes when it is time.
  */
-export const boardingRefusal = (
-  run: Pick<FixedLoopRun, "departureAt" | "serviceDate">,
+export function boardingRefusal(
+  run: Pick<FixedLoopRun, "status" | "departureAt" | "serviceDate">,
   today: string,
   refused: string,
-): string =>
-  refused.startsWith("Open boarding within") && run.serviceDate >= today ? `Too early. ${boardingOpens(run)}.` : refused;
+  nowMs: number,
+): { text: string; early: boolean } {
+  if (refused.startsWith("Open boarding within") && run.serviceDate >= today) {
+    return { text: `Too early. ${boardingOpens(run)}.`, early: true };
+  }
+  const noSignal = refused === OFFLINE_ACTION_MESSAGE || refused === SAVING_LAST_TRIP;
+  const early = noSignal ? tooEarlyText(run, nowMs) : null;
+  return { text: early ?? refused, early: early !== null };
+}
 
-export const SAVING_LAST_TRIP = "Saving the last trip first. Try again when the signal is back.";
 const CONTROL_TIMEOUT_MS = 12_000;
 
 /**

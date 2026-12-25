@@ -15,7 +15,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useKeepAwake } from "expo-keep-awake";
 import * as Location from "expo-location";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
+import MapView, { PROVIDER_GOOGLE } from "react-native-maps";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { useQueryClient } from "@tanstack/react-query";
@@ -39,6 +39,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/Button";
 import { LocationSettingsChip } from "@/components/LocationSettingsChip";
 import { MapStatusBar } from "@/components/MapStatusBar";
+import { PinMarker } from "@/components/PinMarker";
 import { MapRoadLine, MapStraightLine } from "@/components/RouteMap";
 import { RouteNotLoadingCard } from "@/components/RouteNotLoadingCard";
 import { SosButton } from "@/components/SosButton";
@@ -688,15 +689,14 @@ export default function NavigateScreen() {
     if (routeHeading !== null) heading = routeHeading;
     else if (fix?.headingDeg != null && fix.headingDeg >= 0 && (fix.speedMps ?? 0) > 1) heading = fix.headingDeg;
     headingRef.current = heading;
-    mapRef.current.animateCamera(
-      {
-        center: { latitude: cameraCenter.lat, longitude: cameraCenter.lon },
-        heading,
-        pitch: 0,
-        zoom: NAV_ZOOM,
-      },
-      { duration: cameraMoved.current ? 800 : 0 },
-    );
+    const camera = {
+      center: { latitude: cameraCenter.lat, longitude: cameraCenter.lon },
+      heading,
+      pitch: 0,
+      zoom: NAV_ZOOM,
+    };
+    if (cameraMoved.current) mapRef.current.animateCamera(camera, { duration: 800 });
+    else mapRef.current.setCamera(camera);
     cameraMoved.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cameraCenter?.lat, cameraCenter?.lon, following, mapReady]);
@@ -825,23 +825,24 @@ export default function NavigateScreen() {
           />
         )}
         {destination && (
-          <Marker
+          <PinMarker
             coordinate={{ latitude: destination.lat, longitude: destination.lon }}
-            title={desiredLeg === "to_dropoff" ? "Drop-off" : "Pickup"}
+            accessibilityLabel={desiredLeg === "to_dropoff" ? "Drop-off" : "Pickup"}
             anchor={{ x: 0.5, y: 0.5 }}
+            look={String(desiredLeg)}
           >
             <View style={[styles.destPin, { backgroundColor: destPin.background }]}>
               <Feather name={desiredLeg === "to_dropoff" ? "map-pin" : "user"} size={16} color={destPin.icon} />
             </View>
-          </Marker>
+          </PinMarker>
         )}
         {fix && (
-          <Marker
+          <PinMarker
             coordinate={{ latitude: fix.lat, longitude: fix.lon }}
+            accessibilityLabel="You"
             anchor={{ x: 0.5, y: 0.5 }}
             flat
             rotation={headingRef.current}
-            title="You"
           >
             <View
               style={[
@@ -851,7 +852,7 @@ export default function NavigateScreen() {
             >
               <Feather name="navigation-2" size={18} color={mapStyle.vehiclePin.icon} />
             </View>
-          </Marker>
+          </PinMarker>
         )}
       </MapView>
 

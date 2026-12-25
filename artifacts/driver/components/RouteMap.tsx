@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { StyleSheet, View, Platform, Pressable } from "react-native";
 import MapView, {
-  Marker,
   Polyline,
   PROVIDER_GOOGLE,
   type EdgePadding,
@@ -11,10 +10,11 @@ import { useColors } from "@/hooks/useColors";
 import { useMapCamera } from "@/hooks/useMapCamera";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { decodeRoutePolyline } from "@workspace/api-client-react";
+import { PinMarker } from "@/components/PinMarker";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { vehicleIconName, type VehicleIconName } from "@/lib/vehicle-icon";
 import { regionFor, regionKey } from "@/lib/map-region";
-import { mapFramePoints, tripLine } from "@/lib/map-trip";
+import { mapFramePoints, mapPlacesKey, tripLine } from "@/lib/map-trip";
 import { LIGHT_MAP_STYLE, MAP_BASE_COLORS, mapStyle } from "@/lib/map-style";
 
 type LatLng = { latitude: number; longitude: number };
@@ -186,11 +186,13 @@ export function RouteMap({
     ? [mapPadding.top, mapPadding.right, mapPadding.bottom, mapPadding.left].map(Math.round).join(",")
     : "";
   const frameKey = frame ? `${regionKey(frame)}|${paddingKey}` : null;
-  // The frame the driver moved the map away from: other padding alone does not bring it back.
+  // The places the driver moved the map away from: only another place brings it back, not other padding or the
+  // vehicle's next position.
+  const places = mapPlacesKey([pickup, dropoff, place?.point]);
   const movedFrom = useRef<string | null>(null);
   useEffect(() => {
     if (!mapReady || !mapRef.current || !frame) return;
-    if (movedFrom.current === regionKey(frame)) return;
+    if (movedFrom.current === places) return;
     movedFrom.current = null;
     camera.animateToRegion(frame, 400);
     // frameKey stands for the frame (rounded); a new object each render is not a change.
@@ -235,7 +237,7 @@ export function RouteMap({
         onRegionChangeStart={(e) => {
           if (!e.nativeEvent.isGesture) return;
           camera.stop();
-          movedFrom.current = frame && regionKey(frame);
+          movedFrom.current = frame && places;
         }}
         onPanDrag={
           followDriver && following ? () => setFollowing(false) : undefined
@@ -255,9 +257,9 @@ export function RouteMap({
         {line.straight && <MapStraightLine points={line.straight} />}
 
         {pickup && (
-          <Marker
+          <PinMarker
             coordinate={pickup}
-            title="Pickup"
+            accessibilityLabel="Pickup"
             anchor={{ x: 0.5, y: 0.5 }}
           >
             <View style={[styles.pin, { backgroundColor: mapStyle.pickupPin.background }]}>
@@ -267,35 +269,40 @@ export function RouteMap({
                 color={mapStyle.pickupPin.icon}
               />
             </View>
-          </Marker>
+          </PinMarker>
         )}
 
         {dropoff && (
-          <Marker
+          <PinMarker
             coordinate={dropoff}
-            title="Dropoff"
+            accessibilityLabel="Dropoff"
             anchor={{ x: 0.5, y: 0.5 }}
           >
             <View style={[styles.pin, { backgroundColor: mapStyle.dropoffPin.background }]}>
               <Feather name="map-pin" size={14} color={mapStyle.dropoffPin.icon} />
             </View>
-          </Marker>
+          </PinMarker>
         )}
 
         {place && (
-          <Marker coordinate={place.point} title={place.title} anchor={{ x: 0.5, y: 0.5 }}>
+          <PinMarker
+            coordinate={place.point}
+            accessibilityLabel={place.title}
+            anchor={{ x: 0.5, y: 0.5 }}
+          >
             <View style={[styles.pin, { backgroundColor: mapStyle.pickupPin.background }]}>
               <Feather name="user" size={14} color={mapStyle.pickupPin.icon} />
             </View>
-          </Marker>
+          </PinMarker>
         )}
 
         {driver && (
-          <Marker
+          <PinMarker
             coordinate={driver}
-            title="Driver"
+            accessibilityLabel="Driver"
             anchor={{ x: 0.5, y: 0.5 }}
             flat
+            look={driverIcon}
           >
             <View style={styles.driverPin}>
               <View
@@ -314,16 +321,17 @@ export function RouteMap({
                 />
               </View>
             </View>
-          </Marker>
+          </PinMarker>
         )}
 
         {(nearbyDrivers ?? []).map((d) => (
-          <Marker
+          <PinMarker
             key={d.id}
             coordinate={{ latitude: d.latitude, longitude: d.longitude }}
-            title={d.label ?? "Available e-trike"}
+            accessibilityLabel={d.label ?? "Available e-trike"}
             anchor={{ x: 0.5, y: 0.5 }}
             flat
+            look={d.icon ?? DEFAULT_VEHICLE_ICON}
             onPress={() => onDriverPress?.(d.id)}
           >
             <View style={styles.etrikePin}>
@@ -343,7 +351,7 @@ export function RouteMap({
                 />
               </View>
             </View>
-          </Marker>
+          </PinMarker>
         ))}
       </MapView>
 

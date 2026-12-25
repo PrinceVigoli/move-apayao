@@ -71,6 +71,7 @@ import {
   tripMainAction,
   tripSecondAction,
 } from "@/lib/trip-stage";
+import { keepTripStep } from "@/lib/trip-step-cache";
 import { ANSWER_TIMEOUT_MS, withinTime } from "@/lib/within-time";
 import { FinishTripSheet } from "@/components/FinishTripSheet";
 import { useArriveStep } from "@/hooks/useArriveStep";
@@ -611,7 +612,7 @@ export default function DriverTripScreen() {
     const sentCode = code !== undefined;
     try {
       const result = await sendTripStep({
-        send: () => startTrip.mutateAsync({ id: tripId, data: startBody(code) }),
+        send: () => startTrip.mutateAsync({ id: tripId, data: startBody(code) }).then(keepTripStep(queryClient, tripId)),
         known: knownStatus,
         readAgain: readTripAgain,
         wanted: "in_progress",
@@ -622,8 +623,8 @@ export default function DriverTripScreen() {
       if (result.done) {
         setCodeAsked(false);
         // Part 25 / review I3: the drop-off leg follows on its own when the
-        // driver was navigating this trip. The screen reads the trip again
-        // (rule 16) and routes to the drop-off once it is in progress.
+        // driver was navigating this trip. The server's answer is in the trip
+        // already, so the screen routes to the drop-off at once.
         if (IN_APP_NAVIGATION && wasNavigationUsed(tripId)) openNavigation();
         return;
       }

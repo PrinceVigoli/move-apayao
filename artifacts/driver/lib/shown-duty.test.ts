@@ -6,7 +6,7 @@ import { ejeepBar, ejeepPill, ejeepTripState } from "./ejeep-home";
 import { etrikeOnlineControl, etrikePill } from "./etrike-route-view";
 import { earningsPill } from "./home-pill";
 import { shiftWords } from "./shift-words";
-import { dutyWord, shownDuty } from "./shown-duty";
+import { dutyBusy, dutyWord, shownDuty } from "./shown-duty";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
@@ -28,6 +28,15 @@ test("the word for duty, in the words of the build", () => {
   const lgu = shiftWords("ejeep");
   assert.deepEqual([dutyWord("on", lgu), dutyWord("off", lgu), dutyWord("checking", lgu)], ["On duty", "Off duty", "Checking…"]);
   assert.equal(dutyWord("on", shiftWords("trike")), "Online");
+});
+
+test("while the app brings the shift back on a weak signal, the driver can end it, but not start", () => {
+  assert.equal(dutyBusy({ duty: "on", toggling: false, restoring: true }), false);
+  assert.equal(dutyBusy({ duty: "off", toggling: false, restoring: true }), true);
+  assert.equal(dutyBusy({ duty: "off", toggling: false, restoring: false }), false);
+  // Going online is being sent.
+  assert.equal(dutyBusy({ duty: "off", toggling: true, restoring: false }), true);
+  assert.equal(dutyBusy({ duty: "on", toggling: true, restoring: false }), true);
 });
 
 test("e-jeep: while checking, no word and no button about being off duty", () => {
@@ -91,6 +100,51 @@ test("wiring: End duty before the shift is brought back is not undone by the res
   const ctx = read("../contexts/DriverStatusContext.tsx");
   assert.match(ctx.slice(ctx.indexOf("const restoreWanted = ()"), ctx.indexOf("const workNow = ()")), /!endedByDriver\.current/);
   assert.match(ctx.slice(ctx.indexOf("const goOffline = useCallback"), ctx.indexOf("const serverOfflineRun")), /endedByDriver\.current = true;/);
+});
+
+test("wiring: a restore never locks a button that ends the duty", () => {
+  for (const [file, uses] of [
+    ["../app/(tabs)/index.tsx", 2],
+    ["../components/EtrikeRoutePanel.tsx", 1],
+    ["../components/FixedLoopOperatorPanel.tsx", 1],
+    ["../components/NotAssignedView.tsx", 1],
+  ] as const) {
+    const src = read(file);
+    assert.equal(src.match(/\bdutyBusy\(/g)?.length, uses, file);
+    assert.doesNotMatch(src, /\|\| (?:driver\.)?restoring\b/, file);
+  }
+});
+
+test("wiring: End duty during a restore holds, on the server and for the location sharing", () => {
+  const ctx = read("../contexts/DriverStatusContext.tsx");
+  const restore = ctx.slice(ctx.indexOf("runRestoreRef.current = async"), ctx.indexOf("// Wait for the profile to decide"));
+  assert.match(restore, /await bringBackOnServer\(\{/);
+  assert.match(restore, /wanted: restoreWanted,\n\s*ended: \(\) => endedByDriver\.current \|\| suspendedRef\.current,\n\s*takeBack: \(\) => markWentOffline\(startedIn\),/);
+  assert.doesNotMatch(restore.replace(/sendAvailable: [^\n]*/, ""), /isAvailable: true/);
+  // Sharing that started after End duty stops again.
+  assert.match(
+    restore.slice(restore.indexOf("await startBroadcasting(")),
+    /if \(!restoreWanted\(\)\) \{[^}]*else if \(endedByDriver\.current\) stopBroadcasting\(\{ keepForActiveWork: true \}\);/,
+  );
+  // And the driver is not told that something went wrong.
+  const failed = ctx.slice(ctx.indexOf("const reconcileRestoreFailure = async"), ctx.indexOf("const runRestoreRef"));
+  assert.match(failed, /if \(endedByDriver\.current\) \{\n\s*stopBroadcasting\(\{ keepForActiveWork: true \}\);\n\s*return;/);
+  assert.ok(failed.indexOf("if (endedByDriver.current)") < failed.indexOf("setError("));
+});
+
+test("wiring: a cancel that ends the shift on the server ends a running restore too", () => {
+  const ctx = read("../contexts/DriverStatusContext.tsx");
+  const ended = ctx.slice(ctx.indexOf("const applyServerOffline = useCallback"), ctx.indexOf("// Restore an intentionally active shift"));
+  const at = (text: string) => {
+    const i = ended.indexOf(text);
+    assert.ok(i >= 0, text);
+    return i;
+  };
+  // Before anything waits, so the restore sees it at its next step.
+  assert.ok(at("endedByDriver.current = true;") < at("await "));
+  // The restore's "available" may have reached the server after the cancel. A go-online after this wins.
+  assert.ok(at("const startedIn = offlineGeneration();") < at("await "));
+  assert.match(ended, /await markWentOffline\(startedIn\)\.catch\(\(\) => undefined\);/);
 });
 
 test("wiring: every screen that names the duty uses the shown duty", () => {

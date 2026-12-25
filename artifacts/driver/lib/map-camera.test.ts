@@ -268,14 +268,22 @@ test("wiring: the charging map shows its stations, and navigation starts at the 
   assert.match(charging, /<MapView\s+ref=\{map\}/);
   assert.match(charging, /onLayout=\{camera\.onLayout\}/);
   assert.match(charging, /onMapReady=\{\(\) => setMapsReady\(\(n\) => n \+ 1\)\}/);
-  assert.match(read("../app/trip/[id]/navigate.tsx"), /\{ duration: cameraMoved\.current \? 800 : 0 \},\s*\);\s*cameraMoved\.current = true;/);
+  // Not `animateCamera` with 0: react-native-maps makes half a second of it, and the map flies in from far out.
+  const navigation = read("../app/trip/[id]/navigate.tsx");
+  assert.match(
+    navigation,
+    /if \(cameraMoved\.current\) mapRef\.current\.animateCamera\(camera, \{ duration: 800 \}\);\s*else mapRef\.current\.setCamera\(camera\);\s*cameraMoved\.current = true;/,
+  );
+  assert.equal(navigation.match(/\.animateCamera\(/g)?.length, 1);
 });
 
 test("wiring: the offer and trip map is one of them; a finger on it wins, also when the panel changes size", () => {
   assert.match(read("../app/trip/[id].tsx"), /<RouteMap\b[\s\S]*?mapPadding=\{\{/);
   const map = read("../components/RouteMap.tsx");
-  assert.match(map, /onRegionChangeStart=\{\(e\) => \{\s*if \(!e\.nativeEvent\.isGesture\) return;\s*camera\.stop\(\);\s*movedFrom\.current = /);
-  assert.match(map, /if \(movedFrom\.current === regionKey\(frame\)\) return;/);
+  assert.match(map, /onRegionChangeStart=\{\(e\) => \{\s*if \(!e\.nativeEvent\.isGesture\) return;\s*camera\.stop\(\);\s*movedFrom\.current = frame && places;/);
+  // Not the frame: the vehicle is part of it, and it would take the driver's own view away every ten metres.
+  assert.match(map, /const places = mapPlacesKey\(\[pickup, dropoff, place\?\.point\]\);/);
+  assert.match(map, /if \(movedFrom\.current === places\) return;\s*movedFrom\.current = null;\s*camera\.animateToRegion\(frame, 400\);/);
 });
 
 test("every pin has words for a screen reader, which reads a marker's title", () => {

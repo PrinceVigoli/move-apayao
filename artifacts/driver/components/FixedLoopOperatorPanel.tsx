@@ -79,6 +79,7 @@ import { ejeepServerRules } from "@/lib/old-server";
 import { addRunTap, dismissLostTaps, flushRunTaps, undoRunTap, unsentRunTaps } from "@/lib/run-taps";
 import { tripCache } from "@/lib/run-taps-cache";
 import { lostText, waitingText, type TapAction } from "@/lib/run-taps-core";
+import { dutyBusy } from "@/lib/shown-duty";
 import { AlwaysLocationNotice } from "./AlwaysLocationNotice";
 
 const OFF_DUTY_LINE = "Passengers can't see your e-jeep.";
@@ -245,11 +246,6 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
         setRefusal({ text: blocked });
         return;
       }
-      const early = tooEarlyText(run, Date.now());
-      if (early) {
-        setRefusal({ text: early, early: true });
-        return;
-      }
     }
     acting.current = true;
     setBusy(action);
@@ -272,7 +268,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
         if (action === "finish") setDetails(false);
       } else {
         setRefusal({
-          text: action === "boarding" ? boardingRefusal(run, today, result.refused) : result.refused,
+          ...(action === "boarding" ? boardingRefusal(run, today, result.refused, Date.now()) : { text: result.refused }),
           atEnd: action === "cancel" || action === "finish",
         });
       }
@@ -364,7 +360,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
 
   const state = ejeepTripState({ onDuty, status });
   const nextRun = run ? nextRunAfter(runs, run, nowMs) : null;
-  const dutyBusy = driver.toggling || driver.restoring;
+  const dutyWaits = dutyBusy(driver);
   const bar = ejeepBar({
     state,
     onDuty,
@@ -462,7 +458,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
       onEnd={askEnd}
       onCancel={askCancel}
       busy={busy !== null}
-      duty={onDuty ? { busy: dutyBusy, locked: runInProgress, onEnd: () => onMain("end_duty") } : null}
+      duty={onDuty ? { busy: dutyWaits, locked: runInProgress, onEnd: () => onMain("end_duty") } : null}
     />
   );
 
@@ -474,6 +470,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
           stops={run ? ejeepLguStops(run, tickets) : []}
           line={line}
           me={position.point}
+          near={position.near}
           people={bookedPeople(tickets, pins)}
           onPersonPress={(id) => {
             if (places.some((place) => String(place.booking.id) === id)) card.ask([Number(id)]);
@@ -535,7 +532,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
           }}
           onMain={onMain}
           busy={busy !== null}
-          duty={{ busy: dutyBusy, startDisabled: start.disabled, note: start.note ?? OFF_DUTY_LINE }}
+          duty={{ busy: dutyWaits, startDisabled: start.disabled, note: start.note ?? OFF_DUTY_LINE }}
         />
       }
       bottomOverride={

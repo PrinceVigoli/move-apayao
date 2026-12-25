@@ -9,6 +9,7 @@ import {
   type TripStatus,
 } from "@workspace/api-client-react";
 import { arriveFailure, rereadAfterArrive, sendTripStep } from "@/lib/trip-stage";
+import { keepTripStep } from "@/lib/trip-step-cache";
 
 /**
  * "I've arrived at pickup", the same on the trip and the navigation screen.
@@ -37,7 +38,7 @@ export function useArriveStep(
     setBusy(true);
     try {
       const result = await sendTripStep({
-        send: () => arriveTrip.mutateAsync({ id: tripId }),
+        send: () => arriveTrip.mutateAsync({ id: tripId }).then(keepTripStep(queryClient, tripId)),
         known: () => queryClient.getQueryData<GetTripQueryResult>(getGetTripQueryKey(tripId))?.trip.status,
         readAgain,
         wanted: "arrived",

@@ -16,6 +16,7 @@ import { useDriverStatus } from "@/contexts/DriverStatusContext";
 import { useRouter } from "expo-router";
 import { contactSupport } from "@/lib/legal";
 import { APP_VARIANT } from "@/lib/app-variant";
+import { driverGreeting } from "@/lib/greeting";
 import { NAV_VOICE_ENGINE_AVAILABLE, useNavVoiceSettings } from "@/lib/nav-voice";
 import { ratingText } from "@/lib/home-pill";
 import { MUNICIPALITY_NOT_SET } from "@/lib/municipality";
@@ -32,7 +33,7 @@ const WORDS = shiftWords(APP_VARIANT);
 
 export default function ProfileScreen() {
   const colors = useColors();
-  const { signOut } = useAuth();
+  const { signOut, user: account } = useAuth();
   const router = useRouter();
   const { isOnline, duty, goOffline } = useDriverStatus();
   const navVoice = useNavVoiceSettings();
@@ -45,6 +46,8 @@ export default function ProfileScreen() {
   const { data, isLoading } = useGetProfile();
   const user = data?.user;
   const dp = data?.driverProfile;
+  // As on Home: without signal the letter saved with the session, or the person icon.
+  const initial = driverGreeting(user?.fullName).initial ?? account?.initial;
 
   const [signingOut, setSigningOut] = useState(false);
   const confirmSignOut = () => {
@@ -78,16 +81,18 @@ export default function ProfileScreen() {
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
         >
-          <Text style={[styles.avatarText, { color: colors.accent }]}>
-            {(user?.fullName || user?.email || "D").charAt(0).toUpperCase()}
-          </Text>
+          {initial ? (
+            <Text style={[styles.avatarText, { color: colors.accent }]}>{initial}</Text>
+          ) : (
+            <Feather name="user" size={28} color={colors.accent} />
+          )}
         </View>
         <View style={{ flex: 1 }}>
           {isLoading ? (
             <Skeleton style={{ height: 26, width: 160 }} />
           ) : (
             <Text style={[styles.name, { color: colors.foreground }]} accessibilityRole="header">
-              {user?.fullName || "Driver"}
+              {user?.fullName || "Your profile"}
             </Text>
           )}
           <View style={styles.statusLine}>

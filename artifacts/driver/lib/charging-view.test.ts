@@ -61,6 +61,18 @@ test("loading shows the saved list meanwhile; a refusal is an error", () => {
   assert.deepEqual(chargingView({ view: "error", data: undefined, saved: [A] }), { kind: "error" });
 });
 
+test("at a new place the list that was loaded stays until the new one is there", () => {
+  const list = { kind: "list", stations: [A, B], saved: false };
+  assert.deepEqual(chargingView({ view: "loading", data: [A, B], saved: [A] }), list);
+  // Refused: it is still the list of a moment ago, as when a pull fails.
+  assert.deepEqual(chargingView({ view: "error", data: [A, B], saved: [A] }), list);
+  // Without signal it is an old one.
+  assert.deepEqual(chargingView({ view: paused, data: [A, B], saved: [A] }), { ...list, saved: true });
+  // "No stations yet" does not turn into grey boxes and back.
+  assert.deepEqual(chargingView({ view: "loading", data: [], saved: [] }), { kind: "empty" });
+  assert.deepEqual(chargingView({ view: paused, data: [], saved: [] }), { kind: "no_signal" });
+});
+
 test("saved stations: the tab's own copy, else the newest saved request from another place", () => {
   const queries = [
     { data: [A], updatedAt: 1 },
@@ -88,6 +100,22 @@ test("a saved list is sorted from where the driver is now, by name without a pos
   // The saved distance was from somewhere else: not shown.
   const unknown = stationsByDistance([{ ...B, distanceKm: 3 }, { ...A, distanceKm: 9 }], null);
   assert.deepEqual(unknown.map((s) => [s.id, s.distanceKm]), [["a", null], ["b", null]]);
+});
+
+test("wiring: the position and the list are read again when the tab comes into view, and on a pull", () => {
+  const tab = read("../app/(tabs)/charging.tsx");
+  // The first time the list waits for the position: one request, not two.
+  assert.match(
+    tab,
+    /useRefetchOnReturn\(\(\) => \{\s*void loc\.refresh\(\);[^;]*\s*if \(!loc\.loading\) void refetch\(\{ cancelRefetch: false \}\);\s*\}\);/,
+  );
+  assert.match(tab, /const pull = usePullToRefresh\(\(\) => Promise\.all\(\[loc\.refresh\(\), refetch\(\)\]\)\);/);
+  // The position is part of the request, so a new one starts without data.
+  assert.match(tab, /if \(data\) loaded\.current = data;/);
+  assert.match(tab, /chargingView\(\{ view: dataView\(query, offline\), data: loaded\.current, saved \}\)/);
+  // The distances are from the new place at once, and the map frames it.
+  assert.match(tab, /listed === data \? listed : stationsByDistance\(listed, hasFix \? \{ lat: loc\.lat, lon: loc\.lon \} : null\)/);
+  assert.match(tab, /\}, \[stations, hasFix, loc\.lat, loc\.lon\]\);/);
 });
 
 test("wiring: the tab reads the paused state, keeps Directions and draws the driver's vehicle", () => {

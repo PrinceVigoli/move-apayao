@@ -34,6 +34,7 @@ import {
 } from "./ejeep-home";
 import { OFFLINE_ACTION_MESSAGE } from "./offline-errors";
 import type { RunTap } from "./run-taps-core";
+import { NO_ANSWER_MESSAGE } from "./within-time";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
@@ -630,7 +631,7 @@ test("cancelTripQuestion: names the trip, because Details can show another one",
 
 // --- Boarding, start and cancel --------------------------------------------------------------------
 
-test("tooEarlyText: the phone answers itself while its hint says that boarding is not open yet", () => {
+test("tooEarlyText: what the phone can say itself while its hint says that boarding is not open yet", () => {
   assert.equal(tooEarlyText(DAY[1], at("15:10")), "Too early. Boarding opens 3:30 PM.");
   assert.equal(tooEarlyText(DAY[1], at("15:30")), null);
   assert.equal(tooEarlyText({ ...DAY[1], status: "boarding" }, at("15:10")), null);
@@ -638,23 +639,38 @@ test("tooEarlyText: the phone answers itself while its hint says that boarding i
 
 test("boardingRefusal: the server's 'too early' in the same words, everything else as it is", () => {
   const server = "Open boarding within 30 minutes of this departure on its scheduled date.";
+  const tooEarly = { text: "Too early. Boarding opens 3:30 PM.", early: true };
+  assert.deepEqual(boardingRefusal(DAY[1], "2026-12-28", server, at("15:10")), tooEarly);
   // The clock of this phone is ahead of the server's.
-  assert.equal(boardingRefusal(DAY[1], "2026-12-28", server), "Too early. Boarding opens 3:30 PM.");
+  assert.deepEqual(boardingRefusal(DAY[1], "2026-12-28", server, at("15:40")), tooEarly);
   // A trip of an earlier day is not too early.
-  assert.equal(boardingRefusal(DAY[1], "2026-12-29", server), server);
-  assert.equal(boardingRefusal(DAY[1], "2026-12-28", "This trip is unavailable."), "This trip is unavailable.");
+  assert.deepEqual(boardingRefusal(DAY[1], "2026-12-29", server, at("15:40")), { text: server, early: false });
+  const other = "This trip is unavailable.";
+  assert.deepEqual(boardingRefusal(DAY[1], "2026-12-28", other, at("15:10")), { text: other, early: false });
   // The app knows the sentence by its start: the server must still say it.
   const api = readFileSync(new URL("../../api-server/src/routes/fixed-loop.ts", import.meta.url), "utf8");
   assert.ok(api.includes(`"${server}"`));
 });
 
-test("wiring: 'Open boarding' before its time asks no server, and the answer goes when it is time", () => {
+test("boardingRefusal: only without signal the phone's own clock says that it is too early", () => {
+  const refusal = (refused: string, time: string) => boardingRefusal(DAY[1], "2026-12-28", refused, at(time));
+  for (const noSignal of [OFFLINE_ACTION_MESSAGE, SAVING_LAST_TRIP]) {
+    assert.deepEqual(refusal(noSignal, "15:10"), { text: "Too early. Boarding opens 3:30 PM.", early: true });
+    assert.deepEqual(refusal(noSignal, "15:30"), { text: noSignal, early: false });
+  }
+  // The server may have opened it: this phone's clock can be behind.
+  assert.deepEqual(refusal(NO_ANSWER_MESSAGE, "15:10"), { text: NO_ANSWER_MESSAGE, early: false });
+});
+
+test("wiring: 'Open boarding' always asks the server, and 'Too early' goes when it is time", () => {
   const panel = readFileSync(new URL("../components/FixedLoopOperatorPanel.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const act = panel.slice(panel.indexOf("const act = async"), panel.indexOf("const askCancel"));
-  const early = act.indexOf("tooEarlyText(run, Date.now())");
-  assert.ok(early > 0 && early < act.indexOf("sendTripControl("), "answered before anything is sent");
-  assert.match(act, /setRefusal\(\{ text: early, early: true \}\)/);
-  assert.match(act, /action === "boarding" \? boardingRefusal\(run, today, result\.refused\) : result\.refused/);
+  // The clock of this phone may be behind the server's: it stops nothing.
+  assert.doesNotMatch(act.slice(0, act.indexOf("sendTripControl(")), /tooEarlyText|Date\.now\(\)/);
+  assert.match(
+    act,
+    /\.\.\.\(action === "boarding" \? boardingRefusal\(run, today, result\.refused, Date\.now\(\)\) : \{ text: result\.refused \}\)/,
+  );
   assert.match(panel, /const stillEarly = !!run && tooEarlyText\(run, nowMs\) !== null;/);
   assert.match(panel, /setRefusal\(\(shown\) => \(shown\?\.early \? null : shown\)\)/);
 });

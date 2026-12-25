@@ -40,7 +40,12 @@ import { isOfflineFailure, offlineAwareErrorMessage } from "@/lib/offline-errors
 import { useIsOffline } from "@/lib/network";
 import { isWrongAppError } from "@/lib/wrong-app";
 import { newWorkBlockedMessage, type DriverActiveWork } from "@/lib/driver-gates";
-import { restoreDecision, restoreServerResult, restoreStartFailedAction } from "@/lib/shift-restore";
+import {
+  bringBackOnServer,
+  restoreDecision,
+  restoreServerResult,
+  restoreStartFailedAction,
+} from "@/lib/shift-restore";
 import {
   cancelPendingOffline,
   markWentOffline,
@@ -67,15 +72,14 @@ interface DriverStatusValue {
    * screens show the "Allow all the time" prompt with Open settings (D6).
    */
   needsAlwaysLocation: boolean;
-  /** True while a saved shift is being restored after an app start (B3). */
+  /** True while a saved shift is being restored after an app start (B3). It locks only starting: dutyBusy. */
   restoring: boolean;
   /** Goes straight online (no check first). Resolves true once online. */
   goOnline: () => Promise<boolean>;
   goOffline: () => Promise<void>;
   /**
    * The server already ended the shift (a trip cancel for vehicle_problem or
-   * driver_emergency, Part 23): show the driver offline here too, without
-   * another go-offline request.
+   * driver_emergency, Part 23): show the driver offline here too.
    */
   applyServerOffline: () => Promise<void>;
 }
@@ -333,7 +337,8 @@ export function DriverStatusProvider({
   }, [stopBroadcasting]);
 
   // The server ended the shift itself (endDriverShift in the cancel). Local
-  // state follows; nothing is queued for the server, which already knows.
+  // state follows. The server is told all the same: the "available" of a
+  // restore may have reached it after the cancel, and a repeat is harmless.
   // The cancel ended the only active trip, so no other reason keeps the
   // location task running.
   //
@@ -342,12 +347,16 @@ export function DriverStatusProvider({
   const serverOfflineRun = useRef<Promise<void> | null>(null);
   const applyServerOffline = useCallback(() => {
     if (serverOfflineRun.current) return serverOfflineRun.current;
+    const startedIn = offlineGeneration();
     const run = (async () => {
+      // As in goOffline: a restore still running must not bring it back.
+      endedByDriver.current = true;
       setError(null);
       stopBroadcasting();
       setIsOnline(false);
       setSavedShift(false);
       await AsyncStorage.removeItem(SHIFT_ONLINE_KEY).catch(() => undefined);
+      await markWentOffline(startedIn).catch(() => undefined);
       void flushLocationQueue();
     })().finally(() => {
       serverOfflineRun.current = null;
@@ -391,6 +400,11 @@ export function DriverStatusProvider({
     // broadcasting and saved shift alone (it cancels pending offlines, which
     // moves the generation on).
     if (isOnlineRef.current || goOnlineInFlight.current || offlineGeneration() !== startedIn) return;
+    // Ended meanwhile, on the server too: for the driver nothing went wrong.
+    if (endedByDriver.current) {
+      stopBroadcasting({ keepForActiveWork: true });
+      return;
+    }
     if (restoreStartFailedAction(workNow()) === "offline") {
       stopBroadcasting();
       await AsyncStorage.removeItem(SHIFT_ONLINE_KEY).catch(() => undefined);
@@ -434,16 +448,16 @@ export function DriverStatusProvider({
       }
       if (!restoreWanted()) return "stale";
       if (fixed && latestCoords.current) {
-        try {
-          // The fresh fix first: the server refuses stale coordinates.
-          await updateLocation.mutateAsync({
-            data: { lat: latestCoords.current.lat, lon: latestCoords.current.lon },
-          });
-          await updateAvailability.mutateAsync({ data: { isAvailable: true } });
-        } catch (e) {
-          err = e;
-        }
-        if (!restoreWanted()) return "stale";
+        const { lat, lon } = latestCoords.current;
+        const sent = await bringBackOnServer({
+          sendPosition: () => updateLocation.mutateAsync({ data: { lat, lon } }),
+          sendAvailable: () => updateAvailability.mutateAsync({ data: { isAvailable: true } }),
+          wanted: restoreWanted,
+          ended: () => endedByDriver.current || suspendedRef.current,
+          takeBack: () => markWentOffline(startedIn),
+        });
+        if (sent.stale) return "stale";
+        err = sent.error;
       }
       // No fix at all: as unreachable as a network failure.
       const serverResult = fixed
@@ -465,10 +479,12 @@ export function DriverStatusProvider({
             return "done";
           }
           if (!restoreWanted()) {
-            // Signed out or gated meanwhile: those paths stop broadcasting,
-            // but may have run before this start. Otherwise leave it running
-            // for whoever is online now, or for the next restore.
+            // Signed out, gated or ended meanwhile: those paths stop
+            // broadcasting, but may have run before this start. Otherwise
+            // leave it running for whoever is online now, or for the next
+            // restore.
             if (!authRef.current || suspendedRef.current) stopBroadcasting();
+            else if (endedByDriver.current) stopBroadcasting({ keepForActiveWork: true });
             return "stale";
           }
           setIsOnline(true);
