@@ -335,17 +335,25 @@ test("back in the app at another place, the map goes to the pickup there, also a
     ];
     /** The pickup was at A, and these are the positions since the return. */
     const back = (...positions: (typeof A)[]) => {
-      let place: PickupPlace = { no: 0, before: A };
-      return positions.map((pickup) => focus(pickup, (place = nextPickupPlace(place, pickup, false)).no));
+      let place: PickupPlace = { no: 0, before: { ...A, accuracyM: 0 } };
+      return positions.map((pickup) => focus(pickup, (place = nextPickupPlace(place, pickup, 0)).no));
     };
     const [rough, there, exact] = back(north(60), north(300), north(310));
     assert.deepEqual(replay([focus(A, 0), "pan", rough!, there!, exact!]), [true, false, true, true]);
     // Shown once: the next pan counts again.
     assert.deepEqual(replay([focus(A, 0), "pan", there!, "pan", exact!]), [true, true, false]);
     assert.deepEqual(replay([focus(A, 0), "pan", ...back(north(60), north(20))]), [true, false, false]);
-    // At the same place, the first position far off because it is rough: it does not count while a better one may come.
-    const { no } = nextPickupPlace({ no: 0, before: A }, north(348), true);
+    // At the same place, a position far off because it is rough: the map stays, whether a better one comes or not.
+    const left: PickupPlace = { no: 0, before: { ...A, accuracyM: 15 } };
+    const { no } = nextPickupPlace(left, north(348), 600);
     assert.deepEqual(replay([focus(A, 0), "pan", focus(north(348), no), focus(north(5), no)]), [true, false, false]);
+    // Far away a rough one is enough. Who moves the map after that is left alone when the better one comes.
+    const far = nextPickupPlace(left, north(3_000), 600);
+    const better = nextPickupPlace(far, north(3_100), 15);
+    assert.deepEqual(
+      replay([focus(A, 0), "pan", focus(north(3_000), far.no), "pan", focus(north(3_100), better.no)]),
+      [true, true, false],
+    );
   }
 });
 

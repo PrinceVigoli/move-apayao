@@ -36,7 +36,10 @@ interface CameraDeps<T> {
 }
 
 export interface MapCamera<T> {
-  /** The last target wins. `ifCovered`: the map is asked first, and moves only when something covers the target. */
+  /**
+   * The last target wins. `ifCovered`: the map is asked first, and moves only when something covers the target;
+   * it gets to the place that it is going to before that.
+   */
   show: (target: T, ifCovered?: boolean) => void;
   /** The person moved the map: it stays where they put it. */
   stop: () => void;
@@ -47,13 +50,24 @@ export function createMapCamera<T>(deps: CameraDeps<T>): MapCamera<T> {
   let moved = false;
   /** The map showed a place we asked for, or the person took over: from now on it glides. */
   let arrived = false;
+  /** It goes to a place it was asked for. */
+  let going = false;
+  /** What to look at when it is there. */
+  let next: { target: T } | null = null;
   const cancel = () => {
     turn += 1;
+    going = false;
+    next = null;
     deps.clearTimer();
   };
-  return {
+  const camera: MapCamera<T> = {
     show(target, ifCovered = false) {
+      if (ifCovered && going) {
+        next = { target };
+        return;
+      }
       cancel();
+      going = !ifCovered;
       const mine = turn;
       let tries = 0;
       const move = () => {
@@ -68,6 +82,8 @@ export function createMapCamera<T>(deps: CameraDeps<T>): MapCamera<T> {
             if (mine !== turn) return;
             if (framed || tries === CAMERA_TRIES) {
               arrived = true;
+              going = false;
+              if (next) camera.show(next.target, true);
               return;
             }
             tries += 1;
@@ -80,6 +96,7 @@ export function createMapCamera<T>(deps: CameraDeps<T>): MapCamera<T> {
       arrived ||= moved;
     },
   };
+  return camera;
 }
 
 type ScreenPoint = { x: number; y: number };

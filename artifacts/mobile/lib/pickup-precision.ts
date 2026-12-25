@@ -167,24 +167,27 @@ const OTHER_PLACE_M = 100;
 export interface PickupPlace {
   /** Another number: another place. */
   no: number;
-  /** Where the pickup was when it had to be taken again; null when it had not. */
-  before: LatLng | null;
+  /** The pickup that had to be taken again, with the accuracy of its position; null when none had. */
+  before: (LatLng & { accuracyM: number | null }) | null;
 }
 
 /**
  * After every move of the pickup: whether the passenger came back at another
- * place. The first position there may be a rough one, so the next ones count
- * too, until one is far enough from the old place. `rough`: this one can be
- * far off at the same place too, and a better one may still come.
+ * place. `accuracyM`: how far off the phone says this position can be, null
+ * until there is a new one. A position is hardly ever off by more than twice
+ * that. So a rough one near the old place can still be the same place, and the
+ * next ones count too, until one is surely somewhere else.
  */
-export function nextPickupPlace(place: PickupPlace, pickup: LatLng | null, rough: boolean): PickupPlace {
+export function nextPickupPlace(place: PickupPlace, pickup: LatLng | null, accuracyM: number | null): PickupPlace {
   const { no, before } = place;
   if (!before) return place;
   // Emptied: the next pickup is a first one anyway.
   if (!pickup) return { no, before: null };
-  if (rough) return place;
+  if (accuracyM === null) return place;
   const at = ({ latitude, longitude }: LatLng) => ({ lat: latitude, lon: longitude });
-  return distanceMeters(at(before), at(pickup)) > OTHER_PLACE_M ? { no: no + 1, before: null } : place;
+  const canBeOffM = 2 * Math.hypot(before.accuracyM ?? 0, accuracyM);
+  const surelyOther = distanceMeters(at(before), at(pickup)) > OTHER_PLACE_M + canBeOffM;
+  return surelyOther ? { no: no + 1, before: null } : place;
 }
 
 export type PointField = "pickup" | "dropoff";

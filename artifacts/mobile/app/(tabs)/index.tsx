@@ -141,7 +141,10 @@ export default function HomeScreen() {
   const pressMap = (point: LatLng, name?: string) => {
     // A tap beside an open vehicle closes it.
     if (popup && popup.kind !== "point") closePopup();
-    else setPopup({ kind: "point", point, name: name?.trim() || null, key: String(Date.now()) });
+    else {
+      setAskedForMe(null);
+      setPopup({ kind: "point", point, name: name?.trim() || null, key: String(Date.now()) });
+    }
   };
   const place = popup?.kind === "point" ? pointPopup({ ...popup, filter, routes, routeId }) : null;
 
@@ -198,6 +201,8 @@ export default function HomeScreen() {
         vehicles={homeVehicles(live, view)}
         points={place && popup?.kind === "point" ? [{ ...popup.point, id: place.pin, title: place.title }] : []}
         onPressMap={pressMap}
+        // The last thing they did counts: their own place is not shown any more when it is found only now.
+        onTouch={() => setAskedForMe(null)}
         onPressVehicle={(id, together) =>
           together.length > 1 ? setPopup({ kind: "which", pinIds: together }) : showVehicle(id)
         }

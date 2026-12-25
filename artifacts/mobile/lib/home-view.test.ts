@@ -170,6 +170,19 @@ describe("a person who asks for their own place", () => {
     // Still looking, or refused: the map stays as it was.
     assert.equal(homeFocus(routes(true, 1), view(), null, 5)?.key, "all");
   });
+  it("but who does something else on the map after that looks at that: the map stays there when the position comes", () => {
+    const near = { latitude: 18.3, longitude: 121.4 };
+    const focus = homeFocus(routes(true, 1), view(), near, null);
+    assert.equal(planFocus({ ...NO_FOCUS, key: "all", touched: true }, focus, { top: 0, right: 0, bottom: 0, left: 0 }).run, false);
+    const home = readFileSync(new URL("../app/(tabs)/index.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+    // Moved, or a ride or a stop tapped.
+    assert.match(home, /<AppMap[^>]*?onTouch=\{\(\) => setAskedForMe\(null\)\}/);
+    // A place tapped. A tap that only closes a vehicle's card is no other place.
+    assert.match(
+      home,
+      /if \(popup && popup\.kind !== "point"\) closePopup\(\);\s*else \{\s*(?:\/\/.*\s*)*setAskedForMe\(null\);\s*setPopup\(\{ kind: "point", point, /,
+    );
+  });
 });
 
 describe("the sheet's height", () => {

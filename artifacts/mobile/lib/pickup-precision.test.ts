@@ -149,14 +149,14 @@ test("nextPickupPlace: back more than 100 m away the pickup is at another place;
   const home = { latitude: 18.02, longitude: 121.18 };
   const north = (m: number) => ({ ...home, latitude: home.latitude + m / 111_195 });
   const staying = { no: 0, before: null };
-  const back = { no: 0, before: home };
-  assert.equal(nextPickupPlace(staying, north(400), false), staying, "not away: only a better position, however far");
-  assert.equal(nextPickupPlace(back, home, false), back);
-  assert.equal(nextPickupPlace(back, north(99), false), back);
-  assert.deepEqual(nextPickupPlace(back, north(101), false), { no: 1, before: null });
+  const back = { no: 0, before: { ...home, accuracyM: 0 } };
+  assert.equal(nextPickupPlace(staying, north(400), 0), staying, "not away: only a better position, however far");
+  assert.equal(nextPickupPlace(back, home, 0), back);
+  assert.equal(nextPickupPlace(back, north(99), 0), back);
+  assert.deepEqual(nextPickupPlace(back, north(101), 0), { no: 1, before: null });
   // The first position there may be a rough one, near the old place.
   const after = (...pickups: (typeof home | null)[]) =>
-    pickups.reduce((place: PickupPlace, pickup) => nextPickupPlace(place, pickup, false), back);
+    pickups.reduce((place: PickupPlace, pickup) => nextPickupPlace(place, pickup, 0), back);
   assert.deepEqual(after(north(60), north(300)), { no: 1, before: null });
   // Counted once: after that it only gets more exact again.
   assert.deepEqual(after(north(300), north(550)), { no: 1, before: null });
@@ -164,15 +164,33 @@ test("nextPickupPlace: back more than 100 m away the pickup is at another place;
   assert.deepEqual(after(null, north(300)), { no: 0, before: null });
 });
 
-test("nextPickupPlace: back at the same place, a rough first position is no other place", () => {
+test("nextPickupPlace: a rough position counts at once when it is surely somewhere else, and never when it is not", () => {
   const home = { latitude: 18.02, longitude: 121.18 };
   const north = (m: number) => ({ ...home, latitude: home.latitude + m / 111_195 });
-  const back = { no: 0, before: home };
-  // 348 m off with an accuracy of 600 m, and a better one may still come.
-  assert.equal(nextPickupPlace(back, north(348), true), back);
-  assert.equal(nextPickupPlace(back, north(5), false), back, "it came: the same place");
-  assert.deepEqual(nextPickupPlace(back, north(348), false), { no: 1, before: null }, "none came: the pickup is there now");
-  assert.deepEqual(nextPickupPlace(back, null, true), { no: 0, before: null });
+  const back = { no: 0, before: { ...home, accuracyM: 15 } };
+  // 348 m off with an accuracy of 600 m can be the same place, also when no better one comes (in a house).
+  assert.equal(nextPickupPlace(back, north(348), 600), back);
+  assert.equal(nextPickupPlace(back, north(5), 15), back, "a better one: the same place");
+  assert.deepEqual(nextPickupPlace(back, north(300), 15), { no: 1, before: null }, "a better one: somewhere else after all");
+  // One position in five is farther off than the phone says, hardly any more than twice as far.
+  assert.equal(nextPickupPlace(back, north(1_299), 600), back);
+  // Kilometres away there is nothing to wait for: later the map would be taken from what the person looks at by then.
+  assert.deepEqual(nextPickupPlace(back, north(3_000), 600), { no: 1, before: null });
+  assert.deepEqual(nextPickupPlace(back, null, 600), { no: 0, before: null });
+  // The one from before was the rough one: a good one next to it is the same place.
+  const rough = { no: 0, before: { ...home, accuracyM: 600 } };
+  assert.equal(nextPickupPlace(rough, north(348), 15), rough);
+  assert.deepEqual(nextPickupPlace(rough, north(3_000), 15), { no: 1, before: null });
+});
+
+test("nextPickupPlace: until there is a new position nothing is known, also when they come back twice", () => {
+  const home = { latitude: 18.02, longitude: 121.18 };
+  const north = (m: number) => ({ ...home, latitude: home.latitude + m / 111_195 });
+  const back = { no: 0, before: { ...home, accuracyM: 15 } };
+  // The pickup is still the rough one from the first return.
+  assert.equal(nextPickupPlace(back, north(348), null), back);
+  assert.deepEqual(nextPickupPlace(back, north(348), 15), { no: 1, before: null });
+  assert.deepEqual(nextPickupPlace(back, null, null), { no: 0, before: null });
 });
 
 test("createLookups: only the last lookup of a field counts", () => {

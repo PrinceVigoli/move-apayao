@@ -226,7 +226,6 @@ function BookRideScreen({
     accuracyM,
     fixedAtMs,
     loading: locLoading,
-    settling,
     refresh,
   } = location;
 
@@ -437,11 +436,17 @@ function BookRideScreen({
   ]);
 
   // Back at another place (backRef), the map shows the pickup there like a
-  // first one, also after the passenger moved the map.
+  // first one, also when the passenger moved the map before that. Who moves it
+  // once there is a new position looks at something: the map stays there when
+  // only a better position tells that it is another place.
   const [pickupPlace, setPickupPlace] = useState<PickupPlace>({ no: 0, before: null });
-  const roughYet =
-    settling && needsPinConfirm({ origin: "gps", accuracyM: pickupFixAccuracyM, confirmed: false });
-  useEffect(() => setPickupPlace((place) => nextPickupPlace(place, pickupCoord, roughYet)), [pickupCoord, roughYet]);
+  useEffect(
+    () => setPickupPlace((place) => nextPickupPlace(place, pickupCoord, pickupFixAccuracyM)),
+    [pickupCoord, pickupFixAccuracyM],
+  );
+  const onMapTouch = () => {
+    if (pickupFixAccuracyM !== null) setPickupPlace((place) => (place.before ? { ...place, before: null } : place));
+  };
 
   // Nearby c-trikes. The count refreshes every CTRIKE_POLL_MS (15 s) while
   // this screen is focused and the app is in front, and at once on return to
@@ -831,7 +836,10 @@ function BookRideScreen({
       setPickupFixAccuracyM(null);
       setConfirmedPinKey(null);
       // Back twice before it moved far: the first place is the one the map showed.
-      setPickupPlace((place) => ({ ...place, before: place.before ?? pickupCoord }));
+      setPickupPlace((place) => ({
+        ...place,
+        before: place.before ?? (pickupCoord && { ...pickupCoord, accuracyM: pickupFixAccuracyM }),
+      }));
     }
     tooOldFixRef.current = fixedAtMs ?? 0;
     // Location off, or not found: the gate and the Retry notice are there.
@@ -1252,6 +1260,7 @@ function BookRideScreen({
         onVehiclePress={onVehiclePress}
         terminals={terminalPins}
         onMapPress={handleMapPress}
+        onMapTouch={onMapTouch}
         onPickupDragEnd={(c) => void applyPoint("pickup", c)}
         onDropoffDragEnd={(c) => void applyPoint("dropoff", c)}
         insets={{ top: topBarsBottom, bottom: sheetHeight }}

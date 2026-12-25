@@ -81,6 +81,8 @@ interface RouteMapProps {
    * reverse geocode.
    */
   onMapPress?: (coord: LatLng, label?: string) => void;
+  /** The person moved the map, or tapped a pin or the round button. */
+  onMapTouch?: () => void;
   /** Makes the pickup pin draggable; fires with the final position. */
   onPickupDragEnd?: (coord: LatLng) => void;
   /** Makes the dropoff pin draggable; fires with the final position. */
@@ -141,6 +143,7 @@ export function RouteMap({
   style,
   interactive = true,
   onMapPress,
+  onMapTouch,
   onPickupDragEnd,
   onDropoffDragEnd,
 }: RouteMapProps) {
@@ -220,6 +223,7 @@ export function RouteMap({
       userLocation={userLocation}
       userAccuracyM={userLocationIsFallback ? null : userAccuracyM}
       onPressMap={onMapPress}
+      onTouch={onMapTouch}
       onPressVehicle={onVehiclePress}
       onPressStop={onStopPress ? (id) => onStopPress(Number(id)) : undefined}
       onPointDragEnd={(id, point) => (id === "pickup" ? onPickupDragEnd : onDropoffDragEnd)?.(point)}

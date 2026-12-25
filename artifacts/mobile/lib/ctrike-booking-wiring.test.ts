@@ -315,20 +315,28 @@ test("back at another place, the map is told that the pickup taken again there i
   // Only a pickup that is taken again. Back twice before it moved far: still measured from the first place.
   assert.match(
     back,
-    /if \(origin !== null\) \{[\s\S]*?setPickupPlace\(\(place\) => \(\{ \.\.\.place, before: place\.before \?\? pickupCoord \}\)\);\s*\}\s*tooOldFixRef/,
+    /if \(origin !== null\) \{[\s\S]*?setPickupPlace\(\(place\) => \(\{\s*\.\.\.place,\s*before: place\.before \?\? \(pickupCoord && [^)]*\),\s*\}\)\);\s*\}\s*tooOldFixRef/,
   );
   // The pin as it is drawn: a terminal that is set again at the same moment is no other place.
   assert.match(
     screen,
-    /useEffect\(\(\) => setPickupPlace\(\(place\) => nextPickupPlace\(place, pickupCoord, roughYet\)\), \[pickupCoord, roughYet\]\);/,
+    /useEffect\(\s*\(\) => setPickupPlace\(\(place\) => nextPickupPlace\(place, pickupCoord, pickupFixAccuracyM\)\),\s*\[pickupCoord, pickupFixAccuracyM\],\s*\);/,
   );
-  // A rough position can be far off at the same place too: it counts only when the search ends without a better one.
+  // Its accuracy goes along: next to a rough one, an exact one is no other place.
   assert.match(
     screen,
-    /const roughYet =\s*settling && needsPinConfirm\(\{ origin: "gps", accuracyM: pickupFixAccuracyM, confirmed: false \}\);/,
+    /before: place\.before \?\? \(pickupCoord && \{ \.\.\.pickupCoord, accuracyM: pickupFixAccuracyM \}\),/,
   );
   assert.match(screen, /<RouteMap[^>]*?pickupPlaceNo=\{pickupPlace\.no\}/);
-  assert.match(read("../components/RouteMap.tsx"), /focus=\{routeMapFocus\(\{[^}]*\n\s*pickupMovesByItself,\n\s*pickupPlaceNo,\n/);
+  const map = read("../components/RouteMap.tsx");
+  assert.match(map, /focus=\{routeMapFocus\(\{[^}]*\n\s*pickupMovesByItself,\n\s*pickupPlaceNo,\n/);
+  // Who moves the map after the first new position looks at something there: it is not taken away when a better one comes.
+  assert.match(
+    screen,
+    /const onMapTouch = \(\) => \{\s*if \(pickupFixAccuracyM !== null\) setPickupPlace\(\(place\) => \(place\.before \? \{ \.\.\.place, before: null \} : place\)\);\s*\};/,
+  );
+  assert.match(screen, /<RouteMap[^>]*?onMapTouch=\{onMapTouch\}/);
+  assert.match(map, /onTouch=\{onMapTouch\}/);
 });
 
 test("a new search for the position is not called done because the one before it ends", () => {
@@ -337,11 +345,8 @@ test("a new search for the position is not called done because the one before it
   const hook = read("../hooks/useLocation.ts");
   assert.match(
     hook,
-    /\} finally \{\s*(?:\/\/.*\s*)?if \(seq === loadSeqRef\.current\) \{\s*loadingRef\.current = false;\s*if \(mountedRef\.current\) \{\s*setLoading\(false\);\s*setSettling\(false\);\s*\}\s*\}\s*\}/,
+    /\} finally \{\s*(?:\/\/.*\s*)?if \(seq === loadSeqRef\.current\) \{\s*loadingRef\.current = false;\s*if \(mountedRef\.current\) setLoading\(false\);\s*\}\s*\}/,
   );
-  // `loading` ends with the first position, `settling` with the search.
-  assert.match(hook, /stopWatch\(\);\s*setLoading\(true\);\s*setSettling\(true\);/);
-  assert.equal(hook.match(/setSettling\(false\)/g)!.length, 1);
 });
 
 test("a booking without an answer that was made all the same is not left in the fields", () => {

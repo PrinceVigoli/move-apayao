@@ -86,6 +86,8 @@ export interface AppMapProps {
   userAccuracyM?: number | null;
   /** A tap on the map, or on a named place (then with its name). */
   onPressMap?: (point: LatLng, poiName?: string) => void;
+  /** The person moved the map, or tapped a pin or the round button. */
+  onTouch?: () => void;
   /** `together`: that pin first, then the ones lying on top of it. */
   onPressVehicle?: (id: string, together: string[]) => void;
   onPressStop?: (id: string) => void;
@@ -128,6 +130,7 @@ export function AppMap({
   userLocation,
   userAccuracyM,
   onPressMap,
+  onTouch,
   onPressVehicle,
   onPressStop,
   onPointDragEnd,
@@ -203,6 +206,7 @@ export function AppMap({
     focusMemory.current = { ...focusMemory.current, touched: true };
     tapped.current = null;
     camera.stop();
+    onTouch?.();
   };
 
   const pressVehicle = async (id: string) => {
@@ -232,8 +236,10 @@ export function AppMap({
   };
 
   const pressMap = (point: LatLng, name?: string) => {
-    // They look at this place now.
-    focusMemory.current = { ...focusMemory.current, touched: true };
+    // They look at this place now. Not so before the map got its first place, or when the page has a pin
+    // there already (the same shop tapped twice): then the map may still go where the page wants it.
+    const again = points.some((pin) => pin.latitude === point.latitude && pin.longitude === point.longitude);
+    if (opened.current && !again) focusMemory.current = { ...focusMemory.current, touched: true };
     // Looked at after this tap in any case: the page may choose the same dot again.
     tapped.current = { point, ifCovered: true, shownFor: "" };
     onPressMap?.(point, name);

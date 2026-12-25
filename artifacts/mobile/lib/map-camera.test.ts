@@ -250,6 +250,34 @@ test("a tapped place moves the map only when the sheet that grew covers it", asy
   }
 });
 
+test("a tap while the map still goes to a place: it gets there first, also when it starts slowly, then it looks at the tapped one", async () => {
+  for (const at of [0, CAMERA_SETTLE_MS - 10, CAMERA_SETTLE_MS + 50, CAMERA_SETTLE_MS + CAMERA_CHECK_MS - 20]) {
+    for (const covered of [true, false]) {
+      const { map, camera, reset, run } = androidMap({ opened: false });
+      map.covered = covered;
+      camera.show("routes");
+      await run(at);
+      camera.show("spot", true);
+      reset();
+      await run(LONG);
+      assert.equal(map.shows, covered ? "spot" : "routes", `tapped after ${at} ms`);
+      assert.ok(map.moves.includes("routes"));
+    }
+  }
+  // The finger that moves the map ends both.
+  const { map, camera, run } = androidMap({ opened: false });
+  map.covered = true;
+  camera.show("routes");
+  camera.show("spot", true);
+  camera.stop();
+  await run(LONG);
+  assert.deepEqual(map.moves, []);
+  // After that a tap is looked at as always.
+  camera.show("spot", true);
+  await run(LONG);
+  assert.deepEqual(map.moves, ["spot"]);
+});
+
 test("a tapped place that is covered: the person's finger wins, and a map that cannot tell stays", async () => {
   for (const at of [0, CAMERA_SETTLE_MS - 10, CAMERA_SETTLE_MS + 100]) {
     const { map, camera, padding, run, ready } = androidMap();
@@ -350,7 +378,12 @@ test("a tapped place on the map stays where it is, until the sheet that grows wi
   // the map away from it (Home).
   assert.match(
     map,
-    /const pressMap = \(point: LatLng, name\?: string\) => \{\s*(?:\/\/.*\s*)*focusMemory\.current = \{ \.\.\.focusMemory\.current, touched: true \};\s*(?:\/\/.*\s*)*tapped\.current = \{ point, ifCovered: true, shownFor: "" \};\s*onPressMap\?\.\(point, name\);\s*\};/,
+    /if \(opened\.current && !again\) focusMemory\.current = \{ \.\.\.focusMemory\.current, touched: true \};\s*(?:\/\/.*\s*)*tapped\.current = \{ point, ifCovered: true, shownFor: "" \};\s*onPressMap\?\.\(point, name\);\s*\};/,
+  );
+  // The same place tapped twice (the name of a shop) is not a map that was moved: the trip to it is still framed when its road comes.
+  assert.match(
+    map,
+    /const pressMap = \(point: LatLng, name\?: string\) => \{\s*(?:\/\/.*\s*)*const again = points\.some\(\(pin\) => pin\.latitude === point\.latitude && pin\.longitude === point\.longitude\);/,
   );
   assert.match(map, /: \{ type: "pan", point \},\s*ifCovered,\s*\);/);
   // A tap that only closed a card (Home), or a place whose card was closed: there is no pin to keep in view.
@@ -437,7 +470,7 @@ test("wiring: every map of the app is AppMap, and it moves its camera only this 
   assert.match(map, /else if \(!focus && !opened\.current\) \{\s*camera\.show\(\{ key: "opens", type: "center", point: initialRegion, delta: /);
   // A padding from before the map has its size would be lost.
   assert.match(map, /mapPadding=\{size \? padding : undefined\}/);
-  assert.match(map, /const markTouched = \(\) => \{[^}]*touched: true \};\s*tapped\.current = null;\s*camera\.stop\(\);\s*\};/);
+  assert.match(map, /const markTouched = \(\) => \{[^}]*touched: true \};\s*tapped\.current = null;\s*camera\.stop\(\);\s*onTouch\?\.\(\);\s*\};/);
 });
 
 test("every pin has words for a screen reader, which reads a marker's title", () => {
