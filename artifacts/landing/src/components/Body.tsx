@@ -46,6 +46,7 @@ import {
 import type { AppLink } from "@/lib/app-links";
 import { BrandLockup } from "@/components/Brand";
 import { COVERAGE_LINE_STYLE, CoverageMap } from "@/components/CoverageMap";
+import { KeepNames } from "@/components/KeepNames";
 import { Reveal } from "@/components/Motion";
 import { RouteStrip } from "@/components/RouteStrip";
 import { coverageLayers } from "@/lib/service-map";
@@ -96,8 +97,10 @@ export function Coverage() {
           <Reveal>
             <p className="eyebrow text-primary">{coverage.eyebrow}</p>
             <h2 className="display section-title max-w-xl">
-              {coverage.title}{" "}
-              <span className="text-primary">{coverage.titleAccent}</span>
+              <KeepNames text={coverage.title} />{" "}
+              <span className="text-primary">
+                <KeepNames text={coverage.titleAccent} />
+              </span>
             </h2>
             <p className="mt-6 max-w-xl text-base leading-7 text-muted-foreground">
               {coverage.body}
@@ -252,7 +255,9 @@ export function Drivers() {
               <p className="eyebrow text-accent">{drivers.eyebrow}</p>
               <h2 className="display section-title mt-4 max-w-2xl text-white">
                 {drivers.title}{" "}
-                <span className="text-accent">{drivers.titleAccent}</span>
+                <span className="text-accent">
+                  <KeepNames text={drivers.titleAccent} />
+                </span>
               </h2>
               <p className="mt-6 max-w-xl text-base leading-7 text-white/75">
                 {drivers.body}
@@ -351,7 +356,12 @@ export function Downloads() {
                       decoding="async"
                       className="app-icon"
                     />
-                    <span className="chip">{app.audience}</span>
+                    <span className="chip">
+                      {/* one child, so the label wraps as one text */}
+                      <span>
+                        <KeepNames text={app.audience} />
+                      </span>
+                    </span>
                   </div>
                   <h3 id={headingId} className="mt-6 text-xl font-bold tracking-tight">
                     {app.name}

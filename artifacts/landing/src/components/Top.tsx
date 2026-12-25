@@ -38,6 +38,7 @@ import {
 } from "@/content/site";
 import { ILOCANO_READY, LANGUAGES } from "@/content/i18n";
 import { BrandLockup } from "@/components/Brand";
+import { KeepNames } from "@/components/KeepNames";
 import { Reveal } from "@/components/Motion";
 import { ProductPhone } from "@/components/ProductPhone";
 import {
@@ -236,7 +237,7 @@ export function Hero() {
             </div>
 
             <h1 className="display mt-6 text-[clamp(3rem,5.4vw,5rem)] text-foreground">
-              {hero.title}
+              <KeepNames text={hero.title} />
             </h1>
 
             <p className="mt-7 max-w-xl text-lg leading-8 text-muted-foreground sm:text-xl">
