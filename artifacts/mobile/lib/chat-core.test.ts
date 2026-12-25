@@ -12,6 +12,7 @@ import {
   chatEntryVisible,
   chatPushTripId,
   isRouteOnScreen,
+  notificationRefreshes,
   notificationRoute,
   notificationTripId,
   classifyChatError,
@@ -808,6 +809,33 @@ describe("push routing", () => {
     }
   });
 
+  it("a cancelled e-jeep trip opens the ticket, or the list when the server does not say which one", () => {
+    assert.equal(notificationRoute({ type: "fixed_loop_cancelled", runId: 4, reservationId: 31 }), "/reservation/31");
+    assert.equal(notificationRoute({ type: "fixed_loop_cancelled", runId: "4", reservationId: "31" }), "/reservation/31");
+    assert.equal(notificationRoute({ type: "fixed_loop_cancelled", runId: 4 }), "/reservations");
+    for (const reservationId of ["31/../x", "", -1, 0, 1.5, {}]) {
+      assert.equal(notificationRoute({ type: "fixed_loop_cancelled", reservationId }), null, JSON.stringify(reservationId));
+    }
+  });
+
+  it("an e-trike wait that ended opens its route", () => {
+    for (const status of ["served", "expired"]) {
+      assert.equal(notificationRoute({ type: "etrike_wait", routeId: 3, waitId: 88, status }), "/etrike/3", status);
+    }
+    assert.equal(notificationRoute({ type: "etrike_wait", routeId: "3", waitId: "88", status: "served" }), "/etrike/3");
+    for (const routeId of [undefined, null, "3/../x", -1, 1.5]) {
+      assert.equal(notificationRoute({ type: "etrike_wait", routeId, waitId: 88 }), null, JSON.stringify(routeId));
+    }
+  });
+
+  it("says what is old after a push about a wait or an e-jeep ticket", () => {
+    assert.equal(notificationRefreshes({ type: "etrike_wait", routeId: 3, waitId: 88, status: "served" }), "wait");
+    assert.equal(notificationRefreshes({ type: "fixed_loop_cancelled", runId: 4 }), "reservations");
+    for (const data of [null, undefined, "x", {}, { type: "trip_status", tripId: 7 }, { type: "trip_chat", tripId: 7 }]) {
+      assert.equal(notificationRefreshes(data), null, JSON.stringify(data));
+    }
+  });
+
   it("chatPushTripId only for chat pushes", () => {
     assert.equal(chatPushTripId({ type: "trip_chat", tripId: 3 }), 3);
     assert.equal(chatPushTripId({ tripId: 3 }), null);
@@ -829,6 +857,8 @@ describe("push routing", () => {
     assert.equal(isRouteOnScreen("/trip/7/chat", "/trip/7"), false);
     assert.equal(isRouteOnScreen("/trip/7", "/ctrike"), false);
     assert.equal(isRouteOnScreen("/trip/7", null), false);
+    assert.equal(isRouteOnScreen("/etrike/3", "/etrike/3"), true);
+    assert.equal(isRouteOnScreen("/reservations", "/reservation/31"), false);
   });
 });
 

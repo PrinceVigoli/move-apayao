@@ -765,11 +765,28 @@ function positiveId(value: unknown): number | null {
 
 /**
  * Where tapping a push goes. A chat push (`{type:"trip_chat", tripId,
- * messageId}`) opens that trip's chat; any other push with a trip id opens
- * the trip, as before.
+ * messageId}`) opens that trip's chat, a cancelled e-jeep trip
+ * (`{type:"fixed_loop_cancelled", reservationId}`) the ticket, and an e-trike
+ * wait that ended (`{type:"etrike_wait", routeId, waitId, status}`) its route;
+ * any other push with a trip id opens the trip.
  */
 export function notificationRoute(data: unknown): string | null {
-  const d = (data && typeof data === "object" ? data : {}) as { type?: unknown; tripId?: unknown };
+  const d = (data && typeof data === "object" ? data : {}) as {
+    type?: unknown;
+    tripId?: unknown;
+    reservationId?: unknown;
+    routeId?: unknown;
+  };
+  if (d.type === "fixed_loop_cancelled") {
+    // A server that does not say which ticket: the list of them.
+    if (d.reservationId == null) return "/reservations";
+    const reservationId = positiveId(d.reservationId);
+    return reservationId === null ? null : `/reservation/${reservationId}`;
+  }
+  if (d.type === "etrike_wait") {
+    const routeId = positiveId(d.routeId);
+    return routeId === null ? null : `/etrike/${routeId}`;
+  }
   const tripId = positiveId(d.tripId);
   if (tripId === null) return null;
   return d.type === "trip_chat" ? `/trip/${tripId}/chat` : `/trip/${tripId}`;
@@ -779,6 +796,13 @@ export function notificationRoute(data: unknown): string | null {
 export function notificationTripId(data: unknown): number | null {
   const d = (data && typeof data === "object" ? data : {}) as { tripId?: unknown };
   return positiveId(d.tripId);
+}
+
+/** What is old after a push that is not about a trip: the e-trike wait, the e-jeep tickets, or nothing. */
+export function notificationRefreshes(data: unknown): "wait" | "reservations" | null {
+  const type = data && typeof data === "object" ? (data as { type?: unknown }).type : null;
+  if (type === "etrike_wait") return "wait";
+  return type === "fixed_loop_cancelled" ? "reservations" : null;
 }
 
 /**

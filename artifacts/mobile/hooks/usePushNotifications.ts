@@ -6,8 +6,10 @@ import * as Notifications from "expo-notifications";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  getGetCurrentEtrikeWaitQueryKey,
   getGetPendingRatingQueryKey,
   getGetTripQueryKey,
+  getListMyFixedLoopReservationsQueryKey,
   getListTripMessagesQueryKey,
   getListTripsQueryKey,
   registerNotificationDevice,
@@ -16,6 +18,7 @@ import {
 import {
   chatPushTripId,
   isRouteOnScreen,
+  notificationRefreshes,
   notificationRoute,
   notificationTripId,
 } from "@/lib/chat-core";
@@ -86,6 +89,19 @@ export function usePushNotifications(enabled: boolean) {
       }
     })().catch(() => undefined);
 
+    /** A push about the e-trike wait or an e-jeep ticket: fetch it again. */
+    const refresh = (data: unknown) => {
+      const old = notificationRefreshes(data);
+      if (old === "wait") {
+        void queryClient.invalidateQueries({ queryKey: getGetCurrentEtrikeWaitQueryKey() });
+      }
+      if (old === "reservations") {
+        // The lists and every ticket: all their keys begin with this path.
+        const path = getListMyFixedLoopReservationsQueryKey()[0];
+        void queryClient.invalidateQueries({ predicate: (query) => String(query.queryKey[0]).startsWith(path) });
+      }
+    };
+
     const open = (response: Notifications.NotificationResponse) => {
       const id = response.notification.request.identifier;
       if (handledResponses.has(id)) return;
@@ -96,6 +112,7 @@ export function usePushNotifications(enabled: boolean) {
       if (!route) return;
       if (isRouteOnScreen(route, pathnameRef.current)) {
         // Already in front: refresh it instead of stacking a second copy.
+        refresh(data);
         const tripId = notificationTripId(data);
         if (tripId !== null) {
           void queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
@@ -123,6 +140,7 @@ export function usePushNotifications(enabled: boolean) {
     // asks for its rating.
     const received = Notifications.addNotificationReceivedListener((notification) => {
       const data = notification.request.content.data;
+      refresh(data);
       const tripId = chatPushTripId(data);
       if (tripId !== null) {
         void queryClient.invalidateQueries({ queryKey: getListTripMessagesQueryKey(tripId) });
