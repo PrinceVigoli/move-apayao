@@ -1,0 +1,17 @@
+diff --git a/android/src/main/java/com/rnmaps/maps/MapMarker.java b/android/src/main/java/com/rnmaps/maps/MapMarker.java
+index b755f9ba5a35a5bf8ab77eb66ced7b6580fe2822..dcc96a1b5397cb54a78478e3c066bd8a884062c1 100644
+--- a/android/src/main/java/com/rnmaps/maps/MapMarker.java
++++ b/android/src/main/java/com/rnmaps/maps/MapMarker.java
+@@ -522,8 +522,10 @@ public class MapMarker extends MapFeature {
+   }
+ 
+   private Bitmap createDrawable() {
+-    int width = this.width <= 0 ? 100 : this.width;
+-    int height = this.height <= 0 ? 100 : this.height;
++    // The new architecture never calls update(width, height): take the size of the
++    // view itself, or every custom marker is cut off at 100 x 100 pixels.
++    int width = this.width > 0 ? this.width : getWidth() > 0 ? getWidth() : 100;
++    int height = this.height > 0 ? this.height : getHeight() > 0 ? getHeight() : 100;
+     this.buildDrawingCache();
+ 
+     // Do not create the doublebuffer-bitmap each time. reuse it to save memory.

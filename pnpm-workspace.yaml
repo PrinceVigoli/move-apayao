@@ -179,3 +179,4 @@ minimumReleaseAgeExclude:
 
 patchedDependencies:
   image-size@1.2.1: patches/image-size@1.2.1.patch
+  react-native-maps@1.20.1: patches/react-native-maps@1.20.1.patch
