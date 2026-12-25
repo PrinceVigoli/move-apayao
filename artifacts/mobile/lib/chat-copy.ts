@@ -42,6 +42,11 @@ export function quickReplyLabel(code: string | null, stored: string | null): str
   return stored && stored.trim() ? stored : "Quick reply";
 }
 
+/** How the ride stands. `closesAt` is set only after a completed ride, so the chat knows it also without the trip. */
+export function chatRideStatus(tripStatus: string | undefined, closesAt: string | null | undefined): string | undefined {
+  return closesAt ? "completed" : tripStatus;
+}
+
 /** The line under the driver's name. `live`: new messages come at once; after the ride that word would only confuse. */
 export function chatStatusText(status: string | undefined, live: boolean): string {
   const now = live ? " · Live" : "";

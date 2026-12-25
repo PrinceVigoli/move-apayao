@@ -89,6 +89,7 @@ import {
   bubbleAccessibilityLabel,
   charactersLeftText,
   charactersOverText,
+  chatRideStatus,
   chatStatusText,
   failureText,
   locationShareDecision,
@@ -539,7 +540,8 @@ export default function TripChatScreen() {
   };
 
   const activeTrip = !!trip && CHAT_ACTIVE_STATUSES.includes(trip.status);
-  const ended = isTripEnded(trip?.status);
+  const status = chatRideStatus(trip?.status, snapshot?.closesAt);
+  const ended = isTripEnded(status);
   const phone = driver?.phone;
 
   // --- Rendering ---------------------------------------------------------------
@@ -825,7 +827,7 @@ export default function TripChatScreen() {
             {driverName ? `Chat with ${driverName}` : "Chat with your driver"}
           </Text>
           <Text style={[styles.subtitle, { color: colors.mutedForeground }]} numberOfLines={1}>
-            {chatStatusText(trip?.status, connected)}
+            {chatStatusText(status, connected)}
           </Text>
         </View>
         {!!phone && activeTrip && (

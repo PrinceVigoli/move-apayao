@@ -9,6 +9,7 @@ import {
   SHARE_LOCATION_CODE,
   arrivalAnnouncement,
   bubbleAccessibilityLabel,
+  chatRideStatus,
   chatStatusText,
   closedReasonText,
   failureText,
@@ -44,7 +45,8 @@ describe("quick replies", () => {
   // Source check: the page needs React Native, which node cannot load.
   it("go away when the ride has ended; writing and photos stay", () => {
     const chat = readFileSync(new URL("../app/trip/[id]/chat.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
-    assert.match(chat, /const ended = isTripEnded\(trip\?\.status\);/);
+    assert.match(chat, /const status = chatRideStatus\(trip\?\.status, snapshot\?\.closesAt\);\s*const ended = isTripEnded\(status\);/);
+    assert.match(chat, /\{chatStatusText\(status, connected\)\}/);
     const composer = chat.slice(chat.indexOf("styles.composerWrap,"));
     const ready = composer.match(/\{!ended && \(([\s\S]*?)\n {12}\)\}/)?.[1] ?? "";
     assert.match(ready, /accessibilityLabel="Quick replies"/);
@@ -68,6 +70,20 @@ describe("the line under the driver's name", () => {
     for (const live of [true, false]) {
       assert.equal(chatStatusText("completed", live), "Trip completed");
       assert.equal(chatStatusText("cancelled", live), "Trip cancelled");
+    }
+  });
+
+  it("the chat knows that the ride is done when the trip could not be loaded, or is an old one", () => {
+    const closesAt = "2026-12-25T09:30:00.000Z";
+    for (const known of [undefined, "in_progress", "completed"]) {
+      assert.equal(chatRideStatus(known, closesAt), "completed");
+      assert.equal(chatStatusText(chatRideStatus(known, closesAt), true), "Trip completed");
+    }
+    // Without that time it is the trip that says it.
+    for (const none of [null, undefined]) {
+      assert.equal(chatRideStatus(undefined, none), undefined);
+      assert.equal(chatRideStatus("in_progress", none), "in_progress");
+      assert.equal(chatRideStatus("cancelled", none), "cancelled");
     }
   });
 });
