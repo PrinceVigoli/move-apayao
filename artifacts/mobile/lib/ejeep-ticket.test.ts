@@ -319,6 +319,19 @@ describe("how a ticket ended", () => {
     assert.equal(ticketEndText(ticket()), null);
   });
 
+  it("says who cancelled: the trip was cancelled, or the passenger gave up the place", () => {
+    const tripCancelled = { status: "cancelled", run: run({ status: "cancelled" }) } as const;
+    // The driver's cancel ends the reservation too, without a reason.
+    for (const cancelReasonCode of [null, undefined]) {
+      assert.equal(ticketEndText(ticket({ ...tripCancelled, cancelReasonCode })), "This trip was cancelled.");
+    }
+    // Their own cancel, also when the driver cancelled the trip later.
+    assert.equal(ticketEndText(ticket({ ...tripCancelled, cancelReasonCode: "changed_mind" })), "This reservation was cancelled.");
+    for (const cancelReasonCode of [null, "changed_mind"] as const) {
+      assert.equal(ticketEndText(ticket({ status: "cancelled", cancelReasonCode })), "This reservation was cancelled.");
+    }
+  });
+
   it("only a ticket for a trip that can still come is tracked", () => {
     assert.equal(ticketLive(ticket()), true);
     assert.equal(ticketLive(ticket({ status: "boarded", run: running(1) })), true);

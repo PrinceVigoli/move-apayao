@@ -82,8 +82,9 @@ export function ticketEndText(ticket: Ticket): string | null {
   if (ticket.status === "no_show") {
     return ticket.noShowSource === "driver" ? "The driver marked you as not there." : "You were not marked on board.";
   }
+  // The driver's cancel leaves no reason on the reservation. With one, the passenger cancelled first.
+  if (ticket.run.status === "cancelled" && !ticket.cancelReasonCode) return "This trip was cancelled.";
   if (ticket.status === "cancelled") return "This reservation was cancelled.";
-  if (ticket.run.status === "cancelled") return "This trip was cancelled.";
   return ticketLive(ticket) ? null : "This trip is finished.";
 }
 
