@@ -245,11 +245,6 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
         setRefusal({ text: blocked });
         return;
       }
-      const early = tooEarlyText(run, Date.now());
-      if (early) {
-        setRefusal({ text: early, early: true });
-        return;
-      }
     }
     acting.current = true;
     setBusy(action);
@@ -272,7 +267,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
         if (action === "finish") setDetails(false);
       } else {
         setRefusal({
-          text: action === "boarding" ? boardingRefusal(run, today, result.refused) : result.refused,
+          ...(action === "boarding" ? boardingRefusal(run, today, result.refused, Date.now()) : { text: result.refused }),
           atEnd: action === "cancel" || action === "finish",
         });
       }
