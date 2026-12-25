@@ -1494,6 +1494,7 @@ function BookRideScreen({
                     {canUseMyLocation && (selectMode === "pickup" || !pickupCoord) && (
                       <Pressable
                         accessibilityRole="button"
+                        accessibilityLabel="Use my current location"
                         onPress={useMyLocation}
                         style={({ pressed }) => [styles.myLocation, { opacity: pressed ? 0.7 : 1 }]}
                       >

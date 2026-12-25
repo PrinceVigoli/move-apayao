@@ -113,6 +113,7 @@ export function LegalDocumentView({
             )
           }
           accessibilityRole="link"
+          accessibilityLabel="View on website"
           style={({ pressed }) => [styles.website, { borderColor: colors.borderStrong }, pressed && { backgroundColor: colors.secondary }]}
         >
           <Feather name="external-link" size={16} color={colors.primaryStrong} />

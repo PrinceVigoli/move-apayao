@@ -266,6 +266,7 @@ export default function HomeScreen() {
           <TapOnce
             onPress={askLocation}
             accessibilityRole="button"
+            accessibilityLabel="Turn on location to see where you are"
             style={({ pressed }) => [styles.pill, { backgroundColor: pressed ? colors.secondary : colors.card }]}
           >
             <Feather name="map-pin" size={16} color={colors.primaryStrong} />

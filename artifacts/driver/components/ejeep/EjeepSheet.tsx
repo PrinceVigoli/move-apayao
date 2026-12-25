@@ -169,6 +169,7 @@ export function EjeepSheet({
           <Pressable
             onPress={() => setDoneOpen(!doneOpen)}
             accessibilityRole="button"
+            accessibilityLabel={`Done (${done.length})`}
             accessibilityState={{ expanded: doneOpen }}
             style={styles.doneHead}
           >

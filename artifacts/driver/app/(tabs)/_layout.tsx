@@ -92,6 +92,7 @@ export default function DriverTabLayout() {
         name="index"
         options={{
           title: homeTabTitle(mode),
+          tabBarAccessibilityLabel: homeTabTitle(mode),
           tabBarIcon: ({ color }) => (
             <Feather name="navigation" size={22} color={color} />
           ),
@@ -101,6 +102,7 @@ export default function DriverTabLayout() {
         name="trips"
         options={{
           title: "Trips",
+          tabBarAccessibilityLabel: "Trips",
           href: fixedLoop ? null : undefined,
           tabBarIcon: ({ color }) => (
             <Feather name="map" size={22} color={color} />
@@ -111,6 +113,7 @@ export default function DriverTabLayout() {
         name="charging"
         options={{
           title: "Charging",
+          tabBarAccessibilityLabel: "Charging",
           tabBarIcon: ({ color }) => (
             <Feather name="battery-charging" size={22} color={color} />
           ),
@@ -120,6 +123,7 @@ export default function DriverTabLayout() {
         name="earnings"
         options={{
           title: "Earnings",
+          tabBarAccessibilityLabel: "Earnings",
           href: fixedLoop ? null : undefined,
           tabBarIcon: ({ color }) => (
             <Feather name="dollar-sign" size={22} color={color} />
@@ -130,6 +134,7 @@ export default function DriverTabLayout() {
         name="profile"
         options={{
           title: "Profile",
+          tabBarAccessibilityLabel: "Profile",
           tabBarIcon: ({ color }) => (
             <Feather name="user" size={22} color={color} />
           ),

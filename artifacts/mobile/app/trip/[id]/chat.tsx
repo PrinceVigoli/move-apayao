@@ -849,6 +849,7 @@ export default function TripChatScreen() {
             ]}
             accessible
             accessibilityRole="text"
+            accessibilityLabel={composer.notice}
           >
             <Feather
               name={composer.mode === "closed" ? "lock" : offline ? "wifi-off" : "info"}

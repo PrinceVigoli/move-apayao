@@ -391,6 +391,8 @@ export default function TrackDriverScreen() {
                 { text: "Call 911", style: "destructive", onPress: () => Linking.openURL("tel:911") },
               ])
             }
+            accessibilityRole="button"
+            accessibilityLabel="Emergency"
             style={[
               styles.action,
               styles.emergency,
@@ -404,6 +406,7 @@ export default function TrackDriverScreen() {
         {status === "completed" && (
           <TapOnce
             accessibilityRole="button"
+            accessibilityLabel="View receipt"
             onPress={() => router.push(`/trip/${tripId}/receipt` as never)}
             hitSlop={2}
             style={({ pressed }) => [

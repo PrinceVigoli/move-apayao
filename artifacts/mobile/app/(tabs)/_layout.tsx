@@ -73,6 +73,7 @@ function ClassicTabLayout() {
           name={tab.name}
           options={{
             title: tab.title,
+            tabBarAccessibilityLabel: tab.title,
             tabBarIcon: ({ color }) =>
               isIOS ? (
                 <SymbolView name={tab.sf.default} tintColor={color} size={24} />
