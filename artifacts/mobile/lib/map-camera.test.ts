@@ -267,3 +267,14 @@ test("wiring: every map of the app is AppMap, and it moves its camera only this 
   assert.match(map, /mapPadding=\{size \? padding : undefined\}/);
   assert.match(map, /const markTouched = \(\) => \{[^}]*touched: true \};\s*camera\.stop\(\);\s*\};/);
 });
+
+test("every pin has words for a screen reader, which reads a marker's title", () => {
+  const map = readFileSync(join(import.meta.dirname, "../components/map/AppMap.tsx"), "utf8").replace(/\r\n/g, "\n");
+  assert.match(map, /<Marker \{\.\.\.marker\} title=\{marker\.accessibilityLabel\} /);
+  const pins = [...map.matchAll(/<PinMarker\b[\s\S]*?\n\s*>/g)].map(([pin]) => pin);
+  assert.equal(pins.length, 5, "vehicles, arrows, terminals, stops and points");
+  for (const pin of pins) {
+    assert.match(pin, /accessibilityLabel=|accessible=\{false\}/);
+    assert.doesNotMatch(pin, /\b(title|description)=/);
+  }
+});

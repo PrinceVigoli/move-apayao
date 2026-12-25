@@ -162,7 +162,6 @@ export function LguRouteMap({
           <PinMarker
             key={`${stop.key}|${stop.ordinal}|${stop.state}|${stop.badge}`}
             coordinate={stop.coordinate}
-            title={stop.title}
             accessibilityLabel={stopLabel(stop, kind)}
             anchor={CENTER}
             zIndex={stop.state === "next" ? 4 : 3}
@@ -183,7 +182,7 @@ export function LguRouteMap({
           <PinMarker
             key={kind}
             coordinate={me}
-            title={kind === "ejeep" ? "Your e-jeep" : "Your e-trike"}
+            accessibilityLabel={kind === "ejeep" ? "Your e-jeep" : "Your e-trike"}
             anchor={CENTER}
             zIndex={6}
           >
@@ -268,7 +267,6 @@ function PersonMarker({ person, onPress }: { person: LguPerson; onPress?: (id: s
   return (
     <PinMarker
       coordinate={person.coordinate}
-      title={name}
       accessibilityLabel={name}
       // With a name the pin stands on the place, without one it lies on it.
       anchor={person.label ? { x: 0.5, y: 1 } : CENTER}

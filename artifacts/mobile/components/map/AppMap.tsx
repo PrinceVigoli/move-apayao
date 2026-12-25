@@ -214,7 +214,6 @@ export function AppMap({
         key={assigned ? "assigned" : `vehicle-${pin.id}`}
         look={`${pin.kind}|${badge}|${pin.old === true}|${iconsReady}`}
         coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
-        title={pin.label}
         zIndex={assigned ? 30 : 20}
         anchor={{ x: 0.5, y: pinAnchorY(look.size, badge !== "") }}
         accessibilityLabel={pin.accessibilityLabel}
@@ -352,8 +351,6 @@ export function AppMap({
             key={`terminal-${pin.id}`}
             look={`${pin.waitingLabel}|${iconsReady}`}
             coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
-            title={pin.name}
-            description={pin.waitingLabel}
             zIndex={9}
             anchor={{ x: 0.5, y: pinAnchorY(TERMINAL_PIN.size, pin.waitingLabel !== "") }}
             accessibilityLabel={pin.accessibilityLabel}
@@ -380,7 +377,6 @@ export function AppMap({
               key={`stop-${pin.id}`}
               look={`${pin.selected}|${pin.small}|${pin.badge}|${stopNumberText(pin)}|${pin.line}`}
               coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
-              title={pin.name}
               zIndex={pin.selected ? 11 : 10}
               anchor={{ x: 0.5, y: pinAnchorY(disc, pin.badge !== "") }}
               accessibilityLabel={pin.accessibilityLabel}
@@ -425,7 +421,6 @@ export function AppMap({
               key={`point-${id}`}
               look={`${draggable}|${iconsReady}`}
               coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
-              title={pin.title}
               zIndex={id === "pickup" ? 41 : 40}
               anchor={{ x: 0.5, y: 0.5 }}
               draggable={draggable}
@@ -500,15 +495,17 @@ export function AppMap({
 /**
  * A marker with our own picture. Android redraws such a picture on every
  * frame while `tracksViewChanges` is on, so it goes off shortly after the
- * look last changed.
+ * look last changed. A screen reader reads a marker's title, so that is
+ * always its accessibilityLabel (patches/ keeps Google from showing the title
+ * in a bubble).
  */
-function PinMarker({ look, ...marker }: MapMarkerProps & { look: string }) {
+function PinMarker({ look, ...marker }: Omit<MapMarkerProps, "title" | "description"> & { look: string }) {
   const [drawnLook, setDrawnLook] = useState<string | null>(null);
   useEffect(() => {
     const timer = setTimeout(() => setDrawnLook(look), PIN_DRAW_MS);
     return () => clearTimeout(timer);
   }, [look]);
-  return <Marker {...marker} tracksViewChanges={drawnLook !== look} />;
+  return <Marker {...marker} title={marker.accessibilityLabel} tracksViewChanges={drawnLook !== look} />;
 }
 
 function PinBadge({ text }: { text: string }) {

@@ -277,3 +277,16 @@ test("wiring: the offer and trip map is one of them; a finger on it wins, also w
   assert.match(map, /onRegionChangeStart=\{\(e\) => \{\s*if \(!e\.nativeEvent\.isGesture\) return;\s*camera\.stop\(\);\s*movedFrom\.current = /);
   assert.match(map, /if \(movedFrom\.current === regionKey\(frame\)\) return;/);
 });
+
+test("every pin has words for a screen reader, which reads a marker's title", () => {
+  assert.match(read("../components/PinMarker.tsx"), /<Marker \{\.\.\.marker\} title=\{marker\.accessibilityLabel\} /);
+  const files = ["app/(tabs)/charging.tsx", "app/trip/[id]/navigate.tsx", "components/RouteMap.tsx", "components/LguRouteMap.tsx"];
+  for (const file of files) {
+    const source = read(`../${file}`);
+    for (const [pin] of source.matchAll(/<PinMarker\b[\s\S]*?\n\s*>/g)) {
+      assert.match(pin, /accessibilityLabel=/, file);
+      assert.doesNotMatch(pin, /\b(title|description)=/, file);
+    }
+    for (const [pin] of source.matchAll(/<Marker\b[\s\S]*?>/g)) assert.match(pin, /\btitle=/, file);
+  }
+});

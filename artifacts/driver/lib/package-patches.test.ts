@@ -33,3 +33,14 @@ test("the installed map library draws a pin in its own size", () => {
   assert.match(draw, /int width = this\.width > 0 \? this\.width : getWidth\(\) > 0 \? getWidth\(\) : 100;/, "run pnpm install");
   assert.match(draw, /int height = this\.height > 0 \? this\.height : getHeight\(\) > 0 \? getHeight\(\) : 100;/);
 });
+
+test("the installed map library shows no bubble of Google's own above a tapped pin", () => {
+  // Without the patch every pin with a title gets one, and the map moves to the pin by itself.
+  const map = read("../node_modules/react-native-maps/android/src/main/java/com/rnmaps/maps/MapView.java");
+  const press = map.slice(map.indexOf("public boolean onMarkerClick("), map.indexOf("marker.showInfoWindow();"));
+  assert.match(
+    press,
+    /airMapMarker, "onPress", event\);\s*handleMarkerSelection\(airMapMarker\);[\s\S]*if \(airMapMarker\.getCalloutView\(\) == null\) \{\s*return true;\s*\}/,
+    "run pnpm install",
+  );
+});

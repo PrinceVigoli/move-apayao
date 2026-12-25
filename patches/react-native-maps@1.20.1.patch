@@ -15,3 +15,21 @@ index b755f9ba5a35a5bf8ab77eb66ced7b6580fe2822..dcc96a1b5397cb54a78478e3c066bd8a
      this.buildDrawingCache();
  
      // Do not create the doublebuffer-bitmap each time. reuse it to save memory.
+diff --git a/android/src/main/java/com/rnmaps/maps/MapView.java b/android/src/main/java/com/rnmaps/maps/MapView.java
+index a193a475322e7c30b59ecc48df2e90b21ae47415..e23c5a337bd35f8f891aeb86aae5bc27c8fe5629 100644
+--- a/android/src/main/java/com/rnmaps/maps/MapView.java
++++ b/android/src/main/java/com/rnmaps/maps/MapView.java
+@@ -300,6 +300,13 @@ public class MapView extends com.google.android.gms.maps.MapView implements Goog
+ 
+         handleMarkerSelection(airMapMarker);
+ 
++        // Without a callout of the app there is nothing to open: no bubble of
++        // Google's own with the title (which stays, for TalkBack), and the app
++        // itself decides whether the map moves.
++        if (airMapMarker.getCalloutView() == null) {
++          return true;
++        }
++
+         // Return false to open the callout info window and center on the marker
+         // https://developers.google.com/android/reference/com/google/android/gms/maps/GoogleMap
+         // .OnMarkerClickListener

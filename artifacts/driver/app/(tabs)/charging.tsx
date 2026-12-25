@@ -230,7 +230,7 @@ export default function ChargingScreen() {
                 <PinMarker
                   key={vehicle}
                   coordinate={{ latitude: loc.lat, longitude: loc.lon }}
-                  title={vehicle === "etrike" ? "Your e-trike" : "Your e-jeep"}
+                  accessibilityLabel={vehicle === "etrike" ? "Your e-trike" : "Your e-jeep"}
                   anchor={{ x: 0.5, y: 0.5 }}
                 >
                   <LguVehiclePin mode={vehicle} />
