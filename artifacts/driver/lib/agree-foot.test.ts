@@ -41,6 +41,12 @@ test("'Please tick every box' comes with the first box that is not ticked: the b
   }
   assert.match(block, /<View style=\{styles\.row\} onLayout=\{onLayout\}>/);
   const hook = read("../hooks/useOpenBox.ts");
+  // It knows where each part stands and where the page is; a row's own place counts from the block.
+  assert.match(hook, /onPlace: \([^)]*\) => \{\s*places\.current\[part\] = layout;/);
+  assert.match(hook, /onScroll: \([^)]*\) => \{\s*offset\.current = e\.nativeEvent\.contentOffset\.y;/);
+  assert.match(hook, /const top = \(places\.current\.block\?\.y \?\? 0\) \+ row\.y;/);
+  // The whole box, with its text, and the page really moves there.
+  assert.match(hook, /bottom: top \+ row\.height \}\);\s*if \(y !== null\) view\.current\?\.scrollTo\(\{ y, animated: true \}\);/);
   // The message takes its room from the page only after the press: it looks again then, from where the page was.
   assert.match(hook, /asked\.current = \{ offset: offset\.current, covered \};\s*look\(\);/);
   assert.match(hook, /visible\.current = e\.nativeEvent\.layout\.height;\s*(\/\/[^\n]*\s*)?look\(\);\s*asked\.current = null;/);
