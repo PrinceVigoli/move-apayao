@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, AppState } from "react-native";
+import { AccessibilityInfo, Alert, AppState } from "react-native";
 import * as Location from "expo-location";
 import * as Haptics from "expo-haptics";
 import { useQuery } from "@tanstack/react-query";
@@ -26,8 +26,11 @@ import {
 } from "@/lib/sos-outbox";
 import {
   SOS_ACTIVE_POLL_MS,
+  SOS_CLOSED_BODY,
+  SOS_CLOSED_TITLE,
   SOS_SENT_TITLE,
   SOS_TICK_MS,
+  closedByOffice,
   sosIsActive,
   sosLocationReasonFor,
   sosOwnerFrom,
@@ -146,6 +149,8 @@ export function SosProvider({ children }: { children: React.ReactNode }) {
   const triggering = useRef(false);
   const ownerRef = useRef(ownerId);
   ownerRef.current = ownerId;
+  const sosRef = useRef(sos);
+  sosRef.current = sos;
 
   // The stored SOS of this driver, at app start and at every sign-in.
   // Reopening the app with an SOS stored returns to the SOS screen.
@@ -174,6 +179,7 @@ export function SosProvider({ children }: { children: React.ReactNode }) {
     () =>
       subscribeSos((state, event) => {
         if (state && state.ownerId !== ownerRef.current) return;
+        const before = sosRef.current;
         setSos(state);
         if (state && event === "accepted") {
           setConfirmed(true);
@@ -184,7 +190,9 @@ export function SosProvider({ children }: { children: React.ReactNode }) {
           setConfirmed(true);
         } else if (event === "closed") {
           setVisible(false);
-          AccessibilityInfo.announceForAccessibility("Your SOS is closed.");
+          // The box is read out by itself.
+          if (closedByOffice(before)) Alert.alert(SOS_CLOSED_TITLE, SOS_CLOSED_BODY);
+          else AccessibilityInfo.announceForAccessibility("Your SOS is closed.");
         }
       }),
     [],

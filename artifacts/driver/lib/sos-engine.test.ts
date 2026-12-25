@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SOS_STATE_KEY, sosOwnerFrom, type SosFix, type SosHttpResult, type SosLocalState } from "./sos-core";
+import { SOS_STATE_KEY, closedByOffice, sosOwnerFrom, type SosFix, type SosHttpResult, type SosLocalState } from "./sos-core";
 import { SOS_TOMBSTONE_KEY, createSosEngine, type SosRefresh } from "./sos-engine";
 
 const T0 = 1_800_000_000_000;
@@ -242,6 +242,45 @@ test("engine: cancel wins over a location in flight; cleared on a matching id", 
   assert.equal(h.stored(), null);
   // A tombstone remembers it for late polls.
   assert.ok(h.data.get(SOS_TOMBSTONE_KEY));
+});
+
+test("engine: when an SOS closes, the app has already heard whether the driver asked for it", async () => {
+  const RESOLVED = { id: 41, status: "resolved" };
+  /** An open SOS, and a listener that keeps the last state as SosProvider does. */
+  const start = async () => {
+    const h = harness();
+    const office: boolean[] = [];
+    let last: SosLocalState | null = null;
+    h.engine.subscribe((state, event) => {
+      if (event === "closed") office.push(closedByOffice(last));
+      last = state;
+    });
+    await h.engine.storeNewSos({ ownerId: OWNER, fix: FIX, mintId: h.mint });
+    h.replies.push(ok(OPEN));
+    await h.engine.drain();
+    h.env.now += 30_000;
+    return { h, office };
+  };
+  // The office closed it: the poll says so, or the answer to a location. Once, also when both do.
+  const polled = await start();
+  await polled.h.engine.applyPoll(OWNER, { sos: null, requestedAt: polled.h.env.now });
+  await polled.h.engine.applyPoll(OWNER, { sos: null, requestedAt: polled.h.env.now });
+  assert.deepEqual(polled.office, [true]);
+  const sent = await start();
+  sent.h.replies.push(http(409, "SOS_CLOSED", { sos: RESOLVED }));
+  await sent.h.engine.drain(async () => ({ ...FIX, capturedAt: sent.h.env.now }));
+  await sent.h.engine.applyPoll(OWNER, { sos: null, requestedAt: sent.h.env.now });
+  assert.deepEqual(sent.office, [true]);
+  // "I'm safe": sent by this phone, or learned from the poll before the answer came.
+  const own = await start();
+  await own.h.engine.requestCancel(OWNER);
+  own.h.replies.push(ok(RESOLVED, 200));
+  await own.h.engine.drain();
+  assert.deepEqual(own.office, [false]);
+  const late = await start();
+  await late.h.engine.requestCancel(OWNER);
+  await late.h.engine.applyPoll(OWNER, { sos: null, requestedAt: late.h.env.now });
+  assert.deepEqual(late.office, [false]);
 });
 
 test("engine: a cancel answer for another id never clears this SOS", async () => {

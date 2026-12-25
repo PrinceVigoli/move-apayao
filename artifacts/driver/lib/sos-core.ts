@@ -61,6 +61,10 @@ export const SOS_CANCEL_CONFIRM_TITLE = "Cancel SOS?";
 export const SOS_CANCEL_CONFIRM_BODY = "Only cancel if you are safe. The office will see that you cancelled it.";
 export const SOS_CANCEL_PENDING = "Your cancel will be sent as soon as there is signal.";
 export const SOS_CANCEL_NEEDS_SIGNAL = "Saved — reconnect to cancel.";
+/** The office closed it, not the driver. */
+export const SOS_CLOSED_TITLE = "SOS closed";
+export const SOS_CLOSED_BODY =
+  "The MOVE Apayao office has closed your SOS. If you still need help, hold the SOS button again or call 911.";
 export const SOS_REFUSED = "This account cannot send an SOS. Call 911 if you need help.";
 export const SOS_ARM_TITLE = "Emergency";
 export const SOS_ARM_BODY = "Hold the SOS button for 3 seconds to alert the MOVE Apayao office with your location.";
@@ -579,6 +583,11 @@ export function requestSosCancel(state: SosLocalState, now: number): SosLocalSta
   if (state.phase === "refused") return null;
   if (state.cancelRequested) return state;
   return { ...state, cancelRequested: true, nextCancelAt: now };
+}
+
+/** Who closed an SOS, from the last state known before it closed: the office, unless "I'm safe" was confirmed. */
+export function closedByOffice(before: Pick<SosLocalState, "cancelRequested"> | null): boolean {
+  return before !== null && !before.cancelRequested;
 }
 
 /**

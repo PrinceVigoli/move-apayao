@@ -7,6 +7,8 @@ import {
   SOS_ACTION_TONES,
   SOS_ACTIVE_POLL_MS,
   SOS_CANCEL_RETRY_MS,
+  SOS_CLOSED_BODY,
+  SOS_CLOSED_TITLE,
   SOS_FIX_MAX_AGE_MS,
   SOS_HOLD_MS,
   SOS_LOCATION_BACKOFF_MS,
@@ -19,6 +21,7 @@ import {
   applyLocationResult,
   applyRaiseResult,
   canCancelSos,
+  closedByOffice,
   createSosState,
   holdJustFired,
   holdOutcome,
@@ -542,6 +545,34 @@ test("wiring: the SOS page and the spoken text say that same sentence", () => {
     read("../contexts/SosContext.tsx"),
     /if \(state && event === "accepted"\) \{[\s\S]*?announceForAccessibility\(`\$\{SOS_SENT_TITLE\}\. \$\{sosSentBody\(state\)\}`\);\s*\} else if/,
   );
+});
+
+test("who closed an SOS: the office, unless the driver asked for it himself", () => {
+  assert.equal(closedByOffice(opened()), true);
+  // The office closed it before this phone knew that it had arrived.
+  assert.equal(closedByOffice(fresh()), true);
+  // "I'm safe" was confirmed, also while the SOS was still being sent.
+  assert.equal(closedByOffice(requestSosCancel(opened(), T0)), false);
+  assert.equal(closedByOffice(requestSosCancel(fresh(), T0)), false);
+  // Nothing known about it: nothing is said about the office.
+  assert.equal(closedByOffice(null), false);
+});
+
+test("wiring: a box says that the office closed the SOS; after the driver's own \"I'm safe\" there is none", () => {
+  assert.equal(SOS_CLOSED_TITLE, "SOS closed");
+  assert.equal(
+    SOS_CLOSED_BODY,
+    "The MOVE Apayao office has closed your SOS. If you still need help, hold the SOS button again or call 911.",
+  );
+  const context = readFileSync(new URL("../contexts/SosContext.tsx", import.meta.url), "utf8");
+  // At "closed" the record is gone: the last one known is looked at, read before the new one is set.
+  assert.match(context, /sosRef\.current = sos;/);
+  assert.match(context, /const before = sosRef\.current;\s*setSos\(state\);/);
+  assert.match(
+    context,
+    /event === "closed"\) \{\s*setVisible\(false\);\s*(\/\/[^\n]*\s*)?if \(closedByOffice\(before\)\) Alert\.alert\(SOS_CLOSED_TITLE, SOS_CLOSED_BODY\);\s*else AccessibilityInfo\.announceForAccessibility\("Your SOS is closed\."\);/,
+  );
+  assert.equal(context.match(/Alert\.alert\(/g)?.length, 1);
 });
 
 // --- Restore after restart -----------------------------------------------------------
