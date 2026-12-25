@@ -61,14 +61,15 @@ export function savedStations<T extends StationLike>(
 
 export function chargingView<T extends StationLike>(input: {
   view: DataView;
+  /** The server's list. At a new place it is the last one, until the new one is there. */
   data: T[] | undefined;
   saved: T[] | null | undefined;
 }): ChargingView<T> {
   const { view, data, saved } = input;
-  if (view === "error") return { kind: "error" };
-  if (view === "fresh" && data) {
+  if (data && view !== "saved" && view !== "no_signal") {
     return data.length > 0 ? { kind: "list", stations: data, saved: false } : { kind: "empty" };
   }
+  if (view === "error") return { kind: "error" };
   const stations = data ?? saved;
   if (stations && stations.length > 0) return { kind: "list", stations, saved: view !== "loading" };
   if (view === "loading" || stations === undefined) return { kind: "loading" };

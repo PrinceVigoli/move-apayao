@@ -12,6 +12,8 @@ import {
 import { useColors } from "@/hooks/useColors";
 import { useLocation, APAYAO_FALLBACK } from "@/hooks/useLocation";
 import { useMapCamera } from "@/hooks/useMapCamera";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
+import { useRefetchOnReturn } from "@/hooks/useRefetchOnReturn";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -55,8 +57,20 @@ export default function ChargingScreen() {
       enabled: !loc.loading,
     },
   });
-  const { data, isRefetching, refetch } = query;
+  const { data, refetch } = query;
   const offline = useNoAnswer(query) || deviceOffline;
+
+  useRefetchOnReturn(() => {
+    void loc.refresh();
+    // The first time the list waits for the position.
+    if (!loc.loading) void refetch({ cancelRefetch: false });
+  });
+  // Spinner only for a pull of the driver, not each time the tab opens.
+  const pull = usePullToRefresh(() => Promise.all([loc.refresh(), refetch()]));
+
+  // At a new place the list is asked for again. Until it is there the last one stays.
+  const loaded = useRef(data);
+  if (data) loaded.current = data;
 
   // This tab's own copy of the last list; undefined until it is read.
   const [cached, setCached] = useState<DriverChargingStation[] | null>();
@@ -84,7 +98,7 @@ export default function ChargingScreen() {
           .findAll({ queryKey: [getListDriverChargingStationsQueryKey()[0]] })
           .map((q) => ({ data: q.state.data, updatedAt: q.state.dataUpdatedAt })),
   );
-  const view = chargingView({ view: dataView(query, offline), data, saved });
+  const view = chargingView({ view: dataView(query, offline), data: loaded.current, saved });
   const listed = view.kind === "list" ? view.stations : null;
 
   const stations = useMemo<DriverChargingStation[]>(() => {
@@ -116,9 +130,7 @@ export default function ChargingScreen() {
       latitudeDelta: Math.max((maxLat - minLat) * 1.6, 0.02),
       longitudeDelta: Math.max((maxLon - minLon) * 1.6, 0.02),
     };
-    // Frame once per list change, not on every GPS tick.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stations, hasFix]);
+  }, [stations, hasFix, loc.lat, loc.lon]);
 
   const map = useRef<MapView | null>(null);
   const camera = useMapCamera(map);
@@ -132,11 +144,7 @@ export default function ChargingScreen() {
   return (
     <TabScreen
       refreshControl={
-        <RefreshControl
-          refreshing={isRefetching}
-          onRefresh={() => void refetch()}
-          tintColor={colors.accent}
-        />
+        <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.accent} />
       }
     >
       <PageTitle title="Charging" subtitle="Charging stations for your vehicle" />

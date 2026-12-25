@@ -24,7 +24,7 @@ test("trips, earnings and the e-jeep driver's work do that", () => {
 });
 
 test("the pull spinner shows for a pull only, not each time a tab opens", () => {
-  for (const file of ["app/(tabs)/trips.tsx", "app/(tabs)/earnings.tsx"]) {
+  for (const file of ["app/(tabs)/trips.tsx", "app/(tabs)/earnings.tsx", "app/(tabs)/charging.tsx"]) {
     const source = read(file);
     assert.match(source, /<RefreshControl refreshing=\{pull\.refreshing\} onRefresh=\{pull\.onRefresh\}/, file);
     assert.match(source, /const pull = usePullToRefresh\(/, file);
