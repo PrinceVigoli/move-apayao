@@ -190,25 +190,25 @@ const around = (point: LatLng, delta: number): MapRegion => ({
 const mercator = (latitude: number) => Math.log(Math.tan(Math.PI / 4 + (latitude * Math.PI) / 360));
 const latitudeAt = (y: number) => (Math.atan(Math.exp(y)) * 360) / Math.PI - 90;
 
-/**
- * The corners with `lift` dp more to the south, so that a fit into `room`
- * leaves what they frame that much higher. A bigger padding at the bottom would
- * not hold: Android's map goes back to its own padding right after the move,
- * and that has another middle.
- */
-function lifted([sw, ne]: [LatLng, LatLng], room: MapSize, lift: number): [LatLng, LatLng] {
-  const south = mercator(sw.latitude);
-  const perDp = Math.max(
-    ((ne.longitude - sw.longitude) * Math.PI) / 180 / room.width,
-    (mercator(ne.latitude) - south) / (room.height - lift),
+/** `by` radians of that map further south. */
+const southOf = (point: LatLng, by: number): LatLng =>
+  by === 0 ? point : { ...point, latitude: latitudeAt(mercator(point.latitude) - by) };
+
+/** The zoom (dp for each radian of that map) that shows the corners as big as they can be in `width` x `height` dp. */
+const zoomFor = ([sw, ne]: [LatLng, LatLng], width: number, height: number) =>
+  Math.min(
+    width / (((ne.longitude - sw.longitude) * Math.PI) / 180),
+    height / (mercator(ne.latitude) - mercator(sw.latitude)),
   );
-  return [{ latitude: latitudeAt(south - lift * perDp), longitude: sw.longitude }, ne];
-}
 
 /**
  * The camera move for a focus. `insets` must already be usable ones. `foot`:
  * how high the credit and the round button stand in the part they leave free.
  * Lines end above those, as long as the map is high enough for it.
+ *
+ * For that the frame reaches further south than what it shows. A bigger
+ * padding at the bottom would not hold: Android's map goes back to its own
+ * padding right after the move, and that has another middle.
  */
 export function cameraMove(focus: CameraTarget, size: MapSize, insets: MapInsets, foot = 0): CameraMove | null {
   if (focus.type === "center") {
@@ -225,17 +225,18 @@ export function cameraMove(focus: CameraTarget, size: MapSize, insets: MapInsets
     STREET_ZOOM_DELTA,
     focus.type === "follow" || focus.maxZoom === undefined ? 0 : (360 / 2 ** focus.maxZoom) * (size.width / 256),
   );
-  if (ne.latitude - sw.latitude < closest && ne.longitude - sw.longitude < closest) {
-    const middle = {
-      latitude: (sw.latitude + ne.latitude) / 2,
-      longitude: (sw.longitude + ne.longitude) / 2,
-    };
-    return { type: "region", region: around(middle, closest) };
-  }
+  const middle = {
+    latitude: (sw.latitude + ne.latitude) / 2,
+    longitude: (sw.longitude + ne.longitude) / 2,
+  };
   const width = size.width - insets.left - insets.right;
   const height = size.height - insets.top - insets.bottom;
   const edge = Math.max(0, Math.min(FIT_EDGE, Math.floor((Math.min(width, height) - MIN_FIT) / 2)));
   const room = { width: width - 2 * edge, height: height - 2 * edge };
-  const lift = foot > 0 ? Math.min(foot + PIN_ROOM - edge, room.height - MIN_VISIBLE) : 0;
-  return { type: "fit", corners: lift > 0 ? lifted(corners, room, lift) : corners, edge };
+  const lift = foot > 0 ? Math.max(0, Math.min(foot + PIN_ROOM - edge, room.height - MIN_VISIBLE)) : 0;
+  const zoom = zoomFor(corners, room.width, room.height - lift);
+  // Not closer than `closest`, and from there on the same zoom: no jump while two places come together.
+  const most = zoomFor(moveCorners({ type: "region", region: around(middle, closest) }), width, height);
+  if (zoom >= most) return { type: "region", region: around(southOf(middle, lift / 2 / most), closest) };
+  return { type: "fit", corners: [southOf(sw, lift / zoom), ne], edge };
 }
