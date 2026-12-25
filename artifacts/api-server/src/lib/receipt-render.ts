@@ -111,9 +111,10 @@ export function drawReceipt(doc: PdfDoc, receipt: Receipt): void {
   drawHeader(doc, "E-jeep reservation receipt", receipt.number);
   row(doc, "Passenger", text(receipt.passengerName));
   row(doc, "Loop", text(`${receipt.loopName} (${receipt.directionLabel})`));
-  row(doc, "Run date", text(receipt.runDate));
-  row(doc, "Departs", text(receipt.departureAtManila));
-  row(doc, "Arrives", text(receipt.arrivalAtManila));
+  // The whole trip's, not those at the passenger's own stops below.
+  row(doc, "Trip date", text(receipt.runDate));
+  row(doc, "Trip start", text(receipt.departureAtManila));
+  row(doc, "Trip end", text(receipt.arrivalAtManila));
   row(doc, "Boarding stop", text(receipt.boardingStop));
   row(doc, "Drop-off stop", text(receipt.dropoffStop));
   row(doc, "Driver", text(receipt.driver.name));

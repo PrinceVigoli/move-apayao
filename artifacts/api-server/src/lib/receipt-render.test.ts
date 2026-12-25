@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import test from "node:test";
 import { LEGACY_DEFAULT_FARE_POLICY } from "./fare";
+import { createPdfDocument } from "./pdf-kit";
 import { buildReservationReceipt, buildTripReceipt, type Receipt } from "./receipt";
-import { writeReceiptPdf } from "./receipt-render";
+import { drawReceipt, writeReceiptPdf } from "./receipt-render";
 
 async function pdf(receipt: Receipt): Promise<Buffer> {
   const out = new PassThrough();
@@ -71,24 +72,37 @@ test("the driver-to-pickup line fits one page: with every other line, and with l
   assert.equal(pages(await pdf(tripReceipt({ ...explained, pickupAddress: long, dropoffAddress: long }))), 1);
 });
 
+const reservationReceipt = () =>
+  buildReservationReceipt({
+    id: 7,
+    passengerName: "Maria Santos",
+    serviceName: "Luna-Pudtol E-Jeep",
+    direction: "to_pudtol",
+    serviceDate: "2027-03-10",
+    departureAt: new Date("2027-03-10T00:00:00Z"),
+    arrivalAt: new Date("2027-03-10T01:00:00Z"),
+    pickupName: "Luna Plaza",
+    dropoffName: "Pudtol Market",
+    driverName: "Carla Diaz",
+    unitLabel: "EJ-01",
+  });
+
 test("a reservation receipt is a one-page PDF", async () => {
-  const file = await pdf(
-    buildReservationReceipt({
-      id: 7,
-      passengerName: "Maria Santos",
-      serviceName: "Luna-Pudtol E-Jeep",
-      direction: "to_pudtol",
-      serviceDate: "2027-03-10",
-      departureAt: new Date("2027-03-10T00:00:00Z"),
-      arrivalAt: new Date("2027-03-10T01:00:00Z"),
-      pickupName: "Luna Plaza",
-      dropoffName: "Pudtol Market",
-      driverName: "Carla Diaz",
-      unitLabel: "EJ-01",
-    }),
-  );
+  const file = await pdf(reservationReceipt());
   assert.equal(file.subarray(0, 5).toString(), "%PDF-");
   assert.equal(pages(file), 1);
+});
+
+test("a reservation receipt says that its date and times are the trip's, beside the passenger's own stops", (t) => {
+  const receipt = reservationReceipt();
+  const doc = createPdfDocument({ size: "A6", margin: 20, info: { Title: "Test" } });
+  const text = t.mock.method(doc, "text");
+  drawReceipt(doc, receipt);
+  const drawn = text.mock.calls.map((call) => call.arguments[0]);
+  assert.deepEqual(drawn.slice(drawn.indexOf("Loop") + 2, drawn.indexOf("Driver")), [
+    "Trip date", receipt.runDate, "Trip start", receipt.departureAtManila, "Trip end", receipt.arrivalAtManila,
+    "Boarding stop", "Luna Plaza", "Drop-off stop", "Pudtol Market",
+  ]);
 });
 
 test("characters the standard fonts lack do not break the PDF", async () => {
