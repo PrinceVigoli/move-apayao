@@ -1,11 +1,5 @@
 import { cn } from "@/lib/utils"
-import {
-  CHARGE_BADGE_ICON,
-  VEHICLE_KIND_ICON,
-  VEHICLE_KIND_LABEL,
-  chargeBadge,
-  type VehicleKind,
-} from "@/lib/vehicle-icon"
+import { VEHICLE_KIND_ICON, VEHICLE_KIND_LABEL, type VehicleKind } from "@/lib/vehicle-icon"
 
 /**
  * A vehicle's icon, chosen by `vehicleKind` (lib/vehicle-icon.ts). Size and
@@ -27,14 +21,5 @@ export function VehicleIcon({
     ? { role: "img" as const, "aria-label": VEHICLE_KIND_LABEL[kind] }
     : { "aria-hidden": true as const }
 
-  if (!chargeBadge(kind)) return <Glyph className={className} {...a11y} />
-
-  const Badge = CHARGE_BADGE_ICON
-  return (
-    <span className={cn("relative inline-block shrink-0", className)} {...a11y}>
-      <Glyph className="h-full w-full" aria-hidden="true" />
-      {/* Charge badge in the empty top-left corner of the motorbike glyph. */}
-      <Badge className="absolute left-0 top-0 h-[42%] w-[42%] fill-current" strokeWidth={1.5} aria-hidden="true" />
-    </span>
-  )
+  return <Glyph className={cn(className, kind === "etrike" && "fill-current")} {...a11y} />
 }

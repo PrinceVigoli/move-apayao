@@ -1,11 +1,11 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { Bus, Motorbike, Truck } from "lucide-react"
+import { Bus, Motorbike, Truck, Zap } from "lucide-react"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
 import {
-  VEHICLE_KINDS,
   VEHICLE_KIND_ICON,
   VEHICLE_KIND_LABEL,
-  chargeBadge,
   vehicleKind,
   vehicleMarkerGlyph,
 } from "./vehicle-icon"
@@ -56,27 +56,17 @@ test("the first value naming a class wins; a trike hint is the fallback", () => 
   assert.equal(vehicleKind("any", "van"), "trike")
 })
 
-test("icons: e-jeep is a bus, trikes a motorbike, e-trike adds the charge badge", () => {
+test("icons: e-jeep is a bus, e-trike the lightning bolt of the apps, every other trike a motorbike", () => {
   assert.equal(VEHICLE_KIND_ICON.ejeep, Bus)
-  assert.equal(VEHICLE_KIND_ICON.etrike, Motorbike)
+  assert.equal(VEHICLE_KIND_ICON.etrike, Zap)
   assert.equal(VEHICLE_KIND_ICON.ctrike, Motorbike)
   assert.equal(VEHICLE_KIND_ICON.trike, Motorbike)
   assert.equal(VEHICLE_KIND_ICON.vehicle, Truck)
-  assert.deepEqual(
-    VEHICLE_KINDS.filter((kind) => chargeBadge(kind)),
-    ["etrike"],
-  )
 })
 
-test("the three classes look different: glyph plus badge are unique", () => {
+test("the three classes look different: each has its own icon", () => {
   const kinds = ["ejeep", "etrike", "ctrike"] as const
-  for (const a of kinds) {
-    for (const b of kinds) {
-      if (a === b) continue
-      const same = VEHICLE_KIND_ICON[a] === VEHICLE_KIND_ICON[b] && chargeBadge(a) === chargeBadge(b)
-      assert.equal(same, false, `${a} and ${b} must not look the same`)
-    }
-  }
+  assert.equal(new Set(kinds.map((kind) => VEHICLE_KIND_ICON[kind])).size, kinds.length)
 })
 
 test("labels are meaningful and use the agreed spelling", () => {
@@ -96,10 +86,14 @@ test("map-marker glyphs differ for the three classes and are valid fragments", (
   const neutral = vehicleMarkerGlyph("vehicle")
   assert.equal(new Set([ejeep, etrike, ctrike, neutral]).size, 4)
   assert.equal(vehicleMarkerGlyph("trike"), ctrike)
-  // The e-trike is the c-trike glyph plus the badge.
-  assert.ok(etrike.startsWith(ctrike))
   for (const glyph of [ejeep, etrike, ctrike, neutral]) {
     assert.ok(!glyph.includes("undefined"))
     assert.match(glyph, /^<(g|path)\b/)
   }
+})
+
+test("on the map the e-trike is the bolt alone, filled white, in the same box as the other signs", () => {
+  const box = /^<g [^>]*>/.exec(vehicleMarkerGlyph("ctrike"))![0]
+  const bolt = / d="([^"]+)"/.exec(renderToStaticMarkup(createElement(Zap)))![1]
+  assert.equal(vehicleMarkerGlyph("etrike"), `${box}<path d="${bolt}" fill="white"/></g>`)
 })
