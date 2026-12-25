@@ -132,6 +132,21 @@ test("wiring: End duty during a restore holds, on the server and for the locatio
   assert.ok(failed.indexOf("if (endedByDriver.current)") < failed.indexOf("setError("));
 });
 
+test("wiring: a cancel that ends the shift on the server ends a running restore too", () => {
+  const ctx = read("../contexts/DriverStatusContext.tsx");
+  const ended = ctx.slice(ctx.indexOf("const applyServerOffline = useCallback"), ctx.indexOf("// Restore an intentionally active shift"));
+  const at = (text: string) => {
+    const i = ended.indexOf(text);
+    assert.ok(i >= 0, text);
+    return i;
+  };
+  // Before anything waits, so the restore sees it at its next step.
+  assert.ok(at("endedByDriver.current = true;") < at("await "));
+  // The restore's "available" may have reached the server after the cancel. A go-online after this wins.
+  assert.ok(at("const startedIn = offlineGeneration();") < at("await "));
+  assert.match(ended, /await markWentOffline\(startedIn\)\.catch\(\(\) => undefined\);/);
+});
+
 test("wiring: every screen that names the duty uses the shown duty", () => {
   const ejeep = read("../components/FixedLoopOperatorPanel.tsx");
   assert.match(ejeep, /const onDuty = driver\.duty === "on";/);

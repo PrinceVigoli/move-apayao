@@ -79,8 +79,7 @@ interface DriverStatusValue {
   goOffline: () => Promise<void>;
   /**
    * The server already ended the shift (a trip cancel for vehicle_problem or
-   * driver_emergency, Part 23): show the driver offline here too, without
-   * another go-offline request.
+   * driver_emergency, Part 23): show the driver offline here too.
    */
   applyServerOffline: () => Promise<void>;
 }
@@ -338,7 +337,8 @@ export function DriverStatusProvider({
   }, [stopBroadcasting]);
 
   // The server ended the shift itself (endDriverShift in the cancel). Local
-  // state follows; nothing is queued for the server, which already knows.
+  // state follows. The server is told all the same: the "available" of a
+  // restore may have reached it after the cancel, and a repeat is harmless.
   // The cancel ended the only active trip, so no other reason keeps the
   // location task running.
   //
@@ -347,12 +347,16 @@ export function DriverStatusProvider({
   const serverOfflineRun = useRef<Promise<void> | null>(null);
   const applyServerOffline = useCallback(() => {
     if (serverOfflineRun.current) return serverOfflineRun.current;
+    const startedIn = offlineGeneration();
     const run = (async () => {
+      // As in goOffline: a restore still running must not bring it back.
+      endedByDriver.current = true;
       setError(null);
       stopBroadcasting();
       setIsOnline(false);
       setSavedShift(false);
       await AsyncStorage.removeItem(SHIFT_ONLINE_KEY).catch(() => undefined);
+      await markWentOffline(startedIn).catch(() => undefined);
       void flushLocationQueue();
     })().finally(() => {
       serverOfflineRun.current = null;
