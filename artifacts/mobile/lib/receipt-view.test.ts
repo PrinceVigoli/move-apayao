@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import type { ReservationReceipt, TripReceipt } from "@workspace/api-client-react";
 import { shouldPersistQuery } from "./query-persist-rules";
@@ -9,6 +11,7 @@ import {
   failureFromError,
   formatReceiptDay,
   formatReceiptDistance,
+  formatReceiptMoment,
   formatReceiptPeso,
   formatReceiptStamp,
   receiptEmailSentMessage,
@@ -93,6 +96,29 @@ describe("formatting", () => {
     assert.equal(formatReceiptStamp("2026-13-15 10:00"), RECEIPT_BLANK);
     assert.equal(formatReceiptDay("2026-01-05"), "Jan 5, 2026");
     assert.equal(formatReceiptDay(""), RECEIPT_BLANK);
+  });
+
+  it("formats a moment in Philippine time, whatever the phone's language or clock", () => {
+    assert.equal(formatReceiptMoment("2026-12-25T01:38:26.123Z"), "Dec 25, 2026, 9:38 AM");
+    assert.equal(formatReceiptMoment("2026-12-31T16:05:00.000Z"), "Jan 1, 2027, 12:05 AM");
+    assert.equal(formatReceiptMoment(null), RECEIPT_BLANK);
+    assert.equal(formatReceiptMoment("soon"), RECEIPT_BLANK);
+  });
+
+  it("no page lets the phone write a date in its own way", () => {
+    // "12/25/2026, 9:38:26 AM" in Trip history, "Dec 25, 2026, 9:38 AM" on the receipt (F25).
+    const pages = ["mobile", "driver"].flatMap((app) =>
+      ["app", "components"].flatMap((folder) => {
+        const root = join(import.meta.dirname, "../..", app, folder);
+        return readdirSync(root, { recursive: true, encoding: "utf8" })
+          .filter((file) => file.endsWith(".tsx"))
+          .map((file) => join(root, file));
+      }),
+    );
+    assert.ok(pages.length > 100, String(pages.length));
+    for (const page of pages) assert.doesNotMatch(readFileSync(page, "utf8"), /\.toLocale(Date)?String\(/, page);
+    const history = readFileSync(join(import.meta.dirname, "../app/history.tsx"), "utf8");
+    assert.match(history, /const when = formatReceiptMoment\(trip\.createdAt\);/);
   });
 
   it("formats distance to one decimal and a dash when missing", () => {

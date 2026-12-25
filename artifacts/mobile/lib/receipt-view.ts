@@ -92,6 +92,14 @@ export function formatReceiptStamp(stamp: string | null | undefined): string {
   return `${day}, ${hour12}:${match[3]} ${hour < 12 ? "AM" : "PM"}`;
 }
 
+const MANILA_OFFSET_MS = 8 * 60 * 60_000;
+
+/** The same for an ISO moment, in Philippine time whatever the phone's language or clock; a dash when blank or odd. */
+export function formatReceiptMoment(iso: string | null | undefined): string {
+  const ms = Date.parse(iso ?? "");
+  return Number.isFinite(ms) ? formatReceiptStamp(new Date(ms + MANILA_OFFSET_MS).toISOString()) : RECEIPT_BLANK;
+}
+
 /** `3.4 km`; a missing distance is a dash. */
 export function formatReceiptDistance(km: number | null | undefined): string {
   if (typeof km !== "number" || !Number.isFinite(km) || km < 0) return RECEIPT_BLANK;

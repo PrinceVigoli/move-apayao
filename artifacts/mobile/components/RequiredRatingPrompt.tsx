@@ -19,6 +19,7 @@ import {
   getGetTripQueryKey,
   getListTripsQueryKey,
   getGetFixedLoopReservationQueryKey,
+  getManilaDate,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { AppText } from "@/components/ui/AppText";
@@ -30,6 +31,7 @@ import { StarRating } from "@/components/ui/StarRating";
 import { radius, spacing } from "@/constants/theme";
 import { usePendingRating } from "@/hooks/usePendingRating";
 import { ANSWER_TIMEOUT_MS, answerWithin, isOfflineFailure, OFFLINE_ACTION_MESSAGE } from "@/lib/offline-errors";
+import { formatReceiptDay } from "@/lib/receipt-view";
 import { alreadyRated, fareText } from "@/lib/trip-view";
 
 // Same list the server accepts as DRIVER_FEEDBACK_TAGS.
@@ -121,11 +123,7 @@ export function RequiredRatingPrompt() {
     }
   };
 
-  const dateLabel = new Date(item.completedAt).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+  const dateLabel = formatReceiptDay(getManilaDate(new Date(item.completedAt)));
 
   return (
     <Modal

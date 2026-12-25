@@ -17,6 +17,7 @@ import { TapOnce } from "@/components/ui/TapOnce";
 import { statusLabel } from "@/lib/status-labels";
 import { cleanAddress } from "@/lib/place-label";
 import { tripClassLabel } from "@/lib/ctrike-view";
+import { formatReceiptMoment } from "@/lib/receipt-view";
 import { tripListFare } from "@/lib/trip-view";
 import { radius, spacing } from "@/constants/theme";
 import { useListTrips, getListTripsQueryKey } from "@workspace/api-client-react";
@@ -56,7 +57,7 @@ export default function HistoryScreen() {
         <View style={{ gap: spacing.sm }}>
           {data.trips.map((trip) => {
             const dropoff = cleanAddress(trip.dropoffAddress) || "Unknown drop-off";
-            const when = new Date(trip.createdAt).toLocaleString();
+            const when = formatReceiptMoment(trip.createdAt);
             const fare = tripListFare(trip);
             const vehicle = tripClassLabel(trip);
             return (
