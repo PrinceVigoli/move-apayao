@@ -139,8 +139,9 @@ driver apps show no "Call the office" button.
 
 Then open the E-jeep page. Click "Use the saved loop road", check the line on the
 map, and click "Yes, this is the road" for each direction. Until then passengers
-can only choose an e-jeep stop, not a spot on the road. Save the stops of each
-e-trike route once too: that makes its road line.
+can only choose an e-jeep stop, not a spot on the road. An e-trike route without
+a road line needs its stops saved once: move one pin a little and click "Save
+changes" (the button stays grey without a change). That makes its road line.
 
 After the permanent HTTPS API passes staging tests, set `EXPO_PUBLIC_API_URL`
 in both EAS projects and rebuild passenger and driver Android apps. Production
