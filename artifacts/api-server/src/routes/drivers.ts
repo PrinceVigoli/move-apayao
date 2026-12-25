@@ -43,7 +43,7 @@ import {
   type EndShiftResult,
 } from "../lib/driver-availability";
 import { withDriverLock } from "../lib/driver-lock";
-import { appForServiceClass } from "../lib/app-variant";
+import { appForServiceClass, signInText } from "../lib/app-variant";
 import {
   applyQueueRadiusPing,
   clearQueueOutMarks,
@@ -1142,13 +1142,14 @@ router.patch(
             : "Driver access revoked",
       body:
         parsed.data.status === "approved"
-          ? "You can now sign in to the MOVE Driver app."
+          ? signInText(result.profile.serviceClass)
           : parsed.data.reason ?? "Open the app for details.",
       data: { type: "driver_application", status: parsed.data.status },
     });
     void sendDriverApplicationDecisionEmail(
       result.user.email,
       parsed.data.status,
+      result.profile.serviceClass,
       parsed.data.reason,
     ).catch((err) => logger.warn({ err, userId }, "Driver decision email failed"));
     // The target is in scope here (out of scope was 404 above), so a municipal

@@ -5,6 +5,7 @@ import {
   appForServiceClass,
   appFromRequest,
   requireDriverApp,
+  signInText,
   wrongAppBody,
 } from "./app-variant";
 import { serviceClassForVehicleType } from "./service-class";
@@ -70,6 +71,12 @@ test("wrongAppBody has the exact shape", () => {
     code: "WRONG_SERVICE_APP",
     app: "ejeep-driver",
   });
+});
+
+test("signInText names the app of the driver's class, and none when the class is not known", () => {
+  for (const lgu of ["ejeep", "etrike"]) assert.equal(signInText(lgu), "You can now sign in to the MOVE LGU Driver app.");
+  assert.equal(signInText("ctrike"), "You can now sign in to the MOVE C-trike Driver app.");
+  for (const unknown of [null, undefined, "", "jeepney"]) assert.equal(signInText(unknown), "You can now sign in to your MOVE driver app.");
 });
 
 test("requireDriverApp passes when there is no header", () => {

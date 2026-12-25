@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { hasProvincialAdminAccess } from "../middlewares/auth";
-import type { ServiceClass } from "./service-class";
+import { SERVICE_CLASSES, type ServiceClass } from "./service-class";
 
 /**
  * The two driver apps built from artifacts/driver. Each one sends its own
@@ -25,6 +25,12 @@ export function appFromRequest(req: Request): DriverApp | null {
 
 export function appForServiceClass(serviceClass: ServiceClass): DriverApp {
   return serviceClass === "ctrike" ? "trike-driver" : "ejeep-driver";
+}
+
+/** For a driver who has just been approved: which app to open. */
+export function signInText(serviceClass: string | null | undefined): string {
+  const known = SERVICE_CLASSES.find((one) => one === serviceClass);
+  return known ? `You can now sign in to the ${APP_LABEL[appForServiceClass(known)]} app.` : "You can now sign in to your MOVE driver app.";
 }
 
 /** 403 body for an account or route that belongs to `app`. */

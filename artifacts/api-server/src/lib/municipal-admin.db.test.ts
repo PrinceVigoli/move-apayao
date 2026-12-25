@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
+import { watchPushes } from "./push-test-kit";
 
 /**
  * Part 14 municipal admin against a real Postgres with the migrated schema
@@ -94,6 +95,27 @@ async function withApi<T>(fn: (call: Call) => Promise<T>): Promise<T> {
     server.close();
   }
 }
+
+test("the push after an approval names the app the driver signs in to", { skip }, async () => {
+  const t = await setup();
+  const phones = await watchPushes();
+  try {
+    const admin = await t.createUser("admin");
+    await withApi(async (call) => {
+      for (const [serviceClass, app] of [["ejeep", "MOVE LGU Driver"], ["etrike", "MOVE LGU Driver"], ["ctrike", "MOVE C-trike Driver"]] as const) {
+        const driver = await t.createDriver("Luna");
+        await t.db.execute(t.sql`update driver_profiles set service_class = ${serviceClass} where user_id = ${driver.id}`);
+        const to = await phones.phoneOf(driver.id);
+        assert.equal((await call("PATCH", `/admin/drivers/${driver.id}/approval`, admin.token, { status: "approved" })).status, 200);
+        assert.deepEqual((await phones.next(1)).map((push) => [push.to, push.title, push.body]),
+          [[to, "Driver application approved", `You can now sign in to the ${app} app.`]], serviceClass);
+      }
+    });
+  } finally {
+    phones.stop();
+    await t.cleanup();
+  }
+});
 
 test("a municipal admin can't see or approve another municipality's driver", { skip }, async () => {
   const t = await setup();
