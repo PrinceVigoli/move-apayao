@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   getGetCurrentEtrikeWaitQueryKey,
+  getGetPendingRatingQueryKey,
   getGetTripQueryKey,
   getListMyFixedLoopReservationsQueryKey,
   getListTripsQueryKey,
@@ -11,7 +13,16 @@ import {
 } from "@workspace/api-client-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useScreenVisible } from "@/hooks/useTripChat";
-import { ACTIVE_RIDE_POLL_MS, activeRideCards, ridesFailed, ridesSaved, type ActiveRideCard } from "@/lib/active-ride";
+import {
+  ACTIVE_RIDE_POLL_MS,
+  activeRideCards,
+  openRides,
+  rideOver,
+  ridesFailed,
+  ridesSaved,
+  type ActiveRideCard,
+  type OpenRides,
+} from "@/lib/active-ride";
 import { positionKnown } from "@/lib/ejeep-booking";
 import { useIsOffline } from "@/lib/network";
 
@@ -37,6 +48,19 @@ export function useActiveRide(): { cards: ActiveRideCard[]; saved: boolean; fail
     { active: true },
     { query: { queryKey: getListMyFixedLoopReservationsQueryKey({ active: true }), enabled: isAuthenticated } },
   );
+
+  // The driver ended the ride while this page stayed open: its rating is asked for now, also when no push says so.
+  const queryClient = useQueryClient();
+  const openRef = useRef<OpenRides>({});
+  const tripList = trips.data?.trips;
+  const ticketList = reservations.data?.reservations;
+  useEffect(() => {
+    const now = openRides({ trips: tripList, reservations: ticketList });
+    if (rideOver(openRef.current, now)) {
+      void queryClient.invalidateQueries({ queryKey: getGetPendingRatingQueryKey() });
+    }
+    openRef.current = now;
+  }, [tripList, ticketList, queryClient]);
 
   // The trip list has no driver, so the name comes from the trip itself.
   const accepted = trips.data?.trips.find((trip) => trip.status === "accepted");

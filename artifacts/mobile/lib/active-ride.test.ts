@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { EtrikeWait, FixedLoopReservation, Trip } from "@workspace/api-client-react";
-import { ACTIVE_RIDE_POLL_MS, activeRideCards, moreRidesText, ridesFailed, ridesSaved } from "./active-ride";
+import { ACTIVE_RIDE_POLL_MS, activeRideCards, moreRidesText, openRides, rideOver, ridesFailed, ridesSaved } from "./active-ride";
 
 // 08:00 in Manila on 24 December 2026.
 const NOW = Date.parse("2026-12-24T00:00:00.000Z");
@@ -248,6 +248,37 @@ describe("more rides", () => {
   });
 });
 
+describe("a ride that is over is noticed while the page stays open", () => {
+  const boarded = ticket(23, { status: "boarded" });
+  const riding = trip({ status: "in_progress" });
+  const over = (before: Parameters<typeof openRides>[0], now: Parameters<typeof openRides>[0]) => rideOver(openRides(before), openRides(now));
+
+  it("the e-jeep ticket on board left the list", () => {
+    assert.equal(over({ reservations: [boarded, ticket(24)] }, { reservations: [ticket(24)] }), true);
+    assert.equal(over({ reservations: [boarded] }, { reservations: [] }), true);
+    // An old server ignores ?active=true and keeps sending it.
+    assert.equal(over({ reservations: [boarded] }, { reservations: [ticket(23, { status: "completed" })] }), true);
+  });
+
+  it("the c-trike trip under way is completed, or pushed out of the last five", () => {
+    assert.equal(over({ trips: [riding] }, { trips: [trip({ status: "completed" })] }), true);
+    assert.equal(over({ trips: [riding] }, { trips: [trip({ id: 8 })] }), true);
+  });
+
+  it("also when the page was hidden and never saw the passenger get on", () => {
+    assert.equal(over({ reservations: [ticket(23)] }, { reservations: [] }), true);
+    assert.equal(over({ trips: [trip({ status: "accepted" })] }, { trips: [trip({ status: "completed" })] }), true);
+  });
+
+  it("nothing is over: the ride goes on, a new one came, or there is no answer", () => {
+    assert.equal(over({ reservations: [ticket(23)] }, { reservations: [boarded] }), false);
+    assert.equal(over({ trips: [trip({ status: "arrived" })] }, { trips: [riding] }), false);
+    assert.equal(over({ trips: [], reservations: [] }, { trips: [riding], reservations: [boarded] }), false);
+    assert.equal(over({ trips: [riding], reservations: [boarded] }, {}), false);
+    assert.equal(over({}, { trips: [trip({ status: "completed" })], reservations: [] }), false);
+  });
+});
+
 // Source checks: the hook and the card need React Native.
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
@@ -262,6 +293,14 @@ describe("wiring", () => {
     assert.match(hook, /useListMyFixedLoopReservations\(\s*\{ active: true \}/);
     assert.match(hook, /if \(!visible \|\| !isAuthenticated\) return;[\s\S]*setInterval\(refresh, ACTIVE_RIDE_POLL_MS\)/);
     assert.doesNotMatch(hook, /refetchInterval|AppState/);
+  });
+
+  it("a ride that is over: its rating is asked for at once, with no poll of its own", () => {
+    assert.match(
+      hook,
+      /const now = openRides\(\{ trips: tripList, reservations: ticketList \}\);\s*if \(rideOver\(openRef\.current, now\)\) \{\s*void queryClient\.invalidateQueries\(\{ queryKey: getGetPendingRatingQueryKey\(\) \}\);\s*\}\s*openRef\.current = now;\s*\}, \[tripList, ticketList, queryClient\]\);/,
+    );
+    assert.equal(hook.match(/setInterval\(/g)?.length, 1);
   });
 
   it("a ticket kept on the phone is not an answer of now", () => {
