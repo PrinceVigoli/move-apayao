@@ -283,19 +283,26 @@ describe("what the driver sees", () => {
     assert.deepEqual(driverOfflineAlert({ notice: server.DRIVER_OFFLINE_NOTICE }), ours);
     // A replay carries no sentence.
     assert.deepEqual(driverOfflineAlert({}), ours);
+    // The page read the cancelled trip before the answer came, or the answer is lost.
+    assert.deepEqual(driverOfflineAlert(null), ours);
     // Anything else the server says is said.
     const other = "Bring your papers to the MOVE office.";
     assert.deepEqual(driverOfflineAlert({ notice: other }), { title, message: other });
   });
 
-  it("the app finds out by itself that the shift ended: You're offline", () => {
-    assert.deepEqual(driverOfflineAlert(null), {
-      title: "You're offline",
-      message: "You're offline. Go online when you're ready.",
-    });
+  it("that box follows only the driver's own cancel, never the passenger's or the office's", () => {
     const page = readFileSync(new URL("../app/trip/[id].tsx", import.meta.url), "utf8");
-    assert.match(page, /await reflectServerOffline\(res\);/);
-    assert.match(page, /void reflectServerOffline\(null\);/);
+    // The answer to this driver's cancel; or the trip, read while that cancel is out or its end is not known.
+    // cancelTakesDriverOffline is false for everybody else's cancel, whatever its reason (its own test above).
+    assert.match(
+      page,
+      /if \(res\.driverOffline \|\| \(res\.idempotentReplay && cancelTakesDriverOffline\(res\.trip\)\)\) \{\s*await reflectServerOffline\(res\);/,
+    );
+    assert.match(
+      page,
+      /if \(\(cancelInFlight\.current \|\| cancelOutcomeUnknown\.current\) && sessionTrip && cancelTakesDriverOffline\(sessionTrip\)\) \{\s*void reflectServerOffline\(null\);/,
+    );
+    assert.equal(page.match(/reflectServerOffline\(/g)?.length, 2);
     assert.match(page, /const \{ title, message \} = driverOfflineAlert\(answer\);\s*Alert\.alert\(title, message\);/);
   });
 

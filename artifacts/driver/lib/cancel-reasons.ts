@@ -229,15 +229,14 @@ export function cancelTakesDriverOffline(trip: {
 const SERVER_OFFLINE_NOTICE = "You're offline. Go online when you're ready.";
 
 /**
- * What the driver reads when a cancel ended the shift. `answer`: the server's
- * answer to the driver's own cancel, or null when the app found out by itself.
+ * What the driver reads when their own cancel ended the shift. `answer`: the
+ * server's answer to it, or null when the cancelled trip was read first.
  */
 export function driverOfflineAlert(answer: { notice?: string } | null): { title: string; message: string } {
-  if (!answer) return { title: "You're offline", message: SERVER_OFFLINE_NOTICE };
   return {
     title: "Trip cancelled",
     message:
-      answer.notice && answer.notice !== SERVER_OFFLINE_NOTICE
+      answer?.notice && answer.notice !== SERVER_OFFLINE_NOTICE
         ? answer.notice
         : "You're offline now, so no new rides come. Go online when you're ready.",
   };
