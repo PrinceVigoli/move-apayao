@@ -91,7 +91,7 @@ import {
   messageText,
   splitLinks,
 } from "@/lib/chat-copy";
-import { staysAtEnd } from "@/lib/chat-scroll";
+import { followNewHeight, staysAtEnd } from "@/lib/chat-scroll";
 
 /** Final reasons: the chat never reopens, so unsent messages fail. */
 const FINAL_REASONS = new Set(["cancelled", "expired", "reassigned"]);
@@ -516,6 +516,15 @@ export default function TripChatScreen() {
       firstLayout.current = false;
     }
   };
+  const onListLayout = () =>
+    followNewHeight(
+      () => !firstLayout.current && atBottom.current,
+      () => {
+        const scroller = listRef.current?.getScrollResponder() as unknown as ScrollView | null | undefined;
+        scroller?.scrollToEnd({ animated: false });
+      },
+      requestAnimationFrame,
+    );
 
   const goBack = () => {
     if (router.canGoBack()) router.back();
@@ -834,6 +843,7 @@ export default function TripChatScreen() {
           onScroll={onScroll}
           scrollEventThrottle={100}
           onContentSizeChange={onContentSizeChange}
+          onLayout={onListLayout}
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
           keyboardShouldPersistTaps="handled"
         />

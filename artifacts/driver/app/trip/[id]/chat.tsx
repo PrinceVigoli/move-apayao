@@ -88,7 +88,7 @@ import {
   messageText,
   splitLinks,
 } from "@/lib/chat-copy";
-import { staysAtEnd } from "@/lib/chat-scroll";
+import { followNewHeight, staysAtEnd } from "@/lib/chat-scroll";
 import { arrivalNotice, chatArrivals } from "@/lib/chat-driving";
 import { dropTemporary, photoFromBeforeRestart, pickPhoto, shrinkPhoto, type PhotoSource } from "@/lib/chat-photo";
 import { photoButtonsState } from "@/lib/chat-photo-core";
@@ -539,6 +539,15 @@ export default function DriverTripChatScreen() {
       firstLayout.current = false;
     }
   };
+  const onListLayout = () =>
+    followNewHeight(
+      () => !firstLayout.current && atBottom.current,
+      () => {
+        const scroller = listRef.current?.getScrollResponder() as unknown as ScrollView | null | undefined;
+        scroller?.scrollToEnd({ animated: false });
+      },
+      requestAnimationFrame,
+    );
 
   const goBack = () => {
     if (router.canGoBack()) router.back();
@@ -879,6 +888,7 @@ export default function DriverTripChatScreen() {
           onScroll={onScroll}
           scrollEventThrottle={100}
           onContentSizeChange={onContentSizeChange}
+          onLayout={onListLayout}
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
           keyboardShouldPersistTaps="handled"
         />
