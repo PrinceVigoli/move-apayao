@@ -75,17 +75,19 @@ const NEWS_FOR_S = { served: 600, expired: 3600 };
 /** One push per ended wait: its UPDATE returned it once. Not awaited, because a driver's position must not wait for it. */
 function tellPassengers(ended: JustEnded[], status: "served" | "expired"): void {
   for (const { id, routeId, passengerId, spotLat, expiresAt } of ended) {
+    const sinceEndS = (Date.now() - expiresAt.getTime()) / 1000;
     // The server was down for long, and this wait ended hours ago.
-    if (Date.now() - expiresAt.getTime() > NEWS_FOR_S.expired * 1000) continue;
+    if (sinceEndS > NEWS_FOR_S.expired) continue;
     void sendPushToUser(passengerId, {
       ...waitEndedText(status, spotLat !== null),
       data: { type: "etrike_wait", routeId, waitId: id, status },
-      ttl: NEWS_FOR_S[status],
+      // From the end of the wait, not from this sending; in whole minutes.
+      ttl: Math.min(NEWS_FOR_S[status], Math.max(60, Math.ceil((NEWS_FOR_S[status] - sinceEndS) / 60) * 60)),
     }).catch((err) => logger.warn({ err, waitId: id }, "E-trike wait notification failed"));
   }
 }
 
-/** Silent: the passenger's own requests use it too, and their app shows the end itself. */
+/** Silent: whoever waits again or cancels is looking at the page, and the answer shows the end. */
 async function expire(reader: Reader, passengerId?: string): Promise<JustEnded[]> {
   return reader
     .update(waits)
@@ -98,7 +100,7 @@ async function expire(reader: Reader, passengerId?: string): Promise<JustEnded[]
     .returning(JUST_ENDED);
 }
 
-/** The timer: expires waiting rows past their expiry, ending them at `expires_at`, and tells their passengers. Returns how many it expired. */
+/** Expires waiting rows past their expiry, ending them at `expires_at`, and tells their passengers. Returns how many it expired. */
 export async function expireEtrikeWaits(filter: { passengerId?: string } = {}): Promise<number> {
   const expired = await expire(db, filter.passengerId);
   tellPassengers(expired, "expired");
@@ -231,7 +233,8 @@ export async function cancelEtrikeWait(passengerId: string, waitId: number): Pro
 
 /** The passenger's live wait, else their newest wait ended in the last 2 minutes, else null. */
 export async function currentEtrikeWait(passengerId: string): Promise<EtrikeWaitView | null> {
-  await expire(db, passengerId);
+  // Home and My rides ask too, before the timer does, and show only a wait that goes on: this end is told as well.
+  await expireEtrikeWaits({ passengerId });
   const live = await liveWait(db, passengerId);
   if (live) return toEtrikeWait(db, live);
   const [recent] = await db

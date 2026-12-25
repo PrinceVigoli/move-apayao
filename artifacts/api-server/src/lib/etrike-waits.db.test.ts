@@ -360,7 +360,7 @@ test("serving, ending and the sweeper", { skip }, async () => {
   }
 });
 
-test("a wait that an e-trike or the timer ends is told once, on the phone; every other end is silent", { skip }, async () => {
+test("a wait that an e-trike or the time ends is told once, on the phone; every other end is silent", { skip }, async () => {
   const t = await setup();
   const phones = await watchPushes();
   try {
@@ -402,11 +402,19 @@ test("a wait that an e-trike or the timer ends is told once, on the phone; every
     assert.equal(await t.expireEtrikeWaits({ passengerId: old.passengerId }), 1);
     assert.equal((await t.waitRow(old.id)).status, "expired");
     assert.deepEqual(await phones.next(0), []);
+    // It was down for 50 minutes: a phone without signal gets this only until the hour after the end is over.
+    const late = await wait(s1);
+    await t.sql`update etrike_waits set created_at = now() - interval '70 minutes', expires_at = now() - interval '50 minutes' where id = ${late.id}`;
+    assert.equal(await t.expireEtrikeWaits({ passengerId: late.passengerId }), 1);
+    assert.deepEqual(await phones.next(1), [{ ...push(late, "expired", "Your wait ended after 20 minutes", "Still waiting? Open the app to wait again."), ttl: 600 }]);
 
-    // The app asks itself and shows the end; a cancelled wait needs no word.
+    // The app asks before the timer: Home and My rides show only a wait that goes on, so this end is told too, once.
     const [asks, cancels, waitsAgain] = [await wait(s1), await wait(s1), await wait(s1)];
     for (const w of [asks, cancels, waitsAgain]) await t.backdate(w.passengerId);
     assert.equal((await t.currentEtrikeWait(asks.passengerId))?.status, "expired");
+    assert.deepEqual(await phones.next(1), [push(asks, "expired", "Your wait ended after 20 minutes", "Still waiting? Open the app to wait again.")]);
+    assert.equal((await t.currentEtrikeWait(asks.passengerId))?.status, "expired");
+    // Who cancels, or waits again, is looking at the page: no word.
     assert.equal((await t.cancelEtrikeWait(cancels.passengerId, cancels.id)).status, "expired");
     assert.equal((await t.createEtrikeWait(waitsAgain.passengerId, { routeId, stopId: s1, clientRequestId: "wait-0002" })).created, true);
     assert.equal((await t.waitRow(waitsAgain.id)).status, "expired");
