@@ -33,6 +33,7 @@ import palette from "@/constants/colors";
 import { FinishTripSheet } from "@/components/FinishTripSheet";
 import { useArriveStep } from "@/hooks/useArriveStep";
 import { useFinishTrip } from "@/hooks/useFinishTrip";
+import { useDataView } from "@/hooks/useDataView";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/Button";
@@ -49,6 +50,7 @@ import { fareConfirmPollMs } from "@/lib/offer-view";
 import { fareWaiting } from "@/lib/old-server";
 import { FARE_DECLINED_MESSAGE, FARE_DECLINED_TITLE, fareDeclined, fareWaitText } from "@/lib/trip-stage";
 import { setNavigationNotice } from "@/lib/location-task";
+import { NO_ANSWER_MS } from "@/lib/lgu-signal";
 import { LIGHT_MAP_STYLE, mapStyle } from "@/lib/map-style";
 import {
   forgetActiveNavigation,
@@ -62,6 +64,7 @@ import {
   useNavVoiceSettings,
 } from "@/lib/nav-voice";
 import { nudgeText, spokenPrompt } from "@/lib/navigation-phrases";
+import { loadedLiveTrip } from "@/lib/trips-this-run";
 import {
   chatFetchedThisSession,
   useScreenVisible,
@@ -131,7 +134,8 @@ const PLACE_TITLE: Record<NavLeg, string> = { to_pickup: "Pickup", to_dropoff: "
  * The route for the leg (pickup while accepted, drop-off while in progress)
  * is fetched once from our OSRM proxy and kept, so guidance continues in
  * dead zones; it is fetched again only on a leg change or a reroute. The trip
- * status always comes from data fetched this session (rule 16). Nothing here
+ * status always comes from data fetched this session (rule 16), by this screen
+ * or by the trip screen before it (lib/trips-this-run.ts). Nothing here
  * changes the trip on its own (rule 13): the arrival nudges show a button the
  * driver must tap.
  */
@@ -157,7 +161,11 @@ export default function NavigateScreen() {
       refetchInterval: (query) => fareConfirmPollMs(query.state.data?.trip),
     },
   });
-  const sessionTrip = useSessionData(tripQuery, enabled)?.trip;
+  const sessionTrip =
+    useSessionData(tripQuery, enabled)?.trip ??
+    (enabled ? loadedLiveTrip(user?.id, tripId, tripQuery.data?.trip) : undefined);
+  // A copy from an earlier app run does not count as an answer.
+  const tripView = useDataView({ ...tripQuery, data: sessionTrip });
   const status = sessionTrip?.status;
   const waitingFare = fareWaiting(sessionTrip);
   const phase = navigationPhase(status, waitingFare);
@@ -356,6 +364,14 @@ export default function NavigateScreen() {
     setFetching(true);
     const controller = new AbortController();
     const limit = setTimeout(() => controller.abort(), ROUTE_REQUEST_LIMIT_MS);
+    // No answer for this long: the card and the straight line show already,
+    // while the request goes on.
+    const late =
+      reason === "leg"
+        ? setTimeout(() => {
+            if (mountedRef.current && desiredLegRef.current === leg) setFailedLeg(leg);
+          }, NO_ANSWER_MS)
+        : undefined;
     if (reason === "leg") setRouteStatus("loading");
     // The phone's own fresh position as the origin; otherwise the server
     // uses the driver's last stored fix, or answers "waiting for GPS".
@@ -417,6 +433,7 @@ export default function NavigateScreen() {
       return false;
     } finally {
       clearTimeout(limit);
+      clearTimeout(late);
       inFlight.current = false;
       if (mountedRef.current) setFetching(false);
       // A reroute that failed (or came back for an old leg) while the leg
@@ -735,7 +752,7 @@ export default function NavigateScreen() {
   } else if (routeStatus === "waiting_gps") {
     bannerIcon = "crosshair";
     bannerText = "Waiting for your location…";
-  } else if (offline && !desiredLeg) {
+  } else if ((offline || tripView === "no_signal") && !desiredLeg) {
     bannerIcon = "wifi-off";
     bannerText = "No signal. Your trip loads when it's back.";
   } else if (routeStatus === "rate_limited") {

@@ -27,6 +27,7 @@ import {
 } from "@/lib/session";
 import type { SessionIdentity } from "@/lib/session-identity";
 import { refreshOfficePhone, startOfficePhone } from "@/lib/office-phone";
+import { forgetTripsOfThisRun } from "@/lib/trips-this-run";
 import { clearRunTaps, setRunTapsOwner, startRunTaps } from "@/lib/run-taps";
 import { confirmSignOutWithTaps } from "@/lib/run-taps-sign-out";
 import { confirmSignOutWithSos } from "@/lib/sos-sign-out";
@@ -126,6 +127,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // Trip chat: forget which chats were fetched this session (rule
           // 16). Unsent messages stay, owner-tagged and unsent (rule 18).
           resetChatSession();
+          forgetTripsOfThisRun();
           queryClient.clear();
           void clearPersistedCache().catch(() => undefined);
         }
@@ -188,6 +190,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Explicit sign-out: unsent chat messages go too (rule 18).
         clearChatOutbox();
         resetChatSession();
+        forgetTripsOfThisRun();
         // Clear both the in-memory cache and the copy saved on the device.
         queryClient.clear();
         await clearPersistedCache().catch(() => undefined);

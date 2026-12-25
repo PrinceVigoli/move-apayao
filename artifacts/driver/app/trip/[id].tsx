@@ -75,6 +75,7 @@ import { ANSWER_TIMEOUT_MS, withinTime } from "@/lib/within-time";
 import { FinishTripSheet } from "@/components/FinishTripSheet";
 import { useArriveStep } from "@/hooks/useArriveStep";
 import { useFinishTrip } from "@/hooks/useFinishTrip";
+import { useNoteTripLoaded } from "@/hooks/useNoteTripLoaded";
 import { useSessionData } from "@/hooks/useSessionData";
 import { useOfferSecondsLeft } from "@/hooks/useOfferSecondsLeft";
 import { uuidV4 } from "@/lib/trike-home";
@@ -150,6 +151,7 @@ export default function DriverTripScreen() {
   const trip = data?.trip;
   // Rule 16: accept only an offer fetched this session, never a restored copy.
   const sessionTrip = useSessionData(tripQuery, !!tripId)?.trip;
+  useNoteTripLoaded(tripId, sessionTrip);
   const offerFresh = sessionTrip?.status === "matched";
 
   const acceptTrip = useAcceptTrip();
