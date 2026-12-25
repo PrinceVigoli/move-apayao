@@ -137,8 +137,11 @@ export function AppMap({
   const mapRef = useRef<MapView | null>(null);
   const focusMemory = useRef(NO_FOCUS);
   const opened = useRef(false);
-  /** The pin that was tapped, and the insets it was shown for: it stays clear of the card that opens. */
-  const tapped = useRef<{ point: LatLng; insets: string } | null>(null);
+  /**
+   * What was tapped, and the insets it was shown for: it stays clear of the card that opens.
+   * `ifCovered`: a place on the map, which only moves when the card would cover it.
+   */
+  const tapped = useRef<{ point: LatLng; ifCovered: boolean; insets: string } | null>(null);
   const [ready, setReady] = useState(false);
   const [slow, setSlow] = useState(false);
   const [size, setSize] = useState<MapSize | null>(null);
@@ -146,9 +149,9 @@ export function AppMap({
   const drawnLines = lines.filter((line) => line.coords.length >= 2);
   const hasArrows = drawnLines.some((line) => line.arrows && !line.dimmed);
   const { zoom, measureZoom } = useMapZoom(mapRef, ready && hasArrows);
-  const showTapped = (point: LatLng) => {
-    tapped.current = { point, insets: insetsKey(insets) };
-    camera.show({ type: "pan", point });
+  const showTapped = (point: LatLng, ifCovered = false) => {
+    tapped.current = { point, ifCovered, insets: insetsKey(insets) };
+    camera.show({ type: "pan", point }, ifCovered);
   };
   // A pin is drawn once, so it must be drawn again when its icon font arrives.
   const [iconsReady] = useFonts({ ...Feather.font, ...MaterialCommunityIcons.font });
@@ -161,9 +164,12 @@ export function AppMap({
     if (!ready || !size) return;
     const plan = planFocus(focusMemory.current, focus, insets);
     focusMemory.current = plan.memory;
-    if (plan.run) tapped.current = null;
+    // A place is kept in view while the page has a pin for it: a tap on the map may also just close a card.
+    if (plan.run || (tapped.current?.ifCovered && points.length === 0)) tapped.current = null;
     if (plan.run && focus) camera.show(focus);
-    else if (tapped.current && tapped.current.insets !== insetsKey(insets)) showTapped(tapped.current.point);
+    else if (tapped.current && tapped.current.insets !== insetsKey(insets)) {
+      showTapped(tapped.current.point, tapped.current.ifCovered);
+    }
     // Nothing to show yet: where the map opens. Android itself leaves that out (lib/map-camera.ts).
     else if (!focus && !opened.current) {
       camera.show({ key: "opens", type: "center", point: initialRegion, delta: initialRegion.latitudeDelta });
@@ -207,6 +213,11 @@ export function AppMap({
   const pressPin = ({ latitude, longitude }: LatLng) => {
     markTouched();
     showTapped({ latitude, longitude });
+  };
+
+  const pressMap = (point: LatLng, name?: string) => {
+    tapped.current = { point, ifCovered: true, insets: insetsKey(insets) };
+    onPressMap?.(point, name);
   };
 
   const recenter = () => {
@@ -285,7 +296,7 @@ export function AppMap({
         onPress={
           onPressMap
             ? (e) => {
-                if (e.nativeEvent.action !== "marker-press") onPressMap(e.nativeEvent.coordinate);
+                if (e.nativeEvent.action !== "marker-press") pressMap(e.nativeEvent.coordinate);
               }
             : undefined
         }
@@ -293,7 +304,7 @@ export function AppMap({
         // on the map; without this one those taps would do nothing.
         onPoiClick={
           onPressMap
-            ? (e) => onPressMap(e.nativeEvent.coordinate, e.nativeEvent.name?.replace(/\n/g, ", "))
+            ? (e) => pressMap(e.nativeEvent.coordinate, e.nativeEvent.name?.replace(/\n/g, ", "))
             : undefined
         }
         scrollEnabled={interactive}

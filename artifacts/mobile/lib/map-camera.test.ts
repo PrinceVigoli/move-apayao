@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { CAMERA_CHECK_MS, CAMERA_SETTLE_MS, CAMERA_TRIES, createMapCamera, isFramed } from "./map-camera";
+import { CAMERA_CHECK_MS, CAMERA_SETTLE_MS, CAMERA_TRIES, createMapCamera, isFramed, isUncovered } from "./map-camera";
 import { cameraMove, moveCorners } from "./map-focus";
 
 const MOVE_MS = 500;
@@ -15,7 +15,7 @@ function androidMap({ opened = true } = {}) {
   let now = 0;
   let timer: { at: number; run: () => void } | null = null;
   let moving: { to: string; ends: number } | null = null;
-  const map = { shows: "pickup", moves: [] as string[], glides: [] as boolean[], tells: true, asked: 0 };
+  const map = { shows: "pickup", moves: [] as string[], glides: [] as boolean[], tells: true, asked: 0, covered: false };
   const arrive = () => {
     if (moving && now >= moving.ends) {
       map.shows = moving.to;
@@ -31,10 +31,10 @@ function androidMap({ opened = true } = {}) {
       arrive();
       return ms;
     },
-    framed: async (to) => {
+    framed: async (to, ifCovered) => {
       map.asked += 1;
       if (!map.tells) throw new Error("no map");
-      return map.shows === to;
+      return map.shows === to || (ifCovered && !map.covered);
     },
     setTimer: (run, ms) => (timer = { at: now + ms, run }),
     clearTimer: () => (timer = null),
@@ -233,6 +233,56 @@ test("the person moved the map while it opened: the next place glides", async ()
   assert.deepEqual(map.glides, [false, true]);
 });
 
+test("a tapped place moves the map only when the sheet that grew covers it", async () => {
+  for (const covered of [true, false]) {
+    const { map, camera, run, ready } = androidMap();
+    await ready;
+    map.covered = covered;
+    // The sheet goes through a few sizes: the map is asked when it has the last one.
+    for (let i = 0; i < 5; i++) {
+      camera.show("spot", true);
+      await run(30);
+    }
+    assert.equal(map.asked, 0);
+    await run(LONG);
+    assert.deepEqual(map.moves, covered ? ["spot"] : []);
+    assert.equal(map.shows, covered ? "spot" : "pickup");
+  }
+});
+
+test("a tapped place that is covered: the person's finger wins, and a map that cannot tell stays", async () => {
+  for (const at of [0, CAMERA_SETTLE_MS - 10, CAMERA_SETTLE_MS + 100]) {
+    const { map, camera, padding, run, ready } = androidMap();
+    await ready;
+    map.covered = true;
+    camera.show("spot", true);
+    await run(at);
+    padding();
+    const before = map.moves.length;
+    camera.stop();
+    await run(LONG);
+    assert.equal(map.moves.length, before, `after ${at} ms`);
+  }
+
+  const { map, camera, run, ready } = androidMap();
+  await ready;
+  Object.assign(map, { covered: true, tells: false });
+  camera.show("spot", true);
+  await run(LONG);
+  assert.deepEqual(map.moves, []);
+});
+
+test("isUncovered: a place can be seen with its whole pin, above the sheet and below the top bar", () => {
+  const size = { width: 360, height: 700 };
+  const covered = { top: 100, right: 0, bottom: 350, left: 0 };
+  assert.equal(isUncovered({ x: 180, y: 225 }, size, covered), true);
+  assert.equal(isUncovered({ x: 5, y: 330 }, size, covered), true, "beside the edge of the phone nothing covers it");
+  assert.equal(isUncovered({ x: 180, y: 345 }, size, covered), false, "half of the pin is behind the sheet");
+  assert.equal(isUncovered({ x: 180, y: 420 }, size, covered), false, "behind the sheet");
+  assert.equal(isUncovered({ x: 180, y: 105 }, size, covered), false, "half of the pin is behind the top bar");
+  assert.equal(isUncovered({ x: 180, y: 60 }, size, covered), false, "behind the top bar");
+});
+
 test("isFramed: the asked corners fill the part that the bars and the sheet leave free", () => {
   const size = { width: 360, height: 700 };
   // A top bar, half a page of sheet, and 32 on every side.
@@ -264,7 +314,10 @@ test("a tapped pin comes to the middle of the free part, at the zoom the person 
   const map = read("../components/map/AppMap.tsx");
   assert.match(map, /markTouched\(\);\s*const pin = vehicles\.find\(/);
   // The card opens after the tap, and may grow: the pin moves along.
-  assert.match(map, /else if \(tapped\.current && tapped\.current\.insets !== insetsKey\(insets\)\) showTapped\(tapped\.current\.point\);/);
+  assert.match(
+    map,
+    /else if \(tapped\.current && tapped\.current\.insets !== insetsKey\(insets\)\) \{\s*showTapped\(tapped\.current\.point, tapped\.current\.ifCovered\);\s*\}/,
+  );
   assert.match(map, /const markTouched = \(\) => \{[^}]*\};\s*tapped\.current = null;/);
   // The booking page's driver card stands on the sheet: both cover the map.
   const booking = read("../components/OnDemandBookingScreen.tsx");
@@ -284,6 +337,22 @@ test("a tapped stop or terminal comes to the middle too, so nothing covers its n
     pins.find((pin) => pin.includes("key={`stop-"))!,
     /onPress=\{\(\) => \{\s*pressPin\(pin\);\s*onPressStop\?\.\(String\(pin\.id\)\);\s*\}\}/,
   );
+});
+
+test("a tapped place on the map stays where it is, until the sheet that grows with it covers it", () => {
+  const read = (path: string) => readFileSync(join(import.meta.dirname, path), "utf8").replace(/\r\n/g, "\n");
+  const map = read("../components/map/AppMap.tsx");
+  // The tap itself moves nothing: it is only remembered, for the next size of the sheet.
+  assert.match(
+    map,
+    /const pressMap = \(point: LatLng, name\?: string\) => \{\s*tapped\.current = \{ point, ifCovered: true, insets: insetsKey\(insets\) \};\s*onPressMap\?\.\(point, name\);\s*\};/,
+  );
+  assert.match(map, /camera\.show\(\{ type: "pan", point \}, ifCovered\);/);
+  // A tap that only closed a card (Home), or a place whose card was closed: there is no pin to keep in view.
+  assert.match(map, /if \(plan\.run \|\| \(tapped\.current\?\.ifCovered && points\.length === 0\)\) tapped\.current = null;/);
+  assert.match(map, /if \(e\.nativeEvent\.action !== "marker-press"\) pressMap\(e\.nativeEvent\.coordinate\);/);
+  assert.match(map, /onPoiClick=\{\s*onPressMap\s*\? \(e\) => pressMap\(/);
+  assert.match(read("../hooks/useMapCamera.ts"), /return ifCovered \? isUncovered\(corners\[0\], now\.size, covered\) : isFramed\(corners, now\.size, covered\);/);
 });
 
 test("wiring: every map of the app is AppMap, and it moves its camera only this way", () => {

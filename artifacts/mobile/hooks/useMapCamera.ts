@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { createMapCamera, isFramed, type MapCamera } from "@/lib/map-camera";
+import { createMapCamera, isFramed, isUncovered, type MapCamera } from "@/lib/map-camera";
 import {
   cameraMove,
   moveCorners,
@@ -57,7 +57,7 @@ export function useMapCamera(
         }
         return ms;
       },
-      framed: async (focus) => {
+      framed: async (focus, ifCovered) => {
         const view = map.current;
         const now = plan(focus);
         if (!view || !now) return true;
@@ -65,7 +65,8 @@ export function useMapCamera(
         const corners = await Promise.all([view.pointForCoordinate(southWest), view.pointForCoordinate(northEast)]);
         const edge = now.move.type === "fit" ? now.move.edge : 0;
         const { top, right, bottom, left } = now.free;
-        return isFramed(corners, now.size, { top: top + edge, right: right + edge, bottom: bottom + edge, left: left + edge });
+        const covered = { top: top + edge, right: right + edge, bottom: bottom + edge, left: left + edge };
+        return ifCovered ? isUncovered(corners[0], now.size, covered) : isFramed(corners, now.size, covered);
       },
       setTimer: (run, ms) => {
         timer = setTimeout(run, ms);

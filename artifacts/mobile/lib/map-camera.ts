@@ -29,15 +29,15 @@ export const CAMERA_TRIES = 4;
 interface CameraDeps<T> {
   /** Starts the move, gliding or at once, and says how long it takes. */
   move: (target: T, glide: boolean) => number;
-  /** Whether the map shows the target. A map that cannot tell is left alone. */
-  framed: (target: T) => Promise<boolean>;
+  /** Whether the map shows the target; `ifCovered`: it need not be framed, only not covered. A map that cannot tell is left alone. */
+  framed: (target: T, ifCovered: boolean) => Promise<boolean>;
   setTimer: (run: () => void, ms: number) => void;
   clearTimer: () => void;
 }
 
 export interface MapCamera<T> {
-  /** The last target wins. */
-  show: (target: T) => void;
+  /** The last target wins. `ifCovered`: the map is asked first, and moves only when something covers the target. */
+  show: (target: T, ifCovered?: boolean) => void;
   /** The person moved the map: it stays where they put it. */
   stop: () => void;
 }
@@ -52,7 +52,7 @@ export function createMapCamera<T>(deps: CameraDeps<T>): MapCamera<T> {
     deps.clearTimer();
   };
   return {
-    show(target) {
+    show(target, ifCovered = false) {
       cancel();
       const mine = turn;
       let tries = 0;
@@ -62,7 +62,7 @@ export function createMapCamera<T>(deps: CameraDeps<T>): MapCamera<T> {
       };
       const check = () =>
         void deps
-          .framed(target)
+          .framed(target, ifCovered)
           .catch(() => true)
           .then((framed) => {
             if (mine !== turn) return;
@@ -73,7 +73,7 @@ export function createMapCamera<T>(deps: CameraDeps<T>): MapCamera<T> {
             tries += 1;
             move();
           });
-      deps.setTimer(move, CAMERA_SETTLE_MS);
+      deps.setTimer(ifCovered ? check : move, CAMERA_SETTLE_MS);
     },
     stop() {
       cancel();
@@ -105,4 +105,16 @@ export function isFramed(
     Math.abs((a.x + b.x) / 2 - (covered.left + width / 2)) <= width * 0.1 &&
     Math.abs((a.y + b.y) / 2 - (covered.top + height / 2)) <= height * 0.1
   );
+}
+
+/** Half of the pin that is drawn on a chosen place, in dp. */
+const PIN_ROOM = 16;
+
+/** Whether a place can be seen with its whole pin: not behind the top bar and not behind the sheet. */
+export function isUncovered(
+  { y }: ScreenPoint,
+  size: { height: number },
+  covered: { top: number; bottom: number },
+): boolean {
+  return y - PIN_ROOM >= covered.top && y + PIN_ROOM <= size.height - covered.bottom;
 }
