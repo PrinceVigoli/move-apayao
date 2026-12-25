@@ -58,13 +58,20 @@ test("RouteMap draws through the shared map, with lime pins in navy", () => {
   }
 });
 
-test("a tap on an arrow is a tap on the map", () => {
-  // Android ignores `tappable` on a marker: the arrow would swallow the tap.
+test("a tap on an arrow is a tap on the map, and nobody hears about arrows", () => {
+  // A marker always takes the tap and is read out as "Map Marker"; a polygon does neither.
   const map = read("components/map/AppMap.tsx");
-  const arrow = map.match(/key=\{`\$\{line\.id\}-arrow-[\s\S]*?>\n/)?.[0] ?? "";
-  assert.match(arrow, /onPress=\{/);
-  assert.match(arrow, /onPressMap\(\{ latitude: arrow\.latitude, longitude: arrow\.longitude \}\)/);
+  const arrow = map.match(/<(\w+)\s+key=\{`\$\{line\.id\}-arrow-[\s\S]*?\/>/);
+  assert.equal(arrow?.[1], "Polygon");
+  assert.match(arrow![0], /coordinates=\{arrowShape\(arrow, metresPerDp\(zoom, arrow\.latitude\)\)\}/);
+  assert.doesNotMatch(arrow![0], /onPress|tappable/);
   assert.doesNotMatch(map, /tappable=/);
+});
+
+test("arrows keep their size on the screen while the map zooms", () => {
+  const map = read("components/map/AppMap.tsx");
+  assert.match(map, /onRegionChange=\{hasArrows \? measureZoom : undefined\}/);
+  assert.match(map, /onRegionChangeComplete=\{hasArrows \? measureZoom : undefined\}/);
 });
 
 test("the words for a map that did not load are not behind the sheet", () => {

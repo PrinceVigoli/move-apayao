@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
-import MapView, { Circle, Marker, Polyline, PROVIDER_GOOGLE, type MapMarkerProps } from "react-native-maps";
+import MapView, { Circle, Marker, Polygon, Polyline, PROVIDER_GOOGLE, type MapMarkerProps } from "react-native-maps";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFonts } from "expo-font";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { useMapCamera } from "@/hooks/useMapCamera";
+import { useMapZoom } from "@/hooks/useMapZoom";
 import {
   NO_FOCUS,
   planFocus,
@@ -17,7 +18,7 @@ import {
   type MapRegion,
   type MapSize,
 } from "@/lib/map-focus";
-import { ARROW_EVERY_M, ARROW_MAX, arrowPoints } from "@/lib/map-arrows";
+import { ARROW_EVERY_M, ARROW_MAX, arrowPoints, arrowShape, metresPerDp } from "@/lib/map-arrows";
 import {
   besidesName,
   pinsTogether,
@@ -142,6 +143,9 @@ export function AppMap({
   const [slow, setSlow] = useState(false);
   const [size, setSize] = useState<MapSize | null>(null);
   const camera = useMapCamera(mapRef, size, insets);
+  const drawnLines = lines.filter((line) => line.coords.length >= 2);
+  const hasArrows = drawnLines.some((line) => line.arrows && !line.dimmed);
+  const { zoom, measureZoom } = useMapZoom(mapRef, ready && hasArrows);
   const showTapped = (point: LatLng) => {
     tapped.current = { point, insets: insetsKey(insets) };
     camera.show({ type: "pan", point });
@@ -214,7 +218,6 @@ export function AppMap({
     onRecenter?.();
   };
 
-  const drawnLines = lines.filter((line) => line.coords.length >= 2);
   const showCredit = drawnLines.some((line) => line.kind === "ejeep" || line.kind === "etrike");
   const showAccuracy =
     !!userLocation &&
@@ -271,6 +274,8 @@ export function AppMap({
         onRegionChangeStart={(e) => {
           if (e.nativeEvent.isGesture) markTouched();
         }}
+        onRegionChange={hasArrows ? measureZoom : undefined}
+        onRegionChangeComplete={hasArrows ? measureZoom : undefined}
         onPress={
           onPressMap
             ? (e) => {
@@ -319,34 +324,16 @@ export function AppMap({
         })}
 
         {drawnLines.flatMap((line) =>
-          line.arrows && !line.dimmed
+          zoom !== null && line.arrows && !line.dimmed
             ? arrowPoints(line.coords, ARROW_EVERY_M, ARROW_MAX).map((arrow, i) => (
-                <PinMarker
+                <Polygon
                   key={`${line.id}-arrow-${i}`}
-                  look={`${line.kind}|${iconsReady}`}
-                  coordinate={{ latitude: arrow.latitude, longitude: arrow.longitude }}
+                  coordinates={arrowShape(arrow, metresPerDp(zoom, arrow.latitude))}
+                  fillColor={MAP_LINES[line.kind].arrow}
+                  strokeColor={PIN_BADGE.fill}
+                  strokeWidth={2}
                   zIndex={3}
-                  anchor={{ x: 0.5, y: 0.5 }}
-                  flat
-                  rotation={arrow.bearing}
-                  accessible={false}
-                  // Android gives the tap to the arrow, not to the map below it.
-                  onPress={
-                    onPressMap
-                      ? () => onPressMap({ latitude: arrow.latitude, longitude: arrow.longitude })
-                      : undefined
-                  }
-                >
-                  <View style={styles.arrow}>
-                    <MaterialCommunityIcons name="navigation" size={20} color={PIN_BADGE.fill} />
-                    <MaterialCommunityIcons
-                      name="navigation"
-                      size={14}
-                      color={MAP_LINES[line.kind].arrow}
-                      style={styles.arrowInner}
-                    />
-                  </View>
-                </PinMarker>
+                />
               ))
             : [],
         )}
@@ -563,8 +550,6 @@ const styles = StyleSheet.create({
   square: { borderRadius: 8 },
   thinRing: { borderWidth: 2 },
   stopNumber: { fontFamily: "Inter_700Bold", fontSize: 14, lineHeight: 18 },
-  arrow: { width: 20, height: 20, alignItems: "center", justifyContent: "center" },
-  arrowInner: { position: "absolute" },
   dragArea: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   // The height is fixed: pinAnchorY counts on it.
   badge: {

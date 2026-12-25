@@ -4,7 +4,7 @@
  */
 import type { LatLng } from "./map-focus";
 
-/** Degrees clockwise from north, for a marker's `rotation`. */
+/** `bearing`: degrees clockwise from north. */
 export type ArrowPoint = LatLng & { bearing: number };
 
 export const ARROW_EVERY_M = 600;
@@ -12,6 +12,33 @@ export const ARROW_MAX = 24;
 
 const RAD = Math.PI / 180;
 const EARTH_RADIUS_M = 6_371_000;
+
+/** The corners of an arrow in dp, to the right of its middle and ahead of it: tip, right, notch, left. */
+const SHAPE = [
+  [0, 7.5],
+  [6, -7],
+  [0, -4.5],
+  [-6, -7],
+] as const;
+
+/** How much ground lies under one dp of the map. */
+export function metresPerDp(zoom: number, latitude: number): number {
+  return (2 * Math.PI * EARTH_RADIUS_M * Math.cos(latitude * RAD)) / (256 * 2 ** zoom);
+}
+
+/** The corners of an arrow on the ground, for a polygon: a marker would take the taps meant for the map. */
+export function arrowShape(arrow: ArrowPoint, metresPerDp: number): LatLng[] {
+  const sin = Math.sin(arrow.bearing * RAD);
+  const cos = Math.cos(arrow.bearing * RAD);
+  return SHAPE.map(([right, ahead]) => {
+    const east = (right * cos + ahead * sin) * metresPerDp;
+    const north = (ahead * cos - right * sin) * metresPerDp;
+    return {
+      latitude: arrow.latitude + north / (RAD * EARTH_RADIUS_M),
+      longitude: arrow.longitude + east / (RAD * EARTH_RADIUS_M * Math.cos(arrow.latitude * RAD)),
+    };
+  });
+}
 
 /**
  * One arrow every `everyM` metres, at most `max` (then spread evenly). They

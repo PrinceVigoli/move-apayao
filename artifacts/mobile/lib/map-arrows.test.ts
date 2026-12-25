@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { arrowPoints } from "./map-arrows";
+import { arrowPoints, arrowShape, metresPerDp } from "./map-arrows";
 
 const M_LAT = (Math.PI / 180) * 6_371_000;
 const at = (east: number, north: number) => ({
@@ -32,6 +32,28 @@ test("arrows point the way the vehicle drives", () => {
   // Around a corner each arrow follows its own part of the road.
   const corner = arrowPoints([at(0, 0), at(600, 0), at(600, 600)], 600, 24);
   assert.deepEqual(corner.map((a) => Math.round(a.bearing) % 360), [90, 0]);
+});
+
+test("an arrow is drawn around its place, with its tip ahead", () => {
+  const north = (p: { latitude: number }) => (p.latitude - 18.2) * M_LAT;
+  const up = arrowShape({ ...at(0, 0), bearing: 0 }, 10);
+  assert.equal(up.length, 4);
+  const [tip, right, notch, left] = up;
+  assert.ok(north(tip!) > 60 && Math.abs(east(tip!)) <= 1);
+  assert.ok(north(right!) < -50 && east(right!) > 40);
+  assert.ok(north(notch!) < 0 && north(notch!) > north(right!));
+  assert.equal(east(left!), -east(right!));
+  // To the east: the tip is east, and the right side is south.
+  const [ahead, side] = arrowShape({ ...at(0, 0), bearing: 90 }, 10);
+  assert.ok(east(ahead!) > 60 && Math.abs(north(ahead!)) <= 1);
+  assert.ok(north(side!) < -40 && east(side!) < -50);
+});
+
+test("the ground under one dp halves with every zoom step", () => {
+  // 256 dp show the whole world at zoom 0.
+  assert.ok(Math.abs(metresPerDp(0, 0) - 156_367) < 200);
+  assert.ok(Math.abs(metresPerDp(15, 18.2) - metresPerDp(14, 18.2) / 2) < 1e-9);
+  assert.ok(Math.abs(metresPerDp(14, 18.2) - 9.07) < 0.03);
 });
 
 test("a short line gets one arrow; no line gets none", () => {

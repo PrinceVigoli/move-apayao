@@ -299,9 +299,9 @@ test("every pin has words for a screen reader, which reads a marker's title", ()
   const map = readFileSync(join(import.meta.dirname, "../components/map/AppMap.tsx"), "utf8").replace(/\r\n/g, "\n");
   assert.match(map, /title=\{name \?\? marker\.accessibilityLabel\}/);
   const pins = [...map.matchAll(/<PinMarker\b[\s\S]*?\n\s*>/g)].map(([pin]) => pin);
-  assert.equal(pins.length, 5, "vehicles, arrows, terminals, stops and points");
+  assert.equal(pins.length, 4, "vehicles, terminals, stops and points");
   for (const pin of pins) {
-    assert.match(pin, /accessibilityLabel=|accessible=\{false\}/);
+    assert.match(pin, /accessibilityLabel=/);
     assert.doesNotMatch(pin, /\b(title|description)=/);
   }
 });
