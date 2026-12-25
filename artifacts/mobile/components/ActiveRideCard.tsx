@@ -71,7 +71,7 @@ function RideCard({ card, saved, onPress }: { card: ActiveRideCard; saved: boole
   return (
     <Card
       onPress={onPress}
-      accessibilityLabel={`${heading}. ${card.title}. ${card.detail}`}
+      accessibilityLabel={[heading, card.title, card.detail, card.ends].filter(Boolean).join(". ")}
       accessibilityHint="Opens this ride"
       style={styles.card}
     >
@@ -89,9 +89,16 @@ function RideCard({ card, saved, onPress }: { card: ActiveRideCard; saved: boole
         <AppText variant="bodyStrong" numberOfLines={card.heading === "Late" ? undefined : 2}>
           {card.title}
         </AppText>
-        <AppText variant="bodySm" tone="muted" numberOfLines={2}>
-          {card.detail}
-        </AppText>
+        {card.detail && (
+          <AppText variant="bodySm" tone="muted" numberOfLines={2}>
+            {card.detail}
+          </AppText>
+        )}
+        {card.ends && (
+          <AppText variant="bodySm" tone="muted">
+            {card.ends}
+          </AppText>
+        )}
       </View>
       <Feather name="chevron-right" size={20} color={colors.mutedForeground} />
     </Card>

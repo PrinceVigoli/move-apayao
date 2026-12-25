@@ -15,7 +15,7 @@ import {
 } from "@workspace/api-client-react";
 import { tripSearchingTitle } from "./ctrike-view";
 import { didNotLeave, didNotLeaveText } from "./ejeep-ticket";
-import { minutesLeft } from "./etrike-wait";
+import { waitEndsText } from "./etrike-wait";
 import { isOfflineFailure } from "./offline-errors";
 import { offerOut } from "./old-server";
 import { cleanAddress } from "./place-label";
@@ -31,7 +31,9 @@ export interface ActiveRideCard {
   id: number;
   heading: "Right now" | "Coming up" | "Late" | "Planned";
   title: string;
-  detail: string;
+  detail: string | null;
+  /** When a wait ends: a line of its own, never cut off. */
+  ends?: string;
   href: string;
 }
 
@@ -82,13 +84,14 @@ function tripCard(trip: Trip, driverName: string | null | undefined): ActiveRide
 function waitCard(wait: EtrikeWait, saved: boolean, nowMs: number): ActiveRideCard | null {
   if (wait.status !== "waiting") return null;
   if (saved && Date.parse(wait.expiresAt) <= nowMs) return null;
-  const left = `${minutesLeft(wait, nowMs)} min left`;
   return {
     kind: "wait",
     id: wait.id,
     heading: "Right now",
     title: "You are waiting for an e-trike",
-    detail: wait.spot ? `${wait.spot.label} · ${left}` : left,
+    // The answer has no name for a stop.
+    detail: wait.spot?.label ?? null,
+    ends: waitEndsText(wait, nowMs),
     href: `/etrike/${wait.routeId}`,
   };
 }

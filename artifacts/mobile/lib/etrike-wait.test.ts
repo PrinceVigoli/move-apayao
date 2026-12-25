@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { EtrikeWait } from "@workspace/api-client-react";
 import {
@@ -10,6 +11,7 @@ import {
   samePlace,
   waitAnnouncement,
   waitBody,
+  waitEndsText,
   waitRequestId,
   waitsHere,
   type WaitPlace,
@@ -23,10 +25,8 @@ const stopAt = (stopId: number): WaitPlace => ({ kind: "stop", stopId });
 const SPOT: WaitPlace = { kind: "spot", lat: 18.3, lon: 121.405, nextStopId: 12, label: "between Plaza and School" };
 const spotWait = w({ stopId: 12, spot: { lat: 18.3, lon: 121.405, label: "Between Plaza and School" } });
 
-test("waiting shows stop and minutes left, never below 1", () => {
-  assert.deepEqual(etrikeWaitView(w({}), 1, names, NOW), { state: "waiting", title: SEEN, text: "At Plaza · 13 min left", canStartWait: false, canCancel: true });
-  assert.equal(etrikeWaitView(w({ expiresAt: new Date(NOW + 20_000).toISOString() }), 1, names, NOW).text, "At Plaza · 1 min left");
-  assert.equal(etrikeWaitView(w({ expiresAt: new Date(NOW - 5_000).toISOString() }), 1, names, NOW).text, "At Plaza · 1 min left");
+test("waiting shows the stop, and on its own line when the wait ends", () => {
+  assert.deepEqual(etrikeWaitView(w({}), 1, names, NOW), { state: "waiting", title: SEEN, text: "At Plaza", ends: "Your wait ends in 13 min", canStartWait: false, canCancel: true });
   // No news for long after its 20 minutes (no signal): it is over.
   const late = w({ expiresAt: new Date(NOW - 61_000).toISOString() });
   assert.equal(etrikeWaitView(late, 1, names, NOW).state, "expired");
@@ -51,21 +51,39 @@ test("waitsHere: a wait that goes on, on this route, at a place it still has", (
   assert.equal(waitsHere(late, 1, stops, NOW, true), true);
 });
 
+test("the time is until the wait ends, and the last minutes are right too", () => {
+  const ends = (seconds: number) => waitEndsText(w({ expiresAt: new Date(NOW + seconds * 1000).toISOString() }), NOW);
+  assert.equal(ends(19 * 60 + 50), "Your wait ends in 20 min");
+  assert.equal(ends(2 * 60), "Your wait ends in 2 min");
+  assert.equal(ends(70), "Your wait ends in 1 min");
+  assert.equal(ends(60), "Your wait ends in 1 min");
+  assert.equal(ends(59), "Your wait ends in less than 1 min");
+  assert.equal(ends(5), "Your wait ends in less than 1 min");
+  // Its time is over, but the server has not said so yet.
+  assert.equal(ends(-5), "Your wait ends in less than 1 min");
+});
+
 test("never more minutes than the wait is long, also when the phone's clock runs behind", () => {
   const started = (behindMs: number, minutes = 20) => {
     const createdAt = new Date(NOW + behindMs).toISOString();
     const expiresAt = new Date(NOW + behindMs + minutes * 60_000).toISOString();
-    return etrikeWaitView(w({ createdAt, expiresAt }), 1, names, NOW).text;
+    return waitEndsText({ createdAt, expiresAt }, NOW);
   };
-  assert.equal(started(0), "At Plaza · 20 min left");
-  assert.equal(started(3_000), "At Plaza · 20 min left");
-  assert.equal(started(5 * 60_000), "At Plaza · 20 min left");
+  assert.equal(started(0), "Your wait ends in 20 min");
+  assert.equal(started(3_000), "Your wait ends in 20 min");
+  assert.equal(started(5 * 60_000), "Your wait ends in 20 min");
   // The length comes from the wait itself.
-  assert.equal(started(3_000, 15), "At Plaza · 15 min left");
+  assert.equal(started(3_000, 15), "Your wait ends in 15 min");
+});
+
+// Source check: the panel needs React Native, which node cannot load.
+test("the bar shows when the wait ends on a line of its own, also when another place was tapped", () => {
+  const panel = readFileSync(new URL("../components/EtrikeWaitPanel.tsx", import.meta.url), "utf8");
+  assert.equal(panel.match(/<AppText[^>]*>\s*\{view\.ends\}\s*<\/AppText>/g)?.length, 2);
 });
 
 test("waiting at a stop with no known name says your stop", () => {
-  assert.equal(etrikeWaitView(w({ stopId: 9 }), 1, names, NOW).text, "At your stop · 13 min left");
+  assert.equal(etrikeWaitView(w({ stopId: 9 }), 1, names, NOW).text, "At your stop");
 });
 
 test("ended states", () => {
@@ -75,7 +93,7 @@ test("ended states", () => {
 });
 
 test("waiting at a spot names the stops around it", () => {
-  assert.equal(etrikeWaitView(spotWait, 1, names, NOW).text, "Between Plaza and School · 13 min left");
+  assert.equal(etrikeWaitView(spotWait, 1, names, NOW).text, "Between Plaza and School");
   assert.equal(etrikeWaitView({ ...spotWait, status: "served" }, 1, names, NOW).text, "An e-trike reached your spot");
 });
 

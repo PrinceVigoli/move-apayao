@@ -106,18 +106,28 @@ describe("trip words", () => {
 });
 
 describe("wait words", () => {
-  it("says how long is left, and the spot when there is one", () => {
-    const c = cards({ wait: wait() })[0]!;
-    assert.equal(c.title, "You are waiting for an e-trike");
-    assert.equal(c.detail, "12 min left");
-    assert.equal(cards({ wait: wait({ spot: { lat: 1, lon: 1, label: "Between A and B" } }) })[0]!.detail, "Between A and B · 12 min left");
+  const words = (over: Partial<EtrikeWait> = {}) => {
+    const { title, detail, ends } = cards({ wait: wait(over) })[0]!;
+    return [title, detail, ends];
+  };
+
+  it("says when the wait ends on its own line, and the spot when there is one", () => {
+    const title = "You are waiting for an e-trike";
+    assert.deepEqual(words({ spot: { lat: 1, lon: 1, label: "Between A and B" } }), [title, "Between A and B", "Your wait ends in 12 min"]);
     // An old server sends no spot field; a stop wait sends null.
-    assert.equal(cards({ wait: wait({ spot: null }) })[0]!.detail, "12 min left");
+    assert.deepEqual(words(), [title, null, "Your wait ends in 12 min"]);
+    assert.deepEqual(words({ spot: null }), [title, null, "Your wait ends in 12 min"]);
   });
 
   it("just started, with the phone's clock a little behind: not more than the wait is long", () => {
     const at = (min: number) => new Date(NOW + 4_000 + min * 60_000).toISOString();
-    assert.equal(cards({ wait: wait({ createdAt: at(0), expiresAt: at(20) }) })[0]!.detail, "20 min left");
+    assert.equal(words({ createdAt: at(0), expiresAt: at(20) })[2], "Your wait ends in 20 min");
+  });
+
+  it("the card never cuts that line off, and reads it aloud", () => {
+    const card = readFileSync(new URL("../components/ActiveRideCard.tsx", import.meta.url), "utf8");
+    assert.match(card, /<AppText variant="bodySm" tone="muted">\s*\{card\.ends\}\s*<\/AppText>/);
+    assert.match(card, /accessibilityLabel=\{\[heading, card\.title, card\.detail, card\.ends\]\.filter\(Boolean\)\.join\("\. "\)\}/);
   });
 
   it("a saved wait whose time is over is dropped; online the server decides", () => {

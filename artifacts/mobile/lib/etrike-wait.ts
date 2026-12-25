@@ -69,18 +69,21 @@ export interface EtrikeWaitView {
   /** While a wait is live. */
   title: string | null;
   text: string | null;
+  /** When the wait ends, for a line of its own. Only while it is live on this route. */
+  ends?: string;
   canStartWait: boolean;
   canCancel: boolean;
 }
 
 /**
- * Whole minutes left on a wait, rounded up and never below 1. Never more than
- * the wait is long, by the server's own two times: the phone's clock can run
- * behind, and a page reads it only every few seconds.
+ * "Your wait ends in 20 min": the words say what ends, or the time reads as the
+ * time until an e-trike comes. Never more than the wait is long, by the
+ * server's own two times: the phone's clock can run behind, and a page reads it
+ * only every few seconds.
  */
-export function minutesLeft(wait: Pick<EtrikeWait, "createdAt" | "expiresAt">, nowMs: number): number {
-  const fromMs = Math.max(nowMs, Date.parse(wait.createdAt));
-  return Math.max(1, Math.ceil((Date.parse(wait.expiresAt) - fromMs) / 60_000));
+export function waitEndsText(wait: Pick<EtrikeWait, "createdAt" | "expiresAt">, nowMs: number): string {
+  const minutes = (Date.parse(wait.expiresAt) - Math.max(nowMs, Date.parse(wait.createdAt))) / 60_000;
+  return `Your wait ends in ${minutes < 1 ? "less than 1" : Math.round(minutes)} min`;
 }
 
 /** Long after its 20 minutes a wait is over, also when no answer says so. */
@@ -129,7 +132,8 @@ export function etrikeWaitView(
     return {
       state: "waiting",
       title: more.noDriver ? WAIT_COPY.noDriver : WAIT_COPY.seen,
-      text: `${placeText(placeOfWait(wait), stopName)} · ${minutesLeft(wait, nowMs)} min left`,
+      text: placeText(placeOfWait(wait), stopName),
+      ends: waitEndsText(wait, nowMs),
       canStartWait: false,
       canCancel: true,
     };

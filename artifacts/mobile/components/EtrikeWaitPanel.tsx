@@ -75,6 +75,9 @@ export function EtrikeWaitPanel({
           <AppText variant="bodySm" tone="muted">
             Now: {view.text}
           </AppText>
+          <AppText variant="bodySm" tone="muted">
+            {view.ends}
+          </AppText>
         </View>
         {why}
         <Button title="Move my wait" onPress={onMove} loading={waitPending} disabled={blocked != null} />
@@ -89,6 +92,7 @@ export function EtrikeWaitPanel({
         <View accessibilityLiveRegion="polite">
           <AppText variant="bodyStrong">{view.title}</AppText>
           <AppText>{view.text}</AppText>
+          <AppText>{view.ends}</AppText>
         </View>
         {why}
         <Button
