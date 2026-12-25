@@ -347,6 +347,27 @@ test("back at another place, the map is told that the pickup taken again there i
   assert.match(map, /onTouch=\{onMapTouch\}/);
 });
 
+test("the green bar says what a tap on the map does, only while that helps", () => {
+  const screen = booking();
+  assert.match(screen, /const pickupComes = pickupOrigin === null && !noNewFix && locationView !== "no_fix";/);
+  assert.match(
+    screen,
+    /const \{ sets: selectMode, hint: tapHint \} = mapTap\(\{\s*chosen: chosenMode,\s*typed: searchField,\s*pickup: !!pickupCoord \|\| pickupComes,\s*dropoff: !!dropoffCoord,\s*\}\);/,
+  );
+  assert.match(screen, /void applyPoint\(selectMode, coord, label\)/);
+  const bar = block(screen, /<View\s+pointerEvents=\{tapHint[\s\S]*?place name to set your/, "the green bar");
+  // Gone for the eye, the finger and the screen reader.
+  assert.match(bar, /pointerEvents=\{tapHint \? "auto" : "none"\}/);
+  assert.match(bar, /accessibilityElementsHidden=\{!tapHint\}/);
+  assert.match(bar, /importantForAccessibility=\{tapHint \? "auto" : "no-hide-descendants"\}/);
+  assert.match(bar, /opacity: tapHint \? 1 : 0/);
+  // Its room stays: a map that is framed again only because the bar went would jump.
+  assert.doesNotMatch(screen, /\{tapHint &&/);
+  // "Pickup spot is correct", on the card and in the question: nothing is being changed any more.
+  assert.match(screen, /setSelectMode\("dropoff"\);\s*setConfirmedPinKey\(pinKey\);/);
+  assert.match(screen, /setConfirmedPinKey\(key\);\s*setSelectMode\("dropoff"\);/);
+});
+
 test("when the page asks about the pin, the map shows it", () => {
   const screen = booking();
   assert.match(screen, /const showPin = \(\) => setPinAsked\(\(times\) => times \+ 1\);/);

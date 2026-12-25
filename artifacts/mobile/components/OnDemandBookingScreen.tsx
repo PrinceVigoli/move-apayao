@@ -62,6 +62,7 @@ import {
   fareMayWorkLater,
   farePreviewErrorMessage,
 } from "@/lib/booking-errors";
+import { mapTap } from "@/lib/booking-panel";
 import { RouteMap } from "@/components/RouteMap";
 import { ctrikeVehiclePins, withSelected, type TerminalPin } from "@/lib/map-pins";
 import { vehicleIconName } from "@/lib/vehicle-icon";
@@ -235,9 +236,10 @@ function BookRideScreen({
   const [dropoffCoord, setDropoffCoord] = useState<LatLng | null>(null);
   const [pickupLabel, setPickupLabel] = useState("");
   const [dropoffLabel, setDropoffLabel] = useState("");
-  // Which point the next map tap sets. Never null — the map should always
-  // respond to a tap. Defaults to dropoff (the thing people adjust most).
-  const [selectMode, setSelectMode] = useState<SelectMode>("dropoff");
+  // Which point the next map tap sets, unless only the other one is missing
+  // (mapTap). Never null — the map should always respond to a tap. Defaults
+  // to dropoff (the thing people adjust most).
+  const [chosenMode, setSelectMode] = useState<SelectMode>("dropoff");
   const [geocoding, setGeocoding] = useState(false);
   const [passengerCount, setPassengerCount] = useState(1);
   const [farePreview, setFarePreview] = useState<TripFarePreviewResponse | null>(null);
@@ -671,15 +673,6 @@ function BookRideScreen({
     return () => clearTimeout(timer);
   }, [focusDropoff]);
 
-  // Map taps: POI taps arrive with the place's own name as `label`;
-  // blank-map taps get reverse-geocoded.
-  const handleMapPress = useCallback(
-    (coord: LatLng, label?: string) => {
-      void applyPoint(selectMode, coord, label);
-    },
-    [selectMode, applyPoint],
-  );
-
   // Typing another place drops the old point at once.
   const runSearch = (field: SelectMode, text: string) => {
     if (text === (field === "pickup" ? pickupLabel : dropoffLabel)) return;
@@ -783,6 +776,17 @@ function BookRideScreen({
     (fixedAtMs ?? Infinity) <= tooOldFixRef.current;
   const canUseMyLocation =
     noNewFix || (pickupOrigin === "gps" ? !locLoading && isOldFix(fixedAtMs, Date.now()) : pickupOrigin !== null);
+
+  const pickupComes = pickupOrigin === null && !noNewFix && locationView !== "no_fix";
+  const { sets: selectMode, hint: tapHint } = mapTap({
+    chosen: chosenMode,
+    typed: searchField,
+    pickup: !!pickupCoord || pickupComes,
+    dropoff: !!dropoffCoord,
+  });
+  // Map taps: POI taps arrive with the place's own name as `label`;
+  // blank-map taps get reverse-geocoded.
+  const handleMapPress = (coord: LatLng, label?: string) => void applyPoint(selectMode, coord, label);
 
   // The booking is made: the next one starts like a new screen. A pickup
   // placed by hand goes too, after a ride it is just as old.
@@ -924,6 +928,7 @@ function BookRideScreen({
             // Away for longer meanwhile: the pickup is taken again (backRef).
             if (!pinTouchedRef.current) return;
             setConfirmedPinKey(key);
+            setSelectMode("dropoff");
             void submitBooking(pickupCoord, dropoffCoord, farePreview);
           },
         },
@@ -1328,11 +1333,14 @@ function BookRideScreen({
         }}
         style={[styles.overlayStack, { top: insets.top + 68 }]}
       >
-      {/* Tap-target hint */}
+      {/* Tap-target hint. Unseen it keeps its room, or the map would jump. */}
       <View
+        pointerEvents={tapHint ? "auto" : "none"}
+        accessibilityElementsHidden={!tapHint}
+        importantForAccessibility={tapHint ? "auto" : "no-hide-descendants"}
         style={[
           styles.tapHint,
-          { backgroundColor: colors.primary },
+          { backgroundColor: colors.primary, opacity: tapHint ? 1 : 0 },
         ]}
       >
         <Feather name="map-pin" size={14} color={colors.primaryForeground} />
@@ -1642,6 +1650,7 @@ function BookRideScreen({
                           // Confirmed: later GPS fixes no longer move the pin
                           // (which would also silently clear this confirm).
                           pinTouchedRef.current = true;
+                          setSelectMode("dropoff");
                           setConfirmedPinKey(pinKey);
                           showPin();
                         }}
