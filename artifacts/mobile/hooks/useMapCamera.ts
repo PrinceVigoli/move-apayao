@@ -27,20 +27,22 @@ export function useMapCamera(
   map: RefObject<CameraView | null>,
   size: MapSize | null,
   insets: MapInsets,
+  /** How high the credit and the round button stand in there. */
+  foot: number,
 ): MapCamera<CameraTarget> {
   // The sheet may have another size by the time the camera moves.
-  const latest = useRef({ size, insets });
+  const latest = useRef({ size, insets, foot });
   useEffect(() => {
-    latest.current = { size, insets };
+    latest.current = { size, insets, foot };
   });
   const [camera] = useState(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const plan = (focus: CameraTarget) => {
-      const { size, insets } = latest.current;
+      const { size, insets, foot } = latest.current;
       if (!size) return null;
       const free = usableInsets(insets, size);
-      const move = cameraMove(focus, size, free);
-      return move && { move, size, free };
+      const move = cameraMove(focus, size, free, foot);
+      return move && { move, size, free, foot };
     };
     return createMapCamera<CameraTarget>({
       move: (focus, glide) => {
@@ -67,9 +69,10 @@ export function useMapCamera(
         const { top, right, bottom, left } = now.free;
         const covered = { top: top + edge, right: right + edge, bottom: bottom + edge, left: left + edge };
         const also = focus.type === "pan" && focus.also ? [await view.pointForCoordinate(focus.also)] : [];
+        const clear = { ...covered, bottom: covered.bottom + now.foot };
         return (
           isFramed(corners, now.size, covered) ||
-          (ifCovered && [corners[0], ...also].every((place) => isUncovered(place, now.size, covered)))
+          (ifCovered && [corners[0], ...also].every((place) => isUncovered(place, now.size, clear)))
         );
       },
       setTimer: (run, ms) => {

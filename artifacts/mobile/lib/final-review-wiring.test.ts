@@ -19,11 +19,11 @@ test("Track the e-jeep opens this ticket's own map, not Home", () => {
   assert.match(track, /router\.push\(`\/reservation\/\$\{id\}\/track`/);
 });
 
-test("the e-trike route screen preselects the stop of a live wait", () => {
+test("the e-trike route screen preselects no other stop during a live wait", () => {
   const screen = read("../app/etrike/[id].tsx");
   // Waits for the first current-wait result before latching a default.
-  assert.match(screen, /waitQuery\.isPending/);
-  assert.match(screen, /pickDefaultStop\([\s\S]*?\{ routeId, wait \},?\s*\)/);
+  assert.match(screen, /const waitPending = waitQuery\.isPending;/);
+  assert.match(screen, /if \(!liveStops \|\| waitPending \|\| waiting \|\| defaultAppliedRef\.current\) return;/);
 });
 
 test("setting a point closes the c-trike pop-up", () => {

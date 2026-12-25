@@ -51,30 +51,22 @@ test("pickDefaultStop: twin within 100 m asks; 101 m does not", () => {
 test("pickDefaultStop: same-direction neighbour does not ask", () =>
   assert.deepEqual(pickDefaultStop([s(3, 18.00045, 3), s(2, 18.0, 2)], { lat: 18, lon: 121, isFallback: false }), { kind: "stop", stopId: 2 })); // ~50 m, both "towards X"
 
-// Final review fix: a live wait on this route wins over location. The
-// passenger reopening the route screen sees the ETA for the stop they are
-// actually waiting at, with no twin prompt and with location denied.
-test("pickDefaultStop: a live wait on this route selects its stop", () => {
-  const here = { lat: 18, lon: 121, isFallback: false };
-  const live = (o: Partial<{ routeId: number; stopId: number; status: "waiting" | "served" | "expired" | "cancelled" }>) =>
-    ({ routeId: 1, wait: { routeId: 1, stopId: 1, status: "waiting" as const, ...o } });
-  // Nearest is stop 2, but the passenger waits at stop 1.
-  assert.deepEqual(pickDefaultStop([s(1, 18.01), s(2, 18.0)], here, live({})), { kind: "stop", stopId: 1 });
-  // A twin pair beside the passenger does not ask again.
-  assert.deepEqual(pickDefaultStop([s(9, 18.00089, 9, "towards Y"), s(2, 18.0, 2)], here, live({ stopId: 9 })), { kind: "stop", stopId: 9 });
-  // Location denied or still on the fallback point.
-  assert.deepEqual(pickDefaultStop([s(1, 18.01), s(2, 18.0)], null, live({})), { kind: "stop", stopId: 1 });
-  assert.deepEqual(pickDefaultStop([s(1, 18.01), s(2, 18.0)], { ...here, isFallback: true }, live({})), { kind: "stop", stopId: 1 });
-});
-test("pickDefaultStop: an ended wait, another route's wait or an unknown stop falls back to location", () => {
-  const here = { lat: 18, lon: 121, isFallback: false };
-  const stops = [s(1, 18.01), s(2, 18.0)];
-  for (const status of ["served", "expired", "cancelled"] as const)
-    assert.deepEqual(pickDefaultStop(stops, here, { routeId: 1, wait: { routeId: 1, stopId: 1, status } }), { kind: "stop", stopId: 2 });
-  assert.deepEqual(pickDefaultStop(stops, here, { routeId: 1, wait: { routeId: 2, stopId: 1, status: "waiting" } }), { kind: "stop", stopId: 2 });
-  assert.deepEqual(pickDefaultStop(stops, here, { routeId: 1, wait: { routeId: 1, stopId: 7, status: "waiting" } }), { kind: "stop", stopId: 2 });
-  assert.deepEqual(pickDefaultStop(stops, here, { routeId: 1, wait: null }), { kind: "stop", stopId: 2 });
-  assert.deepEqual(pickDefaultStop(stops, null, { routeId: 1, wait: null }), { kind: "none" });
+// While they wait here, the screen shows that place and asks for no other. It
+// stays the chosen one when the wait ends, however late the screen heard of the
+// wait. The stop after a spot is another place: "I'm waiting here" would send
+// the drivers there.
+test("the e-trike screen: the place of a live wait stays chosen, and the location picks only without one", () => {
+  const source = readFileSync(new URL("../app/etrike/[id].tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  assert.match(source, /const waiting = waitsHere\(wait, routeId, route\?\.stops \?\? \[\], nowMs, waitFresh\);/);
+  assert.match(
+    source,
+    /if \(!wait \|\| !waiting \|\| !waitSure\) return;\s*defaultAppliedRef\.current = true;\s*setAskStopIds\(null\);\s*setChosen\(\(now\) => \(now\?\.byHand \? now : \{ place: placeOfWait\(wait\), byHand: false \}\)\);\s*\}, \[wait, waiting, waitSure\]\);/,
+  );
+  assert.match(source, /if \(!liveStops \|\| waitPending \|\| waiting \|\| defaultAppliedRef\.current\) return;\s*const pick = pickDefaultStop\(liveStops, /);
+  // An answer kept on the phone can be hours old: a new one is on its way.
+  assert.match(source, /const waitSure = waitFresh \|\| !waitQuery\.isFetching;/);
+  // "Keep it where it is": the wait's place, not no place at all.
+  assert.match(source, /onKeep=\{\(\) => setChosen\(waitPlace && \{ place: waitPlace, byHand: false \}\)\}/);
 });
 
 // P20: the route opens from the saved lines, and nothing old is shown as now.

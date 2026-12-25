@@ -102,6 +102,9 @@ export interface AppMapProps {
 
 /** Our own lines come from OpenStreetMap roads, which must be credited. */
 const MAP_CREDIT = "© OpenStreetMap contributors";
+/** What stands on the sheet, in dp: the credit at the left, above Google's logo, and the round button at the right. */
+const CREDIT = { bottom: 26, height: 20 };
+const RECENTER = { bottom: 16, size: 48 };
 const MAP_LOAD_LIMIT_MS = 8_000;
 /** Android copies a pin's view into a picture; after this it is kept. */
 const PIN_DRAW_MS = 500;
@@ -148,8 +151,10 @@ export function AppMap({
   const [ready, setReady] = useState(false);
   const [slow, setSlow] = useState(false);
   const [size, setSize] = useState<MapSize | null>(null);
-  const camera = useMapCamera(mapRef, size, insets);
   const drawnLines = lines.filter((line) => line.coords.length >= 2);
+  const showCredit = drawnLines.some((line) => line.kind === "ejeep" || line.kind === "etrike");
+  const foot = onRecenter ? RECENTER.bottom + RECENTER.size : showCredit ? CREDIT.bottom + CREDIT.height : 0;
+  const camera = useMapCamera(mapRef, size, insets, foot);
   const hasArrows = drawnLines.some((line) => line.arrows && !line.dimmed);
   const { zoom, measureZoom } = useMapZoom(mapRef, ready && hasArrows);
   const chosen = points.find((pin) => pin.keepInView);
@@ -252,7 +257,6 @@ export function AppMap({
     onRecenter?.();
   };
 
-  const showCredit = drawnLines.some((line) => line.kind === "ejeep" || line.kind === "etrike");
   const showAccuracy =
     !!userLocation &&
     typeof userAccuracyM === "number" &&
@@ -513,7 +517,7 @@ export function AppMap({
           pointerEvents="none"
           style={[
             styles.credit,
-            { color: colors.foreground, left: insets.left + 8, bottom: insets.bottom + 26 },
+            { color: colors.foreground, left: insets.left + 8, bottom: insets.bottom + CREDIT.bottom },
           ]}
         >
           {MAP_CREDIT}
@@ -525,7 +529,7 @@ export function AppMap({
           onPress={recenter}
           style={[
             styles.recenter,
-            { backgroundColor: colors.card, right: insets.right + 16, bottom: insets.bottom + 16 },
+            { backgroundColor: colors.card, right: insets.right + 16, bottom: insets.bottom + RECENTER.bottom },
           ]}
           accessibilityRole="button"
           accessibilityLabel={recenterLabel}
@@ -619,9 +623,9 @@ const styles = StyleSheet.create({
   },
   recenter: {
     position: "absolute",
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: RECENTER.size,
+    height: RECENTER.size,
+    borderRadius: RECENTER.size / 2,
     alignItems: "center",
     justifyContent: "center",
     elevation: 4,

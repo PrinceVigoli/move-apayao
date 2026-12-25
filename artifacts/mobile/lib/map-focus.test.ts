@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   boundsCorners,
   cameraMove,
+  moveCorners,
   movesWithUser,
   NO_FOCUS,
   planFocus,
@@ -131,6 +132,89 @@ test("a sheet that covers nearly everything never leaves the map without room", 
   const tight = usableInsets({ ...none, bottom: 90 }, small);
   const tightMove = cameraMove(fit, small, tight);
   assert.ok(tightMove?.type === "fit" && tightMove.edge >= 0 && tight.bottom + 2 * tightMove.edge < small.height);
+});
+
+/** Where Google's map draws a place after a fit or a region: the corners as big as possible in the free part inside the edge, and in its middle. */
+function drawnAt(place: typeof A, move: ReturnType<typeof cameraMove>, map: typeof size, insets: typeof none) {
+  assert.ok(move && move.type !== "pan");
+  const x = (lon: number) => (lon * Math.PI) / 180;
+  const y = (lat: number) => -Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+  const [sw, ne] = moveCorners(move);
+  const edge = move.type === "fit" ? move.edge : 0;
+  const width = map.width - insets.left - insets.right - 2 * edge;
+  const height = map.height - insets.top - insets.bottom - 2 * edge;
+  const scale = Math.min(
+    width / (x(ne.longitude) - x(sw.longitude)),
+    height / (y(sw.latitude) - y(ne.latitude)),
+  );
+  const middle = { x: (x(sw.longitude) + x(ne.longitude)) / 2, y: (y(sw.latitude) + y(ne.latitude)) / 2 };
+  return {
+    x: insets.left + edge + width / 2 + scale * (x(place.longitude) - middle.x),
+    y: insets.top + edge + height / 2 + scale * (y(place.latitude) - middle.y),
+  };
+}
+const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.5, `${a} instead of ${b}`);
+
+test("a framed line ends above the credit and the round button, which stand on the sheet", () => {
+  const free = { top: 200, right: 0, bottom: 150, left: 0 };
+  const button = 64;
+  // A line from south to north fills the height: its lowest stop stands 20 above the button.
+  const long: MapFocus = { ...fit, points: [A, { latitude: 18.4, longitude: 121.32 }] };
+  const south = drawnAt(A, cameraMove(long, size, free, button), size, free);
+  near(size.height - free.bottom - south.y, button + 20);
+  near(drawnAt({ latitude: 18.4, longitude: 121.32 }, cameraMove(long, size, free, button), size, free).y, free.top + 32);
+  // A line from west to east fills the width as before, and only stands higher.
+  const wide: MapFocus = { ...fit, points: [A, { latitude: 18.22, longitude: 121.6 }] };
+  const before = drawnAt(A, cameraMove(wide, size, free), size, free);
+  const after = drawnAt(A, cameraMove(wide, size, free, button), size, free);
+  near(before.x, 32);
+  near(after.x, 32);
+  near(before.y - after.y, (button + 20 - 32) / 2);
+  // A vehicle that comes to the pickup is framed the same way.
+  const coming: MapFocus = { key: "follow", type: "follow", point: A, also: { latitude: 18.4, longitude: 121.32 } };
+  near(size.height - free.bottom - drawnAt(A, cameraMove(coming, size, free, button), size, free).y, button + 20);
+});
+
+test("coming nearer, the map zooms in evenly, and the lower place stays above the round button", () => {
+  const phone = { width: 384, height: 832 };
+  const free = { top: 106, right: 0, bottom: 470, left: 0 };
+  const pickup = { latitude: 18.02, longitude: 121.18 };
+  const metres = (north: number, east: number) => ({
+    latitude: pickup.latitude + north / 111_195,
+    longitude: pickup.longitude + east / 105_740,
+  });
+  for (const [from, north, east] of [["north", 1, 0], ["south", -1, 0], ["east", 0, 1], ["north-west", 0.7, -0.7]] as const) {
+    let before = 0;
+    for (let away = 900; away >= 0; away -= 10) {
+      const driver = metres(north * away, east * away);
+      const move = cameraMove({ key: "follow", type: "follow", point: driver, also: pickup }, phone, free, 64);
+      const y = [pickup, driver].map((place) => drawnAt(place, move, phone, free).y);
+      const above = phone.height - free.bottom - Math.max(...y);
+      assert.ok(above >= 83.5, `from the ${from}, ${away} m: ${above} dp above the sheet`);
+      assert.ok(Math.min(...y) >= free.top + 31.5, `from the ${from}, ${away} m: under the top bar`);
+      const hundred = drawnAt(pickup, move, phone, free).y - drawnAt(metres(100, 0), move, phone, free).y;
+      if (before > 0) assert.ok(hundred > before * 0.999 && hundred < before * 1.08, `from the ${from}, ${away} m: 100 m were ${before} dp, now ${hundred}`);
+      before = hundred;
+    }
+  }
+  // The same with a zoom that a page allows at most.
+  for (const away of [0, 300, 900, 1500, 3000]) {
+    const both: MapFocus = { ...fit, points: [pickup, metres(away, 200)], maxZoom: 14 };
+    const above = phone.height - free.bottom - drawnAt(pickup, cameraMove(both, phone, free, 64), phone, free).y;
+    assert.ok(above >= 83.5, `${away} m with maxZoom: ${above} dp above the sheet`);
+  }
+});
+
+test("with nothing on the sheet, or on a low map, a line is framed as high as it can be", () => {
+  assert.deepEqual(cameraMove(fit, size, none, 0), cameraMove(fit, size, none));
+  // A small map in a card: 96 of its height stay for the line.
+  const card = { width: 340, height: 200 };
+  const long: MapFocus = { ...fit, points: [A, { latitude: 18.4, longitude: 121.32 }] };
+  const move = cameraMove(long, card, none, 64);
+  near(drawnAt(A, move, card, none).y, 32 + 96);
+  // Lower than that: as before.
+  const low = { width: 340, height: 150 };
+  assert.deepEqual(cameraMove(long, low, none, 64), cameraMove(long, low, none));
 });
 
 test("routeMapFocus: following a vehicle comes first", () => {
