@@ -165,7 +165,16 @@ cp HOSTING_GUIDE.md ~/release2-guide.md
 
    ```bash
    git checkout OLD_COMMIT
-   docker compose --env-file deploy/.env.production -f compose.production.yml build
+   ```
+
+   Now open `lib/legal-content/src/versions.ts` and set both dates to
+   `2026-12-24`, as in release 2. With the older dates the server refuses the
+   agreement of everybody who has the new apps, and they cannot get past the page
+   about the new terms. Then build the server and the dashboard. The website stays
+   on release 2: it shows the texts that people agreed to.
+
+   ```bash
+   docker compose --env-file deploy/.env.production -f compose.production.yml build api dashboard
    ```
 
 2. Stop the new API and give the open rides a pickup code. Release 2 has no
@@ -184,10 +193,11 @@ cp HOSTING_GUIDE.md ~/release2-guide.md
    that was worked out for the road of the driver before.
 
    ```bash
-   docker compose --env-file deploy/.env.production -f compose.production.yml up -d
+   docker compose --env-file deploy/.env.production -f compose.production.yml up -d --no-deps api dashboard
    docker compose --env-file deploy/.env.production -f compose.production.yml exec -T db \
      psql -U move_apayao -d move_apayao -c "UPDATE trips SET fare_amount = coalesce(estimated_fare_amount, fare_amount), pickup_leg_km = NULL, pickup_leg_source = NULL WHERE status IN ('requested','matched');"
    ```
 
-To go to release 2 again later, run `git checkout main` and then the normal
-update steps. `migrate` then has nothing to do.
+To go to release 2 again later, run `git restore lib/legal-content/src/versions.ts`,
+then `git checkout main`, and then the normal update steps. `migrate` then has
+nothing to do.
