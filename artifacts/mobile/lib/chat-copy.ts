@@ -42,6 +42,25 @@ export function quickReplyLabel(code: string | null, stored: string | null): str
   return stored && stored.trim() ? stored : "Quick reply";
 }
 
+/** The line under the driver's name. `live`: new messages come at once; after the ride that word would only confuse. */
+export function chatStatusText(status: string | undefined, live: boolean): string {
+  const now = live ? " · Live" : "";
+  switch (status) {
+    case "accepted":
+      return `Driver is on the way${now}`;
+    case "arrived":
+      return `Driver has arrived${now}`;
+    case "in_progress":
+      return `On your trip${now}`;
+    case "completed":
+      return "Trip completed";
+    case "cancelled":
+      return "Trip cancelled";
+    default:
+      return `Trip chat${now}`;
+  }
+}
+
 export interface MessageContent {
   kind: string;
   body: string | null;

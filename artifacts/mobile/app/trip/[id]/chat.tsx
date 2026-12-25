@@ -48,6 +48,7 @@ import { fareQuestionKey } from "@/lib/fare-confirm";
 import { useIsOffline } from "@/lib/network";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { chatPhotosAllowed } from "@/lib/old-server";
+import { isTripEnded } from "@/lib/trip-share";
 import { tripPollMs } from "@/lib/trip-view";
 import { setVisibleChatTrip } from "@/hooks/usePushNotifications";
 import {
@@ -88,6 +89,7 @@ import {
   bubbleAccessibilityLabel,
   charactersLeftText,
   charactersOverText,
+  chatStatusText,
   failureText,
   locationShareDecision,
   messageText,
@@ -124,23 +126,6 @@ function confirmOpenLink(url: string): void {
     { text: "Cancel", style: "cancel" },
     { text: "Open", onPress: () => void Linking.openURL(url).catch(() => undefined) },
   ]);
-}
-
-function statusLine(status: string | undefined): string {
-  switch (status) {
-    case "accepted":
-      return "Driver is on the way";
-    case "arrived":
-      return "Driver has arrived";
-    case "in_progress":
-      return "On your trip";
-    case "completed":
-      return "Trip completed";
-    case "cancelled":
-      return "Trip cancelled";
-    default:
-      return "Trip chat";
-  }
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
@@ -554,6 +539,7 @@ export default function TripChatScreen() {
   };
 
   const activeTrip = !!trip && CHAT_ACTIVE_STATUSES.includes(trip.status);
+  const ended = isTripEnded(trip?.status);
   const phone = driver?.phone;
 
   // --- Rendering ---------------------------------------------------------------
@@ -811,9 +797,11 @@ export default function TripChatScreen() {
     <View style={styles.empty}>
       <Feather name="message-circle" size={28} color={colors.mutedForeground} />
       <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-        {composer.mode === "open"
-          ? "Send your driver a message. Quick replies below are one tap."
-          : "No messages in this chat."}
+        {composer.mode !== "open"
+          ? "No messages in this chat."
+          : ended
+            ? "Send your driver a message."
+            : "Send your driver a message. Quick replies below are one tap."}
       </Text>
     </View>
   );
@@ -837,8 +825,7 @@ export default function TripChatScreen() {
             {driverName ? `Chat with ${driverName}` : "Chat with your driver"}
           </Text>
           <Text style={[styles.subtitle, { color: colors.mutedForeground }]} numberOfLines={1}>
-            {statusLine(trip?.status)}
-            {connected ? " · Live" : ""}
+            {chatStatusText(trip?.status, connected)}
           </Text>
         </View>
         {!!phone && activeTrip && (
@@ -896,56 +883,58 @@ export default function TripChatScreen() {
 
         {composer.mode !== "closed" && (
           <View style={[styles.composerWrap, { paddingBottom: insets.bottom + 8, borderTopColor: colors.border, backgroundColor: colors.card }]}>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.quickRow}
-              keyboardShouldPersistTaps="handled"
-              accessibilityLabel="Quick replies"
-            >
-              {PASSENGER_QUICK_REPLIES.map((q) => (
+            {!ended && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.quickRow}
+                keyboardShouldPersistTaps="handled"
+                accessibilityLabel="Quick replies"
+              >
+                {PASSENGER_QUICK_REPLIES.map((q) => (
+                  <Pressable
+                    key={q.code}
+                    onPress={() => sendQuickReply(q.code)}
+                    disabled={!composer.canQuickReply}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Quick reply: ${q.label}`}
+                    accessibilityState={{ disabled: !composer.canQuickReply }}
+                    style={[
+                      styles.chip,
+                      { borderColor: colors.borderStrong, backgroundColor: colors.background, opacity: composer.canQuickReply ? 1 : 0.5 },
+                    ]}
+                  >
+                    <Text style={[styles.chipText, { color: colors.foreground }]}>{q.label}</Text>
+                  </Pressable>
+                ))}
                 <Pressable
-                  key={q.code}
-                  onPress={() => sendQuickReply(q.code)}
-                  disabled={!composer.canQuickReply}
+                  onPress={shareLocation}
+                  disabled={!composer.canShareLocation || locating}
                   accessibilityRole="button"
-                  accessibilityLabel={`Quick reply: ${q.label}`}
-                  accessibilityState={{ disabled: !composer.canQuickReply }}
+                  accessibilityLabel={SHARE_LOCATION_LABEL}
+                  accessibilityHint="Asks before sending your current location to your driver"
+                  accessibilityState={{ disabled: !composer.canShareLocation || locating, busy: locating }}
                   style={[
                     styles.chip,
-                    { borderColor: colors.borderStrong, backgroundColor: colors.background, opacity: composer.canQuickReply ? 1 : 0.5 },
+                    styles.chipLocation,
+                    {
+                      borderColor: colors.primary,
+                      backgroundColor: colors.secondary,
+                      opacity: composer.canShareLocation && !locating ? 1 : 0.5,
+                    },
                   ]}
                 >
-                  <Text style={[styles.chipText, { color: colors.foreground }]}>{q.label}</Text>
+                  {locating ? (
+                    <ActivityIndicator size="small" color={colors.primary} />
+                  ) : (
+                    <Feather name="map-pin" size={14} color={colors.primaryStrong} />
+                  )}
+                  <Text style={[styles.chipText, { color: colors.primaryStrong }]}>
+                    {locating ? "Getting location…" : SHARE_LOCATION_LABEL}
+                  </Text>
                 </Pressable>
-              ))}
-              <Pressable
-                onPress={shareLocation}
-                disabled={!composer.canShareLocation || locating}
-                accessibilityRole="button"
-                accessibilityLabel={SHARE_LOCATION_LABEL}
-                accessibilityHint="Asks before sending your current location to your driver"
-                accessibilityState={{ disabled: !composer.canShareLocation || locating, busy: locating }}
-                style={[
-                  styles.chip,
-                  styles.chipLocation,
-                  {
-                    borderColor: colors.primary,
-                    backgroundColor: colors.secondary,
-                    opacity: composer.canShareLocation && !locating ? 1 : 0.5,
-                  },
-                ]}
-              >
-                {locating ? (
-                  <ActivityIndicator size="small" color={colors.primary} />
-                ) : (
-                  <Feather name="map-pin" size={14} color={colors.primaryStrong} />
-                )}
-                <Text style={[styles.chipText, { color: colors.primaryStrong }]}>
-                  {locating ? "Getting location…" : SHARE_LOCATION_LABEL}
-                </Text>
-              </Pressable>
-            </ScrollView>
+              </ScrollView>
+            )}
 
             <View style={styles.inputRow}>
               {photosAllowed && (

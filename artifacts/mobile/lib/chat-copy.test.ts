@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   FIX_MAX_AGE_MS,
   LOCATION_APPROXIMATE_M,
@@ -8,6 +9,7 @@ import {
   SHARE_LOCATION_CODE,
   arrivalAnnouncement,
   bubbleAccessibilityLabel,
+  chatStatusText,
   closedReasonText,
   failureText,
   locationShareDecision,
@@ -37,6 +39,36 @@ describe("quick replies", () => {
     assert.equal(quickReplyLabel("cant_find_you", null), "I can't find you — where exactly are you?");
     assert.equal(quickReplyLabel("future_code", "Stored text"), "Stored text");
     assert.equal(quickReplyLabel("toString", null), "Quick reply", "no prototype lookups");
+  });
+
+  // Source check: the page needs React Native, which node cannot load.
+  it("go away when the ride has ended; writing and photos stay", () => {
+    const chat = readFileSync(new URL("../app/trip/[id]/chat.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+    assert.match(chat, /const ended = isTripEnded\(trip\?\.status\);/);
+    const composer = chat.slice(chat.indexOf("styles.composerWrap,"));
+    const ready = composer.match(/\{!ended && \(([\s\S]*?)\n {12}\)\}/)?.[1] ?? "";
+    assert.match(ready, /accessibilityLabel="Quick replies"/);
+    assert.match(ready, /PASSENGER_QUICK_REPLIES\.map/);
+    for (const stays of ["<TextInput", 'accessibilityLabel="Send message"', 'icon="camera"', 'icon="image"']) {
+      assert.ok(composer.includes(stays) && !ready.includes(stays), stays);
+    }
+    // An empty chat does not point at what is not there.
+    assert.match(chat, /ended\s*\? "Send your driver a message\."\s*: "Send your driver a message\. Quick replies below are one tap\."/);
+  });
+});
+
+describe("the line under the driver's name", () => {
+  it("says how the ride is, and Live only while there is a ride", () => {
+    assert.equal(chatStatusText("accepted", true), "Driver is on the way · Live");
+    assert.equal(chatStatusText("arrived", true), "Driver has arrived · Live");
+    assert.equal(chatStatusText("in_progress", true), "On your trip · Live");
+    assert.equal(chatStatusText("in_progress", false), "On your trip");
+    assert.equal(chatStatusText(undefined, true), "Trip chat · Live");
+    // The chat stays open for a while after the ride.
+    for (const live of [true, false]) {
+      assert.equal(chatStatusText("completed", live), "Trip completed");
+      assert.equal(chatStatusText("cancelled", live), "Trip cancelled");
+    }
   });
 });
 
