@@ -11,6 +11,7 @@ import { PageTitle, TabScreen } from "@/components/ui/TabScreen";
 import { SkeletonList, StateView } from "@/components/ui/StateView";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { radius, space, typography } from "@/constants/theme";
+import { APP_VARIANT } from "@/lib/app-variant";
 import { cleanAddress } from "@/lib/clean-address";
 import { pesoText, tripListDay } from "@/lib/earnings-view";
 import { statusLabel } from "@/lib/status-label";
@@ -35,6 +36,10 @@ export default function DriverTripsScreen() {
         subtitle="Requests, active rides, and completed journeys."
         right={<ExportTripsButton />}
       />
+      {/* Earnings counts them too, so its numbers are higher than this list. */}
+      {APP_VARIANT === "trike" && (
+        <Text style={[styles.walkUps, { color: colors.foreground }]}>Walk-up rides are under Earnings.</Text>
+      )}
       {trips.length > 0 ? (
         <View style={styles.list}>
           {trips.map((trip) => {
@@ -105,6 +110,8 @@ export default function DriverTripsScreen() {
 }
 
 const styles = StyleSheet.create({
+  // Close to the title block, which keeps room below itself.
+  walkUps: { ...typography.bodySm, marginTop: -space.md, marginBottom: space.xl },
   list: { gap: space.md },
   row: {
     borderWidth: 1,
