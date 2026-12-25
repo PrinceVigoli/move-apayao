@@ -37,6 +37,14 @@ test("the driver sees the button that cancels the trip while choosing a reason, 
   assert.match(foot, /accessibilityHint=\{cancelReady\.ok \? undefined : \(cancelReady\.message \?\? "Choose a reason first"\)\}/);
 });
 
+test("the driver sees the buttons of the rating at every text size", () => {
+  // With the largest text the tags alone are longer than a small phone.
+  const { foot, rest } = parts(trip, "visible={rateVisible}");
+  assert.match(foot, /title="Submit rating" onPress=\{submitPassengerRating\}[\s\S]*title="Skip"/);
+  assert.doesNotMatch(rest, /<Button\b/);
+  assert.match(rest, /styles\.starsRow[\s\S]*PASSENGER_RATING_TAGS\.map/);
+});
+
 test("the text field for another reason moves into view when it appears", () => {
   // It appears under the last reason, below the fold.
   assert.match(parts(trip, "visible={cancelVisible && !isCancelled}").rest, /showEnd=\{cancelReason === "other" && canCancel\}/);

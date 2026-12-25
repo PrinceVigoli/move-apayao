@@ -1268,6 +1268,12 @@ export default function DriverTripScreen() {
         title="Rate the passenger"
         subtitle="Feedback is private and helps resolve repeated service issues."
         gap={14}
+        footer={
+          <>
+            <Button title="Submit rating" onPress={submitPassengerRating} loading={rateTrip.isPending} />
+            <Button title="Skip" variant="ghost" onPress={() => { setRateVisible(false); router.back(); }} />
+          </>
+        }
       >
         <View style={styles.starsRow} accessibilityRole="radiogroup" accessibilityLabel="Rating">
           {[1, 2, 3, 4, 5].map((star) => (
@@ -1301,8 +1307,6 @@ export default function DriverTripScreen() {
             );
           })}
         </View>
-        <Button title="Submit rating" onPress={submitPassengerRating} loading={rateTrip.isPending} />
-        <Button title="Skip" variant="ghost" onPress={() => { setRateVisible(false); router.back(); }} />
       </BottomSheet>
     </View>
   );
