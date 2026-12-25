@@ -24,6 +24,8 @@ test("the answers follow the new rules", () => {
   const answer = (id: string) => items.find((item) => item.id === id)?.a ?? "";
   assert.match(answer("ejeep-stop"), /anywhere along the e-jeep's route/);
   assert.match(answer("ejeep-stop"), /choose a stop/);
+  // The tap on Home only opens the map: the driver gets the place with the reservation.
+  assert.match(answer("ejeep-stop"), /“Confirm reservation”\. Only then can the driver see you\./);
   assert.match(answer("ctrike-fare"), /where the driver is, to your pickup, then to where you're going/);
   assert.match(answer("ctrike-fare-change"), /more than ₱10 above/);
   assert.match(answer("ctrike-fare-change"), /30 seconds, the ride is kept/);
@@ -37,6 +39,8 @@ test("the answers use the names that are on the buttons", () => {
     assert.ok(files.some((file) => read(file).includes(name)), `on a screen: ${name}`);
   };
   both("Pick me up here", "ejeep-stop", "./home-popup.ts");
+  both("Review reservation", "ejeep-stop", "../components/FixedLoopBookingScreen.tsx");
+  both("Confirm reservation", "ejeep-stop", "../components/FixedLoopBookingScreen.tsx");
   // Which of the three shows depends on whether the e-jeep is running and has a road line.
   both("Reserve a seat", "ejeep-reserve", "./home-popup.ts");
   both("Choose a stop", "ejeep-reserve", "./home-popup.ts");

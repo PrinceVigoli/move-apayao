@@ -13,6 +13,7 @@ import {
   TextInput,
   View,
   type AccessibilityActionEvent,
+  type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
@@ -23,6 +24,7 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  formatManilaTime,
   getGetProfileQueryKey,
   getGetTripQueryKey,
   listTripMessages,
@@ -88,7 +90,7 @@ import {
   messageText,
   splitLinks,
 } from "@/lib/chat-copy";
-import { staysAtEnd } from "@/lib/chat-scroll";
+import { followNewHeight, staysAtEnd } from "@/lib/chat-scroll";
 import { arrivalNotice, chatArrivals } from "@/lib/chat-driving";
 import { dropTemporary, photoFromBeforeRestart, pickPhoto, shrinkPhoto, type PhotoSource } from "@/lib/chat-photo";
 import { photoButtonsState } from "@/lib/chat-photo-core";
@@ -114,7 +116,7 @@ const RATE_LIMIT_A11Y = "You're sending messages quickly. They'll go out shortly
 function timeLabel(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return formatManilaTime(iso);
 }
 
 function confirmOpenLink(url: string): void {
@@ -519,6 +521,8 @@ export default function DriverTripChatScreen() {
   const listRef = useRef<FlatList<TimelineRow<TripChatMessage>>>(null);
   const atBottom = useRef(true);
   const lastOffset = useRef(0);
+  const contentHeight = useRef(0);
+  const listHeight = useRef(0);
   const firstLayout = useRef(true);
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
@@ -529,7 +533,20 @@ export default function DriverTripChatScreen() {
     });
     lastOffset.current = contentOffset.y;
   };
-  const onContentSizeChange = () => {
+  // The end also comes back on the screen when the keyboard closes, and Android
+  // reports nothing then, because the list did not move. So look again right
+  // before the end can go out of sight: the chat gets longer, or the list
+  // shorter. Not while the list gets taller: who scrolled up is not moved.
+  const lookForEnd = () => {
+    atBottom.current = staysAtEnd(atBottom.current, lastOffset.current, {
+      offset: lastOffset.current,
+      content: contentHeight.current,
+      visible: listHeight.current,
+    });
+  };
+  const onContentSizeChange = (_width: number, height: number) => {
+    lookForEnd();
+    contentHeight.current = height;
     if (rows.length === 0) return;
     if (firstLayout.current || atBottom.current) {
       // The list's own scrollToEnd still counts with the old height of a row
@@ -538,6 +555,19 @@ export default function DriverTripChatScreen() {
       scroller?.scrollToEnd({ animated: !firstLayout.current });
       firstLayout.current = false;
     }
+  };
+  const onListLayout = (e: LayoutChangeEvent) => {
+    const { height } = e.nativeEvent.layout;
+    if (height < listHeight.current) lookForEnd();
+    listHeight.current = height;
+    followNewHeight(
+      () => !firstLayout.current && atBottom.current,
+      () => {
+        const scroller = listRef.current?.getScrollResponder() as unknown as ScrollView | null | undefined;
+        scroller?.scrollToEnd({ animated: false });
+      },
+      requestAnimationFrame,
+    );
   };
 
   const goBack = () => {
@@ -877,8 +907,10 @@ export default function DriverTripChatScreen() {
           ListEmptyComponent={empty}
           contentContainerStyle={styles.listContent}
           onScroll={onScroll}
-          scrollEventThrottle={100}
+          // From 17 on Android leaves places out, also the one where a swipe ends.
+          scrollEventThrottle={16}
           onContentSizeChange={onContentSizeChange}
+          onLayout={onListLayout}
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
           keyboardShouldPersistTaps="handled"
         />

@@ -116,9 +116,22 @@ describe("formatting", () => {
       }),
     );
     assert.ok(pages.length > 100, String(pages.length));
-    for (const page of pages) assert.doesNotMatch(readFileSync(page, "utf8"), /\.toLocale(Date)?String\(/, page);
+    for (const page of pages) {
+      const source = readFileSync(page, "utf8");
+      assert.doesNotMatch(source, /\.toLocale(Date)?String\(/, page);
+      // Only the driver's arrival time: it stands beside the clock of the same phone.
+      if (!page.endsWith("navigate.tsx")) assert.doesNotMatch(source, /\.toLocaleTimeString\(/, page);
+    }
     const history = readFileSync(join(import.meta.dirname, "../app/history.tsx"), "utf8");
     assert.match(history, /const when = formatReceiptMoment\(trip\.createdAt\);/);
+  });
+
+  it("writes the time of a chat message in Philippine time, as the receipt of the same ride", () => {
+    for (const app of ["mobile", "driver"]) {
+      const chat = readFileSync(join(import.meta.dirname, "../..", app, "app/trip/[id]/chat.tsx"), "utf8");
+      const timeLabel = chat.slice(chat.indexOf("function timeLabel("), chat.indexOf("}", chat.indexOf("function timeLabel(")));
+      assert.match(timeLabel, /if \(Number\.isNaN\(d\.getTime\(\)\)\) return "";\s*return formatManilaTime\(iso\);/, app);
+    }
   });
 
   it("formats distance to one decimal and a dash when missing", () => {

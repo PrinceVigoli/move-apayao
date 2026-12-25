@@ -72,6 +72,11 @@ export default function SignupScreen() {
       setLoading(false);
     }
   };
+  /** What was wrong before is not about what is typed now. */
+  const typed = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    setError(null);
+  };
   const benefits = [
     ["zap", "Quick bookings"],
     ["shield", "Safe & reliable"],
@@ -134,7 +139,7 @@ export default function SignupScreen() {
             label="Full name"
             icon="user"
             value={fullName}
-            onChangeText={setFullName}
+            onChangeText={typed(setFullName)}
             placeholder="Full name"
             autoComplete="name"
           />
@@ -142,7 +147,7 @@ export default function SignupScreen() {
             label="Email"
             icon="mail"
             value={email}
-            onChangeText={setEmail}
+            onChangeText={typed(setEmail)}
             placeholder="Email"
             autoCapitalize="none"
             keyboardType="email-address"
@@ -152,7 +157,7 @@ export default function SignupScreen() {
             label="Phone (optional)"
             icon="phone"
             value={phone}
-            onChangeText={setPhone}
+            onChangeText={typed(setPhone)}
             placeholder="Phone (optional)"
             keyboardType="phone-pad"
             autoComplete="tel"
@@ -161,7 +166,7 @@ export default function SignupScreen() {
             label="Password"
             icon="lock"
             value={password}
-            onChangeText={setPassword}
+            onChangeText={typed(setPassword)}
             placeholder="Password"
             secure
             autoComplete="password-new"

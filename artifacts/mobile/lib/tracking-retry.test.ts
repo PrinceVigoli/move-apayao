@@ -444,8 +444,36 @@ describe("the screen", () => {
     assert.match(screen, /\{visible && <StatusBar style="light" \/>\}/);
   });
 
+  it("the panel leaves room for the map and scrolls; Call, Message and Emergency stay in view under it", () => {
+    assert.match(screen, /styles\.sheet,\s*\{ maxHeight: trackSheetMaxHeight\(pageHeight, headerHeight, barHeight\), /);
+    // Counted from the page itself: older phones leave their own bars out of the window height.
+    assert.match(screen, /<View\s+onLayout=\{\(e\) => setPageHeight\(e\.nativeEvent\.layout\.height\)\}\s+style=\{\[styles\.page, /);
+    assert.match(screen, /  sheet: \{[^}]*overflow: "hidden",/);
+    const [scrolls = "", bar = ""] = screen
+      .slice(screen.indexOf("<ScrollView"), screen.indexOf("const styles"))
+      .split("</ScrollView>");
+    for (const part of [
+      "{view.lines.map(",
+      'title="Book again"',
+      'title="Close"',
+      "{styles.driverRow}",
+      "{styles.progress}",
+      "styles.routeCard,",
+      'accessibilityLabel="View receipt"',
+      "<TripShareControl",
+      "{connectionText(",
+    ]) {
+      assert.ok(scrolls.includes(part), part);
+    }
+    assert.match(
+      bar,
+      /^\s*<View\s+onLayout=\{\(e\) => setBarHeight\(e\.nativeEvent\.layout\.height\)\}\s+style=\{\[styles\.actions, \{ paddingBottom: insets\.bottom \+ 18 \}\]\}/,
+    );
+    for (const label of ['"Call driver"', '"Message driver"', '"Emergency"']) assert.ok(bar.includes(label), label);
+  });
+
   it("the share row stays after the ride ended, so sharing can be stopped", () => {
-    assert.match(screen, /\n        <TripShareControl/);
+    assert.match(screen, /\n          <TripShareControl/);
   });
 
   it("wakes up with the signal and with the app", () => {
