@@ -221,13 +221,36 @@ test("LguRouteMap: dashes for a join, a dark edge under the road, and its source
 test("LguRouteMap: pins are drawn once, and again only when what they show changed", () => {
   const map = read("../components/LguRouteMap.tsx");
   assert.match(map, /key=\{`\$\{stop\.key\}\|\$\{stop\.ordinal\}\|\$\{stop\.state\}\|\$\{stop\.badge\}`\}/);
-  assert.equal(map.match(/<Marker\b/g)!.length, map.match(/tracksViewChanges=\{/g)!.length, "every marker says so");
   assert.match(map, /key=\{`\$\{person\.id\}\|\$\{person\.label\}\|\$\{person\.isLive\}\|\$\{person\.avatarVersion\}`\}/, "a removed photo leaves the map");
   // The photo: live until it has loaded, then frozen; the same request as before.
   assert.match(map, /tracksViewChanges=\{!!avatar\.data\?\.avatarUrl && !loaded\}/);
   assert.match(map, /queryKey: \["passenger-avatar", person\.reservationId, person\.avatarVersion\]/);
   assert.match(map, /setLoaded\(false\);\s*\}, \[person\.avatarVersion\]\)/);
   assert.match(map, /<LguVehiclePin mode=\{kind\} \/>/);
+});
+
+test("pins with our own picture are drawn until they are laid out, never frozen from the first moment", () => {
+  // Android took the picture before the pin had a size: no stop pins, and a vehicle without its icon.
+  const pin = read("../components/PinMarker.tsx");
+  assert.match(pin, /setTimeout\(\(\) => setDrawnLook\(look\), PIN_DRAW_MS\)/);
+  assert.match(pin, /tracksViewChanges=\{tracksViewChanges \|\| drawnLook !== look\}/);
+  const map = read("../components/LguRouteMap.tsx");
+  const charging = read("../app/(tabs)/charging.tsx");
+  assert.equal(map.match(/<PinMarker\b/g)!.length, 3, "stops, people and the driver's own vehicle");
+  assert.doesNotMatch(map, /<Marker\b/);
+  assert.match(charging, /<PinMarker\b[^<]*>\s*<LguVehiclePin mode=\{vehicle\} \/>/);
+  for (const source of [map, charging]) assert.doesNotMatch(source, /tracksViewChanges=\{false\}/);
+  // A photo that has just loaded is drawn for a moment more, as it fades in.
+  assert.match(map, /look=\{String\(loaded\)\}/);
+});
+
+test("the icon fonts of the pins are loaded before the first screen, and a font that fails does not hold it back", () => {
+  const layout = read("../app/_layout.tsx");
+  const fonts = layout.match(/useFonts\(\{[\s\S]*?\}\)/)?.[0] ?? "";
+  assert.match(fonts, /Inter_700Bold,/);
+  assert.match(fonts, /\.\.\.Feather\.font,/);
+  assert.match(fonts, /\.\.\.MaterialCommunityIcons\.font,/);
+  assert.match(layout, /if \(!fontsLoaded && !fontError\) return null;/);
 });
 
 test("LguRouteMap: a pan stops following; two large buttons, follow and whole route", () => {

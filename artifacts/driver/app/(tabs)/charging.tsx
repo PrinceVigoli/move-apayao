@@ -18,6 +18,7 @@ import { Notice } from "@/components/ui/Notice";
 import { StateView } from "@/components/ui/StateView";
 import { PageTitle, TabScreen } from "@/components/ui/TabScreen";
 import { LguVehiclePin } from "@/components/LguVehiclePin";
+import { PinMarker } from "@/components/PinMarker";
 import { font, radius, space, typography } from "@/constants/theme";
 import { useDriverGate } from "@/contexts/DriverGateContext";
 import { useNoAnswer } from "@/hooks/useDataView";
@@ -213,15 +214,14 @@ export default function ChargingScreen() {
                 />
               ))}
               {hasFix && vehicle && (
-                <Marker
+                <PinMarker
                   key={vehicle}
                   coordinate={{ latitude: loc.lat, longitude: loc.lon }}
                   title={vehicle === "etrike" ? "Your e-trike" : "Your e-jeep"}
                   anchor={{ x: 0.5, y: 0.5 }}
-                  tracksViewChanges={false}
                 >
                   <LguVehiclePin mode={vehicle} />
-                </Marker>
+                </PinMarker>
               )}
             </MapView>
           </View>

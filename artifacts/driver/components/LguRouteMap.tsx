@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Image, PixelRatio, Pressable, StyleSheet, Text, View } from "react-native";
-import MapView, { Marker, Polyline, PROVIDER_GOOGLE, type EdgePadding } from "react-native-maps";
+import MapView, { Polyline, PROVIDER_GOOGLE, type EdgePadding } from "react-native-maps";
 import { useQuery } from "@tanstack/react-query";
 import { Feather } from "@expo/vector-icons";
 import { getPassengerAvatar } from "@workspace/api-client-react";
 import { LguVehiclePin } from "@/components/LguVehiclePin";
+import { PinMarker } from "@/components/PinMarker";
 import { streetRegion } from "@/components/RouteMap";
 import { minTarget, space } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
@@ -56,7 +57,7 @@ const DASHES = lguRoute.joined.dashPattern.map((dp) => PixelRatio.getPixelSizeFo
  * driver's own vehicle and the people to pick up. It draws only what it is
  * given; it reads no position and asks for no permission.
  *
- * Pins are pictures that Android draws once (`tracksViewChanges` off), so
+ * Pins are pictures that Android keeps once they are drawn (PinMarker), so
  * everything a pin shows is in its `key`: a change makes a new pin.
  */
 export function LguRouteMap({
@@ -153,17 +154,16 @@ export function LguRouteMap({
         )}
 
         {stops.map((stop) => (
-          <Marker
+          <PinMarker
             key={`${stop.key}|${stop.ordinal}|${stop.state}|${stop.badge}`}
             coordinate={stop.coordinate}
             title={stop.title}
             accessibilityLabel={stopLabel(stop, kind)}
             anchor={CENTER}
             zIndex={stop.state === "next" ? 4 : 3}
-            tracksViewChanges={false}
           >
             <StopPin stop={stop} />
-          </Marker>
+          </PinMarker>
         ))}
 
         {people.map((person) => (
@@ -175,15 +175,15 @@ export function LguRouteMap({
         ))}
 
         {me && (
-          <Marker
+          <PinMarker
+            key={kind}
             coordinate={me}
             title={kind === "ejeep" ? "Your e-jeep" : "Your e-trike"}
             anchor={CENTER}
             zIndex={6}
-            tracksViewChanges={false}
           >
             <LguVehiclePin mode={kind} />
-          </Marker>
+          </PinMarker>
         )}
       </MapView>
 
@@ -261,15 +261,16 @@ function PersonMarker({ person, onPress }: { person: LguPerson; onPress?: (id: s
   }, [person.avatarVersion]);
   const name = person.label ?? "Waiting here";
   return (
-    <Marker
+    <PinMarker
       coordinate={person.coordinate}
       title={name}
       accessibilityLabel={name}
       // With a name the pin stands on the place, without one it lies on it.
       anchor={person.label ? { x: 0.5, y: 1 } : CENTER}
       zIndex={5}
-      // The photo comes later than the pin: draw until it is there, then stop.
+      // The photo comes later than the pin: draw until it is there and has faded in, then stop.
       tracksViewChanges={!!avatar.data?.avatarUrl && !loaded}
+      look={String(loaded)}
       onPress={() => onPress?.(person.id)}
     >
       <View style={styles.person}>
@@ -297,7 +298,7 @@ function PersonMarker({ person, onPress }: { person: LguPerson; onPress?: (id: s
           </View>
         )}
       </View>
-    </Marker>
+    </PinMarker>
   );
 }
 

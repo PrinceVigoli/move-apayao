@@ -39,6 +39,15 @@ test("the shared map frames inside the visible part and stops redrawing pins", (
   assert.match(map, /The map did not load\./);
 });
 
+test("the icon fonts of the pins are loaded before the first screen, and a font that fails does not hold it back", () => {
+  const layout = read("app/_layout.tsx");
+  const fonts = layout.match(/useFonts\(\{[\s\S]*?\}\)/)?.[0] ?? "";
+  assert.match(fonts, /Inter_700Bold,/);
+  assert.match(fonts, /\.\.\.Feather\.font,/);
+  assert.match(fonts, /\.\.\.MaterialCommunityIcons\.font,/);
+  assert.match(layout, /if \(!fontsLoaded && !fontError\) return null;/);
+});
+
 test("RouteMap draws through the shared map, with lime pins in navy", () => {
   const route = read("components/RouteMap.tsx");
   assert.match(route, /<AppMap\b/);

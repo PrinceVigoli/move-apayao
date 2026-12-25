@@ -13,6 +13,7 @@ import {
   Inter_700Bold,
   useFonts,
 } from "@expo-google-fonts/inter";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { Stack, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { setBaseUrl, setDefaultHeaders } from "@workspace/api-client-react";
@@ -235,6 +236,9 @@ export default function RootLayout() {
     Inter_500Medium,
     Inter_600SemiBold,
     Inter_700Bold,
+    // Map pins are kept as pictures: an icon that comes late would be missing from them.
+    ...Feather.font,
+    ...MaterialCommunityIcons.font,
   });
 
   useEffect(() => {
