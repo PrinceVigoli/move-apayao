@@ -28,7 +28,7 @@ import { RouteMap } from "@/components/RouteMap";
 import { LocationSettingsChip } from "@/components/LocationSettingsChip";
 import { SosButton } from "@/components/SosButton";
 import { PickupCodeSheet } from "@/components/trip/PickupCodeSheet";
-import { Feather } from "@expo/vector-icons";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import {
   cancelTrip as postCancelTrip,
   useGetTrip,
@@ -1247,7 +1247,11 @@ export default function DriverTripScreen() {
               accessibilityState={{ checked: star === rating }}
               style={styles.star}
             >
-              <Feather name="star" size={38} color={star <= rating ? colors.accent : colors.borderStrong} />
+              <MaterialCommunityIcons
+                name={star <= rating ? "star" : "star-outline"}
+                size={38}
+                color={star <= rating ? colors.accent : colors.borderStrong}
+              />
             </Pressable>
           ))}
         </View>

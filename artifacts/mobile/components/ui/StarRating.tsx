@@ -7,7 +7,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { Feather } from "@expo/vector-icons";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { AppText } from "@/components/ui/AppText";
 import { MIN_TARGET, radius } from "@/constants/theme";
@@ -40,9 +40,9 @@ function starSizeFor(width: number) {
 
 /**
  * Five stars, 52dp each (down to 44dp + hitSlop when the row is narrow).
- * Read-only and interactive stars share the `primary` colour. Selection is shown by colour AND by a tinted disc behind
- * each chosen star AND by a text summary, so it never relies on colour
- * alone. Interactive stars are radios labelled "1 star" … "5 stars".
+ * Read-only and interactive stars share the `primary` colour. A chosen star
+ * is filled and has a tinted disc behind it, the others are outlines, and a
+ * text says how many, so the choice never relies on colour alone. Interactive stars are radios labelled "1 star" … "5 stars".
  */
 export function StarRating({
   value,
@@ -68,9 +68,9 @@ export function StarRating({
         accessibilityLabel={`Rated ${value} out of 5 stars`}
       >
         {[1, 2, 3, 4, 5].map((star) => (
-          <Feather
+          <MaterialCommunityIcons
             key={star}
-            name="star"
+            name={star <= value ? "star" : "star-outline"}
             size={20}
             color={star <= value ? colors.primary : colors.borderStrong}
           />
@@ -118,8 +118,8 @@ export function StarRating({
                 },
               ]}
             >
-              <Feather
-                name="star"
+              <MaterialCommunityIcons
+                name={on ? "star" : "star-outline"}
                 size={Math.round(starSize * 0.58)}
                 color={on ? colors.primary : colors.borderStrong}
               />
