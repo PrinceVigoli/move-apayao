@@ -7,6 +7,7 @@ import { Feather } from "@expo/vector-icons";
 import { fixedLoopDirection, formatManilaDay, formatManilaTime, useListMyFixedLoopReservations } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
+import { useRefetchOnReturn } from "@/hooks/useRefetchOnReturn";
 import { useIsOffline } from "@/lib/network";
 import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
@@ -25,6 +26,8 @@ export default function ReservationsScreen() {
   const colors = useColors(), router = useRouter(), offline = useIsOffline();
   const [offset, setOffset] = useState(0);
   const query = useListMyFixedLoopReservations({ limit: 20, offset }, { query: { queryKey: getListMyFixedLoopReservationsQueryKey({ limit: 20, offset }), refetchInterval: useFixedLoopPoll(10_000) } });
+  // While the live stream is connected the poll is slow.
+  useRefetchOnReturn(() => query.refetch({ cancelRefetch: false }));
   const count = query.data?.reservations.length ?? 0;
   const prevDisabled = offset === 0 || query.isLoading;
   const nextDisabled = query.isError || query.isLoading || count < 20;

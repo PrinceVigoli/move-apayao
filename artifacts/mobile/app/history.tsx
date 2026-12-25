@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
+import { useRefetchOnReturn } from "@/hooks/useRefetchOnReturn";
 import { AppText } from "@/components/ui/AppText";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -28,6 +29,8 @@ export default function HistoryScreen() {
     { limit: 30 },
     { query: { queryKey: getListTripsQueryKey({ limit: 30 }) } },
   );
+  // A ride may have ended while its own page was open.
+  useRefetchOnReturn(() => refetch({ cancelRefetch: false }));
   // Spinner only for a user pull, not for background refetches.
   const pull = usePullToRefresh(() => refetch());
 

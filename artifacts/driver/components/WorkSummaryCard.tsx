@@ -6,6 +6,7 @@ import {
   useGetMyWorkSummary,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
+import { useRefetchOnReturn } from "@/hooks/useRefetchOnReturn";
 import { font, space, typography } from "@/constants/theme";
 import { Card } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -49,6 +50,7 @@ function WorkSummary({ enabled }: { enabled: boolean }) {
     query: { queryKey: getGetMyWorkSummaryQueryKey(params), enabled, retry: retryEarnings },
   });
   const { data, error, isError, isPending, fetchStatus } = query;
+  useRefetchOnReturn(() => query.refetch({ cancelRefetch: false }), enabled);
   const caveat = data ? unmeasuredCaveat(data.unmeasuredRuns) : null;
 
   return (

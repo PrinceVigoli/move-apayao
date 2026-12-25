@@ -11,6 +11,8 @@ import {
   useGetMyEarnings,
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
+import { useRefetchOnReturn } from "@/hooks/useRefetchOnReturn";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -59,10 +61,13 @@ function TrikeEarnings() {
   const query = useGetMyEarnings(params, {
     query: { queryKey: getGetMyEarningsQueryKey(params), retry: retryEarnings },
   });
-  const { data, error, isError, isPending, fetchStatus, isRefetching } = query;
+  const { data, error, isError, isPending, fetchStatus } = query;
 
   const refresh = () =>
-    queryClient.invalidateQueries({ queryKey: [getGetMyEarningsQueryKey()[0]] });
+    queryClient.invalidateQueries({ queryKey: [getGetMyEarningsQueryKey()[0]] }, { cancelRefetch: false });
+  useRefetchOnReturn(refresh);
+  // Spinner only for a pull of the driver, not each time the tab opens.
+  const pull = usePullToRefresh(refresh);
 
   const errorKind = isError ? classifyEarningsError(error) : null;
   const t = data?.totals;
@@ -70,7 +75,7 @@ function TrikeEarnings() {
   return (
     <TabScreen
       refreshControl={
-        <RefreshControl refreshing={isRefetching} onRefresh={refresh} tintColor={colors.accent} />
+        <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.accent} />
       }
     >
         <PageTitle

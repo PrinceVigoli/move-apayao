@@ -3,6 +3,8 @@ import { View, Text, StyleSheet, Pressable, RefreshControl } from "react-native"
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
+import { useRefetchOnReturn } from "@/hooks/useRefetchOnReturn";
 import { useListTrips } from "@workspace/api-client-react";
 import { ExportTripsButton } from "@/components/ExportTripsSheet";
 import { PageTitle, TabScreen } from "@/components/ui/TabScreen";
@@ -16,12 +18,15 @@ import { statusLabel } from "@/lib/status-label";
 export default function DriverTripsScreen() {
   const colors = useColors();
   const router = useRouter();
-  const { data, isLoading, isError, isRefetching, refetch } = useListTrips({ limit: 50 });
+  const { data, isLoading, isError, refetch } = useListTrips({ limit: 50 });
+  useRefetchOnReturn(() => refetch({ cancelRefetch: false }));
+  // Spinner only for a pull of the driver, not each time the tab opens.
+  const pull = usePullToRefresh(() => refetch());
   const trips = data?.trips ?? [];
   return (
     <TabScreen
       refreshControl={
-        <RefreshControl refreshing={isRefetching} onRefresh={refetch} tintColor={colors.accent} />
+        <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.accent} />
       }
     >
       <PageTitle
