@@ -27,3 +27,34 @@ export function mapTap({
   if (!dropoff || typed === "dropoff") return { sets: "dropoff", hint: true };
   return pickup ? { sets: "dropoff", hint: false } : { sets: "pickup", hint: true };
 }
+
+/** Who has moved the list this short ago is still looking at it. */
+const JUST_MOVED_MS = 3_000;
+
+/**
+ * The end of the price card can be under the edge of the list: a small phone,
+ * large text, a notice. It comes into view when the price for two places is
+ * there, once, and stays in view until the person moves the list.
+ */
+export function showPriceEnd(scrollToEnd: () => void) {
+  let priced: string | null = null;
+  let keep = false;
+  let movedAt = -Infinity;
+  return {
+    /** The two places whose price is on the card; null while there is none. */
+    price(places: string | null) {
+      if (places === priced) return;
+      priced = places;
+      keep = places !== null && Date.now() - movedAt > JUST_MOVED_MS;
+      if (keep) scrollToEnd();
+    },
+    /** The card got its height, or a notice came: the end is somewhere else. */
+    resized() {
+      if (keep) scrollToEnd();
+    },
+    moved() {
+      movedAt = Date.now();
+      keep = false;
+    },
+  };
+}

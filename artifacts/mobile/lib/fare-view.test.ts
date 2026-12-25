@@ -6,6 +6,7 @@ import {
   fareView,
   fareWentUp,
   kmText,
+  loadingFareView,
   peso,
   shownFare,
   type FareEstimate,
@@ -27,7 +28,7 @@ test("a c-trike is near: both parts and the total", () => {
     rows: [
       { label: "Nearby c-trike to you", value: "1.5 km" },
       { label: "Your trip", value: "2.0 km" },
-      { label: "Fare estimate", value: "₱68" },
+      { label: "Fare estimate (cash)", value: "₱68" },
     ],
     notes: ["Fixed when a driver accepts. It can change a little if a different driver takes the ride."],
   });
@@ -50,7 +51,7 @@ test("nobody online: trip only, and says so", () => {
   assert.deepEqual(view.rows, [
     { label: "Driver to you", value: "added later" },
     { label: "Your trip", value: "2.0 km" },
-    { label: "Fare estimate", value: "₱56" },
+    { label: "Fare estimate (cash)", value: "₱56" },
   ]);
   assert.deepEqual(view.notes, [
     "No c-trike is online near you now. This is for your trip only. The driver's distance to you is added when one accepts.",
@@ -61,10 +62,20 @@ test("an older server: the trip only, and no words about a driver", () => {
   assert.deepEqual(fareView(oldServer), {
     rows: [
       { label: "Your trip", value: "2.0 km" },
-      { label: "Fare estimate", value: "₱56" },
+      { label: "Fare estimate (cash)", value: "₱56" },
     ],
     notes: [],
   });
+});
+
+test("while the fare loads the card has the lines it will have, so the panel and the map keep still", () => {
+  for (const [online, fare] of [[true, near], [false, nobody]] as const) {
+    const loading = loadingFareView(online);
+    assert.deepEqual(loading.rows.map((row) => row.label), fareView(fare).rows.map((row) => row.label));
+    assert.deepEqual(loading.notes, fareView(fare).notes);
+    // No number that is not the fare's.
+    for (const row of loading.rows) assert.equal(row.value, "…");
+  }
 });
 
 test("button titles", () => {

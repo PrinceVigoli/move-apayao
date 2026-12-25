@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { MIN_TARGET, radius, spacing, type, type TypeVariant } from "../constants/theme";
+import { sheetMaxHeight } from "./home-view";
 
 // Phone test fixes, 2026-12-23. Source checks: these screens need React
 // Native, which these node tests cannot load.
@@ -13,12 +15,10 @@ test("P2: the booking sheet has no pilot banner", () => {
   assert.doesNotMatch(booking(), /pilotNotice/);
 });
 
-test("P6: the C-trike option card uses the map's c-trike icon, not a truck", () => {
-  const screen = booking();
-  const card = screen.match(/<ListRow[\s\S]*?title="C-trike · first available driver"/)?.[0] ?? "";
-  assert.ok(card, "the C-trike option card is rendered");
-  assert.doesNotMatch(card, /icon="truck"/);
-  assert.match(card, /<MaterialCommunityIcons\s+name=\{vehicleIconName\(\{ serviceClass: "ctrike" \}\)\}/);
+test("P6: the c-trike card has its name in words only: no truck, and no sign that takes room", () => {
+  const card = booking().match(/<Card\b[\s\S]*?<\/Card>/)?.[0] ?? "";
+  assert.match(card, /<AppText variant="bodyStrong">C-trike · first available driver<\/AppText>/);
+  assert.doesNotMatch(card, /truck|ListRow|MaterialCommunityIcons|vehicleIconWrap/);
 });
 
 test("P1: a failed fare preview shows why (too close, outside the area...)", () => {
@@ -231,6 +231,77 @@ test("a dead connection never leaves the fare, a search or Book waiting forever"
   assert.match(drop, /bookCheckRef\.current\+\+;\s*setCheckingFare\(false\);/);
   assert.equal(screen.split("dropBookCheck();").length - 1, 2);
   assert.match(screen, /if \(check === bookCheckRef\.current\) setCheckingFare\(false\);/);
+});
+
+test("both places set and priced: the whole card is in view above the button on the owner's phone", () => {
+  const screen = booking();
+  // The page's own styles, for 411 x 891 dp, text size 1.1 and the phone's three buttons (48 dp).
+  const styles = block(screen, /const styles = StyleSheet\.create\(\{[\s\S]*\}\);\s*$/, "styles");
+  const s = new Function("spacing", "radius", "MIN_TARGET", styles.replace("const styles = StyleSheet.create(", "return ("))(
+    spacing,
+    radius,
+    MIN_TARGET,
+  );
+  const line = (variant: TypeVariant, lines = 1) => type[variant].lineHeight * 1.1 * lines;
+  // The second field has the thick edge of the place that a tap sets.
+  const fields = 48 + 10 + 50;
+  const card =
+    2 * (s.vehicleCard.borderWidth + s.vehicleCard.paddingVertical) +
+    4 * s.vehicleCard.gap +
+    line("bodyStrong", 3) +
+    s.fareTotal.borderTopWidth +
+    s.fareTotal.paddingTop +
+    line("headline") +
+    line("bodySm", 2);
+  const panel =
+    s.sheet.paddingTop + s.slimHit.minHeight + fields + s.list.gap + 48 +
+    s.list.gap + card + s.bookButton.marginTop + 48 + 48 + spacing.sm;
+  // The panel stays at 60 % of the screen: the map keeps its room.
+  assert.ok(panel <= sheetMaxHeight(891, 163, 0), `${panel}`);
+  // The parts that this sum is made of. One gap for the whole list, and no margins beside it.
+  assert.match(screen, /contentContainerStyle=\{styles\.list\}/);
+  for (const part of ["inputWrapper", "terminalNote", "approxCard", "predictions", "noMatch", "seatRow", "vehicleCard"]) {
+    assert.equal(s[part]?.marginTop, undefined, part);
+  }
+  assert.match(screen, /paddingBottom: \(typingIn \? 0 : insets\.bottom\) \+ spacing\.sm,/);
+  assert.match(screen, /<AppText variant=\{i === length - 1 \? "subtitle" : "body"\} style=\{styles\.shrink\}>/);
+  assert.match(screen, /variant=\{i === length - 1 \? "headline" : "bodyStrong"\}/);
+  assert.match(screen, /<AppText key=\{note\} variant="bodySm" tone="muted">/);
+  assert.equal(screen.match(/style=\{styles\.bookButton\}/g)?.length, 2);
+});
+
+test("with both places set the handle and the arrow stand in one low row, still 48 dp to touch", () => {
+  const screen = booking();
+  assert.match(screen, /const slim = bothSet && !sheetCollapsed;/);
+  const head = block(screen, /style=\{\[styles\.grabberHit, slim && styles\.slimHit\]\}[\s\S]*?<\/Pressable>/, "the head of the panel");
+  // From the edge of the panel to the first field; nothing else stands there.
+  assert.match(head, /hitSlop=\{10\}/);
+  assert.match(screen, /sheet: \{[^}]*paddingTop: 10,/);
+  assert.match(screen, /slimHit: \{ minHeight: 38 \},/);
+  // No title then; folded it says where to.
+  assert.match(head, /\{!slim && \(\s*<AppText variant="headline"/);
+  assert.match(head, /`To: \$\{dropoffLabel\}`/);
+});
+
+test("a price that is under the edge of the list comes into view by itself, once for two places", () => {
+  const screen = booking();
+  assert.match(screen, /const routeKey = `\$\{placesKey\}\|\$\{passengerCount\}`;/);
+  assert.match(screen, /if \(controller\.signal\.aborted\) return;\s*setFarePreviewing\(false\);\s*setAnsweredFor\(placesKey\);/);
+  assert.match(screen, /const priceFor = bothSet && !typingIn && answeredFor === placesKey \? placesKey : null;/);
+  assert.match(screen, /<PanelList priceFor=\{priceFor\}>/);
+  const list = block(screen, /function PanelList\([\s\S]*?\n\}\n/, "PanelList");
+  assert.match(list, /showPriceEnd\(\(\) => ref\.current\?\.scrollToEnd\(\{ animated: true \}\)\)/);
+  assert.match(list, /useEffect\(\(\) => end\.price\(priceFor\), \[end, priceFor\]\);/);
+  assert.match(list, /onScrollBeginDrag=\{end\.moved\}/);
+  assert.match(list, /onContentSizeChange=\{end\.resized\}/);
+  assert.match(list, /onLayout=\{end\.resized\}/);
+});
+
+test("while the fare loads the card has its lines already, also in the first moment", () => {
+  assert.match(
+    booking(),
+    /const card = farePreview\s*\? fareView\(farePreview\)\s*: farePreviewing \|\| answeredFor !== placesKey\s*\? loadingFareView\(nearbyLoading \|\| availableCount > 0\)\s*: null;/,
+  );
 });
 
 test("when the fare did not come, the main button asks again", () => {
@@ -486,7 +557,10 @@ test("the pop-up price is for this pickup, trip and count, never an older one", 
   assert.match(read("../components/CtrikeDriverPopup.tsx"), /FIRST_DRIVER_NOTE\}/);
 });
 
-test("the booking sheet says how to pay and has no safety card", () => {
-  assert.match(booking(), /Pay the driver in cash\./);
+test("the booking sheet says how to pay, in the card above the button, and has no safety card", () => {
+  const card = booking().match(/<Card\b[\s\S]*?<\/Card>/)?.[0] ?? "";
+  // The last row is "Fare estimate (cash)" (lib/fare-view.test.ts).
+  assert.match(card, /\{card\.rows\.map\(\(row, i, \{ length \}\) => \(/);
+  assert.match(card, /\{row\.label\}/);
   assert.doesNotMatch(booking(), /Your safety matters/);
 });

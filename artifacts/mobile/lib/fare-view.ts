@@ -48,7 +48,7 @@ export function fareView(fare: FareEstimate): FareView {
     });
   }
   if (tripKm !== undefined) rows.push({ label: "Your trip", value: kmText(tripKm) });
-  rows.push({ label: "Fare estimate", value: peso(fare.fareAmount) });
+  rows.push({ label: "Fare estimate (cash)", value: peso(fare.fareAmount) });
   return {
     rows,
     notes:
@@ -62,6 +62,12 @@ export function fareView(fare: FareEstimate): FareView {
               "Fixed when a driver accepts. It can change a little if a different driver takes the ride.",
             ],
   };
+}
+
+/** The card while the fare loads: the lines it will have, so it has its height already. */
+export function loadingFareView(driverOnline: boolean): FareView {
+  const { rows, notes } = fareView({ fareAmount: 0, tripKm: 0, pickupLegKm: driverOnline ? 0 : null });
+  return { rows: rows.map(({ label }) => ({ label, value: "…" })), notes };
 }
 
 /** The main button. `fare` is the estimate on the screen, `loading` a first estimate on its way. */

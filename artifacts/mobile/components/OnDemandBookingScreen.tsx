@@ -20,9 +20,8 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { IconButton } from "@/components/ui/IconButton";
 import { InlineNotice } from "@/components/ui/InlineNotice";
-import { ListRow } from "@/components/ui/ListRow";
 import { MIN_TARGET, radius, spacing } from "@/constants/theme";
-import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
+import { Feather } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
 import * as Location from "expo-location";
 import {
@@ -62,16 +61,16 @@ import {
   fareMayWorkLater,
   farePreviewErrorMessage,
 } from "@/lib/booking-errors";
-import { mapTap } from "@/lib/booking-panel";
+import { mapTap, showPriceEnd } from "@/lib/booking-panel";
 import { RouteMap } from "@/components/RouteMap";
 import { ctrikeVehiclePins, withSelected, type TerminalPin } from "@/lib/map-pins";
-import { vehicleIconName } from "@/lib/vehicle-icon";
 import {
   bookButtonTitle,
   FARE_MAX_AGE_MS,
   fareChangedMessage,
   fareView,
   fareWentUp,
+  loadingFareView,
   shownFare,
 } from "@/lib/fare-view";
 import { GONE_AFTER } from "@/lib/home-popup";
@@ -207,6 +206,27 @@ export default function OnDemandBookingScreen() {
   );
 }
 
+/** The part of the panel that scrolls. `priceFor`: the two places whose price is on the card. */
+function PanelList({ priceFor, children }: { priceFor: string | null; children: React.ReactNode }) {
+  const ref = useRef<ScrollView>(null);
+  const [end] = useState(() => showPriceEnd(() => ref.current?.scrollToEnd({ animated: true })));
+  useEffect(() => end.price(priceFor), [end, priceFor]);
+  return (
+    <ScrollView
+      ref={ref}
+      style={styles.sheetScroll}
+      contentContainerStyle={styles.list}
+      keyboardShouldPersistTaps="handled"
+      bounces={false}
+      onScrollBeginDrag={end.moved}
+      onContentSizeChange={end.resized}
+      onLayout={end.resized}
+    >
+      {children}
+    </ScrollView>
+  );
+}
+
 function BookRideScreen({
   location,
   locationView,
@@ -244,6 +264,8 @@ function BookRideScreen({
   const [passengerCount, setPassengerCount] = useState(1);
   const [farePreview, setFarePreview] = useState<TripFarePreviewResponse | null>(null);
   const [farePreviewing, setFarePreviewing] = useState(false);
+  // The two places of the last answer, a fare or a reason why there is none.
+  const [answeredFor, setAnsweredFor] = useState<string | null>(null);
   // Why the last fare preview failed, in the passenger's words (too close,
   // outside the area, pricing down, offline); null = "Route unavailable".
   const [farePreviewError, setFarePreviewError] = useState<string | null>(null);
@@ -1091,7 +1113,8 @@ function BookRideScreen({
   };
 
   const bothSet = !!pickupCoord && !!dropoffCoord;
-  const routeKey = `${pickupCoord?.latitude ?? ""},${pickupCoord?.longitude ?? ""}|${dropoffCoord?.latitude ?? ""},${dropoffCoord?.longitude ?? ""}|${passengerCount}`;
+  const placesKey = `${pickupCoord?.latitude ?? ""},${pickupCoord?.longitude ?? ""}|${dropoffCoord?.latitude ?? ""},${dropoffCoord?.longitude ?? ""}`;
+  const routeKey = `${placesKey}|${passengerCount}`;
   // The ride of a booking without an answer shows in the list that the ride
   // card asks for: that booking is made, so its places leave the fields.
   const unansweredRef = useRef(new Map<string, string>());
@@ -1141,7 +1164,9 @@ function BookRideScreen({
         setFareMayRetry(fareMayWorkLater(error));
       })
       .finally(() => {
-        if (!controller.signal.aborted) setFarePreviewing(false);
+        if (controller.signal.aborted) return;
+        setFarePreviewing(false);
+        setAnsweredFor(placesKey);
       });
   };
   useEffect(() => {
@@ -1165,6 +1190,11 @@ function BookRideScreen({
     bookingRequestIdRef.current = null;
   }, [routeKey, farePreview?.fareAmount, farePreview?.pickupLegKm]);
   const estimatedFare = farePreview?.fareAmount ?? null;
+  const card = farePreview
+    ? fareView(farePreview)
+    : farePreviewing || answeredFor !== placesKey
+      ? loadingFareView(nearbyLoading || availableCount > 0)
+      : null;
   const canRetryFare = bothSet && !farePreview && !farePreviewing && fareMayRetry;
   const retryFare = () => {
     if (!pickupCoord || !dropoffCoord) return;
@@ -1210,6 +1240,9 @@ function BookRideScreen({
   const maxHeight = typingIn
     ? sheetMaxHeight(windowHeight, insets.top + TOP_BARS_HEIGHT, keyboardHeight)
     : sheetMaxHeight(windowHeight, topBarsBottom, 0);
+  const priceFor = bothSet && !typingIn && answeredFor === placesKey ? placesKey : null;
+  // Room for the price card: no title once both places are set.
+  const slim = bothSet && !sheetCollapsed;
   const refreshFareRef = useRef<(maxAgeMs: number) => void>(() => {});
   refreshFareRef.current = (maxAgeMs) => {
     if (!pickupCoord || !dropoffCoord || typingIn) return;
@@ -1414,7 +1447,7 @@ function BookRideScreen({
             styles.sheet,
             {
               backgroundColor: colors.card,
-              paddingBottom: typingIn ? spacing.sm : insets.bottom + spacing.xl,
+              paddingBottom: (typingIn ? 0 : insets.bottom) + spacing.sm,
               maxHeight,
             },
           ]}
@@ -1427,23 +1460,29 @@ function BookRideScreen({
               if (sheetCollapsed) setPopupDriver(null);
               setSheetCollapsed((c) => !c);
             }}
-            style={styles.grabberHit}
+            style={[styles.grabberHit, slim && styles.slimHit]}
             hitSlop={10}
             accessibilityRole="button"
             accessibilityLabel={sheetCollapsed ? "Show booking options" : "Hide booking options"}
             accessibilityState={{ expanded: !sheetCollapsed }}
           >
             <View
-              style={[styles.grabber, { backgroundColor: colors.borderStrong }]}
+              style={[
+                styles.grabber,
+                { backgroundColor: colors.borderStrong },
+                slim && styles.slimGrabber,
+              ]}
             />
-            <View style={styles.sheetHeaderRow}>
-              <AppText variant="headline" accessibilityRole="header" style={styles.shrink}>
-                {sheetCollapsed
-                  ? dropoffLabel
-                    ? `To: ${dropoffLabel}`
-                    : "Where to?"
-                  : "Where to?"}
-              </AppText>
+            <View style={slim ? styles.slimArrow : styles.sheetHeaderRow}>
+              {!slim && (
+                <AppText variant="headline" accessibilityRole="header" style={styles.shrink}>
+                  {sheetCollapsed
+                    ? dropoffLabel
+                      ? `To: ${dropoffLabel}`
+                      : "Where to?"
+                    : "Where to?"}
+                </AppText>
+              )}
               <Feather
                 name={sheetCollapsed ? "chevron-up" : "chevron-down"}
                 size={20}
@@ -1454,11 +1493,7 @@ function BookRideScreen({
 
           {!sheetCollapsed && (
             <>
-              <ScrollView
-                style={styles.sheetScroll}
-                keyboardShouldPersistTaps="handled"
-                bounces={false}
-              >
+              <PanelList priceFor={priceFor}>
                 {!typingIn && <ActiveRideCards limit={1} />}
                 <View style={styles.inputWrapper}>
                   <View style={styles.dotLine}>
@@ -1606,19 +1641,13 @@ function BookRideScreen({
                     variant="bodySm"
                     tone="muted"
                     accessibilityLiveRegion="polite"
-                    style={styles.terminalNote}
                   >
                     {terminalPickupNote(defaultedLive, "ctrike")}
                   </AppText>
                 )}
 
                 {!typingIn && !locLoading && pinConfirmNeeded && pinKey && (
-                  <InlineNotice
-                    tone="warning"
-                    icon="alert-circle"
-                    live="polite"
-                    style={styles.approxCard}
-                  >
+                  <InlineNotice tone="warning" icon="alert-circle" live="polite">
                     <AppText
                       variant="label"
                       style={{ color: colors.tones.warning.fg }}
@@ -1729,7 +1758,7 @@ function BookRideScreen({
                 {!typingIn && (
                   <>
                     {noMatch && (
-                      <InlineNotice tone="info" icon="info" style={styles.noMatch}>
+                      <InlineNotice tone="info" icon="info">
                         No c-trike nearby right now
                       </InlineNotice>
                     )}
@@ -1783,27 +1812,10 @@ function BookRideScreen({
                         tone="outlined"
                         style={[styles.vehicleCard, { borderColor: colors.primary }]}
                       >
-                        <ListRow
-                          // The same c-trike glyph as the map pins (lib/vehicle-icon).
-                          leading={
-                            <View
-                              style={[
-                                styles.vehicleIconWrap,
-                                { backgroundColor: colors.secondary },
-                              ]}
-                            >
-                              <MaterialCommunityIcons
-                                name={vehicleIconName({ serviceClass: "ctrike" })}
-                                size={22}
-                                color={colors.primaryStrong}
-                              />
-                            </View>
-                          }
-                          title="C-trike · first available driver"
-                        />
-                        {farePreview ? (
+                        <AppText variant="bodyStrong">C-trike · first available driver</AppText>
+                        {card ? (
                           <>
-                            {fareView(farePreview).rows.map((row, i, { length }) => (
+                            {card.rows.map((row, i, { length }) => (
                               <View
                                 key={row.label}
                                 style={[styles.fareRow, i === length - 1 && [styles.fareTotal, { borderTopColor: colors.border }]]}
@@ -1813,21 +1825,19 @@ function BookRideScreen({
                                   {row.label}
                                 </AppText>
                                 <AppText
-                                  variant={i === length - 1 ? "title" : "bodyStrong"}
+                                  variant={i === length - 1 ? "headline" : "bodyStrong"}
                                   style={styles.fareValue}
                                 >
                                   {row.value}
                                 </AppText>
                               </View>
                             ))}
-                            {fareView(farePreview).notes.map((note) => (
+                            {card.notes.map((note) => (
                               <AppText key={note} variant="bodySm" tone="muted">
                                 {note}
                               </AppText>
                             ))}
                           </>
-                        ) : farePreviewing ? (
-                          <AppText tone="muted">Getting the fare…</AppText>
                         ) : farePreviewError ? (
                           <InlineNotice tone="warning" icon="alert-circle" live="polite">
                             {farePreviewError}
@@ -1839,7 +1849,7 @@ function BookRideScreen({
                     )}
                   </>
                 )}
-              </ScrollView>
+              </PanelList>
 
               {!typingIn && (
                 <>
@@ -1849,7 +1859,7 @@ function BookRideScreen({
                     </InlineNotice>
                   )}
                   {canRetryFare ? (
-                    <Button title="Try again" onPress={retryFare} style={{ marginTop: 14 }} />
+                    <Button title="Try again" onPress={retryFare} style={styles.bookButton} />
                   ) : (
                   <Button
                     title={bookButtonTitle(farePreview, farePreviewing)}
@@ -1867,13 +1877,8 @@ function BookRideScreen({
                         />
                       )
                     }
-                    style={{ marginTop: 14 }}
+                    style={styles.bookButton}
                   />
-                  )}
-                  {estimatedFare != null && (
-                    <AppText variant="bodySm" tone="muted" center style={styles.payNote}>
-                      Pay the driver in cash.
-                    </AppText>
                   )}
                 </>
               )}
@@ -1894,7 +1899,6 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     elevation: 3,
   },
-  noMatch: { marginTop: spacing.sm },
   popupWrap: { marginHorizontal: 16, marginBottom: spacing.sm },
   topBar: {
     position: "absolute",
@@ -1989,18 +1993,15 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: 12,
   },
+  // One low row: the arrow stands beside the handle. With the edge of the
+  // panel above it there are still 48 dp to touch.
+  slimHit: { minHeight: 38 },
+  slimGrabber: { position: "absolute", top: 7.5 },
+  slimArrow: { alignSelf: "flex-end" },
   sheetScroll: { flexGrow: 0, flexShrink: 1 },
+  list: { gap: spacing.xs },
   fieldNote: { marginTop: spacing.xxs },
   myLocation: { minHeight: MIN_TARGET, flexDirection: "row", alignItems: "center", gap: spacing.xs },
-  terminalNote: { marginTop: spacing.xs },
-  vehicleIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.md,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  approxCard: { marginTop: spacing.sm },
   approxActions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs, marginTop: spacing.xs },
   approxBtn: {
     flexGrow: 1,
@@ -2013,7 +2014,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xxs,
   },
-  inputWrapper: { flexDirection: "row", marginTop: spacing.xs },
+  inputWrapper: { flexDirection: "row" },
   dotLine: { alignItems: "center", marginRight: 12, marginTop: 18 },
   dot: { width: 12, height: 12, borderRadius: 6 },
   line: { width: 2, flex: 1, marginVertical: 4, minHeight: 22 },
@@ -2031,7 +2032,6 @@ const styles = StyleSheet.create({
   },
   fieldInput: { flex: 1, fontFamily: "Inter_400Regular", fontSize: 16, minHeight: 46, paddingVertical: 8 },
   predictions: {
-    marginTop: 8,
     borderWidth: 1,
     borderRadius: 10,
     overflow: "hidden",
@@ -2047,26 +2047,19 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginTop: 16,
   },
   seatLabelGroup: { flexDirection: "row", alignItems: "center", gap: 8 },
   seatStepper: { flexDirection: "row", alignItems: "center", gap: 8 },
   seatCount: { minWidth: 28 },
-  vehicleCard: {
-    marginTop: spacing.md,
-    paddingTop: 0,
-    paddingBottom: spacing.sm,
-    gap: spacing.xs,
-    borderWidth: 1.5,
-  },
+  vehicleCard: { paddingVertical: 10, gap: spacing.xxs, borderWidth: 1.5 },
   fareRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: spacing.sm,
   },
-  fareTotal: { borderTopWidth: 1, paddingTop: spacing.xs },
+  fareTotal: { borderTopWidth: 1, paddingTop: spacing.xxs },
   fareValue: { flexShrink: 1, textAlign: "right" },
   fareChanged: { marginTop: spacing.sm },
-  payNote: { marginTop: spacing.xs },
+  bookButton: { marginTop: spacing.xs },
 });
