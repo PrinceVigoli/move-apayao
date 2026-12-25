@@ -240,8 +240,10 @@ test("wiring: on the way to the pickup the trip map keeps the vehicle and the pi
 
 test("wiring: a finger on the trip map stops it; the round button and an accepted ride bring the view back", () => {
   const map = read("../components/RouteMap.tsx");
+  // A zoom stops this view like a drag, also before the first position: then the round button is green.
+  assert.match(map, /movedFrom\.current = frame && places;[^}]*if \(followDriver === "with_pickup"\) setFollowing\(false\);/);
   // Only this view: on Home a pinch before the first position leaves the following on, as before.
-  assert.match(map, /movedFrom\.current = frame && places;[^}]*if \(bothFrame\.current\) setFollowing\(false\);/);
+  assert.match(read("../app/(tabs)/index.tsx"), /<RouteMap\n[^>]*\n\s+followDriver\n/);
   assert.match(map, /setFollowing\(true\);\s*movedFrom\.current = null;\s*camera\.animateToRegion\(frame \?\? streetRegion\(driver\), 400\);/);
   // Before the frame is set, so that accepting a ride shows the way also after a finger moved the offer's map.
   const reset = map.search(/useEffect\(\(\) => \{\s*movedFrom\.current = null;\s*\}, \[followDriver\]\);/);

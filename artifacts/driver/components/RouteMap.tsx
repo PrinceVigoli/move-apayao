@@ -262,8 +262,8 @@ export function RouteMap({
           if (!e.nativeEvent.isGesture) return;
           camera.stop();
           movedFrom.current = frame && places;
-          // A pinch is no drag, and this view is not set again at every position.
-          if (bothFrame.current) setFollowing(false);
+          // A pinch is no drag, and this view is not set again at every position: it stops, also before the first one.
+          if (followDriver === "with_pickup") setFollowing(false);
         }}
         onPanDrag={
           followDriver && following ? () => setFollowing(false) : undefined
