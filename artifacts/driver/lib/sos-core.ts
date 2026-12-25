@@ -132,6 +132,8 @@ export interface SosLocalState {
   acknowledged: boolean;
   /** The newest fix known; sent with the raise and used for the SMS text. */
   fix: SosFix | null;
+  /** A place reached the office: with the raise, or later. */
+  placeSent: boolean;
   raiseAttempts: number;
   nextRaiseAt: number;
   /** The last raise attempt got no answer (or a server error). */
@@ -180,6 +182,7 @@ export function createSosState(input: {
     phase: "sending",
     acknowledged: false,
     fix: input.fix,
+    placeSent: false,
     raiseAttempts: 0,
     // Due at once: the first raise goes out as soon as it is stored.
     nextRaiseAt: input.now,
@@ -225,6 +228,8 @@ export function parseSosState(raw: string | null): SosLocalState | null {
     phase: s.phase,
     acknowledged: s.acknowledged === true,
     fix: validFix(s.fix),
+    // A record of the app before: its fix went with the alert.
+    placeSent: typeof s.placeSent === "boolean" ? s.placeSent : validFix(s.fix) !== null,
     raiseAttempts: isFiniteNumber(s.raiseAttempts) ? s.raiseAttempts : 0,
     nextRaiseAt: isFiniteNumber(s.nextRaiseAt) ? s.nextRaiseAt : 0,
     raiseFailing: s.raiseFailing === true,
@@ -425,10 +430,9 @@ export function sendableFix(fix: SosFix | null, now: number): SosFix | null {
   return now - fix.capturedAt <= SOS_FIX_MAX_AGE_MS ? fix : null;
 }
 
-/** What an open SOS says, on the page and aloud: it promises the location only when there is one. */
-export function sosSentBody(state: Pick<SosLocalState, "fix" | "requestId" | "openedAt">): string {
-  // A fix that was too old when the office got the alert did not go with it.
-  if (sendableFix(state.fix, state.openedAt ?? 0)) return SOS_SENT_BODY;
+/** What an open SOS says, on the page and aloud: it speaks of the location only when the office got one. */
+export function sosSentBody(state: Pick<SosLocalState, "placeSent" | "requestId">): string {
+  if (state.placeSent) return SOS_SENT_BODY;
   return state.requestId === null ? SOS_SENT_ELSEWHERE_BODY : SOS_SENT_NO_PLACE_BODY;
 }
 
@@ -471,6 +475,7 @@ function adoptOpen(state: SosLocalState, sos: ServerSos, now: number): SosLocalS
     acknowledged: sos.acknowledged === true,
     raiseFailing: false,
     openedAt: opening ? now : state.openedAt,
+    placeSent: state.placeSent || (opening && sendableFix(state.fix, now) !== null),
     // The raise carried its own point; with no fix, send one as soon as there is.
     nextLocationAt: opening
       ? sendableFix(state.fix, now)
@@ -539,7 +544,11 @@ export function applyLocationResult(state: SosLocalState, result: SosHttpResult,
     if (sos && !isOpenStatus(sos.status)) return { state: null, event: "closed" };
     // A stale id is applied to the current open SOS: follow the server's id.
     const next = sos ? adoptOpen(state, sos, now) : state;
-    return { state: { ...next, nextLocationAt: now + SOS_LOCATION_INTERVAL_MS }, event: "updated" };
+    const stored = (result.body as { stored?: unknown } | null)?.stored !== false;
+    return {
+      state: { ...next, placeSent: next.placeSent || stored, nextLocationAt: now + SOS_LOCATION_INTERVAL_MS },
+      event: "updated",
+    };
   }
   if (result.kind === "http") {
     // 409 SOS_CLOSED: this id is closed, stop sending for it. 404: the id is

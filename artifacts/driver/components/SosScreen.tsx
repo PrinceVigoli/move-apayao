@@ -1,5 +1,5 @@
 import React, { useRef, useState } from "react";
-import { Alert, Linking, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Linking, Modal, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useModalInsets } from "@/hooks/useModalInsets";
 import { Feather } from "@expo/vector-icons";
 import { SosActionButton } from "@/components/SosActionButton";
@@ -56,6 +56,8 @@ export function SosScreen() {
   const sos = useSos();
   const officePhone = useOfficePhone();
   const insets = useModalInsets();
+  // With large text the sentences would push "Call 911" out of view on a small phone.
+  const callFirst = useWindowDimensions().fontScale >= 1.3;
   const asking = useRef(false);
   const [askingCancel, setAskingCancel] = useState(false);
   const state = sos.sos;
@@ -109,6 +111,16 @@ export function SosScreen() {
     body = sosSentBody(state);
   }
 
+  const call911 = (
+    <SosActionButton
+      title={SOS_CALL_911}
+      tone="solid"
+      onPress={() => openUrl("tel:911")}
+      icon="phone"
+      a11yHint="Calls the national emergency hotline"
+    />
+  );
+
   return (
     <Modal
       visible={sos.visible}
@@ -134,6 +146,7 @@ export function SosScreen() {
           <Text accessibilityRole="header" style={styles.title}>
             {title}
           </Text>
+          {callFirst && call911}
           <Text style={styles.body} accessibilityLiveRegion="polite">
             {body}
           </Text>
@@ -154,13 +167,7 @@ export function SosScreen() {
           )}
 
           <View style={styles.actions}>
-            <SosActionButton
-              title={SOS_CALL_911}
-              tone="solid"
-              onPress={() => openUrl("tel:911")}
-              icon="phone"
-              a11yHint="Calls the national emergency hotline"
-            />
+            {!callFirst && call911}
             {officePhone && state && state.phase !== "refused" && (
               <SosActionButton
                 title={SOS_CALL_OFFICE}

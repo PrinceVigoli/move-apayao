@@ -84,6 +84,20 @@ function toFix(pos: Location.LocationObject | null): SosFix | null {
   };
 }
 
+/**
+ * The office closed the SOS. Android drops a box that is asked for while the
+ * phone is locked or another app is in front: it comes when the driver is back.
+ */
+function tellClosed(): void {
+  const show = () => Alert.alert(SOS_CLOSED_TITLE, SOS_CLOSED_BODY);
+  if (AppState.currentState === "active") return show();
+  const sub = AppState.addEventListener("change", (next) => {
+    if (next !== "active") return;
+    sub.remove();
+    show();
+  });
+}
+
 /** A fix without waiting: the last known one, at most a minute old. */
 async function quickFix(): Promise<SosFix | null> {
   if (!(await foregroundAllowed())) return null;
@@ -191,7 +205,7 @@ export function SosProvider({ children }: { children: React.ReactNode }) {
         } else if (event === "closed") {
           setVisible(false);
           // The box is read out by itself.
-          if (closedByOffice(before)) Alert.alert(SOS_CLOSED_TITLE, SOS_CLOSED_BODY);
+          if (closedByOffice(before)) tellClosed();
           else AccessibilityInfo.announceForAccessibility("Your SOS is closed.");
         }
       }),
