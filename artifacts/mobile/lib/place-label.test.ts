@@ -47,6 +47,22 @@ test("a saved \"Unnamed Road, Luna\" is a spot in Luna, not the whole town", () 
   assert.equal(cleanAddress("Luna"), "Luna");
 });
 
+test("the province that the released app saved with it does not hide that it is a spot", () => {
+  assert.equal(cleanAddress("Unnamed Road, Apayao, Luna"), "Pinned spot in Luna");
+  assert.equal(cleanAddress("8F5G+2X Unnamed Road, apayao, Luna"), "Pinned spot in Luna");
+  assert.equal(cleanAddress("Unnamed Road, San Luis, Apayao"), "Pinned spot in San Luis");
+  assert.equal(cleanAddress("Unnamed Road, Apayao"), "Pinned spot in Apayao", "all that is known");
+  assert.equal(bookedAddress("Unnamed Road, Apayao, Luna"), "Pinned spot in Luna", "Book again sends it");
+  // Two parts besides the province name the place well enough, and stay as they are.
+  assert.equal(cleanAddress("Unnamed Road, San Luis, Pudtol"), "San Luis, Pudtol");
+  assert.equal(cleanAddress("Unnamed Road, San Luis, Pudtol, Apayao"), "San Luis, Pudtol, Apayao");
+  // So does every address that begins with a name.
+  for (const address of ["Apayao, Luna", "Pudtol, Apayao", "Public Market, Apayao, Luna", "Apayao State College, Apayao", "Apayao"]) {
+    assert.equal(cleanAddress(address), address);
+  }
+  assert.equal(cleanAddress("Public Market, Unnamed Road, Apayao"), "Public Market, Apayao");
+});
+
 test("the driver does not read \"Unnamed Road\" either", () => {
   assert.equal(bookedAddress("Pinned spot in Pudtol"), "Pinned spot in Pudtol");
   assert.equal(bookedAddress("Unnamed Road, Pudtol"), "Pinned spot in Pudtol");

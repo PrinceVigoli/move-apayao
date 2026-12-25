@@ -22,6 +22,7 @@ const PLUS_CODE = /^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}$/i;
 const NUMBER = /^-?\d+\.\d+$/;
 /** What Google calls a road without a name. */
 const UNNAMED = /^unnamed road$/i;
+const PROVINCE = /^apayao$/i;
 
 /** One part without its plus code. */
 function bare(part: string | null | undefined): string {
@@ -62,9 +63,10 @@ export function cleanAddress(text: string | null | undefined): string {
   const stored = text.split(",");
   const parts = tidy(stored);
   if (parts.every((part) => NUMBER.test(part))) return PINNED_SPOT;
-  // "Unnamed Road, Luna": the town alone would name the whole town as the place.
+  // "Unnamed Road, Luna": the town alone would name the whole town as the place. So does the town with the province.
   const first = stored.map(bare).find(Boolean) ?? "";
-  return parts.length === 1 && UNNAMED.test(first) ? `${PINNED_SPOT} in ${parts[0]}` : parts.join(", ");
+  const places = parts.length > 1 ? parts.filter((part) => !PROVINCE.test(part)) : parts;
+  return places.length === 1 && UNNAMED.test(first) ? `${PINNED_SPOT} in ${places[0]}` : parts.join(", ");
 }
 
 /** The address sent with a booking. */
