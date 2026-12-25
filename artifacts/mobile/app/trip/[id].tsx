@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   StyleSheet,
@@ -205,6 +205,11 @@ export default function TripDetailScreen() {
     queryClient.invalidateQueries({ queryKey: getGetTripQueryKey(tripId) });
     queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
   };
+  // Home's ride card comes from the list: it must say the same, also when the signal goes next.
+  const status = trip?.status;
+  useEffect(() => {
+    if (status) void queryClient.invalidateQueries({ queryKey: getListTripsQueryKey() });
+  }, [status, queryClient]);
 
   const submitCancel = () => {
     if (cancelInFlight.current || cancelPending) return;

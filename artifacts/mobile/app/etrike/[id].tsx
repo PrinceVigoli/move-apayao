@@ -132,6 +132,12 @@ export default function EtrikeRouteScreen() {
       retry: (failureCount, error) => error.status !== 404 && failureCount < 3,
     },
   });
+  // A new try empties the error: without this the page of a route that was turned off would come and go.
+  const [offRoute, setOffRoute] = useState<number | null>(null);
+  useEffect(() => {
+    if (routeQuery.data) setOffRoute(null);
+    else if (routeQuery.error) setOffRoute(routeQuery.error.status === 404 ? routeId : null);
+  }, [routeQuery.data, routeQuery.error, routeId]);
   const waitQuery = useGetCurrentEtrikeWait({
     query: {
       queryKey: getGetCurrentEtrikeWaitQueryKey(),
@@ -275,7 +281,8 @@ export default function EtrikeRouteScreen() {
 
   const stopName = (stopId: number) => route?.stops.find((stop) => stop.id === stopId)?.name;
 
-  if (picking && !line && !routeQuery.isError && !offline && (mapRoutes.isFetching || (!mapRoutes.data && !mapRoutes.isError))) {
+  const notRunning = !validId || ((offRoute === routeId || routeQuery.error?.status === 404) && !offline);
+  if (picking && !line && !notRunning && !routeQuery.isError && !offline && (mapRoutes.isFetching || (!mapRoutes.data && !mapRoutes.isError))) {
     return (
       <Screen gap={spacing.md}>
         <ScreenHeader title="E-trike route" onBack={router.back} />
@@ -284,7 +291,6 @@ export default function EtrikeRouteScreen() {
     );
   }
 
-  const notRunning = !validId || (routeQuery.error?.status === 404 && !offline);
   if (notRunning || !route) {
     return (
       <Screen gap={spacing.md}>
