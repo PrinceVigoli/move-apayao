@@ -451,7 +451,7 @@ test("no signal: everything waits, and goes in its own order when it is back, on
   assert.equal(a.calls.length, 0);
   assert.equal(a.onBoard(), 2);
   assert.equal(shownRun(a.engine.getState(), 7, a.cache.get(7)!).currentStopIndex, 1);
-  assert.equal(waitingFor(a.engine.getState(), 7, a.cache.get(7), a.clock.now), 5);
+  assert.equal(waitingFor(a.engine.getState(), (id) => a.cache.get(id), a.clock.now), 5);
 
   a.world.online = true;
   a.engine.wake();
@@ -579,6 +579,31 @@ test("the server says full: that person is told as not counted, and the next tap
   assert.equal(a.onBoard(), 27);
 });
 
+test("no signal: the driver reads how many taps are not sent yet, all of them", async () => {
+  const a = await app({ trips: [trip(7), trip(8)] });
+  const told = () => waitingFor(a.engine.getState(), (id) => a.cache.get(id), a.clock.now);
+  a.world.online = false;
+  // The phone test of 2026-12-25: three people hop on, then the e-jeep arrives.
+  await a.hop();
+  await a.pass(1_500);
+  await a.hop();
+  await a.pass(1_500);
+  await a.hop();
+  await a.pass(4_000);
+  await a.engine.add({ runId: 7, kind: "arrive", fromIndex: 0, toName: "S1" });
+  assert.equal(told(), 0);
+  await a.pass(4_000);
+  assert.equal(told(), 4);
+  // The next trip on the screen: the taps of the last one still wait.
+  await a.engine.add({ runId: 8, kind: "arrive", fromIndex: 0, toName: "S1" });
+  assert.equal(told(), 5);
+  a.world.online = true;
+  a.engine.wake();
+  await a.pass(60_000);
+  assert.equal(a.calls.length, 5);
+  assert.equal(told(), 0);
+});
+
 // --- An old server -----------------------------------------------------------------------------------------
 
 test("old server: hops are counted on the phone, never posted, and hold back nothing", async () => {
@@ -588,7 +613,7 @@ test("old server: hops are counted on the phone, never posted, and hold back not
   await a.pass(120_000);
   assert.deepEqual(a.calls.map((c) => c.tap.kind), ["board"]);
   assert.equal(a.onBoard(), 2);
-  assert.equal(waitingFor(a.engine.getState(), 7, a.cache.get(7), a.clock.now), 0, "no false 'they will send'");
+  assert.equal(waitingFor(a.engine.getState(), (id) => a.cache.get(id), a.clock.now), 0, "no false 'they will send'");
   assert.equal(await a.engine.flushNow(), true, "nothing left that can be sent");
   assert.equal(a.engine.unsent(), 0);
   // The trip ends: they go without a word.

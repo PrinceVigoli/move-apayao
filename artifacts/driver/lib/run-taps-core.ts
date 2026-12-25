@@ -175,11 +175,14 @@ export function forgetHops(
 }
 
 /**
- * How many taps have been waiting too long; the skipped ones are never told. A
- * tap from the future waits too: the phone's clock was set back after it.
+ * How many taps are not sent yet, once one of them has been waiting too long:
+ * the newest are counted too, so the number is what the driver tapped. The
+ * skipped ones are never told. A tap from the future waits too: the phone's
+ * clock was set back after it.
  */
 export function waitingTaps(taps: readonly RunTap[], now: number, skips: (tap: RunTap) => boolean): number {
-  return taps.filter((tap) => !skips(tap) && Math.abs(now - tap.at) > WAITING_AFTER_MS).length;
+  const unsent = taps.filter((tap) => !skips(tap));
+  return unsent.some((tap) => Math.abs(now - tap.at) > WAITING_AFTER_MS) ? unsent.length : 0;
 }
 
 /** When Undo ends or the waiting line starts, so the screen is drawn again then. */

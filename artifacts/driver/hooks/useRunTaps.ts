@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { FixedLoopManifestResponse, FixedLoopReservation } from "@workspace/api-client-react";
-import { runTapsState, subscribeRunTaps } from "@/lib/run-taps";
+import { runTapsState, savedRunTrip, subscribeRunTaps } from "@/lib/run-taps";
 import { shownRun, waitingFor } from "@/lib/run-taps-engine";
 import { nextChangeMs, undoOffer, type LostTaps, type RunProjection, type RunTap } from "@/lib/run-taps-core";
 
@@ -9,7 +9,7 @@ export interface RunTapsView {
   run: RunProjection<FixedLoopReservation> | null;
   /** The newest tap that can still be taken back, and how many like it. */
   undo: { tap: RunTap; count: number } | null;
-  /** Taps of this trip that have been waiting for the signal. */
+  /** Taps of any trip that are not sent yet, once they have been waiting for the signal. */
   waiting: number;
   /** Taps of any trip that could not be saved. */
   lost: readonly LostTaps[];
@@ -44,7 +44,7 @@ export function useRunTaps(runId: number | null, trip: FixedLoopManifestResponse
   return {
     run,
     undo: runId === null ? null : undoOffer(state.taps, runId, now, state.sent),
-    waiting: runId === null ? 0 : waitingFor(state, runId, trip, now),
+    waiting: waitingFor(state, (id) => (id === trip?.run.id ? trip : savedRunTrip(id)), now),
     lost: state.lost,
   };
 }

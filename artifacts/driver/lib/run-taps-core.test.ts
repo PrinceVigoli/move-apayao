@@ -139,10 +139,14 @@ test("the Undo bar joins quick taps of the same kind", () => {
   assert.equal(t.undoOffer(s.taps, 8, T0 + 2_000, NONE), null);
 });
 
-test("taps that wait longer than 10 seconds are told once, without the ones that are never sent", () => {
+test("once one tap waits longer than 10 seconds, every tap not sent yet is told, without the ones that are never sent", () => {
   const s = store(on(), on({ at: T0 + 2_000 }), arrive(0, { at: T0 + 9_000 }), on({ runId: 8 }));
   assert.equal(t.waitingTaps(s.taps, T0 + 9_000, never), 0);
-  assert.equal(t.waitingTaps(s.taps, T0 + 12_001, never), 3);
+  // Two were made only just now, and are on the phone like the others.
+  assert.equal(t.waitingTaps(s.taps, T0 + 10_001, never), 4);
+  assert.equal(t.waitingTaps(s.taps, T0 + 12_001, never), 4);
+  // The "Arrived" alone is not late yet.
+  assert.equal(t.waitingTaps(s.taps, T0 + 12_001, t.isHop), 0);
   assert.equal(t.waitingTaps(s.taps, T0 + 60_000, t.isHop), 1);
   // The phone's clock was put right while they waited: they wait no less.
   assert.equal(t.waitingTaps(s.taps, T0 - 3_600_000, never), 4);

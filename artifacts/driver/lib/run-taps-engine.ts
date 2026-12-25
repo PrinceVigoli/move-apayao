@@ -106,9 +106,9 @@ export function shownRun<M extends Trip>(state: TapListState<M>, runId: number, 
   return projectRun(base, state.taps.filter((tap) => tap.runId === runId));
 }
 
-/** How many taps of this trip wait too long for the signal. */
-export function waitingFor<M extends Trip>(state: TapListState<M>, runId: number, trip: M | undefined, now: number): number {
-  return waitingTaps(state.taps.filter((tap) => tap.runId === runId), now, skippedBy(state, trip));
+/** How many taps wait for the signal, of all trips: those of the last trip are not sent either. */
+export function waitingFor<M extends Trip>(state: TapListState<M>, tripOf: (runId: number) => M | undefined, now: number): number {
+  return waitingTaps(state.taps, now, (tap) => skippedBy(state, tripOf(tap.runId))(tap));
 }
 
 export function createTapEngine<M extends Trip>(deps: TapEngineDeps<M>) {

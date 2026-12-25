@@ -96,6 +96,8 @@ export const setRunTapsOwner = (userId: string | null): void => {
   if (APP_VARIANT === "ejeep") void engine.setOwner(userId);
 };
 
+/** A trip as this phone knows it. */
+export const savedRunTrip = (runId: number): FixedLoopManifestResponse | undefined => trips?.saved(runId);
 export const runTapsState = engine.getState;
 export const subscribeRunTaps = engine.subscribe;
 /** Saves one tap of the driver. It is shown and sent by itself. */
