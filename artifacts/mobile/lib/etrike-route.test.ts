@@ -14,6 +14,7 @@ import {
   pickDefaultStop,
   type ScreenRouteInput,
 } from "./etrike-route";
+import { etrikeVehiclePins } from "./map-pins";
 import { OLD_SERVER_ROUTES } from "./old-server";
 
 const v = (o: Partial<EtrikeVehicle>): EtrikeVehicle => ({ id: 1, plateNumber: null, lat: 18, lon: 121, lastStopId: 1, full: false, etas: [], ...o });
@@ -28,8 +29,18 @@ test("etrikeEtaLine: ignores full e-trikes", () =>
   assert.equal(etrikeEtaLine([v({ full: true, etas: [{ stopId: 5, etaSeconds: 60 }] }), v({ id: 2, etas: [{ stopId: 5, etaSeconds: 600 }] })], 5), "Next e-trike in about 10 min"));
 test("etrikeEtaLine: all full", () =>
   assert.equal(etrikeEtaLine([v({ full: true, etas: [{ stopId: 5, etaSeconds: 60 }] })], 5), "E-trikes on this route are full right now"));
-test("etrikeEtaLine: starting soon", () =>
-  assert.equal(etrikeEtaLine([v({ etas: [] })], 5), "An e-trike is starting soon"));
+test("etrikeEtaLine: on the route, but no time is known: as many as the map draws", () => {
+  const line = (...vehicles: EtrikeVehicle[]) => {
+    const text = etrikeEtaLine(vehicles, 5);
+    assert.ok(text.startsWith(`${etrikeVehiclePins(vehicles).length} e-trike`), text);
+    return text;
+  };
+  assert.equal(line(v({})), "1 e-trike is on this route. No time yet.");
+  assert.equal(line(v({}), v({ id: 2 })), "2 e-trikes are on this route. No time yet.");
+  // A full one is on the map too; its time is not promised.
+  assert.equal(line(v({}), v({ id: 2, full: true, etas: [{ stopId: 5, etaSeconds: 60 }] })), "2 e-trikes are on this route. No time yet.");
+  assert.equal(etrikeEtaLine([v({})], 5, "School"), "1 e-trike is on this route. No time yet.");
+});
 test("etrikeRouteSubtitle", () => {
   assert.equal(etrikeRouteSubtitle({ fare: 15, liveVehicleCount: 0 }), "₱15.00 · No e-trike right now");
   assert.equal(etrikeRouteSubtitle({ fare: 15, liveVehicleCount: 1 }), "₱15.00 · 1 e-trike on the route");

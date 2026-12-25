@@ -34,7 +34,8 @@ export const ETRIKE_TWIN_STOP_RADIUS_M = 100;
 
 export const NO_ETRIKE_COPY = "No e-trike on this route right now";
 const ALL_FULL_COPY = "E-trikes on this route are full right now";
-const STARTING_SOON_COPY = "An e-trike is starting soon";
+/** `count`: all of them, full ones too, because the map next to this line draws them all. */
+const noTimeCopy = (count: number): string => `${count} ${count === 1 ? "e-trike is" : "e-trikes are"} on this route. No time yet.`;
 
 export function etrikeFareLine(fare: number): string {
   return `${formatReceiptPeso(fare)}, pay on board. Student, senior and PWD discounts apply on board.`;
@@ -55,7 +56,7 @@ export function etrikeEtaLine(vehicles: readonly EtrikeVehicle[], stopId: number
   if (etas.length > 0) {
     return `Next e-trike ${atStop ? `at ${atStop} ` : ""}in about ${minutesText(Math.min(...etas))}`;
   }
-  return vehicles.every((vehicle) => vehicle.full) ? ALL_FULL_COPY : STARTING_SOON_COPY;
+  return vehicles.every((vehicle) => vehicle.full) ? ALL_FULL_COPY : noTimeCopy(vehicles.length);
 }
 
 /** When the next e-trike comes to the place where they wait, or want to wait. */
