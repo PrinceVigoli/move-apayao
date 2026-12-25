@@ -11,6 +11,7 @@ import {
   waitAnnouncement,
   waitBody,
   waitRequestId,
+  waitsHere,
   type WaitPlace,
 } from "./etrike-wait";
 
@@ -32,6 +33,22 @@ test("waiting shows stop and minutes left, never below 1", () => {
   // The server just said that it is live: then the phone's clock is wrong, and it can still be cancelled.
   const fresh = etrikeWaitView(late, 1, names, NOW, { fresh: true });
   assert.deepEqual([fresh.state, fresh.canCancel, fresh.canStartWait], ["waiting", true, false]);
+});
+
+test("waitsHere: a wait that goes on, on this route, at a place it still has", () => {
+  const stops = [{ id: 3 }, { id: 12 }];
+  assert.equal(waitsHere(w({}), 1, stops, NOW, false), true);
+  assert.equal(waitsHere(spotWait, 1, stops, NOW, false), true);
+  // The server knows the spot, also when the stop after it is gone.
+  assert.equal(waitsHere(spotWait, 1, [{ id: 3 }], NOW, false), true);
+  assert.equal(waitsHere(w({}), 1, [{ id: 12 }], NOW, false), false);
+  assert.equal(waitsHere(w({}), 2, stops, NOW, false), false);
+  assert.equal(waitsHere(null, 1, stops, NOW, false), false);
+  for (const status of ["served", "expired", "cancelled"] as const) assert.equal(waitsHere(w({ status }), 1, stops, NOW, true), false);
+  // The same clock as the text: an answer from long ago is over, unless the server just gave it.
+  const late = w({ expiresAt: new Date(NOW - 61_000).toISOString() });
+  assert.equal(waitsHere(late, 1, stops, NOW, false), false);
+  assert.equal(waitsHere(late, 1, stops, NOW, true), true);
 });
 
 test("never more minutes than the wait is long, also when the phone's clock runs behind", () => {

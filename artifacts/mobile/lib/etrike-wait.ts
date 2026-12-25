@@ -83,6 +83,22 @@ export function minutesLeft(wait: Pick<EtrikeWait, "createdAt" | "expiresAt">, n
   return Math.max(1, Math.ceil((Date.parse(wait.expiresAt) - fromMs) / 60_000));
 }
 
+/** Long after its 20 minutes a wait is over, also when no answer says so. */
+const statusNow = (wait: EtrikeWait, nowMs: number, fresh = false): EtrikeWait["status"] =>
+  !fresh && wait.status === "waiting" && nowMs - Date.parse(wait.expiresAt) > ENDED_AFTER_MS ? "expired" : wait.status;
+
+/** A wait goes on, on this route, at a place it still has. */
+export function waitsHere(
+  wait: EtrikeWait | null,
+  routeId: number,
+  stops: readonly { id: number }[],
+  nowMs: number,
+  fresh: boolean,
+): boolean {
+  if (!wait || wait.routeId !== routeId || statusNow(wait, nowMs, fresh) !== "waiting") return false;
+  return !!wait.spot || stops.some((stop) => stop.id === wait.stopId);
+}
+
 /**
  * The wait card for route `routeId`. A live wait on another route blocks a
  * new wait here; an ended wait on another route is ignored.
@@ -101,8 +117,7 @@ export function etrikeWaitView(
     fresh?: boolean;
   } = {},
 ): EtrikeWaitView {
-  const ended = !more.fresh && wait?.status === "waiting" && nowMs - Date.parse(wait.expiresAt) > ENDED_AFTER_MS;
-  const status = ended ? "expired" : wait?.status;
+  const status = wait && statusNow(wait, nowMs, more.fresh);
   if (!wait || !status || (wait.routeId !== routeId && status !== "waiting")) {
     return { state: "none", title: null, text: null, canStartWait: true, canCancel: false };
   }

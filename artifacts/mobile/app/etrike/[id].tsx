@@ -54,6 +54,7 @@ import {
   waitAnnouncement,
   waitBody,
   waitRequestId,
+  waitsHere,
   type WaitPlace,
   type WaitRequest,
 } from "@/lib/etrike-wait";
@@ -176,9 +177,9 @@ export default function EtrikeRouteScreen() {
   /** The server asks which way they go from this spot. */
   const [askWays, setAskWays] = useState<{ place: WaitPlace & { kind: "spot" }; options: { nextStopId: number; directionLabel: string }[] } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  // Latched once a default stop is chosen or asked about, or the passenger
-  // chooses. A "none" (GPS still on the fallback) leaves it unset, so a later
-  // real fix still picks a stop.
+  // Latched once a default stop is chosen or asked about, a live wait gave its
+  // place, or the passenger chooses. A "none" (GPS still on the fallback)
+  // leaves it unset, so a later real fix still picks a stop.
   const defaultAppliedRef = useRef(false);
   const requestRef = useRef<WaitRequest | null>(null);
   /** One request at a time: a double tap must not wait or cancel twice. */
@@ -192,26 +193,32 @@ export default function EtrikeRouteScreen() {
     };
   }, []);
 
-  // A live wait on this route selects its own place, so the first
-  // current-wait result is awaited before any default is latched.
+  const waitFresh = !offline && !waitQuery.isError && Math.abs(nowMs - waitQuery.dataUpdatedAt) < LIVE_STALE_MS;
+  const waiting = waitsHere(wait, routeId, route?.stops ?? [], nowMs, waitFresh);
+  // An answer that was kept on the phone can be hours old: while a new one is
+  // on its way, its place is shown but not chosen.
+  const waitSure = waitFresh || !waitQuery.isFetching;
+  // The place of a live wait stays the chosen one when the wait ends.
+  useEffect(() => {
+    if (!wait || !waiting || !waitSure) return;
+    defaultAppliedRef.current = true;
+    setAskStopIds(null);
+    setChosen((now) => (now?.byHand ? now : { place: placeOfWait(wait), byHand: false }));
+  }, [wait, waiting, waitSure]);
+
+  // Without a wait here the location picks a stop. The first current-wait
+  // result is awaited before any default is latched.
   const liveStops = routeQuery.data?.stops;
   const waitPending = waitQuery.isPending;
   const { loading, lat, lon, isFallback } = location;
   useEffect(() => {
-    if (!liveStops || waitPending || defaultAppliedRef.current) return;
-    const pick = pickDefaultStop(
-      liveStops,
-      loading ? null : { lat, lon, isFallback },
-      { routeId, wait },
-    );
-    if (pick.kind === "ask") {
-      defaultAppliedRef.current = true;
-      setAskStopIds(pick.stopIds);
-    } else if (pick.kind !== "none") {
-      defaultAppliedRef.current = true;
-      setChosen({ place: pick, byHand: false });
-    }
-  }, [liveStops, waitPending, wait, routeId, loading, isFallback, lat, lon]);
+    if (!liveStops || waitPending || waiting || defaultAppliedRef.current) return;
+    const pick = pickDefaultStop(liveStops, loading ? null : { lat, lon, isFallback });
+    if (pick.kind === "none") return;
+    defaultAppliedRef.current = true;
+    if (pick.kind === "ask") setAskStopIds(pick.stopIds);
+    else setChosen({ place: pick, byHand: false });
+  }, [liveStops, waitPending, waiting, loading, isFallback, lat, lon]);
 
   const choose = useCallback((place: WaitPlace) => {
     defaultAppliedRef.current = true;
@@ -284,7 +291,7 @@ export default function EtrikeRouteScreen() {
   const view = etrikeWaitView(wait, routeId, stopName, nowMs, {
     routeName: mapRoutes.data?.etrikeRoutes.find((other) => other.id === wait?.routeId)?.name,
     noDriver: route.current && route.vehicles.length === 0,
-    fresh: !offline && !waitQuery.isError && Math.abs(nowMs - waitQuery.dataUpdatedAt) < LIVE_STALE_MS,
+    fresh: waitFresh,
   });
   const waitPlace = wait && view.state === "waiting" ? placeOfWait(wait) : null;
   // Until they choose another place, the live wait's own place is shown.
@@ -521,7 +528,7 @@ export default function EtrikeRouteScreen() {
           blocked={offline ? "You need signal to tell the driver." : null}
           onWait={onWait}
           onMove={onMove}
-          onKeep={() => setChosen(null)}
+          onKeep={() => setChosen(waitPlace && { place: waitPlace, byHand: false })}
           onCancel={onCancel}
           onOpenRoute={() => wait && router.replace(`/etrike/${wait.routeId}` as never)}
           waitPending={sending === "wait"}
