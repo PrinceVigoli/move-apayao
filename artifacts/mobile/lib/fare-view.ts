@@ -24,6 +24,12 @@ export function peso(amount: number): string {
   return `₱${c % 100 === 0 ? c / 100 : (c / 100).toFixed(2)}`;
 }
 
+/** "1.5 km", "about 1.5 km" for a guess. A driver beside them is not "0.0 km" away; the driver's app says the same. */
+export function kmText(km: number, approximate = false): string {
+  if (km < 0.05) return "under 0.1 km";
+  return `${approximate ? "about " : ""}${km.toFixed(1)} km`;
+}
+
 export interface FareView {
   rows: { label: string; value: string }[];
   notes: string[];
@@ -38,10 +44,10 @@ export function fareView(fare: FareEstimate): FareView {
   } else if (pickupLegKm !== undefined) {
     rows.push({
       label: "Nearby c-trike to you",
-      value: `${fare.pickupLegApproximate ? "about " : ""}${pickupLegKm.toFixed(1)} km`,
+      value: kmText(pickupLegKm, fare.pickupLegApproximate),
     });
   }
-  if (tripKm !== undefined) rows.push({ label: "Your trip", value: `${tripKm.toFixed(1)} km` });
+  if (tripKm !== undefined) rows.push({ label: "Your trip", value: kmText(tripKm) });
   rows.push({ label: "Fare estimate", value: peso(fare.fareAmount) });
   return {
     rows,

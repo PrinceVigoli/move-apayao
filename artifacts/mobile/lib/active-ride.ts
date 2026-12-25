@@ -146,15 +146,17 @@ export function activeRideCards(input: ActiveRideInput): ActiveRideCard[] {
   ].filter((card): card is ActiveRideCard => card !== null);
 }
 
-/** Trips and tickets that are not over yet, by id; undefined while a list has no answer. */
+/** Trips, waits and tickets that are not over yet, by id; undefined while a list has no answer. */
 export interface OpenRides {
   trips?: readonly number[];
+  waits?: readonly number[];
   tickets?: readonly number[];
 }
 
-export function openRides({ trips, reservations }: Pick<ActiveRideInput, "trips" | "reservations">): OpenRides {
+export function openRides({ trips, wait, reservations }: Pick<ActiveRideInput, "trips" | "wait" | "reservations">): OpenRides {
   return {
     trips: trips?.filter((trip) => trip.status !== "completed" && trip.status !== "cancelled").map((trip) => trip.id),
+    waits: wait === undefined ? undefined : wait?.status === "waiting" ? [wait.id] : [],
     tickets: reservations?.filter((ticket) => ticket.status === "confirmed" || ticket.status === "boarded").map((ticket) => ticket.id),
   };
 }
@@ -163,6 +165,12 @@ export function openRides({ trips, reservations }: Pick<ActiveRideInput, "trips"
 export function rideOver(before: OpenRides, now: OpenRides): boolean {
   const gone = (was?: readonly number[], is?: readonly number[]) => !!was && !!is && was.some((id) => !is.includes(id));
   return gone(before.trips, now.trips) || gone(before.tickets, now.tickets);
+}
+
+/** A ride is open that was not there before. The first answer of a list says nothing about before. */
+export function rideBegan(before: OpenRides, now: OpenRides): boolean {
+  const came = (was?: readonly number[], is?: readonly number[]) => !!was && !!is && is.some((id) => !was.includes(id));
+  return came(before.trips, now.trips) || came(before.waits, now.waits) || came(before.tickets, now.tickets);
 }
 
 /** What useActiveRide needs to know about each of its three lists. */

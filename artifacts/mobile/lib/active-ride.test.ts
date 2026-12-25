@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { EtrikeWait, FixedLoopReservation, Trip } from "@workspace/api-client-react";
-import { ACTIVE_RIDE_POLL_MS, activeRideCards, moreRidesText, openRides, rideOver, ridesFailed, ridesSaved } from "./active-ride";
+import { ACTIVE_RIDE_POLL_MS, activeRideCards, moreRidesText, openRides, rideBegan, rideOver, ridesFailed, ridesSaved } from "./active-ride";
 
 // 08:00 in Manila on 24 December 2026.
 const NOW = Date.parse("2026-12-24T00:00:00.000Z");
@@ -284,6 +284,36 @@ describe("a ride that is over is noticed while the page stays open", () => {
   });
 });
 
+describe("a ride that begins is noticed while Home stays open", () => {
+  const riding = trip({ status: "in_progress" });
+  const began = (before: Parameters<typeof openRides>[0], now: Parameters<typeof openRides>[0]) => rideBegan(openRides(before), openRides(now));
+
+  it("a c-trike booked, an e-trike waited for, an e-jeep ticket", () => {
+    assert.equal(began({ trips: [] }, { trips: [trip()] }), true);
+    assert.equal(began({ wait: null }, { wait: wait() }), true);
+    assert.equal(began({ reservations: [] }, { reservations: [ticket(23)] }), true);
+    // Beside a ride that is on already, or after one that ended.
+    assert.equal(began({ reservations: [ticket(23)] }, { reservations: [ticket(24), ticket(23)] }), true);
+    assert.equal(began({ trips: [trip({ status: "cancelled" })] }, { trips: [trip({ id: 8 }), trip({ status: "cancelled" })] }), true);
+    assert.equal(began({ wait: wait({ status: "expired" }) }, { wait: wait({ id: 4 }) }), true);
+  });
+
+  it("not when nothing was booked, and not again while the ride goes on or ends", () => {
+    assert.equal(began({ trips: [], wait: null, reservations: [] }, { trips: [], wait: null, reservations: [] }), false);
+    assert.equal(began({ trips: [trip()] }, { trips: [trip({ status: "accepted" })] }), false);
+    assert.equal(began({ trips: [riding] }, { trips: [trip({ status: "completed" })] }), false);
+    assert.equal(began({ wait: wait() }, { wait: wait({ status: "served" }) }), false);
+    assert.equal(began({ reservations: [ticket(23), ticket(24)] }, { reservations: [ticket(24, { status: "boarded" })] }), false);
+  });
+
+  it("not when the first answer comes: that ride was there before", () => {
+    assert.equal(began({}, { trips: [riding], wait: wait(), reservations: [ticket(23)] }), false);
+    // The other lists are known already.
+    assert.equal(began({ trips: [], reservations: [] }, { trips: [], wait: wait(), reservations: [] }), false);
+    assert.equal(began({ trips: [riding] }, {}), false);
+  });
+});
+
 // Source checks: the hook and the card need React Native.
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
@@ -303,9 +333,18 @@ describe("wiring", () => {
   it("a ride that is over: its rating is asked for at once, with no poll of its own", () => {
     assert.match(
       hook,
-      /const now = openRides\(\{ trips: tripList, reservations: ticketList \}\);\s*if \(rideOver\(openRef\.current, now\)\) \{\s*void queryClient\.invalidateQueries\(\{ queryKey: getGetPendingRatingQueryKey\(\) \}\);\s*\}\s*openRef\.current = now;\s*\}, \[tripList, ticketList, queryClient\]\);/,
+      /const now = openRides\(\{ trips: tripList, wait: waiting, reservations: ticketList \}\);\s*if \(rideOver\(openRef\.current, now\)\) \{\s*void queryClient\.invalidateQueries\(\{ queryKey: getGetPendingRatingQueryKey\(\) \}\);\s*\}[\s\S]*?openRef\.current = now;\s*\}, \[tripList, waiting, ticketList, queryClient\]\);/,
     );
     assert.equal(hook.match(/setInterval\(/g)?.length, 1);
+  });
+
+  it("a ride that begins closes the card on Home, so that Home shows the ride", () => {
+    assert.match(hook, /if \(rideBegan\(openRef\.current, now\)\) beganRef\.current\?\.\(\);/);
+    const home = read("../app/(tabs)/index.tsx");
+    // Asked for also while a card is open: the cards are not drawn then.
+    assert.match(home, /const rides = useActiveRide\(closePopup\);/);
+    assert.match(home, /const closePopup = \(\) => setPopup\(null\);/);
+    assert.match(home, /\{!popup && \(\s*<>\s*<ScrollView[^>]*>\s*<ActiveRideList limit=\{1\} \{\.\.\.rides\} \/>/);
   });
 
   it("a ticket kept on the phone is not an answer of now", () => {

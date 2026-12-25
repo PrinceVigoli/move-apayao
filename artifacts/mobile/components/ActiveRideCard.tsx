@@ -21,8 +21,17 @@ const SERVICE = { trip: "ctrike", wait: "etrike", ticket: "ejeep" } as const;
  * load, so nobody thinks a ride is gone.
  */
 export function ActiveRideCards({ limit }: { limit?: number }) {
+  return <ActiveRideList limit={limit} {...useActiveRide()} />;
+}
+
+/** The same cards, for a page that asks for the rides itself. */
+export function ActiveRideList({
+  limit,
+  cards,
+  saved,
+  failed,
+}: ReturnType<typeof useActiveRide> & { limit?: number }) {
   const router = useRouter();
-  const { cards, saved, failed } = useActiveRide();
   const showFailed = failed && limit === undefined;
   if (cards.length === 0 && !showFailed) return null;
   const shown = cards.slice(0, limit ?? cards.length);

@@ -9,7 +9,7 @@
 import type { Trip, TripDriver } from "@workspace/api-client-react";
 import { cancelledTripNotice } from "./cancel-reasons";
 import { tripClassLabel, tripSearchingTitle } from "./ctrike-view";
-import { peso } from "./fare-view";
+import { kmText, peso } from "./fare-view";
 import { offerOut } from "./old-server";
 import { cleanAddress } from "./place-label";
 
@@ -157,11 +157,10 @@ export function tripScreenView(
 
   const distances: TripScreenView["distances"] = [];
   if ((withDriver || stage === "completed") && typeof trip.pickupLegKm === "number") {
-    const about = trip.pickupLegApproximate ? "about " : "";
-    distances.push({ label: "Driver to you", value: `${about}${trip.pickupLegKm.toFixed(1)} km` });
+    distances.push({ label: "Driver to you", value: kmText(trip.pickupLegKm, trip.pickupLegApproximate) });
   }
   if (typeof trip.distanceKm === "number") {
-    distances.push({ label: "Your trip", value: `${trip.distanceKm.toFixed(1)} km` });
+    distances.push({ label: "Your trip", value: kmText(trip.distanceKm) });
   }
 
   const isEtrike = (trip.requestedClass ?? trip.vehicleClass) === "etrike";

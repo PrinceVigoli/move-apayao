@@ -122,6 +122,13 @@ describe("what it says", () => {
     }
   });
 
+  it("a driver who is beside them is not 0.0 km away", () => {
+    assert.equal(
+      fareQuestionView(trip({ estimatedPickupLegKm: null, pickupLegKm: 0.01, pickupLegApproximate: true }))?.why,
+      "Your estimate did not include the driver's distance to you. This driver is under 0.1 km away.",
+    );
+  });
+
   it("says 'about' for a rough distance and leaves out one it does not know", () => {
     assert.match(fareQuestionView(trip({ pickupLegApproximate: true }))?.why ?? "", /a driver about 3\.2 km away/);
     assert.equal(

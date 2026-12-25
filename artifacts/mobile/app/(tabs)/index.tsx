@@ -13,7 +13,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useGetProfile } from "@workspace/api-client-react";
-import { ActiveRideCards } from "@/components/ActiveRideCard";
+import { ActiveRideList } from "@/components/ActiveRideCard";
 import { PopupCard, VehiclePopupCard, WhichOneCard } from "@/components/home/HomePopup";
 import { ServiceButton } from "@/components/home/ServiceButton";
 import { AppMap } from "@/components/map/AppMap";
@@ -24,6 +24,7 @@ import { ChoiceChip } from "@/components/ui/ChoiceChip";
 import { InlineNotice } from "@/components/ui/InlineNotice";
 import { TapOnce } from "@/components/ui/TapOnce";
 import { MIN_TARGET, radius, shadow, spacing } from "@/constants/theme";
+import { useActiveRide } from "@/hooks/useActiveRide";
 import { useColors } from "@/hooks/useColors";
 import { useLiveMap } from "@/hooks/useLiveMap";
 import { useLocation } from "@/hooks/useLocation";
@@ -120,6 +121,8 @@ export default function HomeScreen() {
 
   const [popup, setPopup] = useState<Popup | null>(null);
   const closePopup = () => setPopup(null);
+  // An open card hides the rides: it closes when a ride begins, so Home shows the ride.
+  const rides = useActiveRide(closePopup);
   const showVehicle = (pinId: string) => {
     const open = live && openVehicle(live, pinId);
     setPopup(open && { kind: "vehicle", open });
@@ -321,7 +324,7 @@ export default function HomeScreen() {
         {!popup && (
           <>
             <ScrollView contentContainerStyle={styles.sheetContent} bounces={false}>
-              <ActiveRideCards limit={1} />
+              <ActiveRideList limit={1} {...rides} />
 
               <View style={styles.words} accessibilityLiveRegion="polite">
                 <AppText variant="headline" accessibilityRole="header">

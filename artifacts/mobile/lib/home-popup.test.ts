@@ -134,6 +134,8 @@ describe("c-trike", () => {
     const p = one({});
     assert.equal(p.title, "Ramon · ★ 4.9");
     assert.deepEqual(p.lines, ["Blue c-trike · ABC 123 · 0.6 km away"]);
+    const { lat, lon } = ctrike({});
+    assert.deepEqual(one({}, { latitude: lat, longitude: lon }).lines, ["Blue c-trike · ABC 123 · under 0.1 km away"]);
     assert.equal(p.note, "The first available driver will take your ride. It may not be this one.");
     assert.deepEqual(p.buttons, [{ title: "Book a c-trike", pathname: "/ctrike", params: {} }]);
   });

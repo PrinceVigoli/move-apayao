@@ -136,6 +136,7 @@ describe("formatting", () => {
 
   it("formats distance to one decimal and a dash when missing", () => {
     assert.equal(formatReceiptDistance(3.42), "3.4 km");
+    assert.equal(formatReceiptDistance(0.02), "under 0.1 km");
     assert.equal(formatReceiptDistance(null), RECEIPT_BLANK);
   });
 });

@@ -10,6 +10,7 @@
  * shown as a dash.
  */
 import type { ReservationReceipt, TripReceipt } from "@workspace/api-client-react";
+import { kmText } from "./fare-view";
 import { cleanAddress } from "./place-label";
 
 export const RECEIPT_BLANK = "—";
@@ -103,7 +104,7 @@ export function formatReceiptMoment(iso: string | null | undefined): string {
 /** `3.4 km`; a missing distance is a dash. */
 export function formatReceiptDistance(km: number | null | undefined): string {
   if (typeof km !== "number" || !Number.isFinite(km) || km < 0) return RECEIPT_BLANK;
-  return `${km.toFixed(1)} km`;
+  return kmText(km);
 }
 
 /** "C-trike", as everywhere in the app: the server sends "C-Trike", the word of its reports. */

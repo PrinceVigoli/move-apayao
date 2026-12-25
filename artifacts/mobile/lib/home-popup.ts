@@ -11,6 +11,7 @@ import type {
   MapRoutesResponse,
 } from "@workspace/api-client-react";
 import { FIRST_DRIVER_NOTE } from "./ctrike-view";
+import { kmText } from "./fare-view";
 import { departurePlace, type HomeFilter } from "./live-map";
 import type { LatLng } from "./map-focus";
 import { formatReceiptPeso } from "./receipt-view";
@@ -177,7 +178,7 @@ function ctrikeView(v: MapLiveCtrike, user: LatLng | null): View {
       joined([
         colour ? `${colour[0]!.toUpperCase()}${colour.slice(1)} c-trike` : "C-trike",
         v.plateNumber?.trim(),
-        km !== null && `${Math.max(0.1, km).toFixed(1)} km away`,
+        km !== null && `${kmText(km)} away`,
       ]),
     ],
     note: FIRST_DRIVER_NOTE,

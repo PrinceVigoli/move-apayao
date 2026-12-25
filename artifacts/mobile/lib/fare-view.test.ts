@@ -5,6 +5,7 @@ import {
   fareChangedMessage,
   fareView,
   fareWentUp,
+  kmText,
   peso,
   shownFare,
   type FareEstimate,
@@ -34,6 +35,14 @@ test("a c-trike is near: both parts and the total", () => {
 
 test("a guessed distance says about", () => {
   assert.equal(fareView({ ...near, pickupLegApproximate: true }).rows[0]?.value, "about 1.5 km");
+});
+
+test("a c-trike right beside them is never 0.0 km away: the words of the driver's app", () => {
+  assert.deepEqual([0, 0.049, 0.05, 0.1, 1.46].map((km) => kmText(km)), ["under 0.1 km", "under 0.1 km", "0.1 km", "0.1 km", "1.5 km"]);
+  assert.equal(kmText(0.02, true), "under 0.1 km");
+  assert.equal(kmText(0.06, true), "about 0.1 km");
+  const beside = fareView({ ...near, pickupLegKm: 0, pickupLegApproximate: true, tripKm: 0.04 });
+  assert.deepEqual(beside.rows.map((row) => row.value), ["under 0.1 km", "under 0.1 km", "₱68"]);
 });
 
 test("nobody online: trip only, and says so", () => {

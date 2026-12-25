@@ -17,6 +17,7 @@ import {
   ACTIVE_RIDE_POLL_MS,
   activeRideCards,
   openRides,
+  rideBegan,
   rideOver,
   ridesFailed,
   ridesSaved,
@@ -30,8 +31,9 @@ import { useIsOffline } from "@/lib/network";
  * The passenger's active rides, refreshed when the screen comes into view and
  * every 15 s while it stays there. `saved`: no signal, so the cards show what
  * the phone kept. `failed`: a list never loaded, so a ride may be missing.
+ * `onBegin` is called when a new ride appears.
  */
-export function useActiveRide(): { cards: ActiveRideCard[]; saved: boolean; failed: boolean } {
+export function useActiveRide(onBegin?: () => void): { cards: ActiveRideCard[]; saved: boolean; failed: boolean } {
   const { isAuthenticated } = useAuth();
   const visible = useScreenVisible();
   const offline = useIsOffline();
@@ -52,15 +54,19 @@ export function useActiveRide(): { cards: ActiveRideCard[]; saved: boolean; fail
   // The driver ended the ride while this page stayed open: its rating is asked for now, also when no push says so.
   const queryClient = useQueryClient();
   const openRef = useRef<OpenRides>({});
+  const beganRef = useRef(onBegin);
+  beganRef.current = onBegin;
   const tripList = trips.data?.trips;
+  const waiting = wait.data?.wait;
   const ticketList = reservations.data?.reservations;
   useEffect(() => {
-    const now = openRides({ trips: tripList, reservations: ticketList });
+    const now = openRides({ trips: tripList, wait: waiting, reservations: ticketList });
     if (rideOver(openRef.current, now)) {
       void queryClient.invalidateQueries({ queryKey: getGetPendingRatingQueryKey() });
     }
+    if (rideBegan(openRef.current, now)) beganRef.current?.();
     openRef.current = now;
-  }, [tripList, ticketList, queryClient]);
+  }, [tripList, waiting, ticketList, queryClient]);
 
   // The trip list has no driver, so the name comes from the trip itself.
   const accepted = trips.data?.trips.find((trip) => trip.status === "accepted");

@@ -252,7 +252,7 @@ describe("the screen", () => {
   });
 
   it("shows the active ride, the counts and the stale words", () => {
-    assert.match(home, /<ActiveRideCards limit=\{1\} \/>/);
+    assert.match(home, /<ActiveRideList limit=\{1\} \{\.\.\.rides\} \/>/);
     assert.match(home, /serviceCount\(live, service, state\)/);
     assert.match(home, /state === "stale"/);
     assert.match(home, /title="Can't update live rides"/);

@@ -148,6 +148,14 @@ describe("after a driver accepted", () => {
     assert.equal(about.distances[0]?.value, "about 1.5 km");
   });
 
+  it("a driver who is beside them is not 0.0 km away", () => {
+    const beside = tripScreenView(taken("arrived", { pickupLegKm: 0.02, pickupLegApproximate: true, distanceKm: 0 }), driver());
+    assert.deepEqual(beside.distances, [
+      { label: "Driver to you", value: "under 0.1 km" },
+      { label: "Your trip", value: "under 0.1 km" },
+    ]);
+  });
+
   it("new drivers and one trip read well", () => {
     const rating = (over: Partial<TripDriver>) => tripScreenView(taken("accepted"), driver(over)).driver?.ratingText;
     assert.equal(rating({}), "★ 4.9 · 12 trips");

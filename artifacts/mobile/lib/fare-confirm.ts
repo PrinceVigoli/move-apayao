@@ -8,6 +8,7 @@
  */
 import type { ConfirmTripFareBody, ConfirmTripFareResponse, Trip } from "@workspace/api-client-react";
 import { classifyCancelError } from "./cancel-reasons";
+import { kmText } from "./fare-view";
 import { answerWithin, isOfflineFailure } from "./offline-errors";
 import { fareText, tripPollMs, tripStage } from "./trip-view";
 
@@ -59,9 +60,7 @@ export function fareQuestionView(
   const question = trip.fareConfirm;
   if (!question) return null;
   const away =
-    typeof trip.pickupLegKm === "number"
-      ? `${trip.pickupLegApproximate ? "about " : ""}${trip.pickupLegKm.toFixed(1)} km away`
-      : null;
+    typeof trip.pickupLegKm === "number" ? `${kmText(trip.pickupLegKm, trip.pickupLegApproximate)} away` : null;
   const newFare = fareText(question.newFareAmount);
   return {
     title: "A driver accepted, but from farther away",
