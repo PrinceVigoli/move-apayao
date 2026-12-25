@@ -22,6 +22,8 @@ interface RouteMapProps {
    * the person moved the map.
    */
   pickupMovesByItself?: boolean;
+  /** Another number: the person came back at another place, so the map shows that pickup again. */
+  pickupPlaceNo?: number;
   dropoff?: LatLng;
   /** Road geometry returned by the server-side Google Routes calculation. */
   routePolyline?: string | null;
@@ -115,6 +117,7 @@ function firstRegion(points: LatLng[]): MapRegion {
 export function RouteMap({
   pickup,
   pickupMovesByItself = false,
+  pickupPlaceNo,
   dropoff,
   routePolyline,
   driver,
@@ -190,6 +193,7 @@ export function RouteMap({
         driver,
         pickup,
         pickupMovesByItself,
+        pickupPlaceNo,
         dropoff,
         road,
         stops,

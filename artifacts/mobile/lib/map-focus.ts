@@ -86,6 +86,8 @@ export function routeMapFocus(input: {
   pickup?: LatLng;
   /** The person did not choose the pickup: when it moves, that is not a new place to show. */
   pickupMovesByItself?: boolean;
+  /** Another number: that pickup is at another place now. That is shown like a first one. */
+  pickupPlaceNo?: number;
   dropoff?: LatLng;
   /** The trip's road, once the server sent it. */
   road?: LatLng[];
@@ -101,7 +103,7 @@ export function routeMapFocus(input: {
     return { key: "follow", type: "follow", point: driver, ...(input.coming && pickup ? { also: pickup } : {}) };
   }
   const own = pickup && input.pickupMovesByItself ? { moving: pickup } : null;
-  const pickupKey = own ? "own" : pickup && pointKey(pickup);
+  const pickupKey = own ? `own:${input.pickupPlaceNo ?? 0}` : pickup && pointKey(pickup);
   if (pickup && dropoff) {
     return {
       key: `trip:${pickupKey}|${pointKey(dropoff)}`,

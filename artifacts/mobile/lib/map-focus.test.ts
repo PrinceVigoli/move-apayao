@@ -11,7 +11,7 @@ import {
   type FocusMemory,
   type MapFocus,
 } from "./map-focus";
-import { STREET_ZOOM_DELTA } from "./pickup-precision";
+import { nextPickupPlace, STREET_ZOOM_DELTA, type PickupPlace } from "./pickup-precision";
 
 const A = { latitude: 18.2, longitude: 121.3 };
 const B = { latitude: 18.3, longitude: 121.4 };
@@ -222,6 +222,27 @@ test("a pickup that finds a better position by itself never takes the map back f
   assert.deepEqual(replay([empty, own(A), "pan", empty, own(A)]), [true, true, false, true]);
   // A pin the person placed is always shown.
   assert.deepEqual(replay([own(A), "pan", chosen(A), "pan", chosen(better)]), [true, true, true]);
+});
+
+test("back in the app at another place, the map goes to the pickup there, also after a pan; at the same place it stays", () => {
+  const north = (m: number) => ({ ...A, latitude: A.latitude + m / 111_195 });
+  // With a destination there is no round button to find the pin again.
+  for (const dropoff of [undefined, B]) {
+    const focus = (pickup: typeof A, pickupPlaceNo: number): [MapFocus | null, typeof none] => [
+      routeMapFocus({ pickup, pickupMovesByItself: true, pickupPlaceNo, dropoff, user: pickup }),
+      sheet,
+    ];
+    /** The pickup was at A, and these are the positions since the return. */
+    const back = (...positions: (typeof A)[]) => {
+      let place: PickupPlace = { no: 0, before: A };
+      return positions.map((pickup) => focus(pickup, (place = nextPickupPlace(place, pickup)).no));
+    };
+    const [rough, there, exact] = back(north(60), north(300), north(310));
+    assert.deepEqual(replay([focus(A, 0), "pan", rough!, there!, exact!]), [true, false, true, true]);
+    // Shown once: the next pan counts again.
+    assert.deepEqual(replay([focus(A, 0), "pan", there!, "pan", exact!]), [true, true, false]);
+    assert.deepEqual(replay([focus(A, 0), "pan", ...back(north(60), north(20))]), [true, false, false]);
+  }
 });
 
 test("wiring: the booking page says which pickup moves by itself", () => {
