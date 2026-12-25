@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { ejeepTestSkip as skip, withEjeep, type Account, type Answer, type Ejeep } from "./ejeep-test-kit";
 import { ALL_STOPS } from "./fixtures/saved-loop";
+import { watchPushes } from "./push-test-kit";
 
 /** Release 2, contract 4.5: booked riders get on at any stop, and the driver moves and ends the trip, against a real Postgres and the real routes. */
 
@@ -350,6 +351,35 @@ test("\"End this trip\" from stop 2: asks when people are on board, ends once, a
     const last = await t.trip({ status: "on_route" });
     await t.db.execute(t.sql`update fixed_loop_services set enabled = false where id = ${t.serviceId}`);
     ok(await control(last, "finish"));
+  });
+});
+
+test("the driver cancels the trip: the push of each passenger opens their own ticket", { skip }, async (ctx) => {
+  await withEjeep(ctx, {}, async (t) => {
+    const { control, booking } = buttons(t);
+    const phones = await watchPushes();
+    try {
+      const run = await t.trip({ status: "boarding" });
+      const [ana, ben, eva] = await t.passengers(3) as [Account, Account, Account];
+      const phone = { ana: await phones.phoneOf(ana.id), ben: await phones.phoneOf(ben.id) };
+      await phones.phoneOf(eva.id);
+      const giveUp = async (user: Account, id: number) => ok(await t.call("POST", `/fixed-loop/reservations/${id}/cancel`, user, {}));
+      // Ana cancelled once and booked again: hers is the second ticket. Eva is not coming any more.
+      await giveUp(ana, await booking(run, 0, 4, 1, ana));
+      const tickets = { ana: await booking(run, 0, 4, 1, ana), ben: await booking(run, 1, 3, 2, ben) };
+      await giveUp(eva, await booking(run, 0, 4, 1, eva));
+
+      ok(await control(run, "cancel"));
+      const push = (to: string, reservationId: number) => [to, "E-jeep departure cancelled",
+        "EJ-1: your scheduled departure was cancelled. Open your reservation for details.", { type: "fixed_loop_cancelled", runId: run, reservationId }];
+      assert.deepEqual((await phones.next(2)).map(({ to, title, body, data }) => [to, title, body, data]),
+        [push(phone.ana, tickets.ana), push(phone.ben, tickets.ben)].sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+      // The same tap once more tells nobody again.
+      ok(await control(run, "cancel"));
+      assert.deepEqual(await phones.next(0), []);
+    } finally {
+      phones.stop();
+    }
   });
 });
 
