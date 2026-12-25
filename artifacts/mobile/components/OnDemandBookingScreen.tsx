@@ -45,9 +45,9 @@ import { CtrikeDriverPopup } from "@/components/CtrikeDriverPopup";
 import {
   CTRIKE_NEARBY_RADIUS_KM,
   CTRIKE_POLL_MS,
-  createNearbyCount,
   ctrikeNearbyLabel,
   ctrikePopupView,
+  nearbyCountKnown,
 } from "@/lib/ctrike-view";
 import {
   LOCATION_RECHECK_MS,
@@ -555,13 +555,17 @@ function BookRideScreen({
   const availableCount = nearbyData?.drivers?.length ?? 0;
   // Only a list of this pickup that came can say that nobody is online: not one that failed, and none is asked offline.
   const nearbyKnown = !!nearbyData && !nearbyIsOld && !nearbyError && !isDeviceOffline();
+  const [countedAt, setCountedAt] = useState<{ lat: number; lon: number } | null>(null);
+  useEffect(() => {
+    if (nearbyKnown) setCountedAt({ lat: nearLat, lon: nearLon });
+  }, [nearbyKnown, nearLat, nearLon]);
   // Without a position the list is of the middle of the province.
-  const [isCounted] = useState(createNearbyCount);
-  const countKnown = isCounted(
-    pickupCoord || !isFallback ? { lat: nearLat, lon: nearLon } : null,
-    nearbyKnown,
-    nearbyIsOld && !isDeviceOffline(),
-  );
+  const countKnown = nearbyCountKnown({
+    place: pickupCoord || !isFallback ? { lat: nearLat, lon: nearLon } : null,
+    known: nearbyKnown,
+    asking: nearbyIsOld && !isDeviceOffline(),
+    countedAt,
+  });
   const noMatch = (countKnown && availableCount === 0) || unmatched;
 
   // A remembered "no match" belongs to the booking just made; drop it when the

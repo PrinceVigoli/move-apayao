@@ -334,11 +334,14 @@ test("while the fare loads the card has its lines already, also in the first mom
 
 test("the number of c-trikes and 'No c-trike nearby right now' wait for a list of the passenger's place", () => {
   const screen = booking();
-  assert.match(screen, /const \[isCounted\] = useState\(createNearbyCount\);/);
+  assert.match(
+    screen,
+    /useEffect\(\(\) => \{\s*if \(nearbyKnown\) setCountedAt\(\{ lat: nearLat, lon: nearLon \}\);\s*\}, \[nearbyKnown, nearLat, nearLon\]\);/,
+  );
   // Before the phone has a position the list is of the middle of the province.
   assert.match(
     screen,
-    /const countKnown = isCounted\(\s*pickupCoord \|\| !isFallback \? \{ lat: nearLat, lon: nearLon \} : null,\s*nearbyKnown,\s*nearbyIsOld && !isDeviceOffline\(\),\s*\);/,
+    /const countKnown = nearbyCountKnown\(\{\s*place: pickupCoord \|\| !isFallback \? \{ lat: nearLat, lon: nearLon \} : null,\s*known: nearbyKnown,\s*asking: nearbyIsOld && !isDeviceOffline\(\),\s*countedAt,\s*\}\);/,
   );
   assert.match(screen, /const noMatch = \(countKnown && availableCount === 0\) \|\| unmatched;/);
   assert.match(screen, /<View style=\{\[styles\.countPill,[^\n]*\n\s*\{!countKnown \? \(\s*<ActivityIndicator\b/);

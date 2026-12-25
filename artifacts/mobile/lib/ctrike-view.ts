@@ -101,19 +101,23 @@ export function ctrikeNearbyLabel(count: number): string {
 const SAME_NUMBER_M = 1000;
 
 /**
- * Whether the number of c-trikes is known for `place` (null: the phone has no
- * position yet). `known`: the list of just this place came. While the next one
- * is asked for (`asking`), the number stays for a better position, another trip
- * or another number of passengers: the panel would jump each time. Not for
- * another place.
+ * Whether the number of c-trikes near `place` is known. While the next list is
+ * asked for, the number stays for a better position, another trip or another
+ * number of passengers: the panel would jump each time. Not for another place.
  */
-export function createNearbyCount() {
-  let countedAt: { lat: number; lon: number } | null = null;
-  return (place: { lat: number; lon: number } | null, known: boolean, asking: boolean): boolean => {
-    if (!place) return false;
-    if (known) countedAt = place;
-    return known || (asking && countedAt !== null && distanceMeters(countedAt, place) < SAME_NUMBER_M);
-  };
+export function nearbyCountKnown(input: {
+  /** null: the phone has no position yet. */
+  place: { lat: number; lon: number } | null;
+  /** The list of just this place came. */
+  known: boolean;
+  /** The next list is on its way. */
+  asking: boolean;
+  /** The place of the last list that came. */
+  countedAt: { lat: number; lon: number } | null;
+}): boolean {
+  const { place, known, asking, countedAt } = input;
+  if (!place) return false;
+  return known || (asking && countedAt !== null && distanceMeters(countedAt, place) < SAME_NUMBER_M);
 }
 
 /** Takes Trip.requestedClass (always set at booking), never Trip.vehicleClass (null until a driver holds the offer). */
