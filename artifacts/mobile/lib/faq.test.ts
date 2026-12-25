@@ -24,6 +24,8 @@ test("the answers follow the new rules", () => {
   const answer = (id: string) => items.find((item) => item.id === id)?.a ?? "";
   assert.match(answer("ejeep-stop"), /anywhere along the e-jeep's route/);
   assert.match(answer("ejeep-stop"), /choose a stop/);
+  // The map asks for the place to get on first, then for the place to get off.
+  assert.match(answer("ejeep-stop"), /choose where you get on and off/);
   // The tap on Home only opens the map: the driver gets the place with the reservation.
   assert.match(answer("ejeep-stop"), /“Confirm reservation”\. Only then can the driver see you\./);
   assert.match(answer("ctrike-fare"), /where the driver is, to your pickup, then to where you're going/);

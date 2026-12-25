@@ -26,7 +26,7 @@ export const FAQ_GROUPS: FaqGroup[] = [
       {
         id: "ejeep-stop",
         q: "Do I have to wait at a stop?",
-        a: "No. You can get on anywhere along the e-jeep's route, as long as there's room. Tap “Pick me up here”, choose where you get off, then tap “Review reservation” and “Confirm reservation”. Only then can the driver see you. If “Pick me up here” is not showing yet, choose a stop.",
+        a: "No. You can get on anywhere along the e-jeep's route, as long as there's room. Tap “Pick me up here”, choose where you get on and off, then tap “Review reservation” and “Confirm reservation”. Only then can the driver see you. If “Pick me up here” is not showing yet, choose a stop.",
         keywords: ["hop on", "ride", "board"],
       },
       {
