@@ -195,16 +195,17 @@ export default function EtrikeRouteScreen() {
 
   const waitFresh = !offline && !waitQuery.isError && Math.abs(nowMs - waitQuery.dataUpdatedAt) < LIVE_STALE_MS;
   const waiting = waitsHere(wait, routeId, route?.stops ?? [], nowMs, waitFresh);
-  // An answer that was kept on the phone can be hours old: while a new one is
-  // on its way, its place is shown but not chosen.
-  const waitSure = waitFresh || !waitQuery.isFetching;
-  // The place of a live wait stays the chosen one when the wait ends.
-  useEffect(() => {
-    if (!wait || !waiting || !waitSure) return;
+  /** The place of a live wait stays the chosen one when the wait ends. */
+  const keepPlaceOf = useCallback((from: EtrikeWait) => {
     defaultAppliedRef.current = true;
     setAskStopIds(null);
-    setChosen((now) => (now?.byHand ? now : { place: placeOfWait(wait), byHand: false }));
-  }, [wait, waiting, waitSure]);
+    setChosen((now) => (now?.byHand ? now : { place: placeOfWait(from), byHand: false }));
+  }, []);
+  // Only an answer the server just gave says that a wait is live. An older one,
+  // or one without signal, is shown but chooses nothing: that wait may be over.
+  useEffect(() => {
+    if (wait && waiting && waitFresh) keepPlaceOf(wait);
+  }, [wait, waiting, waitFresh, keepPlaceOf]);
 
   // Without a wait here the location picks a stop. The first current-wait
   // result is awaited before any default is latched.
@@ -435,6 +436,7 @@ export default function EtrikeRouteScreen() {
       try {
         const ended = await cancelLive(wait.id);
         requestRef.current = null;
+        if (mounted.current && ended.routeId === routeId && ended.status === "cancelled") keepPlaceOf(ended);
         await setCurrentWait(ended);
       } catch (error) {
         void waitQuery.refetch();

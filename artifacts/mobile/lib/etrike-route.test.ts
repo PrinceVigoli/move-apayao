@@ -60,11 +60,18 @@ test("the e-trike screen: the place of a live wait stays chosen, and the locatio
   assert.match(source, /const waiting = waitsHere\(wait, routeId, route\?\.stops \?\? \[\], nowMs, waitFresh\);/);
   assert.match(
     source,
-    /if \(!wait \|\| !waiting \|\| !waitSure\) return;\s*defaultAppliedRef\.current = true;\s*setAskStopIds\(null\);\s*setChosen\(\(now\) => \(now\?\.byHand \? now : \{ place: placeOfWait\(wait\), byHand: false \}\)\);\s*\}, \[wait, waiting, waitSure\]\);/,
+    /const keepPlaceOf = useCallback\(\(from: EtrikeWait\) => \{\s*defaultAppliedRef\.current = true;\s*setAskStopIds\(null\);\s*setChosen\(\(now\) => \(now\?\.byHand \? now : \{ place: placeOfWait\(from\), byHand: false \}\)\);\s*\}, \[\]\);/,
   );
   assert.match(source, /if \(!liveStops \|\| waitPending \|\| waiting \|\| defaultAppliedRef\.current\) return;\s*const pick = pickDefaultStop\(liveStops, /);
-  // An answer kept on the phone can be hours old: a new one is on its way.
-  assert.match(source, /const waitSure = waitFresh \|\| !waitQuery\.isFetching;/);
+  // Only an answer the server just gave chooses the place. Without signal the
+  // last one can be of a wait that is over, and its place would stay.
+  assert.match(source, /if \(wait && waiting && waitFresh\) keepPlaceOf\(wait\);\s*\}, \[wait, waiting, waitFresh, keepPlaceOf\]\);/);
+  // "Cancel" can come before that answer. A wait on another route, or one that
+  // was over already, gives no place.
+  assert.match(
+    source,
+    /if \(mounted\.current && ended\.routeId === routeId && ended\.status === "cancelled"\) keepPlaceOf\(ended\);\s*await setCurrentWait\(ended\);/,
+  );
   // "Keep it where it is": the wait's place, not no place at all.
   assert.match(source, /onKeep=\{\(\) => setChosen\(waitPlace && \{ place: waitPlace, byHand: false \}\)\}/);
 });
