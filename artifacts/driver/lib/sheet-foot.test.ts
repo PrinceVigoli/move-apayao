@@ -26,13 +26,15 @@ test("the buttons of a long sheet stay in view under the part that scrolls", () 
   assert.match(sheet, /footer: \{\s*borderTopWidth: 1,\s*marginHorizontal: -space\.xl,\s*paddingHorizontal: space\.xl,\s*paddingTop: space\.md,\s*\}/);
 });
 
-test("the driver sees the button that cancels the trip while choosing a reason", () => {
+test("the driver sees the button that cancels the trip while choosing a reason, and right above it why it is grey", () => {
   // Eight reasons fill the sheet on every phone.
   const { foot, rest } = parts(trip, "visible={cancelVisible && !isCancelled}");
   assert.match(foot, /title="Cancel trip"[\s\S]*title="Keep trip"/);
-  assert.doesNotMatch(rest, /<Button\b/);
-  // What is wrong with the reason stays under its text field.
-  assert.match(rest, /<TextInput[\s\S]*\{cancelReady\.message\}/);
+  // With the keyboard open nothing under the text field is in view.
+  assert.match(foot, /!!cancelReason && \(\s*<Text\s[^>]*>\s*\{cancelReady\.message\}\s*<\/Text>\s*\)\}\s*<Button\s+title="Cancel trip"/);
+  assert.doesNotMatch(rest, /<Button\b|cancelReady/);
+  // The button says the same aloud. Without a message no reason is chosen yet (driverCancelReady).
+  assert.match(foot, /accessibilityHint=\{cancelReady\.ok \? undefined : \(cancelReady\.message \?\? "Choose a reason first"\)\}/);
 });
 
 test("the text field for another reason moves into view when it appears", () => {

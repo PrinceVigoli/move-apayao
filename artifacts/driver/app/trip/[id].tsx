@@ -1193,13 +1193,21 @@ export default function DriverTripScreen() {
         showEnd={cancelReason === "other" && canCancel}
         footer={
           <>
+            {!cancelReady.ok && !!cancelReady.message && !!cancelReason && (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={[styles.hintText, { color: colors.destructiveText }]}
+              >
+                {cancelReady.message}
+              </Text>
+            )}
             <Button
               title="Cancel trip"
               variant="destructive"
               onPress={submitCancel}
               loading={cancelPending}
               disabled={!cancelReady.ok}
-              accessibilityHint={cancelReady.ok ? undefined : "Choose a reason first"}
+              accessibilityHint={cancelReady.ok ? undefined : (cancelReady.message ?? "Choose a reason first")}
             />
             <Button title="Keep trip" variant="ghost" disabled={cancelPending} onPress={closeSheets} />
           </>
@@ -1252,14 +1260,6 @@ export default function DriverTripScreen() {
               { color: colors.foreground, borderColor: colors.borderStrong, backgroundColor: colors.background },
             ]}
           />
-        )}
-        {!cancelReady.ok && !!cancelReady.message && !!cancelReason && (
-          <Text
-            accessibilityLiveRegion="polite"
-            style={[styles.hintText, { color: colors.destructiveText }]}
-          >
-            {cancelReady.message}
-          </Text>
         )}
       </BottomSheet>
       <BottomSheet
