@@ -1164,6 +1164,20 @@ export default function DriverTripScreen() {
         title="Cancel this trip?"
         subtitle="Choose a reason. The passenger sees only a short, neutral note."
         gap={10}
+        showEnd={cancelReason === "other" && canCancel}
+        footer={
+          <>
+            <Button
+              title="Cancel trip"
+              variant="destructive"
+              onPress={submitCancel}
+              loading={cancelPending}
+              disabled={!cancelReady.ok}
+              accessibilityHint={cancelReady.ok ? undefined : "Choose a reason first"}
+            />
+            <Button title="Keep trip" variant="ghost" disabled={cancelPending} onPress={closeSheets} />
+          </>
+        }
       >
         {!canCancel ? (
           <Text style={[styles.sheetBody, { color: colors.foreground }]}>
@@ -1221,15 +1235,6 @@ export default function DriverTripScreen() {
             {cancelReady.message}
           </Text>
         )}
-        <Button
-          title="Cancel trip"
-          variant="destructive"
-          onPress={submitCancel}
-          loading={cancelPending}
-          disabled={!cancelReady.ok}
-          accessibilityHint={cancelReady.ok ? undefined : "Choose a reason first"}
-        />
-        <Button title="Keep trip" variant="ghost" disabled={cancelPending} onPress={closeSheets} />
       </BottomSheet>
       <BottomSheet
         visible={rateVisible}

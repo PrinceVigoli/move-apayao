@@ -898,7 +898,8 @@ export default function DriverTripChatScreen() {
         )}
       </View>
 
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+      {/* The keyboard's height has the phone's bar in it, and the composer keeps clear of that bar already. */}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={-insets.bottom}>
         <FlatList
           ref={listRef}
           data={rows}
@@ -1001,7 +1002,7 @@ export default function DriverTripChatScreen() {
                 onChangeText={setText}
                 editable={composer.canType}
                 placeholder={
-                  movingLocked ? "Pull over to type" : composer.canType ? "Message your passenger" : "Messaging unavailable"
+                  movingLocked ? "Pull over to type" : composer.canType ? "Write a message" : "Messaging unavailable"
                 }
                 placeholderTextColor={colors.mutedForeground}
                 multiline

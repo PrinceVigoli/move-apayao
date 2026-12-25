@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Alert, AppState, Linking, StyleSheet, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { createIncident, useCreateIncident } from "@workspace/api-client-react";
@@ -44,6 +45,7 @@ const call911 = () => {
 
 export default function ReportScreen() {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { tripId: tripIdParam } = useLocalSearchParams<{ tripId?: string }>();
   const tripId = tripIdParam ? Number(tripIdParam) : undefined;
@@ -118,8 +120,30 @@ export default function ReportScreen() {
     <KeyboardAvoidingView
       style={[styles.page, { backgroundColor: colors.background }]}
       behavior="padding"
+      // The keyboard's height has the phone's bar in it, and the foot keeps clear of that bar already.
+      keyboardVerticalOffset={-insets.bottom}
     >
-      <Screen gap={spacing.lg} scrollViewProps={{ keyboardShouldPersistTaps: "handled" }}>
+      <Screen
+        gap={spacing.lg}
+        scrollViewProps={{ keyboardShouldPersistTaps: "handled" }}
+        footer={
+          <>
+            {missing && (
+              <AppText variant="bodySm" tone="muted" accessibilityLiveRegion="polite">
+                {missing}
+              </AppText>
+            )}
+            <Button
+              title="Send report"
+              size="lg"
+              onPress={submit}
+              loading={sending}
+              disabled={missing !== null}
+              icon={<Feather name="send" size={18} color={missing ? colors.mutedForeground : colors.primaryForeground} />}
+            />
+          </>
+        }
+      >
         <ScreenHeader title="Report a ride issue" onBack={() => router.back()} />
         <ListRow
           appearance="card"
@@ -191,22 +215,6 @@ export default function ReportScreen() {
             Your location now is sent with the report.
           </InlineNotice>
         )}
-
-        <View style={styles.group}>
-          {missing && (
-            <AppText variant="bodySm" tone="muted" accessibilityLiveRegion="polite">
-              {missing}
-            </AppText>
-          )}
-          <Button
-            title="Send report"
-            size="lg"
-            onPress={submit}
-            loading={sending}
-            disabled={missing !== null}
-            icon={<Feather name="send" size={18} color={missing ? colors.mutedForeground : colors.primaryForeground} />}
-          />
-        </View>
 
         <ListRow
           appearance="card"

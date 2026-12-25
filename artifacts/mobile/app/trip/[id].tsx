@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useModalInsets } from "@/hooks/useModalInsets";
 import { useColors } from "@/hooks/useColors";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
+import { useShowEnd } from "@/hooks/useShowEnd";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { AppText } from "@/components/ui/AppText";
@@ -129,6 +130,7 @@ export default function TripDetailScreen() {
   const [cancelVisible, setCancelVisible] = useState(false);
   const [cancelReason, setCancelReason] = useState<PassengerCancelReason | null>(null);
   const [cancelDetails, setCancelDetails] = useState("");
+  const cancelEnd = useShowEnd(cancelReason === "other");
   // Rule 6: made when the passenger confirms, kept until the cancel succeeds
   // (only an unknown outcome keeps it, so a retry is the same request).
   const cancelKey = useRef<string | null>(null);
@@ -739,14 +741,36 @@ export default function TripDetailScreen() {
         animationType="slide"
         onRequestClose={closeCancel}
       >
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+        {/* The keyboard's height has the phone's bar in it, and the sheet keeps clear of that bar already. */}
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={-sheetInsets.bottom}>
           {/* The backdrop is behind the sheet, hidden from screen readers
               ("Keep my ride" closes it), so the sheet's own controls stay
               reachable (review M3). */}
-          <BottomSheet onBackdropPress={closeCancel} padBottomInset={false}>
+          <BottomSheet
+            onBackdropPress={closeCancel}
+            footer={
+              <>
+                <Button
+                  title={view?.cancelLabel ?? "Cancel ride"}
+                  variant="destructive"
+                  onPress={submitCancel}
+                  loading={cancelPending}
+                  disabled={!cancelReady.ok}
+                  accessibilityHint={cancelReady.ok ? undefined : "Choose a reason first"}
+                />
+                <Button
+                  title="Keep my ride"
+                  variant="ghost"
+                  onPress={closeCancel}
+                  disabled={cancelPending}
+                />
+              </>
+            }
+          >
             <ScrollView
+              {...cancelEnd}
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{ paddingBottom: sheetInsets.bottom + spacing.sm, gap: spacing.xs }}
+              contentContainerStyle={{ paddingBottom: spacing.sm, gap: spacing.xs }}
             >
               <AppText variant="headline" accessibilityRole="header">
                 Cancel this ride?
@@ -817,21 +841,6 @@ export default function TripDetailScreen() {
                   {cancelReady.message}
                 </AppText>
               )}
-              <Button
-                title={view?.cancelLabel ?? "Cancel ride"}
-                variant="destructive"
-                onPress={submitCancel}
-                loading={cancelPending}
-                disabled={!cancelReady.ok}
-                accessibilityHint={cancelReady.ok ? undefined : "Choose a reason first"}
-                style={{ marginTop: spacing.sm }}
-              />
-              <Button
-                title="Keep my ride"
-                variant="ghost"
-                onPress={closeCancel}
-                disabled={cancelPending}
-              />
             </ScrollView>
           </BottomSheet>
         </KeyboardAvoidingView>
@@ -843,17 +852,35 @@ export default function TripDetailScreen() {
         animationType="slide"
         onRequestClose={() => setRateVisible(false)}
       >
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={-sheetInsets.bottom}>
         <BottomSheet
           onBackdropPress={() => setRateVisible(false)}
-          title="Rate your trip"
-          subtitle="How was your ride?"
-          padBottomInset={false}
+          footer={
+            <>
+              <Button
+                title="Submit rating"
+                variant="default"
+                size="lg"
+                onPress={submitRating}
+                loading={rateTrip.isPending}
+              />
+              <Button title="Not now" variant="ghost" onPress={() => setRateVisible(false)} />
+            </>
+          }
         >
           <ScrollView
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingBottom: sheetInsets.bottom + spacing.sm }}
+            contentContainerStyle={{ paddingBottom: spacing.md }}
           >
+          {/* The title scrolls too: with the keyboard open a small phone needs its room. */}
+          <View style={styles.rateHeader}>
+            <AppText variant="headline" accessibilityRole="header">
+              Rate your trip
+            </AppText>
+            <AppText variant="bodySm" tone="muted">
+              How was your ride?
+            </AppText>
+          </View>
           <StarRating
             value={rating}
             onChange={(star) => {
@@ -902,21 +929,6 @@ export default function TripDetailScreen() {
                 backgroundColor: colors.background,
               },
             ]}
-          />
-
-          <Button
-            title="Submit rating"
-            variant="default"
-            size="lg"
-            onPress={submitRating}
-            loading={rateTrip.isPending}
-            style={{ marginTop: spacing.md }}
-          />
-          <Button
-            title="Not now"
-            variant="ghost"
-            onPress={() => setRateVisible(false)}
-            style={{ marginTop: spacing.xs }}
           />
           </ScrollView>
         </BottomSheet>
@@ -1028,6 +1040,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing.sm,
   },
+  rateHeader: { gap: spacing.xxs, marginBottom: spacing.md },
   starsRow: {
     marginBottom: spacing.lg,
   },

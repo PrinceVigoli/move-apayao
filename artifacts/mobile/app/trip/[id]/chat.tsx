@@ -853,7 +853,8 @@ export default function TripChatScreen() {
         )}
       </View>
 
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+      {/* The keyboard's height has the phone's bar in it, and the composer keeps clear of that bar already. */}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={-insets.bottom}>
         <FlatList
           ref={listRef}
           data={rows}

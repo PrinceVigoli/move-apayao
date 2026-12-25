@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Alert, Platform, StyleSheet, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Constants from "expo-constants";
 import { Feather } from "@expo/vector-icons";
 import { useCreateFeedback } from "@workspace/api-client-react";
@@ -23,6 +24,7 @@ const categories = [
 
 export default function FeedbackScreen() {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const [category, setCategory] = useState<"bug" | "suggestion" | "other">("bug");
   const [message, setMessage] = useState("");
@@ -45,8 +47,19 @@ export default function FeedbackScreen() {
     });
   };
   return (
-    <KeyboardAvoidingView style={[styles.page, { backgroundColor: colors.background }]} behavior="padding">
-      <Screen gap={spacing.lg} scrollViewProps={{ keyboardShouldPersistTaps: "handled" }}>
+    <KeyboardAvoidingView
+      style={[styles.page, { backgroundColor: colors.background }]}
+      behavior="padding"
+      // The keyboard's height has the phone's bar in it, and the foot keeps clear of that bar already.
+      keyboardVerticalOffset={-insets.bottom}
+    >
+      <Screen
+        gap={spacing.lg}
+        scrollViewProps={{ keyboardShouldPersistTaps: "handled" }}
+        footer={
+          <Button title="Send feedback" size="lg" onPress={submit} loading={submitFeedback.isPending} disabled={Array.from(message.trim()).length < 10} icon={<Feather name="send" size={18} color={Array.from(message.trim()).length < 10 ? colors.mutedForeground : colors.primaryForeground} />} />
+        }
+      >
         <ScreenHeader
           title="Send feedback"
           subtitle="Found an app problem or have an idea? Share it with the MOVE Apayao team."
@@ -80,7 +93,6 @@ export default function FeedbackScreen() {
           />
           <AppText variant="caption" tone="muted">At least 10 characters · {Array.from(message).length}/2,000</AppText>
         </View>
-        <Button title="Send feedback" size="lg" onPress={submit} loading={submitFeedback.isPending} disabled={Array.from(message.trim()).length < 10} icon={<Feather name="send" size={18} color={Array.from(message.trim()).length < 10 ? colors.mutedForeground : colors.primaryForeground} />} />
         <ListRow
           appearance="card"
           icon="shield"

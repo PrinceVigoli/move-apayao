@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useModalInsets } from "@/hooks/useModalInsets";
+import { useShowEnd } from "@/hooks/useShowEnd";
 import { useColors } from "@/hooks/useColors";
 import { radius, space, typography } from "@/constants/theme";
 
@@ -22,6 +23,13 @@ interface BottomSheetProps {
   title?: string;
   subtitle?: string;
   children: React.ReactNode;
+  /**
+   * The buttons of a sheet that can be longer than the phone: always in view
+   * under the part that scrolls. In a sheet that always fits they stay in `children`.
+   */
+  footer?: React.ReactNode;
+  /** Turns true when a field appears at the end of the content: it moves into view. */
+  showEnd?: boolean;
   /**
    * Tapping the dimmed area calls this. Leave unset to keep the area inert
    * (sheets that must not close by accident, or that never closed this way).
@@ -51,6 +59,8 @@ export function BottomSheet({
   title,
   subtitle,
   children,
+  footer,
+  showEnd = false,
   onScrimPress,
   scroll = true,
   animationType = "slide",
@@ -59,6 +69,7 @@ export function BottomSheet({
 }: BottomSheetProps) {
   const colors = useColors();
   const insets = useModalInsets();
+  const end = useShowEnd(showEnd);
 
   const header = (
     <>
@@ -83,8 +94,9 @@ export function BottomSheet({
 
   const body = scroll ? (
     <ScrollView
+      {...end}
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[{ gap }, contentStyle]}
+      contentContainerStyle={[{ gap }, footer ? styles.aboveFooter : null, contentStyle]}
       showsVerticalScrollIndicator={false}
     >
       {header}
@@ -119,13 +131,17 @@ export function BottomSheet({
         ]}
       >
         {body}
+        {footer ? (
+          <View style={[styles.footer, { borderTopColor: colors.border, gap: gap || space.md }]}>{footer}</View>
+        ) : null}
       </View>
     </View>
   );
 
   return (
     <Modal visible={visible} transparent animationType={animationType} onRequestClose={onRequestClose}>
-      <KeyboardAvoidingView style={styles.flex} behavior="padding">
+      {/* The keyboard's height has the phone's bar in it, and the sheet keeps clear of that bar already. */}
+      <KeyboardAvoidingView style={styles.flex} behavior="padding" keyboardVerticalOffset={-insets.bottom}>
         {sheet}
       </KeyboardAvoidingView>
     </Modal>
@@ -143,6 +159,13 @@ const styles = StyleSheet.create({
     borderBottomWidth: 0,
     paddingHorizontal: space.xl,
     paddingTop: space.sm,
+  },
+  aboveFooter: { paddingBottom: space.md },
+  footer: {
+    borderTopWidth: 1,
+    marginHorizontal: -space.xl,
+    paddingHorizontal: space.xl,
+    paddingTop: space.md,
   },
   grabber: {
     alignSelf: "center",

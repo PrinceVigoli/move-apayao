@@ -133,6 +133,23 @@ export function RangeSheet({
       title="Custom range"
       subtitle={`Up to ${maxDays} days, ending today or earlier.`}
       gap={0}
+      footer={
+        <>
+          <Text style={[styles.summary, { color: colors.foreground }]} accessibilityLiveRegion="polite">
+            {summary}
+          </Text>
+          <View style={styles.actions}>
+            <Button title="Cancel" variant="outline" onPress={onCancel} style={{ flex: 1 }} wrap />
+            <Button
+              title="Apply"
+              onPress={() => draft.from && onApply(draft.from, draft.to ?? draft.from)}
+              disabled={!draft.from}
+              style={{ flex: 1 }}
+              wrap
+            />
+          </View>
+        </>
+      }
     >
           <View style={styles.sheetBody}>
 
@@ -209,20 +226,6 @@ export function RangeSheet({
               })}
             </View>
           ))}
-
-          <Text style={[styles.summary, { color: colors.foreground }]} accessibilityLiveRegion="polite">
-            {summary}
-          </Text>
-          <View style={styles.actions}>
-            <Button title="Cancel" variant="outline" onPress={onCancel} style={{ flex: 1 }} wrap />
-            <Button
-              title="Apply"
-              onPress={() => draft.from && onApply(draft.from, draft.to ?? draft.from)}
-              disabled={!draft.from}
-              style={{ flex: 1 }}
-              wrap
-            />
-          </View>
           </View>
     </BottomSheet>
   );
@@ -238,6 +241,6 @@ const styles = StyleSheet.create({
   weekday: { ...typography.overline, letterSpacing: 0, flex: 1, textAlign: "center", paddingVertical: space.xs },
   cell: { flex: 1, minHeight: 46, alignItems: "center", justifyContent: "center", margin: 1 },
   dayText: { ...typography.body, fontFamily: font.medium, fontSize: 15 },
-  summary: { ...typography.bodyStrong, fontSize: 15, marginTop: space.md, textAlign: "center" },
-  actions: { flexDirection: "row", gap: space.md, marginTop: space.lg },
+  summary: { ...typography.bodyStrong, fontSize: 15, textAlign: "center" },
+  actions: { flexDirection: "row", gap: space.md },
 });

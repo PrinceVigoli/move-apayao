@@ -14,6 +14,8 @@ import { GUTTER, TAB_BAR_CLEARANCE, spacing } from "@/constants/theme";
 
 export interface ScreenProps {
   children: React.ReactNode;
+  /** A long form's main button: always in view under the scrolling content, clear of the phone's own bar. */
+  footer?: React.ReactNode;
   /** Scrollable content (default) or a fixed View (maps, chat). */
   scroll?: boolean;
   /**
@@ -49,6 +51,7 @@ export interface ScreenProps {
  */
 export function Screen({
   children,
+  footer,
   scroll = true,
   tabBar,
   safeTop = true,
@@ -66,7 +69,7 @@ export function Screen({
   const padding: ViewStyle = {
     paddingHorizontal: gutter,
     paddingTop: (scroll ? 0 : top) + spacing.sm,
-    paddingBottom: insets.bottom + (tabBar ? TAB_BAR_CLEARANCE : spacing.xl),
+    paddingBottom: footer ? spacing.lg : insets.bottom + (tabBar ? TAB_BAR_CLEARANCE : spacing.xl),
     gap,
   };
 
@@ -100,10 +103,21 @@ export function Screen({
       >
         {children}
       </ScrollView>
+      {footer ? (
+        <View
+          style={[
+            styles.footer,
+            { borderTopColor: colors.border, paddingHorizontal: gutter, paddingBottom: insets.bottom + spacing.sm },
+          ]}
+        >
+          {footer}
+        </View>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  footer: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing.sm, gap: spacing.xs },
 });

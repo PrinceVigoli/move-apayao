@@ -138,12 +138,14 @@ export function RequiredRatingPrompt() {
       <KeyboardAvoidingView
         style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}
         behavior="padding"
+        // The keyboard's height has the phone's bar in it, and the foot keeps clear of that bar already.
+        keyboardVerticalOffset={-insets.bottom}
       >
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{
           paddingTop: 32,
-          paddingBottom: insets.bottom + 24,
+          paddingBottom: 24,
           paddingHorizontal: 24,
         }}
         keyboardShouldPersistTaps="handled"
@@ -225,9 +227,11 @@ export function RequiredRatingPrompt() {
             },
           ]}
         />
-
+      </ScrollView>
+      {/* The page is longer than a small phone, and nothing else closes it. */}
+      <View style={[styles.foot, { borderTopColor: colors.border, paddingBottom: insets.bottom + spacing.md }]}>
         {!!error && (
-          <InlineNotice tone="error" style={styles.error}>
+          <InlineNotice tone="error">
             {error}
           </InlineNotice>
         )}
@@ -238,9 +242,8 @@ export function RequiredRatingPrompt() {
           onPress={submit}
           loading={pending}
           disabled={pending}
-          style={{ marginTop: spacing.md }}
         />
-      </ScrollView>
+      </View>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -266,5 +269,10 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_400Regular",
     textAlignVertical: "top",
   },
-  error: { marginTop: spacing.sm },
+  foot: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 24,
+    paddingTop: spacing.sm,
+    gap: spacing.sm,
+  },
 });

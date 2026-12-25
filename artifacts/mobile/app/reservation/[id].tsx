@@ -26,6 +26,7 @@ import {
 } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
+import { useShowEnd } from "@/hooks/useShowEnd";
 import { positionKnown } from "@/lib/ejeep-booking";
 import {
   dropoffText,
@@ -105,6 +106,7 @@ export default function ReservationScreen() {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [reason, setReason] = useState<ReservationCancelReason | null>(null);
   const [details, setDetails] = useState("");
+  const cancelEnd = useShowEnd(reason === "other");
   // Rule 7: one cancel in flight.
   const inFlight = useRef(false);
   // When a cancel last had no answer: only a newer answer about it tells how it is.
@@ -304,13 +306,33 @@ export default function ReservationScreen() {
         animationType="slide"
         onRequestClose={closeCancel}
       >
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+        {/* The keyboard's height has the phone's bar in it, and the sheet keeps clear of that bar already. */}
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={-sheetInsets.bottom}>
           {/* Backdrop behind the sheet is hidden from screen readers; "Keep
               reservation" closes it (review M3). */}
-          <BottomSheet onBackdropPress={closeCancel} padBottomInset={false}>
+          <BottomSheet
+            onBackdropPress={closeCancel}
+            footer={
+              <>
+                <Button
+                  title="Cancel reservation"
+                  variant="destructive"
+                  loading={cancel.isPending}
+                  onPress={submitCancel}
+                />
+                <Button
+                  title="Keep reservation"
+                  variant="ghost"
+                  disabled={cancel.isPending}
+                  onPress={closeCancel}
+                />
+              </>
+            }
+          >
             <ScrollView
+              {...cancelEnd}
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{ paddingBottom: sheetInsets.bottom + spacing.sm, gap: spacing.xs }}
+              contentContainerStyle={{ paddingBottom: spacing.sm, gap: spacing.xs }}
             >
               <AppText variant="headline" accessibilityRole="header">
                 Cancel reservation?
@@ -356,19 +378,6 @@ export default function ReservationScreen() {
                   ]}
                 />
               )}
-              <Button
-                title="Cancel reservation"
-                variant="destructive"
-                loading={cancel.isPending}
-                onPress={submitCancel}
-                style={{ marginTop: spacing.sm }}
-              />
-              <Button
-                title="Keep reservation"
-                variant="ghost"
-                disabled={cancel.isPending}
-                onPress={closeCancel}
-              />
             </ScrollView>
           </BottomSheet>
         </KeyboardAvoidingView>

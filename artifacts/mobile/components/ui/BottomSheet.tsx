@@ -8,6 +8,12 @@ import { radius, spacing } from "@/constants/theme";
 export interface BottomSheetProps {
   children: React.ReactNode;
   /**
+   * The buttons of a sheet that can be longer than the phone: always in view
+   * under `children` (a ScrollView then). In a sheet that always fits they
+   * stay in `children`.
+   */
+  footer?: React.ReactNode;
+  /**
    * Called when the scrim behind the sheet is tapped. Pass the SAME close
    * handler the Modal already uses for onRequestClose. Omit to make the scrim
    * inert (non-dismissable sheets).
@@ -21,11 +27,6 @@ export interface BottomSheetProps {
   handle?: boolean;
   /** Max height of the sheet. Default "90%". */
   maxHeight?: ViewStyle["maxHeight"];
-  /**
-   * Add the bottom safe-area inset as padding. Turn off when the children
-   * already pad by `insets.bottom` (e.g. an inner ScrollView).
-   */
-  padBottomInset?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -47,12 +48,12 @@ export interface BottomSheetProps {
  */
 export function BottomSheet({
   children,
+  footer,
   onBackdropPress,
   title,
   subtitle,
   handle = true,
   maxHeight = "90%",
-  padBottomInset = true,
   style,
 }: BottomSheetProps) {
   const colors = useColors();
@@ -73,7 +74,7 @@ export function BottomSheet({
           {
             backgroundColor: colors.card,
             maxHeight,
-            paddingBottom: padBottomInset ? insets.bottom + spacing.md : 0,
+            paddingBottom: insets.bottom + spacing.md,
           },
           style,
         ]}
@@ -100,6 +101,7 @@ export function BottomSheet({
           </View>
         )}
         {children}
+        {footer ? <View style={[styles.footer, { borderTopColor: colors.border }]}>{footer}</View> : null}
       </View>
     </View>
   );
@@ -122,4 +124,11 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   header: { gap: spacing.xxs, marginBottom: spacing.md },
+  footer: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    marginHorizontal: -spacing.lg,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
+    gap: spacing.xs,
+  },
 });
