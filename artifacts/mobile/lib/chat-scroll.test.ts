@@ -46,6 +46,23 @@ test("the chat knows where a quick swipe ends", () => {
   assert.equal(swipe(2400, 2240), false, "up to an older message");
 });
 
+test("the newest message that is back on the screen without scrolling counts again", () => {
+  // A chat of 500, read from its top with the keyboard open: 280 on the screen.
+  assert.equal(staysAtEnd(true, 220, { offset: 0, content: 500, visible: 280 }), false);
+  // The keyboard closes and the whole chat is on the screen. The list did not
+  // move, so Android reports nothing and the page has to look for itself.
+  assert.equal(staysAtEnd(false, 0, { offset: 0, content: 500, visible: 560 }), true);
+  assert.equal(staysAtEnd(false, 0, { offset: 0, content: 1000, visible: 560 }), false, "still reading above");
+  assert.match(
+    chat,
+    /const lookForEnd = \(\) => \{\s*atBottom\.current = staysAtEnd\(atBottom\.current, lastOffset\.current, \{\s*offset: lastOffset\.current,\s*content: contentHeight\.current,\s*visible: listHeight\.current,\s*\}\);/,
+  );
+  // It looks before a message makes the chat longer, and before the list gets shorter.
+  assert.match(chat, /const onContentSizeChange = \(_width: number, height: number\) => \{\s*lookForEnd\(\);\s*contentHeight\.current = height;/);
+  // Not while the list gets taller: that would move somebody who reads older messages.
+  assert.match(chat, /if \(height < listHeight\.current\) lookForEnd\(\);\s*listHeight\.current = height;\s*followNewHeight\(/);
+});
+
 test("the chat stays at its end when the keyboard, a notice or a second typed line takes room from it", () => {
   // 1000 long, 600 on the screen: the end is at 400.
   const list = { offset: 400, visible: 600 };
@@ -99,6 +116,6 @@ test("the chat page goes to the real end of the list", () => {
   assert.match(chat, /const scroller = listRef\.current\?\.getScrollResponder\(\)[^;]*;\s*scroller\?\.scrollToEnd\(\{ animated: !firstLayout\.current \}\)/);
   // Its own height changes too, and only somebody at the end is taken along.
   assert.match(chat, /<FlatList\n(?:(?!\/>)[\s\S])*onLayout=\{onListLayout\}/);
-  assert.match(chat, /const onListLayout = \(\) =>\s*followNewHeight\(\s*\(\) => !firstLayout\.current && atBottom\.current,/);
+  assert.match(chat, /const onListLayout = \(e: LayoutChangeEvent\) => \{(?:(?!\n  \};)[\s\S])*followNewHeight\(\s*\(\) => !firstLayout\.current && atBottom\.current,/);
   assert.match(chat, /const scroller = listRef\.current\?\.getScrollResponder\(\)[^;]*;\s*scroller\?\.scrollToEnd\(\{ animated: false \}\)/);
 });

@@ -13,6 +13,7 @@ import {
   TextInput,
   View,
   type AccessibilityActionEvent,
+  type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
@@ -520,6 +521,8 @@ export default function DriverTripChatScreen() {
   const listRef = useRef<FlatList<TimelineRow<TripChatMessage>>>(null);
   const atBottom = useRef(true);
   const lastOffset = useRef(0);
+  const contentHeight = useRef(0);
+  const listHeight = useRef(0);
   const firstLayout = useRef(true);
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
@@ -530,7 +533,20 @@ export default function DriverTripChatScreen() {
     });
     lastOffset.current = contentOffset.y;
   };
-  const onContentSizeChange = () => {
+  // The end also comes back on the screen when the keyboard closes, and Android
+  // reports nothing then, because the list did not move. So look again right
+  // before the end can go out of sight: the chat gets longer, or the list
+  // shorter. Not while the list gets taller: who scrolled up is not moved.
+  const lookForEnd = () => {
+    atBottom.current = staysAtEnd(atBottom.current, lastOffset.current, {
+      offset: lastOffset.current,
+      content: contentHeight.current,
+      visible: listHeight.current,
+    });
+  };
+  const onContentSizeChange = (_width: number, height: number) => {
+    lookForEnd();
+    contentHeight.current = height;
     if (rows.length === 0) return;
     if (firstLayout.current || atBottom.current) {
       // The list's own scrollToEnd still counts with the old height of a row
@@ -540,7 +556,10 @@ export default function DriverTripChatScreen() {
       firstLayout.current = false;
     }
   };
-  const onListLayout = () =>
+  const onListLayout = (e: LayoutChangeEvent) => {
+    const { height } = e.nativeEvent.layout;
+    if (height < listHeight.current) lookForEnd();
+    listHeight.current = height;
     followNewHeight(
       () => !firstLayout.current && atBottom.current,
       () => {
@@ -549,6 +568,7 @@ export default function DriverTripChatScreen() {
       },
       requestAnimationFrame,
     );
+  };
 
   const goBack = () => {
     if (router.canGoBack()) router.back();
