@@ -20,8 +20,8 @@ export type MapFocus =
   | { key: string; type: "fit"; points: LatLng[]; maxZoom?: number; detail?: number; polite?: boolean }
   /** Runs once per key; with `once` never again, even after another focus. */
   | { key: string; type: "center"; point: LatLng; delta?: number; once?: boolean; polite?: boolean }
-  /** Moves along with the point until the person pans. */
-  | { key: string; type: "follow"; point: LatLng };
+  /** Moves along with the point until the person pans; with `also` it shows both places. */
+  | { key: string; type: "follow"; point: LatLng; also?: LatLng };
 /** What AppMap itself can ask for as well: the point in the middle, at the zoom the person chose. */
 export type CameraTarget = MapFocus | { type: "pan"; point: LatLng };
 
@@ -52,7 +52,7 @@ export function planFocus(
 ): { run: boolean; memory: FocusMemory } {
   if (!focus) return { run: false, memory: { ...memory, key: null } };
   const covered = insetsKey(insets);
-  const point = focus.type === "follow" ? `${focus.point.latitude},${focus.point.longitude}` : "";
+  const point = focus.type === "follow" ? [focus.point, focus.also].map((p) => p && pointKey(p)).join("|") : "";
   const detail = focus.type === "fit" ? (focus.detail ?? 0) : 0;
   const next = { ...memory, key: focus.key, point, insets: covered };
   if (focus.key !== memory.key) {
@@ -74,6 +74,8 @@ const pointKey = (p: LatLng) => `${p.latitude},${p.longitude}`;
 /** What RouteMap shows, most important first. */
 export function routeMapFocus(input: {
   followDriver?: boolean;
+  /** The followed driver is on the way to the pickup: that is shown too. */
+  coming?: boolean;
   driver?: LatLng | null;
   pickup?: LatLng;
   dropoff?: LatLng;
@@ -87,7 +89,9 @@ export function routeMapFocus(input: {
   userIsFallback?: boolean;
 }): MapFocus | null {
   const { pickup, dropoff, driver, user, road = [], stops = [], path = [] } = input;
-  if (input.followDriver && driver) return { key: "follow", type: "follow", point: driver };
+  if (input.followDriver && driver) {
+    return { key: "follow", type: "follow", point: driver, ...(input.coming && pickup ? { also: pickup } : {}) };
+  }
   if (pickup && dropoff) {
     return {
       key: `trip:${pointKey(pickup)}|${pointKey(dropoff)}`,
@@ -174,16 +178,16 @@ export function cameraMove(focus: CameraTarget, size: MapSize, insets: MapInsets
   if (focus.type === "center") {
     return { type: "region", region: around(focus.point, focus.delta ?? STREET_ZOOM_DELTA) };
   }
-  if (focus.type === "follow") {
+  if (focus.type === "follow" && !focus.also) {
     return { type: "region", region: around(focus.point, STREET_ZOOM_DELTA) };
   }
   if (focus.type === "pan") return { type: "pan", point: focus.point };
-  const corners = boundsCorners(focus.points);
+  const corners = boundsCorners(focus.type === "follow" ? [focus.point, focus.also!] : focus.points);
   if (!corners) return null;
   const [sw, ne] = corners;
   const closest = Math.max(
     STREET_ZOOM_DELTA,
-    focus.maxZoom === undefined ? 0 : (360 / 2 ** focus.maxZoom) * (size.width / 256),
+    focus.type === "follow" || focus.maxZoom === undefined ? 0 : (360 / 2 ** focus.maxZoom) * (size.width / 256),
   );
   if (ne.latitude - sw.latitude < closest && ne.longitude - sw.longitude < closest) {
     const middle = {

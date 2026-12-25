@@ -55,6 +55,8 @@ interface RouteMapProps {
    * hand pauses following; the recenter button resumes it.
    */
   followDriver?: boolean;
+  /** The driver is on the way to the pickup: following shows both. */
+  driverComing?: boolean;
   /** Show a Grab-style floating button to snap back to the user's location. */
   showRecenterButton?: boolean;
   /** What covers the map (top bar, bottom sheet), in dp, as measured. */
@@ -122,6 +124,7 @@ export function RouteMap({
   userAccuracyM,
   pickupAccessibilityLabel,
   followDriver = false,
+  driverComing = false,
   showRecenterButton,
   insets,
   underStatusBar,
@@ -169,11 +172,14 @@ export function RouteMap({
       insets={{ top: 0, right: 0, bottom: 0, left: 0, ...insets }}
       initialRegion={
         followDriver && driver
-          ? { ...driver, latitudeDelta: STREET_ZOOM_DELTA, longitudeDelta: STREET_ZOOM_DELTA }
+          ? driverComing && pickup
+            ? firstRegion([driver, pickup])
+            : { ...driver, latitudeDelta: STREET_ZOOM_DELTA, longitudeDelta: STREET_ZOOM_DELTA }
           : firstRegion(pickup && dropoff ? [pickup, dropoff] : framed)
       }
       focus={routeMapFocus({
         followDriver,
+        coming: driverComing,
         driver,
         pickup,
         dropoff,

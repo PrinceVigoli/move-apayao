@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   boundsCorners,
@@ -167,4 +168,43 @@ test("routeMapFocus: one point, then the person, once", () => {
   // A placeholder position is not the person.
   assert.equal(routeMapFocus({ user: A, userIsFallback: true }), null);
   assert.equal(routeMapFocus({}), null);
+});
+
+test("a driver who is still coming: the map shows driver and pickup together", () => {
+  const pickup = { latitude: 18.02, longitude: 121.18 };
+  const far = { latitude: 18.05, longitude: 121.2 };
+  const near = { latitude: 18.0201, longitude: 121.1801 };
+  const dropoff = { latitude: 18.3, longitude: 121.4 };
+  const size = { width: 360, height: 700 };
+  const free = { top: 130, right: 0, bottom: 380, left: 0 };
+  const coming = (driver: typeof far) => routeMapFocus({ followDriver: true, coming: true, driver, pickup, dropoff })!;
+
+  assert.deepEqual(coming(far), { key: "follow", type: "follow", point: far, also: pickup });
+  const move = cameraMove(coming(far), size, free);
+  assert.ok(move?.type === "fit");
+  assert.deepEqual(move.corners, [pickup, far]);
+  // Nearly there: never closer than street zoom, both still in view.
+  const close = cameraMove(coming(near), size, free);
+  assert.ok(close?.type === "region");
+  assert.equal(close.region.latitudeDelta, STREET_ZOOM_DELTA);
+
+  // It frames again as the driver comes nearer, not after the person moved the map.
+  const first = planFocus(NO_FOCUS, coming(far), free);
+  assert.equal(planFocus(first.memory, coming(far), free).run, false);
+  assert.equal(planFocus(first.memory, coming(near), free).run, true);
+  assert.equal(planFocus({ ...first.memory, touched: true }, coming(near), free).run, false);
+
+  // On board: the vehicle alone, also when it has not moved since.
+  const riding = routeMapFocus({ followDriver: true, coming: false, driver: far, pickup, dropoff })!;
+  assert.deepEqual(riding, { key: "follow", type: "follow", point: far });
+  assert.equal(planFocus(first.memory, riding, free).run, true);
+  assert.equal(planFocus({ ...first.memory, touched: true }, riding, free).run, false);
+});
+
+test("wiring: the tracking page says until when the driver is coming", () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  assert.match(read("../app/trip/[id]/track.tsx"), /followDriver\n\s*driverComing=\{view\.stage === "accepted" \|\| view\.stage === "arrived"\}/);
+  const map = read("../components/RouteMap.tsx");
+  assert.match(map, /coming: driverComing,/);
+  assert.match(map, /followDriver && driver\n\s*\? driverComing && pickup\n\s*\? firstRegion\(\[driver, pickup\]\)/);
 });

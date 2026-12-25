@@ -167,6 +167,7 @@ export default function TrackDriverScreen() {
           vehicleType: null,
         })}
         followDriver
+        driverComing={view.stage === "accepted" || view.stage === "arrived"}
         insets={{ top: headerHeight, bottom: sheetHeight }}
         interactive
         style={StyleSheet.absoluteFill}
