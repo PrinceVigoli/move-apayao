@@ -208,16 +208,16 @@ export default function OnDemandBookingScreen() {
 }
 
 /**
- * The part of the panel that scrolls. `results`: search results are in it.
+ * The part of the panel that scrolls. `card`: the price card is in it.
  * `priceFor`: the two places that have an answer, `fare`: it is a price.
  */
 function PanelList({
-  results,
+  card,
   priceFor,
   fare,
   children,
 }: {
-  results: boolean;
+  card: boolean;
   priceFor: string | null;
   fare: boolean;
   children: React.ReactNode;
@@ -232,7 +232,7 @@ function PanelList({
       contentContainerStyle={styles.list}
       keyboardShouldPersistTaps="handled"
       bounces={false}
-      onScrollBeginDrag={results ? undefined : end.moved}
+      onScrollBeginDrag={card ? end.moved : undefined}
       onScrollEndDrag={end.letGo}
       onMomentumScrollEnd={end.still}
       onContentSizeChange={end.resized}
@@ -1513,7 +1513,7 @@ function BookRideScreen({
 
           {!sheetCollapsed && (
             <>
-              <PanelList results={!!shownSearch} priceFor={priceFor} fare={!!farePreview}>
+              <PanelList card={bothSet} priceFor={priceFor} fare={!!farePreview}>
                 {!typingIn && <ActiveRideCards limit={1} />}
                 <View style={styles.inputWrapper}>
                   <View style={styles.dotLine}>

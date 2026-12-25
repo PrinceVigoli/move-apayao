@@ -67,7 +67,7 @@ export function showPriceEnd(scrollToEnd: () => void) {
     resized() {
       if (Date.now() < growsUntil) scrollToEnd();
     },
-    /** A finger moves the list. Not said of search results in it: who picked one is done with them. */
+    /** A finger moves the list. Said only while the card is in it: before that it holds search results. */
     moved() {
       finger = "down";
       leaveIt(HELD_MS);
