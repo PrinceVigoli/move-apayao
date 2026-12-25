@@ -268,7 +268,13 @@ test("wiring: the charging map shows its stations, and navigation starts at the 
   assert.match(charging, /<MapView\s+ref=\{map\}/);
   assert.match(charging, /onLayout=\{camera\.onLayout\}/);
   assert.match(charging, /onMapReady=\{\(\) => setMapsReady\(\(n\) => n \+ 1\)\}/);
-  assert.match(read("../app/trip/[id]/navigate.tsx"), /\{ duration: cameraMoved\.current \? 800 : 0 \},\s*\);\s*cameraMoved\.current = true;/);
+  // Not `animateCamera` with 0: react-native-maps makes half a second of it, and the map flies in from far out.
+  const navigation = read("../app/trip/[id]/navigate.tsx");
+  assert.match(
+    navigation,
+    /if \(cameraMoved\.current\) mapRef\.current\.animateCamera\(camera, \{ duration: 800 \}\);\s*else mapRef\.current\.setCamera\(camera\);\s*cameraMoved\.current = true;/,
+  );
+  assert.equal(navigation.match(/\.animateCamera\(/g)?.length, 1);
 });
 
 test("wiring: the offer and trip map is one of them; a finger on it wins, also when the panel changes size", () => {

@@ -689,15 +689,14 @@ export default function NavigateScreen() {
     if (routeHeading !== null) heading = routeHeading;
     else if (fix?.headingDeg != null && fix.headingDeg >= 0 && (fix.speedMps ?? 0) > 1) heading = fix.headingDeg;
     headingRef.current = heading;
-    mapRef.current.animateCamera(
-      {
-        center: { latitude: cameraCenter.lat, longitude: cameraCenter.lon },
-        heading,
-        pitch: 0,
-        zoom: NAV_ZOOM,
-      },
-      { duration: cameraMoved.current ? 800 : 0 },
-    );
+    const camera = {
+      center: { latitude: cameraCenter.lat, longitude: cameraCenter.lon },
+      heading,
+      pitch: 0,
+      zoom: NAV_ZOOM,
+    };
+    if (cameraMoved.current) mapRef.current.animateCamera(camera, { duration: 800 });
+    else mapRef.current.setCamera(camera);
     cameraMoved.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cameraCenter?.lat, cameraCenter?.lon, following, mapReady]);
