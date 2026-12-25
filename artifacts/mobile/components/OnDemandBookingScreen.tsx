@@ -523,6 +523,8 @@ function BookRideScreen({
         queryKey: ["nearby-drivers", nearLat, nearLon, "ctrike", tripKm ?? null, tripKm === undefined ? null : passengerCount],
         // The pins stay while the list for a new point or trip loads.
         placeholderData: keepPreviousData,
+        // An answer kept from before the trip was priced would count as the list of now.
+        gcTime: 0,
       },
     },
   );
@@ -1223,7 +1225,7 @@ function BookRideScreen({
   const card = farePreview
     ? fareView(farePreview)
     : farePreviewing || answeredFor !== placesKey
-      ? loadingFareView(nearbyKnown ? availableCount : null)
+      ? loadingFareView(countKnown ? availableCount : null)
       : null;
   const canRetryFare = bothSet && !farePreview && !farePreviewing && fareMayRetry;
   const retryFare = () => {

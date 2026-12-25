@@ -18,6 +18,13 @@ test("trip history and the e-jeep tickets do that", () => {
   assert.match(read("app/reservations.tsx"), /useRefetchOnReturn\(\(\) => query\.refetch\(\{ cancelRefetch: false \}\)\);/);
 });
 
+test("the e-trike page asks at once how the wait and the e-trikes are, not after the next ten seconds", () => {
+  assert.match(
+    read("app/etrike/[id].tsx"),
+    /useRefetchOnReturn\(\(\) => \{\s*void waitQuery\.refetch\(\{ cancelRefetch: false \}\);\s*void routeQuery\.refetch\(\{ cancelRefetch: false \}\);\s*\}, validId\);/,
+  );
+});
+
 test("a push about an e-trike wait or a cancelled e-jeep trip fetches it again, tapped or not", () => {
   const push = read("hooks/usePushNotifications.ts");
   const refresh = push.match(/const refresh = \(data: unknown\) => \{[\s\S]*?\n {4}\};/)?.[0] ?? "";

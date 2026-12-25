@@ -33,6 +33,7 @@ import { radius, shadow, spacing } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
 import { useMapRoutes } from "@/hooks/useLiveMap";
 import { useLocation } from "@/hooks/useLocation";
+import { useRefetchOnReturn } from "@/hooks/useRefetchOnReturn";
 import { useScreenVisible } from "@/hooks/useTripChat";
 import { uuidV4 } from "@/lib/cancel-reasons";
 import {
@@ -139,6 +140,11 @@ export default function EtrikeRouteScreen() {
     },
   });
   const mapRoutes = useMapRoutes();
+  // Back after a sleep the wait may be over and the e-trikes elsewhere: the next poll comes only after its whole time.
+  useRefetchOnReturn(() => {
+    void waitQuery.refetch({ cancelRefetch: false });
+    void routeQuery.refetch({ cancelRefetch: false });
+  }, validId);
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {

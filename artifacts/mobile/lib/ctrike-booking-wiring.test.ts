@@ -323,8 +323,10 @@ test("while the fare loads the card has its lines already, also in the first mom
   const screen = booking();
   assert.match(
     screen,
-    /const card = farePreview\s*\? fareView\(farePreview\)\s*: farePreviewing \|\| answeredFor !== placesKey\s*\? loadingFareView\(nearbyKnown \? availableCount : null\)\s*: null;/,
+    /const card = farePreview\s*\? fareView\(farePreview\)\s*: farePreviewing \|\| answeredFor !== placesKey\s*\? loadingFareView\(countKnown \? availableCount : null\)\s*: null;/,
   );
+  // An old answer of the same question is not kept: it would say for a moment how many were online then.
+  assert.match(screen, /placeholderData: keepPreviousData,\s*(\/\/[^\n]*\s*)?gcTime: 0,/);
   // The list of this pickup that came, not the one of the place before, nor one that failed or is not asked
   // any more: only that can say that nobody is online.
   assert.match(screen, /const nearbyKnown = !!nearbyData && !nearbyIsOld && !nearbyError && !isDeviceOffline\(\);/);
