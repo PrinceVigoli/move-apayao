@@ -615,9 +615,9 @@ function StopNumber({ pin }: { pin: MapStopPin }) {
   return (
     <View style={styles.stopNumberBox}>
       <View style={[styles.stopDisc, { borderColor: look.ring, backgroundColor: pin.selected ? look.ring : look.fill }]}>
-        {/* Larger than this it would not fit in the circle. */}
+        {/* Larger than this two digits would not fit in the circle. */}
         <Text
-          maxFontSizeMultiplier={1.3}
+          maxFontSizeMultiplier={1.2}
           style={[styles.stopNumber, { color: pin.selected ? look.selectedNumber : look.number }]}
         >
           {stopNumberText(pin)}

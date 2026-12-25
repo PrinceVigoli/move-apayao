@@ -16,6 +16,7 @@ import {
   type ScreenRouteInput,
 } from "./etrike-route";
 import { etrikeVehiclePins } from "./map-pins";
+import { STOP_SIZE } from "./map-tokens";
 import { OLD_SERVER_ROUTES } from "./old-server";
 
 const v = (o: Partial<EtrikeVehicle>): EtrikeVehicle => ({ id: 1, plateNumber: null, lat: 18, lon: 121, lastStopId: 1, full: false, etas: [], ...o });
@@ -307,6 +308,21 @@ test("the e-trike screen: each stop in the list has the number and the colours o
   assert.match(badge, /borderColor: look\.ring, backgroundColor: pin\.selected \? look\.ring : look\.fill/);
   assert.match(badge, /color: pin\.selected \? look\.selectedNumber : look\.number/);
   assert.match(badge, /\{stopNumberText\(pin\)\}/);
+});
+
+test("the e-trike screen: a stop number of two digits stays on one line in its circle, however large the text", () => {
+  const source = readFileSync(new URL("../app/etrike/[id].tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  const number = (pattern: RegExp) => Number(source.match(pattern)?.[1]);
+  const limit = number(/function StopNumber\([\s\S]*?maxFontSizeMultiplier=\{([\d.]+)\}/);
+  assert.match(source, /\n  stopDisc: \{\s*width: STOP_SIZE,/);
+  const inside = STOP_SIZE - 2 * number(/\n  stopDisc: \{[^}]*\bborderWidth: (\d+)/);
+  // "44" is the widest number: 1.3525 times its letter size in Inter Bold. A phone rounds the size up to a whole pixel.
+  for (const density of [1.5, 2, 2.625, 3]) {
+    const size = Math.ceil(number(/\n  stopNumber: \{[^}]*\bfontSize: (\d+)/) * limit * density);
+    assert.ok(1.3525 * size <= inside * density, `${1.3525 * size} of ${inside * density} px`);
+  }
+  assert.ok(number(/\n  stopNumber: \{[^}]*\blineHeight: (\d+)/) * limit <= inside);
+  assert.ok(limit > 1, "with larger text the number is a little larger too");
 });
 
 test("the e-trike screen: full map in e-trike blue, a pinned bar, and a picker that is new each time", () => {
