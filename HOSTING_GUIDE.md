@@ -137,6 +137,11 @@ After the update to release 2, open Administration, Office phone in the dashboar
 and type the MOVE office number. All numbers start empty, and without one the new
 driver apps show no "Call the office" button.
 
+Then open the E-jeep page. Click "Use the saved loop road", check the line on the
+map, and click "Yes, this is the road" for each direction. Until then passengers
+can only choose an e-jeep stop, not a spot on the road. Save the stops of each
+e-trike route once too: that makes its road line.
+
 After the permanent HTTPS API passes staging tests, set `EXPO_PUBLIC_API_URL`
 in both EAS projects and rebuild passenger and driver Android apps. Production
 build guards intentionally reject localhost and ngrok URLs.

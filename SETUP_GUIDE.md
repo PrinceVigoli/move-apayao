@@ -47,10 +47,10 @@ You already have **GitHub** for source control. Here's what else you need:
 | **DigitalOcean account**      | Hosting                                                             | Need to create                   |
 | Docker Desktop                | Runs Postgres/Redis locally without installing them on your machine | Need to install                  |
 | VS Code                       | Editor, terminal, debugging                                         | Need to install (if not already) |
-| Node.js 22+ (repo targets 24) | Runs the actual app code                                            | Need to install                  |
+| Node.js 22 (22.13 or newer)   | Runs the actual app code                                            | Need to install                  |
 | pnpm                          | Package manager this repo uses                                      | Need to install                  |
 
-Install links: [Docker Desktop](https://www.docker.com/products/docker-desktop/), [VS Code](https://code.visualstudio.com/), [Node.js](https://nodejs.org/) (get 24.x to match the repo).
+Install links: [Docker Desktop](https://www.docker.com/products/docker-desktop/), [VS Code](https://code.visualstudio.com/), [Node.js](https://nodejs.org/) (get the newest 22.x: the repo refuses 23 and later).
 
 Once Node is installed, get pnpm:
 

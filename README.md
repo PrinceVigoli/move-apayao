@@ -28,7 +28,7 @@ This is a pnpm workspace.
 
 ## Requirements
 
-- Node.js 22+
+- Node.js 22 (22.13 or newer, not 23 or later)
 - pnpm 10+
 - PostgreSQL 16 with PostGIS (provided by Docker Compose)
 - Redis (optional locally, but driver matching is disabled without it — see below)
