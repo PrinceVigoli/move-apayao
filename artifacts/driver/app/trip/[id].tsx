@@ -1137,7 +1137,6 @@ export default function DriverTripScreen() {
         onRequestClose={closeSheets}
         title="Cancel this trip?"
         subtitle="Choose a reason. The passenger sees only a short, neutral note."
-        keyboardAvoiding
         gap={10}
       >
         {!canCancel ? (

@@ -1,8 +1,6 @@
 import React from "react";
 import {
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,6 +9,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { radius, space, typography } from "@/constants/theme";
@@ -30,8 +29,6 @@ interface BottomSheetProps {
   onScrimPress?: () => void;
   /** Wrap the body in a ScrollView (long or keyboard-bearing sheets). Default true. */
   scroll?: boolean;
-  /** Lift the sheet above the keyboard on iOS (sheets with a text field). */
-  keyboardAvoiding?: boolean;
   /** "slide" (default) or "fade", as the sheet used before. */
   animationType?: "slide" | "fade";
   /** Gap between body children. Default 12. */
@@ -43,7 +40,8 @@ interface BottomSheetProps {
  * The shell every bottom sheet uses: shared scrim, top corners radius.xl, a
  * grabber, a header title, and bottom padding of insets.bottom + 16 so the
  * last button never sits under Android's gesture or navigation bar
- * (edgeToEdge). The sheet is modal for screen readers.
+ * (edgeToEdge). The sheet is modal for screen readers. It goes up above the
+ * keyboard: Android draws the app behind it, so the sheet itself makes room.
  *
  * Behaviour stays with the caller: what closes it, what each button does.
  */
@@ -55,7 +53,6 @@ export function BottomSheet({
   children,
   onScrimPress,
   scroll = true,
-  keyboardAvoiding = false,
   animationType = "slide",
   gap = space.md,
   contentStyle,
@@ -128,13 +125,9 @@ export function BottomSheet({
 
   return (
     <Modal visible={visible} transparent animationType={animationType} onRequestClose={onRequestClose}>
-      {keyboardAvoiding ? (
-        <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-          {sheet}
-        </KeyboardAvoidingView>
-      ) : (
-        sheet
-      )}
+      <KeyboardAvoidingView style={styles.flex} behavior="padding">
+        {sheet}
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

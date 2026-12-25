@@ -166,7 +166,6 @@ export function TrikeTerminalSheets({ terminal }: { terminal: TrikeTerminal }) {
         onRequestClose={s.closeFare}
         animationType="fade"
         title="Finish walk-up trip"
-        keyboardAvoiding
       >
         <Text style={[styles.label, { color: colors.foreground }]} nativeID="fareLabel">
           Fare collected (₱)

@@ -42,7 +42,6 @@ export function PickupCodeSheet({ visible, busy, refusal, error, onSubmit, onClo
       onRequestClose={close}
       title="Ask the passenger for the 4-digit code"
       subtitle="It is on the passenger's trip screen."
-      keyboardAvoiding
     >
       <TextInput
         value={code}
