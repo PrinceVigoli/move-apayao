@@ -24,6 +24,25 @@ test("only a town left, or nothing: a pinned spot, never numbers", () => {
   assert.equal(placeLabel(null), PINNED_SPOT);
 });
 
+test("Google's \"Unnamed Road\" is no name: the app's own words come", () => {
+  assert.equal(
+    placeLabel({ name: "Unnamed Road", street: "Unnamed Road", district: null, city: "Pudtol" }),
+    "Pinned spot in Pudtol",
+  );
+  assert.equal(placeLabel({ name: "8F5G+2X", street: "UNNAMED ROAD", city: null, subregion: "Luna" }), "Pinned spot in Luna");
+  assert.equal(placeLabel({ name: "8F5G+2X unnamed road" }), PINNED_SPOT);
+  assert.equal(placeLabel({ name: "Unnamed Road", district: "San Luis", city: "Pudtol" }), "San Luis, Pudtol");
+  assert.equal(cleanAddress("Unnamed Road, San Luis, Pudtol"), "San Luis, Pudtol", "a trip saved before");
+  assert.equal(cleanAddress("unnamed road"), PINNED_SPOT);
+  assert.equal(placeLabel({ name: "Unnamed Road Eatery", city: "Pudtol" }), "Unnamed Road Eatery, Pudtol", "a real name");
+});
+
+test("the driver does not read \"Unnamed Road\" either", () => {
+  assert.equal(bookedAddress("Pinned spot in Pudtol"), "Pinned spot in Pudtol");
+  assert.equal(bookedAddress("Unnamed Road, San Luis, Pudtol"), "San Luis, Pudtol");
+  assert.equal(bookedAddress("Unnamed Road"), PINNED_SPOT);
+});
+
 test("stored addresses read well too", () => {
   assert.equal(cleanAddress("69RF+R25, San Luis Amado Boundary Road, Apayao"), "San Luis Amado Boundary Road, Apayao");
   assert.equal(cleanAddress("8F5G+2X Pudtol, Apayao"), "Pudtol, Apayao");

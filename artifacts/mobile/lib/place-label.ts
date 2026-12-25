@@ -20,8 +20,10 @@ const MAX_PARTS = 3;
 /** "8F5G+2X": Google's code for a spot without an address. */
 const PLUS_CODE = /^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}$/i;
 const NUMBER = /^-?\d+\.\d+$/;
+/** What Google calls a road without a name. */
+const UNNAMED = /^unnamed road$/i;
 
-/** The parts without plus codes, empty ones and repeats. */
+/** The parts without plus codes, unnamed roads, empty ones and repeats. */
 function tidy(parts: readonly (string | null | undefined)[]): string[] {
   const seen = new Set<string>();
   return parts.flatMap((part) => {
@@ -29,7 +31,7 @@ function tidy(parts: readonly (string | null | undefined)[]): string[] {
     if (PLUS_CODE.test(words[0]!)) words.shift();
     const text = words.join(" ");
     const key = text.toLowerCase();
-    if (!text || seen.has(key)) return [];
+    if (!text || UNNAMED.test(text) || seen.has(key)) return [];
     seen.add(key);
     return [text];
   });
@@ -47,7 +49,7 @@ export function placeLabel(place: GeocodeParts | null): string {
 }
 
 /**
- * A stored address without plus codes or repeats. Older apps saved plain
+ * A stored address without plus codes, unnamed roads or repeats. Older apps saved plain
  * coordinates when there was no name. Empty stays empty.
  */
 export function cleanAddress(text: string | null | undefined): string {
@@ -58,7 +60,7 @@ export function cleanAddress(text: string | null | undefined): string {
 
 /** The address sent with a booking. */
 export function bookedAddress(label: string): string {
-  return label === LOCATING ? PINNED_SPOT : label;
+  return label === LOCATING ? PINNED_SPOT : cleanAddress(label);
 }
 
 /** What to say under the field when a finished search has no list to show. */
