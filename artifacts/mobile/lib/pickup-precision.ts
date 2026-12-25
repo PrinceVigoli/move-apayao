@@ -174,13 +174,15 @@ export interface PickupPlace {
 /**
  * After every move of the pickup: whether the passenger came back at another
  * place. The first position there may be a rough one, so the next ones count
- * too, until one is far enough from the old place.
+ * too, until one is far enough from the old place. `rough`: this one can be
+ * far off at the same place too, and a better one may still come.
  */
-export function nextPickupPlace(place: PickupPlace, pickup: LatLng | null): PickupPlace {
+export function nextPickupPlace(place: PickupPlace, pickup: LatLng | null, rough: boolean): PickupPlace {
   const { no, before } = place;
   if (!before) return place;
   // Emptied: the next pickup is a first one anyway.
   if (!pickup) return { no, before: null };
+  if (rough) return place;
   const at = ({ latitude, longitude }: LatLng) => ({ lat: latitude, lon: longitude });
   return distanceMeters(at(before), at(pickup)) > OTHER_PLACE_M ? { no: no + 1, before: null } : place;
 }

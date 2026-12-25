@@ -226,6 +226,7 @@ function BookRideScreen({
     accuracyM,
     fixedAtMs,
     loading: locLoading,
+    settling,
     refresh,
   } = location;
 
@@ -438,7 +439,9 @@ function BookRideScreen({
   // Back at another place (backRef), the map shows the pickup there like a
   // first one, also after the passenger moved the map.
   const [pickupPlace, setPickupPlace] = useState<PickupPlace>({ no: 0, before: null });
-  useEffect(() => setPickupPlace((place) => nextPickupPlace(place, pickupCoord)), [pickupCoord]);
+  const roughYet =
+    settling && needsPinConfirm({ origin: "gps", accuracyM: pickupFixAccuracyM, confirmed: false });
+  useEffect(() => setPickupPlace((place) => nextPickupPlace(place, pickupCoord, roughYet)), [pickupCoord, roughYet]);
 
   // Nearby c-trikes. The count refreshes every CTRIKE_POLL_MS (15 s) while
   // this screen is focused and the app is in front, and at once on return to

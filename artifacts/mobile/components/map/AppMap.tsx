@@ -232,7 +232,10 @@ export function AppMap({
   };
 
   const pressMap = (point: LatLng, name?: string) => {
-    tapped.current = { point, ifCovered: true, shownFor };
+    // They look at this place now.
+    focusMemory.current = { ...focusMemory.current, touched: true };
+    // Looked at after this tap in any case: the page may choose the same dot again.
+    tapped.current = { point, ifCovered: true, shownFor: "" };
     onPressMap?.(point, name);
   };
 

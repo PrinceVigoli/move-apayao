@@ -336,13 +336,16 @@ test("back in the app at another place, the map goes to the pickup there, also a
     /** The pickup was at A, and these are the positions since the return. */
     const back = (...positions: (typeof A)[]) => {
       let place: PickupPlace = { no: 0, before: A };
-      return positions.map((pickup) => focus(pickup, (place = nextPickupPlace(place, pickup)).no));
+      return positions.map((pickup) => focus(pickup, (place = nextPickupPlace(place, pickup, false)).no));
     };
     const [rough, there, exact] = back(north(60), north(300), north(310));
     assert.deepEqual(replay([focus(A, 0), "pan", rough!, there!, exact!]), [true, false, true, true]);
     // Shown once: the next pan counts again.
     assert.deepEqual(replay([focus(A, 0), "pan", there!, "pan", exact!]), [true, true, false]);
     assert.deepEqual(replay([focus(A, 0), "pan", ...back(north(60), north(20))]), [true, false, false]);
+    // At the same place, the first position far off because it is rough: it does not count while a better one may come.
+    const { no } = nextPickupPlace({ no: 0, before: A }, north(348), true);
+    assert.deepEqual(replay([focus(A, 0), "pan", focus(north(348), no), focus(north(5), no)]), [true, false, false]);
   }
 });
 

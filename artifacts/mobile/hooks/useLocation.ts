@@ -14,6 +14,8 @@ export type LocationState = {
   lon: number;
   /** True while the first fix is being acquired. */
   loading: boolean;
+  /** True until the search has ended: after a first fix a better one may still come (`precise`). */
+  settling: boolean;
   /** 'granted' | 'denied' | 'undetermined' — mirrors expo-location. */
   permission: Location.PermissionStatus | "undetermined";
   /** True when lat/lon are the Apayao fallback rather than a real device fix. */
@@ -73,6 +75,7 @@ export function useLocation(options: { precise?: boolean; ask?: boolean } = {}):
   const [lat, setLat] = useState<number>(APAYAO_FALLBACK.lat);
   const [lon, setLon] = useState<number>(APAYAO_FALLBACK.lon);
   const [loading, setLoading] = useState<boolean>(ask);
+  const [settling, setSettling] = useState<boolean>(ask);
   const [permission, setPermissionState] =
     useState<LocationState["permission"]>("undetermined");
   const [servicesEnabled, setServicesEnabledState] = useState<boolean | null>(
@@ -183,6 +186,7 @@ export function useLocation(options: { precise?: boolean; ask?: boolean } = {}):
     loadingRef.current = true;
     stopWatch();
     setLoading(true);
+    setSettling(true);
     setError(null);
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
@@ -237,7 +241,10 @@ export function useLocation(options: { precise?: boolean; ask?: boolean } = {}):
       // A refresh stopped this one: the new search is still running.
       if (seq === loadSeqRef.current) {
         loadingRef.current = false;
-        if (mountedRef.current) setLoading(false);
+        if (mountedRef.current) {
+          setLoading(false);
+          setSettling(false);
+        }
       }
     }
   }, [
@@ -284,6 +291,7 @@ export function useLocation(options: { precise?: boolean; ask?: boolean } = {}):
     lat,
     lon,
     loading,
+    settling,
     permission,
     isFallback,
     accuracyM,

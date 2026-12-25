@@ -344,10 +344,13 @@ test("a tapped stop or terminal comes to the middle too, so nothing covers its n
 test("a tapped place on the map stays where it is, until the sheet that grows with it covers it", () => {
   const read = (path: string) => readFileSync(join(import.meta.dirname, path), "utf8").replace(/\r\n/g, "\n");
   const map = read("../components/map/AppMap.tsx");
-  // The tap itself moves nothing: it is only remembered, for the next size of the sheet.
+  // The tap itself moves nothing: it is only remembered. The map looks at it
+  // after the tap, also when the page chose the same dot again, and again with
+  // every new size of the sheet. Nor does the first position of the phone take
+  // the map away from it (Home).
   assert.match(
     map,
-    /const pressMap = \(point: LatLng, name\?: string\) => \{\s*tapped\.current = \{ point, ifCovered: true, shownFor \};\s*onPressMap\?\.\(point, name\);\s*\};/,
+    /const pressMap = \(point: LatLng, name\?: string\) => \{\s*(?:\/\/.*\s*)*focusMemory\.current = \{ \.\.\.focusMemory\.current, touched: true \};\s*(?:\/\/.*\s*)*tapped\.current = \{ point, ifCovered: true, shownFor: "" \};\s*onPressMap\?\.\(point, name\);\s*\};/,
   );
   assert.match(map, /: \{ type: "pan", point \},\s*ifCovered,\s*\);/);
   // A tap that only closed a card (Home), or a place whose card was closed: there is no pin to keep in view.
