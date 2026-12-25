@@ -55,6 +55,13 @@ test("the passenger's row: the first letter, the name, people and cash, then mes
   assert.match(page, /circleAction: \{\s*width: minTarget,\s*height: minTarget,/);
 });
 
+test("message and call stand beside the name only while the trip runs", () => {
+  const running = part(scroll, "{isRunning && (", "\n            )}");
+  inOrder(running, ["styles.passengerRow", "onPress={openChat}", 'accessibilityLabel="Call passenger"', "`tel:${passengerPhone}`"]);
+  // A done or cancelled trip has no way to call.
+  assert.doesNotMatch(panel.replace(running, ""), /styles\.passengerRow|Call passenger|tel:/);
+});
+
 test("the wide chat button is for ended trips only, with the same words", () => {
   assert.equal(page.match(/\{chatButton\}|&& chatButton\b/g)?.length, 1);
   assert.match(scroll, /\{!isRunning && chatButton\}/);

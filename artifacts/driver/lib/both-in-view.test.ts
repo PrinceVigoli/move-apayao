@@ -113,15 +113,17 @@ test("the view does not move with every position: only when a point would leave 
       let count = 0;
       drive(from, to, swing, (vehicle, metres) => {
         const next = cameraForBoth({ vehicle, place, map, closestZoom, shown });
+        const fresh = cameraForBoth({ vehicle, place, map, closestZoom, shown: null });
         if (shown && next !== shown) {
           count += 1;
-          const fresh = cameraForBoth({ vehicle, place, map, closestZoom, shown: null });
           assert.ok(
             outermost(vehicle, shown) > 0.8 || fresh.zoom - shown.zoom > 0.99,
             `${metres} m: ${outermost(vehicle, shown)}, zoom ${shown.zoom} to ${fresh.zoom}`,
           );
         }
         shown = next;
+        // One step of the zoom is twice as wide.
+        assert.ok(fresh.zoom - shown.zoom < 1.01, `${metres} m: zoom ${shown.zoom}, and ${fresh.zoom} would do`);
         assertFree(vehicle, shown, map, `vehicle at ${metres} m`);
         assertFree(place, shown, map, `place at ${metres} m`);
       });
@@ -211,6 +213,8 @@ test("the trip map stays while both are well inside its free part, also on a win
         shown = next;
         const far = Math.max(fromMiddle(vehicle, next, map), fromMiddle(place, next, map));
         assert.ok(far <= 0.42 + 1e-6, `${metres} m: ${far}`);
+        const wide = next.latitudeDelta / regionForBoth({ vehicle, place, map, closest, shown: null }).latitudeDelta;
+        assert.ok(wide < 2.01, `${metres} m: ${wide} times as wide as it has to be`);
       });
       // Of 188 positions.
       assert.ok(changes <= 4, `${map.width} wide, swing ${swing}: ${changes}`);
