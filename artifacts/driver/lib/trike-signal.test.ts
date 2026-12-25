@@ -145,6 +145,22 @@ test("a slow line that does answer does not switch between the two", () => {
   assert.deepEqual(both.flips, ["+12", "-14"]);
 });
 
+test("a slow line whose answers take now shorter, now longer does not switch either", () => {
+  for (const [name, pause] of [["offers", 3], ["walkUp", 15]] as const) {
+    // The seconds they take, again and again for an hour.
+    for (const times of [[3, 8, 5, 11, 4, 7, 14], [2, 9, 6, 3, 13, 7, 5], [8, 16, 10, 12, 9, 15, 8, 11]]) {
+      const p = page();
+      let s = 0;
+      for (let i = 0; s < 3_600; i += 1) {
+        const takes = times[i % times.length]!;
+        p.until(s).ask(name).until(s + takes).answer(name);
+        s += takes + pause;
+      }
+      assert.deepEqual(p.flips, [], `${name}, ${times} s`);
+    }
+  }
+});
+
 test("a slow line that goes away is no signal within a minute", () => {
   const p = page().ask("offers").until(14).answer("offers").until(17).ask("offers").until(400);
   assert.deepEqual(p.flips, ["+12", "-14", `+${14 + SLOW_LINE_MS / 1000}`]);
@@ -152,6 +168,10 @@ test("a slow line that goes away is no signal within a minute", () => {
   // A good line again: the usual time.
   const good = page().ask("offers").until(14).answer("offers").until(100).ask("offers").until(200);
   assert.deepEqual(good.flips, ["+12", "-14", "+112"]);
+  // An answer within half of that time is a good line, a later one is a slow line.
+  const last = (takes: number) => page().ask("offers").until(takes).answer("offers").until(takes + 3).ask("offers").until(400);
+  assert.deepEqual(last(5.9).flips, ["+20.9"]);
+  assert.deepEqual(last(6).flips, ["+66"]);
 });
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");

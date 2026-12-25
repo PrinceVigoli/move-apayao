@@ -30,6 +30,7 @@ export interface SignalWatch extends SignalInput {
 /**
  * How long an answer that came late keeps "No signal" away. Here requests follow
  * each other within seconds: on a slow line the page would switch with each one.
+ * Late is half of NO_ANSWER_MS: the next answer may take twice as long.
  */
 export const SLOW_LINE_MS = 60_000;
 
@@ -48,7 +49,7 @@ export function signalStep(last: SignalWatch | null, input: SignalInput, nowMs: 
   const answered = news.some((e) => e.answered);
   const waited = nowMs - (last?.askedAt ?? nowMs);
   const askedAt = !input.asking ? null : answered ? nowMs : (last?.askedAt ?? nowMs);
-  const slowUntil = answered && waited >= NO_ANSWER_MS ? nowMs + SLOW_LINE_MS : (last?.slowUntil ?? 0);
+  const slowUntil = answered && waited >= NO_ANSWER_MS / 2 ? nowMs + SLOW_LINE_MS : (last?.slowUntil ?? 0);
   const tooLong = askedAt !== null && nowMs >= Math.max(askedAt + NO_ANSWER_MS, slowUntil);
   return {
     ...input,
