@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNull, lt } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, lte } from "drizzle-orm";
 import {
   auditLogsTable, fixedLoopPlacesTable as places, fixedLoopReservationsTable as reservations, fixedLoopRunsTable as runs, loopVehiclesTable,
 } from "@workspace/db";
@@ -81,10 +81,19 @@ async function placesAgain(tx: Transaction, run: FixedRun, reservation: Reservat
   return [...kept, ...others];
 }
 
-/** "Arrived at …": the next stop. With `keepBoarded` the driver counts each rider off, so nobody is taken off here before the last stop. */
+/**
+ * "Arrived at …": the next stop. With `keepBoarded` the driver counts each rider off, so nobody is taken off here before
+ * the last stop. The installed app does not send it: there the riders due at the stop get off on arrival.
+ */
 export async function arriveAtNextStop(tx: Transaction, run: FixedRun, actorId: string, keepBoarded: boolean): Promise<FixedRun> {
   const next = run.currentStopIndex + 1;
   if (next >= run.stops.length) throw new FixedLoopError(409, "The last stop has already been reached.");
+  if (!keepBoarded) {
+    // It shows "Confirm boarded" only at the passenger's own stop: past it, a rider on board could only end as "no show".
+    const [unmarked] = await tx.select({ id: reservations.id }).from(reservations)
+      .where(and(eq(reservations.runId, run.id), eq(reservations.status, "confirmed"), lte(reservations.pickupIndex, run.currentStopIndex))).limit(1);
+    if (unmarked) throw new FixedLoopError(409, "Confirm boarding or no-show for passengers at this stop before advancing.");
+  }
   if (next === run.stops.length - 1) return completeRun(tx, run, actorId);
   if (!keepBoarded) {
     const boarded = await tx.select().from(reservations).where(and(eq(reservations.runId, run.id), eq(reservations.status, "boarded")));

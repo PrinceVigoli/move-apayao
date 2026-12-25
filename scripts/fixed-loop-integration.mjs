@@ -121,14 +121,15 @@ try {
   assert.ok(!(await availability(run)).availableSeats.includes(2));
   await request(`/fixed-loop/runs/${run.id}/control`,409,operator,{action:'cancel'});
   await request(`/fixed-loop/runs/${run.id}/control`,409,operator,{action:'finish'});
-  // The unanswered booking does not hold up the trip.
-  await control('next_stop',0);
-  assert.equal((await request(`/fixed-loop/reservations/${boardingA.id}`,200,a)).reservation.status,'completed');
+  // The installed app (no keepBoarded) must mark everyone at this stop first. The new app is not held up, and counts riders off itself.
+  await request(`/fixed-loop/runs/${run.id}/control`,409,operator,{action:'next_stop',expectedStopIndex:0});
+  await control('next_stop',0,{keepBoarded:true});
+  assert.equal((await request(`/fixed-loop/reservations/${boardingA.id}`,200,a)).reservation.status,'boarded');
   assert.ok(!(await availability(run,1,2)).availableSeats.includes(1));
   await request(`/fixed-loop/runs/${run.id}/control`,409,operator,{action:'next_stop',expectedStopIndex:0});
   await board(downstream);
   assert.equal((await request(`/fixed-loop/reservations/${unanswered.id}`,200,e)).reservation.canCancel,true);
-  for(let index=1;index<run.stops.length-1;index++) await control('next_stop',index);
+  for(let index=1;index<run.stops.length-1;index++) await control('next_stop',index,{keepBoarded:true});
   const manifest=await request(`/fixed-loop/runs/${run.id}/manifest`,200,operator);
   assert.equal(manifest.run.status,'completed');
   assert.ok(manifest.reservations.filter(r=>r.status!=='no_show').every(r=>r.status==='completed'));

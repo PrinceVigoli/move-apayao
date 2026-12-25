@@ -225,25 +225,50 @@ test("\"Hopped on\" after \"Not here\" when the passenger has booked again: ALRE
   });
 });
 
-test("\"Arrived\" is not held up by unanswered bookings; without keepBoarded the due riders get off, with it they stay", { skip }, async (ctx) => {
+test("\"Arrived\" from the installed app (no keepBoarded): refused until everyone booked up to this stop is marked, then the due riders get off", { skip }, async (ctx) => {
+  await withEjeep(ctx, {}, async (t) => {
+    const { board, notHere, arrive, booking, moveTo } = buttons(t);
+    const states = async (ids: number[]) => Promise.all(ids.map(async (id) => (await t.reservation(id)).status));
+    const unmarked = "Confirm boarding or no-show for passengers at this stop before advancing.";
+
+    const run = await t.trip({ status: "on_route" });
+    const due = [await booking(run, 0, 1), await booking(run, 0, 2), await booking(run, 0, 1), await booking(run, 1, 3)];
+    ok(await board(due[0]!)); ok(await board(due[1]!));
+    // The third one has no answer yet: the e-jeep stays, and nobody is taken off.
+    for (const more of [{}, { keepBoarded: false }]) refused(await arrive(run, 0, more), undefined, unmarked);
+    assert.deepEqual([(await t.run(run)).current_stop_index, await states(due)], [0, ["boarded", "boarded", "confirmed", "confirmed"]]);
+    assert.deepEqual(await t.held(due[0]!), ["seated 1: 0"]);
+    ok(await board(due[2]!));
+    // The fourth one waits at the next stop, so they hold up nothing here.
+    assert.equal(ok(await arrive(run, 0)).currentStopIndex, 1);
+    assert.deepEqual(await states(due), ["completed", "boarded", "completed", "confirmed"]);
+    assert.deepEqual([await t.held(due[0]!), await t.held(due[1]!)], [[], ["seated 2: 0,1"]]);
+    refused(await arrive(run, 1), undefined, unmarked);
+    ok(await notHere(due[3]!));
+    // Two phones tap for the same stop: one step.
+    const twice = await Promise.all([arrive(run, 1), arrive(run, 1)]);
+    assert.deepEqual(twice.map((x) => x.status).sort(), [200, 409]);
+    assert.equal((await t.run(run)).current_stop_index, 2);
+    refused(await arrive(run, 1), undefined, /current stop changed/);
+
+    // Before the last stop too. That arrival ends the trip, and who is on board without an answer would end as "no show".
+    const [here, earlier] = [await booking(run, 3, 4), await booking(run, 0, 4)];
+    await moveTo(run, 3);
+    ok(await board(here));
+    refused(await arrive(run, 3), undefined, unmarked);
+    assert.deepEqual([(await t.run(run)).status, await states([here, earlier])], ["on_route", ["boarded", "confirmed"]]);
+    ok(await board(earlier));
+    assert.equal(ok(await arrive(run, 3)).status, "completed");
+    assert.deepEqual(await states([here, earlier]), ["completed", "completed"]);
+  });
+});
+
+test("\"Arrived\" from the new app (keepBoarded) is not held up by unanswered bookings, and the due riders stay", { skip }, async (ctx) => {
   await withEjeep(ctx, {}, async (t) => {
     const { board, notHere, arrive, booking, chosen } = buttons(t);
     const states = async (ids: number[]) => Promise.all(ids.map(async (id) => (await t.reservation(id)).status));
 
-    // The installed LGU app.
-    const old = await t.trip({ status: "on_route" });
-    const due = [await booking(old, 0, 1), await booking(old, 0, 2), await booking(old, 0, 1)];
-    ok(await board(due[0]!)); ok(await board(due[1]!));
-    assert.equal(ok(await arrive(old, 0)).currentStopIndex, 1);
-    assert.deepEqual(await states(due), ["completed", "boarded", "confirmed"]);
-    assert.deepEqual([await t.held(due[0]!), await t.held(due[2]!)], [[], ["seated 3: 0"]]);
-    // Two phones tap for the same stop: one step.
-    const twice = await Promise.all([arrive(old, 1), arrive(old, 1)]);
-    assert.deepEqual(twice.map((x) => x.status).sort(), [200, 409]);
-    assert.equal((await t.run(old)).current_stop_index, 2);
-    refused(await arrive(old, 1), undefined, /current stop changed/);
-
-    // The new app: each person is counted off by a tap, so nobody is taken off at the stop.
+    // Each person is counted off by a tap, so nobody is taken off at the stop.
     const run = await t.trip({ status: "on_route" });
     const kept = [await booking(run, 0, 1), await booking(run, 0, 4)];
     for (const id of kept) ok(await board(id));

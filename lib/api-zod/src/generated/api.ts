@@ -6711,7 +6711,7 @@ export const CheckInFixedLoopReservationResponse = zod.object({
 
 
 /**
- * `finish` ends the trip from any stop while on route; people on board need `confirmAlighted`. A repeat returns 200. Unanswered bookings never block `next_stop`; at the end of the trip they become `no_show` with `noShowSource: run_end`.
+ * `finish` ends the trip from any stop while on route; people on board need `confirmAlighted`. A repeat returns 200. With `keepBoarded`, unanswered bookings never block `next_stop`; at the end of the trip they become `no_show` with `noShowSource: run_end`. Without it (the installed app), `next_stop` is a 409 until every booking up to this stop is answered.
  */
 
 
