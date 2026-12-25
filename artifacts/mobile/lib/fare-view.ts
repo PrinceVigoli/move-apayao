@@ -64,9 +64,12 @@ export function fareView(fare: FareEstimate): FareView {
   };
 }
 
-/** The card while the fare loads: the lines it will have, so it has its height already. */
-export function loadingFareView(driverOnline: boolean): FareView {
-  const { rows, notes } = fareView({ fareAmount: 0, tripKm: 0, pickupLegKm: driverOnline ? 0 : null });
+/**
+ * The card while the fare loads: the lines it will have, so it has its height
+ * already. `nearby`: how many c-trikes are near, null when the app does not know.
+ */
+export function loadingFareView(nearby: number | null): FareView {
+  const { rows, notes } = fareView({ fareAmount: 0, tripKm: 0, pickupLegKm: nearby === 0 ? null : 0 });
   return { rows: rows.map(({ label }) => ({ label, value: "…" })), notes };
 }
 

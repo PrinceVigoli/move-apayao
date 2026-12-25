@@ -69,13 +69,17 @@ test("an older server: the trip only, and no words about a driver", () => {
 });
 
 test("while the fare loads the card has the lines it will have, so the panel and the map keep still", () => {
-  for (const [online, fare] of [[true, near], [false, nobody]] as const) {
-    const loading = loadingFareView(online);
+  for (const [nearby, fare] of [[4, near], [0, nobody]] as const) {
+    const loading = loadingFareView(nearby);
     assert.deepEqual(loading.rows.map((row) => row.label), fareView(fare).rows.map((row) => row.label));
     assert.deepEqual(loading.notes, fareView(fare).notes);
     // No number that is not the fare's.
     for (const row of loading.rows) assert.equal(row.value, "…");
   }
+});
+
+test("without a list of c-trikes the card does not say that nobody is online", () => {
+  assert.deepEqual(loadingFareView(null), loadingFareView(1));
 });
 
 test("button titles", () => {

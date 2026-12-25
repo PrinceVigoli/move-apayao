@@ -322,8 +322,10 @@ test("while the fare loads the card has its lines already, also in the first mom
   const screen = booking();
   assert.match(
     screen,
-    /const card = farePreview\s*\? fareView\(farePreview\)\s*: farePreviewing \|\| answeredFor !== placesKey\s*\? loadingFareView\(nearbyLoading \|\| availableCount > 0\)\s*: null;/,
+    /const card = farePreview\s*\? fareView\(farePreview\)\s*: farePreviewing \|\| answeredFor !== placesKey\s*\? loadingFareView\(nearbyKnown \? availableCount : null\)\s*: null;/,
   );
+  // A list that came, not one that failed or is not asked any more: only that can say that nobody is online.
+  assert.match(screen, /const nearbyKnown = !!nearbyData && !nearbyError && !isDeviceOffline\(\);/);
   // Also when the same two places come back: their old answer is gone.
   assert.match(screen, /useEffect\(\(\) => setAnsweredFor\(null\), \[placesKey\]\);/);
 });

@@ -80,6 +80,7 @@ import {
   answerWithin,
   gotNoReply,
   isDeviceDisconnected,
+  isDeviceOffline,
   mayHaveWorked,
   NO_ANSWER_BOOK,
   NO_ANSWER_TITLE,
@@ -551,6 +552,8 @@ function BookRideScreen({
     }, []),
   );
   const availableCount = nearbyData?.drivers?.length ?? 0;
+  // Only a list that came can say that nobody is online: not one that failed, and none is asked offline.
+  const nearbyKnown = !!nearbyData && !nearbyError && !isDeviceOffline();
   const noMatch =
     (!nearbyLoading && !nearbyError && availableCount === 0) || unmatched;
 
@@ -1209,7 +1212,7 @@ function BookRideScreen({
   const card = farePreview
     ? fareView(farePreview)
     : farePreviewing || answeredFor !== placesKey
-      ? loadingFareView(nearbyLoading || availableCount > 0)
+      ? loadingFareView(nearbyKnown ? availableCount : null)
       : null;
   const canRetryFare = bothSet && !farePreview && !farePreviewing && fareMayRetry;
   const retryFare = () => {
