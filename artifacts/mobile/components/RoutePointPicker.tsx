@@ -15,8 +15,9 @@ import { radius, shadow, spacing } from "@/constants/theme";
 import { useColors } from "@/hooks/useColors";
 import { useLocation } from "@/hooks/useLocation";
 import { HOME_REGION, sheetMaxHeight } from "@/lib/home-view";
-import type { LatLng, MapFocus } from "@/lib/map-focus";
+import type { LatLng } from "@/lib/map-focus";
 import type { MapStopPin, MapVehiclePin } from "@/lib/map-pins";
+import { pickerFocus } from "@/lib/picker-focus";
 import { pointAlong, type LatLon, type RouteLine, type RoutePoint } from "@/lib/route-point";
 import {
   pickerView,
@@ -55,8 +56,6 @@ export interface RoutePointPickerProps {
 const MARK_FROM_M = 15;
 /** This soon it is the second tap of a double tap, meant for the screen before. */
 export const TAP_GUARD_MS = 400;
-/** Shows about 2 km around the dot, so the stops beside it are in view. */
-const NEAR_ZOOM = 15;
 
 const latLng = (p: LatLon): LatLng => ({ latitude: p.lat, longitude: p.lon });
 
@@ -109,11 +108,11 @@ function Picker({
     return () => sub.remove();
   }, []);
 
-  /** Asked where they are before that was known: shown when it is, unless they did something else on the map by then. */
-  const [askedForMe, setAskedForMe] = useState<number | null>(null);
-  const askLocation = () => {
-    setAskedForMe(Date.now());
-    void turnOnLocation(location).catch(() => undefined);
+  /** They want to see where they are: also when that is known only later, unless they did something else by then. */
+  const [askedForMe, setAskedForMe] = useState<{ at: number; known: boolean } | null>(null);
+  const showMe = () => {
+    setAskedForMe({ at: Date.now(), known: !!user });
+    if (!user) void turnOnLocation(location).catch(() => undefined);
   };
 
   /** `tap` counts the taps; 0 is the place the screen opened with. */
@@ -129,6 +128,10 @@ function Picker({
     setAskedForMe(null);
     setWay(null);
     setTapped((last) => ({ lat: latitude, lon: longitude, tap: (last?.tap ?? 0) + 1 }));
+  };
+  const answer = (afterStop: number) => {
+    setAskedForMe(null);
+    setWay(afterStop);
   };
 
   const place = useMemo<PickerPlace | null>(() => {
@@ -170,19 +173,21 @@ function Picker({
   }
   if (tapped && (beside || !point)) pins.push({ id: "snap", ...latLng(tapped), title: "The place you tapped" });
 
-  // The whole route first, then the first dot. A tap near the road moves
-  // nothing: the person is already looking at that place.
-  const focus = useMemo<MapFocus | null>(() => {
-    // The first dot is shown together with where they are, so that needs nothing more. When a better position
-    // gives no dot, this comes late: polite, so a map they moved by then stays.
-    if (askedForMe !== null && user && (tapped || !point)) {
-      return { key: `asked:${askedForMe}`, type: "center", point: user, once: true, polite: true, moving: user };
-    }
-    if (!place || (!point && !tapped?.tap)) return { key: "route", type: "fit", points: lineCoords, polite: true };
-    const near = { type: "fit" as const, points: [latLng(place), ...(point ? [latLng(point)] : [])], maxZoom: NEAR_ZOOM };
-    if (!tapped?.tap) return { ...near, key: "start", polite: true };
-    return beside && view.choice === null ? { ...near, key: `tap-${tapped.tap}` } : null;
-  }, [askedForMe, user, place, point, tapped, beside, view.choice, lineCoords]);
+  const focus = useMemo(
+    () =>
+      pickerFocus({
+        askedForMe,
+        user,
+        route: lineCoords,
+        place: place && latLng(place),
+        dot: point && latLng(point),
+        tap: tapped && tapped.tap,
+        walk: beside && view.choice === null,
+        question: view.question !== null,
+        way,
+      }),
+    [askedForMe, user, lineCoords, place, point, tapped, beside, view.choice, view.question, way],
+  );
 
   const close = useRef(onClose);
   close.current = onClose;
@@ -227,7 +232,7 @@ function Picker({
         onTouch={() => {
           if (!user) setAskedForMe(null);
         }}
-        onRecenter={user ? () => undefined : askLocation}
+        onRecenter={showMe}
         underStatusBar
         accessibilityLabel={
           purpose === "on" ? "Map of the route. Tap where you will get on." : "Map of the route. Tap where you will get off."
@@ -277,7 +282,7 @@ function Picker({
                     shape="block"
                     label={option.label}
                     selected={option.afterStop === way}
-                    onPress={() => setWay(option.afterStop)}
+                    onPress={() => answer(option.afterStop)}
                   />
                 ))}
               </View>

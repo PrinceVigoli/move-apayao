@@ -254,8 +254,11 @@ describe("the picker screen", () => {
     const map = source.match(/<AppMap[\s\S]*?\n\s*\/>/)?.[0] ?? "";
     assert.match(map, /onPressMap=/);
     // Without a position the button asks for location instead of doing nothing.
-    assert.match(map, /onRecenter=\{user \? \(\) => undefined : askLocation\}/);
-    assert.match(source, /const askLocation = \(\) => \{\s*setAskedForMe\(Date\.now\(\)\);\s*void turnOnLocation\(location\)\.catch\(/);
+    assert.match(map, /onRecenter=\{showMe\}/);
+    assert.match(
+      source,
+      /const showMe = \(\) => \{\s*setAskedForMe\(\{ at: Date\.now\(\), known: !!user \}\);\s*if \(!user\) void turnOnLocation\(location\)\.catch\(/,
+    );
     assert.match(map, /bottom: sheetHeight/);
     assert.match(source, /kind: service, arrows: true/);
     assert.match(source, /kind: "walk"/);
@@ -263,14 +266,21 @@ describe("the picker screen", () => {
     assert.match(map, /onPressStop=/);
   });
 
-  it("the button without a position: the map shows the person when it comes, unless they did something else on the map by then", () => {
-    // The page that starts where they are shows them together with the dot. This can come much later, when a
-    // better position gives no dot: a map they moved by then stays.
-    assert.match(
-      source,
-      /if \(askedForMe !== null && user && \(tapped \|\| !point\)\) \{\s*return \{ key: `asked:\$\{askedForMe\}`, type: "center", point: user, once: true, polite: true, moving: user \};\s*\}/,
-    );
+  it("what the map shows comes from lib/picker-focus.ts", () => {
+    assert.match(source, /focus=\{focus\}/);
+    const focus = source.match(/const focus = useMemo\([\s\S]*?\n {2}\);\n/)?.[0] ?? "";
+    assert.match(focus, /pickerFocus\(\{/);
+    assert.match(focus, /place: place && latLng\(place\),\s*dot: point && latLng\(point\),\s*tap: tapped && tapped\.tap,/);
+    assert.match(focus, /walk: beside && view\.choice === null,\s*question: view\.question !== null,\s*way,/);
+    // Everything that goes in is watched.
+    assert.match(focus, /\[askedForMe, user, lineCoords, place, point, tapped, beside, view\.choice, view\.question, way\]/);
+  });
+
+  it("what they do last counts: a place they asked for before does not come back", () => {
     assert.match(source, /onTouch=\{\(\) => \{\s*if \(!user\) setAskedForMe\(null\);\s*\}\}/);
+    // The answer to "Which way are you going?" shows the spot they get.
+    assert.match(source, /const answer = \(afterStop: number\) => \{\s*setAskedForMe\(null\);\s*setWay\(afterStop\);\s*\};/);
+    assert.match(source, /onPress=\{\(\) => answer\(option\.afterStop\)\}/);
     // A tap on the map or on a stop, also when the person is on the map already: that place is shown.
     assert.match(source, /const moveTo = \(\{ latitude, longitude \}: LatLng\) => \{[^}]*setAskedForMe\(null\);/);
   });
