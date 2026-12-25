@@ -233,8 +233,7 @@ test("LguRouteMap: pins are drawn once, and again only when what they show chang
 test("pins with our own picture are drawn until they are laid out, never frozen from the first moment", () => {
   // Android took the picture before the pin had a size: no stop pins, and a vehicle without its icon.
   const pin = read("../components/PinMarker.tsx");
-  assert.match(pin, /setTimeout\(\(\) => setDrawnLook\(look\), PIN_DRAW_MS\)/);
-  assert.match(pin, /tracksViewChanges=\{tracksViewChanges \|\| drawnLook !== look\}/);
+  assert.match(pin, /tracksViewChanges=\{tracksViewChanges \|\| drawn\?\.look !== look \|\| drawn\.draws\}/);
   const map = read("../components/LguRouteMap.tsx");
   const charging = read("../app/(tabs)/charging.tsx");
   assert.equal(map.match(/<PinMarker\b/g)!.length, 3, "stops, people and the driver's own vehicle");
