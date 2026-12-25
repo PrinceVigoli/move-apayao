@@ -25,6 +25,7 @@ import {
   ConsentBlock,
   NO_CONSENT,
   consentComplete,
+  errorAfterTicks,
 } from "@/components/ConsentBlock";
 
 export default function SignupScreen() {
@@ -168,7 +169,14 @@ export default function SignupScreen() {
           />
         </View>
         <SectionHeader title="Agreements" size="label" style={styles.section} />
-        <ConsentBlock value={consent} onChange={setConsent} showAge />
+        <ConsentBlock
+          value={consent}
+          onChange={(next) => {
+            setConsent(next);
+            setError((old) => errorAfterTicks(old, next, true));
+          }}
+          showAge
+        />
         {error && (
           <InlineNotice tone="error" style={styles.notice}>
             {error}

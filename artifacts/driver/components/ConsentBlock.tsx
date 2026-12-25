@@ -22,6 +22,11 @@ export function consentComplete(choices: ConsentChoices, showAge: boolean): bool
 
 export const CONSENT_INCOMPLETE_MESSAGE = "Please tick every box to continue.";
 
+/** The error to show after a tick: the one about the boxes goes when all are ticked. */
+export function errorAfterTicks(error: string | null, choices: ConsentChoices, showAge: boolean): string | null {
+  return error === CONSENT_INCOMPLETE_MESSAGE && consentComplete(choices, showAge) ? null : error;
+}
+
 // The passenger map shows a c-trike driver by name and photo, an LGU driver only by vehicle.
 const SUMMARY =
   APP_VARIANT === "trike"

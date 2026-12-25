@@ -14,6 +14,7 @@ import {
   CONSENT_INCOMPLETE_MESSAGE,
   ConsentBlock,
   consentComplete,
+  errorAfterTicks,
   type ConsentChoices,
 } from "@/components/ConsentBlock";
 import { OfflineBanner, useOfflineBannerStatus } from "@/components/OfflineBanner";
@@ -141,7 +142,10 @@ export function ReconsentGate({
         </Text>
         <ConsentBlock
           value={consent}
-          onChange={onConsentChange}
+          onChange={(next) => {
+            onConsentChange(next);
+            setError((old) => errorAfterTicks(old, next, showAge));
+          }}
           showAge={showAge}
           onOpenDocument={setLegalDoc}
         />

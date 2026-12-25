@@ -24,6 +24,7 @@ import {
   ConsentBlock,
   NO_CONSENT,
   consentComplete,
+  errorAfterTicks,
 } from "@/components/ConsentBlock";
 import { APP_VARIANT } from "@/lib/app-variant";
 import type { Municipality } from "@workspace/api-client-react";
@@ -320,7 +321,13 @@ export default function DriverSignupScreen() {
               Your application will be reviewed to keep every journey safe and
               trusted.
             </Notice>
-            <ConsentBlock value={consent} onChange={setConsent} />
+            <ConsentBlock
+              value={consent}
+              onChange={(next) => {
+                setConsent(next);
+                setError((old) => errorAfterTicks(old, next, false));
+              }}
+            />
             {error && (
               <Notice tone="error" style={styles.error}>
                 {error}
