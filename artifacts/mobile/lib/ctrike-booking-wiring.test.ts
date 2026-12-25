@@ -325,10 +325,23 @@ test("while the fare loads the card has its lines already, also in the first mom
     screen,
     /const card = farePreview\s*\? fareView\(farePreview\)\s*: farePreviewing \|\| answeredFor !== placesKey\s*\? loadingFareView\(nearbyKnown \? availableCount : null\)\s*: null;/,
   );
-  // A list that came, not one that failed or is not asked any more: only that can say that nobody is online.
-  assert.match(screen, /const nearbyKnown = !!nearbyData && !nearbyError && !isDeviceOffline\(\);/);
+  // The list of this pickup that came, not the one of the place before, nor one that failed or is not asked
+  // any more: only that can say that nobody is online.
+  assert.match(screen, /const nearbyKnown = !!nearbyData && !nearbyIsOld && !nearbyError && !isDeviceOffline\(\);/);
   // Also when the same two places come back: their old answer is gone.
   assert.match(screen, /useEffect\(\(\) => setAnsweredFor\(null\), \[placesKey\]\);/);
+});
+
+test("the number of c-trikes and 'No c-trike nearby right now' wait for a list of the passenger's place", () => {
+  const screen = booking();
+  assert.match(screen, /const \[isCounted\] = useState\(createNearbyCount\);/);
+  // Before the phone has a position the list is of the middle of the province.
+  assert.match(
+    screen,
+    /const countKnown = isCounted\(\s*pickupCoord \|\| !isFallback \? \{ lat: nearLat, lon: nearLon \} : null,\s*nearbyKnown,\s*nearbyIsOld && !isDeviceOffline\(\),\s*\);/,
+  );
+  assert.match(screen, /const noMatch = \(countKnown && availableCount === 0\) \|\| unmatched;/);
+  assert.match(screen, /<View style=\{\[styles\.countPill,[^\n]*\n\s*\{!countKnown \? \(\s*<ActivityIndicator\b/);
 });
 
 test("when the fare did not come, the main button asks again", () => {

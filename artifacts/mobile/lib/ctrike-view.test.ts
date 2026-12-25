@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { NearbyDriver } from "@workspace/api-client-react";
 import {
+  createNearbyCount,
   ctrikeNearbyLabel,
   ctrikePopupView,
   pickupEtaSeconds,
@@ -59,6 +60,23 @@ test("ctrikePopupView price", () => {
   assert.equal(ctrikePopupView(juan, undefined, null).fareText, null);
 });
 test("ctrikeNearbyLabel", () => assert.deepEqual([0, 1, 3].map(ctrikeNearbyLabel), ["0 c-trikes nearby", "1 c-trike nearby", "3 c-trikes nearby"]));
+// "0 c-trikes nearby" beside four of them: the list was of the middle of the province.
+test("the number of c-trikes is known only for the place where it was counted", () => {
+  const isCounted = createNearbyCount();
+  const luna = { lat: 18.334, lon: 121.374 };
+  const flora = { lat: 18.215, lon: 121.418 };
+  const steps = { lat: luna.lat + 0.0005, lon: luna.lon };
+  assert.equal(isCounted(null, true, false), false, "the phone has no position yet");
+  assert.equal(isCounted(luna, false, true), false, "the list of the middle of the province is still the only one");
+  assert.equal(isCounted(luna, true, false), true);
+  // A better position, another trip or number of passengers: the number does not come and go.
+  assert.equal(isCounted(luna, false, true), true);
+  assert.equal(isCounted(steps, false, true), true);
+  assert.equal(isCounted(luna, false, false), false, "that list failed, or there is no signal");
+  assert.equal(isCounted(flora, false, true), false, "the pickup was moved to another town");
+  assert.equal(isCounted(flora, true, false), true);
+  assert.equal(isCounted(luna, false, true), false);
+});
 test("trip copy", () => {
   assert.deepEqual(["ctrike", "any", "etrike", null, undefined].map(tripSearchingTitle),
     ["Finding a c-trike…", "Finding a c-trike…", "Looking for a driver…", "Finding a c-trike…", "Finding a c-trike…"]);

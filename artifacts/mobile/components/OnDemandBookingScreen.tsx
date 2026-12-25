@@ -45,6 +45,7 @@ import { CtrikeDriverPopup } from "@/components/CtrikeDriverPopup";
 import {
   CTRIKE_NEARBY_RADIUS_KM,
   CTRIKE_POLL_MS,
+  createNearbyCount,
   ctrikeNearbyLabel,
   ctrikePopupView,
 } from "@/lib/ctrike-view";
@@ -552,10 +553,16 @@ function BookRideScreen({
     }, []),
   );
   const availableCount = nearbyData?.drivers?.length ?? 0;
-  // Only a list that came can say that nobody is online: not one that failed, and none is asked offline.
-  const nearbyKnown = !!nearbyData && !nearbyError && !isDeviceOffline();
-  const noMatch =
-    (!nearbyLoading && !nearbyError && availableCount === 0) || unmatched;
+  // Only a list of this pickup that came can say that nobody is online: not one that failed, and none is asked offline.
+  const nearbyKnown = !!nearbyData && !nearbyIsOld && !nearbyError && !isDeviceOffline();
+  // Without a position the list is of the middle of the province.
+  const [isCounted] = useState(createNearbyCount);
+  const countKnown = isCounted(
+    pickupCoord || !isFallback ? { lat: nearLat, lon: nearLon } : null,
+    nearbyKnown,
+    nearbyIsOld && !isDeviceOffline(),
+  );
+  const noMatch = (countKnown && availableCount === 0) || unmatched;
 
   // A remembered "no match" belongs to the booking just made; drop it when the
   // screen regains focus (e.g. back from the trip screen).
@@ -1343,7 +1350,7 @@ function BookRideScreen({
         />
 
         <View style={[styles.countPill, { backgroundColor: colors.card }]}>
-          {nearbyLoading ? (
+          {!countKnown ? (
             <ActivityIndicator size="small" color={colors.primary} />
           ) : (
             <>

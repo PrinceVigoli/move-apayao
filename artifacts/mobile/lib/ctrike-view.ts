@@ -97,6 +97,25 @@ export function ctrikeNearbyLabel(count: number): string {
   return `${count} c-trike${count === 1 ? "" : "s"} nearby`;
 }
 
+/** The list goes 10 km around the pickup: less than this from there the number is the same. */
+const SAME_NUMBER_M = 1000;
+
+/**
+ * Whether the number of c-trikes is known for `place` (null: the phone has no
+ * position yet). `known`: the list of just this place came. While the next one
+ * is asked for (`asking`), the number stays for a better position, another trip
+ * or another number of passengers: the panel would jump each time. Not for
+ * another place.
+ */
+export function createNearbyCount() {
+  let countedAt: { lat: number; lon: number } | null = null;
+  return (place: { lat: number; lon: number } | null, known: boolean, asking: boolean): boolean => {
+    if (!place) return false;
+    if (known) countedAt = place;
+    return known || (asking && countedAt !== null && distanceMeters(countedAt, place) < SAME_NUMBER_M);
+  };
+}
+
 /** Takes Trip.requestedClass (always set at booking), never Trip.vehicleClass (null until a driver holds the offer). */
 export function tripSearchingTitle(requestedClass: string | null | undefined): string {
   return requestedClass === "etrike" ? "Looking for a driver…" : "Finding a c-trike…";
