@@ -386,13 +386,15 @@ test("every pin has words for a screen reader, which reads a marker's title", ()
   }
 });
 
-test("a tap shows the name of a stop and of a terminal, and of no other pin", () => {
+test("a tap shows the name of a stop, of a terminal and of a vehicle that has no card, and of no other pin", () => {
   const map = readFileSync(join(import.meta.dirname, "../components/map/AppMap.tsx"), "utf8").replace(/\r\n/g, "\n");
   assert.match(map, /description=\{name && besidesName\(marker\.accessibilityLabel, name\)\}/);
   assert.match(map, /identifier=\{name && NAME_BUBBLE\}/);
   const named = [...map.matchAll(/<PinMarker\b[\s\S]*?\n\s*>/g)].map(([pin]) => pin).filter((pin) => /\bname=/.test(pin));
-  assert.equal(named.length, 2);
-  assert.match(named[0]!, /key=\{`terminal-/);
-  assert.match(named[1]!, /key=\{`stop-/);
-  for (const pin of named) assert.match(pin, /name=\{pin\.name\}/);
+  assert.equal(named.length, 3);
+  // On Home a tap opens the vehicle's card, and the page itself tells about the passenger's own vehicle.
+  assert.match(named[0]!, /name=\{assigned \|\| onPressVehicle \? undefined : pin\.label\}/);
+  assert.match(named[1]!, /key=\{`terminal-/);
+  assert.match(named[2]!, /key=\{`stop-/);
+  for (const pin of named.slice(1)) assert.match(pin, /name=\{pin\.name\}/);
 });

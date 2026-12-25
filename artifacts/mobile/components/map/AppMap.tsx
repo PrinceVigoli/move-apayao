@@ -252,6 +252,8 @@ export function AppMap({
         coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
         zIndex={assigned ? 30 : 20}
         anchor={{ x: 0.5, y: pinAnchorY(look.size, badge !== "") }}
+        // A bubble only where a tap opens no card, and none on the passenger's own vehicle.
+        name={assigned || onPressVehicle ? undefined : pin.label}
         accessibilityLabel={pin.accessibilityLabel}
         onPress={onPressVehicle ? () => void pressVehicle(pin.id) : undefined}
       >
