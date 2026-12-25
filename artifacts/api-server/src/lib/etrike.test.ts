@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   advanceProgress, CreateEtrikeRouteBody, CreateEtrikeWaitBody, directionLabels, directionOptions, dutySessionAction, etaSecondsTo, etaToSpot, fallbackLeg,
-  loopLine, ReplaceEtrikeStopsBody, spotLabel, spotsOnLoop, UpdateEtrikeRouteBody, vehicleEtas, wentPast,
+  loopLine, ReplaceEtrikeStopsBody, spotLabel, spotsOnLoop, UpdateEtrikeRouteBody, vehicleEtas, waitEndedText, wentPast,
 } from "./etrike";
 import { builtLine } from "./road-line";
 
@@ -155,6 +155,14 @@ test("a spot is named after the stops around it", () => {
   assert.equal(spotLabel(S, 3), "Between B and C");
   assert.equal(spotLabel(S, 1), "Between B' and A");
   assert.equal(spotLabel(S, 99), "On the route"); // the stop was taken off the route
+});
+test("the push when a wait ends says what happened and what to do, never where", () => {
+  const next = "Not on board? Open the app to wait for the next one.";
+  assert.deepEqual(waitEndedText("served", false), { title: "An e-trike reached your stop", body: next });
+  assert.deepEqual(waitEndedText("served", true), { title: "An e-trike reached your spot", body: next });
+  for (const atSpot of [false, true]) {
+    assert.deepEqual(waitEndedText("expired", atSpot), { title: "Your wait ended after 20 minutes", body: "Still waiting? Open the app to wait again." });
+  }
 });
 test("ETA to a spot: the next stop's, without the part of the leg after the spot", () => {
   const spot = spotsOnLoop(LINE, S, between)[0];

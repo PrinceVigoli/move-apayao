@@ -11,13 +11,15 @@ import {
 } from "@workspace/db";
 import type { Transaction } from "./driver-lock";
 import {
-  directionOptions, ETRIKE_RECENT_END_MS, ETRIKE_STOP_RADIUS_M, ETRIKE_WAIT_TTL_MS, loopLine, spotLabel, spotsOnLoop, wentPast,
+  directionOptions, ETRIKE_RECENT_END_MS, ETRIKE_STOP_RADIUS_M, ETRIKE_WAIT_TTL_MS, loopLine, spotLabel, spotsOnLoop, waitEndedText, wentPast,
   type CreateEtrikeWaitInput, type DriverSpotWait, type EtrikeSpot, type EtrikeStopPoint, type EtrikeWaitStats, type EtrikeWaitStatus, type EtrikeWaitView,
 } from "./etrike";
 // etrike-routes-db imports this file too; both sides use the other only inside functions.
 import { loadRouteStops } from "./etrike-routes-db";
+import { logger } from "./logger";
 import { manilaDayRange } from "./manila-time";
 import { isUniqueViolation } from "./pg-errors";
+import { sendPushToUser } from "./push";
 import { decodeLine, NO_ROAD_LINE, tooFarFromRoute, type LinePoint, type PointRefusal } from "./road-line";
 import { haversineMeters } from "./trail-distance";
 import { PASSENGER_ACTIVE } from "./trip-status";
@@ -63,8 +65,24 @@ async function toEtrikeWait(reader: Reader, row: EtrikeWait): Promise<EtrikeWait
 
 const isLive = () => and(eq(waits.status, "waiting"), gt(waits.expiresAt, sql`now()`));
 
-async function expire(reader: Reader, passengerId?: string): Promise<number> {
-  const expired = await reader
+/** What a push needs of a wait that has just ended. */
+const JUST_ENDED = { id: waits.id, routeId: waits.routeId, passengerId: waits.passengerId, spotLat: waits.spotLat };
+type JustEnded = Pick<EtrikeWait, keyof typeof JUST_ENDED>;
+
+/** One push per ended wait: its UPDATE returned it once. Not awaited, because a driver's position must not wait for it. */
+function tellPassengers(ended: JustEnded[], status: "served" | "expired"): void {
+  for (const { id, routeId, passengerId, spotLat } of ended) {
+    void sendPushToUser(passengerId, {
+      ...waitEndedText(status, spotLat !== null),
+      data: { type: "etrike_wait", routeId, waitId: id, status },
+      ttl: 600,
+    }).catch((err) => logger.warn({ err, waitId: id }, "E-trike wait notification failed"));
+  }
+}
+
+/** Silent: the passenger's own requests use it too, and their app shows the end itself. */
+async function expire(reader: Reader, passengerId?: string): Promise<JustEnded[]> {
+  return reader
     .update(waits)
     .set({ status: "expired", endedReason: "expired", endedAt: sql`${waits.expiresAt}` })
     .where(and(
@@ -72,13 +90,14 @@ async function expire(reader: Reader, passengerId?: string): Promise<number> {
       lte(waits.expiresAt, sql`now()`),
       passengerId === undefined ? undefined : eq(waits.passengerId, passengerId),
     ))
-    .returning({ id: waits.id });
-  return expired.length;
+    .returning(JUST_ENDED);
 }
 
-/** Expires waiting rows past their expiry, ending them at `expires_at`. Returns how many it expired. */
-export function expireEtrikeWaits(filter: { passengerId?: string } = {}): Promise<number> {
-  return expire(db, filter.passengerId);
+/** The timer: expires waiting rows past their expiry, ending them at `expires_at`, and tells their passengers. Returns how many it expired. */
+export async function expireEtrikeWaits(filter: { passengerId?: string } = {}): Promise<number> {
+  const expired = await expire(db, filter.passengerId);
+  tellPassengers(expired, "expired");
+  return expired.length;
 }
 
 async function byRequest(reader: Reader, passengerId: string, clientRequestId: string): Promise<EtrikeWait | undefined> {
@@ -227,7 +246,8 @@ async function serve(which: SQL | undefined, driverId: string): Promise<number> 
     .update(waits)
     .set({ status: "served", endedReason: "served", endedAt: sql`now()`, servedByDriverId: driverId })
     .where(and(which, isLive()))
-    .returning({ id: waits.id });
+    .returning(JUST_ENDED);
+  tellPassengers(served, "served");
   return served.length;
 }
 

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { ejeepTestSkip as skip, withEjeep, type Account, type Answer, type Ejeep } from "./ejeep-test-kit";
 import { ALL_STOPS } from "./fixtures/saved-loop";
-import { watchPushes } from "./push-test-kit";
+import { byPhone, watchPushes } from "./push-test-kit";
 
 /** Release 2, contract 4.5: booked riders get on at any stop, and the driver moves and ends the trip, against a real Postgres and the real routes. */
 
@@ -370,10 +370,10 @@ test("the driver cancels the trip: the push of each passenger opens their own ti
       await giveUp(eva, await booking(run, 0, 4, 1, eva));
 
       ok(await control(run, "cancel"));
-      const push = (to: string, reservationId: number) => [to, "E-jeep departure cancelled",
-        "EJ-1: your scheduled departure was cancelled. Open your reservation for details.", { type: "fixed_loop_cancelled", runId: run, reservationId }];
-      assert.deepEqual((await phones.next(2)).map(({ to, title, body, data }) => [to, title, body, data]),
-        [push(phone.ana, tickets.ana), push(phone.ben, tickets.ben)].sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+      const push = (to: string, reservationId: number) => ({ to, title: "E-jeep departure cancelled",
+        body: "EJ-1: your scheduled departure was cancelled. Open your reservation for details.", data: { type: "fixed_loop_cancelled", runId: run, reservationId } });
+      assert.deepEqual((await phones.next(2)).map(({ to, title, body, data }) => ({ to, title, body, data })),
+        [push(phone.ana, tickets.ana), push(phone.ben, tickets.ben)].sort(byPhone));
       // The same tap once more tells nobody again.
       ok(await control(run, "cancel"));
       assert.deepEqual(await phones.next(0), []);

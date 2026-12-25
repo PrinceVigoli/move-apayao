@@ -5,6 +5,7 @@
 export type Push = { to: string; title: string; body: string; ttl?: number; data: Record<string, unknown> };
 
 export const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+export const byPhone = (a: { to: string }, b: { to: string }) => a.to.localeCompare(b.to);
 
 /** With `silent` Expo gets the push but never answers. */
 export async function watchPushes({ silent = false } = {}) {
@@ -29,7 +30,7 @@ export async function watchPushes({ silent = false } = {}) {
     next: async (count: number): Promise<Push[]> => {
       for (const end = Date.now() + 5_000; sent.length < count && Date.now() < end; ) await pause(20);
       await pause(200);
-      return sent.splice(0).sort((a, b) => a.to.localeCompare(b.to));
+      return sent.splice(0).sort(byPhone);
     },
     stop: () => { globalThis.fetch = realFetch; },
   };

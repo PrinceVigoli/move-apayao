@@ -214,6 +214,13 @@ export function spotLabel(stops: EtrikeStopPoint[], nextStopId: number): string 
   return next ? `Between ${stopBefore(stops, nextStopId)!.name} and ${next.name}` : "On the route";
 }
 
+/** The push when an e-trike or the timer ends a wait. A locked phone shows it to anyone, so it never says who or where. */
+export function waitEndedText(status: "served" | "expired", atSpot: boolean): { title: string; body: string } {
+  return status === "served"
+    ? { title: `An e-trike reached your ${atSpot ? "spot" : "stop"}`, body: "Not on board? Open the app to wait for the next one." }
+    : { title: `Your wait ended after ${ETRIKE_WAIT_TTL_MS / 60_000} minutes`, body: "Still waiting? Open the app to wait again." };
+}
+
 /** Metres along the line where someone on the leg after `stops[leg]` can be; none when they are not on it. */
 function onLeg(line: StopLine, leg: number, at: LatLon): number[] {
   const [fromM, toM] = [line.stopMeasuresM[leg], line.stopMeasuresM[leg + 1]];

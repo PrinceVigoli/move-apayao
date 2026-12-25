@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import type { EtrikeError } from "./etrike-waits-db";
+import { byPhone, pause, watchPushes } from "./push-test-kit";
 
 /**
  * E-trike waits (spec §5.5, contract §2-§3) against a real Postgres with the
@@ -355,6 +356,94 @@ test("serving, ending and the sweeper", { skip }, async () => {
     }
     assert.equal(await t.expireEtrikeWaits({ passengerId: stale.passengerId }), 0);
   } finally {
+    await t.cleanup();
+  }
+});
+
+test("a wait that an e-trike or the timer ends is told once, on the phone; every other end is silent", { skip }, async () => {
+  const t = await setup();
+  const phones = await watchPushes();
+  try {
+    const { routeId, s1, s2 } = await t.createRouteWithStops();
+    const driver = await t.createUser("driver");
+    const wait = async (stopId: number, clientRequestId = "wait-0001") => {
+      const p = await t.createUser("passenger");
+      const to = await phones.phoneOf(p.id);
+      return { passengerId: p.id, to, id: (await t.createEtrikeWait(p.id, { routeId, stopId, clientRequestId })).wait.id };
+    };
+    /** Everything Expo gets: no name, and nothing about the place. */
+    const push = ({ to, id }: { to: string; id: number }, status: string, title: string, body: string) =>
+      ({ to, sound: "default", priority: "high", title, body, data: { type: "etrike_wait", routeId, waitId: id, status }, ttl: 600 });
+    const next = "Not on board? Open the app to wait for the next one.";
+
+    // At a stop.
+    const [a, b, atS2] = [await wait(s1), await wait(s1), await wait(s2)];
+    const both = await Promise.all([t.serveWaitsAtStop(s1, driver.id), t.serveWaitsAtStop(s1, driver.id)]);
+    assert.equal(both[0] + both[1], 2, "two positions at once end each wait once");
+    assert.deepEqual(await phones.next(2), [a, b].sort(byPhone).map((w) => push(w, "served", "An e-trike reached your stop", next)));
+    // At a spot before stop 2.
+    const spot = { lat: 18.2015, lon: 121.1 };
+    await t.sql`update etrike_waits set spot_lat = ${spot.lat}, spot_lon = ${spot.lon} where id = ${atS2.id}`;
+    assert.equal(await t.serveSpotsNear([s2], spot, driver.id), 1);
+    assert.deepEqual(await phones.next(1), [push(atS2, "served", "An e-trike reached your spot", next)]);
+    assert.equal(await t.serveWaitsAtStop(s1, driver.id) + await t.serveSpotsNear([s2], spot, driver.id), 0);
+
+    // After 20 minutes, with the app closed; two servers sweep at once.
+    const [c, d] = [await wait(s1), await wait(s2)];
+    for (const w of [c, d]) await t.backdate(w.passengerId);
+    const swept = await Promise.all([t.expireEtrikeWaits(), t.expireEtrikeWaits()]);
+    assert.ok(swept[0] + swept[1] >= 2);
+    assert.deepEqual(await phones.next(2), [c, d].sort(byPhone)
+      .map((w) => push(w, "expired", "Your wait ended after 20 minutes", "Still waiting? Open the app to wait again.")));
+    await t.expireEtrikeWaits();
+
+    // The app asks itself and shows the end; a cancelled wait needs no word.
+    const [asks, cancels, waitsAgain] = [await wait(s1), await wait(s1), await wait(s1)];
+    for (const w of [asks, cancels, waitsAgain]) await t.backdate(w.passengerId);
+    assert.equal((await t.currentEtrikeWait(asks.passengerId))?.status, "expired");
+    assert.equal((await t.cancelEtrikeWait(cancels.passengerId, cancels.id)).status, "expired");
+    assert.equal((await t.createEtrikeWait(waitsAgain.passengerId, { routeId, stopId: s1, clientRequestId: "wait-0002" })).created, true);
+    assert.equal((await t.waitRow(waitsAgain.id)).status, "expired");
+    const gone = await wait(s2);
+    assert.equal((await t.cancelEtrikeWait(gone.passengerId, gone.id)).status, "cancelled");
+    assert.equal(await t.db.transaction((trx) => t.endWaits(trx, { routeId }, "route_inactive")), 1);
+    assert.deepEqual(await phones.next(0), []);
+  } finally {
+    phones.stop();
+    await t.cleanup();
+  }
+});
+
+test("a push that hangs or fails holds up neither the driver's position nor the timer", { skip }, async (ctx) => {
+  const t = await setup();
+  const phones = await watchPushes({ silent: true });
+  try {
+    const { routeId, s1 } = await t.createRouteWithStops();
+    const driver = await t.createUser("driver");
+    const wait = async () => {
+      const p = await t.createUser("passenger");
+      await phones.phoneOf(p.id);
+      await t.createEtrikeWait(p.id, { routeId, stopId: s1, clientRequestId: "wait-0001" });
+      return p.id;
+    };
+    const atOnce = <T>(work: Promise<T>) => Promise.race([work, pause(5_000).then(() => "waited for Expo")]);
+    await wait();
+    assert.equal(await atOnce(t.serveWaitsAtStop(s1, driver.id)), 1);
+    const late = await wait();
+    await t.backdate(late);
+    assert.equal(await atOnce(t.expireEtrikeWaits({ passengerId: late })), 1);
+    assert.equal((await phones.next(2)).length, 2);
+
+    // The phones cannot be read: a line in the log, no more.
+    await wait();
+    ctx.mock.method(t.db, "select", () => { throw new Error("no database"); });
+    assert.equal(await t.serveWaitsAtStop(s1, driver.id), 1);
+    await pause(50);
+    ctx.mock.restoreAll();
+    assert.deepEqual(await phones.next(0), []);
+  } finally {
+    ctx.mock.restoreAll();
+    phones.stop();
     await t.cleanup();
   }
 });
