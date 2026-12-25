@@ -1,5 +1,5 @@
-export const INTERNAL_RUNBOOKS_VERSION = "1.1.0";
-export const INTERNAL_RUNBOOKS_UPDATED_AT = "2026-08-26";
+export const INTERNAL_RUNBOOKS_VERSION = "1.1.1";
+export const INTERNAL_RUNBOOKS_UPDATED_AT = "2026-12-25";
 
 export type InternalRunbook = {
   id: string;
@@ -71,7 +71,7 @@ export const internalRunbooks: InternalRunbook[] = [
       "Check SIM connectivity, tracker buffering, device clock drift, credential status, and replay or duplicate rejection logs.",
       "Quarantine low-quality points from route analysis while retaining the raw evidence according to policy.",
       "Run route analysis only after the multi-run and multi-driver thresholds are satisfied.",
-      "Require developer or superadmin review before a candidate becomes a published route.",
+      "Require developer or superadmin review of every candidate. An approval is only a record: it never publishes a route.",
     ],
     escalation: "Escalate persistent vehicle identity conflicts, impossible movement, or unexplained credential use as a potential provisioning or security incident.",
   },
