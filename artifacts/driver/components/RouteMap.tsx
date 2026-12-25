@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { StyleSheet, View, Platform, Pressable } from "react-native";
 import MapView, {
-  Marker,
   Polyline,
   PROVIDER_GOOGLE,
   type EdgePadding,
@@ -11,6 +10,7 @@ import { useColors } from "@/hooks/useColors";
 import { useMapCamera } from "@/hooks/useMapCamera";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { decodeRoutePolyline } from "@workspace/api-client-react";
+import { PinMarker } from "@/components/PinMarker";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { vehicleIconName, type VehicleIconName } from "@/lib/vehicle-icon";
 import { regionFor, regionKey } from "@/lib/map-region";
@@ -255,9 +255,9 @@ export function RouteMap({
         {line.straight && <MapStraightLine points={line.straight} />}
 
         {pickup && (
-          <Marker
+          <PinMarker
             coordinate={pickup}
-            title="Pickup"
+            accessibilityLabel="Pickup"
             anchor={{ x: 0.5, y: 0.5 }}
           >
             <View style={[styles.pin, { backgroundColor: mapStyle.pickupPin.background }]}>
@@ -267,35 +267,40 @@ export function RouteMap({
                 color={mapStyle.pickupPin.icon}
               />
             </View>
-          </Marker>
+          </PinMarker>
         )}
 
         {dropoff && (
-          <Marker
+          <PinMarker
             coordinate={dropoff}
-            title="Dropoff"
+            accessibilityLabel="Dropoff"
             anchor={{ x: 0.5, y: 0.5 }}
           >
             <View style={[styles.pin, { backgroundColor: mapStyle.dropoffPin.background }]}>
               <Feather name="map-pin" size={14} color={mapStyle.dropoffPin.icon} />
             </View>
-          </Marker>
+          </PinMarker>
         )}
 
         {place && (
-          <Marker coordinate={place.point} title={place.title} anchor={{ x: 0.5, y: 0.5 }}>
+          <PinMarker
+            coordinate={place.point}
+            accessibilityLabel={place.title}
+            anchor={{ x: 0.5, y: 0.5 }}
+          >
             <View style={[styles.pin, { backgroundColor: mapStyle.pickupPin.background }]}>
               <Feather name="user" size={14} color={mapStyle.pickupPin.icon} />
             </View>
-          </Marker>
+          </PinMarker>
         )}
 
         {driver && (
-          <Marker
+          <PinMarker
             coordinate={driver}
-            title="Driver"
+            accessibilityLabel="Driver"
             anchor={{ x: 0.5, y: 0.5 }}
             flat
+            look={driverIcon}
           >
             <View style={styles.driverPin}>
               <View
@@ -314,16 +319,17 @@ export function RouteMap({
                 />
               </View>
             </View>
-          </Marker>
+          </PinMarker>
         )}
 
         {(nearbyDrivers ?? []).map((d) => (
-          <Marker
+          <PinMarker
             key={d.id}
             coordinate={{ latitude: d.latitude, longitude: d.longitude }}
-            title={d.label ?? "Available e-trike"}
+            accessibilityLabel={d.label ?? "Available e-trike"}
             anchor={{ x: 0.5, y: 0.5 }}
             flat
+            look={d.icon ?? DEFAULT_VEHICLE_ICON}
             onPress={() => onDriverPress?.(d.id)}
           >
             <View style={styles.etrikePin}>
@@ -343,7 +349,7 @@ export function RouteMap({
                 />
               </View>
             </View>
-          </Marker>
+          </PinMarker>
         ))}
       </MapView>
 

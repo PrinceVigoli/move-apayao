@@ -1,7 +1,7 @@
 /** The LGU driver's map: road lines, dashed joins and distances (release 2, D20). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { decodeRoutePolyline, type PublicServiceMap } from "@workspace/api-client-react";
 import * as m from "./lgu-map";
 import { etrikeLguStops } from "./etrike-route-map";
@@ -242,6 +242,36 @@ test("pins with our own picture are drawn until they are laid out, never frozen 
   for (const source of [map, charging]) assert.doesNotMatch(source, /tracksViewChanges=\{false\}/);
   // A photo that has just loaded is drawn for a moment more, as it fades in.
   assert.match(map, /look=\{String\(loaded\)\}/);
+});
+
+test("no map of the app draws its pins without end: that empties the battery", () => {
+  const files = ["../app/", "../components/"].flatMap((dir) =>
+    readdirSync(new URL(dir, import.meta.url), { recursive: true, encoding: "utf8" })
+      .filter((file) => file.endsWith(".tsx"))
+      .map((file) => dir + file.replace(/\\/g, "/")),
+  );
+  const maps = files.filter((file) => /<(?:Pin)?Marker\b/.test(read(file)));
+  assert.ok(maps.length >= 5, maps.join());
+  for (const file of maps.filter((name) => !name.endsWith("/PinMarker.tsx"))) {
+    // A plain marker is Google's own pin, with nothing inside: our own pictures are for PinMarker.
+    for (const [marker] of read(file).matchAll(/<Marker\b(?:=>|[^>])*>/g)) assert.match(marker, /\/>$/, file);
+  }
+});
+
+test("trip and navigation maps: a pin is drawn again when its picture changes, and the vehicle still turns", () => {
+  const pins = (file: string) => [...read(file).matchAll(/<PinMarker\b[\s\S]*?\n\s*>/g)].map(([pin]) => pin);
+  const trip = pins("../components/RouteMap.tsx");
+  assert.equal(trip.length, 5, "pickup, drop-off, a shared place, the vehicle, vehicles nearby");
+  assert.match(trip[3]!, /look=\{driverIcon\}/);
+  assert.match(trip[3]!, /\n\s*flat\n/);
+  assert.match(trip[4]!, /look=\{d\.icon \?\? DEFAULT_VEHICLE_ICON\}/);
+  const navigation = pins("../app/trip/[id]/navigate.tsx");
+  assert.equal(navigation.length, 2, "where to go, and the vehicle");
+  // Its colour and its icon go with the leg.
+  assert.match(navigation[0]!, /look=\{String\(desiredLeg\)\}/);
+  // Turning moves the picture, it does not draw a new one.
+  assert.match(navigation[1]!, /\n\s*flat\n\s*rotation=\{headingRef\.current\}/);
+  assert.doesNotMatch(navigation[1]!, /look=/);
 });
 
 test("the icon fonts of the pins are loaded before the first screen, and a font that fails does not hold it back", () => {
