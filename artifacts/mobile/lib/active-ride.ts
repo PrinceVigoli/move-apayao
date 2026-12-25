@@ -82,7 +82,7 @@ function tripCard(trip: Trip, driverName: string | null | undefined): ActiveRide
 function waitCard(wait: EtrikeWait, saved: boolean, nowMs: number): ActiveRideCard | null {
   if (wait.status !== "waiting") return null;
   if (saved && Date.parse(wait.expiresAt) <= nowMs) return null;
-  const left = `${minutesLeft(wait.expiresAt, nowMs)} min left`;
+  const left = `${minutesLeft(wait, nowMs)} min left`;
   return {
     kind: "wait",
     id: wait.id,

@@ -115,6 +115,11 @@ describe("wait words", () => {
     assert.equal(cards({ wait: wait({ spot: null }) })[0]!.detail, "12 min left");
   });
 
+  it("just started, with the phone's clock a little behind: not more than the wait is long", () => {
+    const at = (min: number) => new Date(NOW + 4_000 + min * 60_000).toISOString();
+    assert.equal(cards({ wait: wait({ createdAt: at(0), expiresAt: at(20) }) })[0]!.detail, "20 min left");
+  });
+
   it("a saved wait whose time is over is dropped; online the server decides", () => {
     const over = wait({ expiresAt: inMin(-1) });
     assert.deepEqual(cards({ wait: over, saved: true }), []);

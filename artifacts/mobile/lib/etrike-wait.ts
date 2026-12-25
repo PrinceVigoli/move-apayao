@@ -73,9 +73,14 @@ export interface EtrikeWaitView {
   canCancel: boolean;
 }
 
-/** Whole minutes left on a wait, rounded up and never below 1. */
-export function minutesLeft(expiresAt: string, nowMs: number): number {
-  return Math.max(1, Math.ceil((Date.parse(expiresAt) - nowMs) / 60_000));
+/**
+ * Whole minutes left on a wait, rounded up and never below 1. Never more than
+ * the wait is long, by the server's own two times: the phone's clock can run
+ * behind, and a page reads it only every few seconds.
+ */
+export function minutesLeft(wait: Pick<EtrikeWait, "createdAt" | "expiresAt">, nowMs: number): number {
+  const fromMs = Math.max(nowMs, Date.parse(wait.createdAt));
+  return Math.max(1, Math.ceil((Date.parse(wait.expiresAt) - fromMs) / 60_000));
 }
 
 /**
@@ -109,7 +114,7 @@ export function etrikeWaitView(
     return {
       state: "waiting",
       title: more.noDriver ? WAIT_COPY.noDriver : WAIT_COPY.seen,
-      text: `${placeText(placeOfWait(wait), stopName)} · ${minutesLeft(wait.expiresAt, nowMs)} min left`,
+      text: `${placeText(placeOfWait(wait), stopName)} · ${minutesLeft(wait, nowMs)} min left`,
       canStartWait: false,
       canCancel: true,
     };

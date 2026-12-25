@@ -34,6 +34,19 @@ test("waiting shows stop and minutes left, never below 1", () => {
   assert.deepEqual([fresh.state, fresh.canCancel, fresh.canStartWait], ["waiting", true, false]);
 });
 
+test("never more minutes than the wait is long, also when the phone's clock runs behind", () => {
+  const started = (behindMs: number, minutes = 20) => {
+    const createdAt = new Date(NOW + behindMs).toISOString();
+    const expiresAt = new Date(NOW + behindMs + minutes * 60_000).toISOString();
+    return etrikeWaitView(w({ createdAt, expiresAt }), 1, names, NOW).text;
+  };
+  assert.equal(started(0), "At Plaza · 20 min left");
+  assert.equal(started(3_000), "At Plaza · 20 min left");
+  assert.equal(started(5 * 60_000), "At Plaza · 20 min left");
+  // The length comes from the wait itself.
+  assert.equal(started(3_000, 15), "At Plaza · 15 min left");
+});
+
 test("waiting at a stop with no known name says your stop", () => {
   assert.equal(etrikeWaitView(w({ stopId: 9 }), 1, names, NOW).text, "At your stop · 13 min left");
 });
