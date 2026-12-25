@@ -23,3 +23,17 @@ test("no text field is left without room for the keyboard", () => {
     if (/<Screen\b/.test(source) && !/<Modal\b/.test(source)) assert.match(source, /keyboardShouldPersistTaps: "handled"/, file);
   }
 });
+
+test("a page stays where the person scrolled to when the keyboard closes", () => {
+  // KeyboardAvoidingView leaves the page alone. The library's own scroll view goes back
+  // to where the page was when the field was tapped, unless it is told not to.
+  const root = join(import.meta.dirname, "..");
+  for (const dir of ["app", "components"]) {
+    for (const name of readdirSync(join(root, dir), { recursive: true, encoding: "utf8" })) {
+      if (!name.endsWith(".tsx")) continue;
+      for (const [tag] of readFileSync(join(root, dir, name), "utf8").matchAll(/<KeyboardAwareScrollView\s[^>]*>/g)) {
+        assert.match(tag, /\sdisableScrollOnKeyboardHide\s/, name);
+      }
+    }
+  }
+});

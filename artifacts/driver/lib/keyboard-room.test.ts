@@ -25,6 +25,12 @@ test("the pages with a text field make room for the keyboard, on Android too", (
   assert.match(scroll, /keyboardShouldPersistTaps="handled"/);
 });
 
+test("a form page stays where the driver scrolled to when the keyboard closes", () => {
+  // The library goes back to where the page was when the field was tapped, unless it is told not to.
+  const scroll = read("../components/ui/FormScrollView.tsx");
+  assert.match(scroll, /<KeyboardAwareScrollView\s[^>]*\sdisableScrollOnKeyboardHide\s[^>]*\{\.\.\.props\}\s*\/>/);
+});
+
 test("no text field is left without room for the keyboard", () => {
   const root = join(import.meta.dirname, "..");
   const files = ["app", "components"].flatMap((dir) =>

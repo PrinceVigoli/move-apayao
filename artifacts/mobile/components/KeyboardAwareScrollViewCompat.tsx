@@ -23,6 +23,7 @@ export function KeyboardAwareScrollViewCompat({
   }
   return (
     <KeyboardAwareScrollView
+      disableScrollOnKeyboardHide
       keyboardShouldPersistTaps={keyboardShouldPersistTaps}
       {...props}
     >
