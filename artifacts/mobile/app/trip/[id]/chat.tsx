@@ -91,6 +91,7 @@ import {
   messageText,
   splitLinks,
 } from "@/lib/chat-copy";
+import { staysAtEnd } from "@/lib/chat-scroll";
 
 /** Final reasons: the chat never reopens, so unsent messages fail. */
 const FINAL_REASONS = new Set(["cancelled", "expired", "reassigned"]);
@@ -494,15 +495,24 @@ export default function TripChatScreen() {
 
   const listRef = useRef<FlatList<TimelineRow<TripChatMessage>>>(null);
   const atBottom = useRef(true);
+  const lastOffset = useRef(0);
   const firstLayout = useRef(true);
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-    atBottom.current = contentSize.height - (contentOffset.y + layoutMeasurement.height) < 80;
+    atBottom.current = staysAtEnd(atBottom.current, lastOffset.current, {
+      offset: contentOffset.y,
+      content: contentSize.height,
+      visible: layoutMeasurement.height,
+    });
+    lastOffset.current = contentOffset.y;
   };
   const onContentSizeChange = () => {
     if (rows.length === 0) return;
     if (firstLayout.current || atBottom.current) {
-      listRef.current?.scrollToEnd({ animated: !firstLayout.current });
+      // The list's own scrollToEnd still counts with the old height of a row
+      // that just grew; the scroll view under it knows its real end.
+      const scroller = listRef.current?.getScrollResponder() as unknown as ScrollView | null | undefined;
+      scroller?.scrollToEnd({ animated: !firstLayout.current });
       firstLayout.current = false;
     }
   };
