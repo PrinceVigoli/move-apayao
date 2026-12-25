@@ -162,6 +162,7 @@ export function LguRouteMap({
           <PinMarker
             key={`${stop.key}|${stop.ordinal}|${stop.state}|${stop.badge}`}
             coordinate={stop.coordinate}
+            name={stop.title}
             accessibilityLabel={stopLabel(stop, kind)}
             anchor={CENTER}
             zIndex={stop.state === "next" ? 4 : 3}

@@ -279,7 +279,7 @@ test("wiring: the offer and trip map is one of them; a finger on it wins, also w
 });
 
 test("every pin has words for a screen reader, which reads a marker's title", () => {
-  assert.match(read("../components/PinMarker.tsx"), /<Marker \{\.\.\.marker\} title=\{marker\.accessibilityLabel\} /);
+  assert.match(read("../components/PinMarker.tsx"), /title=\{name \?\? marker\.accessibilityLabel\}/);
   const files = ["app/(tabs)/charging.tsx", "app/trip/[id]/navigate.tsx", "components/RouteMap.tsx", "components/LguRouteMap.tsx"];
   for (const file of files) {
     const source = read(`../${file}`);
@@ -289,4 +289,21 @@ test("every pin has words for a screen reader, which reads a marker's title", ()
     }
     for (const [pin] of source.matchAll(/<Marker\b[\s\S]*?>/g)) assert.match(pin, /\btitle=/, file);
   }
+});
+
+test("a tap shows the name of a stop and of a charging station, and of no other pin", () => {
+  const pin = read("../components/PinMarker.tsx");
+  assert.match(pin, /description=\{name && besidesName\(marker\.accessibilityLabel, name\)\}/);
+  assert.match(pin, /identifier=\{name && NAME_BUBBLE\}/);
+  const asking = (file: string) =>
+    [...read(`../${file}`).matchAll(/<(?:PinMarker|Marker)\b[\s\S]*?>/g)]
+      .map(([one]) => one)
+      .filter((one) => /\bname=|NAME_BUBBLE/.test(one));
+  const stops = asking("components/LguRouteMap.tsx");
+  assert.equal(stops.length, 1);
+  assert.match(stops[0]!, /name=\{stop\.title\}/);
+  const stations = asking("app/(tabs)/charging.tsx");
+  assert.equal(stations.length, 1);
+  assert.match(stations[0]!, /identifier=\{NAME_BUBBLE\}[\s\S]*title=\{s\.name\}/);
+  for (const file of ["components/RouteMap.tsx", "app/trip/[id]/navigate.tsx"]) assert.deepEqual(asking(file), [], file);
 });

@@ -266,3 +266,9 @@ test("LguRouteMap: never asks for the location and sends nothing", () => {
   const map = read("../components/LguRouteMap.tsx");
   assert.doesNotMatch(map, /expo-location|requestForegroundPermissions|showsUserLocation|useDriverStatus/);
 });
+
+test("a bubble has the stop's name first, then what else the pin says", () => {
+  assert.equal(m.besidesName("Stop 3, Luna Plaza, next stop, 2 waiting", "Luna Plaza"), "Stop 3, next stop, 2 waiting");
+  assert.equal(m.besidesName("Luna Plaza", "Luna Plaza"), undefined);
+  assert.equal(m.besidesName(undefined, "Luna Plaza"), undefined);
+});

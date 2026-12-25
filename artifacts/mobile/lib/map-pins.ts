@@ -62,6 +62,17 @@ export function vehicleBadge(pin: Pick<MapVehiclePin, "full">): string {
   return pin.full ? "Full" : "";
 }
 
+/** What a pin says besides its name: the second line of the bubble a tap opens. */
+export function besidesName(label: string | undefined, name: string): string | undefined {
+  const rest = (label ?? "")
+    .replace(name, "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(", ");
+  return rest ? rest[0]!.toUpperCase() + rest.slice(1) : undefined;
+}
+
 export function etrikeStopPins(
   /** `waitingCount` null: not known how many wait now. */
   stops: readonly (Omit<EtrikeStop, "waitingCount"> & { waitingCount: number | null })[],

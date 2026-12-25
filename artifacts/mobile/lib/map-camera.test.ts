@@ -297,11 +297,22 @@ test("wiring: every map of the app is AppMap, and it moves its camera only this 
 
 test("every pin has words for a screen reader, which reads a marker's title", () => {
   const map = readFileSync(join(import.meta.dirname, "../components/map/AppMap.tsx"), "utf8").replace(/\r\n/g, "\n");
-  assert.match(map, /<Marker \{\.\.\.marker\} title=\{marker\.accessibilityLabel\} /);
+  assert.match(map, /title=\{name \?\? marker\.accessibilityLabel\}/);
   const pins = [...map.matchAll(/<PinMarker\b[\s\S]*?\n\s*>/g)].map(([pin]) => pin);
   assert.equal(pins.length, 5, "vehicles, arrows, terminals, stops and points");
   for (const pin of pins) {
     assert.match(pin, /accessibilityLabel=|accessible=\{false\}/);
     assert.doesNotMatch(pin, /\b(title|description)=/);
   }
+});
+
+test("a tap shows the name of a stop and of a terminal, and of no other pin", () => {
+  const map = readFileSync(join(import.meta.dirname, "../components/map/AppMap.tsx"), "utf8").replace(/\r\n/g, "\n");
+  assert.match(map, /description=\{name && besidesName\(marker\.accessibilityLabel, name\)\}/);
+  assert.match(map, /identifier=\{name && NAME_BUBBLE\}/);
+  const named = [...map.matchAll(/<PinMarker\b[\s\S]*?\n\s*>/g)].map(([pin]) => pin).filter((pin) => /\bname=/.test(pin));
+  assert.equal(named.length, 2);
+  assert.match(named[0]!, /key=\{`terminal-/);
+  assert.match(named[1]!, /key=\{`stop-/);
+  for (const pin of named) assert.match(pin, /name=\{pin\.name\}/);
 });

@@ -19,6 +19,7 @@ import {
 } from "@/lib/map-focus";
 import { ARROW_EVERY_M, ARROW_MAX, arrowPoints } from "@/lib/map-arrows";
 import {
+  besidesName,
   pinsTogether,
   stopNumberText,
   vehicleBadge,
@@ -100,6 +101,8 @@ const MAP_CREDIT = "© OpenStreetMap contributors";
 const MAP_LOAD_LIMIT_MS = 8_000;
 /** Android copies a pin's view into a picture; after this it is kept. */
 const PIN_DRAW_MS = 500;
+/** The `identifier` that makes a pin open a bubble with its title when tapped (see patches/react-native-maps). */
+const NAME_BUBBLE = "bubble";
 
 /**
  * The only map in the app. Always light, framed inside the part that the top
@@ -366,6 +369,7 @@ export function AppMap({
             coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
             zIndex={9}
             anchor={{ x: 0.5, y: pinAnchorY(TERMINAL_PIN.size, pin.waitingLabel !== "") }}
+            name={pin.name}
             accessibilityLabel={pin.accessibilityLabel}
           >
             <PinBadge text={pin.waitingLabel} />
@@ -392,6 +396,7 @@ export function AppMap({
               coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
               zIndex={pin.selected ? 11 : 10}
               anchor={{ x: 0.5, y: pinAnchorY(disc, pin.badge !== "") }}
+              name={pin.name}
               accessibilityLabel={pin.accessibilityLabel}
               onPress={onPressStop ? () => onPressStop(String(pin.id)) : undefined}
             >
@@ -508,17 +513,29 @@ export function AppMap({
 /**
  * A marker with our own picture. Android redraws such a picture on every
  * frame while `tracksViewChanges` is on, so it goes off shortly after the
- * look last changed. A screen reader reads a marker's title, so that is
- * always its accessibilityLabel (patches/ keeps Google from showing the title
- * in a bubble).
+ * look last changed. A screen reader reads a marker's title and description,
+ * so together they are always its accessibilityLabel. With a `name` a tap also
+ * shows them in a bubble; without one nothing opens.
  */
-function PinMarker({ look, ...marker }: Omit<MapMarkerProps, "title" | "description"> & { look: string }) {
+function PinMarker({
+  look,
+  name,
+  ...marker
+}: Omit<MapMarkerProps, "title" | "description" | "identifier"> & { look: string; name?: string }) {
   const [drawnLook, setDrawnLook] = useState<string | null>(null);
   useEffect(() => {
     const timer = setTimeout(() => setDrawnLook(look), PIN_DRAW_MS);
     return () => clearTimeout(timer);
   }, [look]);
-  return <Marker {...marker} title={marker.accessibilityLabel} tracksViewChanges={drawnLook !== look} />;
+  return (
+    <Marker
+      {...marker}
+      title={name ?? marker.accessibilityLabel}
+      description={name && besidesName(marker.accessibilityLabel, name)}
+      identifier={name && NAME_BUBBLE}
+      tracksViewChanges={drawnLook !== look}
+    />
+  );
 }
 
 function PinBadge({ text }: { text: string }) {

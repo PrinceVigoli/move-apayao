@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { EtrikeStop } from "@workspace/api-client-react";
 import {
+  besidesName,
   ctrikeVehiclePins,
   etrikeStopPins,
   etrikeVehiclePins,
@@ -68,4 +69,12 @@ test("e-jeep amber, e-trike blue, c-trike green", () => {
   assert.equal(VEHICLE_PINS.ejeep.fill, "#FFB020");
   assert.equal(VEHICLE_PINS.etrike.fill, "#1D4F8C");
   assert.equal(VEHICLE_PINS.ctrike.fill, "#1B5E3A");
+});
+
+test("a bubble has the name first, then what else the pin says", () => {
+  assert.equal(besidesName("Luna Plaza, Northbound, 3 waiting", "Luna Plaza"), "Northbound, 3 waiting");
+  assert.equal(besidesName("Payanan, e-jeep stop", "Payanan"), "E-jeep stop");
+  assert.equal(besidesName("Luna Plaza terminal, 3 trikes waiting", "Luna Plaza"), "Terminal, 3 trikes waiting");
+  assert.equal(besidesName("Luna Plaza", "Luna Plaza"), undefined);
+  assert.equal(besidesName(undefined, "Luna Plaza"), undefined);
 });

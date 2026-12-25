@@ -209,3 +209,14 @@ export function stopLabel(stop: LguMapStop, kind: LguMapKind): string {
   const people = stop.badge ? `${stop.badge} ${kind === "etrike" ? "waiting" : "booked"}` : null;
   return [`Stop ${stop.ordinal}`, stop.title, STATE_WORDS[stop.state], people].filter(Boolean).join(", ");
 }
+
+/** What a pin says besides its name: the second line of the bubble a tap opens. */
+export function besidesName(label: string | undefined, name: string): string | undefined {
+  const rest = (label ?? "")
+    .replace(name, "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(", ");
+  return rest ? rest[0]!.toUpperCase() + rest.slice(1) : undefined;
+}

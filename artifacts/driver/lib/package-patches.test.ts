@@ -34,13 +34,17 @@ test("the installed map library draws a pin in its own size", () => {
   assert.match(draw, /int height = this\.height > 0 \? this\.height : getHeight\(\) > 0 \? getHeight\(\) : 100;/);
 });
 
-test("the installed map library shows no bubble of Google's own above a tapped pin", () => {
+test("the installed map library opens a bubble only above a pin that asks for one", () => {
   // Without the patch every pin with a title gets one, and the map moves to the pin by itself.
   const map = read("../node_modules/react-native-maps/android/src/main/java/com/rnmaps/maps/MapView.java");
-  const press = map.slice(map.indexOf("public boolean onMarkerClick("), map.indexOf("marker.showInfoWindow();"));
+  const press = map.slice(map.indexOf("public boolean onMarkerClick("), map.indexOf("// Return false to open the callout"));
   assert.match(
     press,
-    /airMapMarker, "onPress", event\);\s*handleMarkerSelection\(airMapMarker\);[\s\S]*if \(airMapMarker\.getCalloutView\(\) == null\) \{\s*return true;\s*\}/,
+    /airMapMarker, "onPress", event\);\s*handleMarkerSelection\(airMapMarker\);[\s\S]*if \(airMapMarker\.getCalloutView\(\) == null\) \{\s*if \("bubble"\.equals\(airMapMarker\.getIdentifier\(\)\)\) marker\.showInfoWindow\(\);\s*return true;\s*\}/,
     "run pnpm install",
   );
+  // The word is the one the apps use.
+  for (const file of ["../components/PinMarker.tsx", "../../mobile/components/map/AppMap.tsx"]) {
+    assert.match(read(file), /const NAME_BUBBLE = "bubble";/, file);
+  }
 });

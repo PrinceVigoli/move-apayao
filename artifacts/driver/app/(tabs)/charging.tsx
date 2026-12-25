@@ -19,7 +19,7 @@ import { Notice } from "@/components/ui/Notice";
 import { StateView } from "@/components/ui/StateView";
 import { PageTitle, TabScreen } from "@/components/ui/TabScreen";
 import { LguVehiclePin } from "@/components/LguVehiclePin";
-import { PinMarker } from "@/components/PinMarker";
+import { NAME_BUBBLE, PinMarker } from "@/components/PinMarker";
 import { font, radius, space, typography } from "@/constants/theme";
 import { useDriverGate } from "@/contexts/DriverGateContext";
 import { useNoAnswer } from "@/hooks/useDataView";
@@ -221,6 +221,7 @@ export default function ChargingScreen() {
               {stations.map((s) => (
                 <Marker
                   key={s.id}
+                  identifier={NAME_BUBBLE}
                   coordinate={{ latitude: s.lat, longitude: s.lon }}
                   title={s.name}
                   description={s.openingHours ?? undefined}
