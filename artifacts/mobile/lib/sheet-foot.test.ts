@@ -35,6 +35,11 @@ test("the buttons of a long sheet stay in view under the part that scrolls", () 
   }
 });
 
+test("the sheet keeps its last button above the phone's bar, also with the keyboard open", () => {
+  // The room for the keyboard is one bar less because of it (the next test).
+  assert.match(read("../components/ui/BottomSheet.tsx"), /style=\{\[\s*styles\.sheet,\s*\{[^}]*\bpaddingBottom: insets\.bottom \+ spacing\.md,\s*\},/);
+});
+
 test("with the keyboard open the foot stands right above it, with room for the text", () => {
   // The keyboard's height has the phone's bar in it, and the foot keeps clear of that bar already.
   for (const { name, source, mark } of SHEETS) {

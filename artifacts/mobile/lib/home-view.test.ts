@@ -296,7 +296,8 @@ describe("the screen", () => {
     assert.match(turnOn, /if \(gate === "ok"\) return location\.refresh\(\);/);
     assert.match(turnOn, /if \(canAskAgain\) return location\.refresh\(\);/);
     assert.match(home, /onRecenter=\{user \? \(\) => undefined : askLocation\}/);
-    assert.match(home, /homeFocus\(routes, view, user, askedForMe, chipPresses\)/);
+    // useMemo must know the presses too: else a press on the chosen chip does not move the map.
+    assert.match(home, /homeFocus\(routes, view, user, askedForMe, chipPresses\),\s*\[routes, view, user, askedForMe, chipPresses\]/);
   });
 
   it("the old cards are gone", () => {
