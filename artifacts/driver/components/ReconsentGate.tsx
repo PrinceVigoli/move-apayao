@@ -66,6 +66,7 @@ export function ReconsentGate({
   // navigator, so a pushed route has nowhere to show. Closing the reader never
   // dismisses the gate or touches the ticks, which live with the caller.
   const [legalDoc, setLegalDoc] = useState<LegalDocumentKey | null>(null);
+  const page = useRef<ScrollView>(null);
   // Single flight (rule 7): set synchronously, so a double tap sends once.
   const inFlight = useRef(false);
 
@@ -82,7 +83,9 @@ export function ReconsentGate({
     if (inFlight.current) return;
     setError(null);
     if (!consentComplete(consent, showAge)) {
+      // The button is always in view, the boxes may not be.
       setError(CONSENT_INCOMPLETE_MESSAGE);
+      page.current?.scrollToEnd({ animated: true });
       return;
     }
     inFlight.current = true;
@@ -125,9 +128,11 @@ export function ReconsentGate({
   return (
     <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
       <ScrollView
+        ref={page}
+        style={{ flex: 1 }}
         contentContainerStyle={{
           paddingTop: 40,
-          paddingBottom: insets.bottom + 24,
+          paddingBottom: 24,
           paddingHorizontal: 24,
         }}
         keyboardShouldPersistTaps="handled"
@@ -149,18 +154,21 @@ export function ReconsentGate({
           showAge={showAge}
           onOpenDocument={setLegalDoc}
         />
+      </ScrollView>
+      {/* The page is longer than the phone, and nothing else closes it. */}
+      <View style={[styles.foot, { borderTopColor: colors.border, paddingBottom: insets.bottom + space.lg }]}>
         {error && (
-          <Text style={[styles.error, { color: colors.destructiveText }]} accessibilityRole="alert">
+          <Text style={[styles.error, { color: colors.destructiveText }]} accessibilityRole="alert" numberOfLines={3}>
             {error}
           </Text>
         )}
         <Button
           title="Agree and continue"
           size="lg"
+          wrap
           loading={record.isPending}
           disabled={record.isPending}
           onPress={() => void agree()}
-          style={{ marginTop: 20 }}
         />
         <Button
           title="Sign out"
@@ -168,9 +176,8 @@ export function ReconsentGate({
           size="lg"
           disabled={record.isPending}
           onPress={onSignOut}
-          style={{ marginTop: 10 }}
         />
-      </ScrollView>
+      </View>
       <OfflineBanner status={bannerStatus} />
     </View>
   );
@@ -179,5 +186,11 @@ export function ReconsentGate({
 const styles = StyleSheet.create({
   title: { ...typography.title, textAlign: "center", marginTop: space.md },
   body: { ...typography.body, textAlign: "center", marginTop: space.sm },
-  error: { ...typography.bodyStrong, textAlign: "center", marginTop: space.md },
+  foot: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 24,
+    paddingTop: space.md,
+    gap: space.md,
+  },
+  error: { ...typography.bodyStrong, textAlign: "center" },
 });

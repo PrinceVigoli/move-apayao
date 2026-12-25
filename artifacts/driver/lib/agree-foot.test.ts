@@ -1,0 +1,42 @@
+/** The agree page and sign-up: the button and what is wrong are in view, above the phone's bar. */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+const gate = read("../components/ReconsentGate.tsx");
+const scrolls = gate.slice(gate.indexOf("<ScrollView"), gate.indexOf("</ScrollView>"));
+const below = gate.slice(gate.indexOf("</ScrollView>"), gate.indexOf("const styles"));
+
+test("the buttons of the agree page stand under the part that scrolls, above the phone's bar", () => {
+  assert.match(scrolls, /\{sos\}[\s\S]*\{RECONSENT_TITLE\}[\s\S]*<ConsentBlock/);
+  assert.doesNotMatch(scrolls, /<Button\b|\{error\}|insets\.bottom/);
+  assert.match(
+    below,
+    /^<\/ScrollView>\s*(\{\/\*[^\n]*\*\/\}\s*)?<View style=\{\[styles\.foot, \{ borderTopColor: colors\.border, paddingBottom: insets\.bottom \+ space\.lg \}\]\}>[\s\S]*\{error\}[\s\S]*title="Agree and continue"[\s\S]*title="Sign out"/,
+  );
+  assert.match(gate, /foot: \{\s*borderTopWidth: StyleSheet\.hairlineWidth,/);
+  // The offline bar lies at the top of the page, over what scrolls.
+  assert.match(below, /<\/View>\s*<OfflineBanner status=\{bannerStatus\} \/>\s*<\/View>/);
+});
+
+test("with large text the buttons do not take the page", () => {
+  // Three lines hold each of our own messages at text size 2 on a phone 360 dp wide; a raw server text is longer.
+  assert.match(below, /accessibilityRole="alert" numberOfLines=\{3\}/);
+  // It does not fit on one line there.
+  assert.match(below, /title="Agree and continue"\s+size="lg"\s+wrap\s/);
+});
+
+test("'Please tick every box' comes with the boxes: the button is in view without them", () => {
+  assert.match(gate, /<ScrollView\s+ref=\{page\}/);
+  assert.match(gate, /setError\(CONSENT_INCOMPLETE_MESSAGE\);\s*page\.current\?\.scrollToEnd\(\{ animated: true \}\);\s*return;/);
+});
+
+test("sign-up moves to its message and the button under it, on both steps", () => {
+  const signUp = read("../app/(auth)/signup.tsx");
+  assert.match(signUp, /const end = useShowEnd\(!!error\);/);
+  assert.match(signUp, /<FormScrollView\s+\{\.\.\.end\}/);
+  // On both steps the message and the button are the last things on the page.
+  const steps = [...signUp.matchAll(/\{error && \(\s*<Notice tone="error" style=\{styles\.error\}>\s*\{error\}\s*<\/Notice>\s*\)\}\s*<Button\s[^>]*?title="([^"]+)"[\s\S]*?\/>\s*<\/>/g)];
+  assert.deepEqual(steps.map((step) => step[1]), ["Continue", "Submit application"]);
+});

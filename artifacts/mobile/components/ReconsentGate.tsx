@@ -21,6 +21,7 @@ import {
 import { OfflineBanner, useOfflineBannerStatus } from "@/components/OfflineBanner";
 import { LegalDocumentView } from "@/components/LegalDocumentView";
 import { useColors } from "@/hooks/useColors";
+import { spacing } from "@/constants/theme";
 import type { LegalDocumentKey } from "@workspace/legal-content";
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal";
 import { ANSWER_TIMEOUT_MS, answerWithin, offlineAwareErrorMessage } from "@/lib/offline-errors";
@@ -60,6 +61,7 @@ export function ReconsentGate({
   // would sit under it. Closing the reader never closes the gate or touches
   // the ticks, which live with the caller.
   const [legalDoc, setLegalDoc] = useState<LegalDocumentKey | null>(null);
+  const page = useRef<ScrollView>(null);
   // Single flight (rule 7): set synchronously, so a double tap sends once.
   const inFlight = useRef(false);
 
@@ -67,7 +69,9 @@ export function ReconsentGate({
     if (inFlight.current) return;
     setError(null);
     if (!consentComplete(consent, showAge)) {
+      // The button is always in view, the boxes may not be.
       setError(CONSENT_INCOMPLETE_MESSAGE);
+      page.current?.scrollToEnd({ animated: true });
       return;
     }
     inFlight.current = true;
@@ -115,9 +119,11 @@ export function ReconsentGate({
       ) : (
       <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
         <ScrollView
+          ref={page}
+          style={{ flex: 1 }}
           contentContainerStyle={{
             paddingTop: 40,
-            paddingBottom: insets.bottom + 24,
+            paddingBottom: 24,
             paddingHorizontal: 24,
           }}
           keyboardShouldPersistTaps="handled"
@@ -136,8 +142,11 @@ export function ReconsentGate({
             showAge={showAge}
             onOpenDocument={setLegalDoc}
           />
+        </ScrollView>
+        {/* The page is longer than the phone, and nothing else closes it. */}
+        <View style={[styles.foot, { borderTopColor: colors.border, paddingBottom: insets.bottom + spacing.md }]}>
           {error && (
-            <Text style={[styles.error, { color: colors.destructive }]} accessibilityRole="alert">
+            <Text style={[styles.error, { color: colors.destructive }]} accessibilityRole="alert" numberOfLines={3}>
               {error}
             </Text>
           )}
@@ -147,7 +156,6 @@ export function ReconsentGate({
             loading={record.isPending}
             disabled={record.isPending}
             onPress={() => void agree()}
-            style={{ marginTop: 20 }}
           />
           <Button
             title="Sign out"
@@ -155,9 +163,8 @@ export function ReconsentGate({
             size="lg"
             disabled={record.isPending}
             onPress={onSignOut}
-            style={{ marginTop: 10 }}
           />
-        </ScrollView>
+        </View>
         <OfflineBanner status={bannerStatus} />
       </View>
       )}
@@ -169,5 +176,11 @@ export function ReconsentGate({
 const styles = StyleSheet.create({
   title: { fontSize: 24, lineHeight: 30, fontFamily: "Inter_700Bold", textAlign: "center", marginTop: 12 },
   body: { fontSize: 16, lineHeight: 24, fontFamily: "Inter_400Regular", textAlign: "center", marginTop: 8 },
-  error: { fontSize: 14, lineHeight: 20, fontFamily: "Inter_600SemiBold", textAlign: "center", marginTop: 14 },
+  foot: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 24,
+    paddingTop: spacing.sm,
+    gap: spacing.sm,
+  },
+  error: { fontSize: 14, lineHeight: 20, fontFamily: "Inter_600SemiBold", textAlign: "center" },
 });

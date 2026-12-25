@@ -40,6 +40,7 @@ export default function SignupScreen() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [consent, setConsent] = useState(NO_CONSENT);
+  const page = useRef<ScrollView>(null);
   // Single flight (rule 7): set synchronously, so a double tap sends once.
   const inFlight = useRef(false);
   const submit = async () => {
@@ -88,6 +89,7 @@ export default function SignupScreen() {
       behavior="padding"
     >
       <ScrollView
+        ref={page}
         contentContainerStyle={[
           styles.content,
           { paddingTop: spacing.xs, paddingBottom: insets.bottom + spacing.xl },
@@ -183,9 +185,13 @@ export default function SignupScreen() {
           showAge
         />
         {error && (
-          <InlineNotice tone="error" style={styles.notice}>
-            {error}
-          </InlineNotice>
+          // Not to the page's end: over an open keyboard "Sign in" would take the message's place on a small phone.
+          <View
+            style={styles.notice}
+            onLayout={(e) => page.current?.scrollTo({ y: e.nativeEvent.layout.y - spacing.md, animated: true })}
+          >
+            <InlineNotice tone="error">{error}</InlineNotice>
+          </View>
         )}
         <Button
           title="Create account"

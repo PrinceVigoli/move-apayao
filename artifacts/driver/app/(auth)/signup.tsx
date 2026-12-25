@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
+import { useShowEnd } from "@/hooks/useShowEnd";
 import { Button } from "@/components/ui/Button";
 import { FormScrollView } from "@/components/ui/FormScrollView";
 import { PremiumField } from "@/components/PremiumField";
@@ -55,6 +56,8 @@ export default function DriverSignupScreen() {
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [consent, setConsent] = useState(NO_CONSENT);
+  // The message appears above the last button, on both steps.
+  const end = useShowEnd(!!error);
   // Single flight (rule 7): set synchronously, so a double tap sends once.
   const inFlight = useRef(false);
   const next = () => {
@@ -108,6 +111,7 @@ export default function DriverSignupScreen() {
   return (
     <View style={[styles.page, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       <FormScrollView
+        {...end}
         contentContainerStyle={[
           styles.content,
           { paddingTop: 18, paddingBottom: insets.bottom + 30 },
