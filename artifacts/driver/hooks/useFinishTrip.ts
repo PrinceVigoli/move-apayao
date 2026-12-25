@@ -13,6 +13,7 @@ import {
 } from "@workspace/api-client-react";
 import type { FinishTripSheetProps } from "@/components/FinishTripSheet";
 import { finishFailure, sendTripStep } from "@/lib/trip-stage";
+import { keepTripStep } from "@/lib/trip-step-cache";
 
 /**
  * Finishing a trip, the same on the trip and the navigation screen: `open`
@@ -65,7 +66,7 @@ export function useFinishTrip(
     setError(null);
     try {
       const result = await sendTripStep({
-        send: () => completeTrip.mutateAsync({ id: tripId }),
+        send: () => completeTrip.mutateAsync({ id: tripId }).then(keepTripStep(queryClient, tripId)),
         known: () => queryClient.getQueryData<GetTripQueryResult>(getGetTripQueryKey(tripId))?.trip.status,
         readAgain: input.readAgain,
         wanted: "completed",
