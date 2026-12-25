@@ -2,7 +2,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { DECLINE_OPTIONS, fareConfirmPollMs, legText, offerPaymentText, offerTiles, tripPanelTexts } from "./offer-view";
+import {
+  DECLINE_OPTIONS,
+  fareConfirmPollMs,
+  legText,
+  offerPaymentText,
+  offerTiles,
+  tripListFare,
+  tripPanelTexts,
+} from "./offer-view";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 
@@ -54,20 +62,64 @@ test("payment line: cash, and how many people", () => {
 });
 
 test("the trip panel says cash with the fare: on its tile and under the passenger's name", () => {
-  assert.deepEqual(tripPanelTexts({ passengerCount: 1, fareAmount: 56 }), {
+  assert.deepEqual(tripPanelTexts({ status: "accepted", passengerCount: 1, fareAmount: 56 }), {
     fare: "Cash ₱56",
     fareA11y: "Fare, cash, 56.00 pesos",
     passenger: "1 passenger · Cash ₱56",
     passengerA11y: "1 passenger, cash, 56.00 pesos",
   });
-  assert.equal(tripPanelTexts({ passengerCount: 3, fareAmount: 67.5 }).passenger, "3 passengers · Cash ₱67.50");
+  assert.equal(
+    tripPanelTexts({ status: "in_progress", passengerCount: 3, fareAmount: 67.5 }).passenger,
+    "3 passengers · Cash ₱67.50",
+  );
   // No fare: only the people, and no "Cash --".
-  assert.deepEqual(tripPanelTexts({ fareAmount: null }), {
+  assert.deepEqual(tripPanelTexts({ status: "accepted", fareAmount: null }), {
     fare: "--",
     fareA11y: "Fare, not known",
     passenger: "1 passenger",
     passengerA11y: "1 passenger",
   });
+});
+
+test("a cancelled ride is not paid: \"No charge\" on its page and in the list, also aloud", () => {
+  // The server keeps the number the fare had.
+  for (const cancelStage of ["accepted", "arrived", null, undefined] as const) {
+    const trip = { status: "cancelled", cancelStage, passengerCount: 1, fareAmount: 56 } as const;
+    assert.deepEqual(tripPanelTexts(trip), {
+      fare: "No charge",
+      fareA11y: "Fare, no charge",
+      passenger: "1 passenger",
+      passengerA11y: "1 passenger",
+    });
+    assert.deepEqual(tripListFare(trip), { text: "No charge", a11y: "no charge" });
+  }
+  // Closed by the office on the road: it may have been paid, so nothing is promised, as in the passenger's app.
+  const stopped = { status: "cancelled", cancelStage: "in_progress", passengerCount: 2, fareAmount: 56 } as const;
+  assert.deepEqual(tripPanelTexts(stopped), {
+    fare: "--",
+    fareA11y: "Fare, not known",
+    passenger: "2 passengers",
+    passengerA11y: "2 passengers",
+  });
+  assert.deepEqual(tripListFare(stopped), { text: "--", a11y: "fare not known" });
+});
+
+test("the list keeps the fare of every other ride", () => {
+  assert.deepEqual(tripListFare({ status: "completed", fareAmount: 56 }), { text: "₱56", a11y: "fare ₱56" });
+  assert.deepEqual(tripListFare({ status: "accepted", fareAmount: 67.5 }), { text: "₱67.50", a11y: "fare ₱67.50" });
+  assert.deepEqual(tripListFare({ status: "completed", fareAmount: null }), { text: "--", a11y: "fare not known" });
+});
+
+test("wiring: the page of a trip and the list both take the fare from here", () => {
+  assert.match(read("../app/trip/[id].tsx"), /const texts = tripPanelTexts\(trip\);/);
+  const list = read("../app/(tabs)/trips.tsx");
+  assert.match(list, /const fare = tripListFare\(trip\);/);
+  assert.match(list, /\$\{statusLabel\(trip\.status\)\}, \$\{fare\.a11y\}`\}/);
+  assert.doesNotMatch(list, /pesoText|fareAmount/);
+  // The words stand beside "Cancelled": at the right, with large text, they took the room of the address.
+  assert.match(list, /const free = noCharge\(trip\);/);
+  assert.match(list, /<StatusPill status=\{trip\.status\} \/>\s*\{free && <Text [^\n]*>\{fare\.text\}<\/Text>\}/);
+  assert.match(list, /\{!free && <Text style=\{\[styles\.fare, [^\n]*>\{fare\.text\}<\/Text>\}/);
 });
 
 test("the trip is read every 2 s while the passenger decides, else every 5 s", () => {

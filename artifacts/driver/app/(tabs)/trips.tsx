@@ -13,7 +13,8 @@ import { StatusPill } from "@/components/ui/StatusPill";
 import { radius, space, typography } from "@/constants/theme";
 import { APP_VARIANT } from "@/lib/app-variant";
 import { cleanAddress } from "@/lib/clean-address";
-import { pesoText, tripListDay } from "@/lib/earnings-view";
+import { tripListDay } from "@/lib/earnings-view";
+import { noCharge, tripListFare } from "@/lib/offer-view";
 import { statusLabel } from "@/lib/status-label";
 
 export default function DriverTripsScreen() {
@@ -46,13 +47,14 @@ export default function DriverTripsScreen() {
             const done = trip.status === "completed";
             const destination = cleanAddress(trip.dropoffAddress, "Trip destination");
             const day = tripListDay(trip.createdAt);
-            const fare = pesoText(trip.fareAmount);
+            const fare = tripListFare(trip);
+            const free = noCharge(trip);
             return (
               <Pressable
                 key={trip.id}
                 onPress={() => router.push(`/trip/${trip.id}`)}
                 accessibilityRole="button"
-                accessibilityLabel={`${destination}, ${day}, ${statusLabel(trip.status)}, fare ${fare}`}
+                accessibilityLabel={`${destination}, ${day}, ${statusLabel(trip.status)}, ${fare.a11y}`}
                 accessibilityHint="Opens the trip details"
                 style={({ pressed }) => [
                   styles.row,
@@ -78,9 +80,11 @@ export default function DriverTripsScreen() {
                   <View style={styles.metaRow}>
                     <Text style={[styles.meta, { color: colors.mutedForeground }]}>{day}</Text>
                     <StatusPill status={trip.status} />
+                    {free && <Text style={[styles.meta, { color: colors.foreground }]}>{fare.text}</Text>}
                   </View>
                 </View>
-                <Text style={[styles.fare, { color: colors.foreground }]}>{fare}</Text>
+                {/* Words here would take the room of the address with large text. */}
+                {!free && <Text style={[styles.fare, { color: colors.foreground }]}>{fare.text}</Text>}
                 <Feather name="chevron-right" size={20} color={colors.mutedForeground} />
               </Pressable>
             );
