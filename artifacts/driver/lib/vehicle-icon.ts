@@ -12,7 +12,7 @@
  */
 export type VehicleKind = "ejeep" | "etrike" | "ctrike" | "trike" | "unknown";
 
-export type VehicleIconName = "jeepney" | "rickshaw-electric" | "rickshaw" | "car";
+export type VehicleIconName = "jeepney" | "lightning-bolt" | "rickshaw" | "car";
 
 export interface VehicleIconInput {
   serviceClass?: string | null;
@@ -34,7 +34,7 @@ const KINDS: Record<string, Exclude<VehicleKind, "unknown">> = {
 
 const ICONS: Record<VehicleKind, VehicleIconName> = {
   ejeep: "jeepney",
-  etrike: "rickshaw-electric",
+  etrike: "lightning-bolt",
   ctrike: "rickshaw",
   trike: "rickshaw",
   unknown: "car",
