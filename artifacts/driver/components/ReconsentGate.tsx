@@ -20,8 +20,10 @@ import {
 import { OfflineBanner, useOfflineBannerStatus } from "@/components/OfflineBanner";
 import { LegalDocumentView } from "@/components/LegalDocumentView";
 import { useColors } from "@/hooks/useColors";
+import { useOpenBox } from "@/hooks/useOpenBox";
 import { space, typography } from "@/constants/theme";
 import type { LegalDocumentKey } from "@workspace/legal-content";
+import { topBanners } from "@/lib/home-layout";
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal";
 import { offlineAwareErrorMessage } from "@/lib/offline-errors";
 import { ANSWER_TIMEOUT_MS, withinTime } from "@/lib/within-time";
@@ -66,7 +68,7 @@ export function ReconsentGate({
   // navigator, so a pushed route has nowhere to show. Closing the reader never
   // dismisses the gate or touches the ticks, which live with the caller.
   const [legalDoc, setLegalDoc] = useState<LegalDocumentKey | null>(null);
-  const page = useRef<ScrollView>(null);
+  const openBox = useOpenBox(consent, showAge);
   // Single flight (rule 7): set synchronously, so a double tap sends once.
   const inFlight = useRef(false);
 
@@ -85,7 +87,7 @@ export function ReconsentGate({
     if (!consentComplete(consent, showAge)) {
       // The button is always in view, the boxes may not be.
       setError(CONSENT_INCOMPLETE_MESSAGE);
-      page.current?.scrollToEnd({ animated: true });
+      openBox.show(topBanners.height());
       return;
     }
     inFlight.current = true;
@@ -128,7 +130,7 @@ export function ReconsentGate({
   return (
     <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
       <ScrollView
-        ref={page}
+        {...openBox.scroll}
         style={{ flex: 1 }}
         contentContainerStyle={{
           paddingTop: 40,
@@ -153,6 +155,7 @@ export function ReconsentGate({
           }}
           showAge={showAge}
           onOpenDocument={setLegalDoc}
+          onPlace={openBox.onPlace}
         />
       </ScrollView>
       {/* The page is longer than the phone, and nothing else closes it. */}

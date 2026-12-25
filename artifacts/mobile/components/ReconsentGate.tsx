@@ -21,6 +21,7 @@ import {
 import { OfflineBanner, useOfflineBannerStatus } from "@/components/OfflineBanner";
 import { LegalDocumentView } from "@/components/LegalDocumentView";
 import { useColors } from "@/hooks/useColors";
+import { useOpenBox } from "@/hooks/useOpenBox";
 import { spacing } from "@/constants/theme";
 import type { LegalDocumentKey } from "@workspace/legal-content";
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal";
@@ -52,6 +53,7 @@ export function ReconsentGate({
   const insets = useModalInsets();
   const queryClient = useQueryClient();
   const bannerStatus = useOfflineBannerStatus();
+  const [barHeight, setBarHeight] = useState(0);
   // Nothing else can be reached while it sends, so never without a limit.
   const record = useRecordConsent({
     mutation: { mutationFn: ({ data }) => answerWithin(recordConsent(data), ANSWER_TIMEOUT_MS) },
@@ -61,7 +63,7 @@ export function ReconsentGate({
   // would sit under it. Closing the reader never closes the gate or touches
   // the ticks, which live with the caller.
   const [legalDoc, setLegalDoc] = useState<LegalDocumentKey | null>(null);
-  const page = useRef<ScrollView>(null);
+  const openBox = useOpenBox(consent, showAge);
   // Single flight (rule 7): set synchronously, so a double tap sends once.
   const inFlight = useRef(false);
 
@@ -71,7 +73,7 @@ export function ReconsentGate({
     if (!consentComplete(consent, showAge)) {
       // The button is always in view, the boxes may not be.
       setError(CONSENT_INCOMPLETE_MESSAGE);
-      page.current?.scrollToEnd({ animated: true });
+      openBox.show(bannerStatus === "hidden" ? 0 : barHeight);
       return;
     }
     inFlight.current = true;
@@ -119,7 +121,7 @@ export function ReconsentGate({
       ) : (
       <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
         <ScrollView
-          ref={page}
+          {...openBox.scroll}
           style={{ flex: 1 }}
           contentContainerStyle={{
             paddingTop: 40,
@@ -141,6 +143,7 @@ export function ReconsentGate({
             }}
             showAge={showAge}
             onOpenDocument={setLegalDoc}
+            onPlace={openBox.onPlace}
           />
         </ScrollView>
         {/* The page is longer than the phone, and nothing else closes it. */}
@@ -165,7 +168,7 @@ export function ReconsentGate({
             onPress={onSignOut}
           />
         </View>
-        <OfflineBanner status={bannerStatus} />
+        <OfflineBanner status={bannerStatus} onHeight={setBarHeight} />
       </View>
       )}
       </SafeAreaInsetsContext.Provider>

@@ -27,9 +27,25 @@ test("with large text the buttons do not take the page", () => {
   assert.match(below, /title="Agree and continue"\s+size="lg"\s+wrap\s/);
 });
 
-test("'Please tick every box' comes with the boxes: the button is in view without them", () => {
-  assert.match(gate, /<ScrollView\s+ref=\{page\}/);
-  assert.match(gate, /setError\(CONSENT_INCOMPLETE_MESSAGE\);\s*page\.current\?\.scrollToEnd\(\{ animated: true \}\);\s*return;/);
+test("'Please tick every box' comes with the first box that is not ticked: the button is in view without it", () => {
+  assert.match(gate, /const openBox = useOpenBox\(consent, showAge\);/);
+  assert.match(gate, /setError\(CONSENT_INCOMPLETE_MESSAGE\);\s*openBox\.show\(topBanners\.height\(\)\);\s*return;/);
+  assert.match(gate, /<ScrollView\s+\{\.\.\.openBox\.scroll\}/);
+  assert.match(scrolls, /<ConsentBlock\s[\s\S]*\sonPlace=\{openBox\.onPlace\}/);
+  // Each part of the block says where it stands.
+  const block = read("../components/ConsentBlock.tsx");
+  assert.match(block, /const place = \(part: ConsentPart\) =>\s*onPlace && \(\(e: LayoutChangeEvent\) => onPlace\(part, e\.nativeEvent\.layout\)\);/);
+  assert.match(block, /<View style=\{styles\.wrap\} onLayout=\{place\("block"\)\}>/);
+  for (const box of ["terms", "privacy", "age"]) {
+    assert.match(block, new RegExp(`checked=\\{value\\.${box}\\}\\s+onLayout=\\{place\\("${box}"\\)\\}`), box);
+  }
+  assert.match(block, /<View style=\{styles\.row\} onLayout=\{onLayout\}>/);
+  const hook = read("../hooks/useOpenBox.ts");
+  // The message takes its room from the page only after the press: it looks again then, from where the page was.
+  assert.match(hook, /asked\.current = \{ offset: offset\.current, covered \};\s*look\(\);/);
+  assert.match(hook, /visible\.current = e\.nativeEvent\.layout\.height;\s*(\/\/[^\n]*\s*)?look\(\);\s*asked\.current = null;/);
+  // Back from the Terms the page is a new one, at its top.
+  assert.match(hook, /view\.current = node;\s*offset\.current = 0;\s*asked\.current = null;\s*\}, \[\]\);/);
 });
 
 test("sign-up moves to its message and the button under it, on both steps", () => {

@@ -1,5 +1,5 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type LayoutRectangle } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
 import { APP_VARIANT } from "@/lib/app-variant";
@@ -12,6 +12,9 @@ export interface ConsentChoices {
   privacy: boolean;
   age: boolean;
 }
+
+/** The whole block, or one box with its text. */
+export type ConsentPart = "block" | keyof ConsentChoices;
 
 export const NO_CONSENT: ConsentChoices = { terms: false, privacy: false, age: false };
 
@@ -56,20 +59,25 @@ export function ConsentBlock({
   onChange,
   showAge = false,
   onOpenDocument,
+  onPlace,
 }: {
   value: ConsentChoices;
   onChange: (next: ConsentChoices) => void;
   showAge?: boolean;
   /** Opens a document. Default: the in-app legal screen. The re-consent gate passes its own, because a pushed route would sit under the gate. */
   onOpenDocument?: (doc: LegalDocumentKey) => void;
+  /** Where each part stands: the block in what holds it, a box in the block. */
+  onPlace?: (part: ConsentPart, layout: LayoutRectangle) => void;
 }) {
   const colors = useColors();
   const router = useRouter();
   const openDocument = (doc: LegalDocumentKey) =>
     onOpenDocument ? onOpenDocument(doc) : router.push({ pathname: "/legal/[doc]", params: { doc } });
   const link = { color: colors.accent, fontFamily: font.semibold } as const;
+  const place = (part: ConsentPart) =>
+    onPlace && ((e: LayoutChangeEvent) => onPlace(part, e.nativeEvent.layout));
   return (
-    <View style={styles.wrap}>
+    <View style={styles.wrap} onLayout={place("block")}>
       <View style={[styles.summary, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <Text style={[styles.summaryTitle, { color: colors.foreground }]}>How we use your data</Text>
         {SUMMARY.map((line) => (
@@ -81,6 +89,7 @@ export function ConsentBlock({
       </View>
       <ConsentCheck
         checked={value.terms}
+        onLayout={place("terms")}
         onToggle={() => onChange({ ...value, terms: !value.terms })}
         label="I agree to the Terms of Service"
       >
@@ -91,6 +100,7 @@ export function ConsentBlock({
       </ConsentCheck>
       <ConsentCheck
         checked={value.privacy}
+        onLayout={place("privacy")}
         onToggle={() => onChange({ ...value, privacy: !value.privacy })}
         label="I have read the Privacy Notice and I consent to MOVE Apayao processing my personal data"
       >
@@ -104,6 +114,7 @@ export function ConsentBlock({
       {showAge && (
         <ConsentCheck
           checked={value.age}
+          onLayout={place("age")}
           onToggle={() => onChange({ ...value, age: !value.age })}
           label="I am 18 or older."
         >
@@ -116,18 +127,20 @@ export function ConsentBlock({
 
 function ConsentCheck({
   checked,
+  onLayout,
   onToggle,
   label,
   children,
 }: {
   checked: boolean;
+  onLayout?: (e: LayoutChangeEvent) => void;
   onToggle: () => void;
   label: string;
   children: React.ReactNode;
 }) {
   const colors = useColors();
   return (
-    <View style={styles.row}>
+    <View style={styles.row} onLayout={onLayout}>
       <Pressable
         onPress={onToggle}
         accessibilityRole="checkbox"
