@@ -66,19 +66,21 @@ async function toEtrikeWait(reader: Reader, row: EtrikeWait): Promise<EtrikeWait
 const isLive = () => and(eq(waits.status, "waiting"), gt(waits.expiresAt, sql`now()`));
 
 /** What a push needs of a wait that has just ended. */
-const JUST_ENDED = { id: waits.id, routeId: waits.routeId, passengerId: waits.passengerId, spotLat: waits.spotLat };
+const JUST_ENDED = { id: waits.id, routeId: waits.routeId, passengerId: waits.passengerId, spotLat: waits.spotLat, expiresAt: waits.expiresAt };
 type JustEnded = Pick<EtrikeWait, keyof typeof JUST_ENDED>;
 
-/**
- * One push per ended wait: its UPDATE returned it once. Not awaited, because a driver's position must not wait for it.
- * An e-trike that came is old news after ten minutes; that the wait is over is not, for a phone that had no signal.
- */
+/** Seconds: after that, nobody needs to hear it any more. */
+const NEWS_FOR_S = { served: 600, expired: 3600 };
+
+/** One push per ended wait: its UPDATE returned it once. Not awaited, because a driver's position must not wait for it. */
 function tellPassengers(ended: JustEnded[], status: "served" | "expired"): void {
-  for (const { id, routeId, passengerId, spotLat } of ended) {
+  for (const { id, routeId, passengerId, spotLat, expiresAt } of ended) {
+    // The server was down for long, and this wait ended hours ago.
+    if (Date.now() - expiresAt.getTime() > NEWS_FOR_S.expired * 1000) continue;
     void sendPushToUser(passengerId, {
       ...waitEndedText(status, spotLat !== null),
       data: { type: "etrike_wait", routeId, waitId: id, status },
-      ttl: status === "served" ? 600 : undefined,
+      ttl: NEWS_FOR_S[status],
     }).catch((err) => logger.warn({ err, waitId: id }, "E-trike wait notification failed"));
   }
 }

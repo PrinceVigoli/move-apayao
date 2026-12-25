@@ -371,9 +371,9 @@ test("a wait that an e-trike or the timer ends is told once, on the phone; every
       const to = await phones.phoneOf(p.id);
       return { passengerId: p.id, to, id: (await t.createEtrikeWait(p.id, { routeId, stopId, clientRequestId })).wait.id };
     };
-    /** Everything Expo gets: no name, and nothing about the place. Only the e-trike that came is old news after ten minutes. */
+    /** Everything Expo gets: no name, and nothing about the place. A phone without signal gets it for ten minutes, or an hour. */
     const push = ({ to, id }: { to: string; id: number }, status: string, title: string, body: string) =>
-      ({ to, sound: "default", priority: "high", title, body, data: { type: "etrike_wait", routeId, waitId: id, status }, ...(status === "served" && { ttl: 600 }) });
+      ({ to, sound: "default", priority: "high", title, body, data: { type: "etrike_wait", routeId, waitId: id, status }, ttl: status === "served" ? 600 : 3600 });
     const next = "Not on board? Open the app to wait for the next one.";
 
     // At a stop.
@@ -396,6 +396,12 @@ test("a wait that an e-trike or the timer ends is told once, on the phone; every
     assert.deepEqual(await phones.next(2), [c, d].sort(byPhone)
       .map((w) => push(w, "expired", "Your wait ended after 20 minutes", "Still waiting? Open the app to wait again.")));
     await t.expireEtrikeWaits();
+    // The server was down: a wait that ended two hours ago is closed without a word.
+    const old = await wait(s1);
+    await t.sql`update etrike_waits set created_at = now() - interval '140 minutes', expires_at = now() - interval '2 hours' where id = ${old.id}`;
+    assert.equal(await t.expireEtrikeWaits({ passengerId: old.passengerId }), 1);
+    assert.equal((await t.waitRow(old.id)).status, "expired");
+    assert.deepEqual(await phones.next(0), []);
 
     // The app asks itself and shows the end; a cancelled wait needs no word.
     const [asks, cancels, waitsAgain] = [await wait(s1), await wait(s1), await wait(s1)];

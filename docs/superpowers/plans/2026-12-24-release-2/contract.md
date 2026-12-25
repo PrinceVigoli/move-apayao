@@ -249,7 +249,7 @@ Cancel: allowed while `confirmed` on a scheduled, boarding or running trip.
 
 ### 4.5 Driver: check-in, control, manifest
 - `POST /fixed-loop/reservations/{id}/check-in`: actions stay `board | no_show`. `board`: boarding or on route, from `confirmed` or `no_show`, any stop, same place number (SL 2.5). `no_show`: on route, any stop. A repeat = 200 with the ticket. No free place after a no-show: 409 `FULL`. From `no_show` when the passenger has another `confirmed`/`boarded` booking on this run: 409 `ALREADY_BOOKED` (the unique index would give a 500). Segments needed = from `currentStopIndex` to `max(dropoff_index, currentStopIndex+1)`, so someone boarded after their own drop-off still takes a place.
-- `POST /fixed-loop/runs/{id}/control`: `next_stop` no longer blocked by unanswered bookings; + `keepBoarded?: boolean`; + `action:"finish"` (on route, from any stop; people aboard need `confirmAlighted:true`, else 409; repeat = 200). At the end `boarded` → `completed`, `confirmed` → `no_show` with `run_end`.
+- `POST /fixed-loop/runs/{id}/control`: `next_stop` with `keepBoarded:true` is never blocked by unanswered bookings; without it (LGU vc11) it is a 409 "Confirm boarding or no-show for passengers at this stop before advancing." until every booking up to this stop is answered; + `keepBoarded?: boolean`; + `action:"finish"` (on route, from any stop; people aboard need `confirmAlighted:true`, else 409; repeat = 200). At the end `boarded` → `completed`, `confirmed` → `no_show` with `run_end`.
 - `GET /fixed-loop/runs/{id}/manifest`: + `load`. `?view=driver` leaves out completed walk-ins.
 - `GET …/passenger-locations`: pin rule R20.
 
@@ -344,7 +344,7 @@ Apps re-check on every answer, so features turn on by themselves after the deplo
 | vc8, offer / earnings | `fareAmount` is already the offer fare. `distance` pesos cover both legs, so lines still add up. |
 | vc8, vc14, photo | Text: "Sent a photo. Update the app to see it." |
 | Passenger vc14 | Sees "searching" while an offer is out; no PIN card; never asked about the fare, so the driver never waits; books e-jeep by stop as before; e-trike wait by stop. |
-| LGU vc11 | Boards at the stop as before; `next_stop` is no longer blocked and completes due riders; hop-ons look like walk-ins; e-trike spot waits count at the next stop. |
+| LGU vc11 | Boards at the stop as before; `next_stop` is a 409 until every booking up to this stop is answered, as today, and then completes due riders; hop-ons look like walk-ins; e-trike spot waits count at the next stop. |
 | Trip or run in progress at deploy | New fields null; nothing changes for it. |
 | Old dashboard tab, website | Unchanged calls. |
 
