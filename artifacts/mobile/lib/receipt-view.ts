@@ -157,9 +157,10 @@ export function reservationReceiptView(receipt: ReservationReceipt): ReceiptView
     { label: "Route", value: direction ? `${loop} (${direction})` : loop },
     { label: "Boarding stop", value: orBlank(receipt.boardingStop) },
     { label: "Drop-off stop", value: orBlank(receipt.dropoffStop) },
-    { label: "Run date", value: formatReceiptDay(receipt.runDate) },
-    { label: "Departure", value: formatReceiptStamp(receipt.departureAtManila) },
-    { label: "Arrival", value: formatReceiptStamp(receipt.arrivalAtManila) },
+    // Of the whole trip, not of the passenger's own stops.
+    { label: "Trip date", value: formatReceiptDay(receipt.runDate) },
+    { label: "Trip start", value: formatReceiptStamp(receipt.departureAtManila) },
+    { label: "Trip end", value: formatReceiptStamp(receipt.arrivalAtManila) },
     { label: "Driver", value: orBlank(receipt.driver?.name) },
     { label: "Unit", value: orBlank(receipt.driver?.unit) },
   ];

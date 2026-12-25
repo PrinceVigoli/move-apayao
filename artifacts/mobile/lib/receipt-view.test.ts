@@ -201,8 +201,10 @@ describe("reservationReceiptView", () => {
     assert.equal(view.number, "MA-E-000007");
     assert.equal(row(view, "Route"), "Kabugao Loop (Clockwise)");
     assert.equal(row(view, "Boarding stop"), "Town Hall");
-    assert.equal(row(view, "Run date"), "Dec 15, 2026");
-    assert.equal(row(view, "Departure"), "Dec 15, 2026, 8:00 AM");
+    // The times of the whole trip, beside the passenger's own stops.
+    assert.equal(row(view, "Trip date"), "Dec 15, 2026");
+    assert.equal(row(view, "Trip start"), "Dec 15, 2026, 8:00 AM");
+    assert.equal(row(view, "Trip end"), "Dec 15, 2026, 8:40 AM");
     assert.equal(row(view, "Unit"), "EJ-3");
     assert.equal(view.note, "Fare: none recorded");
     assert.equal(view.total, null);
