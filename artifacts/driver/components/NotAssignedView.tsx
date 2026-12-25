@@ -38,7 +38,7 @@ export function NotAssignedView({
   const driver = useDriverStatus();
   const offline = useIsOffline();
   const officePhone = useOfficePhone();
-  const view = notAssignedView({ mode, supportPhone: officePhone, onDuty: driver.isOnline });
+  const view = notAssignedView({ mode, supportPhone: officePhone, onDuty: driver.duty === "on" });
   const [checking, setChecking] = useState(false);
   const [answer, setAnswer] = useState<string | null>(null);
   const inFlight = useRef(false);

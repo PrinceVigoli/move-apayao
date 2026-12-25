@@ -162,7 +162,7 @@ test("wiring: the LGU home decides from lguHomeView, with no e-jeep guess and SO
   assert.match(waiting.slice(0, 900), /title="No signal"[\s\S]*when it's back\.[\s\S]*leading=\{<SosButton/);
   // End duty always works: also while the account loads, or when it could not be loaded.
   const lgu = home.slice(home.indexOf("function useEndDuty"), home.indexOf("function OnDemandDriveScreen"));
-  assert.match(lgu, /if \(!driver\.isOnline\) return undefined;[\s\S]{0,200}title: WORDS\.end[\s\S]{0,80}driver\.goOffline\(\)/);
+  assert.match(lgu, /if \(driver\.duty !== "on"\) return undefined;[\s\S]{0,200}title: WORDS\.end[\s\S]{0,80}driver\.goOffline\(\)/);
   const views = lgu.split("<StateView").slice(1).map((v) => v.slice(0, v.indexOf("/>\n")));
   assert.equal(views.length, 5);
   for (const v of views) {

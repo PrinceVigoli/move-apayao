@@ -111,6 +111,8 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
   const router = useRouter();
   const queryClient = useQueryClient();
   const driver = useDriverStatus();
+  const onDuty = driver.duty === "on";
+  const checking = driver.duty === "checking";
   const profile = useGetProfile();
   // Saved runs can be on screen before this session's profile is.
   const start = startDuty({ profileLoaded: !!profile.data, profileView: useDataView(profile) });
@@ -339,12 +341,13 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
     me,
   };
 
-  const state = ejeepTripState({ onDuty: driver.isOnline, status });
+  const state = ejeepTripState({ onDuty, status });
   const nextRun = run ? nextRunAfter(runs, run, nowMs) : null;
   const dutyBusy = driver.toggling || driver.restoring;
   const bar = ejeepBar({
     state,
-    onDuty: driver.isOnline,
+    onDuty,
+    checking,
     run,
     load,
     nextRun,
@@ -354,7 +357,8 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
   });
   const pill = ejeepPill({
     state,
-    onDuty: driver.isOnline,
+    onDuty,
+    checking,
     noSignal: [todaysView, runId ? manifestView : null].some((view) => view === "saved" || view === "no_signal"),
     direction: run?.direction ?? null,
   });
@@ -386,7 +390,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
     waiting: taps.waiting > 0,
     refreshFailed: manifest.isError && manifestView === "fresh",
     needsAlwaysLocation: driver.needsAlwaysLocation,
-    isOnline: driver.isOnline,
+    isOnline: driver.duty !== "off",
     positionKnown: position.point !== null,
   });
   // Notices are see-through: over the map they need a ground.
@@ -437,7 +441,7 @@ export default function FixedLoopOperatorPanel({ service }: { service: FixedLoop
       onEnd={askEnd}
       onCancel={askCancel}
       busy={busy !== null}
-      duty={driver.isOnline ? { busy: dutyBusy, locked: runInProgress, onEnd: () => onMain("end_duty") } : null}
+      duty={onDuty ? { busy: dutyBusy, locked: runInProgress, onEnd: () => onMain("end_duty") } : null}
     />
   );
 

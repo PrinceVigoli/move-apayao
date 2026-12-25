@@ -9,6 +9,7 @@ import type { DataView } from "./lgu-signal";
 import { distanceText } from "./lgu-map";
 import { NO_SIGNAL_BANNER } from "./offline-errors";
 import { spotWaitsOf, waitingAt } from "./old-server";
+import { DUTY_CHECKING } from "./shown-duty";
 
 /** The Route tab polls /drivers/me/etrike-route this often (contract §3). */
 export const ETRIKE_ROUTE_POLL_MS = 10_000;
@@ -233,13 +234,13 @@ export function shownEtrikeRoute<R, S extends object>(input: {
 }
 
 /** Duty and route at the top of the map; a tap opens the details. */
-export function etrikePill(i: { onDuty: boolean; noSignal: boolean; route: string }): {
+export function etrikePill(i: { onDuty: boolean; checking?: boolean; noSignal: boolean; route: string }): {
   dot: "on" | "off";
   tone: "normal" | "warning";
   text: string;
   a11y: string;
 } {
-  const duty = i.onDuty ? "On duty" : "Off duty";
+  const duty = i.checking ? DUTY_CHECKING : i.onDuty ? "On duty" : "Off duty";
   return {
     dot: i.onDuty ? "on" : "off",
     tone: i.noSignal ? "warning" : "normal",
@@ -287,13 +288,14 @@ export function etrikeStaleNotice(input: {
     : { icon: "alert-circle", text: "Couldn't refresh. Showing saved information." };
 }
 
-/** End duty is reachable in every state; start duty only with a route. */
+/** End duty is reachable in every state; start duty only with a route, and once the duty is known. */
 export function etrikeOnlineControl(i: {
   state: EtrikeHomeState;
   isOnline: boolean;
+  checking?: boolean;
 }): "go_online" | "go_offline" | "none" {
   if (i.isOnline) return "go_offline";
-  return i.state === "assigned" ? "go_online" : "none";
+  return i.state === "assigned" && !i.checking ? "go_online" : "none";
 }
 
 /** The value being sent (`pending`) wins until the PUT settles. */

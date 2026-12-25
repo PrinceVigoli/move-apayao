@@ -20,6 +20,7 @@ import { NAV_VOICE_ENGINE_AVAILABLE, useNavVoiceSettings } from "@/lib/nav-voice
 import { ratingText } from "@/lib/home-pill";
 import { MUNICIPALITY_NOT_SET } from "@/lib/municipality";
 import { shiftWords } from "@/lib/shift-words";
+import { dutyWord } from "@/lib/shown-duty";
 import { confirmSignOutWithTaps } from "@/lib/run-taps-sign-out";
 import { confirmSignOutWithSos } from "@/lib/sos-sign-out";
 import { WorkSummaryCard } from "@/components/WorkSummaryCard";
@@ -33,7 +34,7 @@ export default function ProfileScreen() {
   const colors = useColors();
   const { signOut } = useAuth();
   const router = useRouter();
-  const { isOnline, goOffline } = useDriverStatus();
+  const { isOnline, duty, goOffline } = useDriverStatus();
   const navVoice = useNavVoiceSettings();
   // Part 25: "Navigation voice: English / Filipino". Shown once the build has
   // a speech engine (see lib/nav-voice.ts); Filipino only with a device voice.
@@ -93,11 +94,11 @@ export default function ProfileScreen() {
             <View
               style={[
                 styles.statusDot,
-                { backgroundColor: isOnline ? colors.success : colors.mutedForeground },
+                { backgroundColor: duty === "on" ? colors.success : colors.mutedForeground },
               ]}
             />
             <Text style={[styles.statusText, { color: colors.mutedForeground }]}>
-              {isOnline ? WORDS.on : WORDS.off}
+              {dutyWord(duty, WORDS)}
             </Text>
           </View>
         </View>

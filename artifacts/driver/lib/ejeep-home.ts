@@ -18,6 +18,7 @@ import { distanceText, metersAhead, stopPoint, type LguMapStop } from "./lgu-map
 import type { MapPoint } from "./map-region";
 import { OFFLINE_ACTION_MESSAGE, offlineAwareErrorMessage } from "./offline-errors";
 import { projectRun, type RunTap } from "./run-taps-core";
+import { DUTY_CHECKING } from "./shown-duty";
 import { NO_ANSWER_MESSAGE, withinTime } from "./within-time";
 
 type Status = FixedLoopRun["status"];
@@ -126,6 +127,8 @@ export type EjeepMainAction = "start_duty" | "end_duty" | "boarding" | "start" |
 export interface EjeepBarInput {
   state: EjeepTripState;
   onDuty: boolean;
+  /** Not known yet whether the driver is on duty: no duty button. */
+  checking?: boolean;
   run: EjeepRun | null;
   /** null: the trip's passenger list was never loaded. */
   load: FixedLoopRunLoad | null;
@@ -162,6 +165,13 @@ function hopButtons(load: FixedLoopRunLoad | null): EjeepBar["hops"] {
 }
 
 export function ejeepBar(i: EjeepBarInput): EjeepBar {
+  const bar = barFor(i);
+  if (!i.checking) return bar;
+  const isDuty = bar.main?.action === "start_duty" || bar.main?.action === "end_duty";
+  return { ...bar, main: isDuty ? null : bar.main, duty: null };
+}
+
+function barFor(i: EjeepBarInput): EjeepBar {
   const main = (action: EjeepMainAction, title: string, over: Partial<NonNullable<EjeepBar["main"]>> = {}) => ({
     action,
     title,
@@ -269,13 +279,19 @@ export function noTripText(i: { view: DataView; trips: number }): string {
   return i.trips > 0 ? "No more trips today" : "No trips today";
 }
 
-export function ejeepPill(i: { state: EjeepTripState; onDuty: boolean; noSignal: boolean; direction: string | null }): {
+export function ejeepPill(i: {
+  state: EjeepTripState;
+  onDuty: boolean;
+  checking?: boolean;
+  noSignal: boolean;
+  direction: string | null;
+}): {
   dot: "on" | "off";
   tone: "normal" | "warning";
   text: string;
   a11y: string;
 } {
-  const duty = i.onDuty ? "On duty" : "Off duty";
+  const duty = i.checking ? DUTY_CHECKING : i.onDuty ? "On duty" : "Off duty";
   const underWay = i.state === "boarding" || i.state === "on_route";
   const word = !i.onDuty ? duty : i.state === "boarding" ? "Boarding" : "Running";
   const text = underWay && i.direction ? `${word} · ${directionShort(i.direction)}` : duty;

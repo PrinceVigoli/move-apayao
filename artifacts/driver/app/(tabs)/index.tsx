@@ -78,7 +78,7 @@ export default function DriveScreen() {
 /** "End duty" for the views without a panel: it works in every state. Undefined off duty. */
 function useEndDuty(): StateAction | undefined {
   const driver = useDriverStatus();
-  if (!driver.isOnline) return undefined;
+  if (driver.duty !== "on") return undefined;
   return { title: WORDS.end, onPress: () => { void driver.goOffline(); }, loading: driver.toggling || driver.restoring };
 }
 
@@ -219,8 +219,9 @@ function OnDemandDriveScreen() {
   const router = useRouter();
   const window = useWindowDimensions();
   const noSignal = useIsOffline();
-  const { isOnline, toggling: switching, restoring, error, needsAlwaysLocation, goOnline, goOffline } =
+  const { isOnline, duty, toggling: switching, restoring, error, needsAlwaysLocation, goOnline, goOffline } =
     useDriverStatus();
+  const on = duty === "on";
   // No tap while a saved shift is being restored either (review M2).
   const toggling = switching || restoring;
   const position = useHomePosition();
@@ -268,8 +269,8 @@ function OnDemandDriveScreen() {
   const trips = todayRow?.tripCount ?? 0;
   const pill = earningsPill(
     earnings
-      ? { online: isOnline, state: "ready", pesos: todayRow?.totalEarnings ?? 0, trips }
-      : { online: isOnline, state: isError && !earningsFetching ? "error" : "loading" },
+      ? { online: on, checking: duty === "checking", state: "ready", pesos: todayRow?.totalEarnings ?? 0, trips }
+      : { online: on, checking: duty === "checking", state: isError && !earningsFetching ? "error" : "loading" },
   );
   const openEarnings = () => router.push("/earnings");
   // One trip screen per tap (rule 7): a double tap must not push two.
@@ -294,19 +295,19 @@ function OnDemandDriveScreen() {
   const work = useDriverGate().activeWork;
   const tripOpen = !!active || (work !== "unknown" && work.trip);
   const walkUpOpen = !!terminal.walkUp || (work !== "unknown" && work.walkUp);
-  const offlineBlocked = isOnline && (tripOpen || walkUpOpen);
+  const offlineBlocked = on && (tripOpen || walkUpOpen);
   const toggle = () => {
     if (offlineBlocked) return;
-    if (isOnline) void goOffline();
+    if (on) void goOffline();
     else void goOnline();
   };
 
   const main = trikeHomeMain({ tripId: active?.id, walkUp: !!terminal.walkUp });
-  const onlineButton = (
+  const onlineButton = duty === "checking" ? null : (
     <OnlineButton
-      kind={isOnline ? "on" : "go"}
-      title={isOnline ? "Online" : "Go online"}
-      subtitle={toggling ? "One moment…" : isOnline ? undefined : "Start receiving ride requests"}
+      kind={on ? "on" : "go"}
+      title={on ? "Online" : "Go online"}
+      subtitle={toggling ? "One moment…" : on ? undefined : "Start receiving ride requests"}
       busy={toggling}
       disabled={toggling || offlineBlocked}
       onPress={toggle}
@@ -321,7 +322,7 @@ function OnDemandDriveScreen() {
     offlineBlocked,
     queueDropped: !!terminal.droppedNotice,
     needsAlwaysLocation,
-    isOnline,
+    isOnline: duty !== "off",
     positionKnown: position.point !== null,
   });
   // Notices are see-through: over the map they need a ground.

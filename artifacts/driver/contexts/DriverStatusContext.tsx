@@ -33,6 +33,7 @@ import {
 import { APP_VARIANT } from "@/lib/app-variant";
 import { goOnlineLocationError, shouldRestoreShift } from "@/lib/location-gate";
 import { shiftWords } from "@/lib/shift-words";
+import { shownDuty, type ShownDuty } from "@/lib/shown-duty";
 import { enqueuePoints, flushLocationQueue } from "@/lib/location-queue";
 import { toQueuePoint } from "@/lib/location-queue-core";
 import { isOfflineFailure, offlineAwareErrorMessage } from "@/lib/offline-errors";
@@ -53,7 +54,10 @@ type Coords = { lat: number; lon: number };
 const WORDS = shiftWords(APP_VARIANT);
 
 interface DriverStatusValue {
+  /** The shift runs: positions are shared and work can come in. What a screen says is `duty`. */
   isOnline: boolean;
+  /** What the screens say: a saved shift that still has to be brought back is "on" too. */
+  duty: ShownDuty;
   location: Coords | null;
   /** True while a go-online/offline request is in flight. */
   toggling: boolean;
@@ -114,6 +118,25 @@ export function DriverStatusProvider({
   // Single flight (rule 7): set synchronously, so a double tap sends once.
   const goOnlineInFlight = useRef(false);
   const [isOnline, setIsOnline] = useState(false);
+  // The shift saved on this phone, until it is brought back or ended. Read at
+  // once: the restore itself waits for the profile, which takes long without
+  // signal, and until then a driver on duty must not read "Off duty".
+  const [savedShift, setSavedShift] = useState<boolean | undefined>(undefined);
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let stale = false;
+    void AsyncStorage.getItem(SHIFT_ONLINE_KEY)
+      .catch(() => null)
+      .then((saved) => {
+        // The restore, or the driver, may already have decided it.
+        if (!stale) setSavedShift((known) => known ?? saved === "1");
+      });
+    return () => {
+      stale = true;
+      setSavedShift(undefined);
+    };
+  }, [isAuthenticated]);
+  const duty = shownDuty({ online: isOnline, savedShift, locationOff });
   const [location, setLocation] = useState<Coords | null>(null);
   const [toggling, setToggling] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -292,14 +315,18 @@ export function DriverStatusProvider({
   // background, retried until it is heard (lib/pending-offline.ts). If it is
   // never heard, the server drops the driver from dispatch once their
   // location goes stale. Queued GPS is uploaded best effort.
+  const endedByDriver = useRef(false);
   const goOffline = useCallback(async () => {
     // Read before any await: a go-online tapped in the gap below must win.
     const startedIn = offlineGeneration();
+    // A saved shift that is about to be brought back must stay ended.
+    endedByDriver.current = true;
     setError(null);
     // Final review B-I1 (race review B4): with active work the trail goes on;
     // only the shift ends.
     stopBroadcasting({ keepForActiveWork: true });
     setIsOnline(false);
+    setSavedShift(false);
     await AsyncStorage.removeItem(SHIFT_ONLINE_KEY).catch(() => undefined);
     await markWentOffline(startedIn).catch(() => undefined);
     void flushLocationQueue();
@@ -319,6 +346,7 @@ export function DriverStatusProvider({
       setError(null);
       stopBroadcasting();
       setIsOnline(false);
+      setSavedShift(false);
       await AsyncStorage.removeItem(SHIFT_ONLINE_KEY).catch(() => undefined);
       void flushLocationQueue();
     })().finally(() => {
@@ -346,6 +374,7 @@ export function DriverStatusProvider({
   const [restoreRetry, setRestoreRetry] = useState(0);
   const restoreWanted = () =>
     authRef.current &&
+    !endedByDriver.current &&
     !isOnlineRef.current &&
     !suspendedRef.current &&
     decidedRef.current &&
@@ -374,9 +403,11 @@ export function DriverStatusProvider({
   };
   const runRestoreRef = useRef<() => Promise<"done" | "stale">>(async () => "done");
   runRestoreRef.current = async () => {
+    endedByDriver.current = false;
     const saved = await AsyncStorage.getItem(SHIFT_ONLINE_KEY).catch(() => null);
     if (saved !== "1") return "done";
     if (!restoreWanted()) return "stale";
+    setSavedShift(true);
     // Read before any await, as goOffline does: a go-online after this point
     // must win over a go-offline this restore queues.
     const startedIn = offlineGeneration();
@@ -481,6 +512,8 @@ export function DriverStatusProvider({
       })
       .then((outcome) => {
         restoreInFlight.current = false;
+        // Brought back, or it could not be: either way it is decided.
+        if (outcome === "done") setSavedShift(false);
         if (outcome === "stale" && restoreWanted()) setRestoreRetry((n) => n + 1);
       });
     // restoreWanted reads refs only.
@@ -503,6 +536,7 @@ export function DriverStatusProvider({
       stopBroadcasting();
       const wasOnline = isOnline;
       if (wasOnline) setIsOnline(false);
+      setSavedShift(false);
       void AsyncStorage.getItem(SHIFT_ONLINE_KEY)
         .then(async (saved) => {
           await AsyncStorage.removeItem(SHIFT_ONLINE_KEY);
@@ -714,6 +748,7 @@ export function DriverStatusProvider({
     <DriverStatusContext.Provider
       value={{
         isOnline,
+        duty,
         location,
         toggling,
         error,

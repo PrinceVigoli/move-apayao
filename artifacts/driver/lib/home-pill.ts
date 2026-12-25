@@ -1,6 +1,11 @@
 import { pesoA11yLabel, pesoText } from "./earnings-view";
+import { DUTY_CHECKING } from "./shown-duty";
 
-export type EarningsPillInput = { online: boolean } & (
+export type EarningsPillInput = {
+  online: boolean;
+  /** Not known yet whether the driver is online. */
+  checking?: boolean;
+} & (
   | { state: "loading" }
   | { state: "error" }
   | { state: "ready"; pesos: number; trips: number }
@@ -21,7 +26,7 @@ export interface EarningsPill {
  */
 export function earningsPill(input: EarningsPillInput): EarningsPill {
   const dot = input.online ? "on" : "off";
-  const shift = input.online ? "Online" : "Offline";
+  const shift = input.checking ? DUTY_CHECKING : input.online ? "Online" : "Offline";
   if (input.state === "error") {
     return {
       dot,

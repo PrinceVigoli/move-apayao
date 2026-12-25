@@ -95,5 +95,5 @@ test("Profile: the LGU build shows no c-trike rating or trips, and says duty", (
   const profile = read("../app/(tabs)/profile.tsx");
   assert.match(profile, /\{APP_VARIANT === "trike" && \(\s*<StatRow/);
   assert.equal(profile.split("<StatRow").length - 1, 1);
-  assert.match(profile, /\{isOnline \? WORDS\.on : WORDS\.off\}/);
+  assert.match(profile, /\{dutyWord\(duty, WORDS\)\}/);
 });

@@ -181,7 +181,8 @@ export function EtrikeRoutePanel() {
   };
 
   // The app's own online state drives the buttons; assignment.online is not used (ruling C3).
-  const control = etrikeOnlineControl({ state, isOnline: driver.isOnline });
+  const checking = driver.duty === "checking";
+  const control = etrikeOnlineControl({ state, isOnline: driver.duty === "on", checking });
   const busy = driver.toggling || driver.restoring;
   const endDuty =
     control === "go_offline"
@@ -235,7 +236,8 @@ export function EtrikeRoutePanel() {
   const stale = etrikeStaleNotice({ view, failed: routeQuery.isError });
   const next = driver.isOnline ? nextUp({ stops, lastStopId, live, spots: shown.spots, metersTo }) : null;
   const pill = etrikePill({
-    onDuty: driver.isOnline,
+    onDuty: driver.duty === "on",
+    checking,
     noSignal: view === "saved" || view === "no_signal",
     route: route.name,
   });
@@ -245,7 +247,7 @@ export function EtrikeRoutePanel() {
     locationOff,
     refreshFailed: view === "fresh" && routeQuery.isError,
     needsAlwaysLocation: driver.needsAlwaysLocation,
-    isOnline: driver.isOnline,
+    isOnline: driver.duty !== "off",
     positionKnown: position.point !== null,
   });
   // Notices are see-through: over the map they need a ground.
@@ -379,17 +381,19 @@ export function EtrikeRoutePanel() {
       }
       strips={next ? [{ key: "next", ...nextUpStrip(next), onPress: () => setDetailsOpen(true) }] : []}
       primary={
-        <OnlineButton
-          kind={control === "go_offline" ? "on" : "go"}
-          title={control === "go_offline" ? WORDS.on : WORDS.start}
-          subtitle={busy ? "One moment…" : control === "go_offline" ? undefined : (start.note ?? ETRIKE_OFF_DUTY_LINE)}
-          busy={busy}
-          disabled={control === "go_online" && start.disabled}
-          onPress={() => {
-            void (control === "go_offline" ? driver.goOffline() : driver.goOnline());
-          }}
-          a11yLabel={start.note && control === "go_online" ? `${WORDS.on}. ${start.note}` : WORDS.on}
-        />
+        control === "none" ? null : (
+          <OnlineButton
+            kind={control === "go_offline" ? "on" : "go"}
+            title={control === "go_offline" ? WORDS.on : WORDS.start}
+            subtitle={busy ? "One moment…" : control === "go_offline" ? undefined : (start.note ?? ETRIKE_OFF_DUTY_LINE)}
+            busy={busy}
+            disabled={control === "go_online" && start.disabled}
+            onPress={() => {
+              void (control === "go_offline" ? driver.goOffline() : driver.goOnline());
+            }}
+            a11yLabel={start.note && control === "go_online" ? `${WORDS.on}. ${start.note}` : WORDS.on}
+          />
+        )
       }
       secondary={
         driver.isOnline && shown.full !== null ? (
