@@ -655,6 +655,14 @@ export function routeProblemShown(input: {
   return needsRoute && (input.offline || input.failed);
 }
 
+/**
+ * Near the place the arrival card is the one message. It stays up once it came,
+ * so who drove past the place gets the direction and "Try again" back.
+ */
+export function arrivalCardOnly(arrivalCard: boolean, awayM: number | undefined): boolean {
+  return arrivalCard && (awayM === undefined || awayM <= 2 * NUDGE_RADIUS_M);
+}
+
 // ── Display helpers ──────────────────────────────────────────────────────────
 
 /** "200 m", "1.2 km", "12 km": the same wording as the server's instructions. */

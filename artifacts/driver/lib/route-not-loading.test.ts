@@ -3,7 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import {
+  NUDGE_RADIUS_M,
   ROUTE_RETRY_MS,
+  arrivalCardOnly,
   compassText,
   directionTo,
   routeFetchDelayMs,
@@ -62,6 +64,15 @@ test("the card shows only while there is no road to follow", () => {
   assert.equal(routeProblemShown({ ...base, hasRoute: true, offRoute: true, failed: true }), true);
   // Arrived, or waiting for the fare OK: nowhere to drive.
   assert.equal(routeProblemShown({ ...base, navigating: false, offline: true, failed: true }), false);
+});
+
+test("at the place the arrival card is the one message; who drove past it has the way back", () => {
+  assert.equal(arrivalCardOnly(true, 63), true, "at the pickup");
+  assert.equal(arrivalCardOnly(true, 2 * NUDGE_RADIUS_M), true);
+  // The arrival card stays up for the rest of the way once it came.
+  for (const m of [2 * NUDGE_RADIUS_M + 1, 500, 2000]) assert.equal(arrivalCardOnly(true, m), false, `${m} m past`);
+  // On the way there, also close by: no arrival card, so the card about the route stays.
+  for (const m of [80, 2000, undefined]) assert.equal(arrivalCardOnly(false, m), false);
 });
 
 test("a failed route is asked again every 30 s, and only while visible and online", () => {
@@ -132,8 +143,8 @@ test("wiring: one failure message on the navigation screen", () => {
 
 test("wiring: at the place there is one message and one filled button", () => {
   const nav = read("../app/trip/[id]/navigate.tsx");
-  // The arrival card is up: the dotted line stays, the card about the route goes.
-  assert.match(nav, /\{routeProblem && !showNudge && \(\s*<RouteNotLoadingCard/);
+  // The dotted line stays, the card about the route goes.
+  assert.match(nav, /\{routeProblem && !arrivalCardOnly\(showNudge, straight\?\.distanceM\) && \(\s*<RouteNotLoadingCard/);
   const card = read("../components/RouteNotLoadingCard.tsx");
   assert.match(card, /title="Try again"\s+variant="outline"/);
   // At least 48 dp at every size.

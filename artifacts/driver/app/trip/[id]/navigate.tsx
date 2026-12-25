@@ -84,6 +84,7 @@ import {
   INITIAL_REROUTE_STATE,
   INITIAL_VOICE_STATE,
   NAV_FIX_MAX_AGE_MS,
+  arrivalCardOnly,
   breakAtDot,
   classifyRouteError,
   directionTo,
@@ -941,8 +942,7 @@ export default function NavigateScreen() {
           </View>
         )}
 
-        {/* At the place itself the arrival card is the one message. */}
-        {routeProblem && !showNudge && (
+        {routeProblem && !arrivalCardOnly(showNudge, straight?.distanceM) && (
           <RouteNotLoadingCard
             place={desiredLeg === "to_dropoff" ? "dropoff" : "pickup"}
             straight={straight}
