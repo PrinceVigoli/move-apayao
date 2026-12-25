@@ -297,6 +297,24 @@ test("a price that is under the edge of the list comes into view by itself, once
   assert.match(list, /onLayout=\{end\.resized\}/);
 });
 
+test("while an address is typed the panel stands right above the keyboard", () => {
+  const screen = booking();
+  // The keyboard is measured from the lower edge of the screen, with the phone's bar
+  // in it (lib/keyboard-room.test.ts), and the panel begins at that edge. So it
+  // leaves its own room for the bar out, and the library gets no offset as in the chats.
+  assert.match(screen, /<KeyboardAvoidingView\s+behavior="padding"\s+style=\{styles\.sheetWrap\}\s+keyboardVerticalOffset=\{0\}\s*>/);
+  assert.match(screen, /sheetWrap: \{ position: "absolute", left: 0, right: 0, bottom: 0 \},/);
+  assert.match(screen, /paddingBottom: \(typingIn \? 0 : insets\.bottom\) \+ spacing\.sm,/);
+  // A field that is typed in is always the one that is searched for.
+  for (const field of ["pickup", "dropoff"]) {
+    assert.match(screen, new RegExp(`setFocusedField\\("${field}"\\);\\s*setSearchField\\("${field}"\\);`));
+  }
+  for (const end of ["applyPoint", "pickPrediction", "useMyLocation"]) {
+    const body = block(screen, new RegExp(`const ${end} = [\\s\\S]*?setSearchField\\(null\\);[\\s\\S]*?set\\w+Label`), end);
+    assert.match(body, /Keyboard\.dismiss\(\);/, end);
+  }
+});
+
 test("while the fare loads the card has its lines already, also in the first moment", () => {
   assert.match(
     booking(),
